@@ -43,14 +43,16 @@ pub struct Match:
     ## See [std-regex.match.text](../../spec/std/regex.md#r-std-regex.match.text).
     pub text: string
 
-# The groups of one match (r-std-regex.captures.decl-struct): two optional byte
-# offsets per group; `.None` means that the group took no part.
+# The groups of one match (r-std-regex.captures.decl-struct): two byte
+# offsets per group from `slots[base]` on, -1 when the group took no
+# part. Every match of one `captures_all` call shares one slot list, so a
+# match costs no list of its own.
 ## The capture groups of one match: group 0 is the whole match.
 ## See [std-regex.captures.decl-struct](../../spec/std/regex.md#r-std-regex.captures.decl-struct).
-@derive(Debug)
 pub struct Captures:
     text: string
-    slots: List[usize?]
+    slots: List[i64]
+    base: usize
     names: List[string]
 
 # Pattern errors carry their byte position; decode errors name the match
@@ -143,7 +145,10 @@ impl Regex:
     ## True when the regex matches anywhere in `text`.
     ## See [std-regex.is-match](../../spec/std/regex.md#r-std-regex.is-match).
     pub fn is_match(&self, text: string) -> bool:
-        vm := self.take(text, 0)
+        first := self.first_literal(text)
+        if first < 0:
+            return false
+        vm := self.take(text, 0, first)
         found := search(vm, 0, true)
         self.give(vm)
         found
@@ -153,7 +158,10 @@ impl Regex:
     ## The leftmost match in `text`; of several starting there, the first the pattern's alternation order prefers.
     ## See [std-regex.find](../../spec/std/regex.md#r-std-regex.find).
     pub fn find(&self, text: string) -> Match?:
-        vm := self.take(text, 2)
+        first := self.first_literal(text)
+        if first < 0:
+            return .None
+        vm := self.take(text, 2, first)
         let found: Match? = if locate(vm, 0): .Some(vm.whole()) else: .None
         self.give(vm)
         found
@@ -162,7 +170,10 @@ impl Regex:
     ## Every non-overlapping match in `text`, from left to right.
     ## See [std-regex.find-all](../../spec/std/regex.md#r-std-regex.find-all).
     pub fn find_all(&self, text: string) -> List[Match]:
-        vm := self.take(text, 2)
+        first := self.first_literal(text)
+        if first < 0:
+            return []
+        vm := self.take(text, 2, first)
         let mut found: List[Match] = []
         while advance(vm):
             found.push(vm.whole())
@@ -174,7 +185,10 @@ impl Regex:
     ## The capture groups of the leftmost match, or `.None`.
     ## See [std-regex.captures](../../spec/std/regex.md#r-std-regex.captures).
     pub fn captures(&self, text: string) -> Captures?:
-        vm := self.take(text, self.slot_count())
+        first := self.first_literal(text)
+        if first < 0:
+            return .None
+        vm := self.take(text, self.slot_count(), first)
         let found: Captures? = if locate(vm, 0): .Some(vm.groups(self.names)) else: .None
         self.give(vm)
         found
@@ -191,11 +205,22 @@ impl Regex:
     ## The capture groups of every non-overlapping match, from left to right.
     ## See [std-regex.captures-all](../../spec/std/regex.md#r-std-regex.captures-all).
     pub fn captures_all(&self, text: string) -> List[Captures]:
-        vm := self.take(text, self.slot_count())
-        let mut found: List[Captures] = []
+        first := self.first_literal(text)
+        if first < 0:
+            return []
+        width := self.slot_count()
+        vm := self.take(text, width, first)
+        # Every match's slots, one match after another: its Captures share
+        # the list, which is complete before the first one takes it.
+        let mut slots: List[i64] = []
         while advance(vm):
-            found.push(vm.groups(self.names))
+            for slot in 0..width:
+                slots.push(vm.found[slot])
         self.give(vm)
+        count := slots.len() / width
+        let mut found = List::[Captures].with_capacity(count)
+        for index in 0..count:
+            found.push(Captures { text: text, slots: slots, base: index * width, names: self.names })
         found
 
     # `text` with its first match replaced (r-std-regex.replace). The
@@ -203,8 +228,11 @@ impl Regex:
     ## The text with its leftmost match replaced by `replacement`, whose `$` forms expand groups.
     ## See [std-regex.replace](../../spec/std/regex.md#r-std-regex.replace).
     pub fn replace(&self, text: string, replacement: string) -> string:
+        first := self.first_literal(text)
+        if first < 0:
+            return text
         template := Pattern::of(replacement)
-        vm := self.take(text, self.replace_slots(template))
+        vm := self.take(text, self.replace_slots(template), first)
         let replaced = text
         if locate(vm, 0):
             groups := self.groups_of(vm)
@@ -221,8 +249,11 @@ impl Regex:
     ## The text with every non-overlapping match replaced by `replacement`, whose `$` forms expand groups.
     ## See [std-regex.replace-all](../../spec/std/regex.md#r-std-regex.replace-all).
     pub fn replace_all(&self, text: string, replacement: string) -> string:
+        first := self.first_literal(text)
+        if first < 0:
+            return text
         template := Pattern::of(replacement)
-        vm := self.take(text, self.replace_slots(template))
+        vm := self.take(text, self.replace_slots(template), first)
         # The pieces are joined once at the end, since appending each to
         # the text so far would copy that text again for every match.
         let mut pieces: List[string] = []
@@ -240,7 +271,10 @@ impl Regex:
     ## The text's pieces between the matches, in order.
     ## See [std-regex.split](../../spec/std/regex.md#r-std-regex.split).
     pub fn split(&self, text: string) -> List[string]:
-        vm := self.take(text, 2)
+        first := self.first_literal(text)
+        if first < 0:
+            return [text]
+        vm := self.take(text, 2, first)
         let mut pieces: List[string] = []
         let last: usize = 0
         while advance(vm):
@@ -249,6 +283,14 @@ impl Regex:
         self.give(vm)
         pieces.push(text.slice(last, text.len()))
         pieces
+
+    # Where the literal that every match holds first appears in `text`,
+    # or -1 when it does not, so that nothing can match; 0 when there is
+    # no such literal (`Prefilter`). A call looks once, before it takes
+    # the VM, and the VM's prefilter starts from what it found (`ready`),
+    # so a text without the literal costs one byte scan and no search.
+    fn first_literal(&self, text: string) -> i64:
+        if bytes_len(self.filter.literal) == 0: 0 else: find_literal(text, self.filter.literal, 0)
 
     # Two slots per group, group 0 included.
     fn slot_count(&self) -> usize:
@@ -268,12 +310,12 @@ impl Regex:
     # this module, so no call starts while another runs today; a call that
     # did, from a task or a later callback, would get its own VM, since
     # `busy` stays set from `take` to `give`.
-    fn take(&self, text: string, slot_count: usize) -> *mut Vm:
+    fn take(&self, text: string, slot_count: usize, first: i64) -> *mut Vm:
         let vm = self.idle
         if vm.busy:
             # Boxed because a call holds its VM by reference, as it holds the shared one.
             vm = box(blank_vm(self.program, self.filter, self.forward, self.reverse))
-        ready(vm, text, slot_count)
+        ready(vm, text, slot_count, first)
         vm.busy = true
         vm
 
@@ -297,13 +339,17 @@ impl Captures:
     pub fn get(&self, index: usize) -> Match?:
         if index >= self.names.len():
             return .None
-        match self.slots[2 * index]:
-            .None => .None
-            .Some(start) =>
-                match self.slots[2 * index + 1]:
-                    .None => .None
-                    .Some(end) =>
-                        .Some(Match { start: start, end: end, text: self.text.slice(start, end) })
+        start := self.slots[self.base + 2 * index]
+        end := self.slots[self.base + 2 * index + 1]
+        if start < 0 || end < 0:
+            return .None
+        .Some(
+            Match {
+                start: usize(start),
+                end: usize(end),
+                text: self.text.slice(usize(start), usize(end)),
+            },
+        )
 
     # The group named `name` (r-std-regex.captures.name).
     ## The match of the group named `name`, or `.None` when there is no such group or it took no part.
@@ -2033,7 +2079,7 @@ struct Vm:
 # entry for it, so the stack never holds more than width + 1.
 fn new_vm(regex: &Regex, text: string, slot_count: usize) -> Vm:
     let mut vm = blank_vm(regex.program, regex.filter, regex.forward, regex.reverse)
-    ready(&mut vm, text, slot_count)
+    ready(&mut vm, text, slot_count, regex.first_literal(text))
     vm
 
 # A VM with the thread lists and stack `program` needs and no slots yet.
@@ -2070,10 +2116,11 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
     }
 
 # Readies `vm` for a call on `text` with `slot_count` slots for each
-# thread. The slot lists grow to the most slots a call has asked for and
-# never shrink, so a VM reused across calls allocates only when a call
-# needs more than any before it.
-fn ready(vm: &mut Vm, text: string, slot_count: usize) -> void:
+# thread, the prefilter's literal first appearing at byte `first` (-1 for
+# nowhere, as `Regex.first_literal` found). The slot lists grow to the
+# most slots a call has asked for and never shrink, so a VM reused across
+# calls allocates only when a call needs more than any before it.
+fn ready(vm: &mut Vm, text: string, slot_count: usize, first: i64) -> void:
     vm.text = text
     vm.size = bytes_len(text)
     vm.slot_count = slot_count
@@ -2088,8 +2135,8 @@ fn ready(vm: &mut Vm, text: string, slot_count: usize) -> void:
     vm.from = 0
     vm.last_end = -1
     vm.finished = false
-    vm.hit_from = vm.size + 1
-    vm.hit = -1
+    vm.hit_from = 0
+    vm.hit = first
     vm.near_from = 0
     vm.near_until = -1
 
@@ -2108,16 +2155,10 @@ impl Vm:
 
     # The groups of the match found.
     fn groups(&self, names: List[string]) -> Captures:
-        let mut slots: List[usize?] = []
-        let slot: usize = 0
-        while slot < self.found.len():
-            value := self.found[slot]
-            if value < 0:
-                slots.push(.None)
-            else:
-                slots.push(.Some(usize(value)))
-            slot += 1
-        Captures { text: self.text, slots: slots, names: names }
+        let mut slots = List::[i64].with_capacity(self.found.len())
+        for slot in 0..self.found.len():
+            slots.push(self.found[slot])
+        Captures { text: self.text, slots: slots, base: 0, names: names }
 
 # Runs the next search of a `find_all` series (r-std-regex.find-all.next)
 # and leaves the match to report in `found`: after a match the next search
@@ -3260,6 +3301,20 @@ fn word_char(c: char) -> bool:
 # hand with the builder calls that `@derive(Debug)` generates.
 
 # Keep handwritten Debug: show the pattern text and hide compiled instructions.
+# The form `@derive(Debug)` gave before the slot list was shared: this
+# match's slots only, as optional offsets.
+impl Debug for Captures:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        let mut slots: List[usize?] = []
+        for slot in self.base..self.base + 2 * self.names.len():
+            value := self.slots[slot]
+            slots.push(if value < 0: .None else: .Some(usize(value)))
+        out.debug_struct("Captures")
+            .field("text", self.text)
+            .field("slots", slots)
+            .field("names", self.names)
+            .finish()
+
 impl Debug for Regex:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_struct("Regex").field("pattern", self.text).finish()
