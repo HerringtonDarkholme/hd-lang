@@ -466,6 +466,18 @@ impl string:
                 pieces.push(bytes_slice(self, start, end))
                 start = end
             return pieces
+        if bytes_len(separator) == 1:
+            # One byte, as a line split has: the SIMD byte scan with no
+            # searcher and no optional per piece (Go's strings.Index takes
+            # IndexByte, Rust's char pattern memchr, for the same case).
+            byte := bytes_at(separator, 0)
+            let start: usize = 0
+            while true:
+                found := bytes_index(self, start, byte)
+                pieces.push(bytes_slice(self, start, found))
+                if found >= size:
+                    return pieces
+                start = found + 1
         finder := searcher(separator)
         let start: usize = 0
         let searching = true
