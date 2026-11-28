@@ -40,11 +40,12 @@ removed, renamed APIs and anything parked.
   - the standing checkouts (`hd-merge`, `hd-size`).
 - Delete local branches whose work is merged, or whose issue is
   concluded.
-- **Never delete `park/*` or `wip/*`.** Before deleting any branch, check
-  that its commits are on main, or that the branch exists on origin
-  (`git ls-remote --heads origin <name>`). Push a local-only parked
-  branch to origin first.
-- Remote branches already merged into main may be deleted.
+- Keep a `park/*` or `wip/*` branch only while an open issue names it as
+  its resume point; delete it when that issue closes (owner,
+  2026-11-28).
+- Delete a remote branch once its work is on main. A cherry-picked merge
+  never shows as merged, so check `git cherry origin/main <branch>`, and
+  match each remaining commit's subject against main's log.
 
 ## 3. Scratchpad
 
