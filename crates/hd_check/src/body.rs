@@ -1939,6 +1939,53 @@ impl Ck<'_, '_> {
         (w, g)
     }
 
+    /// A nominal closure's literal is already indexed by its sub-body root.
+    /// Diagnostic-only lookup: no instruction scan or new source table.
+    fn closure_literal_span(&self, ty: Ty) -> Option<Span> {
+        let pool = self.pool();
+        let TyData::Closure { item, sub, .. } = pool.get(self.infer.shallow(pool, ty)) else {
+            return None;
+        };
+        let body = self.b.body();
+        if item != body.item {
+            return None;
+        }
+        let root = Ref(*body.sub_root.get(sub as usize)?).as_inst()?;
+        let node = self.cx.src.parse.tree.node(*body.syn.get(root.0 as usize)?);
+        (node.kind() == SyntaxKind::ClosureExpr).then(|| self.cx.src.span(node))
+    }
+
+    pub(crate) fn closure_mismatch_note(
+        &self,
+        want: Ty,
+        got: Ty,
+        at: NodeRef<'_>,
+    ) -> Option<String> {
+        let expected = self.closure_literal_span(want)?;
+        let found = self.closure_literal_span(got).or_else(|| {
+            let mut value = at;
+            loop {
+                match value.kind() {
+                    SyntaxKind::ClosureExpr => return Some(self.cx.src.span(value)),
+                    SyntaxKind::Argument
+                    | SyntaxKind::NamedArgument
+                    | SyntaxKind::DataFieldInit
+                    | SyntaxKind::ParenExpr => value = value.children().next()?,
+                    _ => return None,
+                }
+            }
+        })?;
+        if expected == found {
+            return None;
+        }
+        let (wl, wc) = self.cx.src.line_column(expected.lo);
+        let (gl, gc) = self.cx.src.line_column(found.lo);
+        let file = self.cx.file_name;
+        Some(format!(
+            "; expected closure is at {file}:{wl}:{wc}, found closure is at {file}:{gl}:{gc}; different closure literals have distinct types; use `fn(..)` parameter types, or a second type parameter"
+        ))
+    }
+
     /// Unread suspensions are errors even for underscore-prefixed names.
     /// Tooling may request neutral binding/read facts; advice lives outside checking.
     fn finish_bindings(&mut self) -> StageResult<()> {
@@ -2857,6 +2904,9 @@ impl Ck<'_, '_> {
                 return true;
             }
             let mut msg = format!("in {what}: expected {want_s}, found {got_s}");
+            if let Some(note) = self.closure_mismatch_note(want, got, n) {
+                msg.push_str(&note);
+            }
             if want_s == got_s
                 && let (TyData::Fn { deps: wd, .. }, TyData::Fn { deps: gd, .. }) = (
                     pool.get(self.infer.resolve(pool, want)),

@@ -1,0 +1,89 @@
+# @dump: diagnostics
+# Different literals bound to one F retain their locations, including same-line and nested cases.
+use std.ops.{Fn, FnMut}
+
+fn pair[F < Fn(i32) -> i32](first: F, second: F) -> i32:
+    first(+1) + second(+2)
+
+fn same_line() -> i32:
+    pair(fn(value: i32) -> i32: value + 1, fn(value: i32) -> i32: value + 2)
+
+fn different_lines() -> i32:
+    pair(
+        # The first closure.
+        fn(value: i32) -> i32: value + 1,
+        # The second closure.
+        fn(value: i32) -> i32: value + 2
+    )
+
+fn nested() -> i32:
+    outer := fn() -> i32:
+        pair(fn(value: i32) -> i32: value + 1, fn(value: i32) -> i32: value + 2)
+    outer()
+
+fn annotated_values() -> i32:
+    let first: fn(i32) -> i32 = fn(value: i32) -> i32: value + 1
+    let second: fn(i32) -> i32 = fn(value: i32) -> i32: value + 2
+    function_parameters(first, second)
+
+fn function_parameters(first: fn(i32) -> i32, second: fn(i32) -> i32) -> i32:
+    first(+1) + second(+2)
+
+fn separate[F < Fn(i32) -> i32, G < Fn(i32) -> i32](first: F, second: G) -> i32:
+    first(+1) + second(+2)
+
+fn separate_parameters() -> i32:
+    separate(fn(value: i32) -> i32: value + 1, fn(value: i32) -> i32: value + 2)
+
+fn captures(left: i32, right: i32) -> i32:
+    pair(fn(value: i32) -> i32: value + left, fn(value: i32) -> i32: value + right)
+
+fn pair_mut[F < FnMut(i32) -> i32](first: F, second: F) -> void:
+    pass
+
+fn mutable_captures() -> void:
+    let left = +0
+    let right = +0
+    pair_mut(
+        fn(value: i32) -> i32:
+            left += value
+            left
+        , fn(value: i32) -> i32:
+            right += value
+            right
+    )
+
+fn unicode_capture(λ: i32) -> i32:
+    pair(fn(value: i32) -> i32: value + λ, fn(value: i32) -> i32: value + λ)
+
+fn unrelated_mismatch() -> bool:
+    123
+
+fn identity[F < FnMut(i32) -> i32](value: F) -> F:
+    value
+
+fn nominal_values() -> void:
+    first := identity(fn(value: i32) -> i32: value + 1)
+    second := identity(fn(value: i32) -> i32: value + 2)
+    pair_mut(first, second)
+
+fn named_arguments() -> i32:
+    pair(first=fn(value: i32) -> i32: value + 1, second=fn(value: i32) -> i32: value + 2)
+
+struct Callbacks[F < FnMut(i32) -> i32]:
+    first: F
+    second: F
+
+fn fields() -> void:
+    _ := Callbacks {
+        first: fn(value: i32) -> i32: value + 1,
+        second: fn(value: i32) -> i32: value + 2
+    }
+
+fn parenthesized() -> i32:
+    pair(
+        fn(value: i32) -> i32: value + 1,
+        (
+        # Preserve the argument's parentheses around its source literal.
+        fn(value: i32) -> i32: value + 2)
+    )
