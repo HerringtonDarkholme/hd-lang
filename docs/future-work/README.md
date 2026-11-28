@@ -19,7 +19,7 @@ is closed. The execution-boundaries design (serializable closures, formerly #166
 
 ### Application and host
 
-- [Native FFI](FFI.md): accepted 2026-11-27, not yet implemented (#2388): C as a provider kind for package `@host` traits; its first user is a terminal package (raw mode, size, keys), not std.
+- [Native FFI](FFI.md): accepted 2026-11-27, implemented 2026-11-28 (#2388): C as a provider kind for package `@host` traits; the terminal it was drafted for is a package, not std, and isn't built.
 - [Streaming Design](STREAMING_DESIGN.md): historical proposal for HTTP bodies,
   process pipes and shared reader/writer helpers. Implemented file and stdin
   reads use [`std.io.Read`](../../spec/std/io.md); the proposal's names are placeholders.

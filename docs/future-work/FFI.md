@@ -1,12 +1,14 @@
 # Native FFI: C Providers For Host Traits
 
-Status: accepted by the owner, 2026-11-27; phase steps 1 to 4b built
-(the `{ c, js }` manifest form, the [C value table](../../spec/lang/10-modules.md#c-value-table)
-check, the C lowering with its table section, the JavaScript glue for a
-C-bound trait's `js` provider, the [header](../../spec/cli/command-line.md#c-providers)
-`hd build` writes, Wasmtime's binding, and returned handles), the rest not yet (P3);
-domain: runtime and host, CLI. Design for #2388, after the owner's
-[decisions](#decisions).
+Status: accepted by the owner, 2026-11-27, and implemented, 2026-11-28:
+phase steps 1 to 6 (the `{ c, js }` manifest form, the
+[C value table](../../spec/lang/10-modules.md#c-value-table) check, the C
+lowering with its table section, the JavaScript glue for a C-bound trait's
+`js` provider, the [header](../../spec/cli/command-line.md#c-providers)
+`hd build` writes, Wasmtime's binding, returned handles, `!` methods and
+Cranelift trampolines). Steps 7 to 10 were the terminal, which is a
+package, not std (below); no such package exists yet. The specification is
+the source of truth. Domain: runtime and host, CLI. #2388 (closed).
 
 **Changed 2026-11-27 (owner): the terminal is not std.** Std ships only
 `is_terminal` and `Command.status!` (#2382), neither of which needs FFI.
