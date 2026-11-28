@@ -75,6 +75,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: release-${{ matrix.target }}
+          # A release is rare, so its 1.4 GB of build caches only pushed
+          # main's entries out of the 10 GB limit (#2437).
+          save-if: false
       - name: Build the shipped binary
         env:
           TARGET: ${{ matrix.target }}
