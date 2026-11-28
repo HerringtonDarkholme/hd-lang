@@ -26,7 +26,7 @@
     "website:dev": "node --experimental-strip-types website/serve.ts",
     "website:e2e": "node --experimental-strip-types website/e2e.ts",
     "prepare": "git config core.hooksPath .githooks || true",
-    "check:change": "node scripts/check-change.ts"
+    "check:change": "bash scripts/hd-tools.sh check-change"
   },
   "devDependencies": {
     "@codemirror/commands": "6.11.1",

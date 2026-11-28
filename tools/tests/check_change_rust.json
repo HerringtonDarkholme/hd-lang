@@ -1,0 +1,3922 @@
+[
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"pub fn main() -> void:\\n    pass\\n\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"pub fn main() -> void:\\n    pass\\n\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"pub fn main() -> void:\\n    pass\\n\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"pub fn main() -> void:\n    pass\n\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"let x = 3;\\nlet y = 4;\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"let x = 3;\\nlet y = 4;\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"let x = 3;\\nlet y = 4;\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"let x = 3;\nlet y = 4;\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"let x = 3;\nlet y = 4;\"#);\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"let x = 3;\nlet y = 4;\"###);\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"use std.console\\nprintln(\\\"x\\\")\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"use std.console\\nprintln(\\\"x\\\")\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"use std.console\\nprintln(\\\"x\\\")\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"use std.console\nprintln(\"x\")\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"use std.console\nprintln(\"x\")\"#);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"use std.console\nprintln(\"x\")\"###);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"impl[X] Thing:\\n    pass\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"impl[X] Thing:\\n    pass\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"impl[X] Thing:\\n    pass\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"impl[X] Thing:\n    pass\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"impl[X] Thing:\n    pass\"#);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"impl[X] Thing:\n    pass\"###);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\n}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(\"pub fn main() {\\n}\\n\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(b\"pub fn main() {\\n}\\n\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\n    run(c\"pub fn main() {\\n}\\n\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r\"pub fn main() {\n}\n\");\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r#\"pub fn main() {\n}\n\"#);\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn prints() {\nrun(r###\"pub fn main() {\n}\n\"###);\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"pub fn main() -> void:\\n    pass\\n\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"pub fn main() -> void:\\n    pass\\n\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"pub fn main() -> void:\\n    pass\\n\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"pub fn main() -> void:\n    pass\n\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"let x = 3;\\nlet y = 4;\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"let x = 3;\\nlet y = 4;\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"let x = 3;\\nlet y = 4;\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"let x = 3;\nlet y = 4;\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"let x = 3;\nlet y = 4;\"#);\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"let x = 3;\nlet y = 4;\"###);\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"use std.console\\nprintln(\\\"x\\\")\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"use std.console\\nprintln(\\\"x\\\")\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"use std.console\\nprintln(\\\"x\\\")\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"use std.console\nprintln(\"x\")\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"use std.console\nprintln(\"x\")\"#);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"use std.console\nprintln(\"x\")\"###);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"impl[X] Thing:\\n    pass\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"impl[X] Thing:\\n    pass\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"impl[X] Thing:\\n    pass\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"impl[X] Thing:\n    pass\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"impl[X] Thing:\n    pass\"#);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"impl[X] Thing:\n    pass\"###);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\r\n}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(\"pub fn main() {\\n}\\n\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(b\"pub fn main() {\\n}\\n\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\n    run(c\"pub fn main() {\\n}\\n\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r\"pub fn main() {\n}\n\");\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r#\"pub fn main() {\n}\n\"#);\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\r\nfn prints() {\r\nrun(r###\"pub fn main() {\n}\n\"###);\r\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"pub fn main() -> void:\\n    pass\\n\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"pub fn main() -> void:\\n    pass\\n\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"pub fn main() -> void:\\n    pass\\n\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"pub fn main() -> void:\n    pass\n\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"let x = 3;\\nlet y = 4;\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"let x = 3;\\nlet y = 4;\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"let x = 3;\\nlet y = 4;\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"let x = 3;\nlet y = 4;\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"let x = 3;\nlet y = 4;\"#);\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"let x = 3;\nlet y = 4;\"###);\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"use std.console\\nprintln(\\\"x\\\")\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"use std.console\\nprintln(\\\"x\\\")\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"use std.console\\nprintln(\\\"x\\\")\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"use std.console\nprintln(\"x\")\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"use std.console\nprintln(\"x\")\"#);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"use std.console\nprintln(\"x\")\"###);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"impl[X] Thing:\\n    pass\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"impl[X] Thing:\\n    pass\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"impl[X] Thing:\\n    pass\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"impl[X] Thing:\n    pass\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"impl[X] Thing:\n    pass\"#);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"impl[X] Thing:\n    pass\"###);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\n    }\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(\"pub fn main() {\\n}\\n\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(b\"pub fn main() {\\n}\\n\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\n        run(c\"pub fn main() {\\n}\\n\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r\"pub fn main() {\n}\n\");\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r#\"pub fn main() {\n}\n\"#);\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\n    fn prints() {\nrun(r###\"pub fn main() {\n}\n\"###);\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"pub fn main() -> void:\\n    pass\\n\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"pub fn main() -> void:\\n    pass\\n\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"pub fn main() -> void:\\n    pass\\n\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"pub fn main() -> void:\n    pass\n\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"let x = 3;\\nlet y = 4;\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"let x = 3;\\nlet y = 4;\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"let x = 3;\\nlet y = 4;\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"let x = 3;\nlet y = 4;\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"let x = 3;\nlet y = 4;\"#);\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"let x = 3;\nlet y = 4;\"###);\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"use std.console\\nprintln(\\\"x\\\")\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"use std.console\\nprintln(\\\"x\\\")\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"use std.console\\nprintln(\\\"x\\\")\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"use std.console\nprintln(\"x\")\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"use std.console\nprintln(\"x\")\"#);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"use std.console\nprintln(\"x\")\"###);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"impl[X] Thing:\\n    pass\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"impl[X] Thing:\\n    pass\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"impl[X] Thing:\\n    pass\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"impl[X] Thing:\n    pass\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"impl[X] Thing:\n    pass\"#);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"impl[X] Thing:\n    pass\"###);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\r\n    }\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(\"pub fn main() {\\n}\\n\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(b\"pub fn main() {\\n}\\n\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\n        run(c\"pub fn main() {\\n}\\n\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r\"pub fn main() {\n}\n\");\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r#\"pub fn main() {\n}\n\"#);\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "    #[test]\r\n    fn prints() {\r\nrun(r###\"pub fn main() {\n}\n\"###);\r\n    }\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"pub fn main() -> void:\\n    pass\\n\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"pub fn main() -> void:\\n    pass\\n\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"pub fn main() -> void:\\n    pass\\n\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"pub fn main() -> void:\n    pass\n\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"let x = 3;\\nlet y = 4;\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"let x = 3;\\nlet y = 4;\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"let x = 3;\\nlet y = 4;\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"let x = 3;\nlet y = 4;\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"let x = 3;\nlet y = 4;\"#);\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"let x = 3;\nlet y = 4;\"###);\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"use std.console\\nprintln(\\\"x\\\")\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"use std.console\\nprintln(\\\"x\\\")\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"use std.console\\nprintln(\\\"x\\\")\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"use std.console\nprintln(\"x\")\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"use std.console\nprintln(\"x\")\"#);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"use std.console\nprintln(\"x\")\"###);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"impl[X] Thing:\\n    pass\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"impl[X] Thing:\\n    pass\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"impl[X] Thing:\\n    pass\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"impl[X] Thing:\n    pass\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"impl[X] Thing:\n    pass\"#);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"impl[X] Thing:\n    pass\"###);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\n\t}\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(\"pub fn main() {\\n}\\n\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(b\"pub fn main() {\\n}\\n\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\n\t    run(c\"pub fn main() {\\n}\\n\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r\"pub fn main() {\n}\n\");\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r#\"pub fn main() {\n}\n\"#);\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n\tfn prints() {\nrun(r###\"pub fn main() {\n}\n\"###);\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"pub fn main() -> void:\\n    pass\\n\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"pub fn main() -> void:\\n    pass\\n\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"pub fn main() -> void:\\n    pass\\n\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"pub fn main() -> void:\n    pass\n\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"pub fn main() -> void:\n    pass\n\"#);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"pub fn main() -> void:\n    pass\n\"###);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"let x = 3;\\nlet y = 4;\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"let x = 3;\\nlet y = 4;\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"let x = 3;\\nlet y = 4;\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"let x = 3;\nlet y = 4;\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"let x = 3;\nlet y = 4;\"#);\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"let x = 3;\nlet y = 4;\"###);\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"use std.console\\nprintln(\\\"x\\\")\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"use std.console\\nprintln(\\\"x\\\")\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"use std.console\\nprintln(\\\"x\\\")\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"use std.console\nprintln(\"x\")\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"use std.console\nprintln(\"x\")\"#);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"use std.console\nprintln(\"x\")\"###);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"impl[X] Thing:\\n    pass\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"impl[X] Thing:\\n    pass\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"impl[X] Thing:\\n    pass\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"impl[X] Thing:\n    pass\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"impl[X] Thing:\n    pass\"#);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"impl[X] Thing:\n    pass\"###);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"tests:\\n    it(\\\"a\\\"):\\n        assert(true)\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"tests:\n    it(\"a\"):\n        assert(true)\");\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      },
+      {
+        "line": 4,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"tests:\n    it(\"a\"):\n        assert(true)\"#);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"tests:\n    it(\"a\"):\n        assert(true)\"###);\r\n\t}\r\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "prints"
+      }
+    ]
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(\"pub fn main() {\\n}\\n\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(b\"pub fn main() {\\n}\\n\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\n\t    run(c\"pub fn main() {\\n}\\n\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r\"pub fn main() {\n}\n\");\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r#\"pub fn main() {\n}\n\"#);\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\r\n\tfn prints() {\r\nrun(r###\"pub fn main() {\n}\n\"###);\r\n\t}\r\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n/* unclosed/* comment */r###\"pub fn main():\n    pass\n\"###/* comment */r###\"pub fn main():\n    pass\n\"###\n\t###",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"r\"first\"'\\\"'\"pub fn main():\\n    pass\\n\"/* unclosed    }\n// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n}\r\nr\"first\"#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###\n",
+    "expected": [
+      {
+        "line": 8,
+        "name": "a"
+      },
+      {
+        "line": 8,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"}\r\n\"pub fn main():\\n    pass\\n\"'x'r###\"pub fn main():\n    pass\n\"###}\r\n/* unclosed'\\\"'r###\"pub fn main():\n    pass\n\"###/* comment */#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n'x'    }\n// \"pub fn main():\\npass\"\n'\\\"'/* unclosedb\"fn hi():\\n pass\"'\\\"'b\"fn hi():\\n pass\"'😀'r###\"bad\"#[test]\n#[ignore]\nfn b() {\n'\\\"'#[test]\n#[ignore]\nfn b() {\n",
+    "expected": [
+      {
+        "line": 15,
+        "name": "b"
+      },
+      {
+        "line": 15,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn a() {\n'😀''\\\"'r\"first\"r###\"bad\"'\\\"'###r###\"bad\"/* comment */r\"first\"/* comment */",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\nb\"fn hi():\\n pass\"###",
+    "expected": [
+      {
+        "line": 3,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"}\n'😀'\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"r###\"bad\"\"x\"r###\"pub fn main():\n    pass\n\"###'\\\"'\tb\"fn hi():\\n pass\"b\"fn hi():\\n pass\"    }\nr\"first\"#[test]\nfn a() {\n'\\\"'\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "\"x\"'\\\"' fn not_a_test() {\nb\"fn hi():\\n pass\"'\\\"'\"x\"#[test]\nfn a() {\n/* comment */'😀'    }\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n    }\n}\n/* unclosedr###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"\\b\"fn hi():\\n pass\"'\\\"''x'\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\\/* comment */\"x\"'😀'b\"fn hi():\\n pass\"}\r\nb\"fn hi():\\n pass\"r\"first\"r###\"bad\"r\"first\"\"pub fn main():\\n    pass\\n\"'x'}\r\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "\n######}\nr###\"pub fn main():\n    pass\n\"###r\"first\"r###\"bad\"'x'/* comment */#[test]\n#[ignore]\nfn b() {\n\"x\"\n\"pub fn main():\\n    pass\\n\"\"x\"\\'😀'r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "}\n    }\nr###\"bad\"'x'#[test]\n#[ignore]\nfn b() {\n'x'r###\"bad\"\"x\"#[test]\n#[ignore]\nfn b() {\nr\"first\"#[test]\n#[ignore]\nfn b() {\n    }\n'x'\tb\"fn hi():\\n pass\"\"x\"}\r\n fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'\\\"'\tr\"first\"\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###    }\n/* comment */ fn not_a_test() {\n    }\n}\n\"pub fn main():\\n    pass\\n\"r###\"bad\"#[test]\nfn a() {\n\"x\"}\r\n fn not_a_test() {\n    }\n    }\n\\b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "\\// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"###",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n/* unclosed// \"pub fn main():\\npass\"\n'😀' fn not_a_test() {\n'😀'r\"first\"'😀'b\"fn hi():\\n pass\"r###\"bad\"#[test]\n#[ignore]\nfn b() {\n'\\\"'\t'x'b\"fn hi():\\n pass\"r\"first\"'x'\"x\"// \"pub fn main():\\npass\"\n/* unclosed\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 6,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\nr\"first\"\"x\" fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\nr\"first\"// \"pub fn main():\\npass\"\nr###\"bad\"'😀'// \"pub fn main():\\npass\"\n}\n#[test]\n#[ignore]\nfn b() {\n###\t/* comment */r###\"pub fn main():\n    pass\n\"###'x'",
+    "expected": []
+  },
+  {
+    "source": "###\"x\"/* comment */// \"pub fn main():\\npass\"\n}\r\n/* unclosed#[test]\nfn a() {\nr\"first\"\"x\"r###\"pub fn main():\n    pass\n\"###'😀'\t}\r\n######/* unclosed\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"b\"fn hi():\\n pass\"}\n\t}\r\n'😀'\"pub fn main():\\n    pass\\n\"####[test]\nfn a() {\n'😀'r\"first\"#[test]\nfn a() {\nr###\"bad\"r\"first\"\"pub fn main():\\n    pass\\n\"\\\t}\n// \"pub fn main():\\npass\"\nr\"first\"r\"first\"/* comment */",
+    "expected": []
+  },
+  {
+    "source": "}\n'😀'b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "\\\\#[test]\nfn a() {\nb\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "}\n fn not_a_test() {\n/* unclosedb\"fn hi():\\n pass\"b\"fn hi():\\n pass\"}\n####[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n\\}\r\n    }\n\n\\    }\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\nr\"first\"'\\\"'r###\"pub fn main():\n    pass\n\"###/* comment */\"pub fn main():\\n    pass\\n\"\"x\" fn not_a_test() {\n\"x\"'\\\"'\"pub fn main():\\n    pass\\n\"/* comment */    }\n\\#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 4,
+        "name": "b"
+      },
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'\\\"'}\n###/* unclosed\"pub fn main():\\n    pass\\n\"'😀''\\\"'",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'\\r\"first\"/* unclosed/* comment */#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"''\\\"'// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"### fn not_a_test() {\nb\"fn hi():\\n pass\"\t\nr\"first\"###}\r\n}\n###b\"fn hi():\\n pass\"r\"first\" fn not_a_test() {\n}\r\n\"x\"/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "    }\n    }\n/* unclosed'x'}\r\n#[test]\nfn a() {\n#[test]\nfn a() {\n'\\\"'r###\"bad\"'x'b\"fn hi():\\n pass\"\\/* unclosedr\"first\"'x'// \"pub fn main():\\npass\"\n'\\\"'/* unclosed}\r\n#[test]\n#[ignore]\nfn b() {\n/* unclosed\"x\"'x'b\"fn hi():\\n pass\"/* comment */",
+    "expected": []
+  },
+  {
+    "source": "'😀'\t}\r\nr###\"bad\"r###\"bad\"/* comment */r###\"bad\"#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"}\n// \"pub fn main():\\npass\"\n fn not_a_test() {\n// \"pub fn main():\\npass\"\n'😀' fn not_a_test() {\n'\\\"'r###\"bad\"'\\\"'/* unclosedb\"fn hi():\\n pass\"b\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###}\r\n\t",
+    "expected": []
+  },
+  {
+    "source": "\\}\n'\\\"'/* comment */'\\\"'#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"\"x\"'x'###r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n/* unclosed#[test]\n#[ignore]\nfn b() {\n/* comment *//* comment */\\// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###    }\n'\\\"'\n",
+    "expected": [
+      {
+        "line": 8,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "/* comment */\\#[test]\n#[ignore]\nfn b() {\n    }\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "'😀'    }\n'😀'\\ fn not_a_test() {\n}\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n'\\\"'}\r\n'😀'###/* unclosedr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n\n}\r\n fn not_a_test() {\n/* comment */\tr\"first\"}\r\n/* unclosed/* unclosed\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\n'😀'b\"fn hi():\\n pass\"'😀'/* comment */#[test]\nfn a() {\n\\\\'😀''😀'\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "}\n'😀'// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'}\n###\\}\n/* comment */\\    }\n\\/* unclosed/* comment */###\"x\"'\\\"''\\\"''😀'",
+    "expected": []
+  },
+  {
+    "source": "\\#[test]\nfn a() {\n\n}\r\n\t}\nr###\"pub fn main():\n    pass\n\"###\\'😀'\"x\"'\\\"'\"pub fn main():\\n    pass\\n\"r###\"bad\"\t/* comment */\"x\" fn not_a_test() {\n}\n\\}\r\n/* unclosed    }\nb\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n'😀'r###\"bad\"\nr\"first\"\"x\"r###\"bad\"###r###\"bad\"r###\"pub fn main():\n    pass\n\"###/* unclosed'\\\"'b\"fn hi():\\n pass\"r###\"bad\"",
+    "expected": [
+      {
+        "line": 6,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"r###\"bad\"\t\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"'😀'\"pub fn main():\\n    pass\\n\"\t\n/* unclosed\t\"x\"    }\n\"x\"\t",
+    "expected": []
+  },
+  {
+    "source": "    }\n#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###'x''\\\"'#[test]\n#[ignore]\nfn b() {\n'x''😀'// \"pub fn main():\\npass\"\n###}\r\n###'x'b\"fn hi():\\n pass\"/* comment */'😀'\"x\"'x'}\r\n###'😀'",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 14,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'😀'###r###\"pub fn main():\n    pass\n\"####[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\nr###\"bad\"'x'\t// \"pub fn main():\\npass\"\nr\"first\"r###\"bad\"}\r\n\"x\"###",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###}\r\n}\n\"pub fn main():\\n    pass\\n\"r###\"bad\"}\n}\n\tr###\"pub fn main():\n    pass\n\"###'x'\t'\\\"'/* unclosed###}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\\'x'#[test]\nfn a() {\n'\\\"'#[test]\n#[ignore]\nfn b() {\n\n\tr###\"pub fn main():\n    pass\n\"###}\r\n}\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "}\n\\'x'\\'\\\"'    }\n    }\nr###\"bad\"\"pub fn main():\\n    pass\\n\"\n'x'r\"first\"}\r\n\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n'😀'\"pub fn main():\\n    pass\\n\"'x'\t#[test]\n#[ignore]\nfn b() {\n\"x\"}\r\n/* unclosedb\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n}\r\nr\"first\"\"x\"\n#[test]\nfn a() {\n/* unclosed/* unclosed'😀'\t",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "    }\n'😀'// \"pub fn main():\\npass\"\n'\\\"'b\"fn hi():\\n pass\"'x'r###\"bad\"\\/* comment */r###\"bad\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "'x'/* comment */r###\"pub fn main():\n    pass\n\"###}\r\nr###\"pub fn main():\n    pass\n\"###/* comment */'x'#[test]\nfn a() {\nr\"first\"\t'😀'b\"fn hi():\\n pass\"###'😀'",
+    "expected": []
+  },
+  {
+    "source": "'😀'b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\nr###\"bad\"}\n/* comment */ fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"}\r\n}\r\n fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###\"x\"r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"\nr###\"bad\"b\"fn hi():\\n pass\"###    }\n/* comment */}\r\nb\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 8,
+        "name": "b"
+      },
+      {
+        "line": 10,
+        "name": "b"
+      },
+      {
+        "line": 12,
+        "name": "b"
+      },
+      {
+        "line": 15,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "}\r\n\\r###\"pub fn main():\n    pass\n\"###\n#[test]\nfn a() {\n'😀''😀''\\\"''😀'r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\n\\}\r\n/* unclosed\t'x''x'\t",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"}\n\n/* unclosed    }\n\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"'x''😀'r###\"bad\"\t\\",
+    "expected": [
+      {
+        "line": 8,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n}\n}\r\nb\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n/* comment */###\n\\### fn not_a_test() {\n###/* unclosed",
+    "expected": [
+      {
+        "line": 3,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\t\\\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\nr###\"bad\"'\\\"'\\\\",
+    "expected": []
+  },
+  {
+    "source": "\n#[test]\nfn a() {\n fn not_a_test() {\nr\"first\"/* unclosed\"pub fn main():\\n    pass\\n\"}\r\n###'😀'\n}\n    }\n\t}\r\n###\t'\\\"'\n",
+    "expected": [
+      {
+        "line": 5,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "}\n}\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"// \"pub fn main():\\npass\"\n}\r\nr\"first\"}\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n'x'/* unclosed'x'\t#[test]\nfn a() {\n fn not_a_test() {\nr###\"bad\"\"pub fn main():\\n    pass\\n\"/* comment */ fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\n\"pub fn main():\\n    pass\\n\"r###\"bad\"\"x\"#[test]\n#[ignore]\nfn b() {\n\\'\\\"''😀'    }\n}\n'😀'/* unclosedr###\"bad\"\t#[test]\nfn a() {\n/* comment */#[test]\n#[ignore]\nfn b() {\n'😀'\t/* unclosed#[test]\nfn a() {\n\"x\"/* comment */'😀'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"\tr###\"bad\"#[test]\nfn a() {\n'x''😀''\\\"'\"x\"'x'}\r\n fn not_a_test() {\n// \"pub fn main():\\npass\"\nr\"first\"    }\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"r###\"bad\"\"x\"b\"fn hi():\\n pass\"'x''😀'r###\"bad\"\\'x'",
+    "expected": []
+  },
+  {
+    "source": "\tb\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n    }\nr###\"pub fn main():\n    pass\n\"###    }\n\\/* comment */",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n\n\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"r\"first\"\"x\"r\"first\"/* comment */\n    }\n}\r\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\\r###\"pub fn main():\n    pass\n\"####[test]\nfn a() {\n/* unclosed fn not_a_test() {\n'\\\"'\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'😀'}\n\"pub fn main():\\n    pass\\n\"/* unclosed'x'}\n}\r\nr###\"pub fn main():\n    pass\n\"###}\r\n###/* unclosed/* comment */\\'😀'// \"pub fn main():\\npass\"\n###\t",
+    "expected": []
+  },
+  {
+    "source": "}\nr###\"pub fn main():\n    pass\n\"###/* unclosed\\r\"first\"#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n    }\nb\"fn hi():\\n pass\"r\"first\"/* unclosedr###\"pub fn main():\n    pass\n\"###}\n}\n/* unclosed#[test]\n#[ignore]\nfn b() {\n\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###/* comment */#[test]\nfn a() {\n fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"}\r\n",
+    "expected": [
+      {
+        "line": 27,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\"x\" fn not_a_test() {\n\n\"x\"\"x\"/* comment */}\n###\"x\"    }\n#[test]\n#[ignore]\nfn b() {\n\\    }\n\"pub fn main():\\n    pass\\n\"\"x\"}\n",
+    "expected": [
+      {
+        "line": 9,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n fn not_a_test() {\nr\"first\"r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n fn not_a_test() {\nr\"first\"'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n### fn not_a_test() {\n\"x\"// \"pub fn main():\\npass\"\n    }\n\\\t\"x\"###",
+    "expected": []
+  },
+  {
+    "source": "'x''x'###/* comment */\t\"x\"    }\n'\\\"'\"x\"// \"pub fn main():\\npass\"\nr\"first\"#[test]\n#[ignore]\nfn b() {\n'\\\"'r\"first\"\"pub fn main():\\n    pass\\n\"}\r\n}\r\n\t}\n",
+    "expected": []
+  },
+  {
+    "source": "/* unclosedb\"fn hi():\\n pass\"\"x\"###    }\n###'😀'#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n\"x\"r###\"bad\"    }\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###r\"first\" fn not_a_test() {\n fn not_a_test() {\n'😀'    }\n###\n\"x\"'\\\"'/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "'x'\n/* comment */'x'\\}\r\nb\"fn hi():\\n pass\"r\"first\"/* comment */'😀'\"x\"\"x\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"/* unclosed}\r\n// \"pub fn main():\\npass\"\n\\}\nb\"fn hi():\\n pass\"\t'😀''x' fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'x'}\n/* unclosedr###\"pub fn main():\n    pass\n\"###}\n}\n    }\nr###\"pub fn main():\n    pass\n\"###'\\\"'\n",
+    "expected": []
+  },
+  {
+    "source": "}\n#[test]\nfn a() {\n/* unclosed'x''😀'// \"pub fn main():\\npass\"\n/* comment */// \"pub fn main():\\npass\"\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###r\"first\"'x'/* comment */r###\"pub fn main():\n    pass\n\"###}\r\n'😀'/* comment *//* comment */r\"first\"}\r\n'x'#[test]\nfn a() {\nr###\"bad\"",
+    "expected": [
+      {
+        "line": 8,
+        "name": "a"
+      },
+      {
+        "line": 10,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn a() {\nb\"fn hi():\\n pass\"/* unclosed/* comment */",
+    "expected": [
+      {
+        "line": 3,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "'\\\"'\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n###'😀'r###\"bad\"r\"first\"\\r\"first\"#[test]\n#[ignore]\nfn b() {\n###b\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 7,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "'😀'/* comment */r###\"pub fn main():\n    pass\n\"###\"x\"r###\"bad\"'x'\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\n\t// \"pub fn main():\\npass\"\n\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "'x'b\"fn hi():\\n pass\" fn not_a_test() {\n#[test]\nfn a() {\n#[test]\nfn a() {\n\"x\"'😀'############\\",
+    "expected": []
+  },
+  {
+    "source": "\"x\"#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"r\"first\"###\\",
+    "expected": []
+  },
+  {
+    "source": "    }\n\"x\"###/* unclosed###/* comment */ fn not_a_test() {\nr\"first\"/* unclosedr###\"bad\"######'\\\"'r###\"pub fn main():\n    pass\n\"###'😀'/* unclosed}\r\nr\"first\"/* unclosed\"x\"}\r\n\\'\\\"'r\"first\"r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "\t'\\\"''x'b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed\\",
+    "expected": []
+  },
+  {
+    "source": "}\n",
+    "expected": []
+  },
+  {
+    "source": "'x'r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###}\r\n\nr###\"bad\"/* unclosed\"x\"r\"first\"}\n\"x\"#[test]\nfn a() {\n/* comment */r###\"pub fn main():\n    pass\n\"###    }\nb\"fn hi():\\n pass\"'😀'#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###\n'\\\"'r\"first\"\"x\"\t'😀''\\\"'###",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n\t\n###/* unclosed\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n    }\n\"x\"/* unclosed}\r\n'\\\"' fn not_a_test() {\n/* unclosed#[test]\nfn a() {\n\"x\"#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "'😀''\\\"'",
+    "expected": []
+  },
+  {
+    "source": "    }\n#[test]\n#[ignore]\nfn b() {\n'x'/* comment */'\\\"'// \"pub fn main():\\npass\"\n}\r\n\"x\"/* comment */'\\\"'/* comment */b\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###/* unclosedr###\"bad\"",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n/* unclosedr###\"bad\"/* comment */r###\"pub fn main():\n    pass\n\"###'\\\"'### fn not_a_test() {\nb\"fn hi():\\n pass\"}\n\\// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###'\\\"'r###\"bad\"###b\"fn hi():\\n pass\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "}\n/* comment *//* comment */\\'😀'}\r\n\\b\"fn hi():\\n pass\"}\r\nb\"fn hi():\\n pass\"}\r\n fn not_a_test() {\n###",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'r\"first\"\n'x' fn not_a_test() {\n}\r\n\n\tr###\"bad\"}\r\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "'x' fn not_a_test() {\n\"x\"r\"first\"/* unclosed'x'// \"pub fn main():\\npass\"\nr###\"bad\"/* unclosed// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###'😀'\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "/* unclosedb\"fn hi():\\n pass\"r\"first\"r###\"pub fn main():\n    pass\n\"######    }\n'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "'x'#[test]\nfn a() {\nr\"first\"\n// \"pub fn main():\\npass\"\n\"x\"\n\"x\" fn not_a_test() {\n#[test]\nfn a() {\n\"x\"b\"fn hi():\\n pass\"'\\\"'b\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\"\\r###\"bad\"r###\"bad\"r\"first\"\"x\"",
+    "expected": [
+      {
+        "line": 9,
+        "name": "a"
+      },
+      {
+        "line": 9,
+        "name": "a"
+      },
+      {
+        "line": 9,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n/* unclosed/* unclosed\"x\" fn not_a_test() {\n    }\n}\r\n// \"pub fn main():\\npass\"\n\\###}\r\n\n    }\n\nb\"fn hi():\\n pass\"\"x\"// \"pub fn main():\\npass\"\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\n'😀'\n\t",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"'\\\"'#[test]\n#[ignore]\nfn b() {\n\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n// \"pub fn main():\\npass\"\n'x'\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "\n/* unclosedr\"first\"#[test]\n#[ignore]\nfn b() {\n/* comment */r###\"bad\"#[test]\nfn a() {\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"'x'\t/* comment */// \"pub fn main():\\npass\"\n    }\n\\'😀''x'\\###r\"first\"'x'",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */'😀''😀'}\n fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n    }\n#[test]\n#[ignore]\nfn b() {\n/* unclosedb\"fn hi():\\n pass\"\\r###\"pub fn main():\n    pass\n\"######'😀'// \"pub fn main():\\npass\"\n\t'\\\"'r###\"pub fn main():\n    pass\n\"###'😀'}\r\n#[test]\nfn a() {\n/* comment */// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\n\\r###\"bad\"#[test]\nfn a() {\n}\n'x''😀' fn not_a_test() {\n'😀'#[test]\nfn a() {\nr\"first\"r###\"pub fn main():\n    pass\n\"###r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "/* comment */r###\"bad\"r\"first\"}\n    }\n/* comment */}\r\n\\r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n'x'}\r\nb\"fn hi():\\n pass\"###    }\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"#[test]\nfn a() {\n/* comment */'😀' fn not_a_test() {\n'😀'\\/* unclosed\n'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "/* comment */\n\"pub fn main():\\n    pass\\n\"\tr\"first\"r###\"bad\"\t    }\n}\nb\"fn hi():\\n pass\"'x'\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\"x\"r\"first\"\t\"x\"r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n    }\n\n/* comment *//* comment */'😀''\\\"''x'",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n###r\"first\"/* unclosed/* unclosed/* unclosed'x'// \"pub fn main():\\npass\"\n}\r\n}\r\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n/* comment */b\"fn hi():\\n pass\"'😀' fn not_a_test() {\n'😀''😀'#[test]\n#[ignore]\nfn b() {\n",
+    "expected": [
+      {
+        "line": 9,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "/* comment */r\"first\"r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n}\n fn not_a_test() {\n### fn not_a_test() {\n###",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'#[test]\nfn a() {\n/* comment */// \"pub fn main():\\npass\"\n/* comment */b\"fn hi():\\n pass\"    }\n\"pub fn main():\\n    pass\\n\"'\\\"'b\"fn hi():\\n pass\"'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "}\r\n// \"pub fn main():\\npass\"\n'😀''\\\"'",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'\t'😀'###r###\"pub fn main():\n    pass\n\"###}\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"######",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"r###\"bad\"/* comment */r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\nr\"first\"'😀''x''x'/* comment */",
+    "expected": []
+  },
+  {
+    "source": "'😀'// \"pub fn main():\\npass\"\n'\\\"'\"x\"r\"first\"/* unclosed'x'####[test]\nfn a() {\n\t",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###'x'\t/* unclosed    }\n/* unclosed#[test]\n#[ignore]\nfn b() {\n\t\t\\\"pub fn main():\\n    pass\\n\"/* unclosed'😀'",
+    "expected": []
+  },
+  {
+    "source": "}\n\n\\'😀'\\\t}\nr###\"pub fn main():\n    pass\n\"###/* comment */b\"fn hi():\\n pass\"'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "/* comment */\n/* unclosed\\// \"pub fn main():\\npass\"\n'x'}\n\t\t\t\n#[test]\nfn a() {\n    }\n#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n    }\n\"pub fn main():\\n    pass\\n\"\t",
+    "expected": [
+      {
+        "line": 12,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\\'x'\t}\r\n'😀'\"pub fn main():\\n    pass\\n\"    }\n// \"pub fn main():\\npass\"\n\nr###\"bad\"\\    }\n    }\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"\\// \"pub fn main():\\npass\"\n\n\"pub fn main():\\n    pass\\n\"}\r\n###r\"first\"b\"fn hi():\\n pass\"\\r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\n/* comment */#[test]\nfn a() {\n\\}\n\"x\"\"x\"",
+    "expected": []
+  },
+  {
+    "source": "}\r\n}\n'😀'###/* comment */r\"first\"r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n/* unclosed/* comment */#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n\nr###\"bad\"#[test]\nfn a() {\n###\\}\n#[test]\nfn a() {\n/* comment */b\"fn hi():\\n pass\"/* unclosed/* comment */#[test]\n#[ignore]\nfn b() {\n",
+    "expected": [
+      {
+        "line": 20,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "'😀'\t// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"\n}\n\t",
+    "expected": []
+  },
+  {
+    "source": "###'x''😀'/* comment */ fn not_a_test() {\n\\/* unclosed#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###}\n\\    }\n'x'}\r\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\n'\\\"'\t/* unclosed#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n###// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"'😀'}\n\t\"x\"r\"first\"// \"pub fn main():\\npass\"\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 12,
+        "name": "b"
+      },
+      {
+        "line": 16,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n\"x\"#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"'\\\"'#[test]\n#[ignore]\nfn b() {\nr###\"bad\"    }\n fn not_a_test() {\n\t}\r\nr###\"bad\"// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n    }\nb\"fn hi():\\n pass\"/* comment */r\"first\"\t\\#[test]\n#[ignore]\nfn b() {\n'\\\"'",
+    "expected": [
+      {
+        "line": 15,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "/* unclosed}\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "}\r\n'\\\"'// \"pub fn main():\\npass\"\n    }\n/* unclosed    }\n'\\\"'}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\" fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed}\r\n}\nb\"fn hi():\\n pass\"\"x\"'😀'b\"fn hi():\\n pass\"}\r\n\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"}\n'x'\t'x'\\###    }\n/* unclosed    }\n",
+    "expected": []
+  },
+  {
+    "source": "\nr###\"pub fn main():\n    pass\n\"###}\r\n#[test]\n#[ignore]\nfn b() {\n\"x\"    }\n    }\n#[test]\nfn a() {\n\"x\" fn not_a_test() {\n\"x\"/* unclosed\"pub fn main():\\n    pass\\n\"'😀'\n",
+    "expected": [
+      {
+        "line": 13,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "###b\"fn hi():\\n pass\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed#[test]\n#[ignore]\nfn b() {\n####[test]\nfn a() {\n#[test]\nfn a() {\n\"x\" fn not_a_test() {\n'😀'\\}\r\n/* unclosed\"x\"\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n\\/* unclosed'\\\"'b\"fn hi():\\n pass\"}\r\n}\n'😀'\t/* comment */#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\"    }\n    }\n// \"pub fn main():\\npass\"\n\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n'😀'}\n// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###'\\\"'\"x\"\tr###\"bad\"}\n// \"pub fn main():\\npass\"\n\\ fn not_a_test() {\n'x'}\r\n\t'\\\"''x'\\#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###}\r\n/* unclosed#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\n}\n'x'/* comment */'\\\"'#[test]\nfn a() {\n\tr###\"pub fn main():\n    pass\n\"### fn not_a_test() {\nb\"fn hi():\\n pass\"#[test]\nfn a() {\n#[test]\nfn a() {\n###\"x\"'\\\"'#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "\t\\r###\"pub fn main():\n    pass\n\"###/* unclosedb\"fn hi():\\n pass\"\"x\"\"x\"}\r\n\"x\"#[test]\nfn a() {\n fn not_a_test() {\n'😀'// \"pub fn main():\\npass\"\n'\\\"'#[test]\nfn a() {\n fn not_a_test() {\nb\"fn hi():\\n pass\" fn not_a_test() {\n\\}\r\n",
+    "expected": []
+  },
+  {
+    "source": "}\n'😀'r###\"bad\"    }\n// \"pub fn main():\\npass\"\n'😀'r###\"bad\"'x'}\n\"pub fn main():\\n    pass\\n\"/* comment */r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###r###\"bad\"/* comment */#[test]\nfn a() {\n/* comment */r\"first\"\"pub fn main():\\n    pass\\n\"}\n\t/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "'😀'    }\n}\r\n####[test]\nfn a() {\n'😀'b\"fn hi():\\n pass\"    }\nb\"fn hi():\\n pass\"\"x\"/* unclosed/* unclosedr###\"pub fn main():\n    pass\n\"###r\"first\"\"pub fn main():\\n    pass\\n\"/* comment */r###\"bad\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"' fn not_a_test() {\n/* comment */#[test]\nfn a() {\n'😀'    }\n\"pub fn main():\\n    pass\\n\"}\n/* unclosed}\nr###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n'\\\"'###r\"first\"/* unclosedr###\"pub fn main():\n    pass\n\"###\t\"x\"/* comment */###'\\\"'}\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"/* unclosed// \"pub fn main():\\npass\"\n\"x\"\\\\'x'// \"pub fn main():\\npass\"\n\"x\"/* comment */\\\"pub fn main():\\n    pass\\n\"\t\"pub fn main():\\n    pass\\n\"/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "}\n",
+    "expected": []
+  },
+  {
+    "source": "\n}\n'x' fn not_a_test() {\n// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\n/* unclosed}\n// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n'x'/* unclosed// \"pub fn main():\\npass\"\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\t/* comment */#[test]\nfn a() {\n\"x\"#[test]\n#[ignore]\nfn b() {\n'\\\"'\n'x'",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"}\n\\\"x\"\\\t// \"pub fn main():\\npass\"\n\t\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n}\r\n\t'x'b\"fn hi():\\n pass\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n\"x\"// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n####[test]\nfn a() {\n    }\nr###\"pub fn main():\n    pass\n\"###r###\"bad\"###'x'#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"    }\n'\\\"'###\"x\"b\"fn hi():\\n pass\"r###\"bad\"'😀'\"x\"",
+    "expected": [
+      {
+        "line": 10,
+        "name": "b"
+      },
+      {
+        "line": 14,
+        "name": "b"
+      },
+      {
+        "line": 15,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'😀'\tr###\"bad\"\n####[test]\nfn a() {\n'😀'}\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n'x' fn not_a_test() {\nb\"fn hi():\\n pass\"\\/* comment */\"x\"/* unclosed#[test]\n#[ignore]\nfn b() {\n\\b\"fn hi():\\n pass\"r###\"bad\"/* unclosed",
+    "expected": [
+      {
+        "line": 4,
+        "name": "a"
+      },
+      {
+        "line": 7,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "}\r\nr\"first\"\"x\"'😀'#[test]\n#[ignore]\nfn b() {\nr###\"bad\"}\r\n/* unclosed/* unclosed// \"pub fn main():\\npass\"\n    }\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###}\r\n fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n}\r\n###\"x\"/* unclosed###// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"\\#[test]\nfn a() {\n}\n'😀'\"x\"}\nr###\"bad\"// \"pub fn main():\\npass\"\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"b\"fn hi():\\n pass\"}\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"###'x'// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n    }\n#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n/* unclosed'\\\"''\\\"'// \"pub fn main():\\npass\"\n###// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n\\b\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n###    }\n###'\\\"'r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 3,
+        "name": "a"
+      },
+      {
+        "line": 7,
+        "name": "a"
+      },
+      {
+        "line": 9,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"'x'// \"pub fn main():\\npass\"\n\"x\"#[test]\n#[ignore]\nfn b() {\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "    }\n/* unclosed}\r\n fn not_a_test() {\nr###\"bad\"'\\\"'\n\t#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###}\nb\"fn hi():\\n pass\"/* comment */\n// \"pub fn main():\\npass\"\n fn not_a_test() {\n\t}\r\n\"x\"r###\"pub fn main():\n    pass\n\"###\"x\"/* unclosed",
+    "expected": [
+      {
+        "line": 15,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\"x\"// \"pub fn main():\\npass\"\n\\r###\"bad\" fn not_a_test() {\n###",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###}\r\n fn not_a_test() {\n\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n'😀'    }\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n\t'x'b\"fn hi():\\n pass\"\\ fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\n###// \"pub fn main():\\npass\"\n\\\"x\"###r\"first\"\n/* unclosed#[test]\nfn a() {\n}\n'x'r###\"bad\"#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"",
+    "expected": [
+      {
+        "line": 4,
+        "name": "a"
+      },
+      {
+        "line": 21,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n}\r\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"\"x\"\t    }\nr\"first\"\\'😀'\"x\"/* unclosedb\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\nr###\"bad\"/* comment */#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"/* unclosed\nr###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n\n}\n'x'r\"first\"}\n\"x\" fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"r###\"bad\"r\"first\"'\\\"'    }\n'x'// \"pub fn main():\\npass\"\n\n/* unclosed'😀'\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "}\n'😀''x''x'r\"first\"#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n'x'/* unclosed}\r\nb\"fn hi():\\n pass\"/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"'\\\"'/* comment */#[test]\nfn a() {\n}\r\n}\r\n#[test]\n#[ignore]\nfn b() {\n\tr\"first\"r###\"pub fn main():\n    pass\n\"###}\n}\r\n'😀'/* unclosedb\"fn hi():\\n pass\" fn not_a_test() {\n",
+    "expected": [
+      {
+        "line": 8,
+        "name": "b"
+      },
+      {
+        "line": 12,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "}\r\nr###\"bad\"}\n#[test]\n#[ignore]\nfn b() {\n\"x\"\t}\nr\"first\"r\"first\" fn not_a_test() {\n// \"pub fn main():\\npass\"\n\\\"x\"'x'/* comment */#[test]\n#[ignore]\nfn b() {\n/* unclosed    }\n}\n\"x\"#[test]\nfn a() {\nr###\"bad\"/* unclosedr###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\nr###\"bad\"'😀''\\\"''😀'}\r\n    }\n###",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"'\\\"'\"x\"\\}\r\n'\\\"'}\n    }\n'x'// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n###",
+    "expected": []
+  },
+  {
+    "source": "\n/* comment */'😀''\\\"'}\r\n// \"pub fn main():\\npass\"\n###'x'###\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "####[test]\n#[ignore]\nfn b() {\nr###\"bad\"b\"fn hi():\\n pass\"#[test]\nfn a() {\n\n\"pub fn main():\\n    pass\\n\"###'\\\"'\t\"x\"}\r\n\"x\"r\"first\"\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"\n#[test]\n#[ignore]\nfn b() {\n'x'}\r\n'😀'\t###b\"fn hi():\\n pass\"b\"fn hi():\\n pass\"b\"fn hi():\\n pass\"'\\\"'/* comment */b\"fn hi():\\n pass\"}\nr###\"pub fn main():\n    pass\n\"###r\"first\"r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"    }\n\nr\"first\"",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 9,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\t}\r\n    }\nr###\"bad\"\n\t#[test]\n#[ignore]\nfn b() {\n\tr###\"pub fn main():\n    pass\n\"###}\n fn not_a_test() {\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###\t'\\\"'\"pub fn main():\\n    pass\\n\"'\\\"'}\r\n'\\\"'\\\\b\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 13,
+        "name": "b"
+      },
+      {
+        "line": 14,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n/* comment */\t#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\nr###\"bad\"/* comment */b\"fn hi():\\n pass\"'\\\"'#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"#[test]\nfn a() {\n'x'// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\nr###\"bad\"\tr###\"pub fn main():\n    pass\n\"###'😀'\n\t\tr###\"bad\"    }\n// \"pub fn main():\\npass\"\n\t#[test]\n#[ignore]\nfn b() {\n}\r\nr###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"'😀'r###\"bad\"}\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n\n fn not_a_test() {\n\"x\"// \"pub fn main():\\npass\"\n\\// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\n'x'/* unclosed}\n",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'x'####[test]\n#[ignore]\nfn b() {\n/* comment */ fn not_a_test() {\n'x'r###\"bad\"}\r\nr###\"bad\"\\/* comment */b\"fn hi():\\n pass\"/* unclosed}\r\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment *//* comment */r###\"pub fn main():\n    pass\n\"###r\"first\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"'😀'#[test]\nfn a() {\nb\"fn hi():\\n pass\"r###\"bad\"r\"first\"r\"first\"'😀'r###\"bad\"r###\"bad\"b\"fn hi():\\n pass\"}\n}\r\nr\"first\"r###\"pub fn main():\n    pass\n\"###}\n// \"pub fn main():\\npass\"\n}\n#[test]\nfn a() {\n/* comment *//* comment */r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n\n",
+    "expected": [
+      {
+        "line": 12,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "/* comment */\"pub fn main():\\n    pass\\n\"    }\n}\r\n// \"pub fn main():\\npass\"\n}\nr###\"pub fn main():\n    pass\n\"###    }\n\n\"pub fn main():\\n    pass\\n\"r\"first\"// \"pub fn main():\\npass\"\n\\",
+    "expected": []
+  },
+  {
+    "source": "\t\"pub fn main():\\n    pass\\n\"}\r\n    }\n/* unclosed}\n/* comment */ fn not_a_test() {\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "'😀'\n####[test]\nfn a() {\n\"x\"r###\"bad\"\"x\"// \"pub fn main():\\npass\"\n### fn not_a_test() {\n'\\\"'}\r\n#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'r\"first\"}\r\n'\\\"'\"x\"#[test]\nfn a() {\n#[test]\nfn a() {\n###    }\nr\"first\"\"pub fn main():\\n    pass\\n\"'x'r###\"pub fn main():\n    pass\n\"###\"x\"/* comment */\t    }\n/* unclosed}\r\n}\r\n}\n'😀'r###\"bad\"    }\n",
+    "expected": [
+      {
+        "line": 7,
+        "name": "a"
+      },
+      {
+        "line": 7,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "'😀'}\r\nr###\"bad\"#[test]\nfn a() {\n#[test]\nfn a() {\n'x'\"pub fn main():\\n    pass\\n\"\\\n#[test]\n#[ignore]\nfn b() {\n\nr###\"bad\"\n#[test]\nfn a() {\n}\r\n'😀'",
+    "expected": [
+      {
+        "line": 6,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "/* unclosed\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"\"x\"\t\"x\"}\n/* comment */ fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###}\r\n// \"pub fn main():\\npass\"\n}\n}\r\n// \"pub fn main():\\npass\"\n\\\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "\tr\"first\"}\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n\\/* unclosed\tb\"fn hi():\\n pass\"}\n}\n}\r\nb\"fn hi():\\n pass\"}\n// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"###\n// \"pub fn main():\\npass\"\n'\\\"'r###\"bad\"'😀'#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###}\r\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"}\n/* comment */ fn not_a_test() {\n'\\\"'r\"first\"\"x\" fn not_a_test() {\nb\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\nr###\"bad\"\n/* comment *//* unclosed\\// \"pub fn main():\\npass\"\n/* comment */b\"fn hi():\\n pass\" fn not_a_test() {\n    }\n\\r###\"pub fn main():\n    pass\n\"###/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n'😀'}\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n'😀'/* comment */r###\"bad\"/* comment */r###\"pub fn main():\n    pass\n\"###r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\"x\"'😀''x''😀'\n/* unclosed#[test]\nfn a() {\nr###\"bad\"}\nr###\"pub fn main():\n    pass\n\"###\t#[test]\n#[ignore]\nfn b() {\n}\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"\tr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"'x'",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n\t#[test]\n#[ignore]\nfn b() {\n'x'/* unclosed'x'\"pub fn main():\\n    pass\\n\"\t\\#[test]\nfn a() {\nr###\"bad\"\n#[test]\nfn a() {\n'😀'}\n'😀'",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"\\b\"fn hi():\\n pass\"'x'\"x\"'😀'\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"}\r\n'😀'\\### fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "\\r\"first\"#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"}\n\"x\"\t'\\\"'#[test]\n#[ignore]\nfn b() {\n/* unclosed'😀''😀'// \"pub fn main():\\npass\"\nr###\"bad\"'😀'r###\"pub fn main():\n    pass\n\"###/* comment */\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"######r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n\\r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n\t/* unclosed/* unclosed\n\"pub fn main():\\n    pass\\n\"\\\n\t\"pub fn main():\\n    pass\\n\"/* comment */",
+    "expected": []
+  },
+  {
+    "source": "}\r\nr###\"pub fn main():\n    pass\n\"###\\#[test]\nfn a() {\n    }\n'\\\"' fn not_a_test() {\n\n#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"#[test]\nfn a() {\n/* comment */#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n}\r\n",
+    "expected": [
+      {
+        "line": 12,
+        "name": "b"
+      },
+      {
+        "line": 16,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'x'r\"first\"\\#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "####[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\n/* comment */###/* comment */}\r\n'x'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"r\"first\"b\"fn hi():\\n pass\"#[test]\nfn a() {\n\tr###\"bad\"\n}\r\n// \"pub fn main():\\npass\"\n fn not_a_test() {\nr\"first\"r\"first\"}\n\"pub fn main():\\n    pass\\n\"'😀'r###\"pub fn main():\n    pass\n\"###/* comment */'x'r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "'😀'\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\nb\"fn hi():\\n pass\"#[test]\nfn a() {\n/* unclosed#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"}\r\n/* comment */'😀'// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"}\r\n\n\t\t'x'    }\n'x'\"x\" fn not_a_test() {\nr\"first\"\"x\"\tr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "####[test]\n#[ignore]\nfn b() {\n    }\nb\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\"r\"first\"'x'\n\n'\\\"''x'}\n###'x'\\",
+    "expected": []
+  },
+  {
+    "source": "\\}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\\\n    }\n/* comment */####[test]\nfn a() {\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "/* comment */'x'}\n\"pub fn main():\\n    pass\\n\"    }\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\n\n\"pub fn main():\\n    pass\\n\"'\\\"'b\"fn hi():\\n pass\"/* comment */\nr###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n fn not_a_test() {\n/* comment */\n}\n######}\nr\"first\"}\r\n\"x\"/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "}\n\nr###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"r###\"bad\"\\ fn not_a_test() {\n\\\t'\\\"''\\\"'\"pub fn main():\\n    pass\\n\"'😀'",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###/* comment */}\r\n",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n\"x\"#[test]\n#[ignore]\nfn b() {\n}\r\n/* comment */b\"fn hi():\\n pass\"\t}\nr###\"bad\"#[test]\nfn a() {\n fn not_a_test() {\n###}\nr###\"bad\"'😀'}\n'😀'    }\n}\n/* unclosed/* comment */\"x\"b\"fn hi():\\n pass\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "###    }\n###b\"fn hi():\\n pass\"/* unclosedr###\"bad\"\\#[test]\nfn a() {\n\t\"pub fn main():\\n    pass\\n\"'x'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"\t\t#[test]\nfn a() {\n\n###'\\\"''\\\"'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"#[test]\nfn a() {\n// \"pub fn main():\\npass\"\nr###\"bad\"'x'r\"first\"#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "\\\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"}\r\nr\"first\"r###\"bad\"\\'😀''\\\"''x'}\r\n",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\nr###\"bad\" fn not_a_test() {\nr###\"bad\"\n\t#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n}\r\n#[test]\nfn a() {\n/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "/* comment */r###\"bad\" fn not_a_test() {\n// \"pub fn main():\\npass\"\n fn not_a_test() {\n\"x\"    }\n###r###\"bad\"r\"first\"/* comment */}\n// \"pub fn main():\\npass\"\n}\n\"pub fn main():\\n    pass\\n\"}\n\t    }\nr###\"bad\"'\\\"'    }\nr\"first\"\tb\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "'😀'\n/* unclosed'\\\"'// \"pub fn main():\\npass\"\n}\r\n}\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "\n/* unclosed#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n}\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'    }\n\"pub fn main():\\n    pass\\n\"r###\"bad\"    }\n'😀'#[test]\n#[ignore]\nfn b() {\n\\\t'x'r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n'\\\"''😀''😀'",
+    "expected": []
+  },
+  {
+    "source": "'x'}\n\\    }\n// \"pub fn main():\\npass\"\n}\nr\"first\"\\r###\"pub fn main():\n    pass\n\"###}\r\n#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n'x''x'    }\n}\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"}\n\n// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n\"x\"\t/* unclosed\"x\"r###\"pub fn main():\n    pass\n\"###r\"first\"'x'",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "}\r\nr###\"pub fn main():\n    pass\n\"###r\"first\"\n\t\\\t\n}\r\n\n'😀''😀'r\"first\"r###\"bad\"'😀'/* comment */r\"first\"/* unclosed\t// \"pub fn main():\\npass\"\n fn not_a_test() {\n fn not_a_test() {\n\"x\"r###\"bad\"}\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\"###'x'\n fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"'x'\\#[test]\nfn a() {\n'x'###'x'#[test]\n#[ignore]\nfn b() {\n}\nb\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n'\\\"'\"x\"r###\"pub fn main():\n    pass\n\"###\\r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n'\\\"' fn not_a_test() {\n\t}\nr###\"pub fn main():\n    pass\n\"###\\r###\"bad\"\"x\"",
+    "expected": [
+      {
+        "line": 5,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"\"pub fn main():\\n    pass\\n\"\n'\\\"'\"x\"// \"pub fn main():\\npass\"\nr###\"bad\"'\\\"'\"pub fn main():\\n    pass\\n\"/* comment */'😀'\n\"x\"}\r\nr###\"pub fn main():\n    pass\n\"###\"x\"/* comment */\"x\"// \"pub fn main():\\npass\"\n    }\nr###\"bad\" fn not_a_test() {\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###'x'\n\"x\"b\"fn hi():\\n pass\"/* comment */    }\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "\tr###\"bad\"#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n###/* comment */}\r\n}\n'x'\\\"x\"}\n\t'\\\"'###\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"",
+    "expected": [
+      {
+        "line": 5,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"#[test]\nfn a() {\n'x'}\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"    }\n\t'😀'###'x'###'\\\"'r\"first\"b\"fn hi():\\n pass\"r\"first\"// \"pub fn main():\\npass\"\n    }\nr\"first\"/* unclosed###",
+    "expected": [
+      {
+        "line": 5,
+        "name": "a"
+      },
+      {
+        "line": 6,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\"x\"    }\n/* comment *//* comment */\n#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\n/* unclosed    }\n fn not_a_test() {\n// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"\t\\}\r\n#[test]\nfn a() {\nr###\"bad\"r###\"bad\"    }\n\t\"x\"\\    }\n###",
+    "expected": [
+      {
+        "line": 11,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"// \"pub fn main():\\npass\"\n    }\n\"x\"\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n}\r\n#[test]\n#[ignore]\nfn b() {\n'😀'/* comment */#[test]\nfn a() {\nr###\"bad\"/* unclosed/* comment */#[test]\nfn a() {\n}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\n\nb\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\"'x'#[test]\nfn a() {\n    }\n/* comment */",
+    "expected": [
+      {
+        "line": 9,
+        "name": "b"
+      },
+      {
+        "line": 9,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'😀''😀'\t",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"\\'x''😀'// \"pub fn main():\\npass\"\n'\\\"'#[test]\nfn a() {\n####[test]\n#[ignore]\nfn b() {\n\nb\"fn hi():\\n pass\"#[test]\nfn a() {\n'😀''\\\"'\\'😀'r###\"bad\"'x''😀'\"x\"b\"fn hi():\\n pass\"    }\n/* unclosed// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\"\t\n}\n",
+    "expected": []
+  },
+  {
+    "source": "###/* unclosed\"pub fn main():\\n    pass\\n\"r\"first\"#[test]\nfn a() {\n\\\n    }\n\t\"pub fn main():\\n    pass\\n\"    }\n#[test]\n#[ignore]\nfn b() {\n'x'/* unclosedb\"fn hi():\\n pass\"r\"first\"\t/* unclosedr\"first\"b\"fn hi():\\n pass\"'x'    }\n###r\"first\"/* comment */",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"#[test]\nfn a() {\n###'\\\"'/* unclosed###\\}\n\\",
+    "expected": []
+  },
+  {
+    "source": "}\r\nr###\"bad\"\\}\n/* unclosed\t/* comment */#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"\"x\"}\r\n\"pub fn main():\\n    pass\\n\"###",
+    "expected": []
+  },
+  {
+    "source": "}\r\n'😀'\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n###r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "'x'// \"pub fn main():\\npass\"\n}\n/* comment *//* comment */\tr###\"bad\"/* unclosed\"x\"#[test]\nfn a() {\nr\"first\"/* unclosedb\"fn hi():\\n pass\"/* comment */\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\n/* comment */r\"first\"",
+    "expected": []
+  },
+  {
+    "source": "\tr###\"pub fn main():\n    pass\n\"###r###\"bad\"###}\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"}\r\n'x'#[test]\n#[ignore]\nfn b() {\nr\"first\"'x''😀'\"pub fn main():\\n    pass\\n\"}\r\n'😀'\t#[test]\n#[ignore]\nfn b() {\n'x''x'r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n#[test]\nfn a() {\nr###\"bad\"    }\n}\n#[test]\nfn a() {\n###r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "}\r\n'\\\"'\"x\"r###\"bad\"\"pub fn main():\\n    pass\\n\"/* comment */\"pub fn main():\\n    pass\\n\"    }\nr\"first\"\n\n// \"pub fn main():\\npass\"\n fn not_a_test() {\nr\"first\"r\"first\"#[test]\nfn a() {\n\t    }\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\"\\#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\nb\"fn hi():\\n pass\"}\r\n\n",
+    "expected": []
+  },
+  {
+    "source": "    }\nb\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\"###r\"first\"r###\"bad\" fn not_a_test() {\n\nb\"fn hi():\\n pass\"'x'r\"first\"'\\\"''\\\"'// \"pub fn main():\\npass\"\n/* unclosed'😀'\t#[test]\n#[ignore]\nfn b() {\n\\'😀'\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */r###\"bad\"###// \"pub fn main():\\npass\"\n/* comment */'x''😀'/* unclosedr###\"pub fn main():\n    pass\n\"###'x'// \"pub fn main():\\npass\"\n/* unclosed}\r\n}\n}\n\n'x'\n'😀''😀'/* comment */b\"fn hi():\\n pass\"}\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"'x'\n'😀'\n###/* unclosed fn not_a_test() {\n'😀'\"pub fn main():\\n    pass\\n\"r###\"bad\"\"x\"",
+    "expected": []
+  },
+  {
+    "source": "}\n\\'x'// \"pub fn main():\\npass\"\n###'😀'b\"fn hi():\\n pass\"/* unclosed'\\\"''😀'/* unclosedr###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"\"x\" fn not_a_test() {\n    }\n'😀''x'\\\\\n/* unclosed'😀'",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"###}\r\n'😀'// \"pub fn main():\\npass\"\n    }\n/* unclosed\"x\"'x' fn not_a_test() {\n\"x\"\\ fn not_a_test() {\n}\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "}\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n}\r\nr###\"bad\"b\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n\n/* comment */'\\\"'b\"fn hi():\\n pass\"\tr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n#[test]\nfn a() {\n#[test]\nfn a() {\n    }\n\\r\"first\"\n\n/* unclosed}\r\nb\"fn hi():\\n pass\"\"x\"#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"'😀''😀'r###\"bad\"#[test]\nfn a() {\n'😀'###",
+    "expected": [
+      {
+        "line": 10,
+        "name": "a"
+      },
+      {
+        "line": 12,
+        "name": "a"
+      },
+      {
+        "line": 14,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"\n/* comment */'x'#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n'😀'###\tr\"first\"/* comment */#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"r###\"bad\"#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed\n/* comment *//* comment */// \"pub fn main():\\npass\"\n'x''😀'",
+    "expected": []
+  },
+  {
+    "source": "'😀'// \"pub fn main():\\npass\"\n/* unclosed'x'r###\"pub fn main():\n    pass\n\"####[test]\nfn a() {\n\"x\"'😀'\n\"x\"'x' fn not_a_test() {\n\n'\\\"'/* comment */\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "}\r\nr\"first\"}\n#[test]\n#[ignore]\nfn b() {\n'😀''\\\"' fn not_a_test() {\n\\r###\"bad\"r###\"pub fn main():\n    pass\n\"###r\"first\"###",
+    "expected": []
+  },
+  {
+    "source": "\"x\"r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n####[test]\nfn a() {\nr\"first\"\n    }\n\t###\"x\"#[test]\nfn a() {\n    }\n\\r###\"pub fn main():\n    pass\n\"###r###\"bad\"###    }\n",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed###}\n###\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###r\"first\"\t// \"pub fn main():\\npass\"\n\n    }\nr###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n}\r\n\"x\"b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n}\r\n\"pub fn main():\\n    pass\\n\"'😀'// \"pub fn main():\\npass\"\n",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 13,
+        "name": "b"
+      },
+      {
+        "line": 15,
+        "name": "b"
+      },
+      {
+        "line": 17,
+        "name": "b"
+      },
+      {
+        "line": 21,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n####[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'x' fn not_a_test() {\n'😀'b\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n// \"pub fn main():\\npass\"\n\tb\"fn hi():\\n pass\"}\nr###\"bad\"r###\"bad\"b\"fn hi():\\n pass\" fn not_a_test() {\n/* comment */#[test]\nfn a() {\nr###\"bad\"r###\"bad\"}\r\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###'x'// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n\"x\"r\"first\"\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 10,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\" fn not_a_test() {\n fn not_a_test() {\n###\\",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"/* comment *//* comment */ fn not_a_test() {\n'x'/* unclosed}\n\n}\r\n\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n'😀'/* unclosed    }\nr###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "\t fn not_a_test() {\n'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n\n#[test]\nfn a() {\nb\"fn hi():\\n pass\"'\\\"' fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"    }\n#[test]\n#[ignore]\nfn b() {\n\t\\ fn not_a_test() {\nr\"first\"/* comment */\"x\"",
+    "expected": [
+      {
+        "line": 7,
+        "name": "a"
+      },
+      {
+        "line": 8,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"b\"fn hi():\\n pass\"'\\\"'###/* comment */}\n#[test]\n#[ignore]\nfn b() {\n###}\r\nr###\"pub fn main():\n    pass\n\"###\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###\\",
+    "expected": [
+      {
+        "line": 12,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\t/* comment */\n###r###\"bad\"/* comment */\\\"x\"/* unclosed'😀''x'######'\\\"'\"x\" fn not_a_test() {\n###// \"pub fn main():\\npass\"\n}\r\n'\\\"'b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n###\t'😀''\\\"'\nr###\"bad\"/* comment */#[test]\n#[ignore]\nfn b() {\n\nb\"fn hi():\\n pass\"'x''😀'\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n\t",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n'😀'\t    }\n\"pub fn main():\\n    pass\\n\"'\\\"'\\r\"first\"\"pub fn main():\\n    pass\\n\"r\"first\"\"x\"\\r###\"pub fn main():\n    pass\n\"###/* unclosed###\"x\"}\nr\"first\"\nr###\"pub fn main():\n    pass\n\"###'x'\\\t",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n fn not_a_test() {\nr###\"bad\"// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n\"x\"\t\n####[test]\nfn a() {\nr\"first\"}\n\n}\r\n",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"###    }\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\n\n fn not_a_test() {\n'😀'\\// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n\n    }\n// \"pub fn main():\\npass\"\n\n// \"pub fn main():\\npass\"\n'\\\"'#[test]\nfn a() {\n###}\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###'😀'",
+    "expected": [
+      {
+        "line": 15,
+        "name": "a"
+      },
+      {
+        "line": 15,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed\"pub fn main():\\n    pass\\n\"'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "'x'\t'\\\"'\t}\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"'😀'// \"pub fn main():\\npass\"\n}\n// \"pub fn main():\\npass\"\n    }\n fn not_a_test() {\nb\"fn hi():\\n pass\"/* unclosed#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n\t",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\" fn not_a_test() {\nr\"first\"#[test]\n#[ignore]\nfn b() {\n}\nr\"first\"}\r\nb\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n'x'// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\nb\"fn hi():\\n pass\"/* unclosed",
+    "expected": [
+      {
+        "line": 12,
+        "name": "b"
+      },
+      {
+        "line": 22,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\n###r###\"pub fn main():\n    pass\n\"####[test]\nfn a() {\n\n}\r\n'x'r###\"pub fn main():\n    pass\n\"###}\n###r###\"pub fn main():\n    pass\n\"###\"x\"// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###}\r\n###",
+    "expected": []
+  },
+  {
+    "source": "    }\nr###\"bad\"'x'\"x\"\"pub fn main():\\n    pass\\n\"/* unclosed}\r\nb\"fn hi():\\n pass\"r\"first\"r###\"pub fn main():\n    pass\n\"###    }\n'😀'#[test]\n#[ignore]\nfn b() {\n/* unclosed\n#[test]\nfn a() {\n/* comment */'\\\"' fn not_a_test() {\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'r###\"pub fn main():\n    pass\n\"###    }\n// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"#[test]\nfn a() {\n/* unclosed#[test]\n#[ignore]\nfn b() {\n'\\\"'r\"first\"",
+    "expected": []
+  },
+  {
+    "source": "    }\nr###\"bad\"\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###    }\n#[test]\nfn a() {\n#[test]\nfn a() {\n fn not_a_test() {\n fn not_a_test() {\n\\\"x\"\"pub fn main():\\n    pass\\n\"",
+    "expected": [
+      {
+        "line": 10,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "b\"fn hi():\\n pass\" fn not_a_test() {\nb\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\nr###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\" fn not_a_test() {\n}\r\nr\"first\"r###\"pub fn main():\n    pass\n\"###/* comment */#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###r\"first\"\n#[test]\nfn a() {\n###    }\n    }\n#[test]\nfn a() {\nr###\"pub fn main():\n    pass\n\"### fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 17,
+        "name": "a"
+      },
+      {
+        "line": 20,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###r###\"bad\"###\"pub fn main():\\n    pass\\n\"}\nb\"fn hi():\\n pass\" fn not_a_test() {\nr###\"bad\"r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n\t",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"###\"pub fn main():\\n    pass\\n\"/* unclosed}\r\n'😀'###r###\"pub fn main():\n    pass\n\"###}\n\t###// \"pub fn main():\\npass\"\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n'\\\"'#[test]\n#[ignore]\nfn b() {\n}\n'\\\"'#[test]\nfn a() {\n/* unclosed###b\"fn hi():\\n pass\"\t}\n}\nb\"fn hi():\\n pass\"}\nr###\"pub fn main():\n    pass\n\"###'\\\"''\\\"''x'}\n'x'/* comment */",
+    "expected": []
+  },
+  {
+    "source": "\\    }\n/* unclosedr###\"bad\"// \"pub fn main():\\npass\"\n fn not_a_test() {\n\\\"pub fn main():\\n    pass\\n\"###'😀'r\"first\"r###\"bad\"'x'r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###\"x\"'x'}\r\n",
+    "expected": []
+  },
+  {
+    "source": "}\n/* comment */\n    }\n'x'#[test]\n#[ignore]\nfn b() {\nr###\"bad\"\n}\r\n\n\\r###\"bad\"\nb\"fn hi():\\n pass\" fn not_a_test() {\n/* comment */}\r\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"/* comment */b\"fn hi():\\n pass\"###r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "    }\n#[test]\n#[ignore]\nfn b() {\n\\",
+    "expected": []
+  },
+  {
+    "source": "    }\n}\nr###\"pub fn main():\n    pass\n\"###r###\"bad\"'x'#[test]\nfn a() {\n/* comment *//* unclosed\"pub fn main():\\n    pass\\n\"'😀''\\\"'r###\"bad\"'x'#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n",
+    "expected": []
+  },
+  {
+    "source": "}\n// \"pub fn main():\\npass\"\n\t\\'\\\"'r\"first\"'\\\"'\\}\n###\"x\"}\n#[test]\nfn a() {\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed\t fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###\"x\"\\r###\"bad\"\"pub fn main():\\n    pass\\n\"\\/* comment */ fn not_a_test() {\nr\"first\"\\#[test]\n#[ignore]\nfn b() {\n\\    }\n\"x\"#[test]\nfn a() {\n'\\\"'####[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"    }\n\"x\"\t\"x\"'\\\"'#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"'x'/* unclosed\\\"x\"'😀'}\n// \"pub fn main():\\npass\"\n}\n'\\\"'/* comment */ fn not_a_test() {\n\n\t    }\n}\n\tr###\"bad\"}\n/* unclosedr\"first\"### fn not_a_test() {\n",
+    "expected": [
+      {
+        "line": 3,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "'😀'}\n\t fn not_a_test() {\nr\"first\"\t'\\\"''x'#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "\n}\n}\r\n'x'###}\r\n\t#[test]\n#[ignore]\nfn b() {\n\t#[test]\nfn a() {\n\t'x'    }\n\t\n###    }\nr\"first\"\"x\"    }\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n'😀''x'####[test]\n#[ignore]\nfn b() {\n'😀'r###\"bad\"#[test]\n#[ignore]\nfn b() {\n/* unclosed\"pub fn main():\\n    pass\\n\"\\\t// \"pub fn main():\\npass\"\n}\r\n'😀'r###\"pub fn main():\n    pass\n\"###\"x\"#[test]\nfn a() {\n}\r\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n// \"pub fn main():\\npass\"\n\\ fn not_a_test() {\n'\\\"'\t\\\"pub fn main():\\n    pass\\n\"###}\r\n#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\n    }\n'x'\tr###\"pub fn main():\n    pass\n\"###'\\\"'#[test]\nfn a() {\nr###\"bad\"\tb\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 14,
+        "name": "a"
+      },
+      {
+        "line": 18,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n/* comment */// \"pub fn main():\\npass\"\n fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###\\r###\"pub fn main():\n    pass\n\"###    }\n#[test]\n#[ignore]\nfn b() {\n###r###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###}\r\n    }\n'\\\"'b\"fn hi():\\n pass\"",
+    "expected": [
+      {
+        "line": 12,
+        "name": "b"
+      },
+      {
+        "line": 15,
+        "name": "b"
+      },
+      {
+        "line": 19,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\nr\"first\"\nr\"first\"}\n'\\\"'    }\n#[test]\nfn a() {\n\"x\"####[test]\nfn a() {\n fn not_a_test() {\n#[test]\nfn a() {\n\"x\"\tr###\"pub fn main():\n    pass\n\"###'😀'}\r\nr\"first\"}\n/* comment */\n}\r\n",
+    "expected": [
+      {
+        "line": 14,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "\\\"x\"'x'    }\n}\r\n#[test]\n#[ignore]\nfn b() {\n'x'#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "###\\'x'",
+    "expected": []
+  },
+  {
+    "source": "\\ fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"'😀'// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\nr\"first\"\"x\"}\n###\nb\"fn hi():\\n pass\"\n    }\nr###\"bad\"    }\n// \"pub fn main():\\npass\"\n'\\\"''x'",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      },
+      {
+        "line": 9,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n'😀'    }\n    }\n\\r\"first\"\t/* comment */\n// \"pub fn main():\\npass\"\n'😀'}\r\n\"pub fn main():\\n    pass\\n\"'x'\n\"x\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###    }\n#[test]\nfn a() {\n/* unclosed}\r\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n\"x\"",
+    "expected": [
+      {
+        "line": 7,
+        "name": "a"
+      },
+      {
+        "line": 7,
+        "name": "a"
+      },
+      {
+        "line": 9,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"r###\"bad\"'😀'r###\"pub fn main():\n    pass\n\"###'x''x'#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"'\\\"''😀'r\"first\"r\"first\" fn not_a_test() {\n\t",
+    "expected": []
+  },
+  {
+    "source": "'😀'    }\n\"x\"'\\\"'#[test]\n#[ignore]\nfn b() {\n###/* unclosed\"pub fn main():\\n    pass\\n\"}\r\n\t'x'#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\n#[test]\nfn a() {\n'\\\"'\"pub fn main():\\n    pass\\n\"r\"first\"/* unclosedb\"fn hi():\\n pass\"\\    }\n\tb\"fn hi():\\n pass\"'x'",
+    "expected": [
+      {
+        "line": 13,
+        "name": "a"
+      },
+      {
+        "line": 13,
+        "name": "a"
+      },
+      {
+        "line": 14,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"r\"first\"/* comment */'😀'\"pub fn main():\\n    pass\\n\"r###\"bad\"/* comment */'\\\"'/* unclosed/* unclosed#[test]\nfn a() {\n'x'#[test]\n#[ignore]\nfn b() {\n    }\n\tr\"first\"/* comment */'x'r###\"pub fn main():\n    pass\n\"###\\#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n'x'\\",
+    "expected": []
+  },
+  {
+    "source": "r###\"pub fn main():\n    pass\n\"###}\n\n    }\n#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\n}\n\\\n/* unclosedr###\"pub fn main():\n    pass\n\"###\t/* comment */\t\\'x''x'r###\"pub fn main():\n    pass\n\"###\\r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed}\n/* comment */\"pub fn main():\\n    pass\\n\"'😀'#[test]\nfn a() {\n\t fn not_a_test() {\n#[test]\nfn a() {\n    }\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\n'\\\"'",
+    "expected": [
+      {
+        "line": 8,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n/* unclosed\\r\"first\"'\\\"''😀' fn not_a_test() {\n/* comment *//* comment */\"x\"/* unclosed\"x\"\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\" fn not_a_test() {\n\n}\r\n'😀'/* comment */b\"fn hi():\\n pass\"###",
+    "expected": []
+  },
+  {
+    "source": "'😀''😀'",
+    "expected": []
+  },
+  {
+    "source": "\\/* comment */\\",
+    "expected": []
+  },
+  {
+    "source": "###// \"pub fn main():\\npass\"\n}\nr\"first\"/* comment */'\\\"'",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'#[test]\nfn a() {\n\\ fn not_a_test() {\n#[test]\n#[ignore]\nfn b() {\n\t// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"'😀'/* unclosedr\"first\"// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###r###\"bad\"\"pub fn main():\\n    pass\\n\"'\\\"' fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"r\"first\"r\"first\"'😀'",
+    "expected": [
+      {
+        "line": 8,
+        "name": "b"
+      },
+      {
+        "line": 9,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 12,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "/* comment */###r###\"pub fn main():\n    pass\n\"### fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */r###\"pub fn main():\n    pass\n\"###}\n\"x\"\n'\\\"'\\r###\"pub fn main():\n    pass\n\"###'x'r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"###}\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n\"x\"    }\n}\n\"x\" fn not_a_test() {\n\n\"x\"}\r\n}\n###}\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n\"x\"}\nr###\"bad\"\n\n\"pub fn main():\\n    pass\\n\"#[test]\n#[ignore]\nfn b() {\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "###'\\\"'r###\"bad\"\\'😀'// \"pub fn main():\\npass\"\n\n\n/* comment *//* unclosed/* comment */",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n/* unclosed fn not_a_test() {\n#[test]\nfn a() {\nr\"first\"\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\n#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\n\t\n\t// \"pub fn main():\\npass\"\n'😀'\"pub fn main():\\n    pass\\n\"// \"pub fn main():\\npass\"\n\n\\'\\\"'r\"first\"",
+    "expected": [
+      {
+        "line": 5,
+        "name": "a"
+      },
+      {
+        "line": 14,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "\"x\"'x''😀'\t",
+    "expected": []
+  },
+  {
+    "source": "/* comment */}\n\"pub fn main():\\n    pass\\n\"\"x\"// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"}\r\n\"x\"'😀'",
+    "expected": []
+  },
+  {
+    "source": "'x'/* comment */}\nr\"first\"}\nb\"fn hi():\\n pass\"\\\t#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n#[test]\n#[ignore]\nfn b() {\n}\r\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\n'x'#[test]\nfn a() {\n\\/* comment */\tb\"fn hi():\\n pass\"\\\n'x'/* comment */'x'r###\"bad\"// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"'\\\"'    }\n",
+    "expected": []
+  },
+  {
+    "source": "\nr###\"pub fn main():\n    pass\n\"###'\\\"'/* unclosed###'😀'/* unclosed###b\"fn hi():\\n pass\"\t    }\n",
+    "expected": []
+  },
+  {
+    "source": "\"x\"",
+    "expected": []
+  },
+  {
+    "source": "}\n}\r\n#[test]\nfn a() {\n fn not_a_test() {\n/* unclosed/* unclosed// \"pub fn main():\\npass\"\nr\"first\"r\"first\"}\n/* unclosed/* unclosed'😀'\tr###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 8,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "b\"fn hi():\\n pass\" fn not_a_test() {\n\"pub fn main():\\n    pass\\n\"r###\"pub fn main():\n    pass\n\"###'\\\"'/* comment */#[test]\nfn a() {\n\nb\"fn hi():\\n pass\"/* comment */r\"first\"}\r\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"'😀'}\r\nr###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n\t fn not_a_test() {\n// \"pub fn main():\\npass\"\n fn not_a_test() {\n/* unclosed'😀'\\b\"fn hi():\\n pass\"###b\"fn hi():\\n pass\"\n fn not_a_test() {\n#[test]\nfn a() {\n\"x\"r###\"pub fn main():\n    pass\n\"###'x'\n}\r\n###\\",
+    "expected": [
+      {
+        "line": 12,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "    }\n\"pub fn main():\\n    pass\\n\"    }\n\t'\\\"'\\\"x\"#[test]\nfn a() {\n fn not_a_test() {\n// \"pub fn main():\\npass\"\n\tr\"first\"\n'x'}\n'😀'#[test]\n#[ignore]\nfn b() {\n}\r\n\\\n\\",
+    "expected": []
+  },
+  {
+    "source": "\n\tr###\"pub fn main():\n    pass\n\"######'\\\"'\\'x''\\\"'\"pub fn main():\\n    pass\\n\"### fn not_a_test() {\nr\"first\"",
+    "expected": []
+  },
+  {
+    "source": "\n    }\nr\"first\"b\"fn hi():\\n pass\"r###\"bad\"\t}\n#[test]\nfn a() {\n}\n'\\\"'\tr###\"pub fn main():\n    pass\n\"###'\\\"'\\'😀'",
+    "expected": []
+  },
+  {
+    "source": "\nr###\"bad\"// \"pub fn main():\\npass\"\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"\n#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n\nb\"fn hi():\\n pass\"b\"fn hi():\\n pass\"####[test]\n#[ignore]\nfn b() {\n###r\"first\"/* unclosed'😀''x' fn not_a_test() {\n'\\\"'",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"b\"fn hi():\\n pass\"/* unclosed/* unclosed#[test]\n#[ignore]\nfn b() {\n'x'r###\"pub fn main():\n    pass\n\"###\"x\"    }\n'x'###\"x\"",
+    "expected": []
+  },
+  {
+    "source": "\\r###\"pub fn main():\n    pass\n\"###/* comment */}\r\n",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"\t\\}\r\n}\r\nb\"fn hi():\\n pass\"'\\\"'\\r\"first\"// \"pub fn main():\\npass\"\nr###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n\n/* comment */// \"pub fn main():\\npass\"\n\\r###\"bad\"    }\n'😀''x'\t",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 8,
+        "name": "b"
+      },
+      {
+        "line": 9,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n'x'",
+    "expected": []
+  },
+  {
+    "source": "\t\"x\"'😀'/* unclosedb\"fn hi():\\n pass\"'\\\"'}\n fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"r\"first\"b\"fn hi():\\n pass\"    }\n'😀''x'\"pub fn main():\\n    pass\\n\"    }\nr\"first\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\nr###\"bad\"r###\"bad\"// \"pub fn main():\\npass\"\n    }\n\"pub fn main():\\n    pass\\n\"r\"first\"}\n#[test]\n#[ignore]\nfn b() {\n'\\\"'#[test]\n#[ignore]\nfn b() {\n'\\\"'",
+    "expected": [
+      {
+        "line": 7,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": " fn not_a_test() {\n// \"pub fn main():\\npass\"\n'x''😀'\t}\r\nr###\"pub fn main():\n    pass\n\"###/* unclosed'x'r###\"bad\"\"x\" fn not_a_test() {\n'😀'\"x\"\"x\"r\"first\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "}\r\n\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###'x'#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"#[test]\n#[ignore]\nfn b() {\n'x'\\// \"pub fn main():\\npass\"\n'x'\\}\nb\"fn hi():\\n pass\"r\"first\"\n\n    }\nr\"first\"#[test]\n#[ignore]\nfn b() {\n// \"pub fn main():\\npass\"\n\\// \"pub fn main():\\npass\"\n}\n",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      },
+      {
+        "line": 11,
+        "name": "b"
+      },
+      {
+        "line": 16,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "/* unclosedb\"fn hi():\\n pass\"/* unclosed/* unclosedr###\"bad\"/* comment */'\\\"''\\\"'\tr###\"bad\"\t",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n\"x\"###r###\"pub fn main():\n    pass\n\"###\\\"pub fn main():\\n    pass\\n\"r###\"bad\"'x'/* unclosed",
+    "expected": [
+      {
+        "line": 4,
+        "name": "b"
+      },
+      {
+        "line": 6,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "r\"first\"'\\\"'}\r\n#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"}\n\\/* comment */\"pub fn main():\\n    pass\\n\"'😀'\\r###\"pub fn main():\n    pass\n\"###\t",
+    "expected": [
+      {
+        "line": 4,
+        "name": "a"
+      },
+      {
+        "line": 4,
+        "name": "a"
+      },
+      {
+        "line": 5,
+        "name": "a"
+      },
+      {
+        "line": 5,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n}\n    }\n    }\n/* comment */#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\" fn not_a_test() {\n\\",
+    "expected": []
+  },
+  {
+    "source": "    }\n#[test]\nfn a() {\nr###\"bad\"    }\n/* comment */ fn not_a_test() {\n\\'😀'}\n fn not_a_test() {\n\"x\"\"x\" fn not_a_test() {\n'😀'###/* unclosed/* comment *//* unclosed/* comment *//* comment */ fn not_a_test() {\n/* unclosed\t",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n/* unclosed'\\\"'\"x\"'\\\"'/* unclosed",
+    "expected": []
+  },
+  {
+    "source": "###'😀'/* comment */\\b\"fn hi():\\n pass\"r\"first\"}\r\n",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n\\r\"first\" fn not_a_test() {\n/* comment */}\r\nr###\"pub fn main():\n    pass\n\"###// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */ fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"r\"first\"\"x\" fn not_a_test() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\nb\"fn hi():\\n pass\"'\\\"'r\"first\"/* unclosed}\n\t",
+    "expected": []
+  },
+  {
+    "source": "\"x\"'\\\"'\"pub fn main():\\n    pass\\n\"\\\n###}\n/* unclosed#[test]\nfn a() {\n'😀'#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n}\n// \"pub fn main():\\npass\"\n/* unclosedb\"fn hi():\\n pass\"\n'x''😀'\\#[test]\n#[ignore]\nfn b() {\n'😀'}\r\n\"x\"'x'#[test]\nfn a() {\n'😀'###\\/* comment */",
+    "expected": []
+  },
+  {
+    "source": "// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###\"pub fn main():\\n    pass\\n\"r\"first\"b\"fn hi():\\n pass\"'x'r\"first\"\t#[test]\n#[ignore]\nfn b() {\n'x'\"pub fn main():\\n    pass\\n\"}\n\"x\"###}\n\n\"x\"",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 7,
+        "name": "b"
+      },
+      {
+        "line": 10,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'\\\"'#[test]\n#[ignore]\nfn b() {\n'\\\"'/* comment */#[test]\nfn a() {\n\"x\"'\\\"'#[test]\n#[ignore]\nfn b() {\n}\r\n###}\n\\ fn not_a_test() {\n    }\n'\\\"''\\\"'###'\\\"'\t",
+    "expected": []
+  },
+  {
+    "source": "\t###}\n\"pub fn main():\\n    pass\\n\"\t}\n}\n/* comment */r\"first\"r###\"pub fn main():\n    pass\n\"###'x'}\r\n'x'\"pub fn main():\\n    pass\\n\"#[test]\nfn a() {\n/* comment */}\r\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "    }\n\"x\"/* unclosed#[test]\n#[ignore]\nfn b() {\n'x'r###\"bad\"###}\n\\\n/* comment */'😀'/* unclosed###'\\\"'}\r\nr\"first\"###\nr###\"bad\"#[test]\nfn a() {\n'😀'",
+    "expected": []
+  },
+  {
+    "source": "\"pub fn main():\\n    pass\\n\"'x'    }\n\\\\\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"    }\n#[test]\n#[ignore]\nfn b() {\n\"pub fn main():\\n    pass\\n\"'x'}\r\n\t\t\n/* comment */'x'\\'x'\\",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "'x'r\"first\"#[test]\n#[ignore]\nfn b() {\n}\r\n/* comment */#[test]\nfn a() {\n/* unclosed\\/* unclosed}\n// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"\\\t}\nr\"first\"    }\n/* comment *//* unclosed#[test]\n#[ignore]\nfn b() {\n}\n\t}\n\"pub fn main():\\n    pass\\n\"b\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "}\nr\"first\"\"pub fn main():\\n    pass\\n\"'😀''😀''x'    }\n###\\r\"first\"\"x\"\n    }\n",
+    "expected": []
+  },
+  {
+    "source": "/* comment */\"x\"// \"pub fn main():\\npass\"\n/* comment */#[test]\nfn a() {\n'\\\"'r###\"pub fn main():\n    pass\n\"###'\\\"'\\\"pub fn main():\\n    pass\\n\"\"x\"}\n/* unclosedr\"first\"r###\"pub fn main():\n    pass\n\"###r###\"bad\"'😀'r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"\"pub fn main():\\n    pass\\n\"}\n}\n'x'}\r\n'\\\"''😀''\\\"'}\nr###\"bad\"'\\\"'#[test]\n#[ignore]\nfn b() {\n'\\\"'#[test]\n#[ignore]\nfn b() {\n/* comment */}\n",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"/* unclosedr###\"bad\"\\\"pub fn main():\\n    pass\\n\"r\"first\"#[test]\nfn a() {\n'\\\"'\\}\r\n#[test]\nfn a() {\n\n/* comment */###\"x\" fn not_a_test() {\n###",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n    }\n    }\nr###\"bad\"'\\\"'/* comment *//* unclosedr\"first\"\\",
+    "expected": []
+  },
+  {
+    "source": "    }\nb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###r###\"pub fn main():\n    pass\n\"####[test]\n#[ignore]\nfn b() {\n}\n'😀'// \"pub fn main():\\npass\"\n#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "r\"first\"\tb\"fn hi():\\n pass\"r\"first\"r\"first\"'\\\"'\\#[test]\n#[ignore]\nfn b() {\n\t\"x\"r\"first\"\n",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'/* unclosed'x'\t#[test]\n#[ignore]\nfn b() {\n",
+    "expected": []
+  },
+  {
+    "source": "\\// \"pub fn main():\\npass\"\n\nr###\"bad\"}\r\n/* comment */}\r\n\n#[test]\nfn a() {\n###'😀'/* comment */###}\n#[test]\n#[ignore]\nfn b() {\n/* comment *//* unclosed",
+    "expected": []
+  },
+  {
+    "source": "'\\\"'\"pub fn main():\\n    pass\\n\"\n'\\\"'#[test]\nfn a() {\n\"x\"    }\nb\"fn hi():\\n pass\"/* comment */\\###\"pub fn main():\\n    pass\\n\"    }\n#[test]\n#[ignore]\nfn b() {\n\\",
+    "expected": []
+  },
+  {
+    "source": "\n'x'\"pub fn main():\\n    pass\\n\" fn not_a_test() {\nr###\"pub fn main():\n    pass\n\"###    }\n/* comment */#[test]\nfn a() {\n}\r\nr###\"bad\"\n\t\n}\r\n// \"pub fn main():\\npass\"\n\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "\\/* comment */####[test]\nfn a() {\n}\n###/* comment */#[test]\n#[ignore]\nfn b() {\n fn not_a_test() {\n/* comment */    }\nr###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "\n\"pub fn main():\\n    pass\\n\"/* unclosed}\r\n###\\'x'r###\"bad\"r###\"pub fn main():\n    pass\n\"###\n\nr###\"pub fn main():\n    pass\n\"###r\"first\"\n    }\n/* comment */r###\"bad\"\"x\"}\r\n\"x\"r###\"bad\"\t'\\\"'// \"pub fn main():\\npass\"\n'x'",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n\\\n'x''\\\"''\\\"'\t#[test]\nfn a() {\n/* comment */",
+    "expected": []
+  },
+  {
+    "source": "'😀'#[test]\nfn a() {\n\tb\"fn hi():\\n pass\"r###\"pub fn main():\n    pass\n\"###",
+    "expected": []
+  },
+  {
+    "source": "\\}\r\n",
+    "expected": []
+  },
+  {
+    "source": "}\n\"pub fn main():\\n    pass\\n\"\t/* unclosed\\b\"fn hi():\\n pass\"b\"fn hi():\\n pass\"'\\\"'\n\"pub fn main():\\n    pass\\n\"/* unclosed\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"'😀'",
+    "expected": []
+  },
+  {
+    "source": "/* unclosed}\n####[test]\nfn a() {\n}\r\n\n#[test]\n#[ignore]\nfn b() {\nr###\"pub fn main():\n    pass\n\"###    }\n}\r\n#[test]\nfn a() {\n\t\\    }\n\nr###\"pub fn main():\n    pass\n\"###/* unclosedr###\"pub fn main():\n    pass\n\"###\t#[test]\nfn a() {\n\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"",
+    "expected": [
+      {
+        "line": 9,
+        "name": "b"
+      },
+      {
+        "line": 17,
+        "name": "a"
+      },
+      {
+        "line": 19,
+        "name": "a"
+      },
+      {
+        "line": 23,
+        "name": "a"
+      },
+      {
+        "line": 23,
+        "name": "a"
+      }
+    ]
+  },
+  {
+    "source": "}\n/* unclosed#[test]\nfn a() {\n/* comment */\\'\\\"'\"x\"r###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"r\"first\"#[test]\nfn a() {\n\"x\"r###\"pub fn main():\n    pass\n\"###'x'b\"fn hi():\\n pass\"// \"pub fn main():\\npass\"\nr###\"bad\"'x'}\n/* comment */\"pub fn main():\\n    pass\\n\"",
+    "expected": []
+  },
+  {
+    "source": "r###\"bad\"b\"fn hi():\\n pass\"'x'",
+    "expected": []
+  },
+  {
+    "source": " fn not_a_test() {\n'😀'\t#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "'😀'\t fn not_a_test() {\n}\n/* comment */\n}\n// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\n// \"pub fn main():\\npass\"\nb\"fn hi():\\n pass\"",
+    "expected": []
+  },
+  {
+    "source": "\n fn not_a_test() {\nr###\"bad\"'\\\"'}\r\n}\r\n#[test]\n#[ignore]\nfn b() {\nr###\"bad\"\"x\"",
+    "expected": []
+  },
+  {
+    "source": "b\"fn hi():\\n pass\"\n'x'#[test]\n#[ignore]\nfn b() {\n}\r\n'x'r###\"bad\" fn not_a_test() {\n/* unclosed\"pub fn main():\\n    pass\\n\"'\\\"''😀'}\n'x'\\#[test]\nfn a() {\n#[test]\n#[ignore]\nfn b() {\n'x'\n'\\\"'}\n#[test]\nfn a() {\n",
+    "expected": []
+  },
+  {
+    "source": "}\r\nb\"fn hi():\\n pass\" fn not_a_test() {\n    }\n\t// \"pub fn main():\\npass\"\n/* comment *//* comment */ fn not_a_test() {\n\"x\"r###\"bad\"// \"pub fn main():\\npass\"\nr\"first\"'\\\"'r\"first\"#[test]\nfn a() {\n\\r###\"bad\"",
+    "expected": []
+  },
+  {
+    "source": "\t#[test]\n#[ignore]\nfn b() {\n}\r\n\n\"pub fn main():\\n    pass\\n\"r\"first\"    }\nr\"first\"}\r\n}\r\n/* comment */r###\"bad\"\"x\"b\"fn hi():\\n pass\"'😀''x'r\"first\"/* unclosed\"x\"r###\"bad\"\\r###\"pub fn main():\n    pass\n\"###",
+    "expected": [
+      {
+        "line": 6,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "#[test]\n#[ignore]\nfn b() {\n/* unclosed\\'😀'###'\\\"'r###\"bad\"'\\\"'\"x\"\t    }\nb\"fn hi():\\n pass\"\t#[test]\n#[ignore]\nfn b() {\nb\"fn hi():\\n pass\"}\r\nr\"first\"}\nr###\"bad\"#[test]\n#[ignore]\nfn b() {\n\\r\"first\"\"pub fn main():\\n    pass\\n\"\"pub fn main():\\n    pass\\n\"",
+    "expected": [
+      {
+        "line": 5,
+        "name": "b"
+      },
+      {
+        "line": 8,
+        "name": "b"
+      },
+      {
+        "line": 13,
+        "name": "b"
+      },
+      {
+        "line": 13,
+        "name": "b"
+      }
+    ]
+  },
+  {
+    "source": "r###\"bad\"r###\"pub fn main():\n    pass\n\"###}\n'x'\\'\\\"'\"x\"'x'/* comment */'\\\"'r\"first\"    }\n}\r\n/* unclosedr###\"pub fn main():\n    pass\n\"###b\"fn hi():\\n pass\"}\n",
+    "expected": []
+  },
+  {
+    "source": "#[test]\nfn a() {\n// \"pub fn main():\\npass\"\n    }\n\"x\"\"x\"#[test]\nfn a() {\n\nr###\"bad\"",
+    "expected": []
+  }
+]

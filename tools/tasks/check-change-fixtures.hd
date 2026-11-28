@@ -1,0 +1,109 @@
+use pkg.change_check.{audit, Report}
+use std.testing.{assert, assert_equal}
+use std.fs.{FsWrite, create_dir_all, write_text, temp_dir}
+use std.path.Path
+use std.process.{Command, Process}
+
+fn git!(root: Path, args: List[string]) -> string $ Process:
+    # cost: one Git operation over the test's isolated repository.
+    command := Command::new("git")
+        .args(["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", args...])
+        .current_dir(root)
+    output := command.run!().expect("Git starts")
+    output.ok().expect("Git succeeds").stdout
+
+fn source!(root: Path, text: string) -> void $ FsWrite:
+    write_text!(root.join("crates/hd_wasm/src/a.rs"), text).expect("source")
+
+fn initialize!(root: Path, text: string) -> void $ FsWrite + Process:
+    git!(root, ["init", "-q", "-b", "main"])
+    create_dir_all!(root.join("crates/hd_wasm/src")).expect("Rust directory")
+    create_dir_all!(root.join("spec/conformance")).expect("spec directory")
+    source!(root, text)
+    write_text!(root.join("spec/conformance/cases.tsv"), "").expect("index")
+    commit!(root, "base", ["crates/hd_wasm/src/a.rs", "spec/conformance/cases.tsv"])
+
+fn commit!(root: Path, message: string, paths: List[string]) -> void $ Process:
+    git!(root, ["add", "--", paths...])
+    _ := git!(root, ["commit", "-qm", message])
+
+fn check!(root: Path) -> Report $ Process:
+    audit!(root, "main", "lane").expect("gate")
+
+PLAIN := "fn a() {}\n"
+UNREASONED := """fn a() {
+x.expect("y");
+}
+"""
+QUIET := """#[test]
+fn parses() {
+    check(include_str!("parses.hd"));
+}
+"""
+PLANTED := """#[test]
+fn parses() {
+    check(include_str!("parses.hd"));
+}
+
+#[test]
+fn prints() {
+    run("pub fn main() -> void:\\n    pass\\n");
+}
+"""
+
+fn case_0!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, UNREASONED)
+    git!(root, ["checkout", "-qb", "lane"])
+    write_text!(root.join("notes.txt"), "b\n").expect("notes")
+    commit!(root, "notes", ["notes.txt"])
+    git!(root, ["checkout", "-q", "main"])
+    source!(root, PLAIN)
+    commit!(root, "main moves", ["crates/hd_wasm/src/a.rs"])
+    report := check!(root)
+    assert_equal(report.status, 0)
+    assert_equal(report.stderr, "")
+
+fn case_1!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, PLAIN)
+    git!(root, ["checkout", "-qb", "lane"])
+    source!(root, UNREASONED)
+    commit!(root, "lane adds", ["crates/hd_wasm/src/a.rs"])
+    report := check!(root)
+    assert_equal(report.status, 1)
+    assert(report.stderr.contains("SHORTCUT CODE"))
+
+fn case_2!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, QUIET)
+    git!(root, ["checkout", "-qb", "lane"])
+    source!(root, PLANTED)
+    commit!(root, "lane adds a program", ["crates/hd_wasm/src/a.rs"])
+    report := check!(root)
+    assert_equal(report.status, 1)
+    assert(report.stderr.contains("HD PROGRAM IN A RUST STRING"))
+    assert(report.stderr.contains("crates/hd_wasm/src/a.rs:8: prints\n"))
+    assert(!report.stderr.contains(": parses\n"))
+
+fn case_3!() -> void $ FsWrite + Process:
+    using! directory = temp_dir!("check-change-").expect("directory")
+    root := directory.path
+    initialize!(root, PLANTED)
+    git!(root, ["checkout", "-qb", "lane"])
+    source!(root, PLANTED.replace("    pass", "    return"))
+    commit!(root, "lane edits the program", ["crates/hd_wasm/src/a.rs"])
+    assert_equal(check!(root).status, 0)
+    source!(root, QUIET)
+    commit!(root, "lane removes the program", ["crates/hd_wasm/src/a.rs"])
+    assert_equal(check!(root).status, 0)
+
+pub fn main!() -> void $ FsWrite + Process + Console:
+    case_0!()
+    case_1!()
+    case_2!()
+    case_3!()
+    println("check-change Git fixtures: 4 passed")

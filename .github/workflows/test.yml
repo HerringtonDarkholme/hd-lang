@@ -265,7 +265,7 @@ jobs:
           else
             base="$(git merge-base HEAD origin/main)"
           fi
-          node scripts/check-change.ts "$base" HEAD
+          bash scripts/hd-tools.sh check-change "$base" HEAD
 
       # Each check runs under its time budget (scripts/check-budgets.tsv).
       - name: Check bench packages and expected output

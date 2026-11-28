@@ -9,3 +9,8 @@ Process = true
 FsRead = true
 FsWrite = true
 Clock = true
+
+[dev-capabilities]
+Process = true
+FsRead = true
+FsWrite = true

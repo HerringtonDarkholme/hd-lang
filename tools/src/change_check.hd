@@ -1,0 +1,397 @@
+use pkg.doc_files.ToolError
+use pkg.change_rust.{RustRules, Program}
+use pkg.spec_rules.{pattern, group}
+use std.path.Path
+use std.process.{Command, Process}
+use std.text.r
+
+CORE := [
+    "hd_syntax",
+    "hd_resolve",
+    "hd_types",
+    "hd_check",
+    "hd_tir",
+    "hd_mono",
+    "hd_opt",
+    "hd_layout",
+    "hd_wasm",
+    "hd_driver",
+    "hd_structure",
+]
+
+@derive(Debug, Eq)
+pub struct Report:
+    pub stdout: string
+    pub stderr: string
+    pub status: u8
+
+struct Added:
+    file: string
+    body: string
+    before: List[string]
+    in_test: bool
+
+struct Change:
+    status: string
+    path: string
+
+struct Context:
+    root: Path
+    base: string
+    head: string
+    messages: string = ""
+    test_lines: Map[string, usize?] = {}
+    stdout: List[string] = []
+    stderr: List[string] = []
+    failures: usize = 0
+
+impl Context:
+    fn git!(&self, args: List[string]) -> Result[string, ToolError] $ Process:
+        # cost: only requested commit/range data; no repository-wide working-tree scan.
+        command := Command::new("git").args(args).current_dir(self.root)
+        output := command.run!().map_err(fn(error): ToolError.Host("$error"))?
+        if output.status != 0:
+            return .Err(.Host("git failed (${output.status}): ${output.stderr.trim()}"))
+        .Ok(output.stdout)
+
+    fn test_start!(&mut self, file: string) -> Result[usize?, ToolError] $ Process:
+        if !file.ends_with(".rs"):
+            return .Ok(.None)
+        if !self.test_lines.contains_key(file):
+            text := self.git!(["show", "${self.head}:$file"])?
+            lines := text.split("\n")
+            let start: usize? = .None
+            for index in 0..lines.len():
+                if lines[index].starts_with("#[cfg(test)]"):
+                    start = .Some(index + 1)
+                    break
+            self.test_lines[file] = start
+        .Ok(self.test_lines[file])
+
+    fn added!(
+        &mut self,
+        paths: List[string],
+        exclude: List[string] = [],
+    ) -> Result[List[Added], ToolError] $ Process:
+        args := [
+            "diff",
+            "-U3",
+            "${self.base}...${self.head}",
+            "--",
+            paths...,
+            [for path in exclude => ":(exclude)$path"]...,
+        ]
+        diff := self.git!(args)?
+        hunk := pattern(r"^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)")?
+        let mut result: List[Added] = []
+        let file = ""
+        let test_line: usize? = .None
+        let mut before: List[string] = []
+        let line_number: usize = 0
+        for line in diff.split("\n"):
+            if line.starts_with("+++ "):
+                file = line.slice(6, line.len()).trim()
+                test_line = if line.starts_with("+++ /dev/null"):
+                    .None
+                else:
+                    self.test_start!(file)?
+                before = []
+                continue
+            match hunk.captures(line):
+                .Some(found) =>
+                    line_number = group(found, 1)
+                        .parse::[usize]()
+                        .map_err(fn(error): ToolError.Host("$error"))?
+                    before = []
+                    continue
+                .None => pass
+            if ["--- ", "diff ", "index "].any(fn(prefix): line.starts_with(*prefix)):
+                before = []
+                continue
+            if line.starts_with("-"):
+                continue
+            body := if line.is_empty(): "" else: line.slice(1, line.len())
+            if line.starts_with("+"):
+                result.push(
+                    Added {
+                        file,
+                        body,
+                        before,
+                        in_test: test_line.map(fn(start): line_number >= start).unwrap_or(false)
+                    }
+                )
+            before.push(body)
+            if before.len() > 3:
+                before = before.slice(before.len() - 3, before.len())
+            line_number += 1
+        .Ok(result)
+
+    fn report(
+        &mut self,
+        title: string,
+        rows: List[string],
+        key: string = "",
+    ) -> Result[void, ToolError]:
+        if rows.is_empty():
+            return .Ok(())
+        let reason: string? = if key.is_empty():
+            .None
+        else:
+            pattern("(?mi)^${key}:\\s*(.+)\$")?
+                .captures(self.messages)
+                .map(fn(found): group(found, 1))
+        listed := [for row in rows => "  $row"].join("\n")
+        match reason:
+            .Some(reason) => self.stdout.push("$title (overridden, $key: $reason)\n$listed\n")
+            .None =>
+                self.stderr.push("$title\n$listed\n")
+                self.failures += 1
+        .Ok(())
+
+fn comment(text: string) -> bool:
+    trimmed := text.trim_start()
+    trimmed.starts_with("//") || trimmed.starts_with("#") || trimmed.starts_with("*")
+
+# Console's UTF-8 replacement of a truncated JS surrogate is part of this display rule.
+fn prefix(text: string, limit: usize) -> string:
+    let used: usize = 0
+    for (offset, character) in text.char_indices():
+        width := if character.to_u32() > 65535: 2 else: 1
+        if used + width > limit:
+            return text.slice(0, offset) + (if used < limit: "�" else: "")
+        used += width
+    text
+
+fn show(row: Added) -> string:
+    "${row.file}: ${prefix(row.body.trim(), 120)}"
+
+pub fn audit!(root: Path, base: string, head: string) -> Result[Report, ToolError] $ Process:
+    let mut context = Context { root, base, head }
+    context.messages = context.git!(["log", "--format=%B%x00", "$base..$head"])?
+    unsupported := pattern(r"\bunsupported\(|Code::Unsupported")?
+    lines := context.added!(["crates/*/src/**"])?
+    context.report(
+        "UNSUPPORTED IS BANNED: implement the case, or reject it under a real spec rule and ticket the gap",
+        [for row in lines if unsupported.is_match(row.body) && !comment(row.body) => show(row)],
+    )?
+    risky := pattern(r"\btodo!\(|\bunimplemented!\(|\bunreachable!\(|\.expect\(" + "\"")?
+    gap := pattern(r"gap: #[0-9]+")?
+    core_lines := context.added!([for name in CORE => "crates/$name/src/**"])?
+    let mut shortcuts: List[string] = []
+    for row in core_lines:
+        reasoned := [row.before..., row.body].any(
+            fn(line): line.contains("ruled out:") || gap.is_match(*line)
+        )
+        if !row.in_test && risky.is_match(row.body) && !comment(row.body) && !reasoned:
+            shortcuts.push(show(row))
+    context.report(
+        "SHORTCUT CODE: state what rules the case out (`ruled out:`) or ticket it (`gap: #N`)",
+        shortcuts,
+        "Shortcut-OK",
+    )?
+    costly := pattern(
+        r"\bread_dir\(|readdirSync\(|readdir\(|spawnSync\(|execFileSync\(|execSync\(|\bspawn\(|Command::new\(|write_index\(|index_bytes\(",
+    )?
+    cost_lines := context.added!(
+        [
+            "crates/*/src/**",
+            "scripts/**",
+            "spec/*.ts",
+            "spec/tools/**",
+            "website/*.ts",
+            "website/src/**",
+            "packages/**/*.ts",
+        ],
+        [
+            "**/tests/**",
+            "**/test/**",
+            "**/*test*.ts",
+            "**/*.md",
+            "**/*.tsv",
+            "**/*.json",
+            "**/*.yml",
+        ],
+    )?
+    context.report(
+        "PER-RUN COST UNSTATED: a walk, spawn or index rewrite needs a `cost:` comment bounding it by the change",
+        [for row in cost_lines if costly.is_match(row.body)
+        && !comment(row.body)
+        && ![row.before..., row.body].any(fn(line): line.contains("cost:")) =>
+        show(row)],
+        "Cost-OK",
+    )?
+    check_fixes!(&mut context)?
+    check_price!(&mut context)?
+    programs := added_programs!(&context)?
+    context.report(
+        "HD PROGRAM IN A RUST STRING: move it to a stage case, a conformance case, or a .hd file read with include_str! (#2312)",
+        programs,
+        "Rust-string-OK",
+    )?
+    if context.failures > 0:
+        context.stderr.push(
+            "\ncheck-change: ${context.failures} check(s) failed on ${prefix(base, 9)}..$head\n",
+        )
+    else:
+        context.stdout.push("check-change: ok on ${prefix(base, 9)}..$head\n")
+    .Ok(
+        Report {
+            stdout: context.stdout.join(""),
+            stderr: context.stderr.join(""),
+            status: if context.failures > 0: 1 else: 0
+        }
+    )
+
+fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
+    fixes := pattern(
+        r"(?mi)\b(fix(es)?|revert|leak|double free|miscompil[A-Za-z0-9_]*|wrong answer|use after free)\b|^fixed\b",
+    )?
+    stripped := pattern(r"fixed point|fixed-[a-z]+")?
+    fixture_override := pattern(r"(?m)^No-fixture-OK:")?
+    global_override := pattern(r"(?mi)^No-fixture-OK:\s*(.+)$")?.is_match(context.messages)
+    new_fixture := pattern(r"(?m)^A\s+(spec/conformance/(lang|std|cli)/|crates/[a-z_]+/tests/)")?
+    rust_test := pattern(r"(?m)^\+\s*#\[test\]")?
+    other_test := pattern(r"(?m)^\+\s*(it|test)\(\s*[" + "\"'`" + "]")?
+    commits := context.git!(
+        ["rev-list", "--reverse", "--no-merges", "${context.base}..${context.head}"],
+    )?
+    let mut untested: List[string] = []
+    for commit in commits.split("\n"):
+        if commit.is_empty():
+            continue
+        stat := context.git!(
+            ["show", "--numstat", "--format=", commit, "--", "crates/*/src/**", "lib/std/**"],
+        )?
+        let additions: usize = 0
+        for line in stat.split("\n"):
+            additions += line.split("\t")[0].parse::[usize]().unwrap_or(0)
+        if additions == 0:
+            continue
+        message := stripped.replace_all(context.git!(["log", "-1", "--format=%s%n%b", commit])?, "")
+        if !fixes.is_match(message) || fixture_override.is_match(message) || global_override:
+            continue
+        status := context.git!(["show", "--name-status", "--format=", commit])?
+        if new_fixture.is_match(status):
+            continue
+        diff := context.git!(
+            [
+                "show",
+                "--format=",
+                "--unified=0",
+                commit,
+                "--",
+                "crates/*/tests/**",
+                "crates/*/src/**",
+                "**/*.test.ts",
+            ],
+        )?
+        if rust_test.is_match(diff) || other_test.is_match(diff):
+            continue
+        untested.push("${prefix(commit, 9)} ${prefix(message.split("\n")[0], 100)}")
+    context.report(
+        "NO TEST FOR A FIX: add a runtime fixture or a test, or name the existing one in a `No-fixture-OK:` trailer",
+        untested,
+    )
+
+fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
+    text := context.git!(["diff", "--name-status", "${context.base}...${context.head}"])?
+    let mut changes: List[Change] = []
+    for line in text.split("\n"):
+        if line.is_empty():
+            continue
+        fields := line.split("\t")
+        changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
+    emitter := pattern(
+        r"^crates/(hd_wasm/src|hd_layout/src|hd_tir/src/own|hd_tir/src/inline|hd_opt/src|hd_mono/src)|^lib/std/",
+    )?
+    wat := pattern(r"/baselines/.*\.wat$")?
+    program := pattern(
+        r"^spec/conformance/cli/|^crates/[^/]+/tests/cases/|^crates/hd_driver/tests/std_rt/",
+    )?
+    emits := changes.any(
+        fn(change):
+            change.status != "D" && emitter.is_match(change.path) && !change.path.ends_with(".md")
+    )
+    priced := changes.any(fn(change): wat.is_match(change.path))
+    if !emits || priced:
+        return .Ok(())
+    index := context.git!(["show", "${context.head}:spec/conformance/cases.tsv"])?
+    let mut runtime: Map[string, bool] = {}
+    for line in index.split("\n"):
+        cols := line.split("\t")
+        if cols.get(1) == .Some("runtime"):
+            runtime["spec/conformance/${cols[0]}"] = true
+    let mut programs: List[string] = []
+    if emits && !priced:
+        for change in changes:
+            if (
+                change.status == "A"
+                && (program.is_match(change.path) || runtime.contains_key(change.path))
+            ):
+                programs.push(change.path)
+                if programs.len() == 5:
+                    break
+    context.report(
+        "PRICE MISSING: compiler code changed and new programs were added, but no .wat baseline shows what they emit",
+        programs,
+        "Price-OK",
+    )
+
+fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Process:
+    base := context.git!(["merge-base", context.base, context.head])?.trim()
+    diff := context.git!(["diff", "-U0", "$base..${context.head}", "--", "crates/**/*.rs"])?
+    sections := pattern(r"(?m)^diff --git ")?.split(diff)
+    new_file := pattern(r"(?m)^\+\+\+ b/(.+)$")?
+    old_file := pattern(r"(?m)^--- a/(.+)$")?
+    hunks := pattern(r"(?m)^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")?
+    let mut rules = RustRules::new()?
+    let mut result: List[string] = []
+    for section in sections.slice(1, sections.len()):
+        let .Some(file_match) = new_file.captures(section) else:
+            continue
+        file := group(file_match, 1)
+        let mut added: Map[usize, bool] = {}
+        let mut removed: Map[usize, bool] = {}
+        for found in hunks.captures_all(section):
+            old_start := group(found, 1)
+                .parse::[usize]()
+                .map_err(fn(error): ToolError.Host("$error"))?
+            old_len := found.get(2)
+                .map(fn(part): part.text.parse::[usize]().unwrap_or(0))
+                .unwrap_or(1)
+            new_start := group(found, 3)
+                .parse::[usize]()
+                .map_err(fn(error): ToolError.Host("$error"))?
+            new_len := found.get(4)
+                .map(fn(part): part.text.parse::[usize]().unwrap_or(0))
+                .unwrap_or(1)
+            for offset in 0..old_len:
+                removed[old_start + offset] = true
+            for offset in 0..new_len:
+                added[new_start + offset] = true
+        if added.is_empty():
+            continue
+        now := rules.programs(context.git!(["show", "${context.head}:$file"])?)
+            .filter(fn(program): added.contains_key(program.line))
+        let mut was: List[Program] = []
+        match old_file.captures(section):
+            .Some(found) =>
+                was = rules.programs(context.git!(["show", "$base:${group(found, 1)}"])?)
+                    .filter(fn(program): removed.contains_key(program.line))
+            .None => pass
+        let mut current_counts: Map[usize, usize] = {}
+        let mut old_counts: Map[usize, usize] = {}
+        for program in now:
+            current_counts[program.key] = current_counts.get(program.key).unwrap_or(0) + 1
+        for program in was:
+            old_counts[program.key] = old_counts.get(program.key).unwrap_or(0) + 1
+        for program in now:
+            if current_counts[program.key] > old_counts.get(program.key).unwrap_or(0):
+                result.push("$file:${program.line}: ${program.name}")
+    .Ok(result)
+
+tests:
+    it("keeps JS display-prefix units including a cut surrogate"):
+        assert_equal(prefix("a😀z", 2), "a�")
+        assert_equal(prefix("a😀z", 3), "a😀")
+        assert_equal(prefix("a😀z", 4), "a😀z")
