@@ -14,3 +14,21 @@ fn select(first_descriptive_index_value: usize, second_descriptive_index_value: 
         + first_descriptive_index_value
         + second_descriptive_index_value
     ]
+
+# A single field in a nested index must keep its original layout.
+struct Declaration:
+    repeated: bool
+
+struct Slots:
+    declarations: List[Declaration]
+    positional_slots: List[usize]
+
+impl Slots:
+    fn previous(self) -> Declaration:
+        if !self.positional_slots.is_empty():
+            if !self.declarations.is_empty():
+                previous := self.declarations[
+                    self.positional_slots[self.positional_slots.len() - 1]
+                ]
+                return previous
+        Declaration { repeated: false }

@@ -971,9 +971,27 @@ impl<'s, 'p> Analysis<'s, 'p> {
 
     fn mark_chain(&mut self, node: NodeRef<'_>) {
         let mut dots = Vec::new();
-        self.collect_chain_dots(node, &mut dots);
+        let mut first_call_end = None;
+        let mut link = node;
+        loop {
+            if link.kind() == S::CallExpr {
+                first_call_end = Some(link.last_token().idx());
+            }
+            if link.kind() == S::FieldExpr {
+                dots.extend(
+                    link.direct_tokens()
+                        .filter(|&token| self.parsed.tokens.kind(token) == T::Dot)
+                        .map(TokenIdx::idx),
+                );
+            }
+            // A chain follows only its receiver. An index's operand is a
+            // separate expression, not another link in the receiver's chain.
+            let Some(receiver) = link.children().next().filter(|child| chain(child.kind())) else {
+                break;
+            };
+            link = receiver;
+        }
         dots.sort_stable();
-        let first_call_end = Self::first_chain_call_end(node);
         let first_break = dots.iter().copied().find(|&dot| {
             first_call_end.map_or_else(|| dots.first() != Some(&dot), |end| dot > end)
         });
@@ -989,32 +1007,14 @@ impl<'s, 'p> Analysis<'s, 'p> {
         }
     }
 
-    fn first_chain_call_end(node: NodeRef<'_>) -> Option<usize> {
-        for child in node.children().filter(|child| chain(child.kind())) {
-            if let Some(end) = Self::first_chain_call_end(child) {
-                return Some(end);
-            }
-        }
-        (node.kind() == S::CallExpr).then(|| node.last_token().idx())
-    }
-
-    fn collect_chain_dots(&self, node: NodeRef<'_>, dots: &mut Vec<usize>) {
-        let tokens = &self.parsed.tokens;
-        if node.kind() == S::FieldExpr {
-            for dot in node
-                .direct_tokens()
-                .filter(|&token| tokens.kind(token) == T::Dot)
-            {
-                dots.push(dot.idx());
-            }
-        }
-        for child in node.children().filter(|child| chain(child.kind())) {
-            self.collect_chain_dots(child, dots);
-        }
-    }
-
     fn is_outer_chain(&self, node: NodeRef<'_>) -> bool {
-        !self.parent(node).is_some_and(|parent| chain(parent.kind()))
+        !self.parent(node).is_some_and(|parent| {
+            chain(parent.kind())
+                && parent
+                    .children()
+                    .next()
+                    .is_some_and(|receiver| receiver.index() == node.index())
+        })
     }
 
     fn is_pipe_operand(&self, node: NodeRef<'_>) -> bool {

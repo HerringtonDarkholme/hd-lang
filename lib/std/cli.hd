@@ -69,9 +69,8 @@ impl ArgParser:
                 panic("std.cli: a positional has no short option")
             if !self.positional_slots.is_empty():
                 previous := self.declarations[
-                    self
-                        .positional_slots[self.positional_slots.len() - 1]
-                    ]
+                    self.positional_slots[self.positional_slots.len() - 1]
+                ]
                 if previous.repeated:
                     panic(
                         "std.cli: positional ${arg.name} cannot follow repeated positional ${previous.name}",
