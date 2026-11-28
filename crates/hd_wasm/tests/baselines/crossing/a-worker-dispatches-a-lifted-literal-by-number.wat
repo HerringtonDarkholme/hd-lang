@@ -520,9 +520,14 @@
         i32.and
         i32.store $heap offset=12
         local.get $t5
-        local.get $t4
-        local.get $t3
-        call $"release_value[std.remote.Reply]"
+        i32.const 1
+        i32.lt_u
+        if
+          local.get $t5
+          local.get $t4
+          local.get $t3
+          call $"release_value[std.remote.Reply]"
+        end
       end
     end
     local.get $t1

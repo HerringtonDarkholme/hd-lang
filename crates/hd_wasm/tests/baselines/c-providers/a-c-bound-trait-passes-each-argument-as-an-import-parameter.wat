@@ -1346,8 +1346,13 @@
           i32.const 0
           local.set $provider1
           local.get $t3
-          local.get $data
-          call $"release_value[Result[List[u8], i32]]"
+          i32.const 1
+          i32.lt_u
+          if
+            local.get $t3
+            local.get $data
+            call $"release_value[Result[List[u8], i32]]"
+          end
           i32.const 0
           local.set $t3
           i32.const 0

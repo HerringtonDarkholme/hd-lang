@@ -60,21 +60,43 @@
         if
           local.get $s
           i32.load $heap
+          local.tee $r.d.1
           local.get $s
           i32.load $heap offset=4
+          local.set $r.d.0
           local.get $s
           i32.load $heap offset=8
+          local.set $r.c.1
           local.get $s
           i32.load $heap offset=12
+          local.set $r.c.0
           local.get $s
           i32.load $heap offset=16
+          local.set $r.b.1
           local.get $s
           i32.load $heap offset=20
+          local.set $r.b.0
           local.get $s
           i32.load $heap offset=24
+          local.set $r.a.1
           local.get $s
           i32.load $heap offset=28
-          call $"release_value[Shape]"
+          local.set $r.a.0
+          i32.const 1
+          i32.sub
+          i32.const 2
+          i32.lt_u
+          if
+            local.get $r.d.1
+            local.get $r.d.0
+            local.get $r.c.1
+            local.get $r.c.0
+            local.get $r.b.1
+            local.get $r.b.0
+            local.get $r.a.1
+            local.get $r.a.0
+            call $"release_value[Shape]"
+          end
         end
     ;; 72 |         return 0
         br 1

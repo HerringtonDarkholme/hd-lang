@@ -811,6 +811,208 @@ pub struct ShimSyms {
     /// with no hook and no switch: each one's count, which runtime glue
     /// states inline ([`Counted::emit_glue`]).
     pub small: Option<Box<[Counted]>>,
+    /// A sum's test, at the count site, of the variants its shim counts
+    /// nothing for ([`Skip`]).
+    pub skip: Option<Skip>,
+}
+
+/// The test, at a count site, that skips a shim's call for a sum's
+/// variant whose payload counts nothing (`Null`, a number), as an
+/// inlined drop glue's switch does nothing on such arms (rustc's
+/// `drop_in_place` of an enum, inlined by LLVM): the discriminant cell's
+/// value `cell` among the value's values and its leaf; the cell values
+/// that call, bit `r - lo` of `mask`; and `then`, one variant whose one
+/// counted field is such a sum (`V(Value)`): its cell value and the
+/// field's test. A value no variant writes may answer either way, so the
+/// test only ever drops calls that count nothing. Per count: a load or
+/// a local, a shift and a branch per level.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Skip {
+    pub cell: u32,
+    pub leaf: Leaf,
+    pub lo: u32,
+    pub mask: u64,
+    pub then: Option<Box<(u32, Skip)>>,
+}
+
+impl Skip {
+    /// `call`, under `skip`'s test when there is one; `at` pushes the
+    /// cell, the value's `k`th value at leaf `leaf`.
+    fn guard(
+        skip: Option<&Skip>,
+        f: &mut Func,
+        at: &dyn Fn(&mut Func, &Leaf, u32),
+        call: &dyn Fn(&mut Func),
+    ) {
+        let Some(k) = skip else {
+            return call(f);
+        };
+        k.emit(f, at);
+        f.op(Instruction::If(BlockType::Empty));
+        call(f);
+        f.op(Instruction::End);
+    }
+
+    /// Pushes whether the value calls: one load of the cell and one
+    /// compare (calling values in a row from `lo`) or mask test, then the
+    /// delegated variant's own when the cell says it.
+    fn emit(&self, f: &mut Func, at: &dyn Fn(&mut Func, &Leaf, u32)) {
+        let c = f.local(Val::I32);
+        at(f, &self.leaf, self.cell);
+        f.set(c);
+        let run = self.mask.wrapping_add(1) & self.mask == 0;
+        if !run {
+            f.op(Instruction::I64Const(self.mask.cast_signed()));
+        }
+        f.get(c);
+        if self.lo != 0 {
+            f.u32(self.lo);
+            f.op(Instruction::I32Sub);
+        }
+        if run {
+            f.u32(self.mask.count_ones());
+            f.op(Instruction::I32LtU);
+        } else {
+            f.op(Instruction::I64ExtendI32U);
+            f.op(Instruction::I64ShrU);
+            f.op(Instruction::I32WrapI64);
+            f.i32(1);
+            f.op(Instruction::I32And);
+        }
+        let Some(then) = &self.then else { return };
+        let go = f.local(Val::I32);
+        f.set(go);
+        f.get(c);
+        f.u32(then.0);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        then.1.emit(f, at);
+        f.set(go);
+        f.op(Instruction::End);
+        f.get(go);
+    }
+
+    /// The part's test at byte `off` of a parent whose `index(k)`th
+    /// value is the part's `k`th.
+    fn within(mut self, off: u32, index: &dyn Fn(u32) -> u32) -> Self {
+        self.cell = index(self.cell);
+        self.leaf.offset += off;
+        self.then = self.then.map(|t| Box::new((t.0, t.1.within(off, index))));
+        self
+    }
+}
+
+/// The [`Skip`] of a `t` value counting `portion`: a sum whose cell
+/// values a variant writes, at most 64 from the first that calls, say
+/// which variants' payloads count; an untagged variant's niche that is a
+/// nested sum's cell answers by that sum's test, and one tagged variant
+/// whose one counted field is a sum delegates to its test. A struct or
+/// tuple of one counted part has that part's, where it lies. Nothing for
+/// a type that holds a `Drop` hook. O(its variants' fields + 64) per type
+/// and nested part.
+fn skip_of(
+    input: &Input<'_>,
+    t: Ty,
+    portion: hd_layout::shims::Portion,
+) -> StageResult<Option<Skip>> {
+    use hd_layout::shims::{Count, Shim};
+    let (pool, env) = (input.pool, input.env);
+    if crate::layout::holds_drop(pool, env, t) {
+        return Ok(None);
+    }
+    let counts = |p: Ty| {
+        Ok::<_, hd_base::NotImplemented>(
+            (input.shim)(p, Shim::Release, portion, false)?.0 != Count::None,
+        )
+    };
+    let Some(flat) = crate::layout::flat(pool, env, t)? else {
+        let ms = crate::layout::members(pool, env, t)?;
+        let mut counted = Vec::new();
+        for (k, &p) in ms.tys.iter().enumerate() {
+            if counts(p)? {
+                counted.push(k);
+            }
+        }
+        let &[k] = counted.as_slice() else {
+            return Ok(None);
+        };
+        let first = ms.parts[k].first_leaf();
+        return Ok(skip_of(input, ms.tys[k], portion)?
+            .map(|s| s.within(ms.parts[k].offset, &|i| first + i)));
+    };
+    let (Some(d), Some(vs)) = (flat.cell(), crate::layout::variants(pool, env, t)) else {
+        return Ok(None);
+    };
+    // The values a variant writes: the cell's valid range, a tag's or a
+    // niche holder's with the niche values above it (`Niche::reserve`).
+    let Some(valid) = flat.mem.niche.filter(|n| n.offset == d.leaf.offset) else {
+        return Ok(None);
+    };
+    let untagged = match d.enc {
+        hd_layout::Enc::Niche { untagged, .. } => Some(untagged as usize),
+        hd_layout::Enc::Direct => None,
+    };
+    let (mut own, mut shared, mut then) = (vec![false; vs.len()], None, None);
+    for (v, fields) in vs.iter().enumerate() {
+        let mut counted = Vec::new();
+        for (f, &p) in fields.iter().enumerate() {
+            if counts(p)? {
+                counted.push((f, p));
+            }
+        }
+        let inner = match counted.as_slice() {
+            [] => continue,
+            &[(f, p)] => {
+                let at = flat.positions[v][f].clone();
+                let index = move |k: u32| at.get(k as usize).copied().unwrap_or(u32::MAX);
+                skip_of(input, p, portion)?.map(|s| s.within(flat.offsets[v][f], &index))
+            }
+            _ => None,
+        };
+        let raw = d.enc.raw(u32::try_from(v).unwrap_or(u32::MAX));
+        match (inner, raw) {
+            // The untagged variant's niche is that sum's own cell.
+            (Some(s), None) if untagged == Some(v) && s.leaf.offset == d.leaf.offset => {
+                shared = Some((v, s));
+            }
+            (Some(s), Some(raw)) if then.is_none() => then = Some((raw, s)),
+            _ => own[v] = true,
+        }
+    }
+    // Each value a variant writes that calls: its variant counts, or the
+    // nested sum it reads as says so, its delegated value included.
+    let size = valid.end.wrapping_sub(valid.start) & valid.max();
+    if size >= 256 {
+        return Ok(None);
+    }
+    let mut calls = Vec::new();
+    for k in 0..=size {
+        let r = valid.start.wrapping_add(k) & valid.max();
+        let v = d.enc.reads(r) as usize;
+        let yes = match &shared {
+            Some((u, s)) if *u == v => {
+                let bit = r.wrapping_sub(s.lo);
+                s.then.as_ref().is_some_and(|t| t.0 == r) || bit < 64 && (s.mask >> bit) & 1 == 1
+            }
+            _ => own.get(v).copied().unwrap_or(true),
+        };
+        if yes {
+            calls.push(r);
+        }
+    }
+    let lo = calls.iter().copied().min().unwrap_or(0);
+    if calls.iter().any(|&r| r - lo >= 64) || calls.len() == size as usize + 1 {
+        return Ok(None);
+    }
+    let mask = calls.iter().fold(0u64, |m, &r| m | 1 << (r - lo));
+    let then = then.filter(|t| !calls.contains(&t.0)).map(Box::new);
+    Ok(Some(Skip {
+        cell: d.value,
+        leaf: d.leaf,
+        lo,
+        mask,
+        then,
+    }))
 }
 
 impl Counted {
@@ -865,22 +1067,24 @@ impl Counted {
                     ref in_place,
                     ..
                 } = **s;
-                for k in 0..width {
-                    get(f, k);
-                }
-                match in_place {
-                    // Only a release that runs a hook spills: the hook runs
-                    // on the value where it lives.
-                    Some(layout) if !retain && release_at && hooked => {
-                        f.helper(Helper::ReleaseSpilled {
-                            size: layout.0,
-                            leaves: layout.1.clone(),
-                            shim: release,
-                        });
+                Skip::guard(s.skip.as_ref(), f, &|f, _, cell| get(f, cell), &|f| {
+                    for k in 0..width {
+                        get(f, k);
                     }
-                    _ if retain => f.call(Sym::Shim(retain_value, true, width, false)),
-                    _ => f.call(Sym::Shim(release_value, false, width, hooked)),
-                }
+                    match in_place {
+                        // Only a release that runs a hook spills: the hook
+                        // runs on the value where it lives.
+                        Some(layout) if !retain && release_at && hooked => {
+                            f.helper(Helper::ReleaseSpilled {
+                                size: layout.0,
+                                leaves: layout.1.clone(),
+                                shim: release,
+                            });
+                        }
+                        _ if retain => f.call(Sym::Shim(retain_value, true, width, false)),
+                        _ => f.call(Sym::Shim(release_value, false, width, hooked)),
+                    }
+                });
             }
         }
     }
@@ -917,13 +1121,20 @@ impl Counted {
         retain: bool,
     ) {
         match self {
-            Counted::Shims(s) if retain && s.retain_at => {
-                addr(f);
-                f.call(Sym::Shim(s.retain, true, 1, false));
-            }
-            Counted::Shims(s) if !retain && s.release_at => {
-                addr(f);
-                f.call(Sym::Shim(s.release, false, 1, s.hooked));
+            Counted::Shims(s) if if retain { s.retain_at } else { s.release_at } => {
+                // The cell loads where the value lies.
+                let cell = |f: &mut Func, leaf: &Leaf, _| {
+                    addr(f);
+                    f.op(leaf.load(0));
+                };
+                Skip::guard(s.skip.as_ref(), f, &cell, &|f| {
+                    addr(f);
+                    if retain {
+                        f.call(Sym::Shim(s.retain, true, 1, false));
+                    } else {
+                        f.call(Sym::Shim(s.release, false, 1, s.hooked));
+                    }
+                });
             }
             _ => self.emit(f, m, get, retain),
         }
@@ -1011,6 +1222,11 @@ pub(crate) fn counted_of_portion(
                 small: {
                     let mut each = Vec::new();
                     addresses(input, t, portion, 0, &mut each)?.then(|| each.into())
+                },
+                skip: if hooked {
+                    None
+                } else {
+                    skip_of(input, t, portion)?
                 },
             }))
         }

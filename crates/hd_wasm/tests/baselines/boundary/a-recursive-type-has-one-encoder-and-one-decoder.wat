@@ -56,15 +56,29 @@
       local.set $provider0.vtable
       local.set $t0
       local.get $t0
-      local.get $provider0.vtable
-      call $"release_value[Token]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t0
+        local.get $provider0.vtable
+        call $"release_value[Token]"
+      end
       i32.const 0
       local.set $t0
       i32.const 0
       local.set $provider0.vtable
       local.get $provider0
-      local.get $t3
-      call $"release_value[Token]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $provider0
+        local.get $t3
+        call $"release_value[Token]"
+      end
       i32.const 0
       local.set $provider0
       i32.const 0

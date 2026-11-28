@@ -62,15 +62,29 @@
     if
       local.get $t4
       i32.load $heap
+      local.tee $unrelated
       local.get $t4
       i32.load $heap offset=4
+      local.set $t0
       local.get $t4
       i32.load $heap offset=8
+      local.set $t1
       local.get $t4
       i32.load $heap offset=12
+      local.set $t2
       local.get $t4
       i32.load $heap offset=16
-      call $"release_value[std.encoding.serde.EnumTagging?]"
+      local.set $t4
+      i32.const 2
+      i32.lt_u
+      if
+        local.get $unrelated
+        local.get $t0
+        local.get $t1
+        local.get $t2
+        local.get $t4
+        call $"release_value[std.encoding.serde.EnumTagging?]"
+      end
     end
     local.get $t5
     if (result i64)

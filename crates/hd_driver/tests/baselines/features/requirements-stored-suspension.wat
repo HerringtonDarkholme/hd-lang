@@ -2674,9 +2674,14 @@
       end
     end
     local.get $t3
-    local.get $t0
-    local.get $key.1
-    call $"release_value[std.task.BlockOn[string]]"
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t3
+      local.get $t0
+      local.get $key.1
+      call $"release_value[std.task.BlockOn[string]]"
+    end
     local.get $v.1
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t5 i32) (param $t6 i32) (result i32 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64)

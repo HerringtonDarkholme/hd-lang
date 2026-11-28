@@ -186,15 +186,29 @@
       local.set $size
       local.set $result.0
       local.get $result.0
-      local.get $size
-      call $"release_value[Tree]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $result.0
+        local.get $size
+        call $"release_value[Tree]"
+      end
       i32.const 0
       local.set $result.0
       i32.const 0
       local.set $size
       local.get $width
-      local.get $offset
-      call $"release_value[Tree]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $width
+        local.get $offset
+        call $"release_value[Tree]"
+      end
       i32.const 0
       local.set $width
       i32.const 0
@@ -218,15 +232,29 @@
       call_indirect $table0 (param i32 i32 i32 i32 i32) (result i32)
       local.set $t0
       local.get $offset
-      local.get $result.0
-      call $"release_value[Tree]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $offset
+        local.get $result.0
+        call $"release_value[Tree]"
+      end
       i32.const 0
       local.set $offset
       i32.const 0
       local.set $result.0
       local.get $size
-      local.get $width
-      call $"release_value[Tree]"
+      i32.const 1
+      i32.sub
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $size
+        local.get $width
+        call $"release_value[Tree]"
+      end
       i32.const 0
       local.set $size
       i32.const 0

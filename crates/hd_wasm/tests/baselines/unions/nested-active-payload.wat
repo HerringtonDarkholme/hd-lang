@@ -57,10 +57,15 @@
         br 0
       end
       local.get $value.0
-      local.get $value.1
-      local.get $value.2
-      local.get $value.3
-      call $"release_value[(i32 | string) | bool]"
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $value.0
+        local.get $value.1
+        local.get $value.2
+        local.get $value.3
+        call $"release_value[(i32 | string) | bool]"
+      end
     end
     local.get $t0
   )

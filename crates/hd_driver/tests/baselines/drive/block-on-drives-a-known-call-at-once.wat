@@ -171,9 +171,14 @@
       end
     end
     local.get $t0
-    local.get $key.1
-    local.get $key.0
-    call $"release_value[std.task.BlockOn[string]]"
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t0
+      local.get $key.1
+      local.get $key.0
+      call $"release_value[std.task.BlockOn[string]]"
+    end
     local.get $value.1
   )
   (func $deferred (param $key.0 i32) (param $key.1 i32) (param $log i32) (result i32) (local $t0 i32) (local $t1 i32) (local $value.1 i32)
@@ -285,9 +290,14 @@
     end
     ;; 25 |     let pending: Suspend[string] = fetch(key)
     local.get $t1
-    local.get $log
-    local.get $key.1
-    call $"release_value[std.task.BlockOn[string]]"
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t1
+      local.get $log
+      local.get $key.1
+      call $"release_value[std.task.BlockOn[string]]"
+    end
     local.get $value.1
   )
   (func $stored (param $key.0 i32) (param $key.1 i32) (result i32) (local $t0 i32) (local $value.1 i32)
@@ -321,9 +331,14 @@
     end
     ;; 19 |     let pending: Suspend[string] = fetch(key)
     local.get $t0
-    local.get $key.1
-    local.get $key.0
-    call $"release_value[std.task.BlockOn[string]]"
+    i32.const 1
+    i32.lt_u
+    if
+      local.get $t0
+      local.get $key.1
+      local.get $key.0
+      call $"release_value[std.task.BlockOn[string]]"
+    end
     local.get $value.1
   )
 )

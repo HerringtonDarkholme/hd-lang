@@ -47,10 +47,15 @@
       local.set $t1
       local.set $t5
       local.get $t5
-      local.get $t1
-      local.get $t0
-      local.get $t4
-      call $"release_value[string | i64]"
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t5
+        local.get $t1
+        local.get $t0
+        local.get $t4
+        call $"release_value[string | i64]"
+      end
       i32.const 0
       local.set $t5
       i32.const 0
@@ -60,10 +65,15 @@
       i64.const 0
       local.set $t4
       local.get $t3
-      local.get $provider0.vtable
-      local.get $provider0
-      local.get $t2
-      call $"release_value[string | i64]"
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t3
+        local.get $provider0.vtable
+        local.get $provider0
+        local.get $t2
+        call $"release_value[string | i64]"
+      end
       i32.const 0
       local.set $t3
       i32.const 0

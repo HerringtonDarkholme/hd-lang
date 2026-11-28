@@ -183,11 +183,17 @@
             end
             local.get $t1
             i32.load $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.get $t1
-            i32.load $heap offset=8
-            call $"release_value[Input[(&i32, i32)]]"
+            i32.const 1
+            i32.lt_u
+            if
+              local.get $t1
+              i32.load $heap
+              local.get $t1
+              i32.load $heap offset=4
+              local.get $t1
+              i32.load $heap offset=8
+              call $"release_value[Input[(&i32, i32)]]"
+            end
             i32.const 0
             local.set $value.1
             i32.const 1
@@ -281,16 +287,27 @@
             end
           end
           local.get $t4
-          local.get $value.0
-          local.get $value.2
-          call $"release_value[Input[(&i32, i32)]]"
+          i32.const 1
+          i32.lt_u
+          if
+            local.get $t4
+            local.get $value.0
+            local.get $value.2
+            call $"release_value[Input[(&i32, i32)]]"
+          end
           local.get $t1
           i32.load $heap
-          local.get $t1
-          i32.load $heap offset=4
-          local.get $t1
-          i32.load $heap offset=8
-          call $"release_value[Input[(&i32, i32)]]"
+          i32.const 1
+          i32.lt_u
+          if
+            local.get $t1
+            i32.load $heap
+            local.get $t1
+            i32.load $heap offset=4
+            local.get $t1
+            i32.load $heap offset=8
+            call $"release_value[Input[(&i32, i32)]]"
+          end
         end
         local.get $t1
         i32.load $heap offset=12
@@ -505,7 +522,7 @@
     local.get $t0
     call $rt:cancel_leave
   )
-  (func $tagged.drop (param $t0 i32) (local $t1 i32)
+  (func $tagged.drop (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; 15 |     pause!()
     local.get $t0
     i32.load $heap offset=12
@@ -515,11 +532,21 @@
     if
       local.get $t0
       i32.load $heap offset=24
+      local.tee $t1
       local.get $t0
       i32.load $heap offset=28
+      local.set $t2
       local.get $t0
       i32.load $heap offset=32
-      call $"release_value[Input[(&i32, i32)]]"
+      local.set $t3
+      i32.const 1
+      i32.lt_u
+      if
+        local.get $t1
+        local.get $t2
+        local.get $t3
+        call $"release_value[Input[(&i32, i32)]]"
+      end
       local.get $t0
       i32.load $heap offset=36
       local.tee $t1

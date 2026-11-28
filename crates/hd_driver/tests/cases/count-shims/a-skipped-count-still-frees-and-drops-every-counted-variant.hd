@@ -1,0 +1,86 @@
+# @dump: stdout
+# @build: std, checked | std, release, checked
+# A count of a sum skips its shim's call for a variant that counts
+# nothing, tested on the discriminant at the count site (`rt::Skip`),
+# and calls it for every other: `Result[i64, string]`, a nested
+# `V(Value)` whose `Value` may be a number or a string, a sum kept by
+# address (`Wide`, over sixteen values) overwritten, copied and
+# truncated in a list, and a sum one variant of which holds a `Drop`
+# hook, which has no test and runs its hook once per value replaced or
+# dropped. The checked build's audit finds no leaked block.
+use std.rt.Drop
+
+let drops: usize = 0
+
+struct Noisy:
+    name: string
+
+impl !Copy for Noisy
+
+impl Drop for Noisy:
+    fn drop(&mut self) -> void:
+        drops += 1
+
+enum Hooked:
+    Quiet(n: i64)
+    Loud(x: Noisy)
+
+enum Value:
+    Null
+    Int(i: i64)
+    Str(s: string)
+
+enum Item:
+    V(v: Value)
+    Pc(pc: i64)
+    Err(name: string)
+
+enum Wide:
+    Num(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64)
+    Text(s: string, t: string, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64)
+    Gone
+
+fn item(k: i64) -> Item:
+    match k % 4:
+        0 => .V(.Int(k))
+        1 => .V(.Str("s${k}"))
+        2 => .Pc(k)
+        _ => .Err("e${k}")
+
+fn wide(k: i64) -> Wide:
+    match k % 3:
+        0 => .Num(k, k, k, k, k, k, k, k, k)
+        1 => .Text("t${k}", "u${k}", k, k, k, k, k, k, k, k)
+        _ => .Gone
+
+fn weight(w: Wide) -> i64:
+    match w:
+        .Num(a, _, _, _, _, _, _, _, _) => a
+        .Text(s, _, _, _, _, _, _, _, _, _) => i64(s.len())
+        .Gone => 0
+
+pub fn main() -> void $ Console:
+    let mut rs: List[Result[i64, string]] = []
+    let mut items: List[Item] = []
+    let mut ws: List[Wide] = []
+    let mut h: Hooked = .Quiet(-1)
+    for k in 0..40:
+        let k = i64(k)
+        rs.push(if k % 2 == 0: .Ok(k) else: .Err("r${k}"))
+        items.push(item(k))
+        ws.push(wide(k))
+        h = if k % 2 == 0: .Quiet(k) else: .Loud(Noisy { name: "n${k}" })
+    let mut total = 0i64
+    for k in 0..40:
+        rs[k] = if k % 3 == 0: .Err("x${k}") else: .Ok(i64(k))
+        items[k] = item(i64(k) + 1)
+        ws[k] = wide(i64(k) + 1)
+        let copy = ws[(k + 7) % 40]
+        total += weight(copy)
+    ws.truncate(10)
+    items.truncate(5)
+    for r in rs:
+        match r:
+            .Ok(n) => total += n
+            .Err(s) => total += i64(s.len())
+    println("total ${total}, wide ${ws.len()}, items ${items.len()}, drops ${drops}")

@@ -1,0 +1,64 @@
+# @dump: wat
+# @build: release
+# @helpers: std/rt.alloc/release_value
+# A count of a sum tests its discriminant cell before it calls the type's
+# shim, and skips the call for a variant whose payload counts nothing
+# (`rt::Skip`): `Result[i64, string]`'s `Ok`, one compare; `Item`'s
+# `Pc` and `V(.Null)` or `V(.Int(_))`, through `V`'s test of the `Value`
+# it holds. `string?` is its address under a null test, with no shim.
+# `Both`, whose every variant counts, calls its shim with no test.
+enum Value:
+    Null
+    Int(i: i64)
+    Str(s: string)
+
+enum Item:
+    V(v: Value)
+    Err(name: string, code: i64)
+    Pc(pc: i64)
+
+enum Both:
+    A(s: string)
+    B(xs: List[i64])
+
+fn res(x: i64) -> Result[i64, string]:
+    if x > 2: .Ok(x) else: .Err("e${x}")
+
+fn opt(x: i64) -> string?:
+    if x > 2: .Some("o${x}") else: .None
+
+fn item(x: i64) -> Item:
+    if x > 4: .V(.Int(x)) else if x > 3: .V(.Str("s${x}")) else if x > 2: .Pc(x) else: .Err("e", x)
+
+fn both(x: i64) -> Both:
+    if x > 2: .A("a${x}") else: .B([x])
+
+fn rank(r: &Result[i64, string], o: &(string?), i: &Item, b: &Both) -> i64:
+    let n = match r:
+        .Ok(_) => 1
+        .Err(_) => 2
+    let m = match o:
+        .Some(_) => 1
+        .None => 0
+    let k = match i:
+        .V(_) => 1
+        .Err(_, c) => c
+        .Pc(p) => p
+    let j = match b:
+        .A(_) => 1
+        .B(_) => 2
+    n + m + k + j
+
+fn drops(x: i64) -> i64:
+    # subject
+    if x >= 0:
+        let r = res(x)
+        let o = opt(x)
+        let i = item(x)
+        let b = both(x)
+        rank(&r, &o, &i, &b)
+    else:
+        0
+
+pub fn main() -> void $ Console:
+    println("${drops(1) + drops(3) + drops(4) + drops(5)}")

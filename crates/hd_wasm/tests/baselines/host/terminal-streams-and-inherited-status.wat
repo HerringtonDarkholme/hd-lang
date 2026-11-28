@@ -653,15 +653,24 @@
         i32.const -17
         i32.and
         i32.store $heap offset=12
+        i64.const 27
         local.get $t10
-        local.get $t9
-        local.get $t8
-        local.get $t7
-        local.get $t6
-        local.get $t5
-        local.get $t4
-        local.get $t3
-        call $"release_value[Result[i32, std.process.ProcessError]]"
+        i64.extend_i32_u
+        i64.shr_u
+        i32.wrap_i64
+        i32.const 1
+        i32.and
+        if
+          local.get $t10
+          local.get $t9
+          local.get $t8
+          local.get $t7
+          local.get $t6
+          local.get $t5
+          local.get $t4
+          local.get $t3
+          call $"release_value[Result[i32, std.process.ProcessError]]"
+        end
       end
     end
     local.get $t1
@@ -1442,15 +1451,24 @@
         i32.const -17
         i32.and
         i32.store $heap offset=12
+        i64.const 27
         local.get $t10
-        local.get $t9
-        local.get $t8
-        local.get $t7
-        local.get $t6
-        local.get $t5
-        local.get $t4
-        local.get $t3
-        call $"release_value[Result[i32, std.process.ProcessError]]"
+        i64.extend_i32_u
+        i64.shr_u
+        i32.wrap_i64
+        i32.const 1
+        i32.and
+        if
+          local.get $t10
+          local.get $t9
+          local.get $t8
+          local.get $t7
+          local.get $t6
+          local.get $t5
+          local.get $t4
+          local.get $t3
+          call $"release_value[Result[i32, std.process.ProcessError]]"
+        end
       end
     end
     local.get $t1

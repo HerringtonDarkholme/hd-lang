@@ -178,9 +178,14 @@
       end
     ;; 9 |     let call: Suspend[Result[string, FsError]] = $.use(FsRead).read_text(path)
       local.get $t1
-      local.get $provider0.vtable
-      local.get $provider0
-      call $"release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]"
+      i32.const 9
+      i32.lt_u
+      if
+        local.get $t1
+        local.get $provider0.vtable
+        local.get $provider0
+        call $"release_value[std.task.BlockOn[Result[string, std.fs.FsError]]]"
+      end
       i32.const 0
       local.set $t1
       i32.const 0

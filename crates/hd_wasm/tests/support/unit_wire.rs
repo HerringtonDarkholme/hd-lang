@@ -251,6 +251,18 @@ impl Sample for ShimSyms {
             retain_at: s(seed + 7),
             in_place: s(seed + 8),
             small: s(seed + 9),
+            skip: s(seed + 10),
+        }
+    }
+}
+impl Sample for crate::rt::Skip {
+    fn sample(seed: u32) -> Self {
+        Self {
+            cell: s(seed),
+            leaf: s(seed + 1),
+            lo: s(seed + 2),
+            mask: s(seed + 3),
+            then: None,
         }
     }
 }
