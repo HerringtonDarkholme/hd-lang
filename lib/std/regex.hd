@@ -1251,6 +1251,10 @@ struct Program:
     right: UniqList[usize]
     points: UniqList[i32]
     ranges: UniqList[i32]
+    # Two words per instruction: bit c of word 2 * pc + c / 64 is set when
+    # instruction pc, one of ops 0 to 3, steps on the ASCII scalar c, so a
+    # search tests an ASCII byte with one bit read whatever the op is.
+    ascii: UniqList[u64]
     contextual: bool
     # Whether every match starts at byte 0: the pattern passes a `^` before
     # it reads, ends or waits for the end (RE2's anchor_start,
@@ -1299,17 +1303,43 @@ fn lower(program: List[Inst]) -> Program:
         left.push(first)
         right.push(second)
         points.push(point)
+    let mut ascii = UniqList::[u64].new()
+    for pc in 0..ops.len():
+        op := ops[pc]
+        for word in 0..2:
+            let bits: u64 = 0
+            if op == 0:
+                bits = ascii_mask(points[pc], points[pc], i32(word))
+            else if op == 1:
+                # Everything but the newline.
+                bits = ascii_mask(0, 9, i32(word)) | ascii_mask(11, 127, i32(word))
+            else if op <= 3:
+                let bound = left[pc]
+                while bound < right[pc]:
+                    bits = bits | ascii_mask(ranges[bound], ranges[bound + 1], i32(word))
+                    bound = bound + 2
+                if op == 3:
+                    bits = ~bits
+            ascii.push(bits)
     let mut lowered = Program {
         ops: ops,
         left: left,
         right: right,
         points: points,
         ranges: ranges,
+        ascii: ascii,
         contextual: contextual,
         anchored: false,
     }
     lowered.anchored = !restarts(&lowered)
     lowered
+
+# The bits of word `word` of an ASCII bitmap, scalars 64 * word to
+# 64 * word + 63, that the range from `low` to `high` covers.
+fn ascii_mask(low: i32, high: i32, word: i32) -> u64:
+    from := if low > 64 * word: low - 64 * word else: 0
+    to := if high < 64 * word + 63: high - 64 * word else: 63
+    if from > to: 0 else: (~u64(0) >> u64(63 - (to - from))) << u64(from)
 
 # A split that prefers `body` when greedy and `out` when lazy.
 fn choice(body: usize, out: usize, greedy: bool) -> Inst:
@@ -2301,6 +2331,8 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
                     vm.found[1] = i64(at)
                 matched = true
                 break
+            else if op <= 3 && point >= 0 && point < 128:
+                step = (program.ascii[2 * pc + usize(point / 64)] >> u64(point % 64)) & 1 != 0
             else if op <= 3 && point >= 0:
                 let hit = false
                 let bound = left[pc]
@@ -2386,6 +2418,7 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
     ranges := &program.ranges
     left := &program.left
     right := &program.right
+    ascii := &program.ascii
     text := vm.text
     size := vm.size
     slot_count := vm.slot_count
@@ -2403,8 +2436,10 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 return false
             start = usize(next)
         restart(&mut vm.scratch, slot_count, start)
-        put(&mut vm.trail, 0, 0)
-        put(&mut vm.trail, 1, i64(start))
+        if vm.trail.len() < 2:
+            grow(&mut vm.trail)
+        vm.trail[0] = 0
+        vm.trail[1] = i64(start)
         let top: usize = 2
         while top > 0:
             top = top - 2
@@ -2427,26 +2462,27 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                     if at >= end:
                         break
                     lead := bytes_at(text, at)
-                    let point = i32(lead)
                     let after = at + 1
-                    if lead >= 128:
-                        after = at + scalar_width(lead)
-                        point = scalar_point(text, at, after, lead)
                     let step = false
-                    if op == 0:
-                        step = point == points[pc]
-                    else if op == 1:
-                        step = point != 10
+                    if lead < 128:
+                        step = (ascii[2 * pc + usize(lead / 64)] >> u64(lead % 64)) & 1 != 0
                     else:
-                        let hit = false
-                        let bound = left[pc]
-                        limit := right[pc]
-                        while bound < limit:
-                            if point >= ranges[bound] && point <= ranges[bound + 1]:
-                                hit = true
-                                break
-                            bound = bound + 2
-                        step = hit != (op == 3)
+                        after = at + scalar_width(lead)
+                        point := scalar_point(text, at, after, lead)
+                        if op == 0:
+                            step = point == points[pc]
+                        else if op == 1:
+                            step = true
+                        else:
+                            let hit = false
+                            let bound = left[pc]
+                            limit := right[pc]
+                            while bound < limit:
+                                if point >= ranges[bound] && point <= ranges[bound + 1]:
+                                    hit = true
+                                    break
+                                bound = bound + 2
+                            step = hit != (op == 3)
                     if !step:
                         break
                     pc = pc + 1
@@ -2460,8 +2496,10 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                         vm.found[1] = i64(at)
                     return true
                 else if op == 5:
-                    put(&mut vm.trail, top, i64(right[pc]))
-                    put(&mut vm.trail, top + 1, i64(at))
+                    if top >= vm.trail.len():
+                        grow(&mut vm.trail)
+                    vm.trail[top] = i64(right[pc])
+                    vm.trail[top + 1] = i64(at)
                     top = top + 2
                     pc = left[pc]
                 else if op == 6:
@@ -2469,8 +2507,10 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 else if op == 7:
                     slot := left[pc]
                     if slot < slot_count:
-                        put(&mut vm.trail, top, -1 - i64(slot))
-                        put(&mut vm.trail, top + 1, vm.scratch[slot])
+                        if top >= vm.trail.len():
+                            grow(&mut vm.trail)
+                        vm.trail[top] = -1 - i64(slot)
+                        vm.trail[top + 1] = vm.scratch[slot]
                         top = top + 2
                         vm.scratch[slot] = i64(at)
                     pc = pc + 1
@@ -2494,12 +2534,11 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
         start = start + scalar_width(bytes_at(text, start))
     false
 
-# Sets entry `top` of a trail that holds at least `top` entries.
-fn put(trail: &mut UniqList[i64], top: usize, value: i64) -> void:
-    if top < trail.len():
-        trail[top] = value
-    else:
-        trail.push(value)
+# Makes room for one more pair on a full trail: the trail grows to the
+# deepest search the VM has made and then holds every later one.
+fn grow(trail: &mut UniqList[i64]) -> void:
+    trail.push(0)
+    trail.push(0)
 
 # The first byte at or after `at` where the prefilter lets a match start,
 # or -1 when none can start there or later. `firsts` holds no UTF-8
@@ -3655,3 +3694,31 @@ tests:
         assert_equal(groups.get(3).expect("info").text, "hd")
         assert(fence.captures("    let x = 1;").is_none())
         assert_equal(fence.captures_all("~~~\n").len(), 0)
+
+    it("an instruction's ASCII bits agree with its scalar ranges"):
+        for pattern in ["[^`\\s]", "a", ".", "[a-cx-z]+", "\\w", "[^\\d]", "(?i)k", "\\pL", "[^é]"]:
+            regex := match Regex::new(pattern):
+                .Ok(regex) => regex
+                .Err(_) => panic("pattern")
+            program := regex.program
+            for pc in 0..program.ops.len():
+                op := program.ops[pc]
+                if op > 3:
+                    continue
+                for c in 0..128:
+                    point := i32(c)
+                    let expected = op == 1 && point != 10 || op == 0 && point == program.points[pc]
+                    if op >= 2:
+                        let hit = false
+                        let bound = program.left[pc]
+                        while bound < program.right[pc]:
+                            hit = (
+                                hit
+                                || point >= program.ranges[bound] && point <= program.ranges[
+                                    bound + 1
+                                ]
+                            )
+                            bound = bound + 2
+                        expected = hit != (op == 3)
+                    bits := program.ascii[2 * pc + usize(c / 64)]
+                    assert_equal((bits >> u64(c % 64)) & 1 != 0, expected)
