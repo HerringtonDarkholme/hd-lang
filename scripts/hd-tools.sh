@@ -29,6 +29,8 @@ if [[ "$tools_compiler" != /* ]]; then
 fi
 export HD_CACHE="${HD_CACHE:-$tools_root/target/tools-cache}"
 export HD_JOBS=2
+# Preserve the invocation directory for driver tasks before entering the package.
+export HD_TOOLS_CWD="$PWD"
 cd -- "$tools_root/tools"
 exec "$tools_compiler" run "$tools_task" --release --engine wasmtime \
   --time-limit "${HD_TOOLS_TIME_LIMIT:-10min}" -- "$@"

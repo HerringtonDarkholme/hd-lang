@@ -271,7 +271,7 @@ jobs:
       - name: Check bench packages and expected output
         if: ${{ !cancelled() }}
         timeout-minutes: 1
-        run: node scripts/check-budget.ts check:bench-packages -- node scripts/check-bench-packages.ts --hd target/tools/hd
+        run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
 
       - name: Lint and format JS/TS
         if: ${{ !cancelled() }}
@@ -279,14 +279,14 @@ jobs:
           pnpm exec oxlint .
           pnpm run -s format:check
           for check in types host-sources spec-sync cost typescript-sources; do
-            node scripts/check-budget.ts "check:$check" -- pnpm run -s "check:$check"
+            bash scripts/hd-tools.sh check-budget "check:$check" -- pnpm run -s "check:$check"
           done
 
       # Host, metrics, spec-tool and script tests (pnpm test). No workflow ran
       # them, so three host failures sat unseen on main (#2418).
       - name: Node tests
         if: ${{ !cancelled() }}
-        run: node scripts/check-budget.ts test -- pnpm run -s test
+        run: bash scripts/hd-tools.sh check-budget test -- pnpm run -s test
 
       - name: Check formatting
         if: ${{ !cancelled() }}
@@ -311,7 +311,7 @@ jobs:
       # It runs under its time budget (scripts/check-budgets.tsv).
       - name: Spec check
         if: ${{ !cancelled() }}
-        run: node scripts/check-budget.ts spec/check.sh -- bash spec/check.sh
+        run: bash scripts/hd-tools.sh check-budget spec/check.sh -- bash spec/check.sh
 
       # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
       # own correct programs, holding every syntax node kind, at n and 4n,

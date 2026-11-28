@@ -3,6 +3,7 @@ name = "repo-tools"
 
 [capabilities]
 Args = true
+Env = true
 Console = true
 Process = true
 FsRead = true

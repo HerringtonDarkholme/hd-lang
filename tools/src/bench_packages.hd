@@ -1,0 +1,104 @@
+use pkg.doc_files.ToolError
+use std.console.{eprintln, print}
+use std.encoding.json.encode
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.task.{TimedOut, apply, timeout}
+use std.time.Clock
+use std.path.Path
+
+@error
+enum InvocationError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("process deadline exceeded")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+pub fn mismatch(directory: string, expected: string, actual: string) -> string:
+    "${directory}: stdout differs from expected.out\nexpected: ${encode(expected)}\nactual: ${encode(actual)}"
+
+## Run one package operation, forwarding output and reporting failed commands.
+pub fn invoke!(
+    compiler: string,
+    directory: Path,
+    label: string,
+    arguments: List[string],
+    capture: bool,
+) -> Result[string?, ToolError] $ Console + Process + Clock:
+    command := Command::new(compiler).args(arguments).current_dir(directory)
+    # cost: one existing-compiler invocation for this package, with a 10s deadline.
+    let result: Result[ProcessOutput, InvocationError] = apply!(timeout(10s, cleanup=2s)):
+        if capture:
+            command.run!().map_err(fn(error): InvocationError.Process(error))
+        else:
+            status := command.status!().map_err(fn(error): InvocationError.Process(error))?
+            .Ok(ProcessOutput { status })
+    match result:
+        .Err(error) =>
+            eprintln("${label}: hd ${arguments.join(" ")} failed: $error")
+            .Ok(.None)
+        .Ok(output) =>
+            if !output.stderr.is_empty():
+                $.use(Console).write_error_sync(output.stderr)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+            if output.status != 0:
+                if capture && !output.stdout.is_empty():
+                    print(output.stdout)
+                eprintln("${label}: hd ${arguments.join(" ")} failed: ${output.status}")
+                .Ok(.None)
+            else:
+                .Ok(.Some(output.stdout))
+
+tests:
+    use std.console.MemoryConsole
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("uses inherited stdio for checks and captured stdout for expected-output runs"):
+        process := ScriptedProcess::new()
+        process.reply_status("compiler", .Ok(0))
+        process.reply("compiler", .Ok(ProcessOutput { stdout: "answer\n", stderr: "note\n" }))
+        console := MemoryConsole::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Console=console, Clock=clock):
+            assert_equal(
+                invoke!("compiler", Path("/repo/bench/a"), "bench/a", ["check"], false).ok(),
+                .Some(.Some("")),
+            )
+            assert_equal(
+                invoke!("compiler", Path("/repo/bench/a"), "bench/a", ["run"], true).ok(),
+                .Some(.Some("answer\n")),
+            )
+        assert_equal(process.received_status()[0].current_dir, .Some(Path("/repo/bench/a")))
+        assert_equal(process.received()[0].args, ["run"])
+        assert_equal(console.error_output().join(""), "note\n")
+
+    it("prints captured failed output before the command failure diagnostic"):
+        process := ScriptedProcess::new()
+        process.reply(
+            "compiler",
+            .Ok(ProcessOutput { status: 7, stdout: "partial\n", stderr: "diagnostic\n" }),
+        )
+        console := MemoryConsole::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        $.with(Process=process, Console=console, Clock=clock):
+            assert_equal(
+                invoke!("compiler", Path("work"), "bench/a", ["run", "--release"], true).ok(),
+                .Some(.None),
+            )
+        assert_equal(console.output().join(""), "partial\n")
+        assert_equal(
+            console.error_output().join(""),
+            "diagnostic\nbench/a: hd run --release failed: 7\n",
+        )
+
+    it("JSON-escapes expected and actual output in mismatch diagnostics"):
+        assert_equal(
+            mismatch("bench/a", "line\n", "\"actual\""),
+            "bench/a: stdout differs from expected.out\nexpected: \"line\\n\"\nactual: \"\\\"actual\\\"\"",
+        )

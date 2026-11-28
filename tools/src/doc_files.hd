@@ -1,5 +1,6 @@
 use std.fs.{FsRead, read_text}
 use std.path.Path
+use std.host.{Env, env}
 use std.process.{Command, Process}
 use std.regex.Regex
 use std.text.r
@@ -21,6 +22,10 @@ pub fn repository_root!() -> Result[Path, ToolError] $ Process:
         .map_err(fn(error): ToolError.Host("$error"))?
     checked := output.ok().map_err(fn(error): ToolError.Host("$error"))?
     .Ok(Path(checked.stdout.trim()))
+
+## The caller directory saved by the launcher, or the direct task's own directory.
+pub fn invocation_directory() -> Path $ Env:
+    Path(env("HD_TOOLS_CWD").unwrap_or("."))
 
 ## List tracked files in Git's order, keeping the original pathspec semantics.
 pub fn tracked_files!(
@@ -62,6 +67,7 @@ pub fn history_pattern() -> Result[Regex, ToolError]:
 tests:
     use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
     use std.process.{ProcessOutput, ScriptedProcess}
+    use std.host.ScriptedEnv
 
     it("reads tracked prose in order and identifies dated audit records"):
         process := ScriptedProcess::new()
@@ -86,3 +92,9 @@ tests:
             assert(pattern.is_match(line))
         for line in ["current docs", "a5d6992009b", "5d699200"]:
             assert(!pattern.is_match(line))
+
+    it("preserves launcher invocation directories and direct-task fallback"):
+        $.with(Env=ScriptedEnv::new({ "HD_TOOLS_CWD": "/repo/subdir" })):
+            assert_equal(invocation_directory(), Path("/repo/subdir"))
+        $.with(Env=ScriptedEnv::new({})):
+            assert_equal(invocation_directory(), Path("."))

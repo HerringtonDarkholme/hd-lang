@@ -1,0 +1,67 @@
+use pkg.numbers.number_label
+use std.convert.TryFrom
+
+pub fn read_budgets(text: string) -> Map[string, f64]:
+    let mut result: Map[string, f64] = {}
+    lines := text.split("\n")
+    for index in 1..lines.len():
+        fields := lines[index].split("\t")
+        if fields.len() < 2 || fields[0].is_empty() || fields[1].is_empty():
+            continue
+        value := fields[1].trim()
+        result[fields[0]] = if value.is_empty(): 0.0 else: value.parse::[f64]().unwrap_or(0.0 / 0.0)
+    result
+
+## Preserve representable child codes; a wider native failure must stay a failure.
+## ExitCode is u8 by module.entry.exit-code, including on Windows.
+pub fn child_exit(status: i32) -> u8:
+    u8::try_from(status).unwrap_or(1)
+
+## The wrapper's exact result text after a successful child.
+pub fn report(step: string, seconds: f64, budget: f64) -> (string, string, u8):
+    measured := "${step} took ${seconds.to_fixed(1)} s (budget ${number_label(budget)} s, scripts/check-budgets.tsv)"
+    blow_up := seconds > 3.0 * budget
+    let warning = ""
+    if seconds > budget:
+        severity := if blow_up: "error" else: "warning"
+        amount := if blow_up: "over three times" else: "over"
+        warning = "::${severity}::${measured}: ${amount} its budget. Find the cost that grew (Cost Model, .agents/skills/shared-rules.md).\n"
+    (measured + "\n", warning, if blow_up: 1 else: 0)
+
+tests:
+    it("parses budgets with last-row wins and rejects non-finite rows at lookup"):
+        budgets := read_budgets(
+            "step\tseconds\tbasis\na\t2\tfirst\na\t3\tlast\nblank\t \tzero\nbad\toops\tinvalid\nmissing\t\n",
+        )
+        assert_equal(budgets["a"], 3.0)
+        assert_equal(budgets["blank"], 0.0)
+        assert(budgets["bad"].is_nan())
+        assert(!budgets.contains_key("missing"))
+
+    it("warns only above the budget and fails only above three times it"):
+        for (seconds, expected, word) in [
+            (1.0, 0u8, ""),
+            (2.0, 0u8, "warning"),
+            (3.0, 0u8, "warning"),
+            (4.0, 1u8, "error"),
+        ]:
+            let (out, err, status) = report("check", seconds, 1.0)
+            assert_equal(status, expected)
+            assert(out.ends_with(" s, scripts/check-budgets.tsv)\n"))
+            if word.is_empty():
+                assert_equal(err, "")
+            else:
+                assert(err.starts_with("::${word}::"))
+
+    it("preserves warning bytes and one-decimal measurement text"):
+        let (out, err, status) = report("check:cost", 1.2, 1.0)
+        assert_equal(out, "check:cost took 1.2 s (budget 1 s, scripts/check-budgets.tsv)\n")
+        assert_equal(
+            err,
+            "::warning::check:cost took 1.2 s (budget 1 s, scripts/check-budgets.tsv): over its budget. Find the cost that grew (Cost Model, .agents/skills/shared-rules.md).\n",
+        )
+        assert_equal(status, 0)
+
+    it("keeps wider native failure statuses from becoming a successful u8 exit"):
+        for (status, expected) in [(0i32, 0u8), (7i32, 7u8), (143i32, 143u8), (256i32, 1u8), (-256i32, 1u8), (-1073741819i32, 1u8)]:
+            assert_equal(child_exit(status), expected)

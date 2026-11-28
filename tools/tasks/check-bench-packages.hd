@@ -1,0 +1,57 @@
+use pkg.bench_packages.{invoke, mismatch}
+use pkg.doc_files.{ToolError, invocation_directory}
+use std.cli.{Args, Cli}
+use std.console.eprintln
+use std.fs.{FsRead, glob, read_text, stat}
+use std.host.Env
+use std.path.Path
+use std.process.{ExitCode, Process}
+use std.time.{Clock, elapsed, monotonic}
+
+@derive(Cli)
+struct Options:
+    hd: string = "target/tools/hd"
+
+fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + FsRead + Env + Clock:
+    directory := invocation_directory()
+    compiler := "${directory.join(options.hd)}"
+    manifests := glob!("${directory}/bench/**/hd.toml")
+        .map_err(fn(error): ToolError.Host("$error"))?
+        .map(fn(path): "$path")
+        .sorted()
+    if manifests.is_empty():
+        return .Err(.Host("no bench packages found under bench/"))
+    started := monotonic()
+    let passed = 0
+    for manifest in manifests:
+        # ruled out: the glob pattern always includes bench/ before hd.toml.
+        package := Path(manifest).parent().expect("bench manifest has a parent")
+        label := "$package".strip_prefix("${directory}/").unwrap_or("$package")
+        println("Checking $label")
+        # cost: one check and at most one expected-output run per discovered package.
+        if invoke!(compiler, package, label, ["check"], false)?.is_none():
+            continue
+        expected := package.join("expected.out")
+        if stat!(expected).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+            arguments := ["run", "--release", "--engine", "node", "--time-limit", "5s"]
+            output := invoke!(compiler, package, label, arguments, true)?
+            let .Some(stdout) = output else:
+                continue
+            wanted := read_text!(expected).map_err(fn(error): ToolError.Host("$error"))?
+            if stdout != wanted:
+                eprintln(mismatch(label, wanted, stdout))
+                continue
+        passed += 1
+    seconds := f64(elapsed(started).as_milliseconds()) / 1000.0
+    println("Bench packages: ${passed}/${manifests.len()} passed in ${seconds.to_fixed(2)} s")
+    .Ok(ExitCode(if passed == manifests.len(): 0 else: 1))
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + Env + Clock:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

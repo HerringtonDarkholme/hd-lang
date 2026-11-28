@@ -10,6 +10,8 @@ From the repository root:
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
+bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
+bash scripts/hd-tools.sh check-budget check:types -- pnpm run -s check:types
 bash scripts/hd-tools.sh check-sloppy
 bash scripts/hd-tools.sh check-sloppy --update
 bash scripts/hd-tools.sh check-rule-citations
@@ -44,3 +46,14 @@ runs on Wasmtime. Its `hd build --engine node` calls compile modules for the
 same target measured by the previous ledger, without executing Node.
 Each measured build owns a fresh temporary directory and removes it on every
 exit, with at most two builds and their workspaces active at once.
+
+Budget wraps one child with inherited standard streams. The launcher preserves
+the caller's working directory before entering `tools/`, so relative commands
+and files retain their meaning. Child exit codes propagate; signal termination
+uses std.process's existing `128 + signal` convention. Successful children print
+the elapsed-time report and warn or fail at the recorded budget thresholds.
+
+Bench-package smoke checks use the compiler selected by `--hd` (default
+`target/tools/hd` in the invocation directory), separately from the stage0
+compiler running the task. They check every discovered bench package and run
+those with `expected.out`, preserving the existing smoke target and limits.

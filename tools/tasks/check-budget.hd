@@ -1,0 +1,125 @@
+use pkg.budget.{read_budgets, report, child_exit}
+use pkg.doc_files.{ToolError, repository_root, invocation_directory}
+use std.cli.{Args, Cli, args, positional}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_text}
+use std.host.Env
+use std.process.{Command, ExitCode, Process}
+use std.path.Path
+use std.time.{Clock, elapsed, monotonic}
+
+@derive(Cli)
+struct Options:
+    @positional
+    step: string
+    @positional
+    command: List[string]
+
+fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + Process + FsRead + Clock + Env:
+    root := repository_root!()?
+    text := read_text!(root.join("scripts/check-budgets.tsv"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    budget := read_budgets(text).get(options.step).unwrap_or(0.0 / 0.0)
+    if !budget.is_finite():
+        eprintln("::error::${options.step} has no budget in scripts/check-budgets.tsv")
+        return .Ok(ExitCode(2))
+    directory := invocation_directory()
+    command := Command::new(options.command[0])
+        .args(options.command.slice(1, options.command.len()))
+        .current_dir(directory)
+    if directory != Path("."):
+        _ := command.env("PWD", "$directory")
+    started := monotonic()
+    # cost: one inherited-stdio child for the requested step; no output buffering.
+    status := match command.status!():
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("${options.step}: $error")
+            return .Ok(ExitCode(2))
+    seconds := f64(elapsed(started).as_milliseconds()) / 1000.0
+    if status != 0:
+        return .Ok(ExitCode(child_exit(status)))
+    let (out, err, code) = report(options.step, seconds, budget)
+    if !err.is_empty():
+        $.use(Console).write_error_sync(err).map_err(fn(error): ToolError.Host("$error"))?
+    print(out)
+    .Ok(ExitCode(code))
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + Clock + Env:
+    arguments := args()
+    if arguments.len() < 3 || arguments[0] == "--" || arguments[1] != "--":
+        eprintln("usage: bash scripts/hd-tools.sh check-budget STEP -- COMMAND [ARG]...")
+        return ExitCode(2)
+    options := match Options::parse(arguments):
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(code) => code
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(2)
+
+tests:
+    use std.cli.ScriptedArgs
+    use std.console.MemoryConsole
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+    use std.host.ScriptedEnv
+    use std.path.Path
+    use std.process.{ProcessOutput, ScriptedProcess}
+    use std.time.{ManualClock, Timestamp}
+
+    it("runs an inherited-stdio child from the original invocation directory"):
+        process := ScriptedProcess::new()
+        process.reply("git", .Ok(ProcessOutput { stdout: "repo\n" }))
+        process.reply_status("child", .Ok(7))
+        fs := MemoryFs::new()
+        console := MemoryConsole::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        environment := ScriptedEnv::new({ "HD_TOOLS_CWD": "repo/subdir" })
+        arguments := ScriptedArgs::new("check-budget", ["step", "--", "child", "--flag"])
+        $.with(
+            Process=process,
+            FsRead=fs,
+            FsWrite=fs,
+            Console=console,
+            Clock=clock,
+            Env=environment,
+            Args=arguments,
+        ):
+            create_dir_all!(Path("repo/scripts")).expect("directory")
+            write_text!(Path("repo/scripts/check-budgets.tsv"), "step\tseconds\nstep\t1\n")
+                .expect("budgets")
+            assert_equal(main!(), ExitCode(7))
+        command := process.received_status()[0]
+        assert_equal(command.current_dir, .Some(Path("repo/subdir")))
+        assert_equal(command.args, ["--flag"])
+        assert(console.output().is_empty())
+        assert(console.error_output().is_empty())
+
+    it("requires the separator immediately after the step and a child command"):
+        for values in [
+            [],
+            ["step"],
+            ["step", "--"],
+            ["step", "extra", "--", "child"],
+            ["--", "--", "child"],
+        ]:
+            process := ScriptedProcess::new()
+            console := MemoryConsole::new()
+            arguments := ScriptedArgs::new("check-budget", values)
+            clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+            $.with(
+                Process=process,
+                FsRead=MemoryFs::new(),
+                Console=console,
+                Args=arguments,
+                Clock=clock,
+                Env=ScriptedEnv::new({}),
+            ):
+                assert_equal(main!(), ExitCode(2))
+            assert_equal(
+                console.error_output().join(""),
+                "usage: bash scripts/hd-tools.sh check-budget STEP -- COMMAND [ARG]...\n",
+            )
+            assert(process.received().is_empty())
+            assert(process.received_status().is_empty())
