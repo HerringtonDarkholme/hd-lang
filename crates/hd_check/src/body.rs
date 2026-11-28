@@ -1955,12 +1955,24 @@ impl Ck<'_, '_> {
         (node.kind() == SyntaxKind::ClosureExpr).then(|| self.cx.src.span(node))
     }
 
-    pub(crate) fn closure_mismatch_note(
-        &self,
+    pub(crate) fn closure_mismatch_error(
+        &mut self,
         want: Ty,
         got: Ty,
         at: NodeRef<'_>,
-    ) -> Option<String> {
+        generic: Option<Symbol>,
+    ) -> bool {
+        self.report_closure_mismatch(want, got, at, generic)
+            .is_some()
+    }
+
+    fn report_closure_mismatch(
+        &mut self,
+        want: Ty,
+        got: Ty,
+        at: NodeRef<'_>,
+        generic: Option<Symbol>,
+    ) -> Option<()> {
         let expected = self.closure_literal_span(want)?;
         let found = self.closure_literal_span(got).or_else(|| {
             let mut value = at;
@@ -1981,9 +1993,22 @@ impl Ck<'_, '_> {
         let (wl, wc) = self.cx.src.line_column(expected.lo);
         let (gl, gc) = self.cx.src.line_column(found.lo);
         let file = self.cx.file_name;
-        Some(format!(
-            "; expected closure is at {file}:{wl}:{wc}, found closure is at {file}:{gl}:{gc}; different closure literals have distinct types; use `fn(..)` parameter types, or a second type parameter"
-        ))
+        let cause = generic.map_or_else(
+            || "two different closures have distinct types".to_owned(),
+            |name| format!("two different closures for one type parameter `{}`; each closure has its own type", self.cx.names.text(name)),
+        );
+        let message =
+            format!("{cause} (the first at {file}:{wl}:{wc}, this one at {file}:{gl}:{gc})");
+        let signature = self.show(self.fn_view(self.resolved(want)));
+        self.err(Code::TypeMismatch, at, &message);
+        // Sharing F requires multiple parameter occurrences: choosing which
+        // to retype (or splitting F) is a declaration change, not one exact edit.
+        self.diags.add_fix(
+            &format!("declare the parameter as `{signature}`, or give the second closure its own type parameter"),
+            hd_diag::FixSafety::Suggestion,
+            &[],
+        );
+        Some(())
     }
 
     /// Unread suspensions are errors even for underscore-prefixed names.
@@ -2903,10 +2928,10 @@ impl Ck<'_, '_> {
                 self.err(Code::VarianceRepresentationChange, n, &msg);
                 return true;
             }
-            let mut msg = format!("in {what}: expected {want_s}, found {got_s}");
-            if let Some(note) = self.closure_mismatch_note(want, got, n) {
-                msg.push_str(&note);
+            if self.closure_mismatch_error(want, got, n, None) {
+                return true;
             }
+            let mut msg = format!("in {what}: expected {want_s}, found {got_s}");
             if want_s == got_s
                 && let (TyData::Fn { deps: wd, .. }, TyData::Fn { deps: gd, .. }) = (
                     pool.get(self.infer.resolve(pool, want)),

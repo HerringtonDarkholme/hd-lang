@@ -986,11 +986,12 @@ impl Ck<'_, '_> {
         if self.infer_join_compatible(want, got) {
             return false;
         }
-        let hint = self
-            .closure_mismatch_note(want, got, n)
-            .unwrap_or_else(|| "; convert the argument explicitly".to_owned());
+        if self.closure_mismatch_error(want, got, n, None) {
+            return true;
+        }
         let (want, got) = self.show_pair(want, got);
-        let msg = format!("in {what}: expected {want}, found {got}{hint}");
+        let msg =
+            format!("in {what}: expected {want}, found {got}; convert the argument explicitly");
         self.err(Code::TypeMismatch, n, &msg);
         true
     }

@@ -465,6 +465,8 @@ fn lends(formals: &Formals<'_>, j: usize, want: Option<FnWant>) -> bool {
 /// A bare generic parameter's function bound, as [`Formals`] reads it.
 #[derive(Clone, Copy)]
 pub(crate) struct FnWant {
+    /// The bare type parameter named in a closure-identity diagnostic.
+    pub generic: Symbol,
     /// The concrete function type of the bound's inputs, output and row.
     pub ty: Ty,
     /// The bound is `Fn`, so the value may not change its captures
@@ -529,7 +531,7 @@ fn fn_bound_formals(
         .zip(&sig.params)
         .map(|(_, (_, raw))| {
             let index = (0..sig.generics.len()).find(|&i| bare_param(pool, *raw, owner, i))?;
-            let mut want = fn_bound_want(ck, &sig.generics[index].bounds, inst)?;
+            let mut want = fn_bound_want(ck, &sig.generics[index], inst)?;
             want.scoped = crate::local_refs::scoped_fn_generic(
                 pool,
                 ck.cx.names.known.static_bound,
@@ -542,10 +544,14 @@ fn fn_bound_formals(
         .collect()
 }
 
-fn fn_bound_want(ck: &Ck, bounds: &[Ty], inst: &dyn Fn(Ty) -> Ty) -> Option<FnWant> {
+fn fn_bound_want(
+    ck: &Ck,
+    generic: &hd_resolve::Generic,
+    inst: &dyn Fn(Ty) -> Ty,
+) -> Option<FnWant> {
     let pool = ck.pool();
-    let read_only = ck.fn_bound_read_only(bounds)?;
-    let bound = bounds.iter().find_map(|b| {
+    let read_only = ck.fn_bound_read_only(&generic.bounds)?;
+    let bound = generic.bounds.iter().find_map(|b| {
         let bound = inst(*b);
         match pool.get(bound) {
             TyData::TraitValue { def, args, .. }
@@ -563,6 +569,7 @@ fn fn_bound_want(ck: &Ck, bounds: &[Ty], inst: &dyn Fn(Ty) -> Ty) -> Option<FnWa
         return None;
     };
     Some(FnWant {
+        generic: generic.name,
         ty: pool.intern_ty(&TyData::Fn {
             params: pool.list(&[*input]),
             result: *output,
@@ -2505,9 +2512,7 @@ impl Ck<'_, '_> {
                     && p.owner == def
                     && let Some(generic) = item.generics.get(p.index as usize)
                 {
-                    *want = fn_bound_want(self, &generic.bounds, &|t| {
-                        subst_owner(pool, def, type_args, t)
-                    });
+                    *want = fn_bound_want(self, generic, &|t| subst_owner(pool, def, type_args, t));
                 }
             }
         }
@@ -2787,15 +2792,19 @@ impl Ck<'_, '_> {
             let r = match w {
                 Some(w) if rejoin && self.infer_join_conflict(w, t, *e) => r,
                 Some(w) => {
-                    if join_arg(
-                        self,
-                        formals.inferred.get(skip + i).map(Vec::as_slice),
-                        &mut join_first,
-                        join_mark,
-                        t,
-                        *e,
-                        what,
-                    ) {
+                    if (self.diags.errors_since(join_mark) == 0
+                        && fn_want.is_some()
+                        && self.closure_mismatch_error(w, t, *e, fn_want.map(|f| f.generic)))
+                        || join_arg(
+                            self,
+                            formals.inferred.get(skip + i).map(Vec::as_slice),
+                            &mut join_first,
+                            join_mark,
+                            t,
+                            *e,
+                            what,
+                        )
+                    {
                         r
                     } else {
                         let referents = self.open_referents(w);
@@ -2914,15 +2923,19 @@ impl Ck<'_, '_> {
             } else {
                 "argument"
             };
-            if join_arg(
-                self,
-                formals.inferred.get(skip + i).map(Vec::as_slice),
-                &mut join_first,
-                join_mark,
-                t,
-                *e,
-                what2,
-            ) {
+            if (self.diags.errors_since(join_mark) == 0
+                && fn_want.is_some()
+                && self.closure_mismatch_error(w, t, *e, fn_want.map(|f| f.generic)))
+                || join_arg(
+                    self,
+                    formals.inferred.get(skip + i).map(Vec::as_slice),
+                    &mut join_first,
+                    join_mark,
+                    t,
+                    *e,
+                    what2,
+                )
+            {
                 slots[i] = Some(r);
                 continue;
             }

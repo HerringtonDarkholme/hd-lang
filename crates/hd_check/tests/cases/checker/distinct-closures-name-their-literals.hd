@@ -87,3 +87,9 @@ fn parenthesized() -> i32:
         # Preserve the argument's parentheses around its source literal.
         fn(value: i32) -> i32: value + 2)
     )
+
+fn named_parameter[Callback < FnMut(i32) -> i32](first: Callback, second: Callback) -> void:
+    pass
+
+fn parameter_name() -> void:
+    named_parameter(fn(value: i32) -> i32: value + 1, fn(value: i32) -> i32: value + 2)
