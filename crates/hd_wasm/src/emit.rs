@@ -1952,7 +1952,6 @@ impl Em<'_, '_, '_> {
             return Ok(ls.clone());
         }
         let vs = self.vals(self.ty(i))?;
-        self.f.stack_values |= vs.len() > crate::wide::WIDTH;
         let ls: Vec<u32> = vs.into_iter().map(|v| self.f.local(v)).collect();
         self.vals.insert(i, ls.clone());
         Ok(ls)
@@ -2033,7 +2032,6 @@ impl Em<'_, '_, '_> {
         } else {
             self.vals(self.b.local_ty[l])?
         };
-        self.f.stack_values |= vs.len() > crate::wide::WIDTH;
         let ls: Vec<u32> = vs.into_iter().map(|v| self.f.local(v)).collect();
         self.locals.insert(l, ls.clone());
         Ok(ls)

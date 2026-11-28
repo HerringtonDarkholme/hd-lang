@@ -112,13 +112,24 @@ pub fn lower(
     Ok(any)
 }
 
-/// A function that materializes a wide aggregate keeps its temporaries in
-/// one zeroed shadow frame. Rewriting after value emission leaves ownership,
-/// suspension saves and early-exit cleanup unchanged. Narrow bodies use no
-/// frame. Spill all locals in the wide body so helper scratch and copies
-/// cannot recreate an unbounded Wasm-local signature.
+/// The most locals a body keeps as Wasm locals: V8 refuses a function of
+/// more than 50,000 (`kV8MaxWasmFunctionLocals`), and wasmparser, which
+/// wasmtime validates with, has the same bound.
+pub const MAX_LOCALS: usize = 50_000;
+
+/// A body of more than [`MAX_LOCALS`] locals keeps its temporaries in one
+/// zeroed shadow frame. Every other body, wide values included, keeps
+/// Wasm locals, which the engine's register allocator assigns, as clang
+/// and rustc keep a wasm32 function's scalars in locals whatever the
+/// aggregates around them: only signatures are bounded ([`WIDTH`]), and
+/// those lower apart ([`lower`]). A frame turns each local access into a
+/// memory access and zeroes the frame at each entry, O(its locals) per
+/// call, so it is only for a body the engines would refuse. Rewriting
+/// after value emission leaves ownership, suspension saves and early-exit
+/// cleanup unchanged. All locals spill, so helper scratch and copies
+/// cannot recreate the bound.
 pub fn storage(f: &mut Func) -> StageResult<bool> {
-    if !f.stack_values || f.locals.is_empty() {
+    if f.locals.len() <= MAX_LOCALS {
         return Ok(false);
     }
     if f.raw.is_some() {

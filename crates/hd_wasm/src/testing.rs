@@ -208,7 +208,7 @@ pub mod task {
     };
 }
 pub mod wide {
-    pub use crate::wide::{WIDTH, callee, calls, storage};
+    pub use crate::wide::{MAX_LOCALS, WIDTH, callee, calls, storage};
 }
 
 /// [`crate::locate_layout_error`].

@@ -2270,8 +2270,11 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   before subtraction and reports `stack-exhausted` on failure. References,
   value blocks, wide calls and local slots share this address space.
 - **Wide bodies** (#640) put their locals in a zeroed shadow frame after
-  signature and call lowering. An emitted aggregate wider than 64 values,
-  or a wide signature, marks the body. Narrow bodies keep Wasm locals.
+  signature and call lowering: a body of more locals than the engines
+  accept (`wide::MAX_LOCALS`, V8's and wasmparser's 50,000). Every other
+  body keeps Wasm locals, wide values included, as clang and rustc keep
+  a wasm32 function's scalars in locals: a frame makes each local access
+  a memory access and zeroes the frame at each entry (#2470).
   The rewrite includes scratch storage, so copies cannot recreate the
   local-count limit. Four typed scratch locals, a branch selector and
   the frame address suffice; unused declarations are removed afterward.

@@ -1082,7 +1082,6 @@ fn put_func(f: &Func, o: &mut Out) {
         params,
         results,
         locals,
-        stack_values,
         body,
         origins,
         origin_at,
@@ -1115,7 +1114,6 @@ fn put_func(f: &Func, o: &mut Out) {
     params.put(o);
     results.put(o);
     locals.put(o);
-    stack_values.put(o);
     body.put(o);
     origins.put(o);
     origin_at.put(o);
@@ -1145,7 +1143,6 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
         params: Wire::get(i)?,
         results: Wire::get(i)?,
         locals: Wire::get(i)?,
-        stack_values: Wire::get(i)?,
         body: Wire::get(i)?,
         origins: Wire::get(i)?,
         origin_at: Wire::get(i)?,
@@ -1172,7 +1169,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

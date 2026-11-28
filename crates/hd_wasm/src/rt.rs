@@ -4753,7 +4753,6 @@ pub(crate) fn ref_load(f: &mut Func, m: &Module, at: u32, value: &RefLayout) -> 
 /// names, lent with no count of their own: the place's own. Never a copy,
 /// so it reads a value that may not copy.
 pub(crate) fn ref_lend(f: &mut Func, at: u32, leaves: &[Leaf]) -> Vec<u32> {
-    f.stack_values |= leaves.len() > crate::wide::WIDTH;
     f.load_locals(at, leaves)
 }
 
@@ -4761,7 +4760,6 @@ pub(crate) fn ref_lend(f: &mut Func, at: u32, leaves: &[Leaf]) -> Vec<u32> {
 /// place into new locals, which take its counts, and leaves zeros there.
 /// [`ref_store`] puts a value back, releasing the zeros.
 pub(crate) fn ref_take(f: &mut Func, at: u32, value: &RefLayout) -> Vec<u32> {
-    f.stack_values |= value.leaves.len() > crate::wide::WIDTH;
     let ls: Vec<u32> = value.leaves.iter().map(|l| f.local(l.val)).collect();
     for (leaf, l) in value.leaves.iter().zip(&ls) {
         f.get(at);

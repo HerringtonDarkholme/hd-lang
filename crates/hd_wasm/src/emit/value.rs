@@ -324,7 +324,6 @@ impl Em<'_, '_, '_> {
         for l in fresh.iter().rev() {
             self.f.set(*l);
         }
-        self.f.stack_values |= ls.len() > crate::wide::WIDTH;
         self.vals.insert(i, ls);
         Ok(())
     }

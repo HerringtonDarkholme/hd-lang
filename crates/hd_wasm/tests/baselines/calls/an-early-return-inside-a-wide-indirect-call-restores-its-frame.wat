@@ -6,26 +6,8 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 2 funcref))
-  (func $invoke (param $callback i32) (param $result.1 i32) (result i32) (local $t0 i32) (local $t1 i32)
+  (func $invoke (param $callback i32) (param $result.1 i32) (result i32) (local $result.0.0.0.0.0.0.0 i32) (local $result.0.0.0.0.0.0.1 i32) (local $result.0.0.0.0.0.1.0 i32) (local $result.0.0.0.0.0.1.1 i32) (local $result.0.0.0.0.1.0.0 i32) (local $result.0.0.0.0.1.0.1 i32) (local $result.0.0.0.0.1.1.0 i32) (local $result.0.0.0.0.1.1.1 i32) (local $result.0.0.0.1.0.0.0 i32) (local $result.0.0.0.1.0.0.1 i32) (local $result.0.0.0.1.0.1.0 i32) (local $result.0.0.0.1.0.1.1 i32) (local $result.0.0.0.1.1.0.0 i32) (local $result.0.0.0.1.1.0.1 i32) (local $result.0.0.0.1.1.1.0 i32) (local $result.0.0.0.1.1.1.1 i32) (local $result.0.0.1.0.0.0.0 i32) (local $result.0.0.1.0.0.0.1 i32) (local $result.0.0.1.0.0.1.0 i32) (local $result.0.0.1.0.0.1.1 i32) (local $result.0.0.1.0.1.0.0 i32) (local $result.0.0.1.0.1.0.1 i32) (local $result.0.0.1.0.1.1.0 i32) (local $result.0.0.1.0.1.1.1 i32) (local $result.0.0.1.1.0.0.0 i32) (local $result.0.0.1.1.0.0.1 i32) (local $result.0.0.1.1.0.1.0 i32) (local $result.0.0.1.1.0.1.1 i32) (local $result.0.0.1.1.1.0.0 i32) (local $result.0.0.1.1.1.0.1 i32) (local $result.0.0.1.1.1.1.0 i32) (local $result.0.0.1.1.1.1.1 i32) (local $result.0.1.0.0.0.0.0 i32) (local $result.0.1.0.0.0.0.1 i32) (local $result.0.1.0.0.0.1.0 i32) (local $result.0.1.0.0.0.1.1 i32) (local $result.0.1.0.0.1.0.0 i32) (local $result.0.1.0.0.1.0.1 i32) (local $result.0.1.0.0.1.1.0 i32) (local $result.0.1.0.0.1.1.1 i32) (local $result.0.1.0.1.0.0.0 i32) (local $result.0.1.0.1.0.0.1 i32) (local $result.0.1.0.1.0.1.0 i32) (local $result.0.1.0.1.0.1.1 i32) (local $result.0.1.0.1.1.0.0 i32) (local $result.0.1.0.1.1.0.1 i32) (local $result.0.1.0.1.1.1.0 i32) (local $result.0.1.0.1.1.1.1 i32) (local $result.0.1.1.0.0.0.0 i32) (local $result.0.1.1.0.0.0.1 i32) (local $result.0.1.1.0.0.1.0 i32) (local $result.0.1.1.0.0.1.1 i32) (local $result.0.1.1.0.1.0.0 i32) (local $result.0.1.1.0.1.0.1 i32) (local $result.0.1.1.0.1.1.0 i32) (local $result.0.1.1.0.1.1.1 i32) (local $result.0.1.1.1.0.0.0 i32) (local $result.0.1.1.1.0.0.1 i32) (local $result.0.1.1.1.0.1.0 i32) (local $result.0.1.1.1.0.1.1 i32) (local $result.0.1.1.1.1.0.0 i32) (local $result.0.1.1.1.1.0.1 i32) (local $result.0.1.1.1.1.1.0 i32) (local $result.0.1.1.1.1.1.1 i32) (local $t0 i32) (local $t1 i32) (local $t68 i32) (local $t67 i32) (local $t66 i32) (local $t65 i32) (local $t64 i32) (local $t63 i32) (local $t62 i32) (local $t61 i32) (local $t60 i32) (local $t59 i32) (local $t58 i32) (local $t57 i32) (local $t56 i32) (local $t55 i32) (local $t54 i32) (local $t53 i32) (local $t52 i32) (local $t51 i32) (local $t50 i32) (local $t49 i32) (local $t48 i32) (local $t47 i32) (local $t46 i32) (local $t45 i32) (local $t44 i32) (local $t43 i32) (local $t42 i32) (local $t41 i32) (local $t40 i32) (local $t39 i32) (local $t38 i32) (local $t37 i32) (local $t36 i32) (local $t35 i32) (local $t34 i32) (local $t33 i32) (local $t32 i32) (local $t31 i32) (local $t30 i32) (local $t29 i32) (local $t28 i32) (local $t27 i32) (local $t26 i32) (local $t25 i32) (local $t24 i32) (local $t23 i32) (local $t22 i32) (local $t21 i32) (local $t20 i32) (local $t19 i32) (local $t18 i32) (local $t17 i32) (local $t16 i32) (local $t15 i32) (local $t14 i32) (local $t13 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 17 |     result := callback(value)
-    global.get $stack
-    global.get $stack_limit
-    i32.sub
-    i32.const 1064
-    i32.lt_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    global.get $stack
-    i32.const 1064
-    i32.sub
-    local.tee $t0
-    global.set $stack
-    local.get $t0
-    i32.const 0
-    i32.const 1064
-    memory.fill $heap
     block
       local.get $result.1
       i32.load $heap
@@ -158,399 +140,140 @@
       local.get $result.1
       i32.load $heap offset=256
       local.set $result.1
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=504
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=496
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=488
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=480
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=472
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=464
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=456
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=448
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=440
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=432
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=424
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=416
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=408
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=400
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=392
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=384
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=376
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=368
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=360
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=352
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=344
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=336
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=328
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=320
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=312
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=304
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=296
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=288
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=280
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=272
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=264
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=256
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=248
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=240
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=232
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=224
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=216
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=208
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=200
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=192
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=184
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=176
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=168
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=160
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=152
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=144
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=136
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=128
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=120
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=112
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=104
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=96
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=88
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=80
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=72
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=64
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=56
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=48
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=40
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=32
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=24
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=16
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=8
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap
+      local.set $result.0.1.1.1.1.1.1
+      local.set $result.0.1.1.1.1.1.0
+      local.set $result.0.1.1.1.1.0.1
+      local.set $result.0.1.1.1.1.0.0
+      local.set $result.0.1.1.1.0.1.1
+      local.set $result.0.1.1.1.0.1.0
+      local.set $result.0.1.1.1.0.0.1
+      local.set $result.0.1.1.1.0.0.0
+      local.set $result.0.1.1.0.1.1.1
+      local.set $result.0.1.1.0.1.1.0
+      local.set $result.0.1.1.0.1.0.1
+      local.set $result.0.1.1.0.1.0.0
+      local.set $result.0.1.1.0.0.1.1
+      local.set $result.0.1.1.0.0.1.0
+      local.set $result.0.1.1.0.0.0.1
+      local.set $result.0.1.1.0.0.0.0
+      local.set $result.0.1.0.1.1.1.1
+      local.set $result.0.1.0.1.1.1.0
+      local.set $result.0.1.0.1.1.0.1
+      local.set $result.0.1.0.1.1.0.0
+      local.set $result.0.1.0.1.0.1.1
+      local.set $result.0.1.0.1.0.1.0
+      local.set $result.0.1.0.1.0.0.1
+      local.set $result.0.1.0.1.0.0.0
+      local.set $result.0.1.0.0.1.1.1
+      local.set $result.0.1.0.0.1.1.0
+      local.set $result.0.1.0.0.1.0.1
+      local.set $result.0.1.0.0.1.0.0
+      local.set $result.0.1.0.0.0.1.1
+      local.set $result.0.1.0.0.0.1.0
+      local.set $result.0.1.0.0.0.0.1
+      local.set $result.0.1.0.0.0.0.0
+      local.set $result.0.0.1.1.1.1.1
+      local.set $result.0.0.1.1.1.1.0
+      local.set $result.0.0.1.1.1.0.1
+      local.set $result.0.0.1.1.1.0.0
+      local.set $result.0.0.1.1.0.1.1
+      local.set $result.0.0.1.1.0.1.0
+      local.set $result.0.0.1.1.0.0.1
+      local.set $result.0.0.1.1.0.0.0
+      local.set $result.0.0.1.0.1.1.1
+      local.set $result.0.0.1.0.1.1.0
+      local.set $result.0.0.1.0.1.0.1
+      local.set $result.0.0.1.0.1.0.0
+      local.set $result.0.0.1.0.0.1.1
+      local.set $result.0.0.1.0.0.1.0
+      local.set $result.0.0.1.0.0.0.1
+      local.set $result.0.0.1.0.0.0.0
+      local.set $result.0.0.0.1.1.1.1
+      local.set $result.0.0.0.1.1.1.0
+      local.set $result.0.0.0.1.1.0.1
+      local.set $result.0.0.0.1.1.0.0
+      local.set $result.0.0.0.1.0.1.1
+      local.set $result.0.0.0.1.0.1.0
+      local.set $result.0.0.0.1.0.0.1
+      local.set $result.0.0.0.1.0.0.0
+      local.set $result.0.0.0.0.1.1.1
+      local.set $result.0.0.0.0.1.1.0
+      local.set $result.0.0.0.0.1.0.1
+      local.set $result.0.0.0.0.1.0.0
+      local.set $result.0.0.0.0.0.1.1
+      local.set $result.0.0.0.0.0.1.0
+      local.set $result.0.0.0.0.0.0.1
+      local.set $result.0.0.0.0.0.0.0
       local.get $callback
-      local.get $t0
-      i32.load $heap
-      local.get $t0
-      i32.load $heap offset=8
-      local.get $t0
-      i32.load $heap offset=16
-      local.get $t0
-      i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=40
-      local.get $t0
-      i32.load $heap offset=48
-      local.get $t0
-      i32.load $heap offset=56
-      local.get $t0
-      i32.load $heap offset=64
-      local.get $t0
-      i32.load $heap offset=72
-      local.get $t0
-      i32.load $heap offset=80
-      local.get $t0
-      i32.load $heap offset=88
-      local.get $t0
-      i32.load $heap offset=96
-      local.get $t0
-      i32.load $heap offset=104
-      local.get $t0
-      i32.load $heap offset=112
-      local.get $t0
-      i32.load $heap offset=120
-      local.get $t0
-      i32.load $heap offset=128
-      local.get $t0
-      i32.load $heap offset=136
-      local.get $t0
-      i32.load $heap offset=144
-      local.get $t0
-      i32.load $heap offset=152
-      local.get $t0
-      i32.load $heap offset=160
-      local.get $t0
-      i32.load $heap offset=168
-      local.get $t0
-      i32.load $heap offset=176
-      local.get $t0
-      i32.load $heap offset=184
-      local.get $t0
-      i32.load $heap offset=192
-      local.get $t0
-      i32.load $heap offset=200
-      local.get $t0
-      i32.load $heap offset=208
-      local.get $t0
-      i32.load $heap offset=216
-      local.get $t0
-      i32.load $heap offset=224
-      local.get $t0
-      i32.load $heap offset=232
-      local.get $t0
-      i32.load $heap offset=240
-      local.get $t0
-      i32.load $heap offset=248
-      local.get $t0
-      i32.load $heap offset=256
-      local.get $t0
-      i32.load $heap offset=264
-      local.get $t0
-      i32.load $heap offset=272
-      local.get $t0
-      i32.load $heap offset=280
-      local.get $t0
-      i32.load $heap offset=288
-      local.get $t0
-      i32.load $heap offset=296
-      local.get $t0
-      i32.load $heap offset=304
-      local.get $t0
-      i32.load $heap offset=312
-      local.get $t0
-      i32.load $heap offset=320
-      local.get $t0
-      i32.load $heap offset=328
-      local.get $t0
-      i32.load $heap offset=336
-      local.get $t0
-      i32.load $heap offset=344
-      local.get $t0
-      i32.load $heap offset=352
-      local.get $t0
-      i32.load $heap offset=360
-      local.get $t0
-      i32.load $heap offset=368
-      local.get $t0
-      i32.load $heap offset=376
-      local.get $t0
-      i32.load $heap offset=384
-      local.get $t0
-      i32.load $heap offset=392
-      local.get $t0
-      i32.load $heap offset=400
-      local.get $t0
-      i32.load $heap offset=408
-      local.get $t0
-      i32.load $heap offset=416
-      local.get $t0
-      i32.load $heap offset=424
-      local.get $t0
-      i32.load $heap offset=432
-      local.get $t0
-      i32.load $heap offset=440
-      local.get $t0
-      i32.load $heap offset=448
-      local.get $t0
-      i32.load $heap offset=456
-      local.get $t0
-      i32.load $heap offset=464
-      local.get $t0
-      i32.load $heap offset=472
-      local.get $t0
-      i32.load $heap offset=480
-      local.get $t0
-      i32.load $heap offset=488
-      local.get $t0
-      i32.load $heap offset=496
-      local.get $t0
-      i32.load $heap offset=504
+      local.get $result.0.0.0.0.0.0.0
+      local.get $result.0.0.0.0.0.0.1
+      local.get $result.0.0.0.0.0.1.0
+      local.get $result.0.0.0.0.0.1.1
+      local.get $result.0.0.0.0.1.0.0
+      local.get $result.0.0.0.0.1.0.1
+      local.get $result.0.0.0.0.1.1.0
+      local.get $result.0.0.0.0.1.1.1
+      local.get $result.0.0.0.1.0.0.0
+      local.get $result.0.0.0.1.0.0.1
+      local.get $result.0.0.0.1.0.1.0
+      local.get $result.0.0.0.1.0.1.1
+      local.get $result.0.0.0.1.1.0.0
+      local.get $result.0.0.0.1.1.0.1
+      local.get $result.0.0.0.1.1.1.0
+      local.get $result.0.0.0.1.1.1.1
+      local.get $result.0.0.1.0.0.0.0
+      local.get $result.0.0.1.0.0.0.1
+      local.get $result.0.0.1.0.0.1.0
+      local.get $result.0.0.1.0.0.1.1
+      local.get $result.0.0.1.0.1.0.0
+      local.get $result.0.0.1.0.1.0.1
+      local.get $result.0.0.1.0.1.1.0
+      local.get $result.0.0.1.0.1.1.1
+      local.get $result.0.0.1.1.0.0.0
+      local.get $result.0.0.1.1.0.0.1
+      local.get $result.0.0.1.1.0.1.0
+      local.get $result.0.0.1.1.0.1.1
+      local.get $result.0.0.1.1.1.0.0
+      local.get $result.0.0.1.1.1.0.1
+      local.get $result.0.0.1.1.1.1.0
+      local.get $result.0.0.1.1.1.1.1
+      local.get $result.0.1.0.0.0.0.0
+      local.get $result.0.1.0.0.0.0.1
+      local.get $result.0.1.0.0.0.1.0
+      local.get $result.0.1.0.0.0.1.1
+      local.get $result.0.1.0.0.1.0.0
+      local.get $result.0.1.0.0.1.0.1
+      local.get $result.0.1.0.0.1.1.0
+      local.get $result.0.1.0.0.1.1.1
+      local.get $result.0.1.0.1.0.0.0
+      local.get $result.0.1.0.1.0.0.1
+      local.get $result.0.1.0.1.0.1.0
+      local.get $result.0.1.0.1.0.1.1
+      local.get $result.0.1.0.1.1.0.0
+      local.get $result.0.1.0.1.1.0.1
+      local.get $result.0.1.0.1.1.1.0
+      local.get $result.0.1.0.1.1.1.1
+      local.get $result.0.1.1.0.0.0.0
+      local.get $result.0.1.1.0.0.0.1
+      local.get $result.0.1.1.0.0.1.0
+      local.get $result.0.1.1.0.0.1.1
+      local.get $result.0.1.1.0.1.0.0
+      local.get $result.0.1.1.0.1.0.1
+      local.get $result.0.1.1.0.1.1.0
+      local.get $result.0.1.1.0.1.1.1
+      local.get $result.0.1.1.1.0.0.0
+      local.get $result.0.1.1.1.0.0.1
+      local.get $result.0.1.1.1.0.1.0
+      local.get $result.0.1.1.1.0.1.1
+      local.get $result.0.1.1.1.1.0.0
+      local.get $result.0.1.1.1.1.0.1
+      local.get $result.0.1.1.1.1.1.0
+      local.get $result.0.1.1.1.1.1.1
       local.get $result.1
       i32.const 0
       local.get $callback
       i32.load $heap
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=512
+      local.set $t0
       global.get $stack
       global.get $stack_limit
       i32.sub
@@ -564,1083 +287,481 @@
       i32.const 536
       i32.sub
       local.tee $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=520
       global.set $stack
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1056
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1048
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1040
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1032
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1024
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1016
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1008
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=1000
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=992
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=984
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=976
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=968
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=960
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=952
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=944
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=936
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=928
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=920
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=912
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=904
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=896
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=888
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=880
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=872
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=864
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=856
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=848
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=840
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=832
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=824
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=816
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=808
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=800
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=792
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=784
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=776
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=768
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=760
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=752
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=744
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=736
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=728
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=720
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=712
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=704
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=696
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=688
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=680
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=672
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=664
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=656
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=648
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=640
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=632
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=624
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=616
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=608
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=600
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=592
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=584
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=576
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=568
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=560
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=552
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=544
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=536
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=528
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=528
+      local.set $t2
+      local.set $t3
+      local.set $t4
+      local.set $t5
+      local.set $t6
+      local.set $t7
+      local.set $t8
+      local.set $t9
+      local.set $t10
+      local.set $t11
+      local.set $t12
+      local.set $t13
+      local.set $t14
+      local.set $t15
+      local.set $t16
+      local.set $t17
+      local.set $t18
+      local.set $t19
+      local.set $t20
+      local.set $t21
+      local.set $t22
+      local.set $t23
+      local.set $t24
+      local.set $t25
+      local.set $t26
+      local.set $t27
+      local.set $t28
+      local.set $t29
+      local.set $t30
+      local.set $t31
+      local.set $t32
+      local.set $t33
+      local.set $t34
+      local.set $t35
+      local.set $t36
+      local.set $t37
+      local.set $t38
+      local.set $t39
+      local.set $t40
+      local.set $t41
+      local.set $t42
+      local.set $t43
+      local.set $t44
+      local.set $t45
+      local.set $t46
+      local.set $t47
+      local.set $t48
+      local.set $t49
+      local.set $t50
+      local.set $t51
+      local.set $t52
+      local.set $t53
+      local.set $t54
+      local.set $t55
+      local.set $t56
+      local.set $t57
+      local.set $t58
+      local.set $t59
+      local.set $t60
+      local.set $t61
+      local.set $t62
+      local.set $t63
+      local.set $t64
+      local.set $t65
+      local.set $t66
+      local.set $t67
+      local.set $t68
+      local.get $t1
+      local.get $t68
       i32.store $heap
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=536
+      local.get $t1
+      local.get $t67
       i32.store $heap offset=8
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=544
+      local.get $t1
+      local.get $t66
       i32.store $heap offset=16
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=552
+      local.get $t1
+      local.get $t65
       i32.store $heap offset=24
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=560
+      local.get $t1
+      local.get $t64
       i32.store $heap offset=32
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=568
+      local.get $t1
+      local.get $t63
       i32.store $heap offset=40
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=576
+      local.get $t1
+      local.get $t62
       i32.store $heap offset=48
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=584
+      local.get $t1
+      local.get $t61
       i32.store $heap offset=56
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=592
+      local.get $t1
+      local.get $t60
       i32.store $heap offset=64
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=600
+      local.get $t1
+      local.get $t59
       i32.store $heap offset=72
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=608
+      local.get $t1
+      local.get $t58
       i32.store $heap offset=80
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=616
+      local.get $t1
+      local.get $t57
       i32.store $heap offset=88
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=624
+      local.get $t1
+      local.get $t56
       i32.store $heap offset=96
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=632
+      local.get $t1
+      local.get $t55
       i32.store $heap offset=104
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=640
+      local.get $t1
+      local.get $t54
       i32.store $heap offset=112
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=648
+      local.get $t1
+      local.get $t53
       i32.store $heap offset=120
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=656
+      local.get $t1
+      local.get $t52
       i32.store $heap offset=128
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=664
+      local.get $t1
+      local.get $t51
       i32.store $heap offset=136
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=672
+      local.get $t1
+      local.get $t50
       i32.store $heap offset=144
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=680
+      local.get $t1
+      local.get $t49
       i32.store $heap offset=152
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=688
+      local.get $t1
+      local.get $t48
       i32.store $heap offset=160
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=696
+      local.get $t1
+      local.get $t47
       i32.store $heap offset=168
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=704
+      local.get $t1
+      local.get $t46
       i32.store $heap offset=176
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=712
+      local.get $t1
+      local.get $t45
       i32.store $heap offset=184
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=720
+      local.get $t1
+      local.get $t44
       i32.store $heap offset=192
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=728
+      local.get $t1
+      local.get $t43
       i32.store $heap offset=200
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=736
+      local.get $t1
+      local.get $t42
       i32.store $heap offset=208
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=744
+      local.get $t1
+      local.get $t41
       i32.store $heap offset=216
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=752
+      local.get $t1
+      local.get $t40
       i32.store $heap offset=224
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=760
+      local.get $t1
+      local.get $t39
       i32.store $heap offset=232
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=768
+      local.get $t1
+      local.get $t38
       i32.store $heap offset=240
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=776
+      local.get $t1
+      local.get $t37
       i32.store $heap offset=248
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=784
+      local.get $t1
+      local.get $t36
       i32.store $heap offset=256
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=792
+      local.get $t1
+      local.get $t35
       i32.store $heap offset=264
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=800
+      local.get $t1
+      local.get $t34
       i32.store $heap offset=272
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=808
+      local.get $t1
+      local.get $t33
       i32.store $heap offset=280
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=816
+      local.get $t1
+      local.get $t32
       i32.store $heap offset=288
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=824
+      local.get $t1
+      local.get $t31
       i32.store $heap offset=296
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=832
+      local.get $t1
+      local.get $t30
       i32.store $heap offset=304
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=840
+      local.get $t1
+      local.get $t29
       i32.store $heap offset=312
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=848
+      local.get $t1
+      local.get $t28
       i32.store $heap offset=320
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=856
+      local.get $t1
+      local.get $t27
       i32.store $heap offset=328
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=864
+      local.get $t1
+      local.get $t26
       i32.store $heap offset=336
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=872
+      local.get $t1
+      local.get $t25
       i32.store $heap offset=344
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=880
+      local.get $t1
+      local.get $t24
       i32.store $heap offset=352
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=888
+      local.get $t1
+      local.get $t23
       i32.store $heap offset=360
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=896
+      local.get $t1
+      local.get $t22
       i32.store $heap offset=368
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=904
+      local.get $t1
+      local.get $t21
       i32.store $heap offset=376
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=912
+      local.get $t1
+      local.get $t20
       i32.store $heap offset=384
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=920
+      local.get $t1
+      local.get $t19
       i32.store $heap offset=392
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=928
+      local.get $t1
+      local.get $t18
       i32.store $heap offset=400
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=936
+      local.get $t1
+      local.get $t17
       i32.store $heap offset=408
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=944
+      local.get $t1
+      local.get $t16
       i32.store $heap offset=416
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=952
+      local.get $t1
+      local.get $t15
       i32.store $heap offset=424
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=960
+      local.get $t1
+      local.get $t14
       i32.store $heap offset=432
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=968
+      local.get $t1
+      local.get $t13
       i32.store $heap offset=440
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=976
+      local.get $t1
+      local.get $t12
       i32.store $heap offset=448
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=984
+      local.get $t1
+      local.get $t11
       i32.store $heap offset=456
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=992
+      local.get $t1
+      local.get $t10
       i32.store $heap offset=464
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1000
+      local.get $t1
+      local.get $t9
       i32.store $heap offset=472
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1008
+      local.get $t1
+      local.get $t8
       i32.store $heap offset=480
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1016
+      local.get $t1
+      local.get $t7
       i32.store $heap offset=488
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1024
+      local.get $t1
+      local.get $t6
       i32.store $heap offset=496
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1032
+      local.get $t1
+      local.get $t5
       i32.store $heap offset=504
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1040
+      local.get $t1
+      local.get $t4
       i32.store $heap offset=512
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1048
+      local.get $t1
+      local.get $t3
       i32.store $heap offset=520
-      local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=1056
+      local.get $t1
+      local.get $t2
       i32.store $heap offset=528
+      local.get $t1
       local.get $t0
-      i32.load $heap offset=520
-      local.get $t0
-      i32.load $heap offset=512
       call_indirect $table0 (param i32)
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=8
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=16
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=24
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=32
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=40
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=48
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=56
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=64
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=72
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=80
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=88
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=96
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=104
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=112
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=120
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=128
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=136
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=144
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=152
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=160
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=168
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=176
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=184
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=192
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=200
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=208
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=216
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=224
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=232
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=240
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=248
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=256
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=264
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=272
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=280
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=288
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=296
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=304
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=312
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=320
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=328
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=336
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=344
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=352
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=360
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=368
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=376
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=384
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=392
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=400
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=408
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=416
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=424
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=432
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=440
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=448
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=456
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=464
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=472
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=480
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=488
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=496
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=504
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.load $heap offset=512
-      local.get $t0
-      i32.load $heap offset=520
+      local.get $t1
       i32.const 536
       i32.add
       global.set $stack
       local.set $result.1
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=504
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=496
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=488
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=480
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=472
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=464
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=456
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=448
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=440
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=432
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=424
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=416
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=408
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=400
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=392
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=384
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=376
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=368
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=360
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=352
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=344
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=336
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=328
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=320
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=312
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=304
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=296
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=288
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=280
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=272
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=264
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=256
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=248
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=240
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=232
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=224
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=216
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=208
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=200
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=192
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=184
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=176
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=168
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=160
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=152
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=144
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=136
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=128
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=120
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=112
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=104
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=96
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=88
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=80
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=72
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=64
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=56
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=48
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=40
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=32
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=24
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=16
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap offset=8
-      local.set $t1
-      local.get $t0
-      local.get $t1
-      i32.store $heap
+      local.set $result.0.1.1.1.1.1.1
+      local.set $result.0.1.1.1.1.1.0
+      local.set $result.0.1.1.1.1.0.1
+      local.set $result.0.1.1.1.1.0.0
+      local.set $result.0.1.1.1.0.1.1
+      local.set $result.0.1.1.1.0.1.0
+      local.set $result.0.1.1.1.0.0.1
+      local.set $result.0.1.1.1.0.0.0
+      local.set $result.0.1.1.0.1.1.1
+      local.set $result.0.1.1.0.1.1.0
+      local.set $result.0.1.1.0.1.0.1
+      local.set $result.0.1.1.0.1.0.0
+      local.set $result.0.1.1.0.0.1.1
+      local.set $result.0.1.1.0.0.1.0
+      local.set $result.0.1.1.0.0.0.1
+      local.set $result.0.1.1.0.0.0.0
+      local.set $result.0.1.0.1.1.1.1
+      local.set $result.0.1.0.1.1.1.0
+      local.set $result.0.1.0.1.1.0.1
+      local.set $result.0.1.0.1.1.0.0
+      local.set $result.0.1.0.1.0.1.1
+      local.set $result.0.1.0.1.0.1.0
+      local.set $result.0.1.0.1.0.0.1
+      local.set $result.0.1.0.1.0.0.0
+      local.set $result.0.1.0.0.1.1.1
+      local.set $result.0.1.0.0.1.1.0
+      local.set $result.0.1.0.0.1.0.1
+      local.set $result.0.1.0.0.1.0.0
+      local.set $result.0.1.0.0.0.1.1
+      local.set $result.0.1.0.0.0.1.0
+      local.set $result.0.1.0.0.0.0.1
+      local.set $result.0.1.0.0.0.0.0
+      local.set $result.0.0.1.1.1.1.1
+      local.set $result.0.0.1.1.1.1.0
+      local.set $result.0.0.1.1.1.0.1
+      local.set $result.0.0.1.1.1.0.0
+      local.set $result.0.0.1.1.0.1.1
+      local.set $result.0.0.1.1.0.1.0
+      local.set $result.0.0.1.1.0.0.1
+      local.set $result.0.0.1.1.0.0.0
+      local.set $result.0.0.1.0.1.1.1
+      local.set $result.0.0.1.0.1.1.0
+      local.set $result.0.0.1.0.1.0.1
+      local.set $result.0.0.1.0.1.0.0
+      local.set $result.0.0.1.0.0.1.1
+      local.set $result.0.0.1.0.0.1.0
+      local.set $result.0.0.1.0.0.0.1
+      local.set $result.0.0.1.0.0.0.0
+      local.set $result.0.0.0.1.1.1.1
+      local.set $result.0.0.0.1.1.1.0
+      local.set $result.0.0.0.1.1.0.1
+      local.set $result.0.0.0.1.1.0.0
+      local.set $result.0.0.0.1.0.1.1
+      local.set $result.0.0.0.1.0.1.0
+      local.set $result.0.0.0.1.0.0.1
+      local.set $result.0.0.0.1.0.0.0
+      local.set $result.0.0.0.0.1.1.1
+      local.set $result.0.0.0.0.1.1.0
+      local.set $result.0.0.0.0.1.0.1
+      local.set $result.0.0.0.0.1.0.0
+      local.set $result.0.0.0.0.0.1.1
+      local.set $result.0.0.0.0.0.1.0
+      local.set $result.0.0.0.0.0.0.1
+      local.set $result.0.0.0.0.0.0.0
       local.get $callback
       call $rt:release_ref
     end
     local.get $result.1
-    local.get $t0
-    i32.const 1064
-    i32.add
-    global.set $stack
   )
   (func $choose (param $t0 i32) (param $t2 i32) (local $t1 i32)
     ;; 12 |     if value._1 > 0:

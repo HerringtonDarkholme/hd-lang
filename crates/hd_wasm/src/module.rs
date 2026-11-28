@@ -872,8 +872,6 @@ pub struct Func {
     pub results: Vec<Val>,
     /// The locals after the parameters.
     pub locals: Vec<Val>,
-    /// A body materializes a value wider than the direct-value bound.
-    pub stack_values: bool,
     pub body: Vec<Ins>,
     /// Parallel to `body`, enabled only for development source mapping.
     pub origins: Option<Vec<Option<u32>>>,
@@ -918,7 +916,6 @@ impl Func {
         Func {
             symbols,
             name: name.into(),
-            stack_values: params.len() > crate::wide::WIDTH || results.len() > crate::wide::WIDTH,
             params,
             results,
             ..Func::default()

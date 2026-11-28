@@ -11,8 +11,7 @@ mod tests {
     fn wide_expansions_preserve_origins_without_changing_instructions() {
         let m = Module::default();
         let mut f = m.func("storage", vec![], vec![Val::I32]);
-        f.locals = vec![Val::I32; WIDTH + 1];
-        f.stack_values = true;
+        f.locals = vec![Val::I32; MAX_LOCALS + 1];
         f.origin_root = Some(99);
         f.body = vec![
             Ins::Op(I::I32Const(7)),
@@ -68,7 +67,6 @@ mod tests {
     fn shadow_storage_zeroes_each_entry_and_restores_every_exit() {
         let mut m = Module::default();
         let mut branched = m.func("branched", vec![Val::I32], vec![Val::I32]);
-        branched.stack_values = true;
         let value = branched.local(Val::I32);
         // A local is zero at each entry, including after a previous entry
         // left nonzero bytes in this frame.
@@ -87,6 +85,8 @@ mod tests {
         branched.op(I::End);
         branched.op(I::I32Add);
         branched.op(I::Return);
+        // Past the engines' bound of locals, the body keeps them in a frame.
+        branched.locals.resize(MAX_LOCALS + 1, Val::I32);
         m.define(Sym::Inst(Hash128(6401)), branched);
         m.export("branched", Sym::Inst(Hash128(6401)));
         let mut top = m.func("top", vec![], vec![Val::I32]);
@@ -98,7 +98,6 @@ mod tests {
             vec![],
             vec![Val::I64, Val::F64, Val::F32, Val::I32],
         );
-        numeric.stack_values = true;
         let locals = [Val::I64, Val::F64, Val::F32, Val::I32].map(|v| numeric.local(v));
         for (l, op) in locals.into_iter().zip([
             I::I64Const(123),
@@ -112,6 +111,7 @@ mod tests {
         for l in locals {
             numeric.get(l);
         }
+        numeric.locals.resize(MAX_LOCALS + 1, Val::I32);
         m.define(Sym::Inst(Hash128(6403)), numeric);
         m.export("numeric", Sym::Inst(Hash128(6403)));
         let bytes = m.finish().expect("link shadow-storage fixture");
