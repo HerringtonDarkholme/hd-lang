@@ -1,0 +1,252 @@
+use pkg.doc_files.{ToolError, repository_root}
+use std.encoding.{Serialize, Deserialize}
+use std.encoding.base64.Base64
+use std.encoding.json.{Json, JsonObject, encode, decode, to_json}
+use std.fs.{FsRead, FsWrite, read_text, read_bytes, write_bytes}
+use std.path.Path
+use std.process.{Command, Process}
+
+@derive(Serialize)
+struct Action:
+    op: string
+    session: u32 = 0
+    wasm: string = ""
+    source_count: usize = 0
+    live: u32? = .None
+    replay: string? = .None
+    full: bool = false
+
+@derive(Serialize)
+struct Request:
+    sources: List[(u32, string)]
+    actions: List[Action]
+
+@derive(Deserialize)
+struct Frame:
+    data: Json
+    out: string
+    err: string
+
+struct Input:
+    number: u32
+    source: string
+    wasm: string
+    status: i32
+    out: string
+    err: string
+
+fn text!(directory: Path, name: string) -> Result[string, ToolError] $ FsRead:
+    read_text!(directory.join(name)).map_err(fn(error): ToolError.Host("$error"))
+
+fn bytes!(directory: Path, name: string) -> Result[List[u8], ToolError] $ FsRead:
+    read_bytes!(directory.join(name)).map_err(fn(error): ToolError.Host("$error"))
+
+fn input!(directory: Path, number: u32) -> Result[Input, ToolError] $ FsRead:
+    .Ok(
+        Input {
+            number,
+            source: text!(directory, "$number.hd")?,
+            wasm: Base64.Standard.encode(bytes!(directory, "$number.wasm")?),
+            status: text!(directory, "$number.status")?
+                .trim()
+                .parse::[i32]()
+                .map_err(fn(error): ToolError.Host("$error"))?,
+            out: text!(directory, "$number.out")?,
+            err: text!(directory, "$number.err")?,
+        }
+    )
+
+fn empty_numbers() -> List[u32]:
+    []
+
+fn equal(actual: Json, expected: Json, label: string) -> Result[void, ToolError]:
+    if actual != expected:
+        return .Err(
+            .Host("repl parity: $label: got ${encode(actual)}, expected ${encode(expected)}"),
+        )
+    .Ok(())
+
+# Only module hashes of recorded inputs differ between the two compiled bases.
+fn normalize(record: Json) -> Result[Json, ToolError]:
+    let .Object(fields) = record else:
+        return .Err(.Host("repl parity: invalid journal record"))
+    let .Some(.Array(inputs)) = fields.get("inputs") else:
+        return .Err(.Host("repl parity: missing journal inputs"))
+    let mut normalized: List[Json] = []
+    let mut zero = JsonObject::new()
+    zero.set("\$bigint", .Text("0"))
+    for input in inputs:
+        let .Object(row) = input else:
+            return .Err(.Host("repl parity: invalid journal input"))
+        if !row.contains_key("module"):
+            return .Err(.Host("repl parity: missing journal module"))
+        let mut changed = row
+        changed.set("module", .Object(zero))
+        normalized.push(.Object(changed))
+    let mut changed = fields
+    changed.set("inputs", .Array(normalized))
+    .Ok(.Object(changed))
+
+struct Transcript:
+    frames: List[Frame]
+    position: usize = 0
+    out: string = ""
+    err: string = ""
+
+impl Transcript:
+    fn next(&mut self) -> Result[Json, ToolError]:
+        frame := self.frames.get(self.position)
+            .ok_or(ToolError.Host("repl parity: missing adapter frame"))?
+        self.position += 1
+        self.out += frame.out
+        self.err += frame.err
+        .Ok(frame.data)
+
+    fn live(&mut self, input: Input) -> Result[void, ToolError]:
+        data := self.next()?
+        let mut expected = JsonObject::new()
+        expected.set("dropped", to_json(empty_numbers()))
+        expected.set("status", to_json(input.status))
+        equal(data, .Object(expected), "input ${input.number} result")?
+        equal(to_json(self.out), to_json(input.out), "input ${input.number} stdout")?
+        equal(to_json(self.err), to_json(input.err), "input ${input.number} stderr")?
+        self.out = ""
+        self.err = ""
+        .Ok(())
+
+fn journal(data: Json) -> Result[(List[u8], Json), ToolError]:
+    encoded := data.get("bytes")
+        .and_then(fn(value): value.as_text())
+        .ok_or(ToolError.Host("repl parity: session has no journal"))?
+    record := data.get("record").ok_or(ToolError.Host("repl parity: missing journal record"))?
+    decoded := Base64.Standard.decode(encoded).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok((decoded, record))
+
+pub fn run!(directory: Path) -> Result[string, ToolError] $ FsRead + FsWrite + Process:
+    let mut inputs: List[Input] = []
+    for line in text!(directory, "inputs")?.trim().split("\n"):
+        number := line.parse::[u32]().map_err(fn(error): ToolError.Host("$error"))?
+        inputs.push(input!(directory, number)?)
+    after_number := text!(directory, "after")?
+        .trim()
+        .parse::[u32]()
+        .map_err(fn(error): ToolError.Host("$error"))?
+    after := input!(directory, after_number)?
+    original := bytes!(directory, "wasmtime.journal")?
+    let mut sources: List[(u32, string)] = []
+    let mut actions = [Action { op: "open" }]
+    for input in inputs:
+        sources.push((input.number, input.source))
+        actions.push(
+            Action {
+                op: "run",
+                wasm: input.wasm,
+                source_count: sources.len(),
+                live: .Some(input.number),
+            },
+        )
+    actions.push(Action { op: "journal" })
+    actions.push(Action { op: "close" })
+    actions.push(Action { op: "open", session: 1 })
+    actions.push(
+        Action {
+            op: "run",
+            session: 1,
+            wasm: Base64.Standard.encode(bytes!(directory, "base.wasm")?),
+            source_count: sources.len(),
+            replay: .Some(Base64.Standard.encode(original)),
+            full: true,
+        },
+    )
+    actions.push(Action { op: "host_calls", session: 1 })
+    actions.push(Action { op: "journal", session: 1 })
+    actions.push(Action { op: "recorded", wasm: Base64.Standard.encode(original) })
+    sources.push((after.number, after.source))
+    actions.push(
+        Action {
+            op: "run",
+            session: 1,
+            wasm: Base64.Standard.encode(bytes!(directory, "after-rebuilt.wasm")?),
+            source_count: sources.len(),
+            live: .Some(after.number),
+        },
+    )
+    actions.push(Action { op: "close", session: 1 })
+    root := repository_root!()?
+    # cost: one Node host process for all inputs; sources cross the boundary once.
+    command := Command::new("node")
+        .arg("${root.join("host/session-adapter.ts")}")
+        .stdin(encode(Request { sources, actions }))
+    output := command.run!().map_err(fn(error): ToolError.Host("$error"))?
+    if output.status != 0:
+        return .Err(.Host("repl parity: Node adapter exited ${output.status}: ${output.stderr}"))
+    frames := decode::[List[Frame]](output.stdout).map_err(fn(error): ToolError.Host("$error"))?
+    let mut transcript = Transcript { frames }
+    equal(transcript.next()?, .Null, "open live session")?
+    for input in inputs:
+        transcript.live(input)?
+    let (written, _) = journal(transcript.next()?)?
+    write_bytes!(directory.join("node.journal"), written)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    equal(transcript.next()?, .Null, "close live session")?
+    equal(transcript.next()?, .Null, "open replay session")?
+    let mut rebuilt = JsonObject::new()
+    rebuilt.set("kept", to_json([for input in inputs => input.number]))
+    rebuilt.set("skipped", to_json(empty_numbers()))
+    rebuilt.set("dropped", to_json(empty_numbers()))
+    rebuilt.set("reason", .Null)
+    rebuilt.set("live", .Null)
+    equal(transcript.next()?, .Object(rebuilt), "rebuilt session")?
+    equal(transcript.next()?, to_json(0u32), "rebuild host calls")?
+    equal(to_json(transcript.out + transcript.err), to_json(""), "rebuild output")?
+    let (_, replayed) = journal(transcript.next()?)?
+    expected := transcript.next()?
+    equal(normalize(replayed)?, normalize(expected)?, "rebuilt journal")?
+    transcript.live(after)?
+    equal(transcript.next()?, .Null, "close replay session")?
+    if transcript.position != transcript.frames.len():
+        return .Err(.Host("repl parity: extra adapter frames"))
+    .Ok("repl parity: ${inputs.len()} inputs, journal ${original.len()} bytes\n")
+
+tests:
+    use std.encoding.json.parse
+
+    it("ignores only recorded input module hashes and preserves 128-bit source hashes"):
+        left := parse(
+            """{"execution":{"\$bytes":"AA=="},"inputs":[{"number":1,"source":{"\$bigint":"340282366920938463463374607431768211455"},"module":{"\$bigint":"99"},"events":[{"module":"keep"}]}]}""",
+        )
+            .expect("record")
+        right := parse(
+            """{"execution":{"\$bytes":"AA=="},"inputs":[{"number":1,"source":{"\$bigint":"340282366920938463463374607431768211455"},"module":{"\$bigint":"100"},"events":[{"module":"keep"}]}]}""",
+        )
+            .expect("record")
+        assert_equal(normalize(left).expect("left"), normalize(right).expect("right"))
+        changed := parse(
+            """{"execution":{"\$bytes":"AA=="},"inputs":[{"number":1,"source":{"\$bigint":"340282366920938463463374607431768211454"},"module":{"\$bigint":"100"},"events":[{"module":"keep"}]}]}""",
+        )
+            .expect("record")
+        assert(normalize(left).expect("left") != normalize(changed).expect("changed"))
+        assert(normalize(.Null).is_err())
+
+    it("checks status drops stdout stderr and missing frames in hd"):
+        input := Input { number: 1, source: "", wasm: "", status: 0, out: "ok", err: "" }
+        good := Frame {
+            data: parse("""{"dropped":[],"status":0}""").expect("result"),
+            out: "ok",
+            err: "",
+        }
+        let mut transcript = Transcript { frames: [good] }
+        assert(transcript.live(input).is_ok())
+        assert(transcript.next().is_err())
+        for bad in [
+            Frame { ...good, data: parse("""{"dropped":[1],"status":0}""").expect("result") },
+            Frame { ...good, data: parse("""{"dropped":[],"status":1}""").expect("result") },
+            Frame { ...good, out: "wrong" },
+            Frame { ...good, err: "wrong" },
+        ]:
+            let mut failed = Transcript { frames: [bad] }
+            assert(failed.live(input).is_err())
+
+    it("requires a non-null journal with valid base64"):
+        assert(journal(.Null).is_err())
+        assert(journal(parse("""{"bytes":"?","record":{}}""").expect("json")).is_err())

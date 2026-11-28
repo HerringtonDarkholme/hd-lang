@@ -476,6 +476,12 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      - name: Set up hd tools
+        if: matrix.shard == 'cli and host'
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.5
+
       - name: Fetch the build
         uses: actions/download-artifact@v4
         with:
@@ -495,6 +501,8 @@ jobs:
           timeout 40 node --test --test-name-pattern='CI runner traces a group kill' scripts/ci-tests.test.ts
 
       - name: Test
+        env:
+          HD: hd
         run: scripts/ci-tests.sh ${{ matrix.invert }} '^crates/(hd_command|hd_run_wasmtime)/' --skip specification_conformance_passes_except_known_failures
 
       - name: Keep CLI resource diagnostics
@@ -630,6 +638,11 @@ jobs:
           node-version-file: package.json
           package-manager-cache: false
 
+      - name: Set up hd tools
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.5
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
         # Only main saves; a branch restores main's entry. Branch copies
@@ -666,6 +679,8 @@ jobs:
       # and the CLI with its conformance cases, in one cargo run.
       # --no-fail-fast: one run reports every failing test binary.
       - name: Test
+        env:
+          HD: hd
         run: cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command
 
   # Split from the tests so the longest suite overlaps with the rest. Each

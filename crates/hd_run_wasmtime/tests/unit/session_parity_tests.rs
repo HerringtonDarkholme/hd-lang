@@ -5,7 +5,7 @@
 //!
 //! The session runs here first. Each input's session program, its text,
 //! transcript and the journal go to a scratch directory, where
-//! `scripts/repl-parity.ts` runs them on Node, checks the transcript,
+//! the hd `repl-parity` task checks them through the Node host adapter,
 //! rebuilds a Node session from the wasmtime journal and writes the Node
 //! session's own journal. A new wasmtime session is then rebuilt from
 //! that one. Each rebuild makes no host call, prints nothing, records a
@@ -80,7 +80,7 @@ fn write_input(
 }
 
 fn script() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/repl-parity.ts")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/hd-tools.sh")
 }
 
 #[test]
@@ -143,11 +143,13 @@ fn a_session_runs_and_replays_the_same_on_node() {
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();
     dir.write("inputs", inputs.join("\n").as_bytes());
 
-    let node = hd_testkit::node::command()
-        .arg(script())
-        .arg(&dir.0)
+    let node = hd_testkit::node::child("bash")
+        .arg(script().to_string_lossy().replace('\\', "/"))
+        .arg("repl-parity")
+        .arg(".")
+        .current_dir(&dir.0)
         .output()
-        .expect("node runs");
+        .expect("the hd parity task runs");
     assert!(
         node.status.success(),
         "{}{}",
