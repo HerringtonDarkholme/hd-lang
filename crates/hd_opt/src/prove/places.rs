@@ -13,16 +13,22 @@
 //! costs one step per definition, with no cap on how far a key follows.
 //! A parent is always an earlier instruction, so the walk ends.
 //!
+//! A `move` read ends a chain: it empties the place it reads, so the
+//! value it gives is named by the local it is stored into, never by that
+//! place (`table := holder.table` keys `table`'s loads at `table`).
+//!
 //! A definition depends on two facts that hold or not where a consumer
 //! uses it, which it checks itself: the root local keeps the value it had
-//! where the chain read it ([`Def::root_at`]), and memory read on the way
-//! ([`Def::mem_at`]) is not written before the consumer's end.
+//! where the chain read it ([`Def::root_at`]), neither stored nor emptied
+//! by a move or drop of a place overlapping the key ([`Sets::emptied`]),
+//! and memory read on the way ([`Def::mem_at`]) is not written before the
+//! consumer's end.
 //!
 //! Cost: O(1) per definition plus O(1) per projection step, each hashed
 //! once; a key's projections are listed in O(its length).
 
 use super::{Nest, Sets, Topology, scans};
-use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, Ref, Tag, local_flags, u32_of};
+use hd_tir::ir::{Body, NONE, Place, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, u32_of};
 use std::cell::RefCell;
 
 /// A place through a local: a node of the body's place tree.
@@ -231,12 +237,18 @@ impl<'a> Defs<'a> {
                     Some(w) => self.parent(w, i)?,
                     None => None,
                 };
-                Some(parent.unwrap_or_else(|| Def {
-                    key: self.child(self.root(k.raw()), Proj::Deref),
-                    root_at: u32_of(i),
-                    mem_at: NONE,
-                }))
+                // A move empties `k`: the value's referent is named by
+                // the local it moves into, not by `k`.
+                parent.or_else(|| {
+                    (b.data[i][1] != ReadMode::Move as u32).then(|| Def {
+                        key: self.child(self.root(k.raw()), Proj::Deref),
+                        root_at: u32_of(i),
+                        mem_at: NONE,
+                    })
+                })
             }
+            // A move empties its place, which then names nothing.
+            Tag::Read if b.data[i][1] == ReadMode::Move as u32 => None,
             // ruled out: a malformed place, which the TIR verifier
             // rejects; a read or reference of one would define nothing.
             Tag::Read => (b.decode_place(b.data[i][0]))

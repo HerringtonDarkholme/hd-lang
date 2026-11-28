@@ -32,8 +32,8 @@
 use hd_base::LocalId;
 use hd_base::SliceSort as _;
 use hd_tir::ir::{
-    Body, Callee, Coercion, IntrinsicOp, NONE, Nest, Place, PlaceRoot, PrimOp, Proj, Ref, Step,
-    Tag, Topology, local_flags,
+    Body, Callee, Coercion, IntrinsicOp, NONE, Nest, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref,
+    Step, Tag, Topology, local_flags,
 };
 use hd_tir::own::ElementChecks;
 use hd_types::{Prim, Ty};
@@ -248,7 +248,7 @@ fn root_at_headers(
     topo: &Topology,
     headers: &[Header],
 ) -> Result<(), String> {
-    use hd_tir::ir::{ReadMode, place};
+    use hd_tir::ir::place;
     let n = b.len();
     let mut inserts = Vec::new();
     for h in headers {
@@ -331,13 +331,16 @@ impl ListRoot {
     }
 }
 
-/// Each local's stores, the locals a `Ref` names, and the element
-/// accesses by the local their index reads (built on first use). One pass
-/// over the body. Cost: O(instructions).
+/// Each local's stores and empties, the locals a `Ref` names, and the
+/// element accesses by the local their index reads (built on first use).
+/// One pass over the body. Cost: O(instructions).
 struct Sets {
     /// Each local's stores, with the value of a store into all of it
     /// (`NONE` for a field's).
     stores: Vec<Vec<(u32, u32)>>,
+    /// Each local's `move` reads and `Drop`s of a place rooted at it, in
+    /// instruction order.
+    empties: Vec<Vec<u32>>,
     referenced: Vec<bool>,
     /// Each block's number of `Break`s to its label.
     breaks: Vec<u32>,
@@ -348,6 +351,7 @@ impl Sets {
     fn new(b: &Body) -> Self {
         let locals = b.local_ty.len();
         let mut sets = vec![Vec::new(); locals];
+        let mut empties = vec![Vec::new(); locals];
         let mut referenced = vec![false; locals];
         let mut breaks = vec![0; b.len()];
         for i in 0..b.len() {
@@ -361,6 +365,11 @@ impl Sets {
                 let value = if whole { b.data[i][1] } else { NONE };
                 sets[local.idx()].push((hd_tir::ir::u32_of(i), value));
             }
+            let empties_place = b.tags[i] == Tag::Drop
+                || b.tags[i] == Tag::Read && b.data[i][1] == ReadMode::Move as u32;
+            if empties_place && let Some(l) = b.view(b.data[i][0]).local() {
+                empties[l as usize].push(hd_tir::ir::u32_of(i));
+            }
             if b.tags[i] == Tag::Ref
                 && let Some(p) = b.decode_place(b.data[i][0])
                 && let PlaceRoot::Local(l) = p.root
@@ -371,10 +380,49 @@ impl Sets {
         }
         Sets {
             stores: sets,
+            empties,
             referenced,
             breaks,
             index_reads: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Whether a move or drop at an instruction from `lo` to `hi` empties
+    /// a place of local `r` that overlaps the place `proj` steps to from
+    /// `r`: one is a prefix of the other, or they part anywhere but at two
+    /// fields (an element index may be any). The verifier's invariant 23
+    /// rejects a read after such an empty, so a key's root must not take
+    /// one between the read that names it and the read made of it.
+    ///
+    /// Cost: a binary search, then per empty in the range one walk of the
+    /// two places' common steps; `proj` is listed only when one is there.
+    fn emptied(
+        &self,
+        b: &Body,
+        r: usize,
+        lo: u32,
+        hi: u32,
+        proj: impl FnOnce() -> Vec<Proj>,
+    ) -> bool {
+        let row = &self.empties[r];
+        let from = row.partition_point(|&e| e < lo);
+        let mut range = row[from..].iter().take_while(|&&e| e <= hi).peekable();
+        if range.peek().is_none() {
+            return false;
+        }
+        let key = proj();
+        range.any(|&e| {
+            let mut steps = key.iter();
+            for step in b.view(b.data[e as usize][0]).steps(b) {
+                match (steps.next(), step) {
+                    (None, _) => return true,
+                    (Some(&k), step) if k == step => {}
+                    (Some(Proj::Field(_)), Proj::Field(_)) => return false,
+                    (Some(_), _) => return true,
+                }
+            }
+            true
+        })
     }
 }
 

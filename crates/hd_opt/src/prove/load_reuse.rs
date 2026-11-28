@@ -36,6 +36,9 @@
 //!
 //! A place through a reference read from memory has no class: an earlier
 //! read of that reference may have seen another value than a later one.
+//! A load joins a group only while no move or drop up to it empties a
+//! place of the key's parameter overlapping the key: the group's read
+//! names the key's place, not the load's own.
 //!
 //! Instructions come in evaluation order, a loop after its body, so the
 //! instructions between two loads in index order cover every path from
@@ -194,7 +197,12 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
                     count(&any) != apart
                 }
             };
-            if !killed {
+            // The group's read names the key's place at its leader, and a
+            // member restarts at its value, so the key's root must not be
+            // emptied before then: its parameter is never stored, so an
+            // empty is never refilled (invariant 23).
+            let root = defs.local(key) as usize;
+            if !killed && !sets.emptied(b, root, 0, hi, || defs.proj(key)) {
                 groups[g].members.push((x, part));
                 continue;
             }

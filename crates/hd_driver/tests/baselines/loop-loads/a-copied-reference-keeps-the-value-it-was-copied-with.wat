@@ -2,13 +2,17 @@
 (module
   (import "fixture" "impl[T < ?Copy] Index[usize] for UniqList[T].index[i64]" (func $"impl[T < ?Copy] Index[usize] for UniqList[T].index[i64]" (param i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (import "fixture" "table0" (table $table0 2 funcref))
-  (func $stale (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32) (local $key i32)
-    ;; 10 |     let mut r = xs
+  (func $stale (param $xs i32) (param $ys i32) (result i64) (local $s i64) (local $t1 i32) (local $t0 i32)
+    ;; 11 |     let mut r = xs
     local.get $xs
-    ;; 13 |     for i in 0..k.len():
+    ;; 14 |     for i in 0..k.len():
     i32.load $heap offset=8
     local.set $t0
+    ;; 11 |     let mut r = xs
+    local.get $xs
+    ;; 14 |     for i in 0..k.len():
+    i32.load $heap
+    local.set $xs
     block
       loop
         local.get $t1
@@ -16,40 +20,27 @@
         i32.lt_u
         i32.eqz
         br_if 1
+    ;; 15 |         s += k[i]
+        local.get $s
+        local.get $xs
+    ;; 14 |     for i in 0..k.len():
         local.get $t1
         local.get $t1
         i32.const 1
         i32.add
         local.set $t1
-    ;; 14 |         s += k[i]
-        local.tee $key
-        local.get $xs
-        i32.load $heap offset=8
-        i32.ge_u
-        if
-          i32.const 16 ;; &"index-out-of-bounds"
-          i32.const 19
-          i32.const 35 ;; &"uniq list index out of bounds"
-          i32.const 29
-          i32.const 0
-          call_indirect $table0 (param i32 i32 i32 i32)
-          unreachable
-        end
-        local.get $s
-        local.get $xs
-        i32.load $heap
-        local.get $key
+    ;; 15 |         s += k[i]
         i32.const 8
         i32.mul
         i32.add
         i64.load $heap
         i64.add
         local.set $s
-    ;; 13 |     for i in 0..k.len():
+    ;; 14 |     for i in 0..k.len():
         br 0
       end
     end
-    ;; 15 |     s + r[0]
+    ;; 16 |     s + r[0]
     local.get $s
     local.get $ys
     i32.const 0

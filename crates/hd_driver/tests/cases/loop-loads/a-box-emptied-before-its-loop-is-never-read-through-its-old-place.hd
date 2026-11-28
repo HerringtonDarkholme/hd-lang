@@ -1,0 +1,84 @@
+# @dump: stdout
+# @build: release
+# #2463: each loop reads a box whose old place a move or drop empties
+# before the loop starts: a field of a field moved out, a copy whose
+# holder moves on, a move in an outer loop, a copy through `&mut`, and
+# an inlined callee's parameter. A hoisted load reads through a local
+# that still holds the box, never through the emptied place.
+use std.collections.UniqList
+use std.meta.inline
+
+struct Table:
+    xs: UniqList[i64]
+
+struct Holder:
+    name: string
+    table: *Table
+
+struct Outer:
+    id: i64
+    holder: Holder
+
+@inline(.Never)
+fn make(n: i64) -> Holder:
+    let mut xs: UniqList[i64] = UniqList.new()
+    for i in 0..n:
+        xs.push(i * 3 + 1)
+    Holder { name: "t$n", table: box(Table { xs: xs }) }
+
+@inline(.Never)
+fn keep(holder: Holder) -> i64:
+    i64(holder.name.len())
+
+@inline(.Never)
+fn nested(n: i64) -> i64:
+    outer := Outer { id: n, holder: make(n) }
+    table := outer.holder.table
+    let mut s: i64 = 0
+    for i in 0..table.xs.len():
+        s += table.xs[i]
+    s
+
+@inline(.Never)
+fn copied_then_moved(n: i64) -> i64:
+    holder := make(n)
+    table := holder.table
+    let mut s = keep(holder)
+    for i in 0..table.xs.len():
+        s += table.xs[i]
+    s
+
+@inline(.Never)
+fn moved_in_a_loop(n: i64) -> i64:
+    let mut s: i64 = 0
+    for round in 0..n:
+        holder := make(round)
+        table := holder.table
+        for i in 0..table.xs.len():
+            s += table.xs[i]
+    s
+
+@inline(.Never)
+fn through_mut(holder: &mut Holder, n: i64) -> i64:
+    table := holder.table
+    holder.table = make(n).table
+    let mut s: i64 = 0
+    for i in 0..table.xs.len():
+        s += table.xs[i] - i64(holder.table.xs.len())
+    s
+
+fn sum(table: *Table) -> i64:
+    let mut s: i64 = 0
+    for i in 0..table.xs.len():
+        s += table.xs[i]
+    s
+
+@inline(.Never)
+fn inlined(n: i64) -> i64:
+    holder := make(n)
+    sum(holder.table)
+
+pub fn main() -> void $ Console:
+    let mut holder = make(4)
+    println("${nested(5)} ${copied_then_moved(5)} ${moved_in_a_loop(5)}")
+    println("${through_mut(&mut holder, 2)} ${inlined(5)} ${inlined(0)}")

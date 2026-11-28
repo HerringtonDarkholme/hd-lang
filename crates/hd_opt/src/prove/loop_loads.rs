@@ -22,7 +22,8 @@
 //! hoisted.
 //!
 //! A load's key names its place from a local that keeps its value: the
-//! root its definitions reach ([`super::places`]) is not stored from where
+//! root its definitions reach ([`super::places`]) is not stored, nor
+//! emptied by a move or drop of a place overlapping the key, from where
 //! the chain read it to the loop's end, nor is memory the chain read
 //! through a reference written there. A copy `k = r` of a reference
 //! followed by `r = ys` keeps `k`'s loads in the loop.
@@ -349,8 +350,9 @@ impl Lists<'_> {
 impl LoopFacts<'_, '_> {
     /// Definition `d`'s key, where its root local keeps the value it had
     /// where the chain read it, from there or `from`, whichever is
-    /// earlier, to the loop's end, and nothing writes the memory read on
-    /// its way in that range.
+    /// earlier, to the loop's end: no store changes it and no move or
+    /// drop empties a place overlapping the key. Nothing writes the memory
+    /// read on its way in that range either.
     fn holds(&self, d: Def, from: u32) -> Option<Key> {
         let lists = self.lists;
         let r = self.defs.local(d.key) as usize;
@@ -360,7 +362,8 @@ impl LoopFacts<'_, '_> {
         let steady = !(lists.cell)(r)
             && lists.b.local_flags[r] & local_flags::CAPTURED_ASSIGNED == 0
             && !lists.sets.referenced[r]
-            && stores.get(next).is_none_or(|&(s, _)| s > self.l);
+            && stores.get(next).is_none_or(|&(s, _)| s > self.l)
+            && !(lists.sets).emptied(lists.b, r, lo(d.root_at), self.l, || self.defs.proj(d.key));
         let read = d.mem_at == NONE
             || self.kills[self.l as usize + 1] == self.kills[lo(d.mem_at) as usize + 1];
         (steady && read).then_some(d.key)
