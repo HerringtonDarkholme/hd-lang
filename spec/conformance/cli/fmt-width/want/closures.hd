@@ -42,3 +42,10 @@ fn pick(flag: bool):
             halved - 5
         )
     )
+# a named bang property callback hugs its suite and drops its trailing comma
+tests:
+    it_prop("named callback", prop=fn!(value: i32):
+        match value:
+            0 => assert_equal(value, 0)
+            _ => assert(value != 0)
+    )

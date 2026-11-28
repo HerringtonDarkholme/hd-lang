@@ -253,11 +253,8 @@ tests:
         match parse(show(e)):
             .Ok(back) => assert_equal(strip(back), e, reason="round trip")
             .Err(_) => assert(false, reason="reparse failed")
-    it_prop(
-        "show then parse is the identity on trees",
-        prop=fn!(e: *Expr):
-            match parse(show(e)):
-                .Ok(back) => assert_equal(strip(back), strip(e), reason="round trip")
-                .Err(_) => assert(false, reason="reparse failed")
-        ,
+    it_prop("show then parse is the identity on trees", prop=fn!(e: *Expr):
+        match parse(show(e)):
+            .Ok(back) => assert_equal(strip(back), strip(e), reason="round trip")
+            .Err(_) => assert(false, reason="reparse failed")
     )

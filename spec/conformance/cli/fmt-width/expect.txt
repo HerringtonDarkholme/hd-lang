@@ -161,3 +161,11 @@ stdout: field 8
 stdout: sum 8100
 stdout: shown 7
 stdout: tried 6
+run: hd fmt --check inputs/postfix-indices.input
+exit: 1
+run: hd fmt inputs/postfix-indices.input
+same-text: inputs/postfix-indices.input want/postfix-indices.hd
+run: hd fmt --check inputs/postfix-indices.input
+stdout-json: []
+run: hd fmt inputs/postfix-indices.input
+same-text: inputs/postfix-indices.input want/postfix-indices.hd

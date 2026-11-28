@@ -1,6 +1,6 @@
 //! Syntax-directed construction of the canonical formatting document.
 
-use hd_base::{NodeIdx, SliceSort as _};
+use hd_base::{NodeIdx, SliceSort as _, TokenIdx};
 use hd_syntax::{NodeRef, Parse, SyntaxKind as S, TokenBuf, TokenKind as T};
 use std::ops::Range;
 
@@ -313,10 +313,11 @@ impl<'s, 'p> Analysis<'s, 'p> {
                 self.mark_prefix(node);
             }
             S::RefType => self.mark_counted_operand(node),
-            kind if chain(kind) && self.is_outer_chain(node) && !self.is_pipe_operand(node) => {
-                self.mark_chain(node);
-            }
             _ => {}
+        }
+        // Chain layout is independent of delimiter layout: an index has both.
+        if chain(node.kind()) && self.is_outer_chain(node) && !self.is_pipe_operand(node) {
+            self.mark_chain(node);
         }
         for child in node.children() {
             self.visit(child);
@@ -1269,7 +1270,8 @@ impl<'s, 'p> Builder<'s, 'p> {
                 .is_some_and(|parent| parent.kind() == S::PipeExpr);
         let chain_group = self.analysis.chain_indents[node.index().idx()];
         let wrapped_chain = chain_group && self.analysis.chain_needs_header_wrapper(node);
-        let grouped = comma_group(node.kind(), node, &self.parsed.tokens)
+        let grouped = (node.kind() != S::IndexExpr
+            && comma_group(node.kind(), node, &self.parsed.tokens))
             || matches!(node.kind(), S::IfExpr | S::ClosureExpr | S::MatchArm)
             || chain_group
             || delimited_binary;
@@ -1330,6 +1332,15 @@ impl<'s, 'p> Builder<'s, 'p> {
             .children()
             .filter(|child| child.first_token().get().is_some())
             .peekable();
+        // A postfix receiver may already be broken. Only the index's own
+        // brackets share a group, so that break does not expand a short index.
+        let index_open = (node.kind() == S::IndexExpr)
+            .then(|| {
+                node.direct_tokens()
+                    .find(|&token| self.parsed.tokens.kind(token) == T::LBracket)
+            })
+            .flatten()
+            .map(TokenIdx::idx);
         let mut index = first;
         let mut emitted = false;
         let signature_body = (node.kind() == S::FnDecl)
@@ -1344,6 +1355,9 @@ impl<'s, 'p> Builder<'s, 'p> {
                 .children()
                 .any(|child| self.analysis.signature_parameters(child));
         while index <= last {
+            if index_open == Some(index) {
+                self.document.commands.push(C::StartGroup);
+            }
             if signature_group_open && signature_body == Some(index) {
                 self.document.commands.push(C::EndGroup);
                 signature_group_open = false;
@@ -1369,6 +1383,9 @@ impl<'s, 'p> Builder<'s, 'p> {
                 index += 1;
             }
             emitted = true;
+        }
+        if index_open.is_some() {
+            self.document.commands.push(C::EndGroup);
         }
         if signature_group_open {
             self.document.commands.push(C::EndGroup);

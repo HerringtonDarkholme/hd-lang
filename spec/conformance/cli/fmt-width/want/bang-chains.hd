@@ -28,12 +28,10 @@ fn is_positive(value: usize) -> bool:
     value > 0
 
 fn tried!(request: Request) -> Result[usize, string]:
-    total := request.checked!()?.with_header(
-        "Accept",
-        "application/json-with-a-long-media-type-suffix",
-    ).checked!()?.parts[
-        2
-    ]
+    total := request.checked!()?
+        .with_header("Accept", "application/json-with-a-long-media-type-suffix")
+        .checked!()?
+        .parts[2]
     .Ok(total)
 
 pub fn main!() -> void $ Console:
@@ -47,12 +45,9 @@ pub fn main!() -> void $ Console:
     ):
         7 => println("end ok")
         _ => println("end bad")
-    middle := request.with_header(
-        "Host",
-        "a-long-header-value-that-forces-the-chain-to-break",
-    ).retry!(2).parts[
-        0
-    ]
+    middle := request.with_header("Host", "a-long-header-value-that-forces-the-chain-to-break")
+        .retry!(2)
+        .parts[0]
     println("middle $middle")
     first := connect!("example.org-with-a-long-host-name-that-keeps-going", 8080)
         .with_header("Via", "proxy")

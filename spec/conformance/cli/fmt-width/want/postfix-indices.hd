@@ -1,0 +1,16 @@
+# cli.fmt.chain and cli.fmt.width.fit: index groups exclude a broken receiver.
+fn values_with_a_descriptive_name(first: usize, second: usize) -> List[List[usize]]:
+    [[first, second]]
+
+fn select(first_descriptive_index_value: usize, second_descriptive_index_value: usize) -> usize:
+    nested := values_with_a_descriptive_name(
+        first_descriptive_index_value,
+        second_descriptive_index_value,
+    )[0][0]
+    items := [nested]
+    items[
+        first_descriptive_index_value
+        + second_descriptive_index_value
+        + first_descriptive_index_value
+        + second_descriptive_index_value
+    ]
