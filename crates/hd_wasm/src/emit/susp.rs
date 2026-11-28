@@ -1900,7 +1900,9 @@ pub(super) fn finish(
                         CountAt::Cold,
                         CountPart::Local(local),
                     );
-                    em.because(reason, |em| em.count_portion(&ls, t, true, portion))?;
+                    em.because(reason, |em| {
+                        em.count_portion(super::count::Lies::Locals(&ls), t, true, portion)
+                    })?;
                 }
                 continue;
             }

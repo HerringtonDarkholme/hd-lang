@@ -4208,11 +4208,8 @@ fn list_truncate(m: &Module, elem: &Elem) -> Func {
         f.op(Instruction::I32Mul);
         f.op(Instruction::I32Add);
         f.set(at);
-        let ls = load_elem_locals(&mut f, &elem.leaves);
         each_elem(&mut f, at, n, elem.size, &|f| {
-            fill_elem(f, at, &elem.leaves, &ls);
-            elem.counted
-                .emit(f, m, &|f, k| f.get(ls[k as usize]), false);
+            count_elem(f, m, elem, at, false);
         });
     }
     f.get(b);
@@ -4233,37 +4230,44 @@ fn drop_elems(m: &Module, elem: &Elem) -> Func {
     f.u32(LIST_ELEMS);
     f.op(Instruction::I32Add);
     f.set(at);
-    let ls = load_elem_locals(&mut f, &elem.leaves);
     each_elem(&mut f, at, n, elem.size, &|f| {
-        fill_elem(f, at, &elem.leaves, &ls);
-        elem.counted
-            .emit_glue(f, m, &|f, k| f.get(ls[k as usize]), false);
+        count_elem(f, m, elem, at, false);
     });
     f
 }
 
-/// Fresh locals for an element's leaves.
-fn load_elem_locals(f: &mut Func, leaves: &[Leaf]) -> Vec<u32> {
-    leaves.iter().map(|l| f.local(l.val)).collect()
-}
-
-/// Loads each leaf of the element at local `at` into its local of `ls`.
-fn fill_elem(f: &mut Func, at: u32, leaves: &[Leaf], ls: &[u32]) {
-    for (l, x) in leaves.iter().zip(ls) {
+/// One count more (`retain`) or less on the element at local `at`, in
+/// runtime glue, where it lies: a small struct's counts inline
+/// ([`Counted::emit_glue`]), a value kept by address through its in-place
+/// shim on the address (Swift's value-witness `destroy` and
+/// `initializeWithCopy`, rustc's `drop_in_place`), any other on the
+/// leaves its count reads, each loaded where read. Per element of a value
+/// kept by address: one call of one argument, whatever its width.
+fn count_elem(f: &mut Func, m: &Module, elem: &Elem, at: u32, retain: bool) {
+    let get = |f: &mut Func, k: u32| {
         f.get(at);
-        f.op(l.load(0));
-        f.set(*x);
+        f.op(elem.leaves[k as usize].load(0));
+    };
+    if matches!(&elem.counted, Counted::Shims(s) if s.small.is_some()) {
+        elem.counted.emit_glue(f, m, &get, retain);
+        return;
     }
+    let off = elem.leaves.first().map_or(0, |l| l.offset) - elem.counted.first_offset();
+    let addr = |f: &mut Func| {
+        f.get(at);
+        if off != 0 {
+            f.u32(off);
+            f.op(Instruction::I32Add);
+        }
+    };
+    elem.counted.emit_at(f, m, &addr, &get, retain);
 }
 
 /// [`Helper::CopyElems`].
 fn copy_elems(elem: &Elem, m: &Module) -> Func {
     let mut f = m.func("rt:copy_elems", vec![Val::I32, Val::I32], vec![]);
-    let ls = load_elem_locals(&mut f, &elem.leaves);
     each_elem(&mut f, 0, 1, elem.size, &|f| {
-        fill_elem(f, 0, &elem.leaves, &ls);
-        elem.counted
-            .emit_glue(f, m, &|f, k| f.get(ls[k as usize]), true);
+        count_elem(f, m, elem, 0, true);
     });
     f
 }

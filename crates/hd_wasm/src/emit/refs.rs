@@ -900,11 +900,13 @@ impl Em<'_, '_, '_> {
                     );
                     return Ok(());
                 }
-                // A copy's count is its stated `Retain` (`Em::own_retain`).
+                // A copy's count is its stated `Retain` (`Em::own_retain`),
+                // where it was read.
                 for l in rt::ref_lend(&mut self.f, r, &leaves) {
                     self.f.get(l);
                 }
                 self.store(i)?;
+                self.note_copied_from(i, r, 0);
             } else if let Some(fields) = fields {
                 let declared = self.declared_referent(&p, d)?;
                 let (_, part) = self.fold_path(declared, &fields)?;
@@ -932,7 +934,18 @@ impl Em<'_, '_, '_> {
         }
         self.push_at(&at, ty)?;
         self.store(i)?;
+        if let ValueAt::Mem(a, off) = at.value() {
+            self.note_copied_from(i, a, off);
+        }
         Ok(())
+    }
+
+    /// Notes copy read `i`, loaded from local `at` plus `off`, so its
+    /// stated `Retain` counts it there ([`Em::copied_from`]).
+    fn note_copied_from(&mut self, i: u32, at: u32, off: u32) {
+        if self.b.data[i as usize][1] == hd_tir::ir::ReadMode::Copy as u32 {
+            self.copied_from.insert(i, (at, off));
+        }
     }
 
     /// Whether read `i` of a part of instruction value `whole`

@@ -76,7 +76,7 @@ pub fn in_place(
     portion: Portion,
 ) -> bool {
     kind == Shim::Release && portion != Portion::Thin && hooked(pool, env, t, kind, portion)
-        || crate::by_address(pool, env, t).unwrap_or(false) && variants(pool, env, t).is_none()
+        || crate::by_address(pool, env, t).unwrap_or(false)
 }
 
 /// Whether `kind`'s shim of `t` for `portion` runs `Drop` hooks.

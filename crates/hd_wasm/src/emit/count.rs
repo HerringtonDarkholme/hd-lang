@@ -99,7 +99,7 @@ impl Em<'_, '_, '_> {
         // A lent value (`Em::prepare_own_loans`) takes no count.
         if self.retained_before_result.remove(&value)
             || self.lent(value)
-            || self.mem_retain(value)?
+            || self.retain_where_read(value)?
         {
             return Ok(());
         }
@@ -112,6 +112,34 @@ impl Em<'_, '_, '_> {
         );
         let locals = self.vals[&value].clone();
         self.retain_locals(&locals, self.ty_of(value))
+    }
+
+    /// The stated `Retain` of copy read `value` whose bits lie in memory:
+    /// counted where they lie, by the type's in-place retain shim on the
+    /// address (Swift lowers `copy_addr` so, and `initializeWithCopy`
+    /// reads the source in place), one argument, not every leaf. A read
+    /// that only passes its address on ([`Em::forwarded`]) has no leaves;
+    /// one loaded from memory ([`Em::copied_from`]) is counted there when
+    /// its type is kept by address. Its `Retain` follows it at once
+    /// (`hd_tir::own::retains`), so the place still holds those bits.
+    /// Whether `value` is one.
+    fn retain_where_read(&mut self, value: u32) -> StageResult<bool> {
+        let t = self.ty_of(value);
+        let (at, off) = if let Some(&at) = self.mem_vals.get(&value) {
+            at
+        } else {
+            let Some(at) = self.copied_from.remove(&value) else {
+                return Ok(false);
+            };
+            let counted = crate::rt::counted_of(self.input, self.m, t)?;
+            if !matches!(counted, crate::rt::Counted::Shims(s) if s.retain_at) {
+                return Ok(false);
+            }
+            at
+        };
+        let leaves = crate::layout::mem(self.pool(), self.env(), t)?.leaves;
+        self.count_value(Lies::Mem(at, off, &leaves), t, true)?;
+        Ok(true)
     }
 
     /// A count statement of a lowered body (a shim) on `value`, as the walk
@@ -143,20 +171,36 @@ impl Em<'_, '_, '_> {
         let Some(ls) = self.vals.get(&value).cloned() else {
             return Ok(());
         };
-        self.count_portion(&ls, t, retain, portion)
+        self.count_portion(Lies::Locals(&ls), t, retain, portion)
     }
 
     /// One count more (`retain`) or less on `portion` of the value of `t`
-    /// in locals `ls`: an address's count call, or its shim.
+    /// where it lies: in locals, an address's count call or its shim; in
+    /// memory, its in-place shim on its address, or the leaves its count
+    /// reads, each loaded where it is read (`rt::Counted::emit_at`).
     pub(super) fn count_portion(
         &mut self,
-        ls: &[u32],
+        lies: Lies<'_>,
         t: Ty,
         retain: bool,
         portion: hd_layout::shims::Portion,
     ) -> StageResult<()> {
         let counted = crate::rt::counted_of_portion(self.input, self.m, t, portion)?;
-        counted.emit(&mut self.f, self.m, &|f, k| f.get(ls[k as usize]), retain);
+        match lies {
+            Lies::Locals(ls) => {
+                counted.emit(&mut self.f, self.m, &|f, k| f.get(ls[k as usize]), retain);
+            }
+            Lies::Mem(at, base, leaves) => {
+                let off = base + leaves.first().map_or(0, |l| l.offset) - counted.first_offset();
+                counted.emit_at(
+                    &mut self.f,
+                    self.m,
+                    &|f| super::indirect::address(f, at, off),
+                    &|f, k| lies.push(f, k),
+                    retain,
+                );
+            }
+        }
         Ok(())
     }
 
@@ -403,6 +447,11 @@ impl Em<'_, '_, '_> {
     /// buffer (`types.coll.value`). On retain, `ls` holds borrowed bits to
     /// which the new count gives an owner; the reserved word stays 0.
     pub(super) fn count_locals(&mut self, ls: &[u32], t: Ty, retain: bool) -> StageResult<()> {
+        self.count_value(Lies::Locals(ls), t, retain)
+    }
+
+    /// [`Em::count_locals`] of the value where it lies ([`Lies`]).
+    pub(super) fn count_value(&mut self, lies: Lies<'_>, t: Ty, retain: bool) -> StageResult<()> {
         ledger!(if self.counted(t) || crate::layout::holds_drop(self.pool(), self.env(), t) =>
             "count/{}/at-{}/{:?}", if retain { "retain" } else { "release" },
             self.emitting.last().map_or("none", |&i| self.b.tags[i as usize].name()),
@@ -417,7 +466,7 @@ impl Em<'_, '_, '_> {
         };
         let was = std::mem::replace(&mut self.f.reason, reason);
         self.assert_reason_fact(t);
-        let result = self.count_locals_inner(ls, t, retain);
+        let result = self.count_locals_inner(lies, t, retain);
         self.f.reason = was;
         if result.is_ok() && self.f.origins.is_some() {
             let subject = crate::views::count_subject(self.pool(), self.env(), t);
@@ -495,7 +544,7 @@ impl Em<'_, '_, '_> {
         out
     }
 
-    fn count_locals_inner(&mut self, ls: &[u32], t: Ty, retain: bool) -> StageResult<()> {
+    fn count_locals_inner(&mut self, lies: Lies<'_>, t: Ty, retain: bool) -> StageResult<()> {
         let kind = if retain {
             hd_layout::shims::Shim::Retain
         } else {
@@ -507,10 +556,10 @@ impl Em<'_, '_, '_> {
             Count::Address { index, known } => (index, known),
             Count::Parts | Count::Call => {
                 let _ = shape;
-                return self.count_portion(ls, t, retain, hd_layout::shims::Portion::All);
+                return self.count_portion(lies, t, retain, hd_layout::shims::Portion::All);
             }
         };
-        self.f.get(ls[index as usize]);
+        lies.push(&mut self.f, index);
         if known {
             if retain && hd_mono::holds_coll(self.pool(), self.env(), t) {
                 self.f.helper(Helper::RetainColl);
@@ -712,7 +761,7 @@ impl Em<'_, '_, '_> {
             for &(off, pt, portion) in borrowed {
                 let n = self.vals(pt)?.len();
                 let at = off as usize;
-                self.count_portion(&ls[at..at + n], pt, false, portion)?;
+                self.count_portion(Lies::Locals(&ls[at..at + n]), pt, false, portion)?;
             }
             self.f.op(crate::op::Op::Else);
         }
@@ -1273,5 +1322,28 @@ impl Em<'_, '_, '_> {
         }
         // A move's `Empty` zeroes the local (`Em::empty_place`).
         self.store(i)
+    }
+}
+
+/// Where a value being counted lies: its Wasm locals, or memory at local
+/// `at` plus `base` bytes, laid out there as `leaves` (a `Dst::Mem`). A
+/// count of one in memory reads only what it counts, where it lies.
+#[derive(Clone, Copy)]
+pub(super) enum Lies<'a> {
+    Locals(&'a [u32]),
+    Mem(u32, u32, &'a [crate::layout::Leaf]),
+}
+
+impl Lies<'_> {
+    /// Pushes the value's `k`th value.
+    fn push(self, f: &mut crate::module::Func, k: u32) {
+        use crate::layout::LeafOps as _;
+        match self {
+            Lies::Locals(ls) => f.get(ls[k as usize]),
+            Lies::Mem(at, base, leaves) => {
+                f.get(at);
+                f.op(leaves[k as usize].load(base));
+            }
+        }
     }
 }

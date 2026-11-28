@@ -368,9 +368,14 @@ impl Em<'_, '_, '_> {
         }
         let s = self.consumed(v)?;
         if self.releases_old() {
-            let old = self.old_locals(d);
-            self.load_old(d, &old);
-            self.release_old_drop(&old, t)?;
+            // Memory's old value is released where it lies.
+            if let Dst::Mem(at, base, leaves) = d {
+                self.release_old(super::count::Lies::Mem(at, base, leaves), t)?;
+            } else {
+                let old = self.old_locals(d);
+                self.load_old(d, &old);
+                self.release_old_drop(&old, t)?;
+            }
         }
         self.write_new(d, &s)?;
         Ok(())

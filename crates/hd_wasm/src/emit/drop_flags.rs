@@ -194,11 +194,23 @@ impl Em<'_, '_, '_> {
     }
 
     pub(super) fn release_old_drop(&mut self, ls: &[u32], ty: Ty) -> StageResult<()> {
+        self.release_old(super::count::Lies::Locals(ls), ty)
+    }
+
+    /// Releases the `ty` value an overwrite replaces where it lies: in
+    /// memory, through its in-place release shim on the address, which
+    /// reads only the leaves it counts (rustc's `drop_in_place` before a
+    /// `ptr::write`, Swift's `assignWithTake`), else the leaves its count
+    /// reads, each loaded where read. Per overwrite of a value kept by
+    /// address: one call of one argument, whatever its width.
+    pub(super) fn release_old(&mut self, lies: super::count::Lies<'_>, ty: Ty) -> StageResult<()> {
         self.because(hd_tir::own::Reason::Overwritten, |em| {
-            match em.store_drop_place() {
-                Some(p) => em.release_drop_place(ls, ty, &p),
-                None => em.release_locals(ls, ty),
+            if let Some(p) = em.store_drop_place()
+                && let Some((root, _)) = em.drop_root(&p)
+            {
+                em.assert_cancelled(&root);
             }
+            em.count_value(lies, ty, false)
         })
     }
 

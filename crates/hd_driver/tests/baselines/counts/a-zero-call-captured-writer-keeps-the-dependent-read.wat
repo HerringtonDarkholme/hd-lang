@@ -167,8 +167,6 @@
       local.set $env
       local.get $env
       i32.load $heap offset=16
-      local.set $t0
-      local.get $t0
       call $rt:release_ref
       local.get $env
       local.get $ctx
@@ -213,8 +211,6 @@
       end
       local.get $env
       i32.load $heap
-      local.set $t0
-      local.get $t0
       call $rt:release_ref
       local.get $env
       local.get $ctx

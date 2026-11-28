@@ -554,7 +554,9 @@ fn body_func<'i>(
                         let (borrowed, _) =
                             hd_layout::shims::input_portions(em.pool(), em.env(), t);
                         if let Some(portion) = borrowed {
-                            em.because(reason, |em| em.count_portion(ls, t, true, portion))?;
+                            em.because(reason, |em| {
+                                em.count_portion(count::Lies::Locals(ls), t, true, portion)
+                            })?;
                         }
                     }
                     None => {}
@@ -1353,6 +1355,10 @@ struct Em<'i, 'a, 'm> {
     forward: hd_base::HashSet<u32>,
     /// Each such read's value: the address local and the field's offset.
     mem_vals: HashMap<u32, (u32, u32)>,
+    /// Each copy read of a value kept by address loaded from memory
+    /// ([`Em::place_read`]): where it was read, the address local and the
+    /// offset, until its stated `Retain` counts it there ([`Em::own_retain`]).
+    copied_from: HashMap<u32, (u32, u32)>,
     /// In a worker that writes its result (`indirect.rs`): the parameter
     /// holding the block's address, and the result's layout.
     sret: Option<(u32, crate::layout::Mem)>,
@@ -1588,6 +1594,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             aliased: hd_base::HashSet::default(),
             forward: hd_base::HashSet::default(),
             mem_vals: HashMap::default(),
+            copied_from: HashMap::default(),
             sret: None,
             placed: HashMap::default(),
             written: hd_base::HashSet::default(),
@@ -3210,7 +3217,9 @@ impl Em<'_, '_, '_> {
                 // inst's call reason. Use the supplied actual reason.
                 assert!(copy.is_some());
                 let copy = copy.as_slice()[0];
-                self.because(copy, |em| em.count_portion(&ls, *t, true, Portion::All))?;
+                self.because(copy, |em| {
+                    em.count_portion(count::Lies::Locals(&ls), *t, true, Portion::All)
+                })?;
             }
             at += vs.len();
         }

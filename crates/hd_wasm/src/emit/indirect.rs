@@ -554,28 +554,6 @@ impl Em<'_, '_, '_> {
         Ok(true)
     }
 
-    /// The stated `Retain` of copy read `value` that only passes its
-    /// address on ([`Em::forwarded`]): one count more on each counted
-    /// reference at that address, as Swift lowers `copy_addr`. Whether
-    /// `value` is one.
-    pub(super) fn mem_retain(&mut self, value: u32) -> hd_base::StageResult<bool> {
-        let Some(&(at, off)) = self.mem_vals.get(&value) else {
-            return Ok(false);
-        };
-        let t = self.ty_of(value);
-        let counted = crate::rt::counted_of(self.input, self.m, t)?;
-        if counted.counts() {
-            // The type's retain glue on the address, one helper per layout.
-            let mem = crate::layout::mem(self.input.pool, self.input.env, t)?;
-            address(&mut self.f, at, off);
-            self.f.helper(crate::rt::Helper::RetainFields {
-                leaves: mem.leaves,
-                parts: vec![(0, counted)],
-            });
-        }
-        Ok(true)
-    }
-
     /// Pushes the arguments of direct call `i` to a worker taking `ws` by
     /// address: an address argument's field address, or its leaves stored
     /// in a block of the shadow stack. The block, to give back after the
