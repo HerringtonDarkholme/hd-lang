@@ -1,0 +1,55 @@
+# test: where the expected type of a call or struct literal fixes its bare F to a fn type, through a return type, a tuple element, a field, a let annotation or a type default, the closure takes that type
+# Spec 07 Closure Types: fn.closure.type.fixed.
+# expect-stdout: 3 4 5 6 7 8 9 10
+use std.ops.Fn
+
+struct Keep[F < Fn(i32) -> i32 = fn(i32) -> i32]:
+    f: F
+
+struct Pair:
+    left: Keep
+    right: fn(i32) -> i32
+
+struct Maker:
+    base: i32
+
+impl Maker:
+    fn keep[F < Fn(i32) -> i32](self, f: F) -> Keep[F]:
+        Keep { f: f }
+
+trait Wrap:
+    fn wrap[F < Fn(i32) -> i32](self, f: F) -> Keep[F]:
+        Keep { f: f }
+
+impl Wrap for Maker:
+    pass
+
+fn keep[F < Fn(i32) -> i32](f: F) -> Keep[F]:
+    Keep { f: f }
+
+fn id[F < Fn(i32) -> i32](f: F) -> F:
+    f
+
+fn returned() -> Keep:
+    keep(fn(x): x + 1)
+
+fn returned_method(m: Maker) -> Keep:
+    m.keep(fn(x): x + m.base)
+
+fn tupled(m: Maker) -> (i32, Keep, Keep):
+    (0, m.wrap(fn(x): x + 3), Keep { f: fn(x): x + 4 })
+
+fn fielded(m: Maker) -> Pair:
+    Pair { left: m.keep(fn(x): x + 5), right: id(fn(x): x + 6) }
+
+pub fn main() -> void $ Console:
+    m := Maker { base: 2 }
+    let annotated: Keep = keep(fn(x): x + 7)
+    let defaulted: Keep[fn(i32) -> i32] = m.wrap(fn(x): x + 8)
+    let (_, three, four) = tupled(m)
+    pair := fielded(m)
+    a := (returned().f)(2)
+    b := (returned_method(m).f)(2)
+    println(
+        "$a $b ${(three.f)(2)} ${(four.f)(2)} ${(pair.left.f)(2)} ${(pair.right)(2)} ${(annotated.f)(2)} ${(defaulted.f)(2)}",
+    )

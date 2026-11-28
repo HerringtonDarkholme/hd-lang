@@ -563,7 +563,7 @@ fn demo(k: i32) -> i32:
 ```
 
 1. r[fn.closure.type] A closure literal written as a call argument for a bare type parameter bounded by `Fn` or `FnMut`, or as a struct literal field whose type is such a parameter, has a type of its own, distinct from every other type, when nothing has fixed that parameter yet. The type parameter takes that type.
-2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the expected result has fixed the parameter, the closure is checked against that type as any other value is.
+2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the call's expected type has fixed the parameter, the closure is checked against that type as any other value is. The expected type reaches the parameter through the callee's result: a declared result, a tuple element, a field, a `let` annotation, and a type default any of these leaves, as `SelectiveRetry[string]` leaves `fn(string) -> bool`.
 3. r[fn.closure.type.distinct] Two closure literals for one type parameter, or a closure where another closure's type is expected, is an error. Error: `type-mismatch`.
 4. r[fn.closure.type.call] A value of a closure's own type is called as its signature, the bound's, and implements `Fn` or only `FnMut` by [`fn.trait.read-only`](#r-fn.trait.read-only).
 5. r[fn.closure.copy] A closure's own type is `Copy` when the types of its captures are: a captured `&mut T` makes it move.

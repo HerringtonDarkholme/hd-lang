@@ -6091,10 +6091,15 @@ impl Ck<'_, '_> {
                                     && self.find_local(self.sym_of(base)).is_none()
                             })
                     });
+                // The result first where it fixes something an argument
+                // would otherwise solve: a union constructor's member, and a
+                // closure's bare `F`, which then takes that type and not
+                // its own (`fn.closure.type.fixed`).
+                let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
                 if let Some(w) = want
                     && !sig.suspends
                     && w != Ty::VOID
-                    && has_union_constructor
+                    && (has_union_constructor || closure_wants.iter().any(Option::is_some))
                 {
                     let ret = self.normalize_deep(inst(sig.ret))?;
                     if pool.has_infer(ret) {
@@ -6112,7 +6117,6 @@ impl Ck<'_, '_> {
                 all.extend(&vars);
                 self.default_owner = Some((method, pool.list(&all), vec![refs[0]]));
                 let inferred = inferred_formals(self, method, &sig, &explicit, &params);
-                let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
                 let formals = Formals {
                     params: &params,
                     defaults: &sig.defaults,
