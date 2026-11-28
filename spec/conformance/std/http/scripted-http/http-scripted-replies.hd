@@ -51,7 +51,8 @@ tests:
                 reason="queued transport error unchanged",
             )
             assert_equal(
-                Request::get(Url::parse(b).expect("fixture URL")).send!()
+                Request::get(Url::parse(b).expect("fixture URL"))
+                    .send!()
                     .expect("raw response")
                     .status
                     .code(),
@@ -124,7 +125,8 @@ tests:
         http := ScriptedHttp::new()
         http.reply(target, .Ok(Response::status(.Ok).set_bytes([1, 2])))
         $.with(Http=http):
-            delivered := Request::get(Url::parse(target).expect("fixture URL")).send!()
+            delivered := Request::get(Url::parse(target).expect("fixture URL"))
+                .send!()
                 .expect("encoded key")
             changed := delivered.set_bytes([1, 2, 3])
             assert_equal(changed.bytes(), .Ok([1, 2, 3]), reason="replacement body")

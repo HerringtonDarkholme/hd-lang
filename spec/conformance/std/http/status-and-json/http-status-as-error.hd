@@ -44,7 +44,8 @@ tests:
         http.reply("https://example.test/missing", .Ok(Response::status(.NotFound)))
         $.with(Http=http):
             assert_equal(
-                Request::get(url("https://example.test/redirect")).send!(0)
+                Request::get(url("https://example.test/redirect"))
+                    .send!(0)
                     .expect("raw redirect")
                     .status,
                 .MovedPermanently,
