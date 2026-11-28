@@ -3425,7 +3425,7 @@ tests:
             for (from, _) in (text + "!").char_indices():
                 let mut fast = new_vm(&regex, text, 2)
                 let mut slow = new_vm(&regex, text, 2)
-                matched := run(&mut slow, from, false)
+                matched := run(&mut slow, from, false, -1)
                 assert_equal(search(&mut fast, from, false), matched, reason="${case._0} at $from")
                 if matched:
                     assert_equal(fast.found[0], slow.found[0], reason="${case._0} start at $from")
@@ -3452,7 +3452,7 @@ tests:
                 while from < bytes_len(text):
                     let mut fast = new_vm(&regex, text, 2)
                     let mut slow = new_vm(&regex, text, 2)
-                    matched := run(&mut slow, from, false)
+                    matched := run(&mut slow, from, false, -1)
                     assert_equal(
                         search(&mut fast, from, false),
                         matched,
@@ -3527,7 +3527,7 @@ tests:
             for (from, _) in (text + "!").char_indices():
                 let mut fast = new_vm(&regex, text, 2)
                 let mut slow = new_vm(&regex, text, 2)
-                matched := run(&mut slow, from, false)
+                matched := run(&mut slow, from, false, -1)
                 assert_equal(search(&mut fast, from, false), matched, reason="$pattern at $from")
                 if matched:
                     assert_equal(fast.found[0], slow.found[0], reason="$pattern start at $from")
