@@ -55,9 +55,13 @@ pub(crate) fn call(
     let key = method.module.strip_prefix("hd:").unwrap_or(method.module);
     let b = bytes(caller, int_arg(params, 0)?)?;
     let host = caller.data_mut();
-    let cwd = match &host.environment {
-        Some(environment) => environment.cwd.clone(),
-        None => std::env::current_dir().map_err(|e| Stop::Internal(e.to_string()))?,
+    let deadline = host.deadline();
+    let cwd: &std::path::Path = match (&host.environment, &mut host.process_cwd) {
+        (Some(environment), _) => &environment.cwd,
+        (None, Some(cwd)) => cwd,
+        (None, cached @ None) => {
+            cached.insert(std::env::current_dir().map_err(|e| Stop::Internal(e.to_string()))?)
+        }
     };
     match api::start(
         key,
@@ -65,8 +69,8 @@ pub(crate) fn call(
         &b,
         &host.grants,
         &host.sandbox,
-        host.deadline(),
-        &cwd,
+        deadline,
+        cwd,
     )? {
         api::Start::Ready(e) => Ret::ready(e),
         api::Start::Temporary(directory) => Ret::ready(api::ok(crate::abi::Path(

@@ -86,6 +86,11 @@ pub struct Host {
     pub(crate) temporary_directories: crate::fs::temp::Directories,
     pub(crate) testing: Option<crate::testing::State>,
     pub(crate) environment: Option<crate::test_engine::TestEnvironment>,
+    /// The process's working directory, read at the first filesystem call
+    /// that has no test environment. macOS's `getcwd` opens, inspects and
+    /// closes the directory, so reading it per call cost a third of a
+    /// regular file read; nothing changes the directory while a guest runs.
+    pub(crate) process_cwd: Option<std::path::PathBuf>,
     /// Pairs a test child's command added to the process's environment,
     /// in order: `Env` reads a later pair for a name before the process's
     /// own value.
@@ -148,6 +153,7 @@ impl Host {
             handles: crate::native::Handles::default(),
             testing: None,
             environment: None,
+            process_cwd: None,
             env_overlay: Vec::new(),
             base_deadline: deadline,
             interrupt: None,
