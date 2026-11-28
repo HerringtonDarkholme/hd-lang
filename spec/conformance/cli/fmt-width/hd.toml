@@ -1,2 +1,5 @@
 [package]
 name = "format_width"
+
+[capabilities]
+Console = true

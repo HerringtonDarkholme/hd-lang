@@ -1,0 +1,96 @@
+# cli.fmt.meaning and cli.fmt.chain: a bang call `name!(...)` is one chain link, exactly as `name(...)`.
+struct Request:
+    value: usize
+    parts: List[usize]
+
+impl Request:
+    fn with_header(self, name: string, value: string) -> Request:
+        self
+    fn send!(self) -> usize:
+        self.value
+    fn retry!(self, attempts: usize) -> Request:
+        Request { value: self.value + attempts, parts: self.parts }
+    fn pick![T](self, value: T) -> T:
+        value
+    fn checked!(self) -> Result[Request, string]:
+        .Ok(self)
+
+fn connect!(host: string, port: usize) -> Request:
+    Request { value: port, parts: [1, 2, 3] }
+
+fn combine!(first_value_with_a_long_name: usize, second_value_with_a_long_name: usize) -> usize:
+    first_value_with_a_long_name + second_value_with_a_long_name
+
+fn show(value: usize) -> usize:
+    value
+
+fn is_positive(value: usize) -> bool:
+    value > 0
+
+fn tried!(request: Request) -> Result[usize, string]:
+    total := request.checked!()?.with_header(
+        "Accept",
+        "application/json-with-a-long-media-type-suffix",
+    ).checked!()?.parts[
+        2
+    ]
+    .Ok(total)
+
+pub fn main!() -> void $ Console:
+    request := Request { value: 7, parts: [4, 5, 6] }
+    match (
+        request.with_header(
+            "Host",
+            "a-long-header-value-that-forces-this-bang-method-chain-to-break",
+        )
+            .send!()
+    ):
+        7 => println("end ok")
+        _ => println("end bad")
+    middle := request.with_header(
+        "Host",
+        "a-long-header-value-that-forces-the-chain-to-break",
+    ).retry!(2).parts[
+        0
+    ]
+    println("middle $middle")
+    first := connect!("example.org-with-a-long-host-name-that-keeps-going", 8080)
+        .with_header("Via", "proxy")
+        .send!()
+    println("first $first")
+    if (
+        request.with_header("Accept", "text/plain-with-a-long-media-type-suffix-that-breaks")
+            .retry!(3)
+            .send!()
+        == 10
+    ):
+        println("if ok")
+    if is_positive(
+        request.with_header("Accept", "text/plain-with-a-long-media-type-suffix-that-breaks")
+            .retry!(3)
+            .send!(),
+    ):
+        println("argument ok")
+    let typed: usize = request.with_header("Accept", "text/plain-with-a-long-media-type-suffix")
+        .pick!::[usize](5)
+    println("typed $typed")
+    field := request.with_header(
+        "Accept",
+        "text/plain-with-a-long-media-type-suffix-that-breaks-it",
+    )
+        .retry!(1)
+        .value
+    println("field $field")
+    sum := combine!(
+        request.with_header("Host", "a").send!(),
+        connect!("example.org", 9).send!() + middle + first,
+    )
+    println("sum $sum")
+    shown := show(
+        request.with_header("Accept", "text/plain-with-a-long-media-type-suffix-that-breaks")
+            .send!(),
+    )
+    println("shown $shown")
+    match tried!(request):
+        .Ok(total) => println("tried $total")
+        .Err(error) => println("tried $error")

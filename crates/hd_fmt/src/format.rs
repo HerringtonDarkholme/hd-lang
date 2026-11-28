@@ -1053,6 +1053,34 @@ impl<'s, 'p> Analysis<'s, 'p> {
         })
     }
 
+    /// `cli.fmt.chain.header`: a broken chain in a suite header gets the
+    /// header's one continuation wrapper, unless a node between the chain and
+    /// the header already delimits it: the header's outer binary (which
+    /// carries that wrapper itself), a `delimits` group, or authored
+    /// parentheses further out. Authored parentheses
+    /// right around the chain keep its breakable group, and the wrapper
+    /// spells no parenthesis of its own there. A walk up to the header, once
+    /// per outer chain.
+    fn chain_needs_header_wrapper(&self, node: NodeRef<'_>) -> bool {
+        if !self.is_suite_header(node) {
+            return false;
+        }
+        if self.has_preserved_paren_parent(node) {
+            return true;
+        }
+        for ancestor in self.ancestors(node) {
+            match ancestor.kind() {
+                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr => {
+                    return true;
+                }
+                S::ParenExpr if self.removable_paren(ancestor).is_none() => return false,
+                kind if binary(kind) || self.delimits(ancestor) => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+
     fn removable_paren<'t>(&self, node: NodeRef<'t>) -> Option<NodeRef<'t>> {
         if node.kind() != S::ParenExpr {
             return None;
@@ -1133,16 +1161,21 @@ impl<'s, 'p> Analysis<'s, 'p> {
             if matches!(ancestor.kind(), S::Block | S::Root) {
                 return false;
             }
-            if ancestor.kind() == S::ArgumentList
-                || comma_group(ancestor.kind(), ancestor, &self.parsed.tokens)
-                    && ancestor.direct_tokens().any(|token| {
-                        matches!(self.parsed.tokens.kind(token), T::LBracket | T::LBrace)
-                    })
-            {
+            if self.delimits(ancestor) {
                 return true;
             }
         }
         false
+    }
+
+    /// An argument list, or a comma group in brackets or braces: its
+    /// delimiters already allow a line break anywhere inside it.
+    fn delimits(&self, node: NodeRef<'_>) -> bool {
+        node.kind() == S::ArgumentList
+            || comma_group(node.kind(), node, &self.parsed.tokens)
+                && node
+                    .direct_tokens()
+                    .any(|token| matches!(self.parsed.tokens.kind(token), T::LBracket | T::LBrace))
     }
 
     fn signature_parameters(&self, node: NodeRef<'_>) -> bool {
@@ -1235,7 +1268,7 @@ impl<'s, 'p> Builder<'s, 'p> {
                 .parent(node)
                 .is_some_and(|parent| parent.kind() == S::PipeExpr);
         let chain_group = self.analysis.chain_indents[node.index().idx()];
-        let wrapped_chain = chain_group && self.analysis.is_suite_header(node);
+        let wrapped_chain = chain_group && self.analysis.chain_needs_header_wrapper(node);
         let grouped = comma_group(node.kind(), node, &self.parsed.tokens)
             || matches!(node.kind(), S::IfExpr | S::ClosureExpr | S::MatchArm)
             || chain_group
@@ -1640,10 +1673,14 @@ fn binary(kind: S) -> bool {
     )
 }
 
+/// A postfix link of a call chain. `SuspendExpr` is the `!` of a bang call
+/// (`name!(...)`, `name!::[T](...)`), so `name!` is a link exactly as `name`
+/// is: the chain breaks only before its dots, never inside `name!(...)`, and
+/// the chain's continuation group spans the whole call.
 fn chain(kind: S) -> bool {
     matches!(
         kind,
-        S::CallExpr | S::IndexExpr | S::FieldExpr | S::TryExpr | S::TypeArgsExpr
+        S::CallExpr | S::IndexExpr | S::FieldExpr | S::TryExpr | S::TypeArgsExpr | S::SuspendExpr
     )
 }
 
@@ -1753,12 +1790,18 @@ mod tests {
 
     use super::{Analysis, format};
 
+    /// Every `.hd` source under `directory`, and every `.input`: the
+    /// deliberately unformatted fixtures `hd fmt` cases start from, the only
+    /// corpus files whose layout formatting actually changes.
     fn sources(directory: &Path, output: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(directory).expect("source directory") {
             let path = entry.expect("source entry").path();
             if path.is_dir() {
                 sources(&path, output);
-            } else if path.extension().is_some_and(|extension| extension == "hd") {
+            } else if path
+                .extension()
+                .is_some_and(|extension| extension == "hd" || extension == "input")
+            {
                 output.push(path);
             }
         }
@@ -1915,7 +1958,19 @@ mod tests {
             .enumerate()
             .map(|(comment, &start)| {
                 let end = parsed.tokens.com_end[comment] as usize;
-                let owner = parsed.tree.node(analysis.comment_owners[comment]);
+                let mut owner = parsed.tree.node(analysis.comment_owners[comment]);
+                if analysis.comment_inline[comment] {
+                    // An inline comment belongs to the token before it. Like
+                    // the tree fingerprint, skip a comma there: formatting
+                    // adds a final comma, and `value  # c` and `value,  # c`
+                    // place the comment on the same argument.
+                    let boundary = parsed.tokens.end.partition_point(|&token| token <= start);
+                    let mut token = boundary - 1;
+                    while token > 0 && parsed.tokens.kind[token] == T::Comma {
+                        token -= 1;
+                    }
+                    owner = parsed.tree.node(analysis.token_owners[token]);
+                }
                 (
                     source[start as usize..end].to_owned(),
                     analysis.comment_inline[comment],
@@ -2022,6 +2077,22 @@ mod tests {
             .expect("thread")
             .join()
             .expect("corpus");
+    }
+
+    /// `cli.fmt.chain`: `name!(...)` is one chain link, exactly as
+    /// `name(...)`, so a bang chain lays out as the same chain without bangs.
+    #[test]
+    fn bang_call_chain_lays_out_as_plain_call_chain() {
+        let bang = include_str!("bang_call_chain.input");
+        let plain = bang.replace("!(", "(");
+        let layout = |source: &str| {
+            let parsed = hd_syntax::parse(source.as_bytes());
+            assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
+            format(source, &parsed).0
+        };
+        let formatted = layout(bang);
+        assert!(formatted.contains("    .send!()\n    ):"), "{formatted}");
+        assert_eq!(formatted.replace("!(", "("), layout(&plain));
     }
 
     #[test]

@@ -1,0 +1,3 @@
+fn f!(request: Request) -> usize:
+    match request.with_header("Host", "a-long-header-value-that-forces-this-bang-method-chain-to-break").send!():
+        _ => connect!("example.org-with-a-long-host-name-that-keeps-going", 8080).with_header("Via", "proxy").send!()

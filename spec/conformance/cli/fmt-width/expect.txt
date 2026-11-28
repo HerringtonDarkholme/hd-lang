@@ -139,3 +139,25 @@ stdout-json: []
 run: hd fmt inputs/call-binary-chains.input
 same-text: inputs/call-binary-chains.input want/call-binary-chains.hd
 run: hd check want/call-binary-chains.hd
+# cli.fmt.meaning: a bang call `name!(...)` is one chain link, exactly as `name(...)`, at the end,
+# middle and head of a chain, beside `?`, index and field links, and in match, if, let and arguments.
+run: hd fmt --check inputs/bang-chains.input
+exit: 1
+run: hd fmt inputs/bang-chains.input
+same-text: inputs/bang-chains.input want/bang-chains.hd
+run: hd fmt --check inputs/bang-chains.input
+stdout-json: []
+run: hd fmt inputs/bang-chains.input
+same-text: inputs/bang-chains.input want/bang-chains.hd
+run: hd check want/bang-chains.hd
+run: hd want/bang-chains.hd
+stdout: end ok
+stdout: middle 4
+stdout: first 8080
+stdout: if ok
+stdout: argument ok
+stdout: typed 5
+stdout: field 8
+stdout: sum 8100
+stdout: shown 7
+stdout: tried 6
