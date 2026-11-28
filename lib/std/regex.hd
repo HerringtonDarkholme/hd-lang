@@ -220,7 +220,9 @@ impl Regex:
         count := slots.len() / width
         let mut found = List::[Captures].with_capacity(count)
         for index in 0..count:
-            found.push(Captures { text: text, slots: slots, base: index * width, names: self.names })
+            found.push(
+                Captures { text: text, slots: slots, base: index * width, names: self.names },
+            )
         found
 
     # `text` with its first match replaced (r-std-regex.replace). The
@@ -289,8 +291,17 @@ impl Regex:
     # no such literal (`Prefilter`). A call looks once, before it takes
     # the VM, and the VM's prefilter starts from what it found (`ready`),
     # so a text without the literal costs one byte scan and no search.
+    # A match of an anchored pattern starts at byte 0, so its literal
+    # starts `lo` to `hi` bytes in, and only those bytes are searched.
     fn first_literal(&self, text: string) -> i64:
-        if bytes_len(self.filter.literal) == 0: 0 else: find_literal(text, self.filter.literal, 0)
+        width := bytes_len(self.filter.literal)
+        if width == 0:
+            return 0
+        if self.program.anchored && self.filter.hi >= 0:
+            end := usize(self.filter.hi) + width
+            if end < bytes_len(text):
+                return find_literal(bytes_slice(text, 0, end), self.filter.literal, self.filter.lo)
+        find_literal(text, self.filter.literal, 0)
 
     # Two slots per group, group 0 included.
     fn slot_count(&self) -> usize:
@@ -2187,8 +2198,13 @@ fn advance(vm: &mut Vm) -> bool:
 
 # The next match at byte `from` or later, its slots in `vm.found`. A call
 # that wants groups on a text short enough for the backtracker's visited
-# set runs it alone, as Go's regexp does for small inputs. Otherwise the
-# DFAs find the match's bounds; a call that wants groups gets them by running the
+# set runs it alone, as Go's regexp does for small inputs, unless the
+# pattern is anchored: a match then has one start, and the forward DFA
+# turns a text away at the first byte no match can take, where the
+# backtracker would first try every choice before it, as for `^\s*>` on
+# an indented line (regex-automata's meta engine runs the DFA first for
+# every capture search, meta/strategy.rs, Core::search_slots). Otherwise
+# the DFAs find the match's bounds; a call that wants groups gets them by running the
 # Pike VM over just those bounds, anchored at the match's start, which
 # finds the same match (`backtrack`, or the Pike VM when the span is too
 # long for its visited set): a thread it no longer starts before that byte
@@ -2198,7 +2214,8 @@ fn advance(vm: &mut Vm) -> bool:
 # span the same way (meta/strategy.rs, search_slots_nofail), so the Pike
 # VM's slot copies run over the match only.
 fn locate(vm: &mut Vm, from: usize) -> bool:
-    if vm.slot_count > 2 && vm.program.ops.len() * (vm.size - from + 1) <= max_visited():
+    alone := !vm.program.anchored || vm.program.contextual
+    if alone && vm.slot_count > 2 && vm.program.ops.len() * (vm.size - from + 1) <= max_visited():
         return backtrack(vm, from, vm.size, false)
     if vm.program.contextual:
         return run(vm, from, false, -1)
@@ -2585,6 +2602,9 @@ fn find_literal(text: string, literal: string, from: usize) -> i64:
         index = index + 1
     if index == width:
         return i64(from)
+    # No room for the literal past `from`: no searcher to build.
+    if from + width >= size:
+        return -1
     match bytes_slice(text, from, size).find(literal):
         .Some(offset) => i64(from + offset)
         .None => -1
@@ -3159,7 +3179,8 @@ fn search(vm: &mut Vm, from: usize, earliest: bool) -> bool:
     if earliest:
         return true
     let start = i64(from)
-    if usize(end) > from:
+    # Every match of an anchored pattern starts at byte 0, which is `from`.
+    if usize(end) > from && !vm.program.anchored:
         start = reverse_start(vm, from, usize(end))
         if start < 0:
             return run(vm, from, earliest, -1)
@@ -3612,3 +3633,25 @@ tests:
         assert(regex.idle.busy)
         regex.idle.busy = false
         assert_equal(regex.find("abbcb"), .Some(Match { start: 1, end: 3, text: "bb" }))
+
+    it("an anchored pattern's groups come from the span the forward DFA ends"):
+        lead := match Regex::new("^r\\[([^\\]]*)\\](?:\\s+|\$)"):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        # The literal `r[` can start only at byte 0, so only there is it searched.
+        assert_equal(lead.first_literal("r[a.b] text"), 0)
+        assert_equal(lead.first_literal(" r[a.b] text"), -1)
+        found := lead.captures("r[a.b]  text").expect("a marker")
+        assert_equal(found.get(0).expect("whole").text, "r[a.b]  ")
+        assert_equal(found.get(1).expect("id").text, "a.b")
+        assert(lead.captures(" r[a.b] text").is_none())
+        assert(lead.captures("r[a.b]x").is_none())
+        fence := match Regex::new("^(\\s*)(`{3,}|~{3,})(.*)\$"):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        groups := fence.captures("  ````hd").expect("a fence")
+        assert_equal(groups.get(1).expect("indent").text, "  ")
+        assert_equal(groups.get(2).expect("mark").text, "````")
+        assert_equal(groups.get(3).expect("info").text, "hd")
+        assert(fence.captures("    let x = 1;").is_none())
+        assert_equal(fence.captures_all("~~~\n").len(), 0)
