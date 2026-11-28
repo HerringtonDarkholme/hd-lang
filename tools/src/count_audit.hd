@@ -1,0 +1,143 @@
+use pkg.doc_files.ToolError
+use std.cmp.Ordering
+use std.encoding.Deserialize
+use std.encoding.json.decode
+
+@derive(Eq, PartialOrd, Ord, Hash)
+struct Site:
+    function: string
+    file: string
+    line: u32
+    reason: string
+
+@derive(Deserialize)
+struct InputRow:
+    function: string
+    file: string
+    line: u32
+    reason: string
+    count: string
+
+@derive(Deserialize)
+struct InputReport:
+    sites: List[InputRow]
+
+struct Row:
+    site: Site
+    count: u64
+
+pub struct Audit:
+    totals: Map[Site, u64]
+
+impl Audit:
+    pub fn new() -> Audit:
+        Audit { totals: {} }
+
+    ## Merge one JSONL input with exact u64 parsing and checked accumulation.
+    pub fn add_jsonl(&mut self, text: string) -> Result[void, ToolError]:
+        for line in text.split("\n"):
+            if line.is_empty():
+                continue
+            input := decode::[InputReport](line).map_err(fn(error): ToolError.Host("$error"))?
+            for row in input.sites:
+                site := Site {
+                    function: row.function,
+                    file: row.file,
+                    line: row.line,
+                    reason: row.reason,
+                }
+                count := row.count.parse::[u64]()
+                    .map_err(
+                        fn(error):
+                            ToolError.Host(
+                                "count-audit: invalid or overflowing u64 count '${row.count}': $error",
+                            )
+                    )?
+                total := self.totals.get(site).unwrap_or(0)
+                sum := match total.checked_add(count):
+                    .Some(value) => value
+                    .None =>
+                        return .Err(
+                            .Host(
+                                "count-audit: total overflows u64 for ${site.function} (${site.file}:${site.line}, ${site.reason})",
+                            ),
+                        )
+                self.totals[site] = sum
+        .Ok(())
+
+    pub fn report(&self) -> string:
+        let mut rows: List[Row] = []
+        for (site, count) in self.totals:
+            rows.push(Row { site: *site, count: *count })
+        rows.sort_by(fn(left, right) -> Ordering:
+            if left.count != right.count:
+                right.count.cmp(&left.count)
+            else:
+                left.site.cmp(&right.site)
+        )
+        let mut lines = [
+            "| Emitting function | Source | Reason | Redundant pairs |",
+            "| --- | --- | --- | ---: |",
+        ]
+        for row in rows:
+            site := row.site
+            lines.push(
+                "| ${escape(site.function)} | ${escape(site.file)}:${site.line} | ${escape(site.reason)} | ${row.count} |",
+            )
+        lines.join("\n") + "\n"
+
+fn escape(text: string) -> string:
+    text.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("|", "\\|")
+        .replace("\n", " ")
+
+tests:
+    use std.encoding.json.encode
+
+    fn input(function: string, file: string, line: u32, reason: string, count: string) -> string:
+        """{"sites":[{"function":${encode(function)},"file":${encode(file)},"line":${line},"reason":${encode(reason)},"count":${encode(count)}}]}"""
+
+    it("merges reports by the complete site and sorts descending exact counts"):
+        let mut audit = Audit::new()
+        audit.add_jsonl(input("f", "a.hd", 1, "r", "2") + "\n" + input("f", "a.hd", 1, "r", "3"))
+            .expect("rows")
+        audit.add_jsonl(input("g", "b.hd", 2, "q", "6")).expect("row")
+        assert_equal(
+            audit.report(),
+            "| Emitting function | Source | Reason | Redundant pairs |\n| --- | --- | --- | ---: |\n| g | b.hd:2 | q | 6 |\n| f | a.hd:1 | r | 5 |\n",
+        )
+
+    it("accepts u64 max exactly and reports checked aggregate overflow"):
+        let mut audit = Audit::new()
+        audit.add_jsonl(input("f", "a.hd", 1, "r", "18446744073709551615")).expect("maximum")
+        assert(audit.report().contains("18446744073709551615"))
+        error := audit.add_jsonl(input("f", "a.hd", 1, "r", "1")).err().expect("overflow")
+        assert_equal("$error", "count-audit: total overflows u64 for f (a.hd:1, r)")
+        assert(audit.report().contains("18446744073709551615"))
+        assert(audit.add_jsonl(input("other", "a.hd", 1, "r", "18446744073709551616")).is_err())
+
+    it("uses byte-order ties across function file line and reason"):
+        let mut audit = Audit::new()
+        for (function, file, line, reason) in [
+            ("a", "a", 1u32, "r"),
+            ("Z", "b", 2u32, "z"),
+            ("Z", "a", 2u32, "z"),
+            ("Z", "a", 1u32, "z"),
+            ("Z", "a", 1u32, "A"),
+        ]:
+            audit.add_jsonl(input(function, file, line, reason, "1")).expect("tie")
+        assert(
+            audit.report()
+                .ends_with(
+                    "| Z | a:1 | A | 1 |\n| Z | a:1 | z | 1 |\n| Z | a:2 | z | 1 |\n| Z | b:2 | z | 1 |\n| a | a:1 | r | 1 |\n",
+                ),
+        )
+
+    it("escapes table cells and keeps an empty header-only report"):
+        assert_equal(escape("<&>|\n"), "&lt;&amp;&gt;\\| ")
+        assert_equal(
+            Audit::new().report(),
+            "| Emitting function | Source | Reason | Redundant pairs |\n| --- | --- | --- | ---: |\n",
+        )

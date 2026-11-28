@@ -10,6 +10,7 @@ From the repository root:
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
+bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-budget check:types -- pnpm run -s check:types
 bash scripts/hd-tools.sh check-sloppy
@@ -57,3 +58,7 @@ Bench-package smoke checks use the compiler selected by `--hd` (default
 `target/tools/hd` in the invocation directory), separately from the stage0
 compiler running the task. They check every discovered bench package and run
 those with `expected.out`, preserving the existing smoke target and limits.
+
+Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
+Equal totals sort by function, file, line and reason using hd byte order.
+Both behaviors follow the owner decisions on #2467 and #2466.

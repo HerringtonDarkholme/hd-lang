@@ -1,0 +1,32 @@
+use pkg.count_audit.Audit
+use pkg.doc_files.{ToolError, invocation_directory}
+use std.cli.{Args, Cli, positional}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_text}
+use std.host.Env
+use std.path.Path
+use std.process.ExitCode
+
+@derive(Cli)
+struct Options:
+    @positional
+    reports: List[Path]
+
+fn run!(options: Options) -> Result[ExitCode, ToolError] $ Console + FsRead + Env:
+    directory := invocation_directory()
+    let mut audit = Audit::new()
+    for path in options.reports:
+        text := read_text!(directory.join("$path")).map_err(fn(error): ToolError.Host("$error"))?
+        audit.add_jsonl(text)?
+    print(audit.report())
+    .Ok(ExitCode(0))
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + Env:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(code) => code
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

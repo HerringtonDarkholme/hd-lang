@@ -63,5 +63,12 @@ tests:
         assert_equal(status, 0)
 
     it("keeps wider native failure statuses from becoming a successful u8 exit"):
-        for (status, expected) in [(0i32, 0u8), (7i32, 7u8), (143i32, 143u8), (256i32, 1u8), (-256i32, 1u8), (-1073741819i32, 1u8)]:
+        for (status, expected) in [
+            (0i32, 0u8),
+            (7i32, 7u8),
+            (143i32, 143u8),
+            (256i32, 1u8),
+            (-256i32, 1u8),
+            (-1073741819i32, 1u8),
+        ]:
             assert_equal(child_exit(status), expected)

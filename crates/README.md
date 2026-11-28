@@ -236,7 +236,7 @@ HD_CONFORMANCE_CHECKED=1 cargo test -q -p hd_driver --features checked-report \
   --test conformance specification_conformance_passes_except_known_failures -- --exact
 HD_CACHE=target/count-audit/cache cargo run -q -p hd_driver --features checked-report \
   --example count_audit -- bench/study/structure_walk.hd > target/count-audit/benches.jsonl
-node scripts/count-audit.ts target/count-audit/cases.jsonl target/count-audit/benches.jsonl
+bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl target/count-audit/benches.jsonl
 ```
 
 The example accepts individual program paths; with no arguments it runs every
