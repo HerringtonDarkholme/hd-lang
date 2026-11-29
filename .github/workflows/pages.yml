@@ -1,8 +1,15 @@
 name: Deploy website to GitHub Pages
 
 on:
+  # Only a site change redeploys on push. Compiler and std changes reach the
+  # site with the daily redeploy after the metrics run below. It deployed on
+  # every push to main, 58 times on 2026-11-29, each rebuilding the playground
+  # compiler and hd (owner: "waste my CI money").
   push:
     branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/pages.yml"
   # Redeploy after each metrics run, so the Daily Metrics page shows it.
   workflow_run:
     workflows: ["Daily goal metrics"]
