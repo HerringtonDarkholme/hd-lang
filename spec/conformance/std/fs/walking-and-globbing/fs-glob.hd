@@ -38,6 +38,9 @@ impl FsRead for LinkFs:
             "top/link" => .Ok(.Some(Entry { path: path, kind: EntryKind.Symlink, size: 0 }))
             _ => .Ok(.None)
 
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        .Ok(path)
+
 fn tree!() -> *mut MemoryFs:
     let mut files = MemoryFs::new()
     files.create_dir_all!(Path("tree/docs/deep")).expect("docs directories")

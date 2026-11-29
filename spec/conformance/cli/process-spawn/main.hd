@@ -1,0 +1,86 @@
+# A host child on each engine: lines streamed from a server that its drop
+# ends, input written and echoed, a full untaken pipe drained by wait!,
+# and a kill that wait! reports (std-process.spawn and its rules).
+use std.cli.Args
+use std.console.println
+use std.fs.{FsRead, stat}
+use std.io.{BufReader, Write, read_to_end}
+use std.path.Path
+use std.process.{Child, Command, Process, ProcessError}
+use std.time.{Clock, sleep}
+
+fn node(script: string) -> *mut Command:
+    Command::new("node").args(["-e", script])
+
+fn started!(command: *mut Command) -> Result[Child, ProcessError] $ Process:
+    command.spawn!()
+
+fn lines!() -> Result[string, ProcessError] $ Process:
+    let mut child = started!(node("process.stdout.write('one\\ntwo\\n'); setInterval(() => {}, 1000)").stdout(.Piped))?
+    let .Some(out) = child.take_stdout() else:
+        return .Ok("lines no stdout")
+    let mut lines = BufReader::new(out).lines()
+    first := match lines.next!():
+        .Some(.Ok(line)) => line.trim()
+        _ => "none"
+    second := match lines.next!():
+        .Some(.Ok(line)) => line.trim()
+        _ => "none"
+    taken_twice := child.take_stdout().is_none()
+    .Ok("lines ${first} ${second} ${taken_twice} ${child.id() > 0}")
+
+fn echo!() -> Result[string, ProcessError] $ Process:
+    let mut child = started!(node("process.stdin.pipe(process.stdout)").input(.Piped).stdout(.Piped))?
+    let .Some(input) = child.take_stdin() else:
+        return .Ok("echo no stdin")
+    let mut sink = input
+    _ := sink.write!("hello".to_utf8())
+    sink.close()
+    let .Some(out) = child.take_stdout() else:
+        return .Ok("echo no stdout")
+    let mut source = out
+    echoed := match read_to_end!(&mut source):
+        .Ok(bytes) => string::from_utf8_lossy(bytes)
+        .Err(error) => "${error}"
+    output := child.wait!()?
+    .Ok("echo ${echoed} ${output.status} [${output.stdout}]")
+
+fn drained!() -> Result[string, ProcessError] $ Process:
+    child := started!(node("process.stderr.write('x'.repeat(200000)); process.exitCode = 3").stderr(.Piped))?
+    output := child.wait!()?
+    .Ok("drained ${output.status} ${output.stderr.len()}")
+
+fn killed!() -> Result[string, ProcessError] $ Process:
+    let mut child = started!(node("setInterval(() => {}, 1000)"))?
+    child.kill()
+    output := child.wait!()?
+    # Windows reports no signal for a kill (std-process.output.signal.windows).
+    signal := output.signal.unwrap_or(9)
+    .Ok("killed ${output.status != 0} ${signal}")
+
+# A panic ends the program with a live server; the host kills its group
+# (std-process.child.panic), so the file the server would write after a
+# second never appears.
+fn panicked!() -> void $ Process:
+    _ := started!(node("setTimeout(() => require('fs').writeFileSync('survived', 'x'), 1000); setInterval(() => {}, 1000)"))
+    panic("boom")
+
+fn survived!() -> void $ Clock + Console + FsRead:
+    sleep!(2s)
+    println("survived ${stat!(Path("survived")).unwrap_or(.None).is_some()}")
+
+pub fn main!() -> Result[void, ProcessError] $ Args + Clock + Console + FsRead + Process:
+    mode := $.use(Args).list().get(0).unwrap_or("")
+    if mode == "panic":
+        panicked!()
+    if mode == "check":
+        survived!()
+        return .Ok(())
+    println(lines!()?)
+    println(echo!()?)
+    println(drained!()?)
+    println(killed!()?)
+    match started!(Command::new("hd-no-such-program-anywhere")):
+        .Err(error) => println("missing ${error}")
+        .Ok(_) => println("missing started")
+    .Ok(())

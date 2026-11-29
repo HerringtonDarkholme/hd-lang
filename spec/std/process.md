@@ -134,7 +134,7 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
     Command::new(program).stdout(.Append(log)).stderr(.Append(log)).status!()
 ```
 
-1. r[std-process.stdio.decl] `std.process.Stdio` is an `Eq` and `Debug` enum with variants `Inherit`, `Null`, and `Append(path: Path)`.
+1. r[std-process.stdio.decl] `std.process.Stdio` is an `Eq` and `Debug` enum with variants `Inherit`, `Null`, `Append(path: Path)`, and `Piped`.
 2. r[std-process.command.stdio-fields] `Command` has public fields `stdout: Stdio?` and `stderr: Stdio?`, each defaulting to `.None`.
 3. r[std-process.command.stdout-ref] `stdout(*mut self, to: Stdio) -> *mut Command` replaces `stdout` with `.Some(to)` and returns the command reference.
 4. r[std-process.command.stderr-ref] `stderr(*mut self, to: Stdio) -> *mut Command` replaces `stderr` with `.Some(to)` and returns the command reference.
@@ -149,6 +149,7 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
 13. r[std-process.stdio.grant-before-open] Both output grants are checked before either destination is opened or the child starts.
 14. r[std-process.stdio.refusal-order] When both append paths are ungranted, the error names the stdout path.
 15. r[std-process.stdio.open-error] Other failures to open an output destination return `.Err(ProcessError.Other(message))` with a message naming the path, before the child starts.
+16. r[std-process.stdio.piped] `Piped` hands the stream to the program as a pipe of the `Child` that `spawn!` returns. `run!` captures a `Piped` output as it captures an unset one, and `status!` ignores it.
 16. r[std-process.scripted.stdio-recording] `ScriptedProcess` records each command's `stdout` and `stderr` destinations with its other fields.
 
 > **Why.** Rust's `Stdio::inherit`, `Stdio::null`, and file-backed streams
@@ -211,17 +212,72 @@ use std.process.{Command, Process, ProcessError}
 
 fn killed!(tool: string) -> Result[bool, ProcessError] $ Process:
     output := Command::new(tool).run!()?
-    .Ok(output.status == 128 + 9)   # SIGKILL, signal 9, ended the tool
+    .Ok(output.signal == .Some(9))   # SIGKILL ended the tool; status is 137
 ```
 
 1. r[std-process.child.signal] When a signal ends a child, its `status` is 128 plus the signal number.
-2. r[std-process.cancel] Cancelling the suspension of `run!` kills the child and its process group.
+2. r[std-process.output.signal] `ProcessOutput.signal` is `.Some(n)` when signal `n` ended the child, and `.None` when it exited by itself, so an exit of 137 is told from SIGKILL.
+3. r[std-process.output.signal.windows] On Windows, `signal` is `.Some(9)` only for a child that hd itself killed; any other end is `.None`.
+4. r[std-process.cancel] Cancelling the suspension of `run!` kills the child and its process group.
 
 > **Why.** 128 plus the signal number is the shell's convention, so a
-> status reads the same in hd and in a shell script.
+> status reads the same in hd and in a shell script. `signal` is Rust's
+> `ExitStatusExt::signal` and Deno's `signal`, for the one case the
+> status cannot tell apart.
 
 See also: [Processes](../lang/10-modules.md#processes),
 [Running Executables](testing.md#running-executables).
+
+### Spawning
+
+`spawn!` starts a child and returns at once, so a program can stream its
+output, feed its input, and end it early:
+
+```text
+use std.io.BufReader
+use std.process.{Child, Command, Process, ProcessError}
+
+fn first_line!(rev: string) -> Result[string?, ProcessError] $ Process:
+    let mut git = Command::new("git").args(["log", "--oneline", rev]).stdout(.Piped).spawn!()?
+    let .Some(out) = git.take_stdout() else:
+        return .Ok(.None)
+    match BufReader::new(out).lines().next!():
+        .Some(.Ok(line)) => .Ok(.Some(line.trim()))
+        _ => .Ok(.None)
+    # `git` drops here, which kills it, as `| head -n 1` would end it
+```
+
+```text
+pub trait Process:
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
+
+pub struct Child
+pub trait ChildStdin < Write
+pub trait ChildOutput < Read
+```
+
+1. r[std-process.spawn] `Command.spawn!(self) -> Result[Child, ProcessError] $ Process` starts the program through the covering provider's `spawn!` and returns at once. It refuses what `run!` refuses, with the same errors.
+2. r[std-process.spawn.streams] Each stream whose destination is unset is inherited, as Rust's `spawn` does. `spawn!` ignores `Command.stdin` text.
+3. r[std-process.command.input] `Command` has the public field `input: Stdio?`, defaulting to `.None`, which `input(*mut self, from: Stdio)` sets. `spawn!` connects standard input by it, and refuses `Append` as `Other`. `run!` and `status!` ignore it.
+4. r[std-process.child.decl] `std.process` declares `Child`, an owned value that is not `Copy`, with private fields. Moving it hands the child on.
+5. r[std-process.child.id] `id(&self) -> u32` returns the operating system's process id.
+6. r[std-process.child.take] `take_stdin`, `take_stdout`, and `take_stderr` return the pipe of a stream set to `Piped`, the first time; otherwise `.None`.
+7. r[std-process.child.kill] `kill(&mut self)` sends the kill to the child's process group and returns without waiting. It is no bang call.
+8. r[std-process.child.wait] `wait!(self)` closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the `ProcessOutput`. A full pipe the program did not take cannot stall the child.
+9. r[std-process.child.drop] Dropping a `Child` that was not waited for kills its process group at once, without waiting; the host reaps it. While the cycle collector traces a holder, the drop does nothing.
+10. r[std-process.child.panic] When the program ends, a panic included, the host kills the group of every child still live.
+11. r[std-process.child.provider] A provider's `spawn!` returns the handle trait `ChildProcess`, which `Child` owns. Its `wait!` ends the handle, so the `Child` releases nothing after it.
+12. r[std-process.pipe.stdin] A `ChildStdin` is a `Write` sink. `close` ends the child's input; after it, a write is `IoError.Closed`.
+13. r[std-process.pipe.output] A `ChildOutput` is a `Read` source whose end is the child's end of that stream. A read waits for bytes and lets other tasks run.
+14. r[std-process.spawn.windows] On Windows, the Wasmtime host kills the child's Job, and the Node host kills the child itself.
+15. r[std-process.scripted.spawn] `ScriptedProcess.reply_spawn(&mut self, program: string, child: ScriptedChild)` queues a child for `spawn!` of `program`, repeating the last. An unscripted program is `NotFound`.
+16. r[std-process.scripted.child] A scripted child's pipes hold its `stdout` and `stderr` text, then end. `wait!` of one with `runs_until_killed` that was not killed is `Other`; a killed one reports status 137 and signal 9.
+17. r[std-process.scripted.spawned] `spawned(&self) -> List[SpawnRecord]` returns each child's command, the text written to its input, and its `ChildEnd`: `Running`, `Waited`, `Killed`, or `Dropped`.
+
+> **Why.** Dropping kills, as tokio's `kill_on_drop` does, so leaving a
+> scope, a `?` or a cancellation ends the child on every path (owner
+> decision 1). `Result.expect` needs a `Copy` value, so a `Child` is
+> taken out of a `Result` with `?` or a `match`.
 
 ## Inherited standard streams
 

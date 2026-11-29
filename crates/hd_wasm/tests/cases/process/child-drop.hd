@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: v8 release
+# @helper: std/process/impl Drop for Child.drop
+# expected: a Child's drop is one marking test and one release host call through the handle's vtable, skipped after wait!
+use std.process.{Child, Command, Process, ProcessError}
+
+pub fn start_and_drop!(program: string) -> Result[void, ProcessError] $ Process:
+    child := Command::new(program).spawn!()?
+    _ := child.id()
+    .Ok(())

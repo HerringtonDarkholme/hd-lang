@@ -1,0 +1,10 @@
+# test: set_permissions! requires a mode of permission bits only
+# Spec std/fs Permissions And Real Paths: std-fs.write.set-permissions.require.
+use std.fs.{FsWrite, MemoryFs, set_permissions}
+use std.path.Path
+
+tests:
+    it("a mode above 0o7777 fails the requirement"):
+        files := MemoryFs::new()
+        $.with(FsWrite=files):
+            _ := set_permissions!(Path("f"), 0o100644) # panic: explicit-panic

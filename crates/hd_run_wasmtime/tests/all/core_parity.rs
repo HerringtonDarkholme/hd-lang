@@ -64,6 +64,7 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(0)
             .leb(11)
             .modified(&file)
+            .mode(&file)
             .0,
     );
     p.call(
@@ -77,6 +78,7 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(1)
             .leb(0)
             .modified(&sub)
+            .mode(&sub)
             .0,
     );
     p.call("hd:FsRead", "stat", one(&missing), vec![0, 0]);
@@ -92,10 +94,12 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(0)
             .leb(11)
             .modified(&file)
+            .mode(&file)
             .str(&listed_path(&dir, "z"))
             .leb(1)
             .leb(0)
             .modified(&sub)
+            .mode(&sub)
             .0,
     );
     p.call(
@@ -335,9 +339,10 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
         one(&good),
         Enc::default().leb(0).str("hello").0,
     );
+    // `lstat` reports the link, `stat` follows it (std-fs.read.lstat).
     p.call(
         "hd:FsRead",
-        "stat",
+        "lstat",
         one(&good),
         Enc::default()
             .leb(0)
@@ -346,7 +351,45 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(2)
             .leb(path(&file).len() as u64)
             .modified(&good)
+            .mode(&good)
             .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "stat",
+        one(&good),
+        Enc::default()
+            .leb(0)
+            .leb(1)
+            .str(path(&good))
+            .leb(0)
+            .leb(5)
+            .modified(&file)
+            .mode(&file)
+            .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "read_link",
+        one(&good),
+        Enc::default().leb(0).leb(1).str(path(&file)).0,
+    );
+    // std-fs.canonicalize.grant: the real path, which the grant covers; a
+    // link out of the grant is `NotGranted`.
+    p.call(
+        "hd:FsRead",
+        "canonicalize",
+        one(&good),
+        Enc::default()
+            .leb(0)
+            .str(path(&fs::canonicalize(&file).unwrap()))
+            .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "canonicalize",
+        one(&bad),
+        fs_error(&outside, 2),
     );
     p.call(
         "hd:FsRead",
@@ -359,14 +402,17 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(2)
             .leb(path(&outside).len() as u64)
             .modified(&bad)
+            .mode(&bad)
             .str(&listed_path(&allowed, "file"))
             .leb(0)
             .leb(5)
             .modified(&file)
+            .mode(&file)
             .str(&listed_path(&allowed, "good"))
             .leb(2)
             .leb(path(&file).len() as u64)
             .modified(&good)
+            .mode(&good)
             .0,
     );
     p.call(
@@ -589,7 +635,8 @@ fn filesystem_long_paths_keep_native_errors_and_operation_context() {
     let mut p = Program::new();
     for (module, method, syscall) in [
         ("hd:FsRead", "read_bytes", "open"),
-        ("hd:FsRead", "stat", "lstat"),
+        ("hd:FsRead", "stat", "stat"),
+        ("hd:FsRead", "lstat", "lstat"),
         ("hd:FsRead", "list_dir", "scandir"),
         ("hd:FsWrite", "create_dir_all", "mkdir"),
     ] {
@@ -893,7 +940,7 @@ fn process_child_sees_its_environment_and_directory() {
 }
 
 // A SIGTERM-ended child reports 143, 128 plus the signal
-// (`std-process.child.signal`), on both hosts.
+// (`std-process.child.signal`), and the signal itself, on both hosts.
 #[cfg(unix)]
 #[test]
 fn process_signal_status_and_permission_denied() {
@@ -907,7 +954,14 @@ fn process_signal_status_and_permission_denied() {
         "hd:Process",
         "run",
         process_args("node", &["-e", "process.kill(process.pid,'SIGTERM')"], b""),
-        process_wire::output("node", "", "", 143),
+        process_wire::signaled("node", 143, Some(15)),
+    );
+    // An exit of 143 is the same status with no signal (`std-process.output.signal`).
+    p.call_waiting(
+        "hd:Process",
+        "run",
+        process_args("node", &["-e", "process.exit(143)"], b""),
+        process_wire::signaled("node", 143, None),
     );
     p.call_waiting(
         "hd:Process",
@@ -1312,7 +1366,8 @@ fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
             .str(&listed_path(&dir, name))
             .leb(0)
             .leb(1)
-            .modified(&dir.join(name));
+            .modified(&dir.join(name))
+            .mode(&dir.join(name));
     }
     let mut p = Program::new();
     p.call(

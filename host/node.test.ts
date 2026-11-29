@@ -1202,6 +1202,7 @@ function processHost(testContext: TestContext, env: Dynamic = {}): Dynamic {
       stdin: "",
       stdout: null,
       stderr: null,
+      input: null,
       ...options,
     });
   return { ...api, run };
@@ -1226,7 +1227,7 @@ test("Process pending child lets sibling clocks advance before release", async (
   writeFileSync(release, "");
   assert.deepEqual(
     take("run", child),
-    Ok({ stdout: "released", stderr: "", status: 0, program: process.execPath }),
+    Ok({ stdout: "released", stderr: "", status: 0, signal: null, program: process.execPath }),
   );
 });
 
@@ -1265,7 +1266,7 @@ test("Process child closing stdin preserves output and status", (testContext) =>
         },
       ),
     ),
-    Ok({ stdout: "ok", stderr: "err", status: 7, program: process.execPath }),
+    Ok({ stdout: "ok", stderr: "err", status: 7, signal: null, program: process.execPath }),
   );
 });
 

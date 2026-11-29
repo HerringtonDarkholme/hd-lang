@@ -1,0 +1,79 @@
+# test: a Cursor is a Write sink, and read_to_end! and copy! move a source's bytes in chunks
+# Spec std/io Writing In Chunks: std-io.write.decl, std-io.write.flush, std-io.cursor.write, std-io.cursor.into-inner, std-io.read-to-end, std-io.copy.
+use std.io.{Cursor, IoError, Read, Write, copy, read_to_end}
+
+# A source that hands out at most two bytes per read!, as a pipe may.
+struct Trickle:
+    bytes: List[u8]
+    at: usize
+    reads: usize
+
+impl Read for Trickle:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.reads = self.reads + 1
+        end := if self.bytes.len() - self.at < 2: self.bytes.len() else: self.at + 2
+        chunk := self.bytes.slice(self.at, if end - self.at > max: self.at + max else: end)
+        self.at = self.at + chunk.len()
+        .Ok(chunk)
+
+# A sink that records each chunk and each flush.
+struct Recorder:
+    chunks: List[List[u8]]
+    flushes: usize
+
+impl Write for Recorder:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.chunks.push(bytes)
+        .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.flushes = self.flushes + 1
+        .Ok(())
+
+# A sink that refuses every write.
+struct Full:
+    tries: usize
+
+impl Write for Full:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.tries = self.tries + 1
+        .Err(IoError.Other(message="full"))
+
+tests:
+    use std.testing.assert_equal
+
+    it("a Cursor extends at its end and overwrites before it"):
+        let mut sink = Cursor::new([])
+        assert_equal(sink.write!([1, 2, 3]), .Ok(()), reason="a write at the end")
+        assert_equal(sink.position(), 3, reason="the position moves past the write")
+        assert_equal(sink.flush!(), .Ok(()), reason="a Cursor keeps no buffer")
+        let mut over = Cursor::new([9, 9, 9])
+        assert_equal(over.read!(1), .Ok([9]), reason="read one byte first")
+        assert_equal(over.write!([4, 5, 6]), .Ok(()), reason="a write before the end")
+        assert_equal(over.into_inner(), [9, 4, 5, 6], reason="two overwritten, one appended")
+        assert_equal(sink.into_inner(), [1, 2, 3], reason="the written bytes")
+
+    it("read_to_end! joins every chunk of a source"):
+        let mut source = Trickle { bytes: [1, 2, 3, 4, 5], at: 0, reads: 0 }
+        assert_equal(read_to_end!(&mut source), .Ok([1, 2, 3, 4, 5]), reason="every byte, in order")
+        assert_equal(source.reads, 4, reason="three chunks and the end")
+        let mut empty = Cursor::new([])
+        assert_equal(read_to_end!(&mut empty), .Ok([]), reason="an empty source")
+
+    it("copy! writes each chunk, flushes once, and counts the bytes"):
+        let mut source = Trickle { bytes: [1, 2, 3, 4, 5], at: 0, reads: 0 }
+        let mut sink = Recorder { chunks: [], flushes: 0 }
+        assert_equal(copy!(&mut source, &mut sink), .Ok(5u64), reason="five bytes copied")
+        assert_equal(sink.chunks, [[1, 2], [3, 4], [5]], reason="one write per chunk read")
+        assert_equal(sink.flushes, 1, reason="one flush at the end")
+
+    it("copy! stops at the first failed write"):
+        let mut source = Trickle { bytes: [1, 2, 3], at: 0, reads: 0 }
+        let mut sink = Full { tries: 0 }
+        assert_equal(
+            copy!(&mut source, &mut sink),
+            .Err(IoError.Other(message="full")),
+            reason="the write's error",
+        )
+        assert_equal(sink.tries, 1, reason="no write after the failure")
+        assert_equal(source.reads, 1, reason="no read after the failure")

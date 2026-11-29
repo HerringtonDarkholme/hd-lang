@@ -1,0 +1,14 @@
+run: hd main.hd
+stdout: lines one two true true
+stdout: echo hello 0 []
+stdout: drained 3 200000
+stdout: killed true 9
+stdout: missing program not found: hd-no-such-program-anywhere
+run: hd main.hd -- panic
+exit: 3
+stderr: panic: explicit-panic: boom
+stderr:     main.hd:66 main.panicked
+stderr:     main.hd:75 main.main
+run: hd main.hd -- check
+stdout: survived false
+no-file: survived

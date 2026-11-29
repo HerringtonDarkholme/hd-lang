@@ -6,13 +6,17 @@ This chapter defines `std.io`, which `lib/std` writes in ordinary hd
 over the language tier:
 
 - the trait `Read`, which every byte source read in chunks implements;
+- the trait `Write`, which every byte sink implements;
 - the error enum `IoError`;
-- `Cursor`, the `Read` source over bytes in memory;
+- `Cursor`, the `Read` source and `Write` sink over bytes in memory;
+- `read_to_end!` and `copy!`, which move a source's bytes;
 - `BufReader`, which reads a source a buffer at a time and hands out
   lines, and its line cursor `Lines`.
 
 A file ([Reading Files In Chunks](fs.md#reading-files-in-chunks)) and standard input
-([Standard Input Bytes](console.md#standard-input-bytes)) implement `Read`.
+([Standard Input Bytes](console.md#standard-input-bytes)) implement `Read`. A file
+opened for writing ([Writing Files In Chunks](fs.md#writing-files-in-chunks))
+implements `Write`.
 
 ## Reading In Chunks
 
@@ -51,6 +55,45 @@ fn count_bytes![R < Read](source: &mut R) -> Result[usize, IoError]:
 > so the chunk is the result, as Deno's `read` and Python's `read(n)`
 > return it.
 
+## Writing In Chunks
+
+`Write` takes bytes a chunk at a time, so a program streams output
+without holding all of it:
+
+```text
+pub trait Write:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
+    fn flush!(&mut self) -> Result[void, IoError]
+
+pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]
+pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]
+```
+
+```text
+use std.io.{Cursor, Write, copy}
+
+tests:
+    use std.testing.assert_equal
+
+    it("copies a source into a sink"):
+        let mut source = Cursor::new([1, 2, 3])
+        let mut sink = Cursor::new([])
+        assert_equal(copy!(&mut source, &mut sink), .Ok(3u64))
+        assert_equal(sink.into_inner(), [1, 2, 3])
+```
+
+1. r[std-io.write.decl] `std.io` declares the trait `Write` with the methods above. Code imports it, as in `use std.io.Write`.
+2. r[std-io.write.all] `write!(bytes)` writes every byte of `bytes`, in order, or returns an error. It suspends while the sink cannot take more.
+3. r[std-io.write.flush] `flush!` returns once every byte written so far has reached the sink. Its default body returns `.Ok(())` at once, for a sink that keeps no buffer.
+4. r[std-io.write.one-call] A host sink makes one host call per `write!`, and holds no more of its output in the program than the chunk it is given.
+5. r[std-io.read-to-end] `read_to_end!(source)` reads `source` until a `read!` returns an empty list, and returns every byte read, in order. A failed `read!` returns its error.
+6. r[std-io.copy] `copy!(source, sink)` writes each chunk that `source.read!` returns to `sink`, then calls `sink.flush!()` once, and returns the number of bytes copied. It returns the first error of a `read!`, `write!` or `flush!`, and makes no call after it.
+7. r[std-io.copy.cost] `read_to_end!` and `copy!` read 64 KiB at a time. `copy!` holds one chunk at a time.
+
+> **Why.** `Write` is Rust's `Write` with `write_all`'s contract, since
+> hd has no borrowed buffers and a partial write would only make each
+> caller loop. `copy!` is Go's `io.Copy`.
+
 ## Io Errors
 
 ```text
@@ -62,9 +105,9 @@ pub enum IoError:
 ```
 
 1. r[std-io.error.decl] `std.io` declares `IoError` as above. It implements `Debug`, `Eq`, and `Display`. Code imports it, as in `use std.io.IoError`.
-2. r[std-io.error.other] `Other` holds a host read failure with the host's message.
+2. r[std-io.error.other] `Other` holds a host read or write failure with the host's message.
 3. r[std-io.error.invalid-utf8] `InvalidUtf8` reports bytes that a read of text, such as [`BufReader.read_line!`](#buffered-reading), cannot decode as UTF-8.
-4. r[std-io.error.closed] `Closed` reports a read of a source that was disposed, such as a [`File`](fs.md#reading-files-in-chunks).
+4. r[std-io.error.closed] `Closed` reports a read of a source, or a write to a sink, that was disposed, such as a [`File`](fs.md#reading-files-in-chunks).
 5. r[std-io.error.not-granted] `NotGranted(subject)` reports a source that the run's grants do not cover. Its `Display` text is `access to SUBJECT is not granted`.
 
 ## Cursor
@@ -85,9 +128,11 @@ tests:
         assert_equal(source.read!(2), .Ok([]))
 ```
 
-1. r[std-io.cursor.decl] `std.io` declares `Cursor`, with private fields, which implements `Read` and `Debug`. `Cursor::new(bytes: List[u8]) -> Cursor` returns a cursor at the first byte.
+1. r[std-io.cursor.decl] `std.io` declares `Cursor`, with private fields, which implements `Read`, `Write` and `Debug`. `Cursor::new(bytes: List[u8]) -> Cursor` returns a cursor at the first byte.
 2. r[std-io.cursor.read] Each `read!(max)` returns the next `max` bytes, or all that are left when fewer, then an empty list.
-3. r[std-io.cursor.position] `position(&self) -> usize` returns how many bytes have been read.
+3. r[std-io.cursor.position] `position(&self) -> usize` returns how many bytes have been read or written.
+4. r[std-io.cursor.write] Each `write!(bytes)` writes `bytes` at the position, overwriting the bytes there and extending past the end, then moves the position past them. It never fails.
+5. r[std-io.cursor.into-inner] `into_inner(self) -> List[u8]` returns the bytes, those written included.
 
 ## Buffered Reading
 

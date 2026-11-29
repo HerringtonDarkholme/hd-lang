@@ -1,0 +1,51 @@
+# fixture-test-layout: integration
+# test: write_atomic! replaces a file through a sibling staging file on the host and MemoryFs alike, leaving nothing behind
+# Spec std/fs Atomic Writes: std-fs.write-atomic, std-fs.write-atomic.free, std-fs.write-atomic.errors.
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    write_atomic,
+    write_bytes,
+}
+use std.path.Path
+use std.testing.{assert_equal, temp_dir}
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    file := root.join("config")
+    write_bytes!(file, [1, 1, 1]).expect("seed")
+    assert_equal(write_atomic!(file, [2]), .Ok(()), reason="replace")
+    assert_equal(read_bytes!(file), .Ok([2]), reason="the new content, whole")
+    assert_equal(write_atomic!(root.join("fresh"), [3]), .Ok(()), reason="create")
+    assert_equal(read_bytes!(root.join("fresh")), .Ok([3]), reason="a new file")
+    let mut names: List[string] = []
+    for entry in list_dir!(root).expect("list"):
+        names.push(entry.path.file_name().unwrap_or(""))
+    assert_equal(names, ["config", "fresh"], reason="no staging file left")
+    missing := root.join("missing").join("config")
+    assert_equal(
+        write_atomic!(missing, [4]),
+        .Err(FsError.NotFound(path=missing)),
+        reason="the caller's path",
+    )
+    dir := root.join("dir")
+    create_dir_all!(dir).expect("a directory")
+    match write_atomic!(dir, [5]):
+        .Ok(_) => panic("replaced a directory")
+        .Err(_) => pass
+    assert_equal(
+        list_dir!(root).expect("list").len(),
+        3,
+        reason="a failed rename leaves no staging file",
+    )
+
+it("the host and MemoryFs replace a file atomically alike"):
+    exercise!(temp_dir())
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        files.create_dir_all!(Path("/root")).expect("root")
+        exercise!(Path("/root"))

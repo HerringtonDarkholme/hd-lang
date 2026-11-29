@@ -1,0 +1,78 @@
+# test: MemoryFs resolves link targets from the link's directory, refuses a loop, and moves links with their directory
+# Spec std/fs Symbolic Links: std-fs.memory.links, std-fs.memory.link-target, std-fs.memory.link-loop, std-fs.memory.symlink, std-fs.memory.link-tree.
+use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs}
+use std.path.Path
+
+tests:
+    use std.testing.assert_equal
+
+    it("a relative target goes from the link's directory, and its .. goes up"):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("a/b")).expect("dirs")
+        files.write_bytes!(Path("a/top.txt"), [7]).expect("file")
+        files.symlink!(Path("../top.txt"), Path("a/b/up")).expect("link")
+        assert_equal(files.read_bytes!(Path("a/b/up")), .Ok([7]), reason="../ from a/b")
+        files.write_bytes!(Path("/rooted.txt"), [8]).expect("a rooted file")
+        files.symlink!(Path("/rooted.txt"), Path("a/b/abs")).expect("absolute link")
+        assert_equal(files.read_bytes!(Path("a/b/abs")), .Ok([8]), reason="an absolute target")
+
+    it("a loop of links is Other, not a hang"):
+        files := MemoryFs::new()
+        files.symlink!(Path("b"), Path("a")).expect("a to b")
+        files.symlink!(Path("a"), Path("b")).expect("b to a")
+        assert_equal(
+            files.stat!(Path("a")),
+            .Err(FsError.Other(message="too many levels of symbolic links: a")),
+            reason="the loop",
+        )
+        assert_equal(
+            files.lstat!(Path("a"))
+                .map(fn(e: Entry?) -> EntryKind?:
+                    e.map(fn(f: Entry) -> EntryKind: f.kind)
+                ),
+            .Ok(.Some(EntryKind.Symlink)),
+            reason="lstat! does not follow",
+        )
+
+    it("symlink! needs a parent and a free name"):
+        files := MemoryFs::new()
+        assert_equal(
+            files.symlink!(Path("t"), Path("missing/link")),
+            .Err(FsError.NotFound(path=Path("missing/link"))),
+            reason="a missing parent",
+        )
+        files.write_bytes!(Path("f"), []).expect("file")
+        assert_equal(
+            files.symlink!(Path("t"), Path("f/link")),
+            .Err(FsError.NotADirectory(path=Path("f/link"))),
+            reason="below a file",
+        )
+
+    it("rename! and remove_dir_all! carry or drop the links in a tree"):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("tree/sub")).expect("dirs")
+        files.symlink!(Path("../x"), Path("tree/sub/link")).expect("link")
+        files.rename!(Path("tree"), Path("moved")).expect("rename")
+        assert_equal(
+            files.read_link!(Path("moved/sub/link")),
+            .Ok(.Some(Path("../x"))),
+            reason="moved with the tree",
+        )
+        assert_equal(
+            files.read_link!(Path("tree/sub/link")),
+            .Ok(.None),
+            reason="gone from the old tree",
+        )
+        files.symlink!(Path("moved"), Path("alias")).expect("a link to the tree")
+        files.remove_dir_all!(Path("alias")).expect("remove the link")
+        assert_equal(
+            files.read_link!(Path("moved/sub/link")),
+            .Ok(.Some(Path("../x"))),
+            reason="the tree stays",
+        )
+        files.remove_dir_all!(Path("moved")).expect("remove the tree")
+        assert_equal(
+            files.lstat!(Path("moved/sub/link")),
+            .Ok(.None),
+            reason="its links went with it",
+        )

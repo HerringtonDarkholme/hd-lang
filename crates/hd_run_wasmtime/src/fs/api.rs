@@ -8,6 +8,7 @@ use crate::abi::{self, Entry, EntryKind, FsError};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
+use super::file::Access;
 use super::io::{open, open_read, read, write};
 use super::ops::{Env, at, run};
 use super::sandbox::{Place, Sandbox, Stat, is_escape};
@@ -16,11 +17,13 @@ use super::sandbox::{Place, Sandbox, Stat, is_escape};
 /// wait. The others never open it, or fail at once on it.
 const OPENING: &[&str] = &[
     "open",
+    "create",
     "read_bytes",
     "read_text",
     "write_bytes",
     "write_text",
     "append_text",
+    "append_bytes",
 ];
 
 /// What `.start` of an `Fs` method does.
@@ -39,9 +42,9 @@ pub enum Start {
     /// A special file (`std-fs.special-file`): the call waits on the
     /// blocking pool, and `.finish` delivers its result.
     Run(Box<Job>),
-    /// `open` of a regular file or a directory, run inline: the file, or
-    /// the encoded error.
-    Opened(Result<std::fs::File, Enc>),
+    /// `open` or `create` of a regular file or a directory, run inline:
+    /// the file, or the encoded error, and what it was opened for.
+    Opened(Result<std::fs::File, Enc>, Access),
 }
 
 /// A call on a special file, ready to run off the program thread.
@@ -66,11 +69,14 @@ impl Job {
     /// beyond "other tasks run" (`std-fs.special-file.deadline`), and a
     /// cancelled write may have happened (`std-fs.cancel.write`).
     pub async fn run(self: Box<Self>) -> Done {
-        if self.method == "open" {
+        if let Some(access) = self.access() {
             return match tokio::task::spawn_blocking(move || self.opened(None)).await {
-                Ok(Some(opened)) => Done::Opened(opened),
-                Ok(None) => Done::Opened(Err(error_text("the open ran past a deadline"))),
-                Err(error) => Done::Opened(Err(error_text(&format!("the open failed: {error}")))),
+                Ok(Some(opened)) => Done::Opened(opened, access),
+                Ok(None) => Done::Opened(Err(error_text("the open ran past a deadline")), access),
+                Err(error) => Done::Opened(
+                    Err(error_text(&format!("the open failed: {error}"))),
+                    access,
+                ),
             };
         }
         match tokio::task::spawn_blocking(move || self.run_blocking()).await {
@@ -146,14 +152,31 @@ impl Job {
         Some(ok(()))
     }
 
+    /// What `open` and `create` open a file for; `None` for a method that
+    /// returns no file.
+    fn access(&self) -> Option<Access> {
+        match self.method.as_str() {
+            "open" => Some(Access::Read),
+            "create" => Some(Access::Write),
+            _ => None,
+        }
+    }
+
     /// `open`: the file opened for reading, or the encoded error as
-    /// `read_bytes` reports it; `None` once the deadline passed.
+    /// `read_bytes` reports it; `create`: the file created or emptied and
+    /// opened for writing, or the error as `write_bytes` reports it;
+    /// `None` once the deadline passed.
     fn opened(&self, deadline: Option<Instant>) -> Option<Result<std::fs::File, Enc>> {
-        match open_read(&self.place, deadline) {
-            Ok((file, _)) => Some(Ok(file)),
+        let opened = if self.method == "create" {
+            open(&self.place, true, false, deadline)
+        } else {
+            open_read(&self.place, deadline).map(|(file, _)| file)
+        };
+        match opened {
+            Ok(file) => Some(Ok(file)),
             Err(Failure::Deadline) => None,
             Err(Failure::NotGranted) => Some(Err(not_granted_at(&self.path, &self.cwd, true))),
-            Err(err) => Some(Err(failure(&self.path, "open", &self.path, &err))),
+            Err(err) => Some(Err(failure(&self.path, &self.method, &self.path, &err))),
         }
     }
 
@@ -183,7 +206,10 @@ impl Job {
             Err(Failure::NotGranted) => Some(not_granted_at(
                 self.to.as_deref().unwrap_or(&self.path),
                 &self.cwd,
-                !matches!(self.method.as_str(), "stat" | "remove" | "rename"),
+                !matches!(
+                    self.method.as_str(),
+                    "lstat" | "read_link" | "remove" | "rename"
+                ),
             )),
             Err(err) => Some(failure(
                 self.to.as_deref().unwrap_or(&self.path),
@@ -251,6 +277,20 @@ pub fn start(
         return super::temp::create(prefix, grants, sandbox, deadline, cwd);
     }
     let abi::Path(path) = Wire::dec(&mut d)?;
+    if method == "symlink" {
+        let abi::Path(link) = Wire::dec(&mut d)?;
+        return Ok(Start::Ready(symlink(
+            &path, &link, key, grants, sandbox, cwd,
+        )));
+    }
+    if method == "canonicalize" {
+        return Ok(Start::Ready(canonicalize(&path, key, grants, cwd)));
+    }
+    let mode = if method == "set_permissions" {
+        Some(u32::dec(&mut d)?)
+    } else {
+        None
+    };
     let to = if matches!(method, "rename" | "copy") {
         let abi::Path(to) = Wire::dec(&mut d)?;
         Some(to)
@@ -258,9 +298,12 @@ pub fn start(
         None
     };
     // Every argument decodes before the grant is checked, as on Node: a
-    // payload is a `List[u8]` for `write_bytes`, a `string`'s bytes for the
-    // others.
-    let payload = if matches!(method, "write_bytes" | "write_text" | "append_text") {
+    // payload is a `List[u8]` for `write_bytes` and `append_bytes`, a
+    // `string`'s bytes for the others.
+    let payload = if matches!(
+        method,
+        "write_bytes" | "write_text" | "append_text" | "append_bytes"
+    ) {
         Some(Vec::<u8>::dec(&mut d)?)
     } else {
         None
@@ -288,8 +331,12 @@ pub fn start(
             ))));
         }
     }
-    // `stat`, `remove` and `rename` act on a final symbolic link itself.
-    let follow = !matches!(method, "stat" | "remove" | "remove_dir_all" | "rename");
+    // `lstat`, `read_link`, `remove` and `rename` act on a final symbolic
+    // link itself; `stat` follows it (std-fs.read.stat).
+    let follow = !matches!(
+        method,
+        "lstat" | "read_link" | "remove" | "remove_dir_all" | "rename"
+    );
     let create = method == "create_dir_all";
     let place_of =
         |p: &str, resource: &str| sandbox.place(grants, resource, &at(cwd, p), follow, create);
@@ -303,6 +350,12 @@ pub fn start(
         },
         None => None,
     };
+    if let Some(mode) = mode {
+        return Ok(Start::Ready(match place.set_permissions(mode) {
+            Ok(()) => ok(()),
+            Err(err) => failure(&path, method, &path, &Failure::new("chmod", err)),
+        }));
+    }
     if method == "remove_dir_all" {
         sandbox.forget(&place);
         let result = place.remove_dir_all();
@@ -331,9 +384,9 @@ pub fn start(
     if special {
         return Ok(Start::Run(Box::new(job)));
     }
-    if method == "open" {
+    if let Some(access) = job.access() {
         return match job.opened(deadline) {
-            Some(opened) => Ok(Start::Opened(opened)),
+            Some(opened) => Ok(Start::Opened(opened, access)),
             None => Err(crate::host::Stop::TimeLimit.into()),
         };
     }
@@ -341,6 +394,74 @@ pub fn start(
         Some(encoded) => Ok(Start::Ready(encoded)),
         None => Err(crate::host::Stop::TimeLimit.into()),
     }
+}
+
+/// `symlink(target, link)` (std-fs.write.symlink): the grant covers the
+/// link, never the target, which need not exist; the link is made at its
+/// own place, its parent resolved and its name not followed, so a link
+/// already there is `AlreadyExists`.
+fn symlink(
+    target: &str,
+    link: &str,
+    key: &str,
+    grants: &Grants,
+    sandbox: &Sandbox,
+    cwd: &Path,
+) -> Enc {
+    if !grants.covers_path(key, Path::new(link), cwd) {
+        return not_granted_at(link, cwd, false);
+    }
+    if target.contains('\0') || link.contains('\0') {
+        return error_text("a symlink path contains a NUL byte");
+    }
+    let Some(place) = sandbox.place(grants, key, &at(cwd, link), false, false) else {
+        return not_granted_at(link, cwd, false);
+    };
+    match place.symlink(Path::new(target)) {
+        Ok(()) => ok(()),
+        Err(err) => failure(link, "symlink", link, &Failure::new("symlink", err)),
+    }
+}
+
+/// `canonicalize(path)` (std-fs.read.canonicalize): the OS's realpath of
+/// the grant-checked path, which the grant must cover too, so a link that
+/// moved out of the grant after the check is `NotGranted` all the same.
+/// Windows returns a plain `C:\...` path unless only the verbatim form
+/// can name it.
+fn canonicalize(path: &str, key: &str, grants: &Grants, cwd: &Path) -> Enc {
+    if path.contains('\0') {
+        return error_text("path contains a NUL byte");
+    }
+    match std::fs::canonicalize(at(cwd, path)) {
+        Ok(real) => {
+            let real = plain(real);
+            if grants.covers_path(key, &real, cwd) {
+                ok(abi::Path(real.to_string_lossy().into_owned()))
+            } else {
+                not_granted_at(path, cwd, true)
+            }
+        }
+        Err(err) => failure(path, "realpath", path, &Failure::new("realpath", err)),
+    }
+}
+
+/// A Windows verbatim path without its `\\?\` prefix when the plain form
+/// names the same file: a drive path under `MAX_PATH`, or a UNC share.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\")
+            && rest.len() < 260
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 /// `start` for a test that waits for a special file on its own thread.
@@ -357,14 +478,14 @@ pub fn call_until_at(
     Ok(
         match start(key, method, bytes, grants, &sandbox, deadline, cwd)? {
             Start::Ready(encoded)
-            | Start::Opened(Err(encoded))
+            | Start::Opened(Err(encoded), _)
             | Start::Removed { encoded, .. } => encoded,
             // The direct API test wrapper retains no resource, as for File.
             Start::Temporary(directory) => ok(crate::abi::Path(
                 directory.path.to_string_lossy().into_owned(),
             )),
             // A test's call registers no handle: the file closes here.
-            Start::Opened(Ok(_)) => ok(crate::codec::Handle(0)),
+            Start::Opened(Ok(_), _) => ok(crate::codec::Handle(0)),
             Start::Run(job) => job.run_blocking(),
         },
     )
@@ -496,6 +617,7 @@ pub(crate) fn entry(path: &str, st: &Stat) -> Entry {
         },
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
+        mode: Some(st.mode),
     }
 }
 

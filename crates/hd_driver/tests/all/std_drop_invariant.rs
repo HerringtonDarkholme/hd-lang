@@ -32,6 +32,8 @@ fn self_field<'a>(source: &'a str, parsed: &Parse, node: NodeRef<'_>) -> Option<
 #[derive(Default)]
 struct Screen {
     findings: Vec<usize>,
+    /// The type whose hook made each finding, in `findings`' order.
+    targets: Vec<String>,
     hooks: usize,
     work: usize,
 }
@@ -176,27 +178,63 @@ fn screen(source: &str) -> Screen {
             if flagged {
                 let (first, _) = parsed.tree.span_tokens(node.index());
                 out.findings.push(parsed.tokens.span(first).0 as usize);
+                out.targets.push(target.to_owned());
             }
         }
     }
     out.findings.reverse();
+    out.targets.reverse();
     out
 }
+
+/// Hooks reviewed against `module.rt.drop.caller-read` whose pointer writes
+/// the screen cannot tell sound: the std file, the type, and why no caller
+/// can still read the place written.
+const REVIEWED: &[(&str, &str, &str)] = &[(
+    "process.hd",
+    "Child",
+    "`control` is the only reference to the provider's child handle: the \
+     field is private and `Child` is not `Copy`, so no by-value snapshot or \
+     live reference of a caller reaches the handle that `release` ends",
+)];
 
 #[test]
 fn std_drop_hooks_pass_the_pointer_write_screen() {
     let sources = hd_driver::std_sources();
     let mut hooks = 0;
+    let mut used = vec![false; REVIEWED.len()];
     for entry in sources.list() {
         let bytes = sources.read(&entry.path).unwrap();
         let source = std::str::from_utf8(&bytes).unwrap();
         let screened = screen(source);
         hooks += screened.hooks;
+        let unreviewed: Vec<usize> = screened
+            .findings
+            .iter()
+            .zip(&screened.targets)
+            .filter(|(_, target)| {
+                let found = REVIEWED.iter().position(|(file, reviewed, _)| {
+                    entry.path.ends_with(file) && reviewed == target
+                });
+                if let Some(index) = found {
+                    used[index] = true;
+                }
+                found.is_none()
+            })
+            .map(|(at, _)| *at)
+            .collect();
         assert!(
-            screened.findings.is_empty(),
+            unreviewed.is_empty(),
             "{}: review Drop pointer writes at byte offsets {:?} against module.rt.drop.caller-read",
             entry.path,
-            screened.findings
+            unreviewed
+        );
+    }
+    // A reviewed hook that no longer writes through a pointer leaves the list.
+    for ((file, target, _), used) in REVIEWED.iter().zip(used) {
+        assert!(
+            used,
+            "{file}: the reviewed hook of {target} makes no finding; remove it"
         );
     }
     assert!(

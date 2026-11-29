@@ -1,0 +1,134 @@
+# fixture-test-layout: integration
+# test: stat! follows a symlink, lstat! and read_link! report it, and reads, lists, walks and globs treat it alike on the host and MemoryFs
+# Spec std/fs Symbolic Links: std-fs.read.stat, std-fs.read.lstat, std-fs.read.read-link, std-fs.write.symlink, std-fs.link.follow, std-fs.link.itself, std-fs.walk.symlinks, std-fs.glob.symlinks, std-fs.memory.links.
+use std.fs.{
+    Entry,
+    EntryKind,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    create_dir_all,
+    glob,
+    list_dir,
+    lstat,
+    read_bytes,
+    read_link,
+    remove,
+    rename,
+    stat,
+    symlink,
+    walk,
+    write_bytes,
+}
+use std.path.Path
+use std.testing.{assert_equal, temp_dir}
+
+fn kind(entry: Result[Entry?, FsError]) -> EntryKind?:
+    match entry:
+        .Ok(.Some(found)) => .Some(found.kind)
+        _ => .None
+
+fn names(entries: List[Entry]) -> List[(string, EntryKind)]:
+    let mut found: List[(string, EntryKind)] = []
+    for entry in entries:
+        found.push((entry.path.file_name().unwrap_or(""), entry.kind))
+    found
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    dir := root.join("dir")
+    create_dir_all!(dir).expect("make the directory")
+    file := dir.join("data.txt")
+    write_bytes!(file, [1, 2, 3]).expect("seed the file")
+    to_file := root.join("to-file")
+    to_dir := root.join("to-dir")
+    dangling := root.join("dangling")
+    symlink!(Path("dir/data.txt"), to_file).expect("a relative link to a file")
+    symlink!(Path("dir"), to_dir).expect("a link to a directory")
+    symlink!(Path("missing"), dangling).expect("a dangling link")
+    assert_equal(kind(stat!(to_file)), .Some(EntryKind.File), reason="stat! follows to the file")
+    assert_equal(kind(lstat!(to_file)), .Some(EntryKind.Symlink), reason="lstat! reports the link")
+    assert_equal(
+        kind(stat!(to_dir)),
+        .Some(EntryKind.Directory),
+        reason="stat! follows to the directory",
+    )
+    assert_equal(stat!(dangling), .Ok(.None), reason="a dangling link leads nowhere")
+    assert_equal(
+        kind(lstat!(dangling)),
+        .Some(EntryKind.Symlink),
+        reason="a dangling link is still a link",
+    )
+    assert_equal(
+        read_link!(to_file),
+        .Ok(.Some(Path("dir/data.txt"))),
+        reason="the target as written",
+    )
+    assert_equal(read_link!(file), .Ok(.None), reason="a file is not a link")
+    assert_equal(read_link!(root.join("nothing")), .Ok(.None), reason="nothing is there")
+    assert_equal(read_bytes!(to_file), .Ok([1, 2, 3]), reason="a read follows the link")
+    assert_equal(
+        read_bytes!(to_dir.join("data.txt")),
+        .Ok([1, 2, 3]),
+        reason="a link inside a path is followed",
+    )
+    write_bytes!(to_file, [4]).expect("a write through the link")
+    assert_equal(read_bytes!(file), .Ok([4]), reason="the write reached the target")
+    assert_equal(
+        symlink!(Path("dir"), to_file),
+        .Err(FsError.AlreadyExists(path=to_file)),
+        reason="a link over an existing entry",
+    )
+    assert_equal(
+        names(list_dir!(root).expect("list")),
+        [
+            ("dangling", EntryKind.Symlink),
+            ("dir", EntryKind.Directory),
+            ("to-dir", EntryKind.Symlink),
+            ("to-file", EntryKind.Symlink),
+        ],
+        reason="links listed as links",
+    )
+    assert_equal(
+        names(walk!(root).expect("walk")),
+        [
+            ("dangling", EntryKind.Symlink),
+            ("dir", EntryKind.Directory),
+            ("data.txt", EntryKind.File),
+            ("to-dir", EntryKind.Symlink),
+            ("to-file", EntryKind.Symlink),
+        ],
+        reason="walk! never goes into a link",
+    )
+    moved := root.join("moved")
+    rename!(to_file, moved).expect("rename the link")
+    assert_equal(
+        read_link!(moved),
+        .Ok(.Some(Path("dir/data.txt"))),
+        reason="the link moved as itself",
+    )
+    remove!(moved).expect("remove the link")
+    remove!(to_dir).expect("remove the directory link")
+    remove!(dangling).expect("remove the dangling link")
+    assert_equal(read_bytes!(file), .Ok([4]), reason="removing links leaves the target")
+    assert_equal(stat!(to_dir), .Ok(.None), reason="the link is gone")
+
+# On the host, a temporary root can itself lie below a symlink (macOS's
+# `/var`), which `glob!` would not look into; MemoryFs's root is plain.
+fn globs!(root: Path) -> void $ FsRead:
+    assert_equal(glob!("${root}/to-dir/*"), .Ok([]), reason="glob! never looks into a link")
+    assert_equal(
+        glob!("${root}/to-*"),
+        .Ok([root.join("to-dir"), root.join("to-file")]),
+        reason="glob! matches links",
+    )
+
+it("the host and MemoryFs follow and report symlinks alike"):
+    exercise!(temp_dir())
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        exercise!(Path("/root"))
+        files.create_dir_all!(Path("/root/dir")).expect("dirs")
+        files.symlink!(Path("dir"), Path("/root/to-dir")).expect("a directory link")
+        files.symlink!(Path("dir/x"), Path("/root/to-file")).expect("a file link")
+        globs!(Path("/root"))

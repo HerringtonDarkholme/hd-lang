@@ -1,7 +1,8 @@
 //! `FsRead.open` and the `std.fs.File` it returns
-//! (`std-fs.open.decl`). An open file lives in the instance's handle
-//! registry (`native::Handles`) under [`FILE`], so its number is checked
-//! in O(1) and never issued twice. Each `File.read` is one read of
+//! (`std-fs.open.decl`), and `FsWrite.create` and the `std.fs.FileWriter`
+//! it returns (`std-fs.create.decl`). An open file lives in the instance's
+//! handle registry (`native::Handles`) under [`FILE`], or [`FILE_WRITER`]
+//! for a writer, so its number is checked in O(1) and never issued twice. Each `File.read` is one read of
 //! at most `max` bytes: a regular file's runs inline on the program
 //! thread, as `read_bytes` does; a special file's (a FIFO, a device) runs
 //! on the blocking pool, so a slow writer never blocks other tasks
@@ -22,24 +23,52 @@
 //! too. A readiness-driven read (Go's poller on Linux) would close the
 //! descriptor at once, but would never see a FIFO's end on macOS.
 //!
+//! A `FileWriter.write` writes its whole chunk, inline for a regular file
+//! and on the blocking pool for a special one, whose pending write a
+//! dispose ends with `Closed` as it ends a read. `flush` has nothing to
+//! do: a write returns once the OS has every byte, as Rust's `File` does.
+//!
 //! Cost: one host call and one `read` system call per chunk, and
 //! O(min(max, the bytes left)) memory; nothing reads the whole file. A
-//! dispose is O(the instance's pending operations), as a socket's is.
+//! write is one host call and `write_all`'s system calls for its chunk.
+//! A dispose is O(the instance's pending operations), as a socket's is.
 
-use std::io::Read as _;
+use std::io::{Read as _, Write as _};
 use std::sync::Arc;
 
 use wasmtime::{Caller, Val};
 
-use crate::abi::{File, FsError, Id, IoError};
-use crate::codec::{Enc, encode};
+use crate::abi::{File, FileWriter, FsError, Id, IoError};
+use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
-use crate::host::{Host, Ret, Stop, count_arg, int_arg};
+use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
 use crate::runtime::reactor::{Done, Owner};
 
 /// The handle registry interface of an open file: a host number above
 /// every contract's interfaces, which count from 0.
 pub(crate) const FILE: u32 = u32::MAX;
+
+/// The handle registry interface of a file open for writing, below
+/// [`FILE`], so a reader's number is never a writer's.
+pub(crate) const FILE_WRITER: u32 = u32::MAX - 1;
+
+/// What a file was opened for, and so the interface its number lives under.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    /// `FsRead.open`: a `File`.
+    Read,
+    /// `FsWrite.create`: a `FileWriter`.
+    Write,
+}
+
+impl Access {
+    fn interface(self) -> u32 {
+        match self {
+            Self::Read => FILE,
+            Self::Write => FILE_WRITER,
+        }
+    }
+}
 
 /// The most bytes one read of a special file asks of the OS: the buffer
 /// a pipe or device read fills at once, as `net::CHUNK` is for a socket.
@@ -52,8 +81,14 @@ struct Open {
     special: bool,
 }
 
-/// The `Result[File, FsError]` of an `open`: `file` gets its number.
-pub(crate) fn issue(host: &mut Host, opened: Result<std::fs::File, Enc>, special: bool) -> Enc {
+/// The `Result[File, FsError]` of an `open`, or the
+/// `Result[FileWriter?, FsError]` of a `create`: `file` gets its number.
+pub(crate) fn issue(
+    host: &mut Host,
+    opened: Result<std::fs::File, Enc>,
+    special: bool,
+    access: Access,
+) -> Enc {
     let file = match opened {
         Ok(file) => file,
         Err(encoded) => return encoded,
@@ -62,15 +97,20 @@ pub(crate) fn issue(host: &mut Host, opened: Result<std::fs::File, Enc>, special
         file: Arc::new(file),
         special,
     });
-    match host.handles.insert_host(FILE, value) {
-        Ok(number) => encode(&Ok::<File, FsError>(crate::codec::Handle(u64::from(
-            number,
-        )))),
-        Err(error) => encode(&Err::<File, _>(FsError::Other { message: error.0 })),
+    match (host.handles.insert_host(access.interface(), value), access) {
+        (Ok(number), Access::Read) => encode(&Ok::<File, FsError>(crate::codec::Handle(
+            u64::from(number),
+        ))),
+        // A host `create` always has its handle: `.Some`.
+        (Ok(number), Access::Write) => encode(&Ok::<Option<FileWriter>, FsError>(Some(
+            crate::codec::Handle(u64::from(number)),
+        ))),
+        (Err(error), _) => encode(&Err::<File, _>(FsError::Other { message: error.0 })),
     }
 }
 
-/// A `File.read` or `File.dispose` `.start`, or a read's `.finish`.
+/// A `File.read`, `File.dispose`, `FileWriter.write`, `FileWriter.flush`
+/// or `FileWriter.dispose` `.start`, or a read's or a write's `.finish`.
 pub(crate) fn call(
     id: Id,
     finish: bool,
@@ -80,25 +120,41 @@ pub(crate) fn call(
     if finish {
         return match finished(caller, params)? {
             Done::Read(read) => Ok(Ret::encoded(chunk(read))),
-            // The `Closed` of a read its file's dispose ended.
-            Done::Fs(closed) => Ok(Ret::encoded(closed)),
+            // A special file's write, or the `Closed` of a read or a
+            // write its file's dispose ended.
+            Done::Fs(encoded) => Ok(Ret::encoded(encoded)),
             _ => Err(not_completed()),
         };
     }
+    let access = match id {
+        Id::FsWriteFileWriterWrite | Id::FsWriteFileWriterFlush | Id::FsWriteFileWriterDispose => {
+            Access::Write
+        }
+        _ => Access::Read,
+    };
     let number = u32::try_from(int_arg(params, 0)?).unwrap_or(0);
+    // The chunk a write takes, from the exchange buffer, before the host
+    // is borrowed.
+    let written = match id {
+        Id::FsWriteFileWriterWrite => {
+            let encoded = bytes(caller, int_arg(params, 1)?)?;
+            Vec::<u8>::dec(&mut Dec::new(&encoded))?
+        }
+        _ => Vec::new(),
+    };
     let host = caller.data_mut();
     // A number that is not live was disposed: only unchecked code makes
     // one this instance never issued. Disposing it again does nothing.
-    let open = host.handles.host::<Open>(number, FILE);
-    if id == Id::FsReadFileDispose {
+    let open = host.handles.host::<Open>(number, access.interface());
+    if matches!(id, Id::FsReadFileDispose | Id::FsWriteFileWriterDispose) {
         if let Some(open) = open {
             if open.special {
-                host.reactor.dispose_owned(owner(number), || {
+                host.reactor.dispose_owned(owner(number, access), || {
                     Done::Fs(encode(&Err::<Vec<u8>, _>(IoError::Closed)))
                 });
             }
             host.handles
-                .release(number, FILE)
+                .release(number, access.interface())
                 .map_err(|error| Stop::Contract(error.0))?;
         }
         return Ret::ready(Enc::default());
@@ -106,6 +162,13 @@ pub(crate) fn call(
     let Some(open) = open else {
         return Ret::ready(encode(&Err::<Vec<u8>, _>(IoError::Closed)));
     };
+    if id == Id::FsWriteFileWriterFlush {
+        return Ret::ready(encode(&Ok::<(), IoError>(())));
+    }
+    if id == Id::FsWriteFileWriterWrite {
+        let (file, special) = (Arc::clone(&open.file), open.special);
+        return write(host, number, file, special, written);
+    }
     let max = count_arg(params, 1)?;
     let (file, special) = (Arc::clone(&open.file), open.special);
     if !special {
@@ -116,7 +179,8 @@ pub(crate) fn call(
         Done::Read(read.unwrap_or_else(|error| Err(std::io::Error::other(error.to_string()))))
     };
     pending(
-        host.reactor.offload_for(Some(owner(number)), work),
+        host.reactor
+            .offload_for(Some(owner(number, Access::Read)), work),
         |error| {
             encode(&Err::<Vec<u8>, _>(IoError::Other {
                 message: error.to_owned(),
@@ -125,9 +189,50 @@ pub(crate) fn call(
     )
 }
 
-/// The reactor owner of the reads pending on the open file `number`.
-fn owner(number: u32) -> Owner {
-    ("File", i64::from(number))
+/// `FileWriter.write` of `chunk` to the open file `number`: inline for a
+/// regular file; on the blocking pool for a special one, which a reader
+/// may leave full.
+fn write(
+    host: &mut Host,
+    number: u32,
+    file: Arc<std::fs::File>,
+    special: bool,
+    chunk: Vec<u8>,
+) -> wasmtime::Result<Ret> {
+    if !special {
+        return Ret::ready(wrote((&*file).write_all(&chunk)));
+    }
+    let work = async move {
+        let result = tokio::task::spawn_blocking(move || (&*file).write_all(&chunk)).await;
+        Done::Fs(wrote(result.unwrap_or_else(|error| {
+            Err(std::io::Error::other(error.to_string()))
+        })))
+    };
+    pending(
+        host.reactor
+            .offload_for(Some(owner(number, Access::Write)), work),
+        |error| {
+            encode(&Err::<(), _>(IoError::Other {
+                message: error.to_owned(),
+            }))
+        },
+    )
+}
+
+/// `Result[void, IoError]` of a write.
+fn wrote(result: std::io::Result<()>) -> Enc {
+    encode(&result.map_err(|error| IoError::Other {
+        message: format!("write: {error}"),
+    }))
+}
+
+/// The reactor owner of the reads or writes pending on the open file
+/// `number`.
+fn owner(number: u32, access: Access) -> Owner {
+    match access {
+        Access::Read => ("File", i64::from(number)),
+        Access::Write => ("FileWriter", i64::from(number)),
+    }
 }
 
 /// A regular file's next bytes, at most `max`: all that are left when

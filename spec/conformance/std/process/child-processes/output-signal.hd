@@ -1,0 +1,23 @@
+# test: ProcessOutput.signal tells a signalled child from one that exited with the same status
+# Spec std/process Child Processes: std-process.output.signal, std-process.child.signal.
+use std.process.{Command, Process, ProcessError, ProcessOutput, ScriptedProcess, run}
+
+tests:
+    use std.testing.assert_equal
+
+    it("signal defaults to .None and is part of equality"):
+        assert_equal(ProcessOutput {}.signal, .None, reason="no signal unless set")
+        killed := ProcessOutput { status: 137, signal: .Some(9) }
+        exited := ProcessOutput { status: 137 }
+        assert_equal(killed == exited, false, reason="same status, different end")
+
+    it("a scripted signal reaches the caller and still fails the checked helper"):
+        processes := ScriptedProcess::new()
+        processes.reply("server", .Ok(ProcessOutput { status: 137, signal: .Some(9) }))
+        $.with(Process=processes):
+            output := Command::new("server").run!().expect("ran")
+            assert_equal((output.status, output.signal), (137, .Some(9)), reason="as scripted")
+            match run!(*Command::new("server")):
+                .Err(ProcessError.Exited(failed)) =>
+                    assert_equal(failed.signal, .Some(9), reason="Exited keeps the signal")
+                _ => panic("a signalled child is not a success")

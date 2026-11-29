@@ -221,6 +221,27 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "lstat",
+                &[B("Path")],
+                B("Result[Entry?, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "read_link",
+                &[B("Path")],
+                B("Result[Path?, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "canonicalize",
+                &[B("Path")],
+                B("Result[Path, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "open",
                 &[B("Path")],
                 B("Result[File, FsError]"),
@@ -269,6 +290,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "append_bytes",
+                &[B("Path"), B("List[u8]")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "create_dir_all",
                 &[B("Path")],
                 B("Result[void, FsError]"),
@@ -293,6 +321,27 @@ pub static TABLE: &[HostTrait] = &[
                 "copy",
                 &[B("Path"), B("Path")],
                 B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "symlink",
+                &[B("Path"), B("Path")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "set_permissions",
+                &[B("Path"), B("u32")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "create",
+                &[B("Path")],
+                B("Result[FileWriter?, FsError]"),
                 Wait::May,
                 Some(ResourceArg::Path),
             ),
@@ -377,6 +426,13 @@ pub static TABLE: &[HostTrait] = &[
                 "status",
                 &[B("Command")],
                 B("Result[i32, ProcessError]"),
+                Wait::May,
+                Some(ResourceArg::Program),
+            ),
+            m(
+                "spawn",
+                &[B("Command")],
+                B("Result[ChildProcess, ProcessError]"),
                 Wait::May,
                 Some(ResourceArg::Program),
             ),
@@ -526,6 +582,108 @@ pub static HANDLES: &[HostTrait] = &[
             ),
             m("File.dispose", &[S(Scalar::I32)], V, Wait::May, None),
         ],
+    },
+    HostTrait {
+        key: "FsWrite",
+        std_path: "std.fs.FileWriter",
+        methods: &[
+            m(
+                "FileWriter.write",
+                &[S(Scalar::I32), B("List[u8]")],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "FileWriter.flush",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m("FileWriter.dispose", &[S(Scalar::I32)], V, Wait::May, None),
+        ],
+    },
+    HostTrait {
+        key: "Process",
+        std_path: "std.process.ChildProcess",
+        methods: &[
+            m(
+                "ChildProcess.id",
+                &[S(Scalar::I32)],
+                S(Scalar::I32),
+                Wait::Never,
+                None,
+            ),
+            m("ChildProcess.kill", &[S(Scalar::I32)], V, Wait::Never, None),
+            m(
+                "ChildProcess.wait",
+                &[S(Scalar::I32)],
+                B("Result[ProcessOutput, ProcessError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "ChildProcess.take_stdin",
+                &[S(Scalar::I32)],
+                B("ChildStdin?"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "ChildProcess.take_stdout",
+                &[S(Scalar::I32)],
+                B("ChildOutput?"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "ChildProcess.take_stderr",
+                &[S(Scalar::I32)],
+                B("ChildOutput?"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "ChildProcess.release",
+                &[S(Scalar::I32)],
+                V,
+                Wait::Never,
+                None,
+            ),
+        ],
+    },
+    HostTrait {
+        key: "Process",
+        std_path: "std.process.ChildStdin",
+        methods: &[
+            m(
+                "ChildStdin.write",
+                &[S(Scalar::I32), B("List[u8]")],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "ChildStdin.flush",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m("ChildStdin.close", &[S(Scalar::I32)], V, Wait::Never, None),
+        ],
+    },
+    HostTrait {
+        key: "Process",
+        std_path: "std.process.ChildOutput",
+        methods: &[m(
+            "ChildOutput.read",
+            &[S(Scalar::I32), S(Scalar::I32)],
+            B("Result[List[u8], IoError]"),
+            Wait::May,
+            None,
+        )],
     },
     HostTrait {
         key: "ConsoleInput",
@@ -826,11 +984,16 @@ mod tests {
                 t.std_path,
                 file.display()
             );
+            let supers = supertraits(&std, &text, name);
             for m in t.methods {
-                // A handle's method is named `<Trait>.<method>`.
+                // A handle's method is named `<Trait>.<method>`, and may be
+                // a supertrait's, as `FileWriter.flush` is `Write`'s.
                 let method = m.name.rsplit('.').next().unwrap_or(m.name);
+                let inherited = supers
+                    .iter()
+                    .any(|(sup, sup_text)| declared(sup_text, sup).any(|d| d == method));
                 assert!(
-                    text.contains(&format!("fn {method}")),
+                    text.contains(&format!("fn {method}")) || inherited,
                     "{}.{} missing",
                     t.key,
                     m.name
@@ -858,26 +1021,8 @@ mod tests {
                 module.trim_start_matches("std.").replace('.', "/")
             ));
             let text = std::fs::read_to_string(&file).expect("std file");
-            let Some((_, supers)) = text.split_once(&format!("pub trait {name} <")) else {
-                continue;
-            };
-            let supers = supers.lines().next().unwrap_or("").trim_end_matches(':');
-            for sup in supers
-                .split('&')
-                .map(|s| s.split('[').next().unwrap_or(s).trim())
-            {
-                // cost: one read of std's top-level files per supertrait
-                // of a handle trait, a handful in all.
-                let text = std::fs::read_dir(&std)
-                    .expect("std dir")
-                    .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
-                    .find(|text| {
-                        [":", "[", " <"]
-                            .iter()
-                            .any(|end| text.contains(&format!("pub trait {sup}{end}")))
-                    })
-                    .unwrap_or_else(|| panic!("the supertrait {sup} of {name} is not in std"));
-                for method in declared(&text, sup) {
+            for (sup, text) in supertraits(&std, &text, name) {
+                for method in declared(&text, &sup) {
                     let row = format!("{name}.{method}");
                     assert!(
                         t.methods.iter().any(|m| m.name == row),
@@ -887,6 +1032,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The direct supertraits of trait `name` in std source `text`, each
+    /// with the text of the std file that declares it.
+    /// cost: one read of std's top-level files per supertrait of a handle
+    /// trait, a handful in all.
+    fn supertraits(std: &std::path::Path, text: &str, name: &str) -> Vec<(String, String)> {
+        let Some((_, supers)) = text.split_once(&format!("pub trait {name} <")) else {
+            return Vec::new();
+        };
+        let supers = supers.lines().next().unwrap_or("").trim_end_matches(':');
+        supers
+            .split('&')
+            .map(|s| s.split('[').next().unwrap_or(s).trim().to_owned())
+            .map(|sup| {
+                // cost: test-only, once per test run: one scan of lib/std's
+                // top-level files per supertrait, two passes per handle trait.
+                let text = std::fs::read_dir(std)
+                    .expect("std dir")
+                    .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+                    .find(|text| {
+                        [":", "[", " <"]
+                            .iter()
+                            .any(|end| text.contains(&format!("pub trait {sup}{end}")))
+                    })
+                    .unwrap_or_else(|| panic!("the supertrait {sup} of {name} is not in std"));
+                (sup, text)
+            })
+            .collect()
     }
 
     /// The methods trait `name` declares in std source `text`.
