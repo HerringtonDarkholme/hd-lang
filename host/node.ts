@@ -35,6 +35,7 @@ import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-fil
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { fsProviders } from "./node-fs.ts";
+import { spawnProvider } from "./node-spawn.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
@@ -102,7 +103,6 @@ export { fileOperation, resolvePath, validHost };
 // Worker clients get this long to acknowledge cancellation before the
 // control thread is replaced.
 const EXIT_GRACE_MS = 500;
-
 
 // A client thread running `file` (`./http.ts`, `./net.ts`), started on its
 // first call. `call(request, left)` posts the request and waits for the
@@ -850,19 +850,41 @@ function invalidOutputPath(destinations: Dynamic[][]): Dynamic {
   return null;
 }
 
+// `run`'s and `spawn`'s checks, in the Rust host's order: the grant, the
+// command, the output paths, the directory, then the output grants. The
+// prepared command, or the refusal.
+function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): Dynamic {
+  const { program: name, args: argv, env: pairs, current_dir: dir, stdout, stderr } = command;
+  if (!grant.coversName("Process", name)) {
+    return Err({ tag: "NotGranted" });
+  }
+  const prepared = processCommand({ env, name, argv, pairs, dir });
+  if (prepared.ok === false) {
+    return prepared;
+  }
+  const destinations = [
+    ["stdout", stdout],
+    ["stderr", stderr],
+  ];
+  const invalid = invalidOutputPath(destinations);
+  if (invalid) {
+    return invalid;
+  }
+  if (!isDirectory(prepared.cwd)) {
+    return noDirectory(dir);
+  }
+  // Check both grants before the worker opens either destination.
+  for (const [, destination] of destinations) {
+    if (destination?.tag === "Append" && !grant.coversPath("FsWrite", destination.path)) {
+      return Err({ tag: "OutputNotGranted", path: destination.path });
+    }
+  }
+  return Ok({ ...prepared, env: childEnvironment(pairs) });
+}
+
 function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {
-  const run = (
-    inherit: boolean,
-    {
-      program: name,
-      args: argv,
-      env: pairs,
-      current_dir: dir,
-      stdin: text,
-      stdout,
-      stderr,
-    }: DynamicRecord,
-  ): Dynamic => {
+  const run = (inherit: boolean, command: DynamicRecord): Dynamic => {
+    const { program: name, stdin: text, stdout, stderr } = command;
     if (!grant.coversName("Process", name)) {
       return Err({ tag: "NotGranted" });
     }
@@ -870,39 +892,24 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     if (ms <= 0) {
       throw new TimeLimit();
     }
-    const command = processCommand({ env, name, argv, pairs, dir });
-    if (command.ok === false) {
-      return command;
+    const prepared = prepareCommand(grant, env, command);
+    if (prepared.ok === false) {
+      return prepared;
     }
-    const { program, args, cwd } = command;
-    const destinations = [
-      ["stdout", stdout],
-      ["stderr", stderr],
-    ];
-    const invalid = invalidOutputPath(destinations);
-    if (invalid) {
-      return invalid;
-    }
-    if (!isDirectory(cwd)) {
-      return noDirectory(dir);
-    }
-    // Check both grants before the worker opens either destination.
-    for (const [, destination] of destinations) {
-      if (destination?.tag === "Append" && !grant.coversPath("FsWrite", destination.path)) {
-        return Err({ tag: "OutputNotGranted", path: destination.path });
-      }
-    }
+    const { program, args, cwd, env: childEnv } = prepared.value;
+    // `Piped` is the capture `run!` makes anyway (std-process.stdio.piped).
+    const captured = (to: Dynamic) => (to?.tag === "Piped" ? null : (to ?? null));
     const { ok: operation } = processClient.call({
       op: "wait_start",
       launcher: env.processLauncher ?? null,
       program,
       args,
       cwd,
-      env: childEnvironment(pairs),
+      env: childEnv,
       input: text,
       inherit,
-      stdout: stdout ?? null,
-      stderr: stderr ?? null,
+      stdout: captured(stdout),
+      stderr: captured(stderr),
       timeout: ms,
     });
     let result: Dynamic = null;
@@ -952,6 +959,10 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
   return {
     run: (command: Dynamic) => run(false, command),
     status: (command: Dynamic) => run(true, command),
+    ...spawnProvider({
+      processClient,
+      prepare: (command: DynamicRecord) => prepareCommand(grant, env, command),
+    }),
   };
 }
 

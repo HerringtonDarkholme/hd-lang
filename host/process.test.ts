@@ -247,6 +247,7 @@ function processHost(testContext: TestContext, method = "run", env: Dynamic = {}
         stdin: "",
         stdout: null,
         stderr: null,
+        input: null,
         ...options,
       }),
   };
@@ -360,6 +361,7 @@ test(
       stdin: "",
       stdout: null,
       stderr: null,
+      input: null,
     });
     assert.deepEqual(
       api.take("run", child),

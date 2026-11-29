@@ -14,6 +14,7 @@ pub fn command(program: &str) -> Command {
         env: vec![],
         current_dir: None,
         stdin: String::new(),
+        input: None,
         stdout: None,
         stderr: None,
     }

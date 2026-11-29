@@ -1259,6 +1259,8 @@ std/process.md	3	type-fragment	-
 std/process.md	4	complete	-
 std/process.md	5	complete	std/process/scripted-process/scripted-process.hd|std/process/scripted-process/process-scripted-received.hd
 std/process.md	6	complete	-
+std/process.md	7	complete	std/process/child-processes/scripted-spawn.hd
+std/process.md	8	type-fragment	-
 std/random.md	1	type-fragment	-
 std/random.md	2	complete	std/random/random-source/random-trait.hd
 std/random.md	3	complete	std/random/seeded-random/seeded-random.hd
@@ -1400,5 +1402,5 @@ std/io.md	7	complete	-
 std/io.md	8	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
-std/fs.md	12	complete	-
+std/fs.md	17	complete	-
 std/path.md	3	complete	std/path/pure-path-dialects/pure-path-example.hd

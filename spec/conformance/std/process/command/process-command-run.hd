@@ -59,7 +59,7 @@ tests:
         assert_equal(*left == *Command::new("git").arg("log"), false, reason="another environment")
         assert_equal(
             debug(Command::new("git").arg("log")),
-            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None }",
+            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None, input: Option.None }",
             reason="Debug",
         )
 

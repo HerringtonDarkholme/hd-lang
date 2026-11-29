@@ -7,7 +7,10 @@
 # (spec/cli/command-line.md#r-cli.test.process).
 use std.format.DebugWriter
 use std.error.Error
+use std.io.{Cursor, IoError, Read, Write}
 use std.path.Path
+use std.rt.{Drop}
+use std.rt.{marking}
 
 ## The exit status a `main` returns: a small integer the process exits with.
 ## See [module.entry.exit-code](../../spec/lang/10-modules.md#r-module.entry.exit-code).
@@ -87,13 +90,14 @@ pub enum ProcessError:
     @error("output path not granted: ${path}")
     OutputNotGranted(path: string)
 
-## A host destination for a command's standard output or standard error.
+## A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
 ## See [std-process.stdio.decl](../../spec/std/process.md#r-std-process.stdio.decl).
 @derive(Debug, Eq)
 pub enum Stdio:
     Inherit
     Null
     Append(path: Path)
+    Piped
 
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
@@ -120,12 +124,95 @@ pub struct Command:
     ## An error destination, or the terminal operation's default.
     ## See [std-process.command.stdio-fields](../../spec/std/process.md#r-std-process.command.stdio-fields).
     pub stderr: Stdio? = .None
+    ## Where `spawn!` connects standard input; unset inherits it. `run!` and `status!` ignore it.
+    ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
+    pub input: Stdio? = .None
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 pub trait Process:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
+
+# The provider's side of one started child: a host handle, or the fake's
+# record (r-std-process.child.provider). `Child` owns one and drives it.
+## The provider's handle of one started child, which `Child` owns.
+## See [std-process.child.provider](../../spec/std/process.md#r-std-process.child.provider).
+pub trait ChildProcess:
+    fn id(&mut self) -> u32
+    fn kill(&mut self) -> void
+    fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]
+    fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?
+    fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?
+    fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?
+    fn release(&mut self) -> void
+
+## A child's standard input pipe: a `Write` sink; `close` ends the child's input.
+## See [std-process.pipe.stdin](../../spec/std/process.md#r-std-process.pipe.stdin).
+pub trait ChildStdin < Write:
+    fn close(&mut self) -> void
+
+## A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
+## See [std-process.pipe.output](../../spec/std/process.md#r-std-process.pipe.output).
+pub trait ChildOutput < Read
+
+# Owned, not `Copy` (owner decision 1): moving a `Child` hands the process
+# on, and its drop kills the child's process group at once, without
+# waiting; the host reaps it (r-std-process.child.drop).
+## A running child process. Dropping it kills the child's process group; `wait!` consumes it.
+## See [std-process.child.decl](../../spec/std/process.md#r-std-process.child.decl).
+pub struct Child:
+    control: *mut dyn ChildProcess
+    # Set by `wait!`, whose provider call ends the handle itself.
+    waited: bool = false
+
+impl !Copy for Child
+
+impl Child:
+    ## The operating system's process id, or the fake's number.
+    ## See [std-process.child.id](../../spec/std/process.md#r-std-process.child.id).
+    pub fn id(&self) -> u32:
+        self.control.id()
+
+    ## Takes the pipe of a child spawned with `input(.Piped)`, once.
+    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
+    pub fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?:
+        self.control.take_stdin()
+
+    ## Takes the pipe of a child spawned with `stdout(.Piped)`, once.
+    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
+    pub fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?:
+        self.control.take_stdout()
+
+    ## Takes the pipe of a child spawned with `stderr(.Piped)`, once.
+    ## See [std-process.child.take](../../spec/std/process.md#r-std-process.child.take).
+    pub fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?:
+        self.control.take_stderr()
+
+    ## Sends the kill to the child's process group and returns without waiting.
+    ## See [std-process.child.kill](../../spec/std/process.md#r-std-process.child.kill).
+    pub fn kill(&mut self) -> void:
+        self.control.kill()
+
+    # The provider ends the child; the drop that follows only releases it.
+    ## Closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the output.
+    ## See [std-process.child.wait](../../spec/std/process.md#r-std-process.child.wait).
+    pub fn wait!(self) -> Result[ProcessOutput, ProcessError]:
+        # The provider's `wait!` ends the handle, so the drop of `me`, at
+        # its last use before the wait, releases nothing; a copy of the
+        # handle reference keeps no borrow of `me` across the wait.
+        let mut me = self
+        me.waited = true
+        control := me.control
+        control.wait!()
+
+# module.rt.drop.trace: while the collector traces a holder, the hook does
+# nothing; the child is killed when the holder is freed.
+impl Drop for Child:
+    fn drop(&mut self) -> void:
+        if !marking() && !self.waited:
+            self.control.release()
 
 impl Command:
     ## Returns a command for `program` with no arguments, no environment, the program's own directory, and no standard input.
@@ -183,6 +270,18 @@ impl Command:
         process := $.use(Process)
         process.run!(self)
 
+    ## Sets where `spawn!` connects the child's standard input and returns this command.
+    ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
+    pub fn input(*mut self, from: Stdio) -> *mut Command:
+        self.input = .Some(from)
+        self
+
+    ## Starts the program through the covering provider and returns at once; unset streams are inherited.
+    ## See [std-process.spawn](../../spec/std/process.md#r-std-process.spawn).
+    pub fn spawn!(self) -> Result[Child, ProcessError] $ Process:
+        process := $.use(Process)
+        .Ok(Child { control: process.spawn!(self)? })
+
     ## Runs with the configured standard streams and returns the exit status.
     ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
     pub fn status!(self) -> Result[i32, ProcessError] $ Process:
@@ -211,6 +310,147 @@ pub struct ScriptedProcess:
     status_seen: List[Command] = []
     status_answers: Map[string, List[Result[i32, ProcessError]]] = {}
     status_served: Map[string, usize] = {}
+    children: Map[string, List[ScriptedChild]] = {}
+    children_served: Map[string, usize] = {}
+    # Shared with each fake child, which updates its own record.
+    records: List[*mut SpawnRecord] = []
+
+## One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
+## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
+@derive(Debug, Eq)
+pub struct ScriptedChild:
+    ## The bytes of its standard output, as text.
+    pub stdout: string = ""
+    ## The bytes of its standard error, as text.
+    pub stderr: string = ""
+    ## The status `wait!` reports when the child exits by itself.
+    pub status: i32 = 0
+    ## A server that runs until it is killed, rather than exiting after its output.
+    pub runs_until_killed: bool = false
+
+## How a scripted child's life ended, as a test reads it back.
+## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
+@derive(Debug, Eq)
+pub enum ChildEnd:
+    Running
+    Waited
+    Killed
+    Dropped
+
+## What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
+## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
+@derive(Debug, Eq)
+pub struct SpawnRecord:
+    pub command: Command
+    pub stdin: string = ""
+    pub ended: ChildEnd = ChildEnd.Running
+
+# A fake child: its script, its shared record, and which pipes it has
+# handed out. cost: O(1) per call, and O(the bytes) for a pipe's read.
+struct FakeChild:
+    id: u32
+    script: ScriptedChild
+    record: *mut SpawnRecord
+    stdin_taken: bool = false
+    stdout_taken: bool = false
+    stderr_taken: bool = false
+    killed: bool = false
+
+# A scripted output pipe: the scripted bytes, as a `Cursor` reads them,
+# then the end; a fake cannot wait, so a server's pipe ends there too.
+struct FakeOutput:
+    bytes: Cursor
+
+impl Read for FakeOutput:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.bytes.read!(max)
+
+impl ChildOutput for FakeOutput
+
+# A scripted input pipe: what the program writes is recorded as text.
+struct FakeStdin:
+    record: *mut SpawnRecord
+    written: List[u8] = []
+    closed: bool = false
+
+impl Write for FakeStdin:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.closed:
+            return .Err(IoError.Closed)
+        self.written.extend(bytes)
+        self.record.stdin = string::from_utf8_lossy(self.written)
+        .Ok(())
+
+impl ChildStdin for FakeStdin:
+    fn close(&mut self) -> void:
+        self.closed = true
+
+fn piped(stream: Stdio?) -> bool:
+    match stream:
+        .Some(.Piped) => true
+        _ => false
+
+impl ChildProcess for FakeChild:
+    fn id(&mut self) -> u32:
+        self.id
+
+    fn kill(&mut self) -> void:
+        if self.record.ended == ChildEnd.Running:
+            self.killed = true
+            self.record.ended = ChildEnd.Killed
+
+    # A killed child reads as SIGKILL; a server that was not killed would
+    # never exit, so its wait is an error rather than a hang.
+    fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]:
+        if self.script.runs_until_killed && !self.killed:
+            return .Err(
+                .Other("scripted child ${self.record.command.program} runs until it is killed"),
+            )
+        if self.record.ended == ChildEnd.Running:
+            self.record.ended = ChildEnd.Waited
+        command := self.record.command
+        stdout := if self.stdout_taken || !piped(command.stdout): "" else: self.script.stdout
+        stderr := if self.stderr_taken || !piped(command.stderr): "" else: self.script.stderr
+        if self.killed:
+            return .Ok(
+                ProcessOutput {
+                    stdout: stdout,
+                    stderr: stderr,
+                    status: 137,
+                    signal: .Some(9),
+                    program: command.program,
+                },
+            )
+        .Ok(
+            ProcessOutput {
+                stdout: stdout,
+                stderr: stderr,
+                status: self.script.status,
+                program: command.program,
+            },
+        )
+
+    fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?:
+        if self.stdin_taken || !piped(self.record.command.input):
+            return .None
+        self.stdin_taken = true
+        .Some(box(FakeStdin { record: self.record }))
+
+    fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?:
+        if self.stdout_taken || !piped(self.record.command.stdout):
+            return .None
+        self.stdout_taken = true
+        .Some(box(FakeOutput { bytes: Cursor::new(self.script.stdout.to_utf8()) }))
+
+    fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?:
+        if self.stderr_taken || !piped(self.record.command.stderr):
+            return .None
+        self.stderr_taken = true
+        .Some(box(FakeOutput { bytes: Cursor::new(self.script.stderr.to_utf8()) }))
+
+    fn release(&mut self) -> void:
+        if self.record.ended == ChildEnd.Running:
+            self.record.ended = ChildEnd.Dropped
 
 impl ScriptedProcess:
     # A provider that has no answer yet (r-std-process.scripted.empty-ref).
@@ -235,6 +475,21 @@ impl ScriptedProcess:
             .Some(_) => self.status_answers[program].push(result)
             .None => self.status_answers[program] = [result]
 
+    ## Queues `child` as the next one `spawn!` of `program` starts; once the queue runs out, its last child repeats.
+    ## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
+    pub fn reply_spawn(&mut self, program: string, child: ScriptedChild) -> void:
+        match self.children.get(program):
+            .Some(_) => self.children[program].push(child)
+            .None => self.children[program] = [child]
+
+    ## Every spawned child in order: its command, what it read, and how it ended.
+    ## See [std-process.scripted.spawned](../../spec/std/process.md#r-std-process.scripted.spawned).
+    pub fn spawned(&self) -> List[SpawnRecord]:
+        let mut found: List[SpawnRecord] = []
+        for record in self.records:
+            found.push(*record)
+        found
+
     ## The inherited-stdio commands, including failed starts, in call order.
     ## See [std-process.scripted.status](../../spec/std/process.md#r-std-process.scripted.status).
     pub fn received_status(&self) -> List[Command]:
@@ -249,6 +504,22 @@ impl ScriptedProcess:
 # Records the command and serves the queued answer
 # (r-std-process.scripted.answer-program, r-std-process.scripted.unqueued).
 impl Process for ScriptedProcess:
+    # Starts the next scripted child; an unscripted program is `NotFound`,
+    # as `run!` answers it (r-std-process.scripted.spawn).
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+        program := command.program
+        match self.children.get(program):
+            .Some(queued) =>
+                done := self.children_served.get(program).unwrap_or(0)
+                self.children_served[program] = done + 1
+                script := queued[if done < queued.len(): done else: queued.len() - 1]
+                # Boxed because the provider and the child share the record.
+                record := box(SpawnRecord { command: command })
+                self.records.push(record)
+                # Boxed because the returned handle outlives this call.
+                .Ok(box(FakeChild { id: u32(self.records.len()), script: script, record: record }))
+            .None => .Err(.NotFound(program))
+
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         self.status_seen.push(command)
         program := command.program

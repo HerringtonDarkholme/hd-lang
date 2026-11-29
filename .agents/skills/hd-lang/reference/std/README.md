@@ -33,7 +33,7 @@ item's full text and examples, run `hd doc std.time.sleep` inside any package.
 | `std.path` | [path.txt](path.txt) | 7 | `Path` |
 | `std.cli` | [cli.txt](cli.txt) | 28 | `ArgKind`, `Arg`, `ArgParser`, `Parsed`, `CliError`, `Cli`, `Short`, `short`, ... |
 | `std.host` | [host.txt](host.txt) | 14 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
-| `std.process` | [process.txt](process.txt) | 37 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `status`, ... |
+| `std.process` | [process.txt](process.txt) | 56 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `status`, ... |
 | `std.time` | [time.txt](time.txt) | 36 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
 | `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
 | `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |

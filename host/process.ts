@@ -2,6 +2,8 @@
 // keep polling sibling tasks. As with Net, control calls only start, probe,
 // commit or cancel an operation; completion never posts unsolicited replies.
 import { serve, notifyResult } from "./worker-control.ts";
+import { closeSpawned, spawnControl } from "./process-spawn.ts";
+import type { Pending, SpawnControl } from "./process-spawn.ts";
 import type { Flag } from "./worker-control.ts";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -48,6 +50,7 @@ interface ProcessStartRequest {
 
 type ProcessControlRequest =
   | ProcessStartRequest
+  | SpawnControl
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
   | { op: "close" };
 
@@ -82,7 +85,7 @@ const clearTimer = (state: ProcessState): void => {
 };
 const detached = (): boolean => process.platform !== "win32";
 
-const operations = new Map<number, ProcessState>();
+const operations = new Map<number, ProcessState | Pending>();
 // Aborted operations still own child reaping until the close event.
 const children = new Set<ProcessState>();
 let nextOperation = 1;
@@ -512,6 +515,7 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
       operations.delete(request.operation);
       return { ok: null };
     case "close": {
+      closeSpawned();
       const waiting = [...children];
       for (const state of waiting) {
         state.abort();
@@ -520,7 +524,16 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
       return Promise.all(waiting.map((state) => state.closed)).then(() => ({ ok: null }));
     }
     default:
-      throw new Error("unknown process control call");
+      // A spawned child's call (process-spawn.ts): a pending one is filed
+      // as an operation, polled, finished and aborted as a run's is.
+      return spawnControl(request, (state) => {
+        const operation = nextOperation++;
+        operations.set(
+          operation,
+          notifyResult(state, workerData as ProcessWorkerData, `wait:${operation}`),
+        );
+        return { ok: operation };
+      });
   }
 };
 

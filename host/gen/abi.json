@@ -59,7 +59,8 @@
     ]},
     { "key": "Process", "std": "std.process.Process", "methods": [
       { "name": "run", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ProcessOutput, ProcessError]" },
-      { "name": "status", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[i32, ProcessError]" }
+      { "name": "status", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[i32, ProcessError]" },
+      { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" }
     ]},
     { "key": "Sys", "std": "std.host.Sys", "methods": [
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
@@ -108,6 +109,23 @@
       { "name": "FileWriter.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
       { "name": "FileWriter.dispose", "wait": "may", "resource": null, "params": ["i32"], "result": "void" }
     ]},
+    { "key": "Process", "std": "std.process.ChildProcess", "methods": [
+      { "name": "ChildProcess.id", "wait": "never", "resource": null, "params": ["i32"], "result": "i32" },
+      { "name": "ChildProcess.kill", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
+      { "name": "ChildProcess.wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[ProcessOutput, ProcessError]" },
+      { "name": "ChildProcess.take_stdin", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildStdin?" },
+      { "name": "ChildProcess.take_stdout", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildOutput?" },
+      { "name": "ChildProcess.take_stderr", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildOutput?" },
+      { "name": "ChildProcess.release", "wait": "never", "resource": null, "params": ["i32"], "result": "void" }
+    ]},
+    { "key": "Process", "std": "std.process.ChildStdin", "methods": [
+      { "name": "ChildStdin.write", "wait": "may", "resource": null, "params": ["i32", "List[u8]"], "result": "Result[void, IoError]" },
+      { "name": "ChildStdin.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
+      { "name": "ChildStdin.close", "wait": "never", "resource": null, "params": ["i32"], "result": "void" }
+    ]},
+    { "key": "Process", "std": "std.process.ChildOutput", "methods": [
+      { "name": "ChildOutput.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" }
+    ]},
     { "key": "ConsoleInput", "std": "std.console.StdinHandle", "methods": [
       { "name": "StdinHandle.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" }
     ]},
@@ -142,7 +160,10 @@
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
       { "name": "Form", "fields": [{ "name": "error", "type": "FormError" }] }
     ] },
-    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }, { "name": "stdout", "type": "Stdio?" }, { "name": "stderr", "type": "Stdio?" }] },
+    "ChildOutput": { "kind": "handle" },
+    "ChildProcess": { "kind": "handle" },
+    "ChildStdin": { "kind": "handle" },
+    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }, { "name": "stdout", "type": "Stdio?" }, { "name": "stderr", "type": "Stdio?" }, { "name": "input", "type": "Stdio?" }] },
     "ConsoleError": { "kind": "enum", "module": "lib/std/console.hd", "generics": [], "variants": [
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "stream", "type": "ConsoleStream" }] },
@@ -249,7 +270,8 @@
     "Stdio": { "kind": "enum", "module": "lib/std/process.hd", "generics": [], "variants": [
       { "name": "Inherit", "fields": [] },
       { "name": "Null", "fields": [] },
-      { "name": "Append", "fields": [{ "name": "path", "type": "Path" }] }
+      { "name": "Append", "fields": [{ "name": "path", "type": "Path" }] },
+      { "name": "Piped", "fields": [] }
     ] },
     "TcpListener": { "kind": "handle" },
     "TcpStream": { "kind": "handle" },

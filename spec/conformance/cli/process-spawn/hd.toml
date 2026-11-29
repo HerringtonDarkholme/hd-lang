@@ -1,0 +1,9 @@
+[package]
+name = "process-spawn"
+
+[capabilities]
+Args = true
+Clock = true
+Console = true
+FsRead = true
+Process = true

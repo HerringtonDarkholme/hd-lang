@@ -1202,6 +1202,7 @@ function processHost(testContext: TestContext, env: Dynamic = {}): Dynamic {
       stdin: "",
       stdout: null,
       stderr: null,
+      input: null,
       ...options,
     });
   return { ...api, run };

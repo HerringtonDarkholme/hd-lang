@@ -142,11 +142,13 @@ pub(crate) fn destinations(
             });
         }
     }
+    // `Piped` is the capture `run!` makes anyway; `spawn` reads it itself.
     let resolve = |stream: &Option<OutputDestination>| {
-        stream.as_ref().map(|stream| match stream {
-            OutputDestination::Inherit => Destination::Inherit,
-            OutputDestination::Null => Destination::Null,
-            OutputDestination::Append { path } => Destination::Append(base.join(&path.0)),
+        stream.as_ref().and_then(|stream| match stream {
+            OutputDestination::Inherit => Some(Destination::Inherit),
+            OutputDestination::Null => Some(Destination::Null),
+            OutputDestination::Append { path } => Some(Destination::Append(base.join(&path.0))),
+            OutputDestination::Piped => None,
         })
     };
     Ok((resolve(&call.stdout), resolve(&call.stderr)))
@@ -215,6 +217,15 @@ pub fn finish(ran: Ran) -> Enc {
     }
 }
 
+/// The encoded result of a child that did not start, as `finish` reports it.
+pub(crate) fn finish_error(name: String, error: io::Error) -> Enc {
+    finish(Ran {
+        name,
+        inherit: false,
+        result: Err(error),
+    })
+}
+
 #[cfg(feature = "testing")]
 impl Ran {
     pub fn into_result(self) -> io::Result<Output> {
@@ -261,18 +272,140 @@ pub(crate) fn validate(call: &Call) -> Option<String> {
     None
 }
 
+/// How `spawn` connects one of the child's streams
+/// (`std-process.spawn.streams`): an unset stream is inherited.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    Inherit,
+    Null,
+    Piped,
+}
+
+/// The mode of `stream` for `spawn`; an `Append` output is the request's
+/// destination, which `destinations` already resolved.
+pub(crate) fn mode(stream: Option<&OutputDestination>) -> Mode {
+    match stream {
+        Some(OutputDestination::Null) => Mode::Null,
+        Some(OutputDestination::Piped) => Mode::Piped,
+        Some(OutputDestination::Inherit | OutputDestination::Append { .. }) | None => Mode::Inherit,
+    }
+}
+
+fn stdio(mode: Mode) -> Stdio {
+    match mode {
+        Mode::Inherit => Stdio::inherit(),
+        Mode::Null => Stdio::null(),
+        Mode::Piped => Stdio::piped(),
+    }
+}
+
+/// A started child and its piped streams.
+pub(crate) struct Started {
+    pub(crate) group: Group,
+    pub(crate) id: u32,
+    pub(crate) stdin: Option<ChildStdin>,
+    pub(crate) stdout: Option<tokio::process::ChildStdout>,
+    pub(crate) stderr: Option<tokio::process::ChildStderr>,
+}
+
+/// `spawn`'s child: the request's program in a process group (a Job on
+/// Windows) of its own, each stream as `modes` gives it. Called on the
+/// `hd-io` runtime's context, which reaps it.
+// cost: one process per `spawn!`, its setup linear in the command.
+pub(crate) fn spawn(request: &Request, modes: [Mode; 3]) -> io::Result<Started> {
+    // cost: one process per `spawn!`; setup is linear in its arguments and
+    // environment, and at most the two output descriptor opens.
+    let mut command = command(request);
+    command
+        .stdin(stdio(modes[0]))
+        .stdout(stdio(modes[1]))
+        .stderr(stdio(modes[2]));
+    if let Some(output) = &request.stdout {
+        command.stdout(output.process()?);
+    }
+    if let Some(output) = &request.stderr {
+        command.stderr(output.process()?);
+    }
+    // cost: one process start, as `run!` makes.
+    #[cfg(windows)]
+    let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
+    // cost: one process start, as `run!` makes.
+    #[cfg(not(windows))]
+    let mut child = command.spawn()?;
+    #[cfg(windows)]
+    let (stdin, stdout, stderr, id) = (
+        child.stdin().take(),
+        child.stdout().take(),
+        child.stderr().take(),
+        child.id(),
+    );
+    #[cfg(not(windows))]
+    let (stdin, stdout, stderr, id) = (
+        child.stdin.take(),
+        child.stdout.take(),
+        child.stderr.take(),
+        child.id(),
+    );
+    Ok(Started {
+        group: Group::new(child),
+        id: id.unwrap_or(0),
+        stdin,
+        stdout,
+        stderr,
+    })
+}
+
+/// `Child.wait!`'s task (`std-process.child.wait`): closes the child's
+/// input, reads each pipe still attached to its end, then reaps it, so a
+/// full pipe the program does not read cannot stall the child.
+pub(crate) async fn wait(
+    name: String,
+    mut group: Group,
+    stdout: Option<tokio::process::ChildStdout>,
+    stderr: Option<tokio::process::ChildStderr>,
+) -> Done {
+    let result = async {
+        let (_, out, err) = pipes(async { Ok(()) }, drain(stdout), drain(stderr)).await?;
+        let (status, signal) = group.reap().await?;
+        Ok((out, err, status, signal))
+    }
+    .await;
+    Done::Process(Ran {
+        name,
+        inherit: false,
+        result,
+    })
+}
+
+/// The command of `request`: its program, arguments, directory and
+/// environment, in a process group of its own.
+fn command(request: &Request) -> Command {
+    // cost: linear in the arguments and the environment pairs.
+    let mut command = Command::new(&request.program);
+    command
+        .args(&request.argv)
+        // A backstop: `Group` kills and reaps the child itself.
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    command.process_group(0);
+    if let Some(cwd) = &request.cwd {
+        command.current_dir(cwd);
+    }
+    // The program's environment, then the pairs in order: a later pair for a
+    // name wins.
+    command.envs(request.env.iter().map(|(name, value)| (name, value)));
+    command
+}
+
 /// Spawns the child, feeds its input while draining both outputs, and
 /// reaps it once both outputs close.
 async fn run_child(request: &Request) -> io::Result<Output> {
     // cost: one process per requested child; setup is linear in its input.
-    let mut command = Command::new(&request.program);
+    let mut command = command(request);
     command
-        .args(&request.argv)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        // A backstop: `Group` kills and reaps the child itself.
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     if request.inherit {
         command
             .stdin(Stdio::inherit())
@@ -285,14 +418,6 @@ async fn run_child(request: &Request) -> io::Result<Output> {
     if let Some(output) = &request.stderr {
         command.stderr(output.process()?);
     }
-    #[cfg(unix)]
-    command.process_group(0);
-    if let Some(cwd) = &request.cwd {
-        command.current_dir(cwd);
-    }
-    // The program's environment, then the pairs in order: a later pair for a
-    // name wins.
-    command.envs(request.env.iter().map(|(name, value)| (name, value)));
     // The wrapper creates the child suspended, assigns it to its Job, and
     // resumes it only after assignment. Even its first descendant belongs
     // to that Job. Group owns the wrapper until abort or normal completion.
@@ -406,7 +531,7 @@ async fn pipes(
 /// The child and the tree of processes it starts, until the child is
 /// reaped. Dropping it before then, as an abort drops the task, kills the
 /// tree and leaves the child to a task that reaps it.
-struct Group {
+pub(crate) struct Group {
     #[cfg(unix)]
     foreground: Option<hd_run::foreground::Foreground>,
     child: Option<ProcessChild>,
@@ -425,7 +550,7 @@ impl Group {
     }
 
     /// Kills the child and its descendants.
-    fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         if let Some(child) = &mut self.child {
             self.tree.kill(child);
         }

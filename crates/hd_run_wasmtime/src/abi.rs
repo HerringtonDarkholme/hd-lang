@@ -50,6 +50,15 @@ impl Wire for BodyError {
     }
 }
 
+/// `ChildOutput`, a host handle: its handle number.
+pub type ChildOutput = Handle;
+
+/// `ChildProcess`, a host handle: its handle number.
+pub type ChildProcess = Handle;
+
+/// `ChildStdin`, a host handle: its handle number.
+pub type ChildStdin = Handle;
+
 /// `Command` of `lib/std/process.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
@@ -60,6 +69,7 @@ pub struct Command {
     pub stdin: String,
     pub stdout: Option<Stdio>,
     pub stderr: Option<Stdio>,
+    pub input: Option<Stdio>,
 }
 
 impl Wire for Command {
@@ -71,6 +81,7 @@ impl Wire for Command {
         self.stdin.enc(e);
         self.stdout.enc(e);
         self.stderr.enc(e);
+        self.input.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -81,6 +92,7 @@ impl Wire for Command {
             stdin: Wire::dec(d)?,
             stdout: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
+            input: Wire::dec(d)?,
         })
     }
 }
@@ -919,6 +931,7 @@ pub enum Stdio {
     Inherit,
     Null,
     Append { path: Path },
+    Piped,
 }
 
 impl Wire for Stdio {
@@ -934,15 +947,19 @@ impl Wire for Stdio {
                 e.leb(2);
                 path.enc(e);
             }
+            Self::Piped => {
+                e.leb(3);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(3)? {
+        Ok(match d.tag(4)? {
             0 => Self::Inherit,
             1 => Self::Null,
-            _ => Self::Append {
+            2 => Self::Append {
                 path: Wire::dec(d)?,
             },
+            _ => Self::Piped,
         })
     }
 }
@@ -1251,6 +1268,7 @@ pub enum Id {
     NetBindUdp,
     ProcessRun,
     ProcessStatus,
+    ProcessSpawn,
     SysOs,
     SysArch,
     SysHostname,
@@ -1276,6 +1294,17 @@ pub enum Id {
     FsWriteFileWriterWrite,
     FsWriteFileWriterFlush,
     FsWriteFileWriterDispose,
+    ProcessChildProcessId,
+    ProcessChildProcessKill,
+    ProcessChildProcessWait,
+    ProcessChildProcessTakeStdin,
+    ProcessChildProcessTakeStdout,
+    ProcessChildProcessTakeStderr,
+    ProcessChildProcessRelease,
+    ProcessChildStdinWrite,
+    ProcessChildStdinFlush,
+    ProcessChildStdinClose,
+    ProcessChildOutputRead,
     ConsoleInputStdinHandleRead,
     NetTcpStreamRead,
     NetTcpStreamWrite,
@@ -1685,6 +1714,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[i32, ProcessError]"),
     },
     HostMethod {
+        id: Id::ProcessSpawn,
+        module: "hd:Process",
+        name: "spawn",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Program),
+        params: &[Codec::Buffer("Command")],
+        result: Codec::Buffer("Result[ChildProcess, ProcessError]"),
+    },
+    HostMethod {
         id: Id::SysOs,
         module: "hd:Sys",
         name: "os",
@@ -1912,6 +1950,105 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],
         result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessId,
+        module: "hd:Process",
+        name: "ChildProcess.id",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Scalar(Scalar::I32),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessKill,
+        module: "hd:Process",
+        name: "ChildProcess.kill",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessWait,
+        module: "hd:Process",
+        name: "ChildProcess.wait",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[ProcessOutput, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStdin,
+        module: "hd:Process",
+        name: "ChildProcess.take_stdin",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildStdin?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStdout,
+        module: "hd:Process",
+        name: "ChildProcess.take_stdout",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildOutput?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStderr,
+        module: "hd:Process",
+        name: "ChildProcess.take_stderr",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildOutput?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessRelease,
+        module: "hd:Process",
+        name: "ChildProcess.release",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinWrite,
+        module: "hd:Process",
+        name: "ChildStdin.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinFlush,
+        module: "hd:Process",
+        name: "ChildStdin.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinClose,
+        module: "hd:Process",
+        name: "ChildStdin.close",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildOutputRead,
+        module: "hd:Process",
+        name: "ChildOutput.read",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[List[u8], IoError]"),
     },
     HostMethod {
         id: Id::ConsoleInputStdinHandleRead,

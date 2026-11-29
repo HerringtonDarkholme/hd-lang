@@ -1,0 +1,94 @@
+# test: ScriptedProcess spawns scripted children whose pipes, waits, kills and drops a test reads back
+# Spec std/process Child Processes: std-process.spawn, std-process.child.decl, std-process.child.take, std-process.child.wait, std-process.child.kill, std-process.child.drop, std-process.scripted.spawn, std-process.scripted.spawned.
+use std.io.{BufReader, Write, read_to_end}
+use std.process.{
+    Child,
+    ChildEnd,
+    Command,
+    Process,
+    ProcessError,
+    ProcessOutput,
+    ScriptedChild,
+    ScriptedProcess,
+}
+
+# `Result.expect` needs a `Copy` value; a `Child` is owned, so it is matched out.
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: ${error}")
+
+fn first_line!(program: string) -> string? $ Process:
+    let mut child = started!(Command::new(program).stdout(.Piped))
+    out := child.take_stdout().expect("stdout is piped")
+    let mut lines = BufReader::new(out).lines()
+    match lines.next!():
+        .Some(.Ok(line)) => .Some(line)
+        _ => .None
+
+tests:
+    use std.testing.assert_equal
+
+    it("a dropped child is recorded Dropped, after its first line"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn(
+            "git",
+            ScriptedChild { stdout: "one\ntwo\n", runs_until_killed: true },
+        )
+        $.with(Process=processes):
+            assert_equal(first_line!("git"), .Some("one\n"), reason="the first line")
+        records := processes.spawned()
+        assert_equal(records.len(), 1, reason="one child")
+        assert_equal(records[0].ended, ChildEnd.Dropped, reason="dropped, so killed")
+
+    it("wait! reads every untaken pipe and the status"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("tool", ScriptedChild { stdout: "out", stderr: "err", status: 3 })
+        $.with(Process=processes):
+            child := started!(Command::new("tool").stdout(.Piped).stderr(.Piped))
+            assert_equal(
+                child.wait!(),
+                .Ok(ProcessOutput { stdout: "out", stderr: "err", status: 3, program: "tool" }),
+                reason="both pipes drained",
+            )
+        assert_equal(processes.spawned()[0].ended, ChildEnd.Waited, reason="waited")
+
+    it("stdin is a Write sink the fake records, and kill reads as SIGKILL"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("cat", ScriptedChild { runs_until_killed: true })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("cat").input(.Piped))
+            let mut input = child.take_stdin().expect("stdin is piped")
+            assert_equal(child.take_stdin().is_none(), true, reason="taken once")
+            input.write!("hello".to_utf8()).expect("write")
+            input.close()
+            match child.wait!():
+                .Err(ProcessError.Other(_)) => pass
+                _ => panic("a server that was not killed cannot be waited for")
+        processes.reply_spawn("cat", ScriptedChild { runs_until_killed: true })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("cat"))
+            child.kill()
+            output := child.wait!().expect("a killed child exits")
+            assert_equal((output.status, output.signal), (137, .Some(9)), reason="SIGKILL")
+        records := processes.spawned()
+        assert_equal(records[0].stdin, "hello", reason="what the program wrote")
+        assert_equal(records[1].ended, ChildEnd.Killed, reason="killed")
+
+    it("an unscripted program is NotFound and a taken pipe reads to its end"):
+        processes := ScriptedProcess::new()
+        $.with(Process=processes):
+            match Command::new("nope").spawn!():
+                .Err(error) =>
+                    assert_equal(error, ProcessError.NotFound(program="nope"), reason="unscripted")
+                .Ok(_) => panic("spawned an unscripted program")
+        processes.reply_spawn("cat", ScriptedChild { stdout: "abc" })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("cat").stdout(.Piped))
+            let mut out = child.take_stdout().expect("piped")
+            assert_equal(read_to_end!(&mut out), .Ok("abc".to_utf8()), reason="the scripted bytes")
+            assert_equal(
+                child.wait!().map(fn(o: ProcessOutput) -> string: o.stdout),
+                .Ok(""),
+                reason="a taken pipe is not in the output",
+            )

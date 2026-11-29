@@ -87,7 +87,20 @@ fn host(
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush
         | Id::FsWriteFileWriterDispose => fs::call(method, finish, caller, params),
-        Id::ProcessRun | Id::ProcessStatus => process::call(method, finish, caller, params),
+        Id::ProcessRun
+        | Id::ProcessStatus
+        | Id::ProcessSpawn
+        | Id::ProcessChildProcessId
+        | Id::ProcessChildProcessKill
+        | Id::ProcessChildProcessWait
+        | Id::ProcessChildProcessTakeStdin
+        | Id::ProcessChildProcessTakeStdout
+        | Id::ProcessChildProcessTakeStderr
+        | Id::ProcessChildProcessRelease
+        | Id::ProcessChildStdinWrite
+        | Id::ProcessChildStdinFlush
+        | Id::ProcessChildStdinClose
+        | Id::ProcessChildOutputRead => process::call(method, finish, caller, params),
         Id::WorkersSend | Id::WorkerPortNext | Id::WorkerPortReply => {
             workers::call(method, finish, caller, params)
         }

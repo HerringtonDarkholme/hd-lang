@@ -45,11 +45,15 @@ export const BodyError = variants({
   Json: { error: JsonError },
   Form: { error: FormError },
 });
+export const ChildOutput = handle;
+export const ChildProcess = handle;
+export const ChildStdin = handle;
 export const Path = newtype(str);
 export const Stdio = variants({
   Inherit: {},
   Null: {},
   Append: { path: Path },
+  Piped: {},
 });
 export const Command = data({
   program: str,
@@ -59,6 +63,7 @@ export const Command = data({
   stdin: str,
   stdout: option(Stdio),
   stderr: option(Stdio),
+  input: option(Stdio),
 });
 export const ConsoleStream = variants({
   Stdout: {},
@@ -632,6 +637,78 @@ export const METHODS = {
       resource: "program",
       params: [Command],
       result: result(signed, ProcessError),
+    },
+    spawn: {
+      wait: "may",
+      resource: "program",
+      params: [Command],
+      result: result(ChildProcess, ProcessError),
+    },
+    "ChildProcess.id": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "i32",
+    },
+    "ChildProcess.kill": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildProcess.wait": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(ProcessOutput, ProcessError),
+    },
+    "ChildProcess.take_stdin": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildStdin),
+    },
+    "ChildProcess.take_stdout": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildOutput),
+    },
+    "ChildProcess.take_stderr": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildOutput),
+    },
+    "ChildProcess.release": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildStdin.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "ChildStdin.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "ChildStdin.close": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildOutput.read": {
+      wait: "may",
+      resource: null,
+      params: ["i32", "i32"],
+      result: result(bytes, IoError),
     },
   },
   "hd:Sys": {
