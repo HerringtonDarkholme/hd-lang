@@ -18,6 +18,11 @@
 //! closing the pipe or ending the instance completes it with `Closed`.
 //! Cost: one host call per spawn, kill, release or take; one per pipe
 //! chunk, with at most the chunk held; `wait` holds the untaken output.
+//!
+//! In a test case the package provider starts the named program
+//! (`test_child::find`), as `run!` does: an OS child for a program of a
+//! separate engine, otherwise a child instance (`test_child::spawn`) that
+//! this `Child` drives through the same handles.
 
 use std::sync::Arc;
 
@@ -31,7 +36,8 @@ use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
 use crate::runtime::reactor::{Done, Owner};
 
-use super::native::{self, Group, Started};
+use super::native::{self, Group, Reader, Started, Writer};
+use super::test_child::{self, Found, Running};
 
 /// The handle registry interface of a spawned child.
 pub(crate) const CHILD: u32 = u32::MAX - 2;
@@ -43,24 +49,32 @@ pub(crate) const OUTPUT: u32 = u32::MAX - 4;
 /// The most bytes one read of a pipe asks the OS for.
 const CHUNK: usize = crate::net::CHUNK;
 
-/// A spawned child until its release: the group, and the pipes the
+/// A spawned child until its release: what runs, and the pipes the
 /// program has not taken.
 struct Child {
     name: String,
+    /// The OS process id; 0 for a child instance, which has none.
     id: u32,
-    group: Option<Group>,
-    stdin: Option<tokio::process::ChildStdin>,
-    stdout: Option<tokio::process::ChildStdout>,
-    stderr: Option<tokio::process::ChildStderr>,
+    run: Option<Run>,
+    stdin: Option<Writer>,
+    stdout: Option<Reader>,
+    stderr: Option<Reader>,
     /// The number of the taken input pipe, which `wait` closes.
     taken_stdin: Option<u32>,
 }
 
+/// What a child runs as: an OS process group, or a test case's named
+/// program as a child instance.
+enum Run {
+    Process(Group),
+    Instance(Running),
+}
+
 /// A taken input pipe; `None` once closed. Shared with a pending write.
-struct Input(Arc<Mutex<Option<tokio::process::ChildStdin>>>);
+struct Input(Arc<Mutex<Option<Writer>>>);
 
 /// A taken output pipe, shared with a pending read.
-struct Output(Arc<Mutex<Box<dyn tokio::io::AsyncRead + Unpin + Send>>>);
+struct Output(Arc<Mutex<Reader>>);
 
 /// `spawn`'s `.start`: the child's handle, or why it did not start.
 pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Ret> {
@@ -69,13 +83,20 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
     let call = Call::dec(&mut Dec::new(&b))?;
     let refused = |error| Ret::ready(native::failed(error));
-    // `run!`'s checks and refusals, in its order; then `input` may not
-    // append, since an input is no destination.
-    let request = match native::start(&b, &host.grants, cwd.as_deref())? {
-        native::Start::Refused(encoded) => return Ret::ready(encoded),
-        native::Start::Run(request) => request,
+    // `run!`'s checks and refusals, in its order, by the same provider;
+    // then `input` may not append, since an input is no destination.
+    let found = match &host.environment {
+        Some(environment) if host.testing.is_some() => {
+            test_child::find(&b, &host.grants, environment, &host.env_overlay)?
+        }
+        _ => match native::start(&b, &host.grants, cwd.as_deref())? {
+            native::Start::Refused(encoded) => Found::Ready(encoded),
+            native::Start::Run(request) => Found::Process(request),
+        },
     };
-    if matches!(call.input, Some(OutputDestination::Append { .. })) {
+    if !matches!(found, Found::Ready(_))
+        && matches!(call.input, Some(OutputDestination::Append { .. }))
+    {
         return refused(ProcessError::Other {
             message: "standard input cannot append to a path".into(),
         });
@@ -85,6 +106,30 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
         native::mode(call.stdout.as_ref()),
         native::mode(call.stderr.as_ref()),
     ];
+    let request = match found {
+        Found::Ready(encoded) => return Ret::ready(encoded),
+        Found::Instance(named) => {
+            let name = named.name.clone();
+            // cost: one thread and one instance per spawn, as `run!` pays,
+            // plus a pipe buffer of at most 64 KiB per piped stream.
+            return match test_child::spawn(named, modes, host.deadline()) {
+                Ok(spawned) => insert(
+                    host,
+                    Child {
+                        name,
+                        id: 0,
+                        run: Some(Run::Instance(spawned.running)),
+                        stdin: spawned.stdin,
+                        stdout: spawned.stdout,
+                        stderr: spawned.stderr,
+                        taken_stdin: None,
+                    },
+                ),
+                Err(encoded) => Ret::ready(encoded),
+            };
+        }
+        Found::Process(request) => request,
+    };
     let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
     // cost: one process per call, started on the program thread at once.
     let started = {
@@ -106,18 +151,21 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
     let child = Child {
         name: request.name,
         id,
-        group: Some(group),
-        stdin,
-        stdout,
-        stderr,
+        run: Some(Run::Process(group)),
+        stdin: stdin.map(|pipe| Box::new(pipe) as Writer),
+        stdout: stdout.map(|pipe| Box::new(pipe) as Reader),
+        stderr: stderr.map(|pipe| Box::new(pipe) as Reader),
         taken_stdin: None,
     };
-    match host.handles.insert_host(CHILD, Box::new(child)) {
-        Ok(number) => Ret::ready(encode(&Ok::<Handle, ProcessError>(Handle(u64::from(
-            number,
-        ))))),
-        Err(error) => refused(ProcessError::Other { message: error.0 }),
-    }
+    insert(host, child)
+}
+
+/// Issues the handle of a started child.
+fn insert(host: &mut Host, child: Child) -> wasmtime::Result<Ret> {
+    Ret::ready(match host.handles.insert_host(CHILD, Box::new(child)) {
+        Ok(number) => encode(&Ok::<Handle, ProcessError>(Handle(u64::from(number)))),
+        Err(error) => native::failed(ProcessError::Other { message: error.0 }),
+    })
 }
 
 /// A `ChildProcess`, `ChildStdin` or `ChildOutput` call, or a wait's,
@@ -132,7 +180,9 @@ pub(crate) fn call(
         return match finished(caller, params)? {
             Done::Process(ran) => Ok(Ret::encoded(native::finish(ran))),
             Done::Read(read) => Ok(Ret::encoded(chunk(read))),
-            Done::Fs(encoded) => Ok(Ret::encoded(encoded)),
+            Done::Fs(encoded) | Done::Child(Some(encoded)) => Ok(Ret::encoded(encoded)),
+            // A child instance that ran into the time limit ends the case.
+            Done::Child(None) => Err(Stop::TimeLimit.into()),
             _ => Err(not_completed()),
         };
     }
@@ -179,8 +229,10 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
     match id {
         Id::ProcessChildProcessId => Ok(Ret::int(i64::from(child.id))),
         Id::ProcessChildProcessKill => {
-            if let Some(group) = &mut child.group {
-                group.kill();
+            match &mut child.run {
+                Some(Run::Process(group)) => group.kill(),
+                Some(Run::Instance(running)) => running.kill(),
+                None => {}
             }
             Ok(Ret::void())
         }
@@ -202,7 +254,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             let pipe = child
                 .stdout
                 .take()
-                .map(|p| Box::new(Output(Arc::new(Mutex::new(Box::new(p))))));
+                .map(|p| Box::new(Output(Arc::new(Mutex::new(p)))));
             Ok(Ret::value(
                 &issue(host, OUTPUT, pipe).map(|n| Handle(u64::from(n))),
             ))
@@ -211,13 +263,13 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             let pipe = child
                 .stderr
                 .take()
-                .map(|p| Box::new(Output(Arc::new(Mutex::new(Box::new(p))))));
+                .map(|p| Box::new(Output(Arc::new(Mutex::new(p)))));
             Ok(Ret::value(
                 &issue(host, OUTPUT, pipe).map(|n| Handle(u64::from(n))),
             ))
         }
         Id::ProcessChildProcessWait => {
-            let Some(group) = child.group.take() else {
+            let Some(run) = child.run.take() else {
                 return Ret::ready(native::failed(ProcessError::Other {
                     message: "the child was already waited for".into(),
                 }));
@@ -238,11 +290,19 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             host.handles
                 .release(number, CHILD)
                 .map_err(|error| Stop::Contract(error.0))?;
-            pending(
-                host.reactor
-                    .offload(native::wait(name.clone(), group, stdout, stderr)),
-                |error| native::not_run(&name, error),
-            )
+            let not_run = |error: &str| native::not_run(&name, error);
+            match run {
+                Run::Process(group) => pending(
+                    host.reactor
+                        .offload(native::wait(name.clone(), group, stdout, stderr)),
+                    not_run,
+                ),
+                Run::Instance(running) => pending(
+                    host.reactor
+                        .offload(running.wait(name.clone(), stdout, stderr)),
+                    not_run,
+                ),
+            }
         }
         _ => Err(not_completed()),
     }

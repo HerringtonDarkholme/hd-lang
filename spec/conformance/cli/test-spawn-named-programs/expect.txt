@@ -1,0 +1,8 @@
+# An integration test starts the package's executable and tasks by name
+# with run!, status! and spawn!: arguments, environment, working directory
+# and piped streams reach them, a kill and a drop end a spawned task, and a
+# name that is neither is NotFound without a host PATH search
+# (cli.test.process, cli.test.process.tasks, cli.test.process.unknown,
+# std-process.spawn).
+run: hd test --format json
+stdout-json: [{"kind":"test","name":"runs the named executable and task","outcome":"passed"},{"kind":"test","name":"spawns the named executable with piped streams","outcome":"passed"},{"kind":"test","name":"spawns the named task","outcome":"passed"},{"kind":"test","name":"a killed task reports status 137 and signal 9","outcome":"passed"},{"kind":"test","name":"a dropped task is killed","outcome":"passed"},{"kind":"test","name":"an unknown name is not found, not searched on the host PATH","outcome":"passed"},{"kind":"summary","errors":0,"passed":6,"failed":0,"status":0}]
