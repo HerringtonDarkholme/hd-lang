@@ -801,6 +801,51 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     })
 }
 
+/// A cached body's sub-body roots as syntax nodes, for nominal closure
+/// definition-site queries. Reads location metadata without interning types
+/// or decoding instructions. The caller caches this index, not each lookup.
+#[must_use]
+pub fn read_closure_sources(bytes: &[u8]) -> Option<Vec<NodeIdx>> {
+    let hashed = u32::from_le_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+    let mut locations = Reader::new(bytes.get(4usize.checked_add(hashed)?..)?);
+    let syn = col(&mut locations);
+    if !locations.ok() {
+        return None;
+    }
+    let mut r = Reader::new(bytes.get(4..)?);
+    for _ in 0..r.count() {
+        r.u32();
+        r.u8();
+        r.blob();
+    }
+    for _ in 0..r.count() {
+        r.str();
+    }
+    for _ in 0..r.count() {
+        r.u8();
+        let n = r.count();
+        r.skip(n.checked_mul(4)?);
+    }
+    r.u32();
+    r.u8();
+    r.u8();
+    // tags, data, ty, extra, local_ty, local_name, local_flags.
+    for _ in 0..7 {
+        let n = r.count();
+        r.skip(n.checked_mul(4)?);
+    }
+    let roots = col(&mut r)
+        .into_iter()
+        .map(|root| {
+            crate::ir::Ref(root)
+                .as_inst()
+                .and_then(|inst| syn.get(inst.0 as usize).copied())
+                .map_or(NodeIdx::NONE, NodeIdx::from_raw)
+        })
+        .collect();
+    r.ok().then_some(roots)
+}
+
 fn col(r: &mut Reader<'_>) -> Vec<u32> {
     let n = r.count();
     (0..n).map(|_| r.u32()).collect()
@@ -1049,6 +1094,10 @@ mod tests {
             body.kind = kind;
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire body");
             let locations = 4 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+            assert_eq!(super::read_closure_sources(&bytes), Some(vec![node]));
+            for end in [0, 3, locations, locations + 1] {
+                assert!(super::read_closure_sources(&bytes[..end]).is_none());
+            }
             for read_kind in [false, true] {
                 let complete =
                     super::read_locations(&bytes, read_kind).expect("complete locations");
@@ -1354,6 +1403,7 @@ mod tests {
             let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
             let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
             assert_eq!(back.extra.len() + 4, body.extra.len());
+            assert_eq!(super::read_closure_sources(&bytes), Some(vec![n; 4]));
             assert_eq!(back.sub_param_locals(0), &[0]);
             assert_eq!(back.sub_param_locals(1), &[0]);
             for sub in [2, 3] {

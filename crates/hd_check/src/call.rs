@@ -1919,6 +1919,9 @@ impl Ck<'_, '_> {
             return None;
         }
         let (item, sub, syn) = (body.item, body.data[i][0], body.syn[i]);
+        self.cx
+            .closure_sources
+            .record(item, sub, self.cx.src.file, syn);
         let writes = self.closure_writes.contains_key(&syn);
         if writes && read_only {
             return None;

@@ -1,0 +1,50 @@
+# @dump: diagnostics
+# Cross-body closure identity keeps both sites and the common function-type suggestion.
+use std.ops.FnMut
+
+first := fn(value: i32) -> i32: value + 1
+second := fn(value: i32) -> i32: value + 2
+
+fn from_initializer() -> void:
+    let callback = first
+    callback = fn(value: i32) -> i32: value + 3
+
+fn both_initializers() -> void:
+    let callback = first
+    callback = second
+
+fn make():
+    fn(value: i32) -> i32: value + 4
+
+fn from_function() -> void:
+    let callback = make()
+    callback = fn(value: i32) -> i32: value + 5
+
+fn make_bound():
+    result := fn(value: i32) -> i32: value + 6
+    result
+
+fn from_bound_result() -> void:
+    let callback = make_bound()
+    callback = fn(value: i32) -> i32: value + 7
+
+fn pair[F < FnMut(i32) -> i32](left: F, right: F) -> void:
+    pass
+
+fn generic_origins() -> void:
+    pair(first, make())
+    pair(make(), second)
+
+fn ordinary_signature(callback: fn(i32) -> i32) -> void:
+    let replacement: fn(i32) -> i32 = fn(value: i32) -> i32: value + 8
+    pair(callback, replacement)
+
+fn named(value: i32) -> i32:
+    value + 9
+
+fn function_value() -> void:
+    let callback = first
+    callback = named
+
+fn unrelated_mismatch() -> bool:
+    123

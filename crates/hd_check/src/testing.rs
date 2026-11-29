@@ -145,6 +145,7 @@ pub fn with_checker_items(
         impls: &impls,
         global: &global,
         solver: &TableSolver,
+        closure_sources: &(),
         methods: Arc::default(),
         init: RefCell::default(),
         results: RefCell::default(),
