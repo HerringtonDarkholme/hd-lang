@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: v8 release
+# @helper: std/fs/write_atomic
+# expected: one write_bytes! and one rename! through the provider's vtable; remove! only on a failed rename
+use std.fs.{FsError, FsWrite, write_atomic}
+use std.path.Path
+
+pub fn save!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    write_atomic!(path, bytes)

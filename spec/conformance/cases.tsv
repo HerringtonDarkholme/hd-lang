@@ -3336,6 +3336,7 @@ std/console/terminal-streams/terminal-size-without-console.hd	type	reject:missin
 std/console/console-input/console-input-helper.hd	runtime	accept	std/console.md#console-input
 std/console/console-input/console-read-all.hd	runtime	accept	std/console.md#r-std-console.input.read-all-default
 std/host/plain-reads/host-args-env.hd	runtime	accept	std/host.md#plain-reads
+std/fs/atomic-writes/write-atomic.hd	runtime	accept	std/fs.md#r-std-fs.write-atomic
 std/fs/file-system-errors/fs-error-variant-equality.hd	runtime	accept	std/fs.md#r-std-fs.error.eq.variant-payload
 std/fs/file-helpers/fs-helpers.hd	runtime	accept	std/fs.md#file-helpers
 std/path/paths/path-newtype.hd	type	accept	std/path.md#paths

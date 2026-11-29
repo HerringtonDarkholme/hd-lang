@@ -294,6 +294,43 @@ pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.rename!(from, to)
 
+# A free function over `write_bytes!`, `rename!` and `remove!`, so every
+# provider has it with no code of its own (owner decision 7). The staging
+# file is a sibling, so the rename stays on one device. cost: one write
+# of `bytes` and one rename.
+## Writes `bytes` to a sibling staging file, then renames it over `path`, so a reader sees the whole old file or the whole new one.
+## See [std-fs.write-atomic](../../spec/std/fs.md#r-std-fs.write-atomic).
+pub fn write_atomic!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    staging := Path("${path}.hd-tmp")
+    files := $.use(FsWrite)
+    match files.write_bytes!(staging, bytes):
+        .Ok(()) => pass
+        .Err(error) => return .Err(at_path(error, staging, path))
+    match files.rename!(staging, path):
+        .Ok(()) => .Ok(())
+        .Err(error) =>
+            # The staging file must not outlive a failed rename.
+            _ := files.remove!(staging)
+            .Err(at_path(error, staging, path))
+
+# An error that names the staging file names the caller's path instead
+# (r-std-fs.write-atomic.errors).
+fn at_path(error: FsError, staging: Path, path: Path) -> FsError:
+    match error:
+        .NotFound(found) =>
+            .NotFound(if found == staging: path else: found)
+        .PermissionDenied(found) =>
+            .PermissionDenied(if found == staging: path else: found)
+        .NotGranted(found) =>
+            .NotGranted(if found == staging: path else: found)
+        .AlreadyExists(found) =>
+            .AlreadyExists(if found == staging: path else: found)
+        .NotADirectory(found) =>
+            .NotADirectory(if found == staging: path else: found)
+        .IsADirectory(found) =>
+            .IsADirectory(if found == staging: path else: found)
+        other => other
+
 ## Creates the symlink `link`, which names `target`, as Rust's `unix::fs::symlink(target, link)`.
 ## See [std-fs.write.symlink](../../spec/std/fs.md#r-std-fs.write.symlink).
 pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:

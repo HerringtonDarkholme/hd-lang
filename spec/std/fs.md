@@ -178,6 +178,27 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 > only to send them straight back. Separate source and destination grants
 > preserve the authority of the corresponding read and write operations.
 
+## Atomic Writes
+
+`write_atomic!` replaces a file so that a reader never sees it half
+written:
+
+```text
+use std.fs.{FsError, FsWrite, write_atomic}
+use std.path.Path
+
+fn save_config!(text: string) -> Result[void, FsError] $ FsWrite:
+    write_atomic!(Path("app.toml"), text.to_utf8())
+```
+
+1. r[std-fs.write-atomic] `pub fn write_atomic!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite` writes `bytes` to the sibling `PATH.hd-tmp`, then renames it over `path`. A reader of `path` sees the whole old content or the whole new content.
+2. r[std-fs.write-atomic.free] `write_atomic!` is a free function over `write_bytes!`, `rename!`, and `remove!` of the covering provider, so every provider has it.
+3. r[std-fs.write-atomic.errors] An error that names the staging file names `path` instead. A failed rename removes the staging file.
+4. r[std-fs.write-atomic.durability] `write_atomic!` makes no promise across a crash of the machine: it does not flush the file to its device.
+
+> **Why.** The staging file is a sibling, so the rename never crosses
+> devices, as Go's `renameio` and Python's `atomicwrites` arrange it.
+
 ## Suspension
 
 1. r[std-fs.suspends] File system access is I/O, so every method of `FsRead` and `FsWrite` is a bang method.

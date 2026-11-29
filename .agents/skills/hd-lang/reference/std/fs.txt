@@ -31,6 +31,7 @@ std.fs.append_text  pub fn append_text!(path: Path, text: string) -> Result[void
 std.fs.create_dir_all  pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite  -- Creates the directory at `path` and every missing directory above it.
 std.fs.remove  pub fn remove!(path: Path) -> Result[void, FsError] $ FsWrite  -- Removes the file or the empty directory at `path`.
 std.fs.rename  pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite  -- Moves the entry at `from` to `to`.
+std.fs.write_atomic  pub fn write_atomic!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite  -- Writes `bytes` to a sibling staging file, then renames it over `path`, so a reader sees the whole old file or the whole new one.
 std.fs.set_permissions  pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite  -- Sets the permission bits of the entry at `path`, following symlinks, as `chmod` does; `mode` holds permission bits only.
 std.fs.canonicalize  pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead  -- Returns the absolute path of `path` with every symlink, `.` and `..` resolved, as `realpath` does.
 std.fs.symlink  pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite  -- Creates the symlink `link`, which names `target`, as Rust's `unix::fs::symlink(target, link)`.
