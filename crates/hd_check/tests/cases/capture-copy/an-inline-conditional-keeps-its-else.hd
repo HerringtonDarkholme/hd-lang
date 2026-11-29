@@ -1,0 +1,6 @@
+# @dump: diagnostics fixed
+# expected: copying a capture in an inline conditional preserves the else branch
+fn enqueue(callback: fn() -> i32) -> void:
+    pass
+fn read(point: &i32) -> void:
+    enqueue(if true: fn() -> i32: *point else: fn() -> i32: +0)

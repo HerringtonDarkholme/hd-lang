@@ -1000,8 +1000,9 @@ impl Ck<'_, '_> {
     /// function of this file (`ref.local.escape.fn-capture.fix-callee`),
     /// and a copy of a `&T` referent bound before the statement
     /// (`ref.local.escape.fn-capture.fix-copy`). On the error path only:
-    /// one walk up from `n`, an indexed declaration/name query, and the
-    /// written type's bytes. The module index is made on the first query.
+    /// one walk up from `n`, indexed name/layout queries, and the returned
+    /// edit bytes. The source-name index is made once per module. Wrapping
+    /// an inline enclosing suite visits only its edited code lines.
     fn fn_capture_fixes(&mut self, n: NodeRef<'_>, l: LocalId, t: Ty) {
         let src = self.cx.src;
         let TyData::Ref {
@@ -1029,17 +1030,147 @@ impl Ck<'_, '_> {
             tree.parent(x)
                 .is_some_and(|p| tree.kind(p) == SyntaxKind::Block)
         });
-        if let (false, false, Some(x)) = (mutable, name == "self", statement) {
-            let lo = src.span(tree.node(x)).lo;
-            let indent = " ".repeat(src.line_column(lo).1.saturating_sub(1));
-            let text = format!("{name} := *{name}\n{indent}");
+        if let (false, false, Some(x)) = (mutable, name == "self", statement)
+            && let Some(edits) = self.capture_copy_edits(n, tree.node(x), l, name)
+        {
             let title = format!("capture a copy of `*{name}`");
-            (self.diags).add_fix(
-                &title,
-                hd_diag::FixSafety::Suggestion,
-                &[(point(lo), &text)],
-            );
+            let edits: Vec<_> = edits
+                .iter()
+                .map(|(at, text)| (*at, text.as_str()))
+                .collect();
+            self.diags
+                .add_fix(&title, hd_diag::FixSafety::Suggestion, &edits);
         }
+    }
+
+    fn capture_fix_index(&self) -> &crate::capture_fixes::CaptureFixes {
+        self.cx.traits_in_scope.capture_fixes.get_or_init(|| {
+            Box::new(crate::capture_fixes::CaptureFixes::new(
+                self.cx.src,
+                self.cx.scope,
+                self.cx.names,
+            ))
+        })
+    }
+
+    /// Keep the reference's name and type in the closure, but borrow an owned
+    /// copy captured there. Lexical binding handles every use and shadowing;
+    /// no per-capture body walk or type-directed source rewrite is needed.
+    fn capture_copy_edits(
+        &self,
+        closure: NodeRef<'_>,
+        statement: NodeRef<'_>,
+        local: LocalId,
+        name: &str,
+    ) -> Option<Vec<(hd_base::Span, String)>> {
+        let src = self.cx.src;
+        let tree = &src.parse.tree;
+        let index = self.capture_fix_index();
+        let copy = index.copy_name(closure.index(), local);
+        let name = if hd_syntax::keyword(name).is_some() {
+            format!("`{name}`")
+        } else {
+            name.to_owned()
+        };
+        let body = if closure.kind() == SyntaxKind::Block {
+            closure
+        } else {
+            Src::child(closure, SyntaxKind::Block)?
+        };
+        let first = src.span(body.children().next()?);
+        let statement_span = src.span(statement);
+        let tokens = &src.parse.tokens;
+        let line = |at| {
+            let row = tokens.line_of(at);
+            (tokens.line_start[row], usize::from(tokens.line_indent[row]))
+        };
+        let (statement_line, statement_indent) = line(statement_span.lo);
+        let inline_statement =
+            statement_span.lo as usize - statement_line as usize > statement_indent;
+        let delta = if inline_statement { 4 } else { 0 };
+        let indent = " ".repeat(statement_indent + delta);
+        let newline = src.parse.use_insertion(src.text).newline;
+        let at = |lo, hi| hd_base::Span {
+            file: src.file,
+            lo,
+            hi,
+        };
+        let mut edits = Vec::new();
+        let binding = format!("{copy} := *{name}{newline}{indent}");
+        if inline_statement {
+            let block = tree.node(tree.parent(statement.index())?);
+            let header = tree.node(tree.parent(block.index())?);
+            let colon = src.token_span(header.direct_token(&src.parse.tokens, TokenKind::Colon)?);
+            edits.push((
+                at(colon.hi, statement_span.lo),
+                format!("{newline}{indent}{binding}"),
+            ));
+            let from = tokens
+                .line_start
+                .partition_point(|&lo| lo <= statement_span.lo);
+            let to = tokens
+                .line_start
+                .partition_point(|&lo| lo < statement_span.hi);
+            edits.extend(
+                (from..to)
+                    // These bytes belong to a string value, not code layout.
+                    .filter(|&row| {
+                        tokens.line_flags[row].0 & hd_syntax::LineFlags::CONTINUES_STRING == 0
+                    })
+                    .map(|row| {
+                        let lo = tokens.line_start[row];
+                        (at(lo, lo), "    ".to_owned())
+                    }),
+            );
+        } else {
+            edits.push((at(statement_span.lo, statement_span.lo), binding));
+        }
+        let (body_line, body_indent) = line(first.lo);
+        if first.lo as usize - body_line as usize == body_indent {
+            let indent = " ".repeat(body_indent + delta);
+            edits.push((
+                at(first.lo, first.lo),
+                format!("{name} := &{copy}{newline}{indent}"),
+            ));
+        } else {
+            let header = if closure.kind() == SyntaxKind::Block {
+                tree.node(tree.parent(closure.index())?)
+            } else {
+                closure
+            };
+            let colon = src.token_span(header.direct_token(&src.parse.tokens, TokenKind::Colon)?);
+            let indent = " ".repeat((body_indent + delta + 4).max(statement_indent + delta + 4));
+            edits.push((
+                at(colon.hi, first.lo),
+                format!("{newline}{indent}{name} := &{copy}{newline}{indent}"),
+            ));
+            let end = src.span(body).hi;
+            let next = src.last(body).raw().checked_add(1).map(TokenIdx::from_raw);
+            if let Some(next) = next
+                && let Some(kind) = src.tkind(next)
+                && matches!(
+                    kind,
+                    TokenKind::RParen
+                        | TokenKind::RBracket
+                        | TokenKind::RBrace
+                        | TokenKind::Comma
+                        | TokenKind::KwElse
+                )
+                && tokens.line_of(end) == tokens.line_of(src.token_span(next).lo)
+            {
+                let indent = if kind == TokenKind::KwElse && inline_statement {
+                    statement_indent
+                } else {
+                    body_indent + delta
+                };
+                let indent = " ".repeat(indent);
+                edits.push((
+                    at(end, src.token_span(next).lo),
+                    format!("{newline}{indent}"),
+                ));
+            }
+        }
+        Some(edits)
     }
 
     /// The edits that make the parameter that closure `n` is written for
@@ -1085,13 +1216,7 @@ impl Ck<'_, '_> {
         if callee.kind() != SyntaxKind::NameExpr || self.find_local(self.sym_of(callee)).is_some() {
             return None;
         }
-        let names = self.cx.traits_in_scope.capture_fixes.get_or_init(|| {
-            Box::new(crate::capture_fixes::CaptureFixes::new(
-                src,
-                self.cx.scope,
-                self.cx.names,
-            ))
-        });
+        let names = self.capture_fix_index();
         let (parameter, name) = names.parameter(self.sym_of(callee), j, writes)?;
         let spelling = self.cx.names.text(name.word);
         let word = if name.raw {

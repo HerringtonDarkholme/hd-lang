@@ -1,0 +1,10 @@
+# @dump: diagnostics fixed
+# expected: copying the referent repairs resolved uses without changing shadowed bindings
+struct Point:
+    x: i32
+fn value(point: &Point) -> i32:
+    point.x
+fn enqueue(callback: fn() -> i32) -> void:
+    pass
+fn read(point: &Point) -> void:
+    enqueue(fn() -> i32: point.x + (*point).x + value(point))

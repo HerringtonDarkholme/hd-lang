@@ -1,0 +1,13 @@
+# @dump: stdout
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: 4 after the factory returns; the stored callback owns the copied value
+fn make(point: &i32) -> fn!() -> i32:
+    copied := *point
+    fn!() -> i32:
+        point := &copied
+        *point + 1
+
+pub fn main!() -> void $ Console:
+    value := +3
+    let mut callback = make(&value)
+    println(callback!())

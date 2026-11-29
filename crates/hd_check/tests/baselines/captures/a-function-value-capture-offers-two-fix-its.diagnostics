@@ -4,7 +4,9 @@ error: main.hd:10:13: local-reference-escapes: a local reference never escapes t
     edit main.hd:6:15 293..295: "impl Fn"
     edit main.hd:1:1 0..0: "use std.ops.Fn\n\n"
   fix (suggestion): capture a copy of `*p`
-    edit main.hd:10:5 354..354: "p := *p\n    "
+    edit main.hd:10:5 354..354: "captured28_0 := *p\n    "
+    edit main.hd:10:25 374..375: "\n        p := &captured28_0\n        "
+    edit main.hd:10:29 378..378: "\n    "
 error: main.hd:13:13: local-reference-escapes: a local reference never escapes to a closure capture
   fix (suggestion): take the callee's parameter as `impl FnMut(...)`
     edit main.hd:6:15 293..295: "impl FnMut"
@@ -15,4 +17,5 @@ error: main.hd:20:9: local-reference-escapes: a local reference never escapes to
     edit main.hd:6:15 293..295: "impl Fn"
     edit main.hd:1:1 0..0: "use std.ops.Fn\n\n"
   fix (suggestion): capture a copy of `*p`
-    edit main.hd:19:5 508..508: "p := *p\n    "
+    edit main.hd:19:5 508..508: "captured68_0 := *p\n    "
+    edit main.hd:20:9 525..525: "p := &captured68_0\n        "

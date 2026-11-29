@@ -1,0 +1,9 @@
+# @dump: diagnostics fixed
+# expected: wrapping code adds no indentation bytes to the multiline string's contents
+fn enqueue(callback: fn() -> string) -> void:
+    pass
+fn read(point: &i32) -> void: enqueue(fn() -> string:
+    """value: ${*point}
+  keep these two spaces
+"""
+)

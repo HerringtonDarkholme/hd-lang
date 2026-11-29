@@ -6,7 +6,10 @@ main.hd:8: fn with_value[Fn](seed: Fn, callback: impl CaptureFn0[(), i32, $()]) 
 -- check
 no diagnostics
 -- fix 2
-main.hd:10:     point := *point
-main.hd:11:     with_value(1, fn() -> i32: point.x)
+main.hd:10:     captured34_0 := *point
+main.hd:11:     with_value(1, fn() -> i32:
+main.hd:12:         point := &captured34_0
+main.hd:13:         point.x
+main.hd:14:     )
 -- check
 no diagnostics

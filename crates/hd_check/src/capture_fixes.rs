@@ -23,10 +23,11 @@ struct Callee {
 
 pub(crate) struct CaptureFixes {
     functions: HashMap<Symbol, Callee>,
+    words: HashSet<String>,
 }
 
 impl CaptureFixes {
-    /// Cost: O(bindings + source items + parameters + generics), once per module.
+    /// Cost: O(source bytes + bindings + parameters + generics), once per module.
     pub(crate) fn new(src: Src<'_>, scope: &ModuleScope, names: Names<'_>) -> Self {
         let mut functions = HashMap::default();
         let traits = [names.known.fn_trait, names.known.fn_mut_trait];
@@ -91,7 +92,36 @@ impl CaptureFixes {
                 },
             );
         }
-        Self { functions }
+        let words = src
+            .parse
+            .tokens
+            .kind
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &kind)| {
+                crate::work::scan_work(1);
+                matches!(
+                    kind,
+                    hd_syntax::TokenKind::Ident | hd_syntax::TokenKind::RawIdent
+                )
+                .then(|| {
+                    src.text(hd_base::TokenIdx::from_raw(hd_tir::ir::u32_of(i)))
+                        .to_owned()
+                })
+            })
+            .collect();
+        Self { functions, words }
+    }
+
+    /// Names are private to this source site and binding. Failed candidates
+    /// name source words with this exact prefix; other sites never retry them.
+    pub(crate) fn copy_name(&self, site: NodeIdx, local: hd_base::LocalId) -> String {
+        let mut name = format!("captured{}_{}", site.raw(), local.raw());
+        while self.words.contains(&name) {
+            crate::work::scan_work(name.len());
+            name.push('_');
+        }
+        name
     }
 
     /// One indexed query plus the returned name's bytes. Choices were made

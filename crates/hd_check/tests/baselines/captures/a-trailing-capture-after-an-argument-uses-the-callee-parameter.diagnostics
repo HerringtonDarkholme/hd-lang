@@ -3,4 +3,5 @@ error: main.hd:13:9: local-reference-escapes: a local reference never escapes to
   fix (suggestion): take the callee's parameter as `impl Fn(...)`
     edit main.hd:8:35 187..189: "impl Fn"
   fix (suggestion): capture a copy of `*point`
-    edit main.hd:12:5 266..266: "point := *point\n    "
+    edit main.hd:12:5 266..266: "captured35_0 := *point\n    "
+    edit main.hd:13:9 288..288: "point := &captured35_0\n        "

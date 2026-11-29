@@ -3,4 +3,6 @@ error: main.hd:15:12: local-reference-escapes: a local reference never escapes t
   fix (suggestion): take the callee's parameter as `impl Fn(...)`
     edit main.hd:11:21 226..237: "impl `if`[(), i32, $()]"
   fix (suggestion): capture a copy of `*point`
-    edit main.hd:15:5 298..298: "point := *point\n    "
+    edit main.hd:15:5 298..298: "captured33_0 := *point\n    "
+    edit main.hd:15:24 317..318: "\n        point := &captured33_0\n        "
+    edit main.hd:15:32 325..325: "\n    "

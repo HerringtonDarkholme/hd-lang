@@ -3,4 +3,6 @@ error: main.hd:15:16: local-reference-escapes: a local reference never escapes t
   fix (suggestion): take the callee's parameter as `impl Fn(...)`
     edit main.hd:11:25 233..244: "impl Callback[(), i32, $()]"
   fix (suggestion): capture a copy of `*point`
-    edit main.hd:15:5 305..305: "point := *point\n    "
+    edit main.hd:15:5 305..305: "captured33_0 := *point\n    "
+    edit main.hd:15:28 328..329: "\n        point := &captured33_0\n        "
+    edit main.hd:15:36 336..336: "\n    "
