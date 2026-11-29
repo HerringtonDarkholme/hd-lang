@@ -563,6 +563,19 @@ wire_enum!(Op {
         159 => Return,
         160 => Select,
         161 => Unreachable,
+        162 => I32AtomicRmwAnd(a),
+        163 => I32AtomicRmwOr(a),
+        164 => I32AtomicRmwXchg(a),
+        165 => I32AtomicRmwXor(a),
+        166 => I64AtomicLoad(a),
+        167 => I64AtomicRmwAdd(a),
+        168 => I64AtomicRmwAnd(a),
+        169 => I64AtomicRmwCmpxchg(a),
+        170 => I64AtomicRmwOr(a),
+        171 => I64AtomicRmwSub(a),
+        172 => I64AtomicRmwXchg(a),
+        173 => I64AtomicRmwXor(a),
+        174 => I64AtomicStore(a),
 });
 
 wire_enum!(Helper {
@@ -1179,7 +1192,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

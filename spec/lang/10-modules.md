@@ -1839,6 +1839,19 @@ pub fn atomic_load_u32(address: usize) -> u32
 pub fn atomic_add_u32(address: usize, value: u32) -> u32
 pub fn atomic_sub_u32(address: usize, value: u32) -> u32
 pub fn atomic_compare_exchange_u32(address: usize, expected: u32, new: u32) -> u32
+pub fn atomic_swap_u32(address: usize, value: u32) -> u32
+pub fn atomic_and_u32(address: usize, value: u32) -> u32
+pub fn atomic_or_u32(address: usize, value: u32) -> u32
+pub fn atomic_xor_u32(address: usize, value: u32) -> u32
+pub fn atomic_load_u64(address: usize) -> u64
+pub fn atomic_store_u64(address: usize, value: u64) -> void
+pub fn atomic_add_u64(address: usize, value: u64) -> u64
+pub fn atomic_sub_u64(address: usize, value: u64) -> u64
+pub fn atomic_compare_exchange_u64(address: usize, expected: u64, new: u64) -> u64
+pub fn atomic_swap_u64(address: usize, value: u64) -> u64
+pub fn atomic_and_u64(address: usize, value: u64) -> u64
+pub fn atomic_or_u64(address: usize, value: u64) -> u64
+pub fn atomic_xor_u64(address: usize, value: u64) -> u64
 pub fn atomic_fence() -> void
 pub fn atomic_store_u32(address: usize, value: u32) -> void
 pub fn atomic_wait_u32(address: usize, expected: u32, timeout: i64) -> u32
@@ -1861,10 +1874,12 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 14. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
 15. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
 16. r[module.rt.memory.atomic.exchange] `atomic_compare_exchange_u32(address, expected, new)` writes `new` when the 4 bytes hold `expected`, as one step, and returns what they held before.
-17. r[module.rt.memory.atomic.fence] `atomic_fence()` orders the calling thread's heap accesses before it against the ones after it, as seen by every thread.
-18. r[module.rt.memory.atomic.aligned] The `address` of an atomic call is a multiple of 4. A call with another address stops the program instance with no panic category, as rule 13's does.
-19. r[module.rt.memory.atomic.wait] `atomic_wait_u32(address, expected, timeout)` returns 1 at once when the 4 bytes from `address` do not hold `expected`. Otherwise the calling thread waits until an `atomic_notify` at `address` wakes it, which returns 0, or until `timeout` nanoseconds pass, which returns 2. A negative `timeout` never passes. `atomic_notify(address, count)` wakes at most `count` of the threads waiting at `address`, those that started waiting first, and returns how many it woke. Both are atomic calls.
-20. r[module.rt.memory.atomic.wait.shared] Only a heap that threads share, by [`module.rt.thread.heap`](#r-module.rt.thread.heap), may wait. A wait on another heap stops the program instance with no panic category, and a notify there wakes none.
+17. r[module.rt.memory.atomic.bits] `atomic_swap_u32` writes `value` to the 4 bytes, and `atomic_and_u32`, `atomic_or_u32` and `atomic_xor_u32` set them to their bitwise and, or, or exclusive or with `value`. Each is one step and returns what the bytes held before.
+18. r[module.rt.memory.atomic.wide] Each `_u64` call is its `_u32` call on the 8 bytes from `address`, with `u64` values.
+19. r[module.rt.memory.atomic.fence] `atomic_fence()` orders the calling thread's heap accesses before it against the ones after it, as seen by every thread.
+20. r[module.rt.memory.atomic.aligned] The `address` of an atomic call is a multiple of its width, 4 or 8. A call with another address stops the program instance with no panic category, as rule 13's does.
+21. r[module.rt.memory.atomic.wait] `atomic_wait_u32(address, expected, timeout)` returns 1 at once when the 4 bytes from `address` do not hold `expected`. Otherwise the calling thread waits until an `atomic_notify` at `address` wakes it, which returns 0, or until `timeout` nanoseconds pass, which returns 2. A negative `timeout` never passes. `atomic_notify(address, count)` wakes at most `count` of the threads waiting at `address`, those that started waiting first, and returns how many it woke. Both are atomic calls.
+22. r[module.rt.memory.atomic.wait.shared] Only a heap that threads share, by [`module.rt.thread.heap`](#r-module.rt.thread.heap), may wait. A wait on another heap stops the program instance with no panic category, and a notify there wakes none.
 
 > **Why.** Std's atomic calls write only its own blocks: an `Arc`'s counts
 > and the allocator's registry and free lists. So no call writes the referent

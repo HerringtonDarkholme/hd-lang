@@ -369,6 +369,18 @@ impl Env<'_> {
                 | "mem_atomic_sub_u32"
                 | "mem_atomic_cmpxchg_u32"
                 | "mem_atomic_store_u32"
+                | "mem_atomic_swap_u32"
+                | "mem_atomic_and_u32"
+                | "mem_atomic_or_u32"
+                | "mem_atomic_xor_u32"
+                | "mem_atomic_store_u64"
+                | "mem_atomic_add_u64"
+                | "mem_atomic_sub_u64"
+                | "mem_atomic_cmpxchg_u64"
+                | "mem_atomic_swap_u64"
+                | "mem_atomic_and_u64"
+                | "mem_atomic_or_u64"
+                | "mem_atomic_xor_u64"
                 | "thread_spawn",
             ) => CallMemory::Write(0),
             Some("format_int") => CallMemory::Write(1),
