@@ -11,11 +11,12 @@ pub fn join(path: Path, part: string) -> Path:
     Path(text + "/" + part)
 
 pub fn parent(path: Path) -> Path?:
-    parts := components(string(path))
+    text := string(path)
+    parts := components(text)
     if parts.is_empty():
         return .None
     init := parts.take(parts.len() - 1).join("/")
-    .Some(Path(if is_absolute(path): "/" + init else: init))
+    .Some(Path(if text.starts_with("/"): "/" + init else: init))
 
 pub fn file_name(path: Path) -> string?:
     match components(string(path)).last():

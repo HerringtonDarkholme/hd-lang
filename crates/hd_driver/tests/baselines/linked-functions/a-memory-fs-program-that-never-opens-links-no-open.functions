@@ -42,6 +42,7 @@ std/text/impl StringBuilder.push#0
 std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
+std/path.posix/components#0
 std/rt.cycle/opaque#0
 std/rt.alloc/held#0
 std/rt.cycle/sweep#0
@@ -49,7 +50,6 @@ std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/fs/impl MemoryFs.file_at#0
 std/path/impl Display for Path.to_string#0
 std/format/impl Display for string.write#0
-std/path/components#0
 std/rt.hash/hash_string#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].at#0 [u8]
 std/rt.alloc/free#0
@@ -66,6 +66,7 @@ std/rt.alloc/extend#0
 std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
+std/path.posix/parent#0
 std/rt.alloc/foreign_block#0
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
@@ -93,7 +94,6 @@ std/rt.hash/hash_bytes#0
 std/fs/impl MemoryFs.file_above#0
 std/format/Display.write#0 [std.path.Path]
 std/rt.cycle/visit#0
-std/path/impl Path.parent#0
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/text/pair_windows#0
