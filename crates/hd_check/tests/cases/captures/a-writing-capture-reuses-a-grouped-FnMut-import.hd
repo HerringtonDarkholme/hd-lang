@@ -1,0 +1,15 @@
+# @dump: diagnostics fixed
+# expected: the writing callback fix reuses an existing grouped FnMut import and makes its parameter mutable
+use std.ops.{Fn, FnMut}
+
+struct Point:
+    x: i32
+
+fn with_value(callback: fn() -> i32) -> i32:
+    callback()
+
+fn bump(point: &mut Point) -> i32:
+    with_value(fn() -> i32:
+        point.x += 1
+        point.x
+    )

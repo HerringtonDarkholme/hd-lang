@@ -1,0 +1,12 @@
+# @dump: diagnostics fixed
+# expected: an alias alone does not bind the canonical Fn name needed by callable-bound sugar
+use std.ops.Fn as Callback
+
+struct Point:
+    x: i32
+
+fn with_value(callback: fn() -> i32) -> i32:
+    callback()
+
+fn read(point: &Point) -> i32:
+    with_value(fn() -> i32: point.x)
