@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/path.posix/normalize
+# @helper: std/path.windows/normalize
+# @helper: std/path.windows/append_clean
+# Normalize uses one explicit component stack; no host operation or native recursion.
+use std.path.Path
+use std.path.posix
+use std.path.windows
+
+fn posix_sample(path: Path) -> Path:
+    posix.normalize(path)
+
+fn windows_sample(path: Path) -> Path:
+    windows.normalize(path)
