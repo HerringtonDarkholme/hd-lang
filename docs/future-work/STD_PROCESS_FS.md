@@ -337,9 +337,9 @@ overrides but gives each provider two places to change. Used only for `open!`, a
 | `copy_dir_all!`, `write_atomic!` | `FsRead + FsWrite`, `FsWrite` | every provider | `FsError` | yes | no | `copy_dir_all` follows `create_dir_all` |
 | `std.io.Write`, `read_to_end!`, `io.copy!` | none | `Cursor`, any provider | `IoError` | yes | no | Rust's, Go's `io.Copy` |
 
-- **Spec rules:** `std-process.spawn.*`, `std-process.child.*`, `std-process.output.signal`,
-  `std-io.write.*`, `std-fs.canonicalize.*`, `std-fs.lstat.*`, `std-fs.mode.*`,
-  and `std-fs.memory.symlink.*`. The language tier is unchanged.
+- **Spec rules:** new rules in `spec/std/process.md` for spawning, `Child` and the
+  output signal; in `spec/std/io.md` for `Write`; and in `spec/std/fs.md` for
+  canonicalize, lstat, modes and `MemoryFs` symlinks. The language tier is unchanged.
 - **Host parity:** Node uses `spawn` with `detached` and kills `-pid`, as today.
   Wasmtime uses `std::process` with `process_group(0)` and a reaper thread.
   Windows uses the existing Job and `TerminateJobObject`.
