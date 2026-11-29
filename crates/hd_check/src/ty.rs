@@ -380,7 +380,7 @@ impl Ck<'_, '_> {
         match &item.data {
             ItemData::Alias { body, .. } => {
                 let alias_params = self.cx.names.known.alias_params;
-                hd_resolve::instantiate_alias(self.cx.names.pool, alias_params, *body, &args)
+                hd_resolve::instantiate_alias(pool, alias_params, *body, &args)
             }
             ItemData::Struct(_, _)
             | ItemData::Enum { .. }
@@ -491,7 +491,7 @@ impl Ck<'_, '_> {
         // An omitted trailing argument takes its default with the earlier
         // arguments substituted (`types.generic.default.written`).
         let owner = hd_resolve::params_owner(self.cx.names.known, item);
-        let mut args = hd_resolve::fill_type_args(self.cx.names.pool, owner, &item.generics, args);
+        let mut args = hd_resolve::fill_type_args(pool, owner, &item.generics, args);
         while let Some(g) = item.generics.get(args.len()) {
             // `ref.lifetime.struct`: a lifetime has its one argument.
             args.push(if g.lifetime {
@@ -890,8 +890,7 @@ impl Ck<'_, '_> {
             let with_outer = self.with_outer_args(item, &args);
             self.report_untaken_outer(item, &with_outer, n);
             let owner = hd_resolve::params_owner(self.cx.names.known, item);
-            let filled =
-                hd_resolve::fill_type_args(self.cx.names.pool, owner, &item.generics, &with_outer);
+            let filled = hd_resolve::fill_type_args(pool, owner, &item.generics, &with_outer);
             if let Some(g) = item
                 .generics
                 .iter()
@@ -957,12 +956,7 @@ impl Ck<'_, '_> {
             _ if matches!(item.data, ItemData::Alias { .. }) => {
                 let owner = hd_resolve::params_owner(self.cx.names.known, item);
                 let with_outer = self.with_outer_args(item, written);
-                filled = hd_resolve::fill_type_args(
-                    self.cx.names.pool,
-                    owner,
-                    &item.generics,
-                    &with_outer,
-                );
+                filled = hd_resolve::fill_type_args(pool, owner, &item.generics, &with_outer);
                 (owner, None, filled.as_slice())
             }
             _ => return Ok(()),

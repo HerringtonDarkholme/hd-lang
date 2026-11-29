@@ -18,7 +18,7 @@ use hd_types::solver::{
 };
 use hd_types::wire::{TableWriter, Tables};
 use hd_types::{
-    ConstValue, CopyDecl, FnDeps, InternPool, ParamRef, Prim, RowId, Ty, TyData, TyList,
+    ConstValue, CopyDecl, FnDeps, InternPool, ParamRef, Prim, RowId, Ty, TyData, TyList, Types,
 };
 
 /// The segment prefix of a local declaration's hidden scope; `#` is in no
@@ -417,9 +417,10 @@ pub fn params_owner(known: &KnownItems, item: &Item) -> DefId {
 /// parameters themselves, in order, as `A[S]` inside `type B[S] = ...`,
 /// give the body itself in O(arguments), with no walk: rustc's
 /// `EarlyBinder::instantiate_identity`. Otherwise [`hd_types::Types::subst`],
-/// which walks each distinct node of the body once.
+/// which walks each distinct node of the body once. The caller's view keeps
+/// inference arguments and substituted composite types in their body-local pool.
 #[must_use]
-pub fn instantiate_alias(pool: &InternPool, alias_params: DefId, body: Ty, args: &[Ty]) -> Ty {
+pub fn instantiate_alias(pool: Types<'_>, alias_params: DefId, body: Ty, args: &[Ty]) -> Ty {
     let identity = args.iter().enumerate().all(|(i, &a)| {
         let own = |owner: DefId, index: u16| owner == alias_params && usize::from(index) == i;
         match pool.get(a) {
@@ -479,12 +480,7 @@ impl Drop for ShowAlias {
 /// poisoned one (an error reported elsewhere): the caller keeps its own
 /// handling of a missing argument.
 #[must_use]
-pub fn fill_type_args(
-    pool: &InternPool,
-    owner: DefId,
-    generics: &[Generic],
-    args: &[Ty],
-) -> Vec<Ty> {
+pub fn fill_type_args(pool: Types<'_>, owner: DefId, generics: &[Generic], args: &[Ty]) -> Vec<Ty> {
     let mut v = args.to_vec();
     for g in generics.iter().skip(args.len()) {
         let Some(d) = g.default else { break };

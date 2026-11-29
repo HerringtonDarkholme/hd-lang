@@ -7560,6 +7560,7 @@ lang/functions/closure-types/a-closure-returned-through-a-generic-result-impleme
 lang/functions/closure-types/a-closure-bound-by-let-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-closure-for-a-fn-field-takes-the-fields-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.coerce
 lang/functions/closure-types/two-closures-for-one-binding-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
+lang/functions/closure-types/an-inferred-alias-binding-keeps-the-literal-type.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
 lang/functions/closure-types/an-annotated-binding-takes-two-closures.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.distinct.fix
 lang/functions/closure-types/a-closure-that-changes-a-capture-implements-only-fnmut.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.call
 lang/functions/closure-types/a-closure-that-changes-a-capture-is-not-fn.hd	type	reject:unsatisfied-trait-bound	lang/07-functions.md#r-fn.closure.type.call

@@ -1,0 +1,20 @@
+# @dump: diagnostics
+# Shared substitution keeps composite aliases and defaults in the active body's pool.
+type Values[T] = List[T]
+type Defaulted[T, U = List[T]] = (T, U)
+
+struct Pair[T, U = List[T]]:
+    first: T
+    rest: U
+
+fn composite() -> List[i32]:
+    let values: Values[_] = [+1, +2]
+    values
+
+fn alias_default() -> (i32, List[i32]):
+    let value: Defaulted[_] = (+1, [+2])
+    value
+
+fn constructor_default() -> Pair[i32, List[i32]]:
+    let value: Pair[_] = Pair { first: +1, rest: [+2] }
+    value

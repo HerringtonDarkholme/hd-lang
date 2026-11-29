@@ -1,0 +1,7 @@
+# test: an alias placeholder infers one closure identity, so a different literal is a type mismatch
+# Spec 07 Closure Types: fn.closure.type.distinct.
+type Value[T] = T
+
+fn check() -> void:
+    let mut callback: Value[_] = fn() -> i32: +1
+    callback = fn() -> i32: +2 # diagnostic: type-mismatch

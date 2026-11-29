@@ -1,0 +1,7 @@
+# @dump: diagnostics
+# The inferred annotation keeps the first literal's identity; assignment diagnoses, never panics.
+type Value[T] = T
+
+fn check() -> void:
+    let mut callback: Value[_] = fn() -> i32: +1
+    callback = fn() -> i32: +2

@@ -1,0 +1,16 @@
+# @dump: diagnostics
+# Alias parameters may infer from a scalar, a closure's identity or its signature.
+type Value[T] = T
+type Callable[T] = fn() -> T
+
+fn scalar() -> i32:
+    let value: Value[_] = +1
+    value
+
+fn closure() -> i32:
+    let callback: Value[_] = fn() -> i32: +2
+    callback()
+
+fn callable() -> i32:
+    let callback: Callable[_] = fn() -> i32: +3
+    callback()

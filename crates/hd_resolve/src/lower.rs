@@ -1739,7 +1739,7 @@ impl Resolver<'_, '_> {
             def
         };
         let fill = |generics: &[Generic]| {
-            let filled = fill_type_args(pool, owner, generics, args);
+            let filled = fill_type_args(pool.types(), owner, generics, args);
             let missing = generics
                 .iter()
                 .skip(filled.len())
@@ -3740,7 +3740,7 @@ impl Lower<'_, '_, '_> {
             self.diags.error(Code::GenericKindMismatch, span, &msg);
             return Ty::POISON;
         }
-        crate::instantiate_alias(pool, self.names.known.alias_params, body, args)
+        crate::instantiate_alias(pool.types(), self.names.known.alias_params, body, args)
     }
 
     /// Keeps `def[args]` for stage B when `def` bounds a parameter, as
@@ -3768,16 +3768,18 @@ impl Lower<'_, '_, '_> {
             {
                 let Some(&arg) = args.get(i) else { continue };
                 if g.default
-                    .is_some_and(|d| arg == crate::instantiate_alias(pool, params, d, args))
+                    .is_some_and(|d| arg == crate::instantiate_alias(pool.types(), params, d, args))
                 {
                     continue;
                 }
                 let at = u16::try_from(i).unwrap_or(u16::MAX);
-                goals.extend(
-                    g.bounds
-                        .iter()
-                        .map(|&b| (at, arg, crate::instantiate_alias(pool, params, b, args))),
-                );
+                goals.extend(g.bounds.iter().map(|&b| {
+                    (
+                        at,
+                        arg,
+                        crate::instantiate_alias(pool.types(), params, b, args),
+                    )
+                }));
             }
             goals
         };
