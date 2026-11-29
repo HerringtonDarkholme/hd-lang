@@ -1,5 +1,327 @@
 # Changelog
 
+## v0.0.6 — 2026-11-29
+
+Changes since v0.0.5.
+
+### Breaking
+
+- Retired `std-fs.types.entry-metadata` (std/fs.md).
+- Retired `std-fs.temp-dir.dispose` (std/fs.md).
+- Retired `std-fs.memory.normalized-keys` (std/fs.md).
+- Retired `std-fs.memory.rooted-keys` (std/fs.md).
+- Retired `std-fs.memory.normalized-root` (std/fs.md).
+- Retired `std-fs.memory.explicit-directories` (std/fs.md).
+- Retired `std-fs.memory.normalized-list-order` (std/fs.md).
+- Retired `std-fs.memory.normalized-root-directory` (std/fs.md).
+- Retired `std-host.sys.decl` (std/host.md).
+- Retired `std-host.sys.map.new` (std/host.md).
+- Retired `std-host.sys.map.missing` (std/host.md).
+- Retired `std-path.ops.methods` (std/path.md).
+- Retired `std-path.ops.separator` (std/path.md).
+- Retired `std-path.ops.components` (std/path.md).
+- Retired `std-path.ops.text-only` (std/path.md).
+- Retired `std-path.join.absolute` (std/path.md).
+- Retired `std-path.join.separator` (std/path.md).
+- Retired `std-path.parent.value` (std/path.md).
+- Retired `std-path.parent.none` (std/path.md).
+- Retired `std-path.parent.single` (std/path.md).
+- Retired `std-path.with-extension.trailing` (std/path.md).
+- Retired `std-process.command.eq` (std/process.md).
+- Retired `std-process.status.inherit` (std/process.md).
+- Retired `cli.cap.scope.sys` (cli/command-line.md).
+
+### [#2460](https://github.com/HerringtonDarkholme/hd-lang/issues/2460) Port the small repo scripts to hd (wave 1: check-sloppy, check-rule-citations, doc-files, check-removed-forms, ledger)
+
+- Finish repository checker migration with parsed URI paths (`1586da9d4`).
+
+### [#2467](https://github.com/HerringtonDarkholme/hd-lang/issues/2467) Choose count-audit totals beyond u64 for the hd script port
+
+- Port count-audit to hd with checked u64 totals (`259975091`).
+
+### [#2466](https://github.com/HerringtonDarkholme/hd-lang/issues/2466) Port the repo scripts to hd, wave 2: seven checkers and drivers
+
+- Move REPL parity assertions into the hd tools package (`9df512954`).
+
+### [#2456](https://github.com/HerringtonDarkholme/hd-lang/issues/2456) Spec question: may std's atomic calls write a live &T referent? (blocks one load reuse, #2343)
+
+- Read a &T parameter's field once across calls and releases (`9b2bca528`).
+
+### [#2477](https://github.com/HerringtonDarkholme/hd-lang/issues/2477) ScriptedProcess skips replies added after repeating the last one
+
+- Keep ScriptedProcess reply cursors at the consumed queue length (`cf9ae1cd8`).
+
+### [#2479](https://github.com/HerringtonDarkholme/hd-lang/issues/2479) A warm inspection cache makes a correct closure program leak
+
+- A generic item's closure keeps its function value in every goal (`3c95914a0`).
+
+### [#2480](https://github.com/HerringtonDarkholme/hd-lang/issues/2480) A *mut self trait method called through *mut dyn T that stores self double-releases
+
+- A trait slot acquires the count a counted receiver's target keeps (`e8f02612d`).
+
+### [#2481](https://github.com/HerringtonDarkholme/hd-lang/issues/2481) A by-value self suspending method calling self.field.wait!() fails invariant 23
+
+- A trait value read through a field path's reference is that reference's words (`a8c953674`).
+
+### [#2483](https://github.com/HerringtonDarkholme/hd-lang/issues/2483) Native spawn! cannot start named package tasks in tests
+
+- A test's spawn! starts the package's named executables and tasks (`42df52bb1`).
+
+### [#2485](https://github.com/HerringtonDarkholme/hd-lang/issues/2485) Parallel layout panics 'a part computed first' at 8 threads
+
+- Ownership work sees a closure type as its function value in any order (`48fbb9f78`).
+
+### [#2487](https://github.com/HerringtonDarkholme/hd-lang/issues/2487) ScriptedSys Windows absolute loses trailing separators
+
+- Preserve Windows trailing separators in ScriptedSys.absolute (`e3199541f`).
+
+### [#2486](https://github.com/HerringtonDarkholme/hd-lang/issues/2486) REPL Node session tests hang intermittently in CI
+
+- Let Node exit on its own after a REPL session and a stage host (`c02925c76`).
+
+### [#2488](https://github.com/HerringtonDarkholme/hd-lang/issues/2488) Capture fix emits an invalid Fn! bound for a suspending callback
+
+- fix(check): avoid invalid callable bounds for suspending captures (`676350b67`).
+
+### [#2473](https://github.com/HerringtonDarkholme/hd-lang/issues/2473) Closure parameter fix suggests importing Fn twice
+
+- fix(check): reuse callable imports through the frozen name index (`29051ac15`).
+
+### [#2489](https://github.com/HerringtonDarkholme/hd-lang/issues/2489) Capture parameter fix collides with an existing Fn declaration
+
+- fix(check): make capture parameter fixes respect names and lifetimes (`2ec9af649`).
+
+### [#2491](https://github.com/HerringtonDarkholme/hd-lang/issues/2491) impl Trait parameters reject written-lifetime references accepted by named bounds
+
+- fix(check): make capture parameter fixes respect names and lifetimes (`2ec9af649`).
+
+### [#2493](https://github.com/HerringtonDarkholme/hd-lang/issues/2493) Callable-bound closure hints drop dependent-result lifetime maps
+
+- fix(check): make capture parameter fixes respect names and lifetimes (`2ec9af649`).
+
+### [#2494](https://github.com/HerringtonDarkholme/hd-lang/issues/2494) A generic function's closure coerced to fn(..) traps with table index out of bounds
+
+- A closure's function value takes the closure's count (`37f243d81`).
+
+### [#2492](https://github.com/HerringtonDarkholme/hd-lang/issues/2492) Function type mismatch hides the final rest input
+
+- Show the final rest marker in function type diagnostics (`9750146e6`).
+
+### [#2498](https://github.com/HerringtonDarkholme/hd-lang/issues/2498) WAT stage panics on a fixed tuple Fn input with native ownership
+
+- A parameter no move empties starts no drop flag (`d42c5bded`).
+
+### [#2499](https://github.com/HerringtonDarkholme/hd-lang/issues/2499) A generic local fn nested in another fails invariant 24 in release
+
+- Preserve enclosing arguments of nested generic local functions (`90067e06f`).
+
+### [#2478](https://github.com/HerringtonDarkholme/hd-lang/issues/2478) Stage WAT silently ignores unknown helper selectors
+
+- An unknown stage helper selector fails its case (`1cb7aeecd`).
+
+### [#2490](https://github.com/HerringtonDarkholme/hd-lang/issues/2490) Capture-copy fix leaves explicit dereferences of the copied value
+
+- Preserve reference uses in capture-copy suggestions (`cd30af7b9`).
+
+### [#2496](https://github.com/HerringtonDarkholme/hd-lang/issues/2496) Impl selection doesn't match a closure type against a callable-bounded impl parameter
+
+- Show std.task.fallback calling its backup closure directly (`77931abcd`).
+
+### [#2495](https://github.com/HerringtonDarkholme/hd-lang/issues/2495) Formatter emits invalid chained calls in match guards
+
+- fix(fmt): delimit wrapped match guards before the arm arrow (`3f10e8c3c`).
+
+### [#2501](https://github.com/HerringtonDarkholme/hd-lang/issues/2501) An inferred identity-alias annotation reads a local type globally
+
+- fix(check): keep inferred alias arguments in the active type pool (`d7aaac22b`).
+
+### Other changes
+
+- A closure literal for a bare F has its own type, called directly (Refs #1436) (`4dc807c89`).
+- A closure's own type is its captures by value, with no object (Refs #1436) (`b53841ec1`).
+- A closure type's let cells are frame slots when its call keeps nothing (Fixes #1449, Fixes #1436) (`faf87690e`).
+- Mark the function values design implemented (`9796815fb`).
+- Port repository source guards to hd tasks (`76c82e2d3`).
+- Port the per-run cost checker to an hd task (`eee682ed3`).
+- Save the Rust build caches from main only, never from a release tag (`9ab0c4982`).
+- A bang call is one link of a formatted chain, as a plain call is (Fixes #2464) (`acdcd4539`).
+- Anchor std.regex at byte 0 and narrow capture searches to the DFA span (Refs #2463) (`dee2c9e3a`).
+- Find std.regex groups with a bounded backtracker (Refs #2463) (`c9599a18c`).
+- Read the std.regex prefilter in place, not as a copy (Refs #2463) (`917792054`).
+- Pass std.regex's run its end bound in the module tests (`5a66e8627`).
+- An expected result fixes a method's bare F before its closure (Refs #1436) (`40d20db5a`).
+- Format three std/http fixtures as bang chains now format (`003e71ac8`).
+- Port budget and bench package drivers to hd (`46add34ee`).
+- Read the working directory once per Wasmtime host, not per file call (Refs #2463) (`ead576703`).
+- Cleanup skill: park and wip branches live only while an open issue names them (`11c9d8617`).
+- Mark the native FFI design implemented (`252649981`).
+- Return from std.regex searches without the required literal, and share one slot list per captures_all (Refs #2463) (`238d23a48`).
+- Run the forward DFA first for anchored std.regex captures, and search an anchored literal only where it can start (Refs #2463) (`ae8f5d7fc`).
+- Name both source literals in closure type mismatch diagnostics (`8ddf6c96d`).
+- Lead distinct-closure diagnostics with the cause and a structured fix (`06f3463f8`).
+- Port check-change and its focused fixtures to native hd (`e3d756eac`).
+- Keep postfix indices grouped independently of broken receivers (`d54d9a4d9`).
+- Reformat std with the postfix-index formatter (`0d63ce8a9`).
+- Keep index operands out of postfix receiver chains (`e54d0be5d`).
+- Keep a wide value's body in Wasm locals; frame only past the engines' locals bound (Refs #2470) (`310a5155f`).
+- Count a value kept by address where it lies, sums included (Refs #2470) (`1001e7ec1`).
+- Key a moved value's loads at the local it moves into, and keep a hoisted or reused load off an emptied root (Refs #2463) (`693cf20cc`).
+- Test an ASCII byte with one bit in std.regex's backtracker and Pike VM, and write the trail in place (Refs #2463) (`e9b186c3a`).
+- Split on a one-byte separator with the SIMD byte scan alone (Fixes #2463) (`13d8017f7`).
+- Skip a sum's count shim at the count site for a variant that counts nothing (Refs) (`84b0a7101`).
+- Add live process output destinations on both hosts (Refs #2472) (`ddd297515`).
+- Update raw Command parity packets for output options (Refs #2472) (`efcf5f8d0`).
+- test(process): share the generated wire codec across host fixtures (`eae4ff1be`).
+- Design: hd-way process and fs host APIs (Refs #2474) (`a8fe7f32e`).
+- Add console dimensions and exact stderr writes (Refs #2474) (`4dcdc909d`).
+- Record the owner's decisions on the process and fs host design (`2d72c007a`).
+- Record console wrappers and stderr formatting in Wasm (Refs #2474) (`ef1622b4c`).
+- Merge remote-tracking branch 'origin/main' into codex/2474-stdlib-proposals (`3749cc4dc`).
+- Name the process and fs design's future spec rules by area, not by ID (`0d2fbd267`).
+- Keep temporary trees and expose recursive removal (Refs #2474) (`ddc1cf207`).
+- Merge remote-tracking branch 'origin/main' into codex/2474-stdlib-proposals (`3e99ae8cb`).
+- Cover closure type queries and empty lookup contexts (Refs #2441) (`f74772141`).
+- Test recovery after suite expressions used as operands (Refs #2441) (`3a3e46971`).
+- Test invariance of closure identities, signatures and captures (Refs #2441) (`3bb950f25`).
+- Cover closure argument adaptation and identity parameters (Refs #2441) (`8cfa104e8`).
+- Test closure substitution through trait and impl methods (Refs #2441) (`b1faac9a5`).
+- Test closure layout without body metadata (Refs #2441) (`2c9496c6c`).
+- Test truncated TIR location metadata as a cache miss (Refs #2441) (`4c66d8fc8`).
+- Test aligned and unaligned static vtable loads (Refs #2441) (`cf20acfc9`).
+- Record the emitted cost of a trait-owned closure image (Refs #2441) (`3e7375239`).
+- fix(types): remove the empty-stack alternative from the type walk (`47ed73253`).
+- test(tir): cover captured reference storage and remove unused flow mode (`b13d2279b`).
+- Expose instance cwd and native launcher through Sys (Refs #2474) (`0fcc73fa3`).
+- Give every closure literal its own type, wherever it goes (Fixes #2471) (`7699ce3d4`).
+- Update two spec examples for closures with their own types (`e2640a564`).
+- Re-bless a captured-reference baseline for closures with their own types (`2a438b06e`).
+- Merge remote-tracking branch 'origin/codex/2474-stdlib-proposals' (`d19aa1f17`).
+- Merge commit '2a438b06e06188e2c345d0ff3ba04a394d508102' (`0238d30bf`).
+- Add explicit pure POSIX and Windows path modules (`83c738ebc`).
+- Record emitted code for pure path normalization (`13fbd149e`).
+- Refresh path parent baselines without linking an extra helper (`ffe099ee7`).
+- Add std.io.Write, file writers, read_to_end! and io.copy! (Refs #2474) (`abfaf402c`).
+- Make stat! follow symlinks, add lstat!, read_link! and symlink! (Refs #2474) (`51d58d753`).
+- Add canonicalize!, Entry.mode and set_permissions! (Refs #2474) (`b2f5b01a7`).
+- Add ProcessOutput.signal beside status (Refs #2474) (`7c21e07b1`).
+- Add write_atomic! as a free function over the fs primitives (Refs #2474) (`320d42e4f`).
+- Add Command.spawn! and an owned Child that its drop kills (Refs #2474) (`9649daf5c`).
+- Expose strict URL component codecs and lossless path segments (Refs #2474) (`def1beeb6`).
+- Remove a committed cache symlink that points into a lane worktree (`18bf50873`).
+- Compose user-directory helpers from Env and Sys (Refs #2474) (`9f5b2d3c9`).
+- Fix the Windows build of the hd_run_wasmtime tests (Refs #2474) (`be29c0594`).
+- Merge commit 'def1beeb64b6e7e691516afa17ef6d39afd87661' (`235f7f921`).
+- Gate the Unix-only test encoders to their callers' cfg (Refs #2474) (`6b12b8eca`).
+- Merge remote-tracking branch 'origin/main' into codex/2474-which (`c1273e145`).
+- Keep Windows directory root checks off the std.host import graph (Refs #2474) (`387f11e3c`).
+- Use the shared Windows parser and price its checked-module cost (Refs #2474) (`a8df216ff`).
+- Fix the workspace tests the lane's local checks missed (Refs #2474) (`334776e31`).
+- Merge remote-tracking branch 'origin/lane/2474-process-fs-2' (`5dc62943d`).
+- Add the approved immutable runtime path-dialect fact (Refs #2474) (`b75e6dfc6`).
+- Integrate accepted process and filesystem support before shared lookup (`60c67efab`).
+- Merge commit 'b75e6dfc6fb62fde546a5f56be9ff02f566bac65' (`20010c3a0`).
+- Write sccache objects only from main (`175a40a4b`).
+- Move the built FFI design to docs/compiler; delete two applied records (`c09fbbb54`).
+- Keep a deleted package's path on its git-history line (`8c70b56c8`).
+- Give the second-signal test a 2 s dispose window, not 300 ms (`7360d8810`).
+- Merge commit '8c70b56c8d444fc2b886f75636b92efbc67d439c' (`62c6c5b71`).
+- Merge commit 'a8c95367483a0128d4e357e9641dcd548d9a02c0' (`a8fb140cb`).
+- Merge commit '7360d8810d8ea168c600d325fc7c64ce9e17053b' (`796ec95fe`).
+- Add Process.which! and share explicit command search (Refs #2474) (`a1b815d10`).
+- Register the approved path fact in CLI Wasm preflight (Refs #2484) (`fa60e2a39`).
+- Integrate accepted main before returned process corrections (`3959776e0`).
+- Keep native process requests indirect across async lookup (Refs #2474) (`591863d55`).
+- Register the approved path fact in CLI Wasm preflight (Refs #2484) (`36bda6589`).
+- Pass the Linux executable fixture path without a redundant borrow (`ae2a7e8b4`).
+- Merge commit '42df52bb100b81daeaf6f807cac03c05e7a0faad' (`d62cfcc36`).
+- Merge commit '36bda6589d5f60f58be7d646d9283df93f6903bc' (`a0c397e41`).
+- A C provider's library stays loaded until the process exits (#2482) (`1071c7f0b`).
+- A Ctrl-C after a cancelled end changes nothing on Node (#2482) (`65ee99738`).
+- Stop a hung host-crates job at 20 minutes, not 30 (`edb450342`).
+- Merge commit '65ee99738d037016adf731f394addf70aea19a92' (`0e71c8e06`).
+- Merge commit 'edb4503425b9b877b4b03ac13b6c461270bdb200' (`bcac24f30`).
+- Integrate accepted named-task spawning with asynchronous command lookup (`a64f4853e`).
+- Use host path methods and preserve filesystem entry names (`5ec4dd34a`).
+- Respect the std runtime boundary in Path dispatch (`4b6b376df`).
+- Merge commit '4b6b376df9f6271412955421fc6b797ce8214ec8' (`54f0f4244`).
+- Resolve absolute paths through the approved Sys host operation (`1765bb63f`).
+- Cover inline capture donation and remove its redundant drop guard (`254ae7844`).
+- Merge commit '48fbb9f78b9d6d9fff220e5ea829459a85915214' (`5ca8e0bda`).
+- Correct absolute-path Windows expectation and normalize helper selectors (`06e2c00c3`).
+- Name the existing absolute-path runtime fixture for the change gate (`43783b89d`).
+- Merge commit '254ae7844ecdcdd86083f2b79e82ad13d8e18102' (`01587df0f`).
+- Cover poison type names using the backend's real metadata (`daffcc87e`).
+- Cover closure-to-Fn emission without an available closure image (`006fb2834`).
+- Merge commit '06e2c00c32484014b8568089e5ed97e5a96b19dd' (`03ce5793f`).
+- Remove the impossible spilled environment in an indirect closure call (`f5b72a2b6`).
+- Merge commit 'daffcc87ef705dba87eae08594f93f2a8e5c4822' (`3ed56a4a2`).
+- Cover mono's invalid closure-index and bodyless-Drop guards (`1b508557a`).
+- Merge commit '006fb2834cd7c50b34d3765b960ea1572dc44e74' (`350149fa5`).
+- Merge commit '43783b89d156ebe580a023b1c9c408e3464aec73' (`80eaf6c40`).
+- Merge commit 'f5b72a2b64eed407f3cacbcb732fe90d255b9c11' (`948b61c25`).
+- Cover static-proof memo hits and missing callable generic metadata (`15eef6c6a`).
+- Merge commit '1b508557a8986dd615b4f42d13621a3d02edd363' (`2bdc5e521`).
+- Merge commit 'c02925c76bca690517f489ed63bd2390162ece39' (`27075ba35`).
+- Merge commit '15eef6c6a152bad9123f70b5eda1f2ec92f8cba8' (`b534d4881`).
+- Cover header validation through an internal closure signature (`ee6b952bf`).
+- Merge commit 'ee6b952bffe46be5a6d6159c0201ca17ab6dfd50' (`e5f09d7d9`).
+- Merge commit '29051ac1560f230913deca5adcad73fa0481171a' (`998050b40`).
+- Let the highlighter test find a pub keyword table (`fc2416c5b`).
+- Format the highlighter test's keyword-table regex (`5d02ea7e4`).
+- Bring STD_PROCESS_FS's status up to date (`fb1b899bd`).
+- feat(fs): copy directory trees through shared providers (`fe39cd257`).
+- Port coverage contribution counting to native hd (`0f1161eb4`).
+- Merge commit 'fe39cd257' (`95703fcbf`).
+- Cover parser recovery and remove a drained newline branch (`4079122f1`).
+- Merge commit '0f1161eb4a7ad6fba62be0f27600af1087789014' (`0f4bc341c`).
+- Merge commit '4079122f1d078c6e954bdeac27accf1d9071e4e4' (`36ad5b20e`).
+- Cover opaque facts and optimizer closure and place paths (`bcdf57e43`).
+- Re-bless the hd_check receiver-cell WAT for the moved closure value (`f7018c752`).
+- Merge commit 'bcdf57e434a33d14d6f13b94aff49e134be0096e' (`842e8a34b`).
+- Merge commit 'f7018c752189fdd5bef5232d690156c1de1b2ad5' (`147d67b96`).
+- Design: hd-way sync primitives (Refs #2474) (`0b9eb6d42`).
+- fix(check): closures in every body kind have their own types (`08d24265b`).
+- fix(check): closures in generic local functions have their own types (`a30778d67`).
+- fix(check): closures returning references have their own types (`256035b85`).
+- fix(check): suspending closures have their own types (`d544f3875`).
+- fix(check): a suspending closure test body and fallback backup type-check again (`d1162bfd3`).
+- fix(check): a closure type in a generic local function names only its parameters in scope (`e3e865452`).
+- Record the owner's sync decisions in STD_SYNC (`b36bac5f8`).
+- Index the sync design as accepted with the owner's changes (`6fbc7101d`).
+- Remove the unreachable spread retain and its stale ownership packet (`b5af698bb`).
+- Link Zig's Io.zig instead of naming its path (`205f0adc0`).
+- fix(mono): a type parameter's name is its owner's path, not its id (`a7fa05e5e`).
+- Merge commit 'a7fa05e5e814880376de5b0c1cef1a7b3d67e8de' (`cd7ae7f7e`).
+- Merge commit 'b5af698bb29924c5713768c1de1a76d2bdfd3ff9' (`81f88451a`).
+- A suspending callable meets an impl's Fn bound through its constructor (`63b3f22b3`).
+- A callable bound fixes the impl parameters it names (`0f2fdeb4c`).
+- unconstrained-impl-parameter accepts a parameter a callable bound fixes (`27a495be4`).
+- Focus the nested generic WAT baseline on the call boundary (`3a7a3b217`).
+- Selection fixes impl parameters through a callable bound (`0a5c40bcf`).
+- A projection applies the impl's bound plan before it substitutes (`fb5f26ee2`).
+- Format the callable-bound conformance case (`65297c0d2`).
+- std.task.fallback takes its backup as F again (`9a22fe180`).
+- Merge commit 'cd30af7b92141a7e113d45d3ea4a7279b7228e5f' (`be02d77d8`).
+- Merge commit '77931abcdf5c7c780b781db3a87f22c272e27dcd' (`22bfe717a`).
+- Drop core line coverage: its workflow, scripts and hd port (`30dedf4b2`).
+- Refresh vararg function snapshots for the rest marker (`262372948`).
+- Run Test once per tree: skip landings, agent PRs and docs (`bb5e80a7f`).
+- Design: format specs in string interpolation (#2474 tier 2) (`2dbf2ab42`).
+- Merge commit '30dedf4b2fc87f29e29daa910e1776a1b99d5ae3' (`2ec946da5`).
+- Merge commit '262372948c55461ad847d7fb0b49588f41773f53' (`08baeee75`).
+- Merge commit 'bb5e80a7f3fca37d2b0da0e5420e3d6eb30314c7' (`4cf399dd5`).
+- Deploy the website on site changes and daily, not every push (`66712f7af`).
+- tir wire: a CellFlag's place word moves with its record (`9239a131a`).
+- Merge commit '3a7a3b217f96a89edd83b7017bf02f309429c759' (`149f026c2`).
+- Merge commit '3f10e8c3c3864c668b736c273d546a184e297649' (`10db1c1fe`).
+- conformance: build each runtime case again, cold and warm, at one and eight threads (`692791723`).
+- Pass lifted_args its context tuple at the closure-type call site (`83a56199f`).
+- fuzz: closures, local generics, suspending closures, counted dyn and generic methods, on Node and Wasmtime (`81c5849c5`).
+- wasm units: a unit's key holds each closure type's captures layout (`91890912c`).
+- fuzz: parenthesize the counted-dyn family's amount before a method call (`ee6f3f752`).
+- Sync design: a thread that stops holding a lock stops the program (`e5548000e`).
+- Merge commit 'ee6f3f7525e545b2cc0aa073e3c7bd04df994fe7' (`0a52e8006`).
+
 ## v0.0.5 — 2026-11-28
 
 Changes since v0.0.4.
