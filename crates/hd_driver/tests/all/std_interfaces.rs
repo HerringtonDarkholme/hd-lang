@@ -88,6 +88,7 @@ fn std_interfaces_build_with_no_diagnostic() {
             "std.http",
             "std.option",
             "std.path",
+            "std.path.windows",
             "std.process",
             "std.random",
             "std.remote",
@@ -100,7 +101,7 @@ fn std_interfaces_build_with_no_diagnostic() {
             "std.url_internal",
         ]
     );
-    assert_eq!(out.report.tally(Stage::UnitIface).ok, 21);
+    assert_eq!(out.report.tally(Stage::UnitIface).ok, 22);
 }
 
 #[test]
@@ -232,7 +233,7 @@ fn blob_bytes_are_equal_across_shuffled_serial_orders() {
             .collect()
     };
     let base = blobs(SerialOrder::Priority);
-    assert_eq!(base.len(), 21);
+    assert_eq!(base.len(), 22);
     for order in [
         SerialOrder::Fifo,
         SerialOrder::Shuffled(1),
@@ -335,8 +336,8 @@ fn std_typed_signatures_compile_through_headers() {
     crate::add_facades(&mut s);
     let out = run(&s);
     let t = out.report.tally(Stage::UnitIface);
-    assert_eq!((t.ok, t.not_implemented, t.blocked), (22, 0, 0));
-    assert_eq!(out.report.tally(Stage::HeaderCheck).ok, 22);
+    assert_eq!((t.ok, t.not_implemented, t.blocked), (23, 0, 0));
+    assert_eq!(out.report.tally(Stage::HeaderCheck).ok, 23);
     assert_eq!(out.report.tally(Stage::Coherence).ok, 1);
     let text = out.render();
     assert!(

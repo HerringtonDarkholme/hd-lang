@@ -11,6 +11,7 @@ use std.rt.{WaitCell, wait_cell}
 use std.text.Parse
 use std.path.Path
 use std.path.posix
+use std.path.windows
 
 ## A portable operating-system notification.
 ## See [std-host.signal.decl](../../spec/std/host.md#r-std-host.signal.decl).
@@ -338,40 +339,11 @@ fn user_directory(kind: UserDirectory) -> Result[Path?, HostError] $ Env + Sys:
             suffix := if os == "macos": "Library/Caches" else: ".cache"
             .Ok(user_directory_root(home_name, false)?.map(fn(root): posix.join(root, suffix)))
 
-# Only classify the root here: importing the Windows path module would
-# expand every std.host user's checked module set. This follows the same
-# Rust prefix forms as path.windows, without parsing later components.
-fn windows_directory_root(text: string) -> bool:
-    bytes := text.to_utf8()
-    if bytes.len() < 2:
-        return false
-    letter := bytes[0]
-    if ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122)) && bytes[1] == 58:
-        return bytes.len() > 2 && windows_directory_separator(bytes[2])
-    if !windows_directory_separator(bytes[0]) || !windows_directory_separator(bytes[1]):
-        return false
-    if text.starts_with("\\\\?\\"):
-        return true
-    if bytes.len() >= 4 && bytes[2] == 46 && windows_directory_separator(bytes[3]):
-        return true
-    let server_end = 2
-    while server_end < bytes.len() && !windows_directory_separator(bytes[server_end]):
-        server_end += 1
-    # An ordinary UNC root needs both a nonempty server and a nonempty share.
-    (
-        server_end > 2
-        && bytes.len() - server_end > 1
-        && !windows_directory_separator(bytes[server_end + 1])
-    )
-
-fn windows_directory_separator(byte: u8) -> bool:
-    byte == 47 || byte == 92
-
 fn user_directory_root(name: string, windows_os: bool) -> Result[Path?, HostError] $ Env:
     match $.use(Env).get(name):
         .Some(text) if !text.is_empty() =>
             path := Path(text)
-            absolute := if windows_os: windows_directory_root(text) else: posix.is_absolute(path)
+            absolute := if windows_os: windows.is_absolute(path) else: posix.is_absolute(path)
             if !absolute:
                 return .Err(.InvalidValue(name, "expected an absolute directory"))
             .Ok(.Some(path))

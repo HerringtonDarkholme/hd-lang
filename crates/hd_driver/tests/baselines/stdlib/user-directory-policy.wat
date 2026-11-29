@@ -3,8 +3,8 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
-  (import "fixture" "rt:panic'1" (func $rt:panic'1))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
   (import "fixture" "rt:map_table" (func $rt:map_table (param i32 i64) (result i32)))
@@ -14,11 +14,7 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]" (func $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:str_to_bytes" (func $rt:str_to_bytes (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32) (result i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
@@ -61,9 +57,9 @@
       local.set $env
       local.set $t1
       local.get $ctx
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t1
     local.get $env
@@ -76,7 +72,7 @@
     i32.const 24
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -176,9 +172,9 @@
             local.set $t2
             local.set $t3
             local.get $t5
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t7
-            call $rt:release_ref'1
+            call $rt:release_ref
             br 3
           end
           local.get $t5
@@ -209,9 +205,9 @@
             if
             else
               local.get $t5
-              call $rt:release_ref'1
+              call $rt:release_ref
               local.get $t7
-              call $rt:release_ref'1
+              call $rt:release_ref
               br 4
             end
             block
@@ -256,13 +252,13 @@
               local.set $t2
               local.set $t3
               local.get $t5
-              call $rt:release_ref'1
+              call $rt:release_ref
               local.get $t7
-              call $rt:release_ref'1
+              call $rt:release_ref
               br 4
             end
             local.get $t2
-            call $rt:release_ref'1
+            call $rt:release_ref
             i32.const 0
             local.set $t2
             i32.const 0
@@ -313,11 +309,11 @@
           if
           else
             local.get $t5
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t7
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t9
-            call $rt:release_ref'1
+            call $rt:release_ref
             br 3
           end
           i32.const 6
@@ -372,7 +368,7 @@
             end
           end
           local.get $provider0.vtable
-          call $rt:release_ref'1
+          call $rt:release_ref
           i32.const 0
           local.set $t3
           i32.const 0
@@ -380,7 +376,7 @@
           i32.const 0
           local.set $provider0
           local.get $t2
-          call $rt:release_ref'1
+          call $rt:release_ref
           i32.const 0
           local.set $t2
           i32.const 0
@@ -411,11 +407,11 @@
           local.set $t2
           local.set $t3
           local.get $t5
-          call $rt:release_ref'1
+          call $rt:release_ref
           local.get $t7
-          call $rt:release_ref'1
+          call $rt:release_ref
           local.get $t9
-          call $rt:release_ref'1
+          call $rt:release_ref
           br 2
         end
         local.get $t5
@@ -446,11 +442,11 @@
           if
           else
             local.get $t5
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t7
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t9
-            call $rt:release_ref'1
+            call $rt:release_ref
             br 3
           end
           block
@@ -495,15 +491,15 @@
             local.set $t2
             local.set $t3
             local.get $t5
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t7
-            call $rt:release_ref'1
+            call $rt:release_ref
             local.get $t9
-            call $rt:release_ref'1
+            call $rt:release_ref
             br 3
           end
           local.get $t2
-          call $rt:release_ref'1
+          call $rt:release_ref
           i32.const 0
           local.set $t2
           i32.const 0
@@ -554,13 +550,13 @@
         if
         else
           local.get $t5
-          call $rt:release_ref'1
+          call $rt:release_ref
           local.get $t7
-          call $rt:release_ref'1
+          call $rt:release_ref
           local.get $t9
-          call $rt:release_ref'1
+          call $rt:release_ref
           local.get $t10
-          call $rt:release_ref'1
+          call $rt:release_ref
           br 2
         end
         i32.const 7
@@ -615,7 +611,7 @@
           end
         end
         local.get $provider0.vtable
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         local.set $t3
         i32.const 0
@@ -623,7 +619,7 @@
         i32.const 0
         local.set $provider0
         local.get $t2
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         local.set $t2
         i32.const 0
@@ -641,19 +637,19 @@
         br 0
       end
       local.get $t5
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t5
       i32.const 0
       local.set $t4
       local.get $t5
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t7
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t9
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t10
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t3
     local.get $t2
@@ -666,7 +662,7 @@
     global.set $stack
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $values i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $message.0'1 i32) (local $t3 i32) (local $message.1 i32) (local $value.1 i32) (local $message.0'2 i32) (local $value.0 i32)
-    ;; 10 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     block
       i32.const 4
       call $rt:map_seed
@@ -722,7 +718,7 @@
       i32.const 0
       local.set $t0
       local.get $values
-      i32.const 1396 ;; &vtable[rt:dyn_read]
+      i32.const 1404 ;; &vtable[rt:dyn_read]
       local.set $t0
       local.set $t1
       i32.const 0
@@ -789,7 +785,7 @@
       i32.const 0
       local.set $t1
       local.get $t0
-      i32.const 1400 ;; &vtable[rt:dyn_read]
+      i32.const 1408 ;; &vtable[rt:dyn_read]
       local.set $t1
       local.set $message.0'1
       i32.const 0
@@ -803,7 +799,7 @@
       i32.const 0
       local.set $t1
       block
-    ;; 11 |         println(home_dir().expect("home").expect("available home"))
+    ;; 9 |         println(home_dir().expect("home").expect("available home"))
         block
           block
             i32.const 0
@@ -880,7 +876,7 @@
           end
         end
         local.get $message.0'2
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         local.set $message.0'2
         i32.const 0
@@ -890,7 +886,7 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 12 |         println(config_dir().expect("config").expect("available config"))
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
         block
           block
             i32.const 1
@@ -967,7 +963,7 @@
           end
         end
         local.get $message.0'2
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         local.set $message.0'2
         i32.const 0
@@ -977,7 +973,7 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 13 |         println(cache_dir().expect("cache").expect("available cache"))
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
         block
           block
             i32.const 2
@@ -1054,7 +1050,7 @@
           end
         end
         local.get $message.0'1
-        call $rt:release_ref'1
+        call $rt:release_ref
         i32.const 0
         local.set $message.0'1
         i32.const 0
@@ -1064,631 +1060,21 @@
         local.get $provider0
         local.get $provider0.vtable
         call $"println[std.path.Path]"
-    ;; 10 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
       end
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t3
       i32.const 0
       local.set $t0
       local.get $t2
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t2
       i32.const 0
       local.set $values
     end
-  )
-  (func $windows_directory_root (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i64) (local $t9 i64)
-    block
-      block
-        block
-    ;; (no span)
-          local.get $t0
-          local.get $t1
-          call $rt:str_to_bytes
-          local.set $t2
-          br 0
-        end
-      end
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t3
-      local.get $t3
-      i32.const 2
-      i32.lt_u
-      local.set $t3
-      local.get $t3
-      if
-        local.get $t0
-        call $rt:release_ref'1
-        local.get $t2
-        call $rt:release_ref'2
-        i32.const 0
-        local.set $t3
-        br 1
-      end
-      i32.const 0
-      local.set $t3
-      local.get $t3
-      local.get $t2
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t2
-      local.get $t3
-      i32.const 1
-      i32.mul
-      i32.add
-      local.set $t3
-      local.get $t3
-      i32.load8_u $heap offset=16
-      local.set $t3
-      local.get $t3
-      i32.const 65
-      i32.ge_u
-      local.set $t4
-      local.get $t4
-      if
-        local.get $t3
-        i32.const 90
-        i32.le_u
-        local.set $t4
-      else
-        i32.const 0
-        local.set $t4
-      end
-      local.get $t4
-      i32.eqz
-      if
-        local.get $t3
-        i32.const 97
-        i32.ge_u
-        local.set $t4
-        local.get $t4
-        if
-          local.get $t3
-          i32.const 122
-          i32.le_u
-          local.set $t3
-        else
-          i32.const 0
-          local.set $t3
-        end
-      else
-        i32.const 1
-        local.set $t3
-      end
-      local.get $t3
-      if
-        i32.const 1
-        local.set $t3
-        local.get $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.mul
-        i32.add
-        local.set $t3
-        local.get $t3
-        i32.load8_u $heap offset=16
-        local.set $t3
-        local.get $t3
-        i32.const 58
-        i32.eq
-        local.set $t3
-      else
-        i32.const 0
-        local.set $t3
-      end
-      local.get $t3
-      if
-        local.get $t2
-        i32.load $heap offset=4
-        local.set $t3
-        local.get $t3
-        i32.const 2
-        i32.gt_u
-        local.set $t3
-        local.get $t3
-        if
-          i32.const 2
-          local.set $t3
-          local.get $t3
-          local.get $t2
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t2
-          local.get $t3
-          i32.const 1
-          i32.mul
-          i32.add
-          local.set $t3
-          local.get $t3
-          i32.load8_u $heap offset=16
-          local.set $t3
-          block
-            block
-              local.get $t3
-              i32.const 47
-              i32.eq
-              local.set $t1
-              local.get $t1
-              i32.eqz
-              if
-                local.get $t3
-                i32.const 92
-                i32.eq
-                local.set $t3
-              else
-                i32.const 1
-                local.set $t3
-              end
-              br 0
-            end
-          end
-        else
-          i32.const 0
-          local.set $t3
-        end
-        local.get $t0
-        call $rt:release_ref'1
-        local.get $t2
-        call $rt:release_ref'2
-        br 1
-      end
-      i32.const 0
-      local.set $t3
-      local.get $t3
-      local.get $t2
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic'2
-        unreachable
-      end
-      local.get $t2
-      local.get $t3
-      i32.const 1
-      i32.mul
-      i32.add
-      local.set $t3
-      local.get $t3
-      i32.load8_u $heap offset=16
-      local.set $t3
-      block
-        block
-          local.get $t3
-          i32.const 47
-          i32.eq
-          local.set $t4
-          local.get $t4
-          i32.eqz
-          if
-            local.get $t3
-            i32.const 92
-            i32.eq
-            local.set $t3
-          else
-            i32.const 1
-            local.set $t3
-          end
-          br 0
-        end
-      end
-      local.get $t3
-      i32.eqz
-      local.set $t3
-      local.get $t3
-      i32.eqz
-      if
-        i32.const 1
-        local.set $t3
-        local.get $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.mul
-        i32.add
-        local.set $t3
-        local.get $t3
-        i32.load8_u $heap offset=16
-        local.set $t3
-        block
-          block
-            local.get $t3
-            i32.const 47
-            i32.eq
-            local.set $t4
-            local.get $t4
-            i32.eqz
-            if
-              local.get $t3
-              i32.const 92
-              i32.eq
-              local.set $t3
-            else
-              i32.const 1
-              local.set $t3
-            end
-            br 0
-          end
-        end
-        local.get $t3
-        i32.eqz
-        local.set $t3
-      else
-        i32.const 1
-        local.set $t3
-      end
-      local.get $t3
-      if
-        local.get $t0
-        call $rt:release_ref'1
-        local.get $t2
-        call $rt:release_ref'2
-        i32.const 0
-        local.set $t3
-        br 1
-      end
-      i32.const 366 ;; &"\\\\?\\"
-      i32.const 4
-      local.set $t3
-      local.set $t4
-      block
-        block
-          local.get $t3
-          local.get $t1
-          i32.le_u
-          local.set $t5
-          local.get $t5
-          if
-            local.get $t0
-            local.get $t1
-            local.set $t5
-            local.set $t6
-            i32.const 0
-            local.set $t0
-            i32.const 0
-            local.set $t1
-            local.get $t4
-            local.get $t3
-            local.set $t1
-            local.set $t7
-            i32.const 0
-            local.set $t4
-            i32.const 0
-            local.set $t3
-            local.get $t6
-            local.get $t5
-            local.get $t7
-            local.get $t1
-            i32.const 0
-            call $bytes_match
-            local.set $t5
-          else
-            i32.const 0
-            local.set $t5
-          end
-          br 0
-        end
-      end
-      local.get $t4
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $t4
-      i32.const 0
-      local.set $t3
-      local.get $t0
-      call $rt:release_ref'1
-      i32.const 0
-      local.set $t0
-      i32.const 0
-      local.set $t1
-      local.get $t5
-      if
-        local.get $t0
-        call $rt:release_ref'1
-        local.get $t2
-        call $rt:release_ref'2
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t3
-      local.get $t3
-      i32.const 4
-      i32.ge_u
-      local.set $t3
-      local.get $t3
-      if
-        i32.const 2
-        local.set $t3
-        local.get $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.mul
-        i32.add
-        local.set $t3
-        local.get $t3
-        i32.load8_u $heap offset=16
-        local.set $t3
-        local.get $t3
-        i32.const 46
-        i32.eq
-        local.set $t3
-      else
-        i32.const 0
-        local.set $t3
-      end
-      local.get $t3
-      if
-        i32.const 3
-        local.set $t3
-        local.get $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.mul
-        i32.add
-        local.set $t3
-        local.get $t3
-        i32.load8_u $heap offset=16
-        local.set $t3
-        block
-          block
-            local.get $t3
-            i32.const 47
-            i32.eq
-            local.set $t1
-            local.get $t1
-            i32.eqz
-            if
-              local.get $t3
-              i32.const 92
-              i32.eq
-              local.set $t3
-            else
-              i32.const 1
-              local.set $t3
-            end
-            br 0
-          end
-        end
-      else
-        i32.const 0
-        local.set $t3
-      end
-      local.get $t3
-      if
-        local.get $t0
-        call $rt:release_ref'1
-        local.get $t2
-        call $rt:release_ref'2
-        i32.const 1
-        local.set $t3
-        br 1
-      end
-      i32.const 2
-      local.set $t3
-      local.get $t2
-      i32.load $heap offset=4
-      local.set $t1
-      block
-        loop
-          local.get $t3
-          local.get $t1
-          i32.lt_u
-          local.set $t4
-          local.get $t4
-          if
-            local.get $t3
-            local.set $t4
-            local.get $t4
-            local.get $t1
-            i32.ge_u
-            if
-              call $rt:panic'2
-              unreachable
-            end
-            local.get $t2
-            local.get $t4
-            i32.const 1
-            i32.mul
-            i32.add
-            local.set $t4
-            local.get $t4
-            i32.load8_u $heap offset=16
-            local.set $t4
-            block
-              block
-                local.get $t4
-                i32.const 47
-                i32.eq
-                local.set $t5
-                local.get $t5
-                i32.eqz
-                if
-                  local.get $t4
-                  i32.const 92
-                  i32.eq
-                  local.set $t4
-                else
-                  i32.const 1
-                  local.set $t4
-                end
-                br 0
-              end
-            end
-            local.get $t4
-            i32.eqz
-            local.set $t4
-          else
-            i32.const 0
-            local.set $t4
-          end
-          local.get $t4
-          if
-            local.get $t3
-            i32.const -2
-            i32.gt_u
-            if
-              call $rt:panic'3
-              unreachable
-            end
-            local.get $t3
-            i32.const 1
-            i32.add
-            local.set $t3
-          else
-            br 2
-          end
-          br 0
-        end
-      end
-      local.get $t3
-      i32.const 2
-      i32.gt_u
-      local.set $t1
-      local.get $t1
-      if
-        local.get $t2
-        i32.load $heap offset=4
-        local.set $t1
-        local.get $t1
-        i64.extend_i32_u
-        local.set $t8
-        local.get $t3
-        i64.extend_i32_u
-        local.set $t9
-        local.get $t8
-        local.get $t9
-        i64.sub
-        local.set $t8
-        local.get $t8
-        i64.const 4294967295
-        i64.gt_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t8
-        i32.wrap_i64
-        local.set $t1
-        local.get $t1
-        i32.const 1
-        i32.gt_u
-        local.set $t1
-      else
-        i32.const 0
-        local.set $t1
-      end
-      local.get $t1
-      if
-        local.get $t3
-        i32.const -2
-        i32.gt_u
-        if
-          call $rt:panic'3
-          unreachable
-        end
-        local.get $t3
-        i32.const 1
-        i32.add
-        local.set $t3
-        local.get $t3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic'2
-          unreachable
-        end
-        local.get $t2
-        local.get $t3
-        i32.const 1
-        i32.mul
-        i32.add
-        local.set $t3
-        local.get $t3
-        i32.load8_u $heap offset=16
-        local.set $t3
-        block
-          block
-            local.get $t3
-            i32.const 47
-            i32.eq
-            local.set $t1
-            local.get $t1
-            i32.eqz
-            if
-              local.get $t3
-              i32.const 92
-              i32.eq
-              local.set $t3
-            else
-              i32.const 1
-              local.set $t3
-            end
-            br 0
-          end
-        end
-        local.get $t3
-        i32.eqz
-        local.set $t3
-      else
-        i32.const 0
-        local.set $t3
-      end
-      local.get $t2
-      call $rt:release_ref'2
-      i32.const 0
-      local.set $t2
-      local.get $t0
-      call $rt:release_ref'1
-      local.get $t2
-      call $rt:release_ref'2
-    end
-    local.get $t3
   )
   (func $user_directory#1 (param $env i32) (param $t0 i32) (param $t1 i32) (param $ctx i32) (result i32 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; (no span)
@@ -1727,14 +1113,14 @@
       local.set $env
       local.set $t1
       local.get $ctx
-      call $rt:release_ref'1
+      call $rt:release_ref
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
     local.get $t1
     local.get $env
   )
-  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t7 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t9 i32) (local $t8 i32) (local $t2 i32) (local $t1 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32)
+  (func $user_directory_root (param $t3 i32) (param $t4 i32) (param $t5 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t7 i32) (local $t2 i32) (local $t1 i32) (local $t6 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1742,7 +1128,7 @@
     i32.const 16 ;; &"/"
     i32.lt_u
     if
-      call $rt:panic'1
+      call $rt:panic
       unreachable
     end
     global.get $stack
@@ -1772,29 +1158,19 @@
           block
             local.get $provider0.vtable
             if
-              local.get $provider0.vtable
-              local.get $provider0
-              local.set $t1
-              local.set $t5
-              i32.const 0
-              local.set $provider0.vtable
-              i32.const 0
-              local.set $provider0
-              i32.const 248
-              local.set $provider0.vtable
               block
                 block
-                  local.get $t1
+                  local.get $provider0
                   i32.const 0
                   i32.eq
-                  local.set $provider0
+                  local.set $t1
                   br 0
                 end
               end
-              local.get $provider0
+              local.get $t1
               i32.eqz
-              local.set $provider0
-              local.get $provider0
+              local.set $t1
+              local.get $t1
               if
                 br 2
               else
@@ -1806,25 +1182,31 @@
             unreachable
           end
           local.get $t5
-          call $retain
-          local.get $t5
-          local.get $t1
-          local.set $provider0
-          local.set $t6
-          local.get $t7
           if
-            local.get $t5
-            local.get $t1
-            local.set $t7
-            local.set $provider0.vtable
-            i32.const 0
-            local.set $t5
-            i32.const 0
-            local.set $t1
-            local.get $provider0.vtable
-            local.get $t7
-            call $windows_directory_root
-            local.set $t1
+            block
+              block
+                local.get $provider0.vtable
+                call $retain
+                local.get $provider0.vtable
+                local.get $provider0
+                call $prefix
+                local.set $t5
+                local.set $t1
+                local.set $t2
+                local.set $t6
+                local.get $t6
+                i32.const 0
+                i32.gt_u
+                local.set $t5
+                local.get $t5
+                if
+                else
+                  i32.const 0
+                  local.set $t2
+                end
+                br 0
+              end
+            end
           else
             block
               block
@@ -1834,115 +1216,107 @@
                 local.get $t0
                 i32.const 8
                 i32.add
-                local.set $t7
-                local.get $t7
-                local.get $t6
+                local.set $t5
+                local.get $t5
+                local.get $provider0.vtable
                 i32.store $heap
-                local.get $t7
+                local.get $t5
                 local.get $provider0
                 i32.store $heap offset=4
-                local.get $t7
+                local.get $t5
                 i32.const 16 ;; &"/"
                 i32.const 1
                 call $"impl string.starts_with"
-                local.set $t1
+                local.set $t2
                 i32.const 0
-                local.set $t7
+                local.set $t5
                 br 0
               end
             end
           end
-          local.get $t1
+          local.get $t2
           i32.eqz
-          local.set $t1
-          local.get $t1
+          local.set $t5
+          local.get $t5
           if
             local.get $t3
             local.get $t4
             local.set $provider0
-            local.set $t1
+            local.set $t5
             i32.const 0
             local.set $t3
             i32.const 0
             local.set $t4
             i32.const 3
-            local.get $t1
-            local.get $provider0
-            i32.const 876 ;; &"expected an absolute directory"
-            i32.const 30
-            local.set $t7
-            local.set $provider0.vtable
-            local.set $t2
-            local.set $t8
-            local.set $t9
-            local.get $t3
-            call $rt:release_ref'1
             local.get $t5
-            call $rt:release_ref'1
-            local.get $t6
-            call $rt:release_ref'1
+            local.get $provider0
+            i32.const 884 ;; &"expected an absolute directory"
+            i32.const 30
+            local.set $t5
+            local.set $t1
+            local.set $t2
+            local.set $t6
+            local.set $t7
+            local.get $provider0.vtable
+            call $rt:release_ref
+            i32.const 0
+            local.set $provider0.vtable
+            i32.const 0
+            local.set $provider0
+            local.get $t3
+            call $rt:release_ref
             br 3
           end
-          local.get $t6
-          local.get $provider0
-          local.set $t7
-          local.set $provider0.vtable
-          i32.const 0
-          local.set $t6
-          i32.const 0
-          local.set $provider0
+          local.get $provider0.vtable
+          call $retain
           i32.const 5
           local.get $provider0.vtable
-          local.get $t7
+          local.get $provider0
           i32.const 0
           i32.const 0
-          local.set $t7
-          local.set $provider0.vtable
+          local.set $t5
+          local.set $t1
           local.set $t2
-          local.set $t8
-          local.set $t9
+          local.set $t6
+          local.set $t7
           br 1
         end
         i32.const 0
         i32.const 0
-        local.set $t7
-        local.set $provider0.vtable
+        local.set $t5
+        local.set $t1
         i32.const 5
-        local.get $provider0.vtable
-        local.get $t7
+        local.get $t1
+        local.get $t5
         i32.const 0
         i32.const 0
-        local.set $t7
-        local.set $provider0.vtable
+        local.set $t5
+        local.set $t1
         local.set $t2
-        local.set $t8
-        local.set $t9
+        local.set $t6
+        local.set $t7
         br 0
       end
-      local.get $t5
-      call $rt:release_ref'1
+      local.get $provider0.vtable
+      call $rt:release_ref
       i32.const 0
-      local.set $t5
+      local.set $provider0.vtable
       i32.const 0
-      local.set $t1
+      local.set $provider0
       local.get $t3
-      call $rt:release_ref'1
+      call $rt:release_ref
       i32.const 0
       local.set $t3
       i32.const 0
       local.set $t4
       local.get $t3
-      call $rt:release_ref'1
-      local.get $t5
-      call $rt:release_ref'1
-      local.get $t6
-      call $rt:release_ref'1
+      call $rt:release_ref
     end
-    local.get $t9
-    local.get $t8
-    local.get $t2
-    local.get $provider0.vtable
     local.get $t7
+    local.get $t6
+    local.get $t2
+    local.get $t1
+    local.get $t5
     local.get $t0
     i32.const 16 ;; &"/"
     i32.add
@@ -1952,7 +1326,7 @@
 == @build: release checked program
 (module
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "skipped_test" (func $skipped_test))
   (import "fixture" "join" (func $join (param i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:map_seed" (func $rt:map_seed (result i64)))
@@ -1964,10 +1338,7 @@
   (import "fixture" "impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]" (func $"impl[T, E < Display] Result[T, E].expect[std.path.Path?, std.host.HostError]" (param i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "release_value[Result[std.path.Path?, std.host.HostError]]" (func $"release_value[Result[std.path.Path?, std.host.HostError]]" (param i32 i32 i32 i32 i32)))
   (import "fixture" "println[std.path.Path]" (func $"println[std.path.Path]" (param i32 i32 i32 i32)))
-  (import "fixture" "rt:str_to_bytes" (func $rt:str_to_bytes (param i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:panic" (func $rt:panic))
-  (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
+  (import "fixture" "prefix" (func $prefix (param i32 i32) (result i32 i32 i32 i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -2042,7 +1413,7 @@
           local.get $t1
           if
             local.get $t1
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -2073,7 +1444,7 @@
             local.get $t1
             if
               local.get $t1
-              call $rt:release_ref'1
+              call $rt:release_ref
             else
               call $skipped_test
             end
@@ -2104,7 +1475,7 @@
             local.get $t1
             if
               local.get $t1
-              call $rt:release_ref'1
+              call $rt:release_ref
             else
               call $skipped_test
             end
@@ -2118,7 +1489,7 @@
           local.get $t3
           if
             local.get $t3
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -2156,7 +1527,7 @@
           local.get $t1
           if
             local.get $t1
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -2189,7 +1560,7 @@
         local.get $provider0
         if
           local.get $provider0
-          call $rt:release_ref'1
+          call $rt:release_ref
         else
           call $skipped_test
         end
@@ -2208,7 +1579,7 @@
         local.get $t1
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         else
           call $skipped_test
         end
@@ -2239,7 +1610,7 @@
           local.get $t1
           if
             local.get $t1
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -2270,7 +1641,7 @@
           local.get $t1
           if
             local.get $t1
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
@@ -2284,7 +1655,7 @@
         local.get $provider0
         if
           local.get $provider0
-          call $rt:release_ref'1
+          call $rt:release_ref
         else
           call $skipped_test
         end
@@ -2322,7 +1693,7 @@
         local.get $t1
         if
           local.get $t1
-          call $rt:release_ref'1
+          call $rt:release_ref
         else
           call $skipped_test
         end
@@ -2359,7 +1730,7 @@
       local.get $provider1
       if
         local.get $provider1
-        call $rt:release_ref'1
+        call $rt:release_ref
       else
         call $skipped_test
       end
@@ -2369,7 +1740,7 @@
     local.get $t1
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
@@ -2380,7 +1751,7 @@
     local.get $t4
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $message.0 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t5 i32) (local $t4 i32) (local $t3 i32) (local $value.0 i32) (local $value.1 i32)
-    ;; 10 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     i32.const 4
     call $rt:map_seed
     call $rt:map_table
@@ -2443,12 +1814,12 @@
     local.tee $t1
     local.get $message.0
     i32.store $heap
-    ;; 11 |         println(home_dir().expect("home").expect("available home"))
+    ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t1
-    i32.const 1400 ;; &vtable[rt:dyn_read]
+    i32.const 1408 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1396 ;; &vtable[rt:dyn_read]
+    i32.const 1404 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2
@@ -2494,19 +1865,19 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 12 |         println(config_dir().expect("config").expect("available config"))
+    ;; 10 |         println(config_dir().expect("config").expect("available config"))
     local.get $value.0
     if
       local.get $value.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
     i32.const 1
     local.get $t1
-    i32.const 1400 ;; &vtable[rt:dyn_read]
+    i32.const 1408 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1396 ;; &vtable[rt:dyn_read]
+    i32.const 1404 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2
@@ -2552,19 +1923,19 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 13 |         println(cache_dir().expect("cache").expect("available cache"))
+    ;; 11 |         println(cache_dir().expect("cache").expect("available cache"))
     local.get $value.0
     if
       local.get $value.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
     i32.const 2
     local.get $t1
-    i32.const 1400 ;; &vtable[rt:dyn_read]
+    i32.const 1408 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1396 ;; &vtable[rt:dyn_read]
+    i32.const 1404 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2
@@ -2610,401 +1981,28 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[std.path.Path]"
-    ;; 10 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+    ;; 8 |     $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
     local.get $value.0
     if
       local.get $value.0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
     local.get $t1
     if
       local.get $t1
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
     local.get $t0
     if
       local.get $t0
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
-  )
-  (func $windows_directory_root (param $t0 i32) (param $t1 i32) (result i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
-    ;; (no span)
-    local.get $t0
-    local.get $t1
-    call $rt:str_to_bytes
-    local.tee $t2
-    i32.load $heap offset=4
-    i32.const 2
-    i32.lt_u
-    if
-      local.get $t2
-      if
-        local.get $t2
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t2
-          call $rt:release_ref'2
-        else
-          call $skipped_test
-        end
-      else
-        call $skipped_test
-      end
-      i32.const 0
-      return
-    end
-    i32.const 0
-    local.get $t2
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    block
-      block
-        local.get $t2
-        i32.load8_u $heap offset=16
-        local.tee $t3
-        i32.const 65
-        i32.ge_u
-        if
-          local.get $t3
-          i32.const 90
-          i32.le_u
-          br_if 1
-        end
-        local.get $t3
-        i32.const 97
-        i32.ge_u
-        i32.eqz
-        br_if 1
-        local.get $t3
-        i32.const 122
-        i32.le_u
-        i32.eqz
-        br_if 1
-      end
-      i32.const 1
-      local.get $t2
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.load8_u $heap offset=17
-      i32.const 58
-      i32.eq
-      if
-        local.get $t2
-        i32.load $heap offset=4
-        i32.const 2
-        i32.gt_u
-        if
-          i32.const 2
-          local.get $t2
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t2
-          i32.load8_u $heap offset=18
-          local.tee $t4
-          i32.const 47
-          i32.eq
-          i32.eqz
-          if (result i32)
-            local.get $t4
-            i32.const 92
-            i32.eq
-          else
-            i32.const 1
-          end
-          local.set $t4
-        end
-        local.get $t2
-        if
-          local.get $t2
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $t2
-            call $rt:release_ref'2
-          else
-            call $skipped_test
-          end
-        else
-          call $skipped_test
-        end
-        local.get $t4
-        return
-      end
-    end
-    i32.const 0
-    local.get $t2
-    i32.load $heap offset=4
-    i32.ge_u
-    if
-      call $rt:panic
-      unreachable
-    end
-    local.get $t2
-    i32.load8_u $heap offset=16
-    local.tee $t4
-    i32.const 47
-    i32.eq
-    i32.eqz
-    if (result i32)
-      local.get $t4
-      i32.const 92
-      i32.eq
-    else
-      i32.const 1
-    end
-    local.set $t4
-    block
-      local.get $t4
-      if
-        i32.const 1
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t2
-        i32.load8_u $heap offset=17
-        local.tee $t4
-        i32.const 47
-        i32.eq
-        br_if 1
-        local.get $t4
-        i32.const 92
-        i32.eq
-        br_if 1
-      end
-      local.get $t2
-      if
-        local.get $t2
-        i32.const 8
-        i32.sub
-        i32.load $heap
-        if
-          local.get $t2
-          call $rt:release_ref'2
-        else
-          call $skipped_test
-        end
-      else
-        call $skipped_test
-      end
-      i32.const 0
-      return
-    end
-    i32.const 366 ;; &"\\\\?\\"
-    local.set $t4
-    i32.const 4
-    local.get $t1
-    i32.le_u
-    if
-      local.get $t0
-      local.get $t1
-      local.get $t4
-      i32.const 4
-      i32.const 0
-      call $bytes_match
-      if
-        local.get $t2
-        if
-          local.get $t2
-          i32.const 8
-          i32.sub
-          i32.load $heap
-          if
-            local.get $t2
-            call $rt:release_ref'2
-          else
-            call $skipped_test
-          end
-        else
-          call $skipped_test
-        end
-        i32.const 1
-        return
-      end
-    end
-    local.get $t2
-    i32.load $heap offset=4
-    i32.const 4
-    i32.ge_u
-    if
-      i32.const 2
-      local.get $t2
-      i32.load $heap offset=4
-      i32.ge_u
-      if
-        call $rt:panic
-        unreachable
-      end
-      local.get $t2
-      i32.load8_u $heap offset=18
-      i32.const 46
-      i32.eq
-      if
-        i32.const 3
-        local.get $t2
-        i32.load $heap offset=4
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        block
-          local.get $t2
-          i32.load8_u $heap offset=19
-          local.tee $t0
-          i32.const 47
-          i32.eq
-          i32.eqz
-          if
-            local.get $t0
-            i32.const 92
-            i32.eq
-            i32.eqz
-            br_if 1
-          end
-          local.get $t2
-          if
-            local.get $t2
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $t2
-              call $rt:release_ref'2
-            else
-              call $skipped_test
-            end
-          else
-            call $skipped_test
-          end
-          i32.const 1
-          return
-        end
-      end
-    end
-    i32.const 2
-    local.set $t0
-    local.get $t2
-    i32.load $heap offset=4
-    local.set $t1
-    block
-      loop
-        local.get $t0
-        local.get $t1
-        i32.lt_u
-        i32.eqz
-        br_if 1
-        local.get $t0
-        local.get $t1
-        i32.ge_u
-        if
-          call $rt:panic
-          unreachable
-        end
-        local.get $t2
-        local.get $t0
-        i32.add
-        i32.load8_u $heap offset=16
-        local.tee $t4
-        i32.const 47
-        i32.eq
-        br_if 1
-        local.get $t4
-        i32.const 92
-        i32.eq
-        br_if 1
-        local.get $t0
-        i32.const 1
-        i32.add
-        local.set $t0
-        br 0
-      end
-    end
-    block
-      local.get $t0
-      i32.const 2
-      i32.gt_u
-      if
-        local.get $t2
-        i32.load $heap offset=4
-        local.get $t0
-        i32.sub
-        i32.const 1
-        i32.gt_u
-        if
-          local.get $t0
-          i32.const 1
-          i32.add
-          local.tee $t5
-          local.get $t2
-          i32.load $heap offset=4
-          i32.ge_u
-          if
-            call $rt:panic
-            unreachable
-          end
-          local.get $t2
-          local.get $t5
-          i32.add
-          i32.load8_u $heap offset=16
-          local.tee $t5
-          i32.const 47
-          i32.eq
-          i32.eqz
-          if (result i32)
-            local.get $t5
-            i32.const 92
-            i32.eq
-          else
-            i32.const 1
-          end
-          i32.eqz
-          local.set $t5
-          br 2
-        end
-      end
-    end
-    local.get $t2
-    if
-      local.get $t2
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $t2
-        call $rt:release_ref'2
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $t5
   )
   (func $user_directory_root (param $t0 i32) (param $t1 i32) (param $t4 i32) (param $provider0 i32) (param $provider0.vtable i32) (result i32 i32 i32 i32 i32) (local $t3 i32) (local $t2 i32)
     ;; (no span)
@@ -3034,9 +2032,17 @@
         local.set $t3
         local.get $t4
         if (result i32)
-          local.get $provider0.vtable
-          local.get $provider0
-          call $windows_directory_root
+          local.get $t3
+          local.get $t2
+          call $prefix
+          drop
+          drop
+          local.set $t4
+          if (result i32)
+            local.get $t4
+          else
+            i32.const 0
+          end
         else
           local.get $t3
           local.get $t2
@@ -3049,14 +2055,14 @@
           local.get $provider0.vtable
           if
             local.get $provider0.vtable
-            call $rt:release_ref'1
+            call $rt:release_ref
           else
             call $skipped_test
           end
           i32.const 3
           local.get $t0
           local.get $t1
-          i32.const 876 ;; &"expected an absolute directory"
+          i32.const 884 ;; &"expected an absolute directory"
           i32.const 30
           return
         end
@@ -3077,7 +2083,7 @@
     local.get $provider0.vtable
     if
       local.get $provider0.vtable
-      call $rt:release_ref'1
+      call $rt:release_ref
     else
       call $skipped_test
     end
