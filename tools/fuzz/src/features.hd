@@ -390,7 +390,7 @@ fn counted_dyn(serial: usize, a: string, b: string, c: string, rng: *mut Rng) ->
     lamp_${serial} := box(Lamp.Dark)
     let value_${serial} = 0i64
     for round_${serial} in 0..${rounds}:
-        value_${serial} = value_${serial}.wrapping_add(feed(tally_${serial}, ${b}.wrapping_add(i64(round_${serial}))))
+        value_${serial} = value_${serial}.wrapping_add(feed(tally_${serial}, (${b}).wrapping_add(i64(round_${serial}))))
         value_${serial} = value_${serial}.wrapping_add(feed(lamp_${serial}, ${c}))
     kept_${serial} := purse_${serial}.holder()
     kept_${serial}.tally.add(${c})

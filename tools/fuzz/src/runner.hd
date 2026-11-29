@@ -348,7 +348,9 @@ pub fn main() -> void \$ Console:
     preflight := trial!(options.hd, options.directory, probe)?
     if preflight.rejected || preflight.difference:
         return .Err(
-            RunError.Setup("three-profile preflight on Wasmtime and Node failed:\n${preflight.details}"),
+            RunError.Setup(
+                "three-profile preflight on Wasmtime and Node failed:\n${preflight.details}",
+            ),
         )
     started := monotonic()
     let mut seen: Map[string, bool] = {}
