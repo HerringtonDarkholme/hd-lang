@@ -1,0 +1,20 @@
+# test: a closure that shares a changed local's cell solves a type parameter; a program whose closure at the same place copies its capture builds its own instance
+# Rules: fn.closure.own-type, fn.generic.call-list.
+# expect-stdout: 5
+use std.ops.Fn
+
+struct Scaler:
+    factor: i64
+
+impl Scaler:
+    fn through[F < Fn[(i64,), i64]](&self, body: F) -> i64:
+        body(self.factor)
+
+fn scaled() -> i64:
+    let offset = 1i64
+    offset += 1
+    scaler := Scaler { factor: 3 }
+    scaler.through(fn(n: i64) -> i64: n + offset)
+
+pub fn main() -> void $ Console:
+    println(scaled())

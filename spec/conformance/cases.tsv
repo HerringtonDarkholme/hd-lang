@@ -7545,6 +7545,8 @@ std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
 std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.create.chunks
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-closure-sharing-a-cell-solves-a-type-parameter.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-closure-copying-its-capture-solves-a-type-parameter.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
 lang/functions/closure-types/an-explicit-type-argument-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed
 lang/functions/closure-types/a-closure-value-calls-as-its-signature.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.call

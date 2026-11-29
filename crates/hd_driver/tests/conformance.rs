@@ -2664,6 +2664,30 @@ fn a_lifted_instance_unit_stored_by_one_program_is_emitted_again_alike() {
     }
 }
 
+/// A closure type's layout is its owner body's captures, each a value or
+/// a shared cell, which the type's canon leaves out. The two cases' `scaled`
+/// each pass their one closure to `through`, one sharing a changed local's
+/// cell and one copying it, so the second case's `through` instance has the
+/// first one's key but not its code: its unit key holds the closure's
+/// representation, so it is emitted again, not taken (lane 363's fuzzer).
+#[test]
+fn a_closure_type_argument_keys_its_unit_by_its_captures_layout() {
+    let store = new_store();
+    let paths = [
+        "lang/functions/closure-types/a-closure-sharing-a-cell-solves-a-type-parameter.hd",
+        "lang/functions/closure-types/a-closure-copying-its-capture-solves-a-type-parameter.hd",
+    ];
+    for (i, path) in paths.into_iter().enumerate() {
+        let case = suite_case(path, 970 + i);
+        let fixture = Fixture {
+            checked: true,
+            ..fixture(&case).expect("suite fixture")
+        };
+        let verdict = runtime_case(&case, &fixture, &store, (1 << 40) + 970 + i);
+        assert_eq!(verdict, Verdict::Pass, "{path}");
+    }
+}
+
 /// A case of the suite's own fixture `path`, for the runner's own tests.
 fn suite_case(path: &str, serial: usize) -> Case {
     Case {
