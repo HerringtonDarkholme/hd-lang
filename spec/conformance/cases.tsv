@@ -7563,6 +7563,7 @@ lang/functions/closure-types/a-recursive-closure-keeps-its-fn-type.hd	runtime	ac
 lang/functions/closure-types/closures-in-default-values-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/closures-in-generic-local-functions-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/closures-in-generic-local-functions-of-a-trait-method-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/closures-in-generic-local-functions-beside-a-sibling-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-call-through-a-closure-value-keeps-its-arguments-lifetime.hd	type	reject:local-reference-outlives-local	lang/07-functions.md#r-fn.type.lifetime.call
 lang/functions/closure-types/a-closure-returning-a-reference-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-suspending-closure-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type

@@ -3427,6 +3427,23 @@ impl Cx<'_> {
                     let Ok(k) = u16::try_from(k) else {
                         return err("a closure type's sub-body past the sub-body limit");
                     };
+                    // One in a generic local function names only the
+                    // parameters in scope there; its instance is the
+                    // lifted function's, keyed by [`lifted_args`].
+                    let scopes = self
+                        .local_scopes
+                        .entry(owner)
+                        .or_insert_with(|| Arc::new(env.local_scopes(owner)))
+                        .clone();
+                    let at = match scopes.get(usize::from(k)) {
+                        Some(around) if !around.is_empty() => {
+                            let Some(at) = lifted_args(pool, env, owner, at, around, 0, &[]) else {
+                                return err("a closure type's argument outside its owner's");
+                            };
+                            at
+                        }
+                        _ => at,
+                    };
                     let key = self.push_specialized(owner, Sub::Body(k), at, &[], &[], id)?;
                     reps.hash(key);
                     calls.insert(ix, Target::KnownClosure(key));

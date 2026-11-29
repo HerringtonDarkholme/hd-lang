@@ -1947,9 +1947,13 @@ impl Ck<'_, '_> {
     /// its own instance's arguments (a default's owner, as
     /// `hd_mono::ProgramEnv::generics_owner` says), then, inside a generic
     /// local function, the owner's parameters through the innermost such
-    /// function's own, as `hd_mono::lifted_args` keys the lifted function's
-    /// instance. Inner functions number their parameters after the outer
-    /// ones', so the innermost one's last parameter ends the list.
+    /// function's own. Inner functions number their parameters after the
+    /// outer ones', so the innermost one's last parameter ends the list.
+    /// A sibling function's parameter, which the closure cannot name, is
+    /// `void`: as rustc keys `walk::<&str>::{closure#0}` by its parent's
+    /// arguments alone, the type names only the parameters in scope, so an
+    /// instance's closure type is closed. Collection keys the instance by
+    /// `hd_mono::lifted_args` of these arguments.
     /// Cost: O(the owner's generics and the local functions' parameters).
     fn closure_args(&self) -> TyList {
         let (pool, lookup, owner) = (self.pool(), self.cx.lookup, self.gen_owner);
@@ -1972,11 +1976,18 @@ impl Ck<'_, '_> {
         let declared = it.map_or(0, |it| {
             it.sig().map_or(it.generics.len(), |s| s.generics.len())
         });
-        let local = self
-            .generic_sources
-            .last()
-            .map_or(0, |g| usize::from(g.first) + g.params.len());
-        out.extend((0..declared.max(local)).map(|i| param(owner, i)));
+        let ranges = self.generic_sources.iter().map(|g| {
+            let first = usize::from(g.first);
+            first..first + g.params.len()
+        });
+        let local = ranges.clone().next_back().map_or(0, |r| r.end);
+        out.extend((0..declared.max(local)).map(|i| {
+            if i < declared || ranges.clone().any(|r| r.contains(&i)) {
+                param(owner, i)
+            } else {
+                Ty::VOID
+            }
+        }));
         pool.list(&out)
     }
 

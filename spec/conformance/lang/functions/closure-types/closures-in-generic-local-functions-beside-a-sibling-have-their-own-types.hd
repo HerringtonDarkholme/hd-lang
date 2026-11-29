@@ -1,0 +1,48 @@
+# test: a closure in a generic local function declared after or before another one, nested, called directly, in a generic method, and recursing, has its own type that names only the parameters in scope
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: 106 3:x 2:q|q 7:x 5:2.5 <e 1>{1 e} c7
+use std.ops.Fn
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+fn depth() -> i32:
+    floor := +100
+    fn down[U](tag: U, n: i32) -> i32:
+        if n == 0: 0 else: 1 + down(tag, n - 1)
+    fn walk[U < 'static](tag: U, n: i32) -> i32:
+        if n == 0: floor else: [n].map(fn(x: &i32) -> i32: walk(tag, x - 1))[0]
+    down("x", 4) + down(true, 2) + walk("go", 3)
+
+fn siblings() -> string:
+    fn first[A < Display & 'static](a: A) -> string:
+        f := fn(): "3:$a"
+        f()
+    fn second[B < Display & 'static](b: B) -> string:
+        g := fn(): "2:$b"
+        h := fn(): apply(g) + "|$b"
+        h()
+    fn third[D < Display & 'static](d: D) -> string:
+        apply(fn(): "7:$d")
+    "${first("x")} ${second("q")} ${third("x")}"
+
+struct Box[T]:
+    item: T
+
+impl[T < Display & 'static] Box[T]:
+    fn show[U < Display & 'static](self, extra: U) -> string:
+        fn skip[V](v: V) -> i32:
+            1
+        fn both[W < Display & 'static](w: W, u: U) -> string:
+            fn deep[X < Display & 'static](x: X, w: W) -> string:
+                apply(fn(): "{$w $x}")
+            apply(fn(): "<$u $w>") + deep(u, w)
+        "${self.item} ${both(skip(true), extra)}"
+
+pub fn main() -> void $ Console:
+    fn last[S < Display & 'static](s: S) -> string:
+        apply(fn(): "c$s")
+    fn unused[R](r: R) -> R:
+        r
+    b := Box { item: "5:2.5" }
+    println("${depth()} ${siblings()} ${b.show("e")} ${last(unused(+7))}")
