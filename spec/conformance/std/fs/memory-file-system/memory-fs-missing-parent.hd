@@ -1,5 +1,5 @@
 # test: all five entry creators require an existing destination parent
-# Spec std/fs: std-fs.memory.destination-parent, std-fs.memory.explicit-directories.
+# Spec std/fs: std-fs.memory.destination-parent, std-fs.memory.dialect-directories.
 use std.fs.{
     FsError,
     FsRead,

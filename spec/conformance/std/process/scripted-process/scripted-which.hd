@@ -1,0 +1,68 @@
+# test: scripted executable lookup is scoped, ordered, and independent of execution.
+# Spec: std-process.which.default, std-process.scripted.which, std-process.scripted.which-repeat, std-process.scripted.which-received.
+use std.process.{
+    Process,
+    ChildProcess,
+    ProcessError,
+    ProcessOutput,
+    ScriptedProcess,
+    Command,
+    which,
+}
+use std.path.Path
+
+struct ExistingProcess: pass
+
+impl Process for ExistingProcess:
+    fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
+        .Err(.NotGranted)
+    fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
+        .Err(.NotGranted)
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+        .Err(.NotGranted)
+
+tests:
+    it("an existing provider inherits the absent-lookup default"):
+        $.with(Process=box(ExistingProcess {})):
+            assert_equal(which!("hd"), .Ok(.None))
+    it("lookup answers preserve their path, absence, and typed errors"):
+        script := ScriptedProcess::new()
+        script.reply_which("hd", .Ok(.Some(Path("bin/hd"))))
+        script.reply_which("hd", .Ok(.None))
+        script.reply_which("hd", .Err(.NotGranted))
+        $.with(Process=script):
+            assert_equal(which!("hd"), .Ok(.Some(Path("bin/hd"))))
+            assert_equal(which!("hd"), .Ok(.None))
+            assert_equal(which!("hd"), .Err(ProcessError.NotGranted))
+            assert_equal(which!("hd"), .Err(ProcessError.NotGranted))
+        assert_equal(script.received_which(), ["hd", "hd", "hd", "hd"])
+        assert_equal(script.received(), [])
+        assert_equal(script.received_status(), [])
+
+    it("an unconfigured lookup is absent and does not consume run answers"):
+        script := ScriptedProcess::new()
+        script.reply("hd", .Ok(ProcessOutput { stdout: "ran" }))
+        $.with(Process=script):
+            assert_equal(which!("hd"), .Ok(.None))
+            assert_equal(Command::new("hd").run!().expect("run").stdout, "ran")
+
+    it("new replies are not skipped after the last answer has repeated"):
+        script := ScriptedProcess::new()
+        script.reply_which("hd", .Ok(.Some(Path("first"))))
+        $.with(Process=script):
+            for _ in 0..1000:
+                assert_equal(which!("hd"), .Ok(.Some(Path("first"))))
+        script.reply_which("hd", .Ok(.Some(Path("second"))))
+        script.reply_which("hd", .Ok(.Some(Path("third"))))
+        $.with(Process=script):
+            assert_equal(which!("hd"), .Ok(.Some(Path("second"))))
+            assert_equal(which!("hd"), .Ok(.Some(Path("third"))))
+
+    it("a returned path can be passed to Command without a different lookup name"):
+        script := ScriptedProcess::new()
+        path := Path("bin/hd")
+        script.reply_which("hd", .Ok(.Some(path)))
+        script.reply(string(path), .Ok(ProcessOutput { stdout: "found" }))
+        $.with(Process=script):
+            found := which!("hd").expect("lookup").expect("present")
+            assert_equal(Command::new(string(found)).run!().expect("run").stdout, "found")

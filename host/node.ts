@@ -35,7 +35,7 @@ import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-fil
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
 import { fsProviders } from "./node-fs.ts";
-import { spawnProvider } from "./node-spawn.ts";
+import { spawnProvider, waitForProcess } from "./node-spawn.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
@@ -95,7 +95,7 @@ const {
 const { MessageChannel, Worker, receiveMessageOnPort } =
   process.getBuiltinModule("node:worker_threads");
 const { availableParallelism, platform, tmpdir } = process.getBuiltinModule("node:os");
-const { dirname, join, resolve, sep } = process.getBuiltinModule("node:path");
+const { dirname, join, resolve, sep, isAbsolute } = process.getBuiltinModule("node:path");
 
 export { Deadlock, EndCase, panicOfReport, PROGRAM_TIME_LIMIT, reportIn, timeLimitReport };
 export { fileOperation, resolvePath, validHost };
@@ -899,64 +899,79 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     const { program, args, cwd, env: childEnv } = prepared.value;
     // `Piped` is the capture `run!` makes anyway (std-process.stdio.piped).
     const captured = (to: Dynamic) => (to?.tag === "Piped" ? null : (to ?? null));
-    const { ok: operation } = processClient.call({
-      op: "wait_start",
-      launcher: env.processLauncher ?? null,
-      program,
-      args,
-      cwd,
-      env: childEnv,
-      input: text,
-      inherit,
-      stdout: captured(stdout),
-      stderr: captured(stderr),
-      timeout: ms,
-    });
-    let result: Dynamic = null;
-    const poll = () => {
-      const outcome = processClient.call({ op: "wait_poll", operation });
-      if (outcome.pending) {
-        return false;
-      }
-      result = outcome;
-      return true;
-    };
-    const finish = () => processClient.call({ op: "wait_finish", operation });
-    const output = () => {
-      if (result.timeout) {
-        throw new TimeLimit();
-      }
-      if (result.error) {
-        const { code, message } = result.error;
-        if (code === "ENOENT") {
-          return Err({ tag: "NotFound", program: name });
-        }
-        if (code === "EACCES" || code === "EPERM") {
-          return Err({ tag: "PermissionDenied", program: name });
-        }
-        return Err({ tag: "Other", message });
-      }
-      return Ok(
-        inherit
-          ? result.ok.status
-          : { ...result.ok, signal: result.ok.signal ?? null, program: name },
-      );
-    };
-    if (poll()) {
-      finish();
-      return output();
-    }
-    return pendingOperation(
-      poll,
-      output,
-      () => processClient.cancel({ op: "wait_abort", operation }),
-      () => {
-        finish();
+    return waitForProcess(
+      processClient,
+      {
+        op: "wait_start",
+        launcher: env.processLauncher ?? null,
+        program,
+        args,
+        cwd,
+        env: childEnv,
+        input: text,
+        inherit,
+        stdout: captured(stdout),
+        stderr: captured(stderr),
+        timeout: ms,
       },
-      (ready) => processClient.subscribe(operation, ready),
+      (result: Dynamic) => {
+        if (result.timeout) {
+          throw new TimeLimit();
+        }
+        if (result.error) {
+          const { code, message } = result.error;
+          if (code === "ENOENT") {
+            return Err({ tag: "NotFound", program: name });
+          }
+          if (code === "EACCES" || code === "EPERM") {
+            return Err({ tag: "PermissionDenied", program: name });
+          }
+          return Err({ tag: "Other", message });
+        }
+        return Ok(
+          inherit
+            ? result.ok.status
+            : { ...result.ok, signal: result.ok.signal ?? null, program: name },
+        );
+      },
     );
   };
   return {
+    which: (name: string) => {
+      if (!grant.coversName("Process", name)) {
+        return Err({ tag: "NotGranted" });
+      }
+      const bad = refusal(name, [], [], null);
+      if (bad) {
+        return bad;
+      }
+      if (name === "") {
+        return Ok(null);
+      }
+      if (env.programs) {
+        return Ok(env.programs[name] ? name : null);
+      }
+      return waitForProcess(
+        processClient,
+        {
+          op: "which_start",
+          program: name,
+          cwd: isAbsolute(name) ? "" : process.cwd(),
+          env: childEnvironment([]),
+        },
+        (result: Dynamic) => {
+          if (!result.error) {
+            return Ok(result.path);
+          }
+          const { code, message } = result.error;
+          return Err(
+            code === "EACCES" || code === "EPERM"
+              ? { tag: "PermissionDenied", program: name }
+              : { tag: "Other", message },
+          );
+        },
+      );
+    },
     run: (command: Dynamic) => run(false, command),
     status: (command: Dynamic) => run(true, command),
     ...spawnProvider({

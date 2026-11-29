@@ -57,3 +57,6 @@ std.process.ScriptedProcess.spawned  pub fn spawned(&self) -> List[SpawnRecord] 
 std.process.ScriptedProcess.reply_status  pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void  -- Queues an inherited-stdio status answer, repeating the last answer.
 std.process.ScriptedProcess.received_status  pub fn received_status(&self) -> List[Command]  -- The inherited-stdio commands, including failed starts, in call order.
 std.process.ScriptedProcess.received  pub fn received(&self) -> List[Command]  -- The commands the provider ran, in order, including those it answered with `NotFound`.
+std.process.which  pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process  -- Resolves a program through the covering Process provider without starting it.
+std.process.ScriptedProcess.reply_which  pub fn reply_which(&mut self, name: string, result: Result[Path?, ProcessError]) -> void  -- Queues a lookup answer, repeating its last value until more are supplied.
+std.process.ScriptedProcess.received_which  pub fn received_which(&self) -> List[string]  -- The program names looked up, including missing and refused answers.

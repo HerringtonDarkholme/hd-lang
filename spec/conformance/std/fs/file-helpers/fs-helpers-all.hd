@@ -51,6 +51,7 @@ tests:
                 .Ok(
                     .Some(
                         Entry {
+                            name: "a.txt",
                             path: Path("a.txt"),
                             kind: EntryKind.File,
                             size: 3,

@@ -3,7 +3,8 @@
 // commit or cancel an operation; completion never posts unsolicited replies.
 import { serve, notifyResult } from "./worker-control.ts";
 import { closeSpawned, spawnControl } from "./process-spawn.ts";
-import type { Pending, SpawnControl } from "./process-spawn.ts";
+import { executableSearch } from "./process-path.ts";
+import type { Pending, SpawnControl, SpawnRequest } from "./process-spawn.ts";
 import type { Flag } from "./worker-control.ts";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -50,7 +51,9 @@ interface ProcessStartRequest {
 
 type ProcessControlRequest =
   | ProcessStartRequest
-  | SpawnControl
+  | Exclude<SpawnControl, SpawnRequest>
+  | (Omit<SpawnRequest, "op"> & { op: "spawn_start" })
+  | { op: "which_start"; program: string; cwd: string; env: NodeJS.ProcessEnv }
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
   | { op: "close" };
 
@@ -485,16 +488,96 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
   return state;
 }
 
+// Lookup is asynchronous in the existing process worker. Cancellation before
+// it completes prevents a child start; a completed, unclaimed spawn is owned
+// by the operation's abort until finish transfers it to the guest handle.
+function search(
+  request: { program: string; cwd: string; env: NodeJS.ProcessEnv },
+  start: (path: string | null, own: (abort: () => void) => void) => Promise<unknown>,
+): Pending {
+  let cancelled = false;
+  let abortChild = () => {};
+  const state: Pending = {
+    result: null,
+    abort: () => {
+      cancelled = true;
+      abortChild();
+    },
+  };
+  void executableSearch(request.program, request.cwd, request.env)
+    .then(async (path) => {
+      if (cancelled) {
+        return;
+      }
+      const result = await start(path, (abort) => {
+        abortChild = abort;
+      });
+      if (!cancelled) {
+        state.result = result;
+      }
+    })
+    .catch((error) => {
+      if (!cancelled) {
+        state.result = failure(error);
+      }
+    });
+  return state;
+}
+const absent = (): never => {
+  throw Object.assign(new Error("program not found"), { code: "ENOENT" });
+};
+const register = (state: Pending): { ok: number } => {
+  const operation = nextOperation++;
+  operations.set(
+    operation,
+    notifyResult(state, workerData as ProcessWorkerData, `wait:${operation}`),
+  );
+  return { ok: operation };
+};
+
+function startSpawnSearch(request: Extract<ProcessControlRequest, { op: "spawn_start" }>): {
+  ok: number;
+} {
+  return register(
+    search(request, async (path, own) => {
+      const started = spawnControl(
+        { ...request, op: "spawn", program: path ?? absent() },
+        register,
+      );
+      if (record(started) && typeof started.ok === "number") {
+        const child = started.ok;
+        own(() => {
+          spawnControl({ op: "child_release", child }, register);
+        });
+      }
+      return started;
+    }),
+  );
+}
+function startRunSearch(request: ProcessStartRequest): { ok: number } {
+  // Preserve the existing missing-launcher refusal before any lookup.
+  // beginOwnedProcess returns immediately here and starts no child.
+  if ((process.platform === "win32" || request.inherit) && !request.launcher) {
+    return register(begin(request));
+  }
+  return register(
+    search(request, async (path, own) => {
+      const child = begin({ ...request, program: path ?? absent() });
+      own(child.abort);
+      await child.closed;
+      return child.result;
+    }),
+  );
+}
+
 const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> => {
   switch (request.op) {
-    case "wait_start": {
-      const operation = nextOperation++;
-      operations.set(
-        operation,
-        notifyResult(begin(request), workerData as ProcessWorkerData, `wait:${operation}`),
-      );
-      return { ok: operation };
-    }
+    case "which_start":
+      return register(search(request, async (path) => ({ path })));
+    case "spawn_start":
+      return startSpawnSearch(request);
+    case "wait_start":
+      return startRunSearch(request);
     case "wait_poll": {
       const state = operations.get(request.operation);
       if (!state) {
@@ -516,6 +599,9 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
       return { ok: null };
     case "close": {
       closeSpawned();
+      for (const state of operations.values()) {
+        state.abort();
+      }
       const waiting = [...children];
       for (const state of waiting) {
         state.abort();
@@ -526,14 +612,7 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
     default:
       // A spawned child's call (process-spawn.ts): a pending one is filed
       // as an operation, polled, finished and aborted as a run's is.
-      return spawnControl(request, (state) => {
-        const operation = nextOperation++;
-        operations.set(
-          operation,
-          notifyResult(state, workerData as ProcessWorkerData, `wait:${operation}`),
-        );
-        return { ok: operation };
-      });
+      return spawnControl(request, register);
   }
 };
 

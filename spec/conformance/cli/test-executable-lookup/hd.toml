@@ -1,0 +1,8 @@
+[package]
+name = "test-executable-lookup"
+
+[capabilities]
+Console = true
+
+[dev-capabilities]
+Process = true

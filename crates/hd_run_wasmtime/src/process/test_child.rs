@@ -43,7 +43,7 @@ pub enum Start {
     /// The child runs on its own thread.
     Run(ChildRun),
     /// A named child whose selected engine runs in a separate process.
-    Process(Request),
+    Process(Box<Request>),
 }
 
 /// A named program the test provider accepted, before it starts.
@@ -51,7 +51,7 @@ pub(crate) enum Found {
     /// The grant, the name or the command refused: the encoded result.
     Ready(Enc),
     /// A program whose selected engine runs in a separate process.
-    Process(Request),
+    Process(Box<Request>),
     /// A program that runs as a child instance in this process.
     Instance(Box<Named>),
 }
@@ -188,17 +188,17 @@ pub(crate) fn find(
         } => {
             let mut arguments = prefix.clone();
             arguments.extend(args);
-            Found::Process(Request {
+            Found::Process(Box::new(Request {
                 stdout,
                 stderr,
                 inherit: false,
                 name,
-                program: program.clone(),
+                program: program.clone().into(),
                 argv: arguments,
                 input,
                 env,
                 cwd: Some(cwd),
-            })
+            }))
         }
     })
 }

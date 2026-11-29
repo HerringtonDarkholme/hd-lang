@@ -1,0 +1,4 @@
+run: hd main.hd
+stdout: lookup selected
+run: hd main.hd --cap Process=only-this-program -- denied
+stdout: lookup refused

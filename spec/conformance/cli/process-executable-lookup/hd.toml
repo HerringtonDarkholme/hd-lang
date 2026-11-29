@@ -1,0 +1,9 @@
+[package]
+name = "process-executable-lookup"
+
+[capabilities]
+Args = true
+Console = true
+Sys = true
+Process = true
+Env = false

@@ -5,7 +5,7 @@ use std::time::Instant;
 use crate::abi::{self, Entry, FsError};
 use crate::codec::Enc;
 
-use super::api::{Failure, check_deadline, entry, error, ok};
+use super::api::{Failure, check_deadline, entry, error, named_entry, ok};
 use super::io::{open, read, write};
 use super::sandbox::{Place, Sandbox, below_a_file};
 
@@ -129,7 +129,7 @@ pub fn run(
             while let Some(std::cmp::Reverse((shown, name))) = names.pop() {
                 check_deadline(deadline)?;
                 if let Ok(st) = dir.child(&name).symlink_metadata() {
-                    found.push(entry(&format!("{under}{shown}"), &st));
+                    found.push(named_entry(&format!("{under}{shown}"), shown, &st));
                 }
             }
             ok(found)

@@ -633,3 +633,21 @@ test("Fs temporary-directory creation checks the OS-temp grant and prefix", (tes
   });
   assert.equal(existsSync(file), true);
 });
+
+test("file entries retain provider names including POSIX backslashes", (testContext) => {
+  const name = process.platform === "win32" ? "entry.txt" : "a\\b.txt";
+  const root = fixture(testContext, { [name]: "seed" });
+  const path = join(root, name);
+  const read = fileOperations["hd:FsRead"];
+  const listed = (read.list_dir(root) as { value: { path: string; name: string }[] }).value;
+  assert.deepEqual(
+    listed.map((entry) => entry.name),
+    [name],
+  );
+  assert.equal(listed[0]!.path, `${root}/${name}`);
+  for (const method of ["stat", "lstat"] as const) {
+    const result = read[method]!(path) as { value: { name: string; path: string } };
+    assert.equal(result.value.name, name);
+    assert.equal(result.value.path, path);
+  }
+});

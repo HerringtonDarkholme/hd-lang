@@ -1,0 +1,27 @@
+# @dump: stdout
+# @build: checked program | release checked program
+use std.fs.{FsRead, FsWrite, MemoryFs, glob, walk}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void:
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        files.create_dir_all!(Path("dir/sub")).unwrap()
+        files.write_text!(Path("dir/sub/a.hd"), "seed").unwrap()
+        assert_equal(files.stat!(Path("dir/sub/a.hd")).unwrap().unwrap().name, "a.hd")
+        assert_equal(files.lstat!(Path("dir/sub/a.hd")).unwrap().unwrap().name, "a.hd")
+        $.with(FsRead=files):
+            assert_equal(glob!("dir/sub/*.hd").unwrap(), [Path("dir/sub/a.hd")])
+            assert_equal(walk!(Path("dir")).unwrap().map(fn(entry): entry.name), ["sub", "a.hd"])
+    posix := MemoryFs::new()
+    posix.create_dir_all!(Path("data")).unwrap()
+    posix.write_text!(Path("data/a\\b.hd"), "literal backslash").unwrap()
+    assert_equal(posix.list_dir!(Path("data")).unwrap()[0].name, "a\\b.hd")
+    assert_equal(posix.stat!(Path("data/a\\b.hd")).unwrap().unwrap().name, "a\\b.hd")
+    assert_equal(posix.lstat!(Path("data/a\\b.hd")).unwrap().unwrap().name, "a\\b.hd")
+    $.with(FsRead=posix):
+        matches := glob!("data/*.hd").unwrap()
+        assert_equal(matches, [Path("data/a\\b.hd")])
+        assert_equal(walk!(Path("data")).unwrap()[0].name, "a\\b.hd")
+        assert(!matches.is_empty())

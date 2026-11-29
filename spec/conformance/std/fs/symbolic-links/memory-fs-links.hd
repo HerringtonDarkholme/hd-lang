@@ -1,5 +1,5 @@
 # test: MemoryFs resolves link targets from the link's directory, refuses a loop, and moves links with their directory
-# Spec std/fs Symbolic Links: std-fs.memory.links, std-fs.memory.link-target, std-fs.memory.link-loop, std-fs.memory.symlink, std-fs.memory.link-tree.
+# Spec std/fs Symbolic Links: std-fs.memory.links, std-fs.memory.dialect-link-target, std-fs.memory.link-loop, std-fs.memory.symlink, std-fs.memory.link-tree.
 use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs}
 use std.path.Path
 

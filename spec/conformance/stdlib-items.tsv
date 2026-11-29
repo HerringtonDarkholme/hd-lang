@@ -154,3 +154,4 @@ std.url.Url.path_segments	std/url.md#path-segments
 std.host.home_dir	std/host.md#user-directories
 std.host.config_dir	std/host.md#user-directories
 std.host.cache_dir	std/host.md#user-directories
+std.process.which	std/process.md#executable-lookup

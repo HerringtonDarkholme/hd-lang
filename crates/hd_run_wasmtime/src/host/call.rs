@@ -90,6 +90,7 @@ fn host(
         Id::ProcessRun
         | Id::ProcessStatus
         | Id::ProcessSpawn
+        | Id::ProcessWhich
         | Id::ProcessChildProcessId
         | Id::ProcessChildProcessKill
         | Id::ProcessChildProcessWait

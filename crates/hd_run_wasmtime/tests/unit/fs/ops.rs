@@ -4,6 +4,39 @@ mod tests {
     use std::fs;
 
     #[test]
+    fn entries_carry_the_provider_name_in_lists_and_metadata() {
+        use hd_run_wasmtime::internals::abi::{Entry, FsError};
+        use hd_run_wasmtime::internals::codec::{Dec, Wire};
+        let dir = TempDir::new();
+        let name = if cfg!(windows) {
+            "entry.txt"
+        } else {
+            "a\\b.txt"
+        };
+        let path = dir.path(name);
+        fs::write(&path, "seed").unwrap();
+        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let listed = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].name, name);
+        assert_eq!(
+            listed[0].path.0,
+            format!("{}/{name}", dir.0.to_string_lossy())
+        );
+        for method in ["stat", "lstat"] {
+            let result = invoke(method, &path, None);
+            let entry = Result::<Option<Entry>, FsError>::dec(&mut Dec::new(result.done()))
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.name, name);
+            assert_eq!(entry.path.0, path);
+        }
+    }
+
+    #[test]
     fn reads_text_strictly_and_preserves_every_bom() {
         let dir = TempDir::new();
         let path = dir.path("text");
@@ -127,12 +160,14 @@ mod tests {
             assert_eq!(d.leb().unwrap(), 1);
             let _: i64 = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
             let _: Option<u32> = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
+            assert_eq!(d.str().unwrap(), name);
         }
         let link = dir.path("link");
         let mut expected = Enc::default();
         expected.leb(0).leb(1).str(&link).leb(2).leb(2);
         crate::fs::test_support::modified(&mut expected, &link);
         crate::fs::test_support::mode(&mut expected, &link);
+        expected.str("link");
         assert_eq!(invoke("lstat", &link, None).done(), expected.done());
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
         assert!(fs::metadata(dir.path("é")).is_ok());

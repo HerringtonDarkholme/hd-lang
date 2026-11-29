@@ -1,0 +1,4 @@
+# @dump: diagnostics
+use std.path_windows_internal.prefix
+pub fn main() -> void:
+    _ := prefix("C:/a")

@@ -1,6 +1,7 @@
 # test: Path file_stem and with_extension follow Rust's Path on Unix for dotfiles, several dots, no extension, and trailing separators
-# Spec std/path Path Operations: std-path.file-stem.value, std-path.file-stem.none, std-path.file-stem.dots, std-path.with-extension.value, std-path.with-extension.empty, std-path.with-extension.none, std-path.with-extension.trailing, std-path.with-extension.verbatim, std-path.with-extension.dotfile.
+# Spec std/path Path Operations: std-path.file-stem.value, std-path.file-stem.none, std-path.file-stem.dots, std-path.with-extension.value, std-path.with-extension.empty, std-path.with-extension.none, std-path.posix.with-extension.trailing, std-path.with-extension.verbatim, std-path.with-extension.dotfile.
 use std.path.Path
+use std.path.posix
 
 fn name(value: string?) -> string:
     match value:
@@ -8,56 +9,60 @@ fn name(value: string?) -> string:
         .None => "none"
 
 fn beside(input: Path, extension: string) -> Path:
-    input.with_extension(extension)
+    posix.with_extension(input, extension)
 
 tests:
     use std.testing.assert_equal
 
     it("file_stem"):
-        assert_equal(name(Path("/a/b.txt").file_stem()), "some b", reason="one dot")
+        assert_equal(name(posix.file_stem(Path("/a/b.txt"))), "some b", reason="one dot")
         assert_equal(
-            name(Path("a.tar.gz").file_stem()),
+            name(posix.file_stem(Path("a.tar.gz"))),
             "some a.tar",
             reason="only the last dot splits",
         )
-        assert_equal(name(Path("a").file_stem()), "some a", reason="no extension")
+        assert_equal(name(posix.file_stem(Path("a"))), "some a", reason="no extension")
         assert_equal(
-            name(Path(".bashrc").file_stem()),
+            name(posix.file_stem(Path(".bashrc"))),
             "some .bashrc",
             reason="a dotfile keeps its name",
         )
         assert_equal(
-            name(Path(".a.b").file_stem()),
+            name(posix.file_stem(Path(".a.b"))),
             "some .a",
             reason="a dotfile with an extension",
         )
-        assert_equal(name(Path("a.").file_stem()), "some a", reason="a trailing dot is dropped")
-        assert_equal(name(Path("a/b/").file_stem()), "some b", reason="a trailing separator")
         assert_equal(
-            name(Path("dir.d/file").file_stem()),
+            name(posix.file_stem(Path("a."))),
+            "some a",
+            reason="a trailing dot is dropped",
+        )
+        assert_equal(name(posix.file_stem(Path("a/b/"))), "some b", reason="a trailing separator")
+        assert_equal(
+            name(posix.file_stem(Path("dir.d/file"))),
             "some file",
             reason="a dot in a directory name",
         )
-        assert_equal(name(Path("/").file_stem()), "none", reason="the root")
-        assert_equal(name(Path("").file_stem()), "none", reason="empty")
-        assert_equal(name(Path("a/..").file_stem()), "none", reason="dot-dot")
-        assert_equal(name(Path(".").file_stem()), "none", reason="dot")
+        assert_equal(name(posix.file_stem(Path("/"))), "none", reason="the root")
+        assert_equal(name(posix.file_stem(Path(""))), "none", reason="empty")
+        assert_equal(name(posix.file_stem(Path("a/.."))), "none", reason="dot-dot")
+        assert_equal(name(posix.file_stem(Path("."))), "none", reason="dot")
 
     it("with_extension replaces"):
-        assert_equal(Path("a/b.txt").with_extension("md"), Path("a/b.md"), reason="one dot")
+        assert_equal(posix.with_extension(Path("a/b.txt"), "md"), Path("a/b.md"), reason="one dot")
         assert_equal(
-            Path("a.tar.gz").with_extension("zip"),
+            posix.with_extension(Path("a.tar.gz"), "zip"),
             Path("a.tar.zip"),
             reason="the last extension only",
         )
         assert_equal(
-            Path("/srv/in.txt").with_extension("out"),
+            posix.with_extension(Path("/srv/in.txt"), "out"),
             Path("/srv/in.out"),
             reason="absolute",
         )
-        assert_equal(Path("a.").with_extension("md"), Path("a.md"), reason="a trailing dot")
+        assert_equal(posix.with_extension(Path("a."), "md"), Path("a.md"), reason="a trailing dot")
         assert_equal(
-            Path(".a.b").with_extension("c"),
+            posix.with_extension(Path(".a.b"), "c"),
             Path(".a.c"),
             reason="a dotfile with an extension",
         )
@@ -68,68 +73,76 @@ tests:
         )
 
     it("with_extension adds"):
-        assert_equal(Path("a").with_extension("md"), Path("a.md"), reason="no extension")
+        assert_equal(posix.with_extension(Path("a"), "md"), Path("a.md"), reason="no extension")
         assert_equal(
-            Path(".bashrc").with_extension("bak"),
+            posix.with_extension(Path(".bashrc"), "bak"),
             Path(".bashrc.bak"),
             reason="a dotfile has none",
         )
         assert_equal(
-            Path("dir.d/file").with_extension("x"),
+            posix.with_extension(Path("dir.d/file"), "x"),
             Path("dir.d/file.x"),
             reason="a dot in a directory name",
         )
         assert_equal(
-            Path("a").with_extension(".x"),
+            posix.with_extension(Path("a"), ".x"),
             Path("a..x"),
             reason="a leading dot is kept as written",
         )
 
     it("with_extension removes"):
         assert_equal(
-            Path("a.txt").with_extension(""),
+            posix.with_extension(Path("a.txt"), ""),
             Path("a"),
             reason="an empty extension removes it",
         )
-        assert_equal(Path("a.tar.gz").with_extension(""), Path("a.tar"), reason="only the last")
-        assert_equal(Path("a").with_extension(""), Path("a"), reason="nothing to remove")
-        assert_equal(Path("a.").with_extension(""), Path("a"), reason="a trailing dot goes")
-        assert_equal(Path(".bashrc").with_extension(""), Path(".bashrc"), reason="a dotfile stays")
+        assert_equal(
+            posix.with_extension(Path("a.tar.gz"), ""),
+            Path("a.tar"),
+            reason="only the last",
+        )
+        assert_equal(posix.with_extension(Path("a"), ""), Path("a"), reason="nothing to remove")
+        assert_equal(posix.with_extension(Path("a."), ""), Path("a"), reason="a trailing dot goes")
+        assert_equal(
+            posix.with_extension(Path(".bashrc"), ""),
+            Path(".bashrc"),
+            reason="a dotfile stays",
+        )
 
     it("with_extension and separators"):
         assert_equal(
-            Path("a/b/").with_extension("x"),
+            posix.with_extension(Path("a/b/"), "x"),
             Path("a/b.x"),
             reason="a trailing separator is dropped",
         )
         assert_equal(
-            Path("a/b//").with_extension("x"),
+            posix.with_extension(Path("a/b//"), "x"),
             Path("a/b.x"),
             reason="several trailing separators",
         )
         assert_equal(
-            Path("a/b.txt/").with_extension("md"),
+            posix.with_extension(Path("a/b.txt/"), "md"),
             Path("a/b.md"),
             reason="trailing separator and extension",
         )
         assert_equal(
-            Path("a/b/.").with_extension("x"),
+            posix.with_extension(Path("a/b/."), "x"),
             Path("a/b.x"),
             reason="a trailing dot component",
         )
         assert_equal(
-            Path("a//b.txt").with_extension("md"),
+            posix.with_extension(Path("a//b.txt"), "md"),
             Path("a//b.md"),
             reason="a doubled separator before the name stays",
         )
         assert_equal(
-            Path("./a.txt").with_extension("md"),
+            posix.with_extension(Path("./a.txt"), "md"),
             Path("./a.md"),
             reason="a leading dot component stays",
         )
 
     it("with_extension without a file name"):
-        assert_equal(Path("").with_extension("x"), Path(""), reason="empty")
-        assert_equal(Path("/").with_extension("x"), Path("/"), reason="the root")
-        assert_equal(Path(".").with_extension("x"), Path("."), reason="dot")
-        assert_equal(Path("a/..").with_extension("x"), Path("a/.."), reason="dot-dot")
+        assert_equal(posix.with_extension(Path(""), "x"), Path(""), reason="empty")
+        assert_equal(posix.with_extension(Path("/"), "x"), Path("/"), reason="the root")
+        assert_equal(posix.with_extension(Path("."), "x"), Path("."), reason="dot")
+        assert_equal(posix.with_extension(Path("a/.."), "x"), Path("a/.."), reason="dot-dot")

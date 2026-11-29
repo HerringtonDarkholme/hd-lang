@@ -1,10 +1,11 @@
 # test: path operations agree with a byte-scanned component reference
-# Spec std/path: std-path.ops.components, std-path.join.absolute,
-# std-path.join.separator, std-path.parent.value, std-path.file-name.value,
+# Spec std/path: std-path.posix.components, std-path.posix.join.absolute,
+# std-path.posix.join.separator, std-path.posix.parent.value, std-path.file-name.value,
 # std-path.extension.value, std-path.extension.empty, std-path.file-stem.value,
-# std-path.with-extension.value, std-path.with-extension.trailing,
+# std-path.with-extension.value, std-path.posix.with-extension.trailing,
 # std-path.with-extension.verbatim, std-path.with-extension.dotfile.
 use std.path.Path
+use std.path.posix
 use std.testing.{assert_equal, it_each, it_prop}
 
 struct Piece:
@@ -109,27 +110,27 @@ fn verify_model(text: string, extension: string) -> void:
         .Some(value) => expected_parent = .Some(Path(value))
         .None => pass
     assert_equal(
-        path.parent(),
+        posix.parent(path),
         expected_parent,
         reason="parent agrees with independently scanned components",
     )
     assert_equal(
-        path.file_name(),
+        posix.file_name(path),
         reference_name(text),
         reason="file name agrees with the component model",
     )
     assert_equal(
-        path.extension(),
+        posix.extension(path),
         reference_extension(text),
         reason="extension agrees with the final non-leading dot",
     )
     assert_equal(
-        path.file_stem(),
+        posix.file_stem(path),
         reference_stem(text),
         reason="stem agrees with the byte-span model",
     )
     assert_equal(
-        string(path.with_extension(extension)),
+        string(posix.with_extension(path, extension)),
         reference_with_extension(text, extension),
         reason="replacement preserves the raw prefix and removes trailing separators",
     )
@@ -177,14 +178,14 @@ tests:
         parts := reference_parts(raw)
         base := reference_render(parts, parts.len(), raw.starts_with("/"))
         child := "leaf${bytes.len()}"
-        joined := Path(base).join(child)
+        joined := posix.join(Path(base), child)
         assert_equal(
             string(joined),
             reference_join(base, child),
             reason="join agrees with plain text assembly",
         )
         assert_equal(
-            joined.parent(),
+            posix.parent(joined),
             .Some(Path(base)),
             reason="the child is one component and the base is canonical",
         )
@@ -196,16 +197,16 @@ tests:
         text := structured_path(bytes)
         path := Path(text)
         verify_model(text, "new")
-        match path.file_name():
+        match posix.file_name(path):
             .Some(name) =>
-                stem := path.file_stem().expect("a file name has a stem")
-                rebuilt := match path.extension():
+                stem := posix.file_stem(path).expect("a file name has a stem")
+                rebuilt := match posix.extension(path):
                     .Some(extension) => stem + "." + extension
                     .None => stem
                 assert_equal(rebuilt, name, reason="Some empty extension retains a final dot")
             .None =>
-                assert_equal(path.file_stem(), .None, reason="no file name means no stem")
-                assert_equal(path.extension(), .None, reason="no file name means no extension")
+                assert_equal(posix.file_stem(path), .None, reason="no file name means no stem")
+                assert_equal(posix.extension(path), .None, reason="no file name means no extension")
     )
 
     it_prop("replacing with a plain nonempty extension returns that extension", cases=100, prop=fn!(
@@ -213,7 +214,7 @@ tests:
     ):
         text := structured_path(bytes)
         extension := "ext${bytes.len()}"
-        changed := Path(text).with_extension(extension)
+        changed := posix.with_extension(Path(text), extension)
         assert_equal(
             string(changed),
             reference_with_extension(text, extension),
@@ -222,7 +223,7 @@ tests:
         match reference_name(text):
             .Some(_) =>
                 assert_equal(
-                    changed.extension(),
+                    posix.extension(changed),
                     .Some(extension),
                     reason="the new extension has neither dots nor separators",
                 )
@@ -462,12 +463,12 @@ tests:
         match row.parent:
             .Some(value) => expected_parent = .Some(Path(value))
             .None => pass
-        assert_equal(path.parent(), expected_parent, reason="explicit parent")
-        assert_equal(path.file_name(), row.name, reason="explicit file name")
-        assert_equal(path.file_stem(), row.stem, reason="explicit stem")
-        assert_equal(path.extension(), row.extension, reason="explicit extension")
+        assert_equal(posix.parent(path), expected_parent, reason="explicit parent")
+        assert_equal(posix.file_name(path), row.name, reason="explicit file name")
+        assert_equal(posix.file_stem(path), row.stem, reason="explicit stem")
+        assert_equal(posix.extension(path), row.extension, reason="explicit extension")
         assert_equal(
-            string(path.with_extension(row.replacement)),
+            string(posix.with_extension(path, row.replacement)),
             row.changed,
             reason="explicit replacement",
         )
@@ -489,12 +490,12 @@ tests:
         JoinCase { base: "λ", part: "δ", result: "λ/δ" },
     ], body=fn!(row: JoinCase):
         assert_equal(
-            string(Path(row.base).join(row.part)),
+            string(posix.join(Path(row.base), row.part)),
             row.result,
             reason="explicit textual join",
         )
         assert_equal(
-            string(Path(row.base).join(row.part)),
+            string(posix.join(Path(row.base), row.part)),
             reference_join(row.base, row.part),
             reason="join reference",
         )

@@ -71,7 +71,7 @@ function windowsWorker(testContext: TestContext): Dynamic {
     start: (more = {}) =>
       call({
         op: "wait_start",
-        program: "tool",
+        program: process.execPath,
         args: ["one two", "'", "λ"],
         cwd: root,
         env: { ONLY: "value" },
@@ -91,12 +91,16 @@ function windowsWorker(testContext: TestContext): Dynamic {
 test("Windows processLauncher refuses absence and startup failure explicitly", async (testContext) => {
   const { root, call, start } = windowsWorker(testContext);
   const missing = start();
-  assert.deepEqual(call({ op: "wait_poll", operation: missing }), {
-    error: {
-      code: undefined,
-      message: "Windows Process requires an explicit processLauncher path",
-    },
-  });
+  await testContext.waitFor(
+    () =>
+      assert.deepEqual(call({ op: "wait_poll", operation: missing }), {
+        error: {
+          code: undefined,
+          message: "Windows Process requires an explicit processLauncher path",
+        },
+      }),
+    { timeout: 10000 },
+  );
   call({ op: "wait_finish", operation: missing });
   const invalid = start({ launcher: join(root, "missing-executable") });
   await testContext.waitFor(
@@ -148,7 +152,7 @@ mark reply-flushed`,
     const request = JSON.parse(readFileSync(requestPath, "utf8"));
     assert.deepEqual(
       [request.program, request.args, request.cwd, request.env, request.input],
-      ["tool", ["one two", "'", "λ"], root, { ONLY: "value" }, "line\nλ"],
+      [process.execPath, ["one two", "'", "λ"], root, { ONLY: "value" }, "line\nλ"],
     );
     assert.equal(JSON.parse(readFileSync(state, "utf8")).stage, "reply-flushed");
     call({ op: "wait_finish", operation });
@@ -370,7 +374,7 @@ test(
   },
 );
 
-test("Process cancellation during helper startup leaves the worker usable", (testContext) => {
+test("Process cancellation immediately after start leaves the worker usable", (testContext) => {
   const { host, run, take } = processHost(testContext);
   host.core.st.deadline = performance.now() + 20_000;
   for (let i = 0; i < 8; i++) {
@@ -383,6 +387,28 @@ test("Process cancellation during helper startup leaves the worker usable", (tes
     "after startup aborts",
   );
 });
+
+test(
+  "captured Process cancellation after helper startup closes its lifetime pipe",
+  protocol,
+  async (context) => {
+    const { root, call, start, helper } = windowsWorker(context);
+    const ready = join(root, "lookup-started");
+    const closed = join(root, "lookup-closed");
+    const launcher = helper(
+      `const fs=require('node:fs');fs.writeFileSync(${JSON.stringify(ready)},'ready');process.stdin.resume();process.stdin.on('end',()=>{fs.writeFileSync(${JSON.stringify(closed)},'closed');process.exit(0);});`,
+    );
+    const operation = start({ launcher });
+    await context.waitFor(() => assert.equal(readFileSync(ready, "utf8"), "ready"), {
+      timeout: 5000,
+    });
+    assert.deepEqual(call({ op: "wait_poll", operation }), { pending: true });
+    call({ op: "wait_abort", operation });
+    await context.waitFor(() => assert.equal(readFileSync(closed, "utf8"), "closed"), {
+      timeout: 5000,
+    });
+  },
+);
 
 test(
   "Windows inherited Process separates its Job protocol from standard streams",

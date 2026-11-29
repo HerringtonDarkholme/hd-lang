@@ -1,0 +1,68 @@
+# Spec: std-process.which.helper, std-process.which.absent, std-process.which.grant,
+# std-process.which.errors, std-process.which.search, std-process.which.direct,
+# std-process.which.path-order, std-process.which.path-empty, std-process.which.no-implicit-search,
+# std-process.which.windows, std-process.which.command-env, std-process.which.windows-env,
+# std-process.which.path-components.
+use std.cli.{Args, args}
+use std.host.{Sys, current_exe}
+use std.path.posix
+use std.path.windows
+use std.process.{Process, ProcessError, Command, which}
+
+pub fn main!() -> void $ Args + Sys + Process + Console:
+    if args() == ["denied"]:
+        if which!("bad\0name") != .Err(ProcessError.NotGranted):
+            panic("grant must precede name validation")
+        println("lookup refused")
+        return
+    executable := current_exe().expect("current executable")
+    if which!(string(executable)) != .Ok(.Some(executable)):
+        panic("explicit lookup")
+    if which!("") != .Ok(.None):
+        panic("empty lookup")
+    if which!("bad\0name") != .Err(ProcessError.Other("program name contains a NUL byte")):
+        panic("invalid lookup")
+    on_windows := $.use(Sys).os().expect("os") == "windows"
+    directory := (if on_windows: windows.parent(executable) else: posix.parent(executable)).expect(
+        "directory",
+    )
+    name := (if on_windows: windows.file_stem(executable) else: posix.file_name(executable)).expect(
+        "file name",
+    )
+    base := string(directory)
+    separator := if on_windows: ";" else: ":"
+    search := if on_windows: "\"${base}\"" else: base
+    path_key := if on_windows: "pAtH" else: "PATH"
+    extension_key := if on_windows: "pAtHeXt" else: "PATHEXT"
+    command := Command::new(name)
+        .arg("--help")
+        .env("PATH", "no-such-directory")
+        .env(path_key, "no-such-directory${separator}${search}")
+        .env("PATHEXT", ".HD_NO_SUCH_EXTENSION")
+        .env(extension_key, ".HD_NO_SUCH_EXTENSION;.EXE")
+        .stdout(.Null)
+        .stderr(.Null)
+    if command.run!().expect("run").status != 0:
+        panic("ordered run")
+    if command.status!() != .Ok(0):
+        panic("ordered status")
+    match command.spawn!():
+        .Ok(child) =>
+            if child.wait!().expect("wait").status != 0:
+                panic("ordered spawn")
+        .Err(error) => panic("spawn: $error")
+    if (
+        Command::new(name).env("PATH", "").current_dir(directory).run!()
+        != .Err(ProcessError.NotFound(name))
+    ):
+        panic("empty PATH must not search cwd")
+    relative := Command::new(name)
+        .arg("--help")
+        .env("PATH", "missing${separator}${separator}missing")
+        .env("PATHEXT", ".EXE")
+        .current_dir(directory)
+        .stdout(.Null)
+        .stderr(.Null)
+    if relative.run!().expect("explicit empty PATH entry").status != 0:
+        panic("empty entry must use cwd without ErrDot")
+    println("lookup selected")

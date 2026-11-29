@@ -24,6 +24,38 @@ interface PipeEntry {
   closed: boolean;
 }
 
+// Shared start/poll/finish protocol for process lookup, execution and spawn.
+export function waitForProcess(
+  processClient: Dynamic,
+  request: DynamicRecord,
+  deliver: (result: Dynamic) => Dynamic,
+): Dynamic {
+  const { ok: operation } = processClient.call(request);
+  let result: Dynamic = null;
+  const poll = () => {
+    const outcome = processClient.call({ op: "wait_poll", operation });
+    if (outcome.pending) {
+      return false;
+    }
+    result = outcome;
+    return true;
+  };
+  const finish = () => processClient.call({ op: "wait_finish", operation });
+  if (poll()) {
+    finish();
+    return deliver(result);
+  }
+  return pendingOperation(
+    poll,
+    () => deliver(result),
+    () => processClient.cancel({ op: "wait_abort", operation }),
+    () => {
+      finish();
+    },
+    (ready: () => void) => processClient.subscribe(operation, ready),
+  );
+}
+
 // The provider methods of `spawn` and of the three handle traits.
 export function spawnProvider({ processClient, prepare }: DynamicRecord): DynamicRecord {
   const children = new Map<number, ChildEntry>();
@@ -31,32 +63,8 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
   let next = 1;
   // A worker operation the program waits for; `deliver` makes its result
   // the program's value.
-  const wait = (request: DynamicRecord, deliver: (result: Dynamic) => Dynamic): Dynamic => {
-    const { ok: operation } = processClient.call(request);
-    let result: Dynamic = null;
-    const poll = () => {
-      const outcome = processClient.call({ op: "wait_poll", operation });
-      if (outcome.pending) {
-        return false;
-      }
-      result = outcome;
-      return true;
-    };
-    const finish = () => processClient.call({ op: "wait_finish", operation });
-    if (poll()) {
-      finish();
-      return deliver(result);
-    }
-    return pendingOperation(
-      poll,
-      () => deliver(result),
-      () => processClient.cancel({ op: "wait_abort", operation }),
-      () => {
-        finish();
-      },
-      (ready: () => void) => processClient.subscribe(operation, ready),
-    );
-  };
+  const wait = (request: DynamicRecord, deliver: (result: Dynamic) => Dynamic): Dynamic =>
+    waitForProcess(processClient, request, deliver);
   const closed = () => Err({ tag: "Closed" });
   const take = (number: number, stream: PipeEntry["stream"]): number | null => {
     const child = children.get(number);
@@ -78,32 +86,36 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
         return Err({ tag: "Other", message: "standard input cannot append to a path" });
       }
       const { program, args, cwd, env } = prepared.value;
-      const started = processClient.call({
-        op: "spawn",
-        program,
-        args,
-        cwd,
-        env,
-        input: command.input ?? null,
-        stdout: command.stdout ?? null,
-        stderr: command.stderr ?? null,
-      });
-      if (started.error) {
-        const { code, message } = started.error;
-        if (code === "ENOENT") {
-          return Err({ tag: "NotFound", program: command.program });
-        }
-        if (code === "EACCES" || code === "EPERM") {
-          return Err({ tag: "PermissionDenied", program: command.program });
-        }
-        return Err({
-          tag: "Other",
-          message: `cannot run ${JSON.stringify(command.program)}: ${message}`,
-        });
-      }
-      const number = next++;
-      children.set(number, { worker: started.ok, pid: started.pid, name: command.program });
-      return Ok(number);
+      return wait(
+        {
+          op: "spawn_start",
+          program,
+          args,
+          cwd,
+          env,
+          input: command.input ?? null,
+          stdout: command.stdout ?? null,
+          stderr: command.stderr ?? null,
+        },
+        (started: Dynamic) => {
+          if (started.error) {
+            const { code, message } = started.error;
+            if (code === "ENOENT") {
+              return Err({ tag: "NotFound", program: command.program });
+            }
+            if (code === "EACCES" || code === "EPERM") {
+              return Err({ tag: "PermissionDenied", program: command.program });
+            }
+            return Err({
+              tag: "Other",
+              message: `cannot run ${JSON.stringify(command.program)}: ${message}`,
+            });
+          }
+          const number = next++;
+          children.set(number, { worker: started.ok, pid: started.pid, name: command.program });
+          return Ok(number);
+        },
+      );
     },
     "ChildProcess.id": (number: number) => children.get(number)?.pid ?? 0,
     "ChildProcess.kill": (number: number) => {

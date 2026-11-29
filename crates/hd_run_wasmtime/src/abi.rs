@@ -249,6 +249,7 @@ pub struct Entry {
     pub size: u64,
     pub modified: Option<Timestamp>,
     pub mode: Option<u32>,
+    pub name: String,
 }
 
 impl Wire for Entry {
@@ -258,6 +259,7 @@ impl Wire for Entry {
         self.size.enc(e);
         self.modified.enc(e);
         self.mode.enc(e);
+        self.name.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -266,6 +268,7 @@ impl Wire for Entry {
             size: Wire::dec(d)?,
             modified: Wire::dec(d)?,
             mode: Wire::dec(d)?,
+            name: Wire::dec(d)?,
         })
     }
 }
@@ -1269,6 +1272,7 @@ pub enum Id {
     ProcessRun,
     ProcessStatus,
     ProcessSpawn,
+    ProcessWhich,
     SysOs,
     SysArch,
     SysHostname,
@@ -1721,6 +1725,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Program),
         params: &[Codec::Buffer("Command")],
         result: Codec::Buffer("Result[ChildProcess, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessWhich,
+        module: "hd:Process",
+        name: "which",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Program),
+        params: &[Codec::Buffer("string")],
+        result: Codec::Buffer("Result[Path?, ProcessError]"),
     },
     HostMethod {
         id: Id::SysOs,

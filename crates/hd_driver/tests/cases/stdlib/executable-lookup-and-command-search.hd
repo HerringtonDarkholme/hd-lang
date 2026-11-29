@@ -1,0 +1,66 @@
+# @dump: functions
+# @build: checked program | release checked program
+use std.cli.{Args, args}
+use std.host.{Sys, current_exe}
+use std.path.Path
+use std.process.{Process, Command, ProcessError, which}
+
+pub fn main!() -> void $ Args + Sys + Process + Console:
+    supplied := args()
+    executable := if supplied.len() == 3:
+        Path(supplied[2])
+    else:
+        current_exe().expect("current executable")
+    found := which!(string(executable))
+    if found != .Ok(.Some(executable)):
+        panic("lookup must find an explicit executable: ${debug(found)}; ${string(executable)}")
+    if which!("") != .Ok(.None):
+        panic("empty lookup must be absent")
+    if which!("bad\0name") != .Err(ProcessError.Other("program name contains a NUL byte")):
+        panic("invalid lookup must retain its typed error")
+    if supplied.len() == 3:
+        root := supplied[0]
+        name := supplied[1]
+        direct := supplied[2]
+        if which!(direct) != .Ok(.Some(Path(direct))):
+            panic("lookup must not need PATH for a direct name")
+        command := Command::new(name)
+            .arg("--help")
+            .env("PATH", "missing-directory")
+            .env("PATH", root)
+            .env("PATHEXT", ".EXE")
+        if command.run!().expect("resolved run").status != 0:
+            panic("resolved run failed")
+        status := Command::new(name)
+            .arg("--help")
+            .env("PATH", root)
+            .env("PATHEXT", ".EXE")
+            .stdout(.Null)
+            .stderr(.Null)
+            .status!()
+        if status != .Ok(0):
+            panic("status must use the same resolver")
+        spawned := Command::new(name)
+            .arg("--help")
+            .env("PATH", root)
+            .env("PATHEXT", ".EXE")
+            .stdout(.Null)
+            .stderr(.Null)
+            .spawn!()
+        match spawned:
+            .Ok(child) =>
+                if child.wait!().expect("child wait").status != 0:
+                    panic("spawn must use the same resolver")
+            .Err(error) => panic("spawn failed: $error")
+        missing := Command::new(name).env("PATH", "").current_dir(Path(root)).run!()
+        if missing != .Err(ProcessError.NotFound(name)):
+            panic("empty PATH must not search cwd")
+        relative := Command::new(name)
+            .arg("--help")
+            .env("PATH", ".")
+            .env("PATHEXT", ".EXE")
+            .current_dir(Path(root))
+            .run!()
+        if relative.expect("relative PATH").status != 0:
+            panic("relative PATH must use the child's cwd")
+    println("lookup and command search")

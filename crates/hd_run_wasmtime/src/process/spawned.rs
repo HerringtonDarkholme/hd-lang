@@ -1,6 +1,7 @@
 //! `Process.spawn!` and the `std.process.Child` it drives
 //! (`std-process.spawn`, owner decision 1 of #2474). `.start` checks the
-//! command as `run!` does and starts the child at once, in a process group
+//! command as `run!` does and resolves OS names asynchronously before
+//! `.finish` starts the child, in a process group
 //! (a Job on Windows) of its own; the child lives in the instance's handle
 //! registry under [`CHILD`], and each pipe the program takes under
 //! [`STDIN`] or [`OUTPUT`], so every number is checked in O(1) and never
@@ -76,8 +77,26 @@ struct Input(Arc<Mutex<Option<Writer>>>);
 /// A taken output pipe, shared with a pending read.
 struct Output(Arc<Mutex<Reader>>);
 
+/// A resolved request owns no child; cancellation can drop it freely.
+pub struct Prepared {
+    // Keep the start allocation out of Done/Work, including Windows' wider paths.
+    request: Box<native::Request>,
+    modes: [native::Mode; 3],
+    path: std::io::Result<Option<std::path::PathBuf>>,
+}
+
 /// `spawn`'s `.start`: the child's handle, or why it did not start.
-pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Ret> {
+pub(crate) fn start(
+    finish: bool,
+    caller: &mut Caller<'_, Host>,
+    params: &[Val],
+) -> wasmtime::Result<Ret> {
+    if finish {
+        return match finished(caller, params)? {
+            Done::ProcessPrepared(prepared) => register(caller.data_mut(), prepared),
+            _ => Err(not_completed()),
+        };
+    }
     let b = bytes(caller, int_arg(params, 0)?)?;
     let host = caller.data_mut();
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
@@ -113,7 +132,7 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
             // cost: one thread and one instance per spawn, as `run!` pays,
             // plus a pipe buffer of at most 64 KiB per piped stream.
             return match test_child::spawn(named, modes, host.deadline()) {
-                Ok(spawned) => insert(
+                Ok(spawned) => Ret::ready(insert(
                     host,
                     Child {
                         name,
@@ -124,11 +143,42 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
                         stderr: spawned.stderr,
                         taken_stdin: None,
                     },
-                ),
+                )),
                 Err(encoded) => Ret::ready(encoded),
             };
         }
         Found::Process(request) => request,
+    };
+    let name = request.name.clone();
+    pending(
+        host.reactor.offload(async move {
+            let path = super::lookup::resolve(
+                request.program.clone(),
+                request.cwd.clone(),
+                request.env.clone(),
+            )
+            .await;
+            Done::ProcessPrepared(Prepared {
+                request,
+                modes,
+                path,
+            })
+        }),
+        |error| native::not_run(&name, error),
+    )
+}
+
+fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
+    let Prepared {
+        mut request,
+        modes,
+        path,
+    } = prepared;
+    request.program = match path.and_then(|path| {
+        path.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "program not found"))
+    }) {
+        Ok(path) => path.into_os_string(),
+        Err(error) => return Ok(Ret::encoded(native::finish_error(request.name, error))),
     };
     let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
     // cost: one process per call, started on the program thread at once.
@@ -145,7 +195,7 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
     } = match started {
         Ok(started) => started,
         Err(error) => {
-            return Ret::ready(native::finish_error(request.name, error));
+            return Ok(Ret::encoded(native::finish_error(request.name, error)));
         }
     };
     let child = Child {
@@ -157,15 +207,15 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
         stderr: stderr.map(|pipe| Box::new(pipe) as Reader),
         taken_stdin: None,
     };
-    insert(host, child)
+    Ok(Ret::encoded(insert(host, child)))
 }
 
 /// Issues the handle of a started child.
-fn insert(host: &mut Host, child: Child) -> wasmtime::Result<Ret> {
-    Ret::ready(match host.handles.insert_host(CHILD, Box::new(child)) {
+fn insert(host: &mut Host, child: Child) -> Enc {
+    match host.handles.insert_host(CHILD, Box::new(child)) {
         Ok(number) => encode(&Ok::<Handle, ProcessError>(Handle(u64::from(number)))),
         Err(error) => native::failed(ProcessError::Other { message: error.0 }),
-    })
+    }
 }
 
 /// A `ChildProcess`, `ChildStdin` or `ChildOutput` call, or a wait's,

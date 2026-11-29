@@ -44,9 +44,10 @@ pub struct Entry:
     pub size: u64
     pub modified: Timestamp? = .None
     pub mode: u32? = .None
+    pub name: string
 ```
 
-1. r[std-fs.types.entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
+1. r[std-fs.types.named-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
 2. r[std-fs.error.one-enum] Every method of `FsRead` and `FsWrite` reports its failure as an `FsError`.
 3. r[std-fs.error.other] `Other` holds a failure that no other variant names, with the host's message, or the message of a std call such as an invalid [glob](#walking-and-globbing) pattern.
 4. r[std-fs.error.traits] `FsError`, `EntryKind`, and `Entry` implement `Eq`, and `FsError` implements `Display`.
@@ -58,6 +59,9 @@ pub struct Entry:
 10. r[std-fs.error.permission-denied] `PermissionDenied(path)` reports that the operating system refused the access.
 11. r[std-fs.error.not-granted.plain] The `Display` text of `NotGranted(path)` is `access to PATH is not granted`, with the path for `PATH`.
 12. r[std-fs.error.eq.variant-payload] Two `FsError` values compare equal only when their variants and corresponding payloads are equal.
+13. r[std-fs.entry.name] Every `Entry` carries its provider-supplied file name in `name`, including entries from `list_dir!`, `walk!`, `stat!`, and `lstat!`.
+14. r[std-fs.entry.name.literal] A name preserves literal characters, including POSIX backslashes, without interpreting them as another dialect’s separators.
+
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a
 > flag or an `hd.toml` entry for the first, file modes for the second.
@@ -490,26 +494,35 @@ tests:
 
 1. r[std-fs.memory.decl] `std.fs` declares `MemoryFs`, which implements `FsRead` and `FsWrite`, with private fields. Code imports it, as in `use std.fs.MemoryFs`.
 2. r[std-fs.memory.new-ref] `MemoryFs::new() -> *mut MemoryFs` returns a new object holding a file system with no files and no directories. `MemoryFs` is a struct used behind that reference: installing it as `FsRead=files, FsWrite=files` makes both providers refer to the one object, so a test reads back through `files` what the code under test wrote.
-3. r[std-fs.memory.normalized-keys] Every `MemoryFs` operation drops empty and `.` components from its path keys, so `./a.txt` and `a.txt` name one entry.
-4. r[std-fs.memory.rooted-keys] A normalized key keeps a leading `/` when the supplied path starts with `/`.
+3. r[std-fs.memory.dialect-keys] Each operation parses keys in its selected dialect, omitting empty and dot components except verbatim Windows dots.
+4. r[std-fs.memory.dialect-prefixes] Keys preserve roots and Windows prefixes, comparing those prefixes by `std-path.windows.prefix-equality`.
 5. r[std-fs.memory.literal-parent] Normalization leaves `..` components unchanged, without resolving parent directories.
-6. r[std-fs.memory.normalized-root] A relative path with no remaining components names `.`, and an absolute one names `/`.
+6. r[std-fs.memory.dialect-roots] A prefix-free path with no components names `.` when unrooted, or its dialect’s root separator when rooted.
 7. r[std-fs.memory.supplied-errors] Errors retain the caller's supplied path, including its original spelling.
-8. r[std-fs.memory.explicit-directories] A directory exists only when `create_dir_all!` made it, or when it is a normalized root, `.` or `/`.
+8. r[std-fs.memory.dialect-directories] A directory exists only when `create_dir_all!` made it or it is a normalized dialect root.
 9. r[std-fs.memory.create-dir-all] `create_dir_all!` records `path` and every directory above it, so each stays after the entries inside it are removed.
 10. r[std-fs.memory.entry] A file's `Entry` has the kind `File` and its length in bytes. A directory's has the kind `Directory` and the size 0. A symlink's has the kind `Symlink` and the length of its target's text.
-11. r[std-fs.memory.normalized-list-order] `list_dir!` returns the entries directly inside the directory, in the byte order of their path text. The returned entry paths use normalized keys.
-12. r[std-fs.memory.normalized-root-directory] The roots `.` and `/` always exist, and `stat!` returns a `Directory` entry for either.
+11. r[std-fs.memory.dialect-list-order] `list_dir!` returns direct children in byte order of their public, dialect-normalized path text.
+12. r[std-fs.memory.dialect-root-directories] Normalized dialect roots always exist and report `Directory`, including Windows prefix paths without components.
 13. r[std-fs.memory.relative-root-list] `list_dir!(Path("."))` lists direct relative children with bare paths, such as `a.md`.
 14. r[std-fs.memory.rename] `rename!` of a directory moves every entry under it as well.
 15. r[std-fs.memory.no-host] A `MemoryFs` never reads or changes the host's file system.
 16. r[std-fs.memory.links] `MemoryFs` keeps symlinks by [Symbolic Links](#symbolic-links). With no symlink made, a lookup costs what it did without them.
-17. r[std-fs.memory.link-target] A relative target is joined to the link's directory key, and each `..` of the target removes one component. An absolute target is a rooted key.
+17. r[std-fs.memory.dialect-link-target] Symlink targets join their link’s directory using the selected dialect, then cancel parent components without crossing a root.
 18. r[std-fs.memory.link-loop] A lookup that follows more than 40 symlinks is `Other("too many levels of symbolic links: PATH")`, with the supplied path.
 19. r[std-fs.memory.symlink] `symlink!` needs the link's parent directory, by the table below, and refuses a name that a file, a directory, or a symlink holds.
 20. r[std-fs.memory.modes] A file's `mode` is `0o644` and a directory's `0o755` until `set_permissions!` sets it; a symlink's is `0o777`. A mode moves with its entry, and a removal drops it.
 21. r[std-fs.memory.canonicalize] `canonicalize!` follows the links in `path`, then takes off each `..` with the component before it. A relative path stays relative, since the fake has no working directory.
 22. r[std-fs.memory.link-tree] `rename!` of a directory moves the symlinks under it, and `remove_dir_all!` removes them. `remove_dir_all!` of a symlink removes only the link.
+
+23. r[std-fs.memory.dialect-default] `MemoryFs::new()` selects `Dialect.Posix` on every host.
+24. r[std-fs.memory.with-dialect] `MemoryFs::with_dialect(dialect: Dialect) -> *mut MemoryFs` creates an empty provider using that explicit dialect.
+25. r[std-fs.memory.windows-separators] Windows keys accept both separators, except inside verbatim paths, where only backslash separates components.
+26. r[std-fs.memory.windows-literals] Literal slashes, percent text, and verbatim dots remain distinct names and appear without internal encoding in returned paths.
+27. r[std-fs.memory.windows-roots] Removing the prefix-free relative or rooted tree leaves entries belonging to Windows drive and UNC prefixes untouched.
+
+> **Why.** An explicit fake dialect keeps tests independent of the host;
+> prefix parsing is shared with the pure Windows path implementation.
 
 Its failures are these, and it reports no other. Each error holds the
 path that fails, which for a rename is `to` unless `from` is missing:

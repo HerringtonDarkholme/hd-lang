@@ -5,11 +5,14 @@
 use std.contract.require
 use std.io.{IoError, Read, Write}
 use std.ops.AsyncDisposable
-use std.path.Path
+use std.path.{Dialect, Path}
+use std.path.posix
+use std.path.windows
+use std.path_windows_internal as windows_parts
 use std.time.Timestamp
 
 ## Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-## See [std-fs.types.entry-metadata](../../spec/std/fs.md#r-std-fs.types.entry-metadata).
+## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
 @error
 @derive(Debug, Eq)
 pub enum FsError:
@@ -31,7 +34,7 @@ pub enum FsError:
     Other(message: string)
 
 ## Whether a file system entry is a file, a directory, or a symlink.
-## See [std-fs.types.entry-metadata](../../spec/std/fs.md#r-std-fs.types.entry-metadata).
+## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
 @derive(Debug, Eq)
 pub enum EntryKind:
     File
@@ -39,14 +42,14 @@ pub enum EntryKind:
     Symlink
 
 ## The value that describes one file system entry.
-## See [std-fs.types.entry-metadata](../../spec/std/fs.md#r-std-fs.types.entry-metadata).
+## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
 @derive(Debug, Eq)
 pub struct Entry:
     ## The entry's path.
-    ## See [std-fs.types.entry-metadata](../../spec/std/fs.md#r-std-fs.types.entry-metadata).
+    ## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
     pub path: Path
     ## The entry's kind.
-    ## See [std-fs.types.entry-metadata](../../spec/std/fs.md#r-std-fs.types.entry-metadata).
+    ## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
     pub kind: EntryKind
     ## The file's length in bytes.
     ## See [std-fs.entry.size](../../spec/std/fs.md#r-std-fs.entry.size).
@@ -57,6 +60,9 @@ pub struct Entry:
     ## The permission bits, `0o7777` at most, when the provider can report them; Windows synthesizes them, as Go does.
     ## See [std-fs.entry.mode](../../spec/std/fs.md#r-std-fs.entry.mode).
     pub mode: u32? = .None
+    ## The entry’s file name, supplied by its provider without reinterpreting its path.
+    ## See [std-fs.entry.name](../../spec/std/fs.md#r-std-fs.entry.name).
+    pub name: string
 
 ## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).
@@ -424,15 +430,15 @@ fn glob_from!(
         if !last:
             glob_from!(base, components, index + 1, found)?
         for entry in sorted_entries!(glob_dir(base))?:
-            name := entry.path.file_name().unwrap_or("")
-            child := Path(base).join(name)
+            name := entry.name
+            child := posix.join(Path(base), name)
             if last:
                 found.push(child)
             if entry.kind == EntryKind.Directory:
                 glob_from!("${child}", components, index, found)?
         return .Ok(())
     if !glob_has_meta(component):
-        child := Path(base).join(component)
+        child := posix.join(Path(base), component)
         # `lstat!`, so a symlink is a match but never looked into.
         match lstat!(child)?:
             .Some(entry) => glob_step!(entry, "${child}", components, index, found)?
@@ -440,9 +446,9 @@ fn glob_from!(
         return .Ok(())
     pieces := parse_glob_component(component).unwrap_or([])
     for entry in sorted_entries!(glob_dir(base))?:
-        name := entry.path.file_name().unwrap_or("")
+        name := entry.name
         if glob_component_matches(pieces, name):
-            glob_step!(entry, "${Path(base).join(name)}", components, index, found)?
+            glob_step!(entry, "${posix.join(Path(base), name)}", components, index, found)?
     .Ok(())
 
 # A matched entry ends the pattern, or is a directory the next component
@@ -554,16 +560,18 @@ fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
             _ => return false
     true
 
-# The deterministic file system (spec/std/fs.md#memory-file-system). A
-# file's key omits empty and dot components, preserving a leading slash.
+# The deterministic file system (spec/std/fs.md#memory-file-system). Its
+# keys retain their dialect's prefix/root and omit empty/dot components
+# except verbatim Windows dots; new() retains POSIX interpretation.
 # A directory is a key that `create_dir_all!` made, or a normalized root
-# (r-std-fs.memory.explicit-directories); `.` is the root (r-std-fs.memory.normalized-root-directory).
+# (r-std-fs.memory.dialect-directories); `.` is the root (r-std-fs.memory.dialect-root-directories).
 # A symlink is a key in `links` naming its target's text
 # (r-std-fs.memory.links); with no links, every lookup is the plain key.
 ## The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 ## See [std-fs.memory.decl](../../spec/std/fs.md#r-std-fs.memory.decl).
 @derive(Debug)
 pub struct MemoryFs:
+    dialect: Dialect
     files: Map[string, List[u8]]
     modified: Map[string, Timestamp]
     dirs: List[string]
@@ -584,13 +592,19 @@ fn memory_key(path: Path) -> string:
         return "/${key}"
     if key == "": "." else: key
 
+fn memory_escape(part: string) -> string:
+    part.replace("%", "%25").replace("/", "%2F")
+
+fn memory_unescape(part: string) -> string:
+    part.replace("%2E", ".").replace("%2F", "/").replace("%25", "%")
+
 # The key of `name` inside the directory key `dir`.
 fn memory_child(dir: string, name: string) -> string:
     if dir == "." || dir == "": name else if dir == "/": "/${name}" else: "${dir}/${name}"
 
 # Where a link at `parent` naming `target` leads: an absolute target as it
 # is, a relative one from the link's directory, with the target's own `..`
-# taking a component off (r-std-fs.memory.link-target).
+# taking a component off (r-std-fs.memory.dialect-link-target).
 fn memory_link_target(parent: string, target: string) -> string:
     rooted := target.starts_with("/") || (parent.starts_with("/") && !target.starts_with("/"))
     let mut parts: List[string] = []
@@ -622,7 +636,65 @@ impl MemoryFs:
     ## See [std-fs.memory.new-ref](../../spec/std/fs.md#r-std-fs.memory.new-ref).
     pub fn new() -> *mut MemoryFs:
         # Boxed because providers and the test retain the returned file system after this call.
-        box(MemoryFs { files: {}, dirs: [], modified: {}, links: {}, modes: {} })
+        MemoryFs::with_dialect(.Posix)
+
+    ## Returns an empty in-memory filesystem using the explicit lexical dialect.
+    ## See [std-fs.memory.with-dialect](../../spec/std/fs.md#r-std-fs.memory.with-dialect).
+    pub fn with_dialect(dialect: Dialect) -> *mut MemoryFs:
+        # Boxed because providers and the test share the returned filesystem.
+        box(MemoryFs { dialect: dialect, files: {}, dirs: [], modified: {}, links: {}, modes: {} })
+
+    # Keys keep the existing slash-separated flat index. Windows prefixes are
+    # one escaped component; verbatim slashes/dots stay literal components.
+    # Cost: one shared prefix parse and one linear component scan, no recursion.
+    fn key(&self, path: Path) -> string:
+        if self.dialect == .Posix:
+            return memory_key(path)
+        text := string(path)
+        head := windows_parts.prefix(text)
+        let mut encoded: List[string] = []
+        if head.end > 0:
+            encoded.push(memory_escape(windows_parts.prefix_key(text, head)))
+        for part in windows_parts.parts(text, head):
+            if part == "." && !head.verbatim:
+                continue
+            encoded.push(
+                if head.verbatim && (part == "." || part == ".."):
+                    part.replace(".", "%2E")
+                else:
+                    memory_escape(part)
+            )
+        body := encoded.join("/")
+        if head.rooted: "/" + body else if body == "": "." else: body
+
+    # Inverse of the internal component escaping; public entries never expose it.
+    fn path(&self, key: string) -> Path:
+        if self.dialect == .Posix:
+            return Path(key)
+        let mut pieces: List[string] = []
+        for part in key.split("/"):
+            if part != "":
+                pieces.push(memory_unescape(part))
+        rooted := key.starts_with("/")
+        if pieces.is_empty():
+            return Path(if rooted: "\\" else: ".")
+        first := pieces[0]
+        head := windows_parts.prefix(first)
+        if head.end > 0:
+            tail := pieces.slice(1, pieces.len()).join("\\")
+            return Path(first + (if rooted: "\\" else: "") + tail)
+        Path((if rooted: "\\" else: "") + pieces.join("\\"))
+
+    fn in_tree(&self, name: &string, root: &string, prefix: &string) -> bool:
+        if self.dialect == .Windows && (*root == "." || *root == "/"):
+            head := windows_parts.prefix(string(self.path(*name)))
+            return head.end == 0 && head.rooted == (*root == "/")
+        memory_in_tree(name, root, prefix)
+
+    fn link_target(&self, parent: string, target: string) -> string:
+        if self.dialect == .Posix:
+            return memory_link_target(parent, target)
+        self.key(windows.normalize(windows.join(self.path(parent), target)))
 
     ## Scripts an existing entry's modification time without a clock.
     ## See [std-fs.memory.set-modified](../../spec/std/fs.md#r-std-fs.memory.set-modified).
@@ -637,7 +709,7 @@ impl MemoryFs:
     # last component's too when `follow`. cost: one `is_empty` test when no
     # link exists; else O(components) lookups per link followed, at most 40.
     fn resolve(&self, path: Path, follow: bool) -> Result[string, FsError]:
-        key := memory_key(path)
+        key := self.key(path)
         if self.links.is_empty():
             return .Ok(key)
         let mut parts: List[string] = []
@@ -659,7 +731,7 @@ impl MemoryFs:
                         return .Err(
                             FsError.Other(message="too many levels of symbolic links: ${path}"),
                         )
-                    let mut rest: List[string] = [memory_link_target(done, target)]
+                    let mut rest: List[string] = [self.link_target(done, target)]
                     for part in parts.slice(index + 1, parts.len()):
                         rest.push(part)
                     next := memory_key(Path(rest.join("/")))
@@ -674,6 +746,12 @@ impl MemoryFs:
                     index = index + 1
         .Ok(done)
 
+    fn name(&self, path: Path) -> string:
+        if self.dialect == .Windows:
+            windows.file_name(path).unwrap_or("")
+        else:
+            posix.file_name(path).unwrap_or("")
+
     # The `Entry` of the file or directory at the resolved `key`, shown as `path`.
     fn entry_at(&self, key: string, path: Path) -> Entry?:
         match self.file_at(key):
@@ -681,6 +759,7 @@ impl MemoryFs:
                 .Some(
                     Entry {
                         path: path,
+                        name: self.name(path),
                         kind: EntryKind.File,
                         size: u64(bytes.len()),
                         modified: self.modified.get(key),
@@ -692,6 +771,7 @@ impl MemoryFs:
                     .Some(
                         Entry {
                             path: path,
+                            name: self.name(path),
                             kind: EntryKind.Directory,
                             size: 0,
                             modified: self.modified.get(key),
@@ -723,6 +803,8 @@ impl MemoryFs:
     fn dir_at(&self, key: string) -> bool:
         if key == "." || key == "/":
             return true
+        if self.dialect == .Windows && windows.parent(self.path(key)).is_none():
+            return true
         for made in self.dirs:
             if made == key:
                 return true
@@ -742,7 +824,7 @@ impl MemoryFs:
         false
 
     fn missing_parent(&self, key: string, path: Path) -> FsError?:
-        match Path(key).parent():
+        match posix.parent(Path(key)):
             .Some(parent) =>
                 if !self.dir_at(memory_key(parent)):
                     return .Some(FsError.NotFound(path=path))
@@ -775,7 +857,7 @@ impl FsRead for MemoryFs:
             .Err(_) => .Err(FsError.InvalidUtf8(path=path))
 
     # The entries directly inside, ordered by their paths' text
-    # (r-std-fs.memory.normalized-list-order), each as `lstat!` reports it.
+    # (r-std-fs.memory.dialect-list-order), each as `lstat!` reports it.
     fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
         key := self.resolve(path, true)?
         match self.file_at(key):
@@ -784,24 +866,30 @@ impl FsRead for MemoryFs:
         if !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
         within := if key == ".": "" else if key == "/": "/" else: "${key}/"
-        shown := memory_key(path)
+        shown := self.key(path)
         under := if shown == ".": "" else if shown == "/": "/" else: "${shown}/"
         let mut names: List[string] = []
         for made in self.dirs:
+            if !self.in_tree(&made, &key, &within):
+                continue
             match made.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/")[0])
                 .None => pass
         for (stored, _) in self.files:
+            if !self.in_tree(stored, &key, &within):
+                continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/")[0])
                 .None => pass
         for (stored, _) in self.links:
+            if !self.in_tree(stored, &key, &within):
+                continue
             match stored.strip_prefix(within):
                 .Some(rest) => names.push(rest.split("/")[0])
                 .None => pass
         let mut entries: List[Entry] = []
         let mut seen: Map[string, bool] = {}
-        for name in names.sorted_by(fn(a: &string, b: &string) -> Ordering: a.cmp(b)):
+        for name in names:
             # The root itself is not one of its children.
             if name == "." || name == "":
                 continue
@@ -809,10 +897,14 @@ impl FsRead for MemoryFs:
                 .Some(_) => pass
                 .None =>
                     seen[name] = true
-                    match self.lstat!(Path("${under}${name}"))?:
+                    match self.lstat!(self.path("${under}${name}"))?:
                         .Some(entry) => entries.push(entry)
                         .None => pass
-        .Ok(entries)
+        .Ok(
+            entries.sorted_by(
+                fn(a: &Entry, b: &Entry) -> Ordering: string(a.path).cmp(&string(b.path))
+            )
+        )
 
     fn stat!(self, path: Path) -> Result[Entry?, FsError]:
         key := self.resolve(path, true)?
@@ -828,6 +920,7 @@ impl FsRead for MemoryFs:
                     .Some(
                         Entry {
                             path: path,
+                            name: self.name(path),
                             kind: EntryKind.Symlink,
                             size: u64(target.to_utf8().len()),
                             mode: .Some(0o777),
@@ -846,10 +939,10 @@ impl FsRead for MemoryFs:
     # (owner decision 9): its links followed, then its `..` taken off
     # (r-std-fs.memory.canonicalize).
     fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
-        key := memory_link_target(".", self.resolve(path, true)?)
+        key := self.link_target(".", string(self.path(self.resolve(path, true)?)))
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
-        .Ok(Path(key))
+        .Ok(self.path(key))
 
 fn memory_in_tree(name: &string, root: &string, prefix: &string) -> bool:
     if *root == ".": !name.starts_with("/") else: *name == *root || name.starts_with(*prefix)
@@ -866,14 +959,18 @@ fn memory_temp_path(files: &MemoryFs, prefix: string) -> (Path, usize):
         occupied[*link] = true
     let candidate: usize = 0
     let path = Path("/tmp/$prefix$candidate")
-    while files.files.contains_key(memory_key(path)) || occupied.contains_key(memory_key(path)):
+    while files.files.contains_key(files.key(path)) || occupied.contains_key(files.key(path)):
         candidate += 1
         path = Path("/tmp/$prefix$candidate")
     (path, candidate + 1)
 
 impl FsWrite for MemoryFs:
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
-        if prefix.contains("/") || prefix.to_utf8().contains(&0u8):
+        if (
+            prefix.contains("/")
+            || (self.dialect == .Windows && prefix.contains("\\"))
+            || prefix.to_utf8().contains(&0u8)
+        ):
             return .Err(.Other("temporary-directory prefix contains a path separator or NUL"))
         let (path, _) = memory_temp_path(self, prefix)
         self.create_dir_all!(path)?
@@ -895,29 +992,29 @@ impl FsWrite for MemoryFs:
         # tree filters each map/list once, O(all virtual entries), without recursion.
         let mut files: Map[string, List[u8]] = {}
         for (name, bytes) in self.files:
-            if !memory_in_tree(name, &key, &prefix):
+            if !self.in_tree(name, &key, &prefix):
                 files[*name] = *bytes
         self.files = files
         let mut modified: Map[string, Timestamp] = {}
         for (name, stamp) in self.modified:
-            if !memory_in_tree(name, &key, &prefix):
+            if !self.in_tree(name, &key, &prefix):
                 modified[*name] = *stamp
         self.modified = modified
         let mut directories: List[string] = []
         for directory in self.dirs:
-            if !memory_in_tree(&directory, &key, &prefix):
+            if !self.in_tree(&directory, &key, &prefix):
                 directories.push(directory)
         self.dirs = directories
         if !self.links.is_empty():
             let mut links: Map[string, string] = {}
             for (name, target) in self.links:
-                if !memory_in_tree(name, &key, &prefix):
+                if !self.in_tree(name, &key, &prefix):
                     links[*name] = *target
             self.links = links
         if !self.modes.is_empty():
             let mut modes: Map[string, u32] = {}
             for (name, mode) in self.modes:
-                if !memory_in_tree(name, &key, &prefix):
+                if !self.in_tree(name, &key, &prefix):
                     modes[*name] = *mode
             self.modes = modes
         .Ok(())

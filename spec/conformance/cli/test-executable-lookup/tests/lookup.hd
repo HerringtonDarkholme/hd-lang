@@ -1,0 +1,13 @@
+# Spec: std-process.which.named-tests.
+use std.process.{Command, which}
+use std.path.Path
+use std.testing.assert_equal
+
+it("looks up a package task without executing it"):
+    assert_equal(which!("probe"), .Ok(.Some(Path("probe"))))
+    assert_equal(Command::new("probe").run!().expect("run").stdout, "named\n")
+    assert_equal(Command::new("probe").stdout(.Null).stderr(.Null).status!(), .Ok(0))
+
+it("an unknown test program never searches the host PATH"):
+    assert_equal(which!("node"), .Ok(.None))
+    assert_equal(which!(""), .Ok(.None))

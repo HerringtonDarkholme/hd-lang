@@ -133,6 +133,10 @@ pub struct Command:
 pub trait Process:
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
+    ## Resolves without starting; the compatibility default has no known program.
+    ## See [std-process.which.default](../../spec/std/process.md#r-std-process.which.default).
+    fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
+        .Ok(.None)
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]
 
 # The provider's side of one started child: a host handle, or the fake's
@@ -291,6 +295,11 @@ impl Command:
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
     command.status!()
 
+## Resolves a program through the covering Process provider without starting it.
+## See [std-process.which.helper](../../spec/std/process.md#r-std-process.which.helper).
+pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
+    $.use(Process).which!(name)
+
 ## Runs a command and rejects a nonzero exit while preserving its complete output.
 ## See [std-process.helper.run-checked](../../spec/std/process.md#r-std-process.helper.run-checked).
 pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
@@ -312,6 +321,9 @@ pub struct ScriptedProcess:
     children_served: Map[string, usize] = {}
     # Shared with each fake child, which updates its own record.
     records: List[*mut SpawnRecord] = []
+    lookup_answers: Map[string, List[Result[Path?, ProcessError]]] = {}
+    lookup_served: Map[string, usize] = {}
+    lookup_seen: List[string] = []
 
 ## One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
 ## See [std-process.scripted.spawn](../../spec/std/process.md#r-std-process.scripted.spawn).
@@ -449,7 +461,6 @@ impl ChildProcess for FakeChild:
     fn release(&mut self) -> void:
         if self.record.ended == ChildEnd.Running:
             self.record.ended = ChildEnd.Dropped
-
 impl ScriptedProcess:
     # A provider that has no answer yet (r-std-process.scripted.empty-ref).
     ## Returns a provider with no replies and no recorded commands.
@@ -493,6 +504,16 @@ impl ScriptedProcess:
     pub fn received_status(&self) -> List[Command]:
         self.status_seen
 
+    ## Queues a lookup answer, repeating its last value until more are supplied.
+    pub fn reply_which(&mut self, name: string, result: Result[Path?, ProcessError]) -> void:
+        match self.lookup_answers.get(name):
+            .Some(_) => self.lookup_answers[name].push(result)
+            .None => self.lookup_answers[name] = [result]
+
+    ## The program names looked up, including missing and refused answers.
+    pub fn received_which(&self) -> List[string]:
+        self.lookup_seen
+
     # Every command the provider ran, in order (r-std-process.scripted.received-ref).
     ## The commands the provider ran, in order, including those it answered with `NotFound`.
     ## See [std-process.scripted.received-ref](../../spec/std/process.md#r-std-process.scripted.received-ref).
@@ -502,6 +523,18 @@ impl ScriptedProcess:
 # Records the command and serves the queued answer
 # (r-std-process.scripted.answer-program, r-std-process.scripted.unqueued).
 impl Process for ScriptedProcess:
+    fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
+        self.lookup_seen.push(name)
+        match self.lookup_answers.get(name):
+            .Some(queued) =>
+                done := self.lookup_served.get(name).unwrap_or(0)
+                # Cursor stops just past the queue; extending a repeated last
+                # answer must expose every new answer, without overflow.
+                if done < queued.len():
+                    self.lookup_served[name] = done + 1
+                queued[if done < queued.len(): done else: queued.len() - 1]
+            .None => .Ok(.None)
+
     # Starts the next scripted child; an unscripted program is `NotFound`,
     # as `run!` answers it (r-std-process.scripted.spawn).
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:

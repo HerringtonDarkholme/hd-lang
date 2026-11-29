@@ -1,0 +1,71 @@
+# @dump: stdout
+# @build: checked program | release checked program
+use std.fs.{FsRead, FsWrite, MemoryFs, walk}
+use std.path.{Dialect, Path}
+use std.path.windows
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void:
+    posix := MemoryFs::new()
+    posix.write_text!(Path("literal\\name"), "posix").unwrap()
+    assert_equal(posix.read_text!(Path("literal\\name")).unwrap(), "posix")
+    assert(posix.read_text!(Path("literal/name")).is_err())
+    for root_text in [
+        "C:\\root",
+        "C:root",
+        "\\root",
+        "\\\\server\\share\\root",
+        "\\\\?\\C:\\root",
+        "\\\\?\\UNC\\server\\share\\root",
+        "\\\\.\\COM42\\root",
+        "relative\\root",
+    ]:
+        fs := MemoryFs::with_dialect(Dialect.Windows)
+        root := Path(root_text)
+        fs.create_dir_all!(root).unwrap()
+        file := windows.join(root, "é%2F.txt")
+        fs.write_text!(file, "seed").unwrap()
+        fs.append_text!(file, "ed").unwrap()
+        assert_equal(fs.read_text!(file).unwrap(), "seeded")
+        assert_equal(fs.list_dir!(root).unwrap().len(), 1)
+        assert_equal(fs.list_dir!(root).unwrap()[0].path, file)
+        fs.set_permissions!(file, 0o600).unwrap()
+        assert_equal(fs.stat!(file).unwrap().unwrap().mode, .Some(0o600))
+        renamed := windows.join(root, "renamed.txt")
+        fs.rename!(file, renamed).unwrap()
+        assert_equal(fs.read_text!(renamed).unwrap(), "seeded")
+        link := windows.join(root, "link")
+        fs.symlink!(Path("renamed.txt"), link).unwrap()
+        assert_equal(fs.read_text!(link).unwrap(), "seeded")
+        assert_equal(fs.read_link!(link).unwrap(), .Some(Path("renamed.txt")))
+        assert_equal(fs.canonicalize!(link).unwrap(), renamed)
+        fs.remove!(link).unwrap()
+        fs.remove_dir_all!(root).unwrap()
+        assert(fs.read_text!(renamed).is_err())
+    mixed := MemoryFs::with_dialect(.Windows)
+    mixed.create_dir_all!(Path("C:/root/sub")).unwrap()
+    mixed.write_text!(Path("c:\\root/sub\\file"), "mixed").unwrap()
+    assert_equal(mixed.read_text!(Path("C:/root/sub/file")).unwrap(), "mixed")
+    $.with(FsRead=mixed):
+        assert_equal(walk!(Path("C:/root")).unwrap().len(), 2)
+    literal := MemoryFs::with_dialect(.Windows)
+    literal.create_dir_all!(Path("\\\\?\\C:\\root")).unwrap()
+    literal.write_text!(Path("\\\\?\\C:\\root\\a/b"), "literal").unwrap()
+    assert_equal(literal.list_dir!(Path("\\\\?\\C:\\root")).unwrap().len(), 1)
+    assert_equal(literal.read_text!(Path("\\\\?\\C:\\root\\a/b")).unwrap(), "literal")
+    literal.write_text!(Path("\\\\?\\C:\\root\\a%2Fb"), "percent").unwrap()
+    literal.write_text!(Path("\\\\?\\C:\\root\\a.b"), "dot").unwrap()
+    assert_equal(
+        literal.list_dir!(Path("\\\\?\\C:\\root")).unwrap().map(fn(e): string(e.path)),
+        ["\\\\?\\C:\\root\\a%2Fb", "\\\\?\\C:\\root\\a.b", "\\\\?\\C:\\root\\a/b"],
+    )
+    assert_equal(literal.read_text!(Path("\\\\?\\C:\\root\\a%2Fb")).unwrap(), "percent")
+    for root in [Path("."), Path("\\")]:
+        separated := MemoryFs::with_dialect(.Windows)
+        for base in ["C:keep", "C:\\keep", "\\\\server\\share\\keep"]:
+            separated.create_dir_all!(Path(base)).unwrap()
+            separated.write_text!(windows.join(Path(base), "file"), "kept").unwrap()
+        assert_equal(separated.list_dir!(root).unwrap().len(), 0)
+        separated.remove_dir_all!(root).unwrap()
+        for base in ["C:keep", "C:\\keep", "\\\\server\\share\\keep"]:
+            assert_equal(separated.read_text!(windows.join(Path(base), "file")).unwrap(), "kept")

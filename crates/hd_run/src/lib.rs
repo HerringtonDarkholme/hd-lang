@@ -12,6 +12,8 @@ pub mod frames;
 mod grant;
 mod imports;
 pub mod journal;
+#[cfg(any(unix, windows))]
+pub mod process_path;
 pub mod replay;
 #[cfg(any(unix, windows))]
 pub mod signals;

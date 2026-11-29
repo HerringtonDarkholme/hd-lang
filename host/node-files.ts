@@ -31,7 +31,8 @@ const {
   writeFileSync,
   writeSync,
 } = process.getBuiltinModule("node:fs");
-const { dirname, isAbsolute, join, parse, resolve, sep } = process.getBuiltinModule("node:path");
+const { basename, dirname, isAbsolute, join, parse, resolve, sep } =
+  process.getBuiltinModule("node:path");
 
 export const pathSeparator = sep;
 const { tmpdir } = process.getBuiltinModule("node:os");
@@ -250,7 +251,7 @@ export const byteOrder = (left: string, right: string): number => {
 };
 
 // An `Entry`: path, kind, size, and an optional Unix-millisecond timestamp.
-const entry = (path: string, st: BigIntStats) => {
+const entry = (path: string, st: BigIntStats, name = basename(path)) => {
   let kind = "File";
   if (st.isSymbolicLink()) {
     kind = "Symlink";
@@ -268,6 +269,7 @@ const entry = (path: string, st: BigIntStats) => {
     size: kind === "Directory" ? 0n : st.size,
     modified,
     mode: modeBits(st, kind === "Directory"),
+    name,
   };
 };
 
@@ -418,7 +420,7 @@ export const fileOperations = {
       const found = [];
       for (const count of names) {
         try {
-          found.push(entry(under + count, lstatSync(under + count, { bigint: true })));
+          found.push(entry(under + count, lstatSync(under + count, { bigint: true }), count));
         } catch {
           // Gone since the listing.
         }

@@ -49,8 +49,8 @@ const PIPE_CHUNK: usize = 8192;
 pub enum Start {
     /// The encoded result of a refused start: no child runs.
     Refused(Enc),
-    /// A child to run.
-    Run(Request),
+    /// A child to run. Keep the wide native request out of the refusal enum.
+    Run(Box<Request>),
 }
 
 /// A child to run: the program, its arguments, its standard input, the
@@ -59,7 +59,8 @@ pub enum Start {
 pub struct Request {
     pub inherit: bool,
     pub name: String,
-    pub program: String,
+    // Resolution retains native path bytes; `name` stays the caller's HD text.
+    pub program: std::ffi::OsString,
     pub argv: Vec<String>,
     pub input: Vec<u8>,
     pub env: Vec<(String, String)>,
@@ -104,17 +105,17 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         Ok(streams) => streams,
         Err(error) => return Ok(Start::Refused(failed(error))),
     };
-    Ok(Start::Run(Request {
+    Ok(Start::Run(Box::new(Request {
         stdout,
         stderr,
         inherit: false,
-        program: call.program.clone(),
+        program: call.program.clone().into(),
         name: call.program,
         argv: call.args,
         input: call.stdin.into_bytes(),
         env: call.env,
         cwd: dir,
-    }))
+    })))
 }
 
 /// Resolve and grant-check both destinations before opening either of them.
@@ -190,8 +191,14 @@ pub(crate) fn failed(error: ProcessError) -> Enc {
 
 impl Request {
     /// The task: runs the child to its end.
-    pub async fn run(self) -> Done {
-        let result = run_child(&self).await;
+    pub async fn run(mut self) -> Done {
+        let result = async {
+            self.program =
+                super::lookup::required(self.program.clone(), self.cwd.clone(), self.env.clone())
+                    .await?;
+            run_child(&self).await
+        }
+        .await;
         Done::Process(Ran {
             inherit: self.inherit,
             name: self.name,

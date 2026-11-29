@@ -1,9 +1,10 @@
+use std.path.posix
 # test: glob! matches *, ?, [...] inside a component and ** across directories, sorted
 # Spec std/fs Walking And Globbing: std-fs.glob.decl, std-fs.glob.components,
 # std-fs.glob.star, std-fs.glob.one, std-fs.glob.class, std-fs.glob.deep,
 # std-fs.glob.deep-last, std-fs.glob.directories, std-fs.glob.relative,
 # std-fs.glob.absolute, std-fs.glob.result, std-fs.glob.none,
-# std-fs.glob.symlinks, std-fs.glob.row, and std-fs.memory.normalized-root-directory.
+# std-fs.glob.symlinks, std-fs.glob.row, and std-fs.memory.dialect-root-directories.
 # expect: test
 use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs, glob, walk}
 use std.path.Path
@@ -24,18 +25,57 @@ impl FsRead for LinkFs:
             "top" =>
                 .Ok(
                     [
-                        Entry { path: Path("top/link"), kind: EntryKind.Symlink, size: 0 },
-                        Entry { path: Path("top/real"), kind: EntryKind.Directory, size: 0 },
+                        Entry {
+                            name: "link",
+                            path: Path("top/link"),
+                            kind: EntryKind.Symlink,
+                            size: 0,
+                        },
+                        Entry {
+                            name: "real",
+                            path: Path("top/real"),
+                            kind: EntryKind.Directory,
+                            size: 0,
+                        },
                     ],
                 )
             "top/real" =>
-                .Ok([Entry { path: Path("top/real/f.md"), kind: EntryKind.File, size: 1 }])
+                .Ok(
+                    [
+                        Entry {
+                            name: "f.md",
+                            path: Path("top/real/f.md"),
+                            kind: EntryKind.File,
+                            size: 1,
+                        },
+                    ],
+                )
             _ => .Err(FsError.Other(message="the glob looked into a symlink: ${path}"))
 
     fn stat!(self, path: Path) -> Result[Entry?, FsError]:
         match "${path}":
-            "top" => .Ok(.Some(Entry { path: path, kind: EntryKind.Directory, size: 0 }))
-            "top/link" => .Ok(.Some(Entry { path: path, kind: EntryKind.Symlink, size: 0 }))
+            "top" =>
+                .Ok(
+                    .Some(
+                        Entry {
+                            name: posix.file_name(path).unwrap_or(""),
+                            path: path,
+                            kind: EntryKind.Directory,
+                            size: 0,
+                        },
+                    ),
+                )
+            "top/link" =>
+                .Ok(
+                    .Some(
+                        Entry {
+                            name: posix.file_name(path).unwrap_or(""),
+                            path: path,
+                            kind: EntryKind.Symlink,
+                            size: 0,
+                        },
+                    ),
+                )
             _ => .Ok(.None)
 
     fn canonicalize!(self, path: Path) -> Result[Path, FsError]:

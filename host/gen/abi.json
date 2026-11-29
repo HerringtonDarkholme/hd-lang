@@ -60,7 +60,8 @@
     { "key": "Process", "std": "std.process.Process", "methods": [
       { "name": "run", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ProcessOutput, ProcessError]" },
       { "name": "status", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[i32, ProcessError]" },
-      { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" }
+      { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" },
+      { "name": "which", "wait": "may", "resource": "program", "params": ["string"], "result": "Result[Path?, ProcessError]" }
     ]},
     { "key": "Sys", "std": "std.host.Sys", "methods": [
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
@@ -182,7 +183,7 @@
     ] },
     "Datagram": { "kind": "data", "module": "lib/std/net.hd", "generics": [], "fields": [{ "name": "bytes", "type": "List[u8]" }, { "name": "host", "type": "string" }, { "name": "port", "type": "u16" }] },
     "Duration": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },

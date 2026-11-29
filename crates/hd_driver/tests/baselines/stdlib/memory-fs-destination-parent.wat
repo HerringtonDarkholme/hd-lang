@@ -20,78 +20,97 @@
   (import "fixture" "memory_key" (func $memory_key (param i32 i32) (result i32 i32)))
   (import "fixture" "impl MemoryFs.dir_at" (func $"impl MemoryFs.dir_at" (param i32 i32 i32) (result i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32)
+  (func $main'1 (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i32)
     ;; 9 |     files := MemoryFs::new()
     block
       block
         block
-          i32.const 0
-          call $rt:map_seed
-          call $rt:map_table'1
-          local.set $t0
-          i32.const 24 ;; &empty-buffer
-          local.set $t1
-          i32.const 0
-          call $rt:map_seed
-          call $rt:map_table'2
-          local.set $t2
-          i32.const 0
-          call $rt:map_seed
-          call $rt:map_table'3
-          local.set $t3
-          i32.const 0
-          call $rt:map_seed
-          call $rt:map_table'4
-          local.set $t4
-          local.get $t0
-          local.get $t2
-          local.get $t1
-          local.get $t3
-          local.get $t4
-          local.set $t5
-          local.set $t6
-          local.set $t7
-          local.set $t8
-          local.set $t9
-          i32.const 0
-          local.tee $t0
-          local.tee $t2
-          local.tee $t1
-          local.tee $t3
-          local.set $t4
-          i32.const 20
-          i32.const 1
-          call $rt:new/class-2'1
-          local.set $t0
-          local.get $t0
-          local.get $t9
-          i32.store $heap
-          local.get $t0
-          local.get $t8
-          i32.store $heap offset=4
-          local.get $t0
-          local.get $t7
-          i32.store $heap offset=8
-          local.get $t0
-          local.get $t6
-          i32.store $heap offset=12
-          local.get $t0
-          local.get $t5
-          i32.store $heap offset=16
-          i32.const 0
-          local.tee $t9
-          local.tee $t8
-          local.tee $t7
-          local.tee $t6
-          local.set $t5
-          local.get $t0
-          local.set $t1
-          local.get $t1
-          call $rt:retain_known
-          local.get $t0
-          call $rt:release_ref'1
-          i32.const 0
-          local.set $t0
+          block
+            block
+              i32.const 0
+              call $rt:map_seed
+              call $rt:map_table'1
+              local.set $t0
+              i32.const 32 ;; &empty-buffer
+              local.set $t1
+              i32.const 0
+              call $rt:map_seed
+              call $rt:map_table'2
+              local.set $t2
+              i32.const 0
+              call $rt:map_seed
+              call $rt:map_table'3
+              local.set $t3
+              i32.const 0
+              call $rt:map_seed
+              call $rt:map_table'4
+              local.set $t4
+              i32.const 0
+              local.get $t0
+              local.get $t2
+              local.get $t1
+              local.get $t3
+              local.get $t4
+              local.set $t5
+              local.set $t6
+              local.set $t7
+              local.set $t8
+              local.set $t9
+              local.set $t10
+              i32.const 0
+              local.tee $t0
+              local.tee $t2
+              local.tee $t1
+              local.tee $t3
+              local.set $t4
+              i32.const 24
+              i32.const 1
+              call $rt:new/class-2'1
+              local.set $t0
+              local.get $t0
+              local.get $t10
+              i32.store8 $heap offset=20
+              local.get $t0
+              local.get $t9
+              i32.store $heap
+              local.get $t0
+              local.get $t8
+              i32.store $heap offset=4
+              local.get $t0
+              local.get $t7
+              i32.store $heap offset=8
+              local.get $t0
+              local.get $t6
+              i32.store $heap offset=12
+              local.get $t0
+              local.get $t5
+              i32.store $heap offset=16
+              i32.const 0
+              local.tee $t10
+              local.tee $t9
+              local.tee $t8
+              local.tee $t7
+              local.tee $t6
+              local.set $t5
+              local.get $t0
+              local.set $t1
+              local.get $t1
+              call $rt:retain_known
+              local.get $t0
+              call $rt:release_ref'1
+              i32.const 0
+              local.set $t0
+              local.get $t1
+              local.set $t0
+              i32.const 0
+              local.set $t1
+              br 0
+            end
+            local.get $t0
+            local.set $t1
+            i32.const 0
+            local.set $t0
+          end
           local.get $t1
           local.set $t0
           i32.const 0
@@ -112,14 +131,14 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 144 ;; &"missing/f"
+      i32.const 386 ;; &"missing/f"
       i32.const 9
       local.set $t0
       local.set $t0
       local.get $t1
       local.get $t0
       i32.const 9
-      i32.const 153 ;; &"value"
+      i32.const 395 ;; &"value"
       i32.const 5
       call $"impl FsWrite for MemoryFs.write_text"
       local.set $t2
@@ -294,24 +313,11 @@
       local.set $t0
       i32.const 0
       local.set $t1
-      block
-        block
-          local.get $t3
-          local.get $t2
-          local.set $t1
-          local.set $t4
-          i32.const 0
-          local.set $t3
-          i32.const 0
-          local.set $t2
-          local.get $t4
-          local.get $t1
-          call $parent
-          local.set $t1
-          local.set $t2
-          br 0
-        end
-      end
+      local.get $t3
+      local.get $t2
+      call $parent
+      local.set $t1
+      local.set $t2
       block
         block
           block
@@ -325,7 +331,7 @@
               local.set $t2
               i32.const 0
               local.set $t1
-              i32.const 24
+              i32.const 32
               local.set $t2
               br 1
             else
