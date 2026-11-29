@@ -56,13 +56,8 @@ pub(crate) fn call(
     let b = bytes(caller, int_arg(params, 0)?)?;
     let host = caller.data_mut();
     let deadline = host.deadline();
-    let cwd: &std::path::Path = match (&host.environment, &mut host.process_cwd) {
-        (Some(environment), _) => &environment.cwd,
-        (None, Some(cwd)) => cwd,
-        (None, cached @ None) => {
-            cached.insert(std::env::current_dir().map_err(|e| Stop::Internal(e.to_string()))?)
-        }
-    };
+    let cwd = crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)
+        .map_err(|e| Stop::Internal(e.to_string()))?;
     match api::start(
         key,
         method.name,

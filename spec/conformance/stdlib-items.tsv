@@ -142,3 +142,5 @@ std.console.TerminalSize	std/console.md#terminal-streams
 std.console.terminal_size	std/console.md#terminal-streams
 std.console.eprint	std/console.md#standard-error
 std.fs.remove_dir_all	std/fs.md#temporary-directories
+std.host.current_dir	std/host.md#system-reads
+std.host.current_exe	std/host.md#system-reads

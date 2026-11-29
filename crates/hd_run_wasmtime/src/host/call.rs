@@ -53,6 +53,8 @@ fn host(
         | Id::SysArch
         | Id::SysHostname
         | Id::SysCpuCount
+        | Id::SysCurrentDir
+        | Id::SysCurrentExe
         | Id::RandomNextU64
         | Id::RandomFill
         | Id::ArgsProgram

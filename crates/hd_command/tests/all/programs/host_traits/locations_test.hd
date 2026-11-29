@@ -1,0 +1,14 @@
+use std.host.{current_dir, env}
+use std.process.Command
+use std.path.Path
+use std.testing.assert_equal
+
+it("named child locations do not change the parent directory"):
+    before := current_dir().expect("parent cwd")
+    child_dir := env("HD_LOCATION_CHILD").expect("child cwd")
+    launcher := env("HD_LOCATION_LAUNCHER").expect("launcher")
+    output := Command::new("probe").current_dir(Path(child_dir)).run!().expect("child")
+    assert_equal(output.status, 0)
+    assert_equal(output.stdout, "$child_dir\n$launcher\n")
+    assert_equal(output.stderr, "")
+    assert_equal(current_dir(), .Ok(before))

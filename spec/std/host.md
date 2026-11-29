@@ -170,8 +170,8 @@ tests:
 
 ## System Reads
 
-`Sys` reads four facts about the host, as Go's `runtime.GOOS`,
-`runtime.GOARCH`, `runtime.NumCPU`, and `os.Hostname` do:
+`Sys` reads system facts and instance locations, like Go's runtime facts
+and Rust's `current_dir` and `current_exe`:
 
 ```text
 pub trait Sys:
@@ -179,9 +179,13 @@ pub trait Sys:
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]
     fn cpu_count(self) -> Result[u32, HostError]
+    fn current_dir(self) -> Result[Path, HostError]:
+        .Err(.Unsupported("current_dir"))
+    fn current_exe(self) -> Result[Path, HostError]:
+        .Err(.Unsupported("current_exe"))
 ```
 
-1. r[std-host.sys.decl] `std.host` declares the host capability trait `Sys` as above. Code imports it, as in `use std.host.Sys`.
+1. r[std-host.sys.locations-decl] `std.host` declares `Sys` with the methods above, including default bodies for its location methods.
 2. r[std-host.sys.os] `os` returns the operating system's name in lowercase, such as `linux`, `macos`, or `windows`.
 3. r[std-host.sys.arch] `arch` returns the host machine's architecture, such as `x86_64` or `aarch64`.
 4. r[std-host.sys.hostname] `hostname` returns the host's name.
@@ -189,6 +193,14 @@ pub trait Sys:
 6. r[std-host.sys.plain] Every method of `Sys` is a plain call, not a bang call, as the reads of `Env` are by [`std-host.plain-reads`](#r-std-host.plain-reads).
 7. r[std-host.sys.not-granted] A method returns `.Err(HostError.NotGranted(subject))` when the program's capability grant does not cover it, with the method's name for `subject`.
 8. r[std-host.sys.unsupported] A method returns `.Err(HostError.Unsupported(name))` when the host can't answer it, as a browser can't for `hostname`.
+9. r[std-host.locations.current-dir] `current_dir() -> Result[Path, HostError] $ Sys` returns the covering provider's `current_dir()` result.
+10. r[std-host.locations.cwd-instance] The host returns the guest instance's logical working directory, including a named test child's directory, without changing process-global cwd.
+11. r[std-host.locations.current-exe] `current_exe() -> Result[Path, HostError] $ Sys` returns the covering provider's `current_exe()` result.
+12. r[std-host.locations.launcher] The host's executable path names its native hd launcher, rather than Node or the guest's source or Wasm module.
+13. r[std-host.locations.no-launcher] A host with no native launcher fact returns `Unsupported("current_exe")` instead of searching PATH or guessing from arguments.
+14. r[std-host.locations.authority] Each location method requires its own `Sys` method-name grant, checked before reading the location, and no `Env` or filesystem grant.
+15. r[std-host.locations.default] Existing custom `Sys` implementations may omit the location methods; their defaults return `Unsupported` with the method name.
+16. r[std-host.locations.cost] Each location read takes work proportional to its returned path, without enumerating files or environment variables or retaining per-call resources.
 
 > **Why.** The grant covers each read by its method's name, as Deno gates
 > each `sys` call, so each method returns a `Result`.
@@ -220,6 +232,7 @@ tests:
 3. r[std-host.sys.map.cpu-count] `cpu_count` reads its value as a decimal `u32`.
 4. r[std-host.sys.map.missing] A method whose key is missing, or whose value `cpu_count` can't read, returns `.Err(HostError.Unsupported(name))`.
 5. r[std-host.sys.map.no-host] A `ScriptedSys` never reads the host system.
+6. r[std-host.sys.map.locations] Its location methods wrap their corresponding mapped string in `Path`, preserving the supplied text.
 
 ## Host Operations
 

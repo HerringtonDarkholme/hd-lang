@@ -58,7 +58,9 @@
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
       { "name": "arch", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
       { "name": "hostname", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
-      { "name": "cpu_count", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[u32, HostError]" }
+      { "name": "cpu_count", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[u32, HostError]" },
+      { "name": "current_dir", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[Path, HostError]" },
+      { "name": "current_exe", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[Path, HostError]" }
     ]},
     { "key": "Signals", "std": "std.host.Signals", "methods": [
       { "name": "wait", "wait": "may", "resource": null, "params": ["Signal"], "result": "void" }

@@ -346,7 +346,7 @@ profile**, which binds these traits:
 | `Process` | `std.process` | starts a host program, which the operating system finds by its name, in the program's working directory |
 | `Http` | `std.http` | sends each request from the host |
 | `Net` | `std.net` | the host's DNS resolver, and its TCP and UDP sockets |
-| `Sys` | `std.host` | the host's operating system, architecture, host name, and processor count |
+| `Sys` | `std.host` | system facts, working directory, and native launcher path |
 | `Signals` | `std.host` | operating-system notifications awaited by the program |
 | `Workers` | `std.remote` | runs each crossing in a worker, a second instance of the program's module on a thread of its own |
 

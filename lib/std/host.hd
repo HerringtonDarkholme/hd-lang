@@ -9,6 +9,7 @@ use std.encoding.{Deserialize, Deserializer, ValueKind}
 use std.meta.{Facts, Member, VariantInfo}
 use std.rt.{WaitCell, wait_cell}
 use std.text.Parse
+use std.path.Path
 
 ## A portable operating-system notification.
 ## See [std-host.signal.decl](../../spec/std/host.md#r-std-host.signal.decl).
@@ -269,13 +270,27 @@ impl Env for ScriptedEnv:
             found.push(*key)
         found
 
-## The host capability to read four facts about the host system.
-## See [std-host.sys.decl](../../spec/std/host.md#r-std-host.sys.decl).
+## The host capability to read system facts and instance locations.
+## See [std-host.sys.locations-decl](../../spec/std/host.md#r-std-host.sys.locations-decl).
 pub trait Sys:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
     fn hostname(self) -> Result[string, HostError]
     fn cpu_count(self) -> Result[u32, HostError]
+    fn current_dir(self) -> Result[Path, HostError]:
+        .Err(.Unsupported("current_dir"))
+    fn current_exe(self) -> Result[Path, HostError]:
+        .Err(.Unsupported("current_exe"))
+
+## Returns the guest instance's logical working directory.
+## See [std-host.locations.current-dir](../../spec/std/host.md#r-std-host.locations.current-dir).
+pub fn current_dir() -> Result[Path, HostError] $ Sys:
+    $.use(Sys).current_dir()
+
+## Returns the native hd launcher's path, rather than a Node or guest module path.
+## See [std-host.locations.current-exe](../../spec/std/host.md#r-std-host.locations.current-exe).
+pub fn current_exe() -> Result[Path, HostError] $ Sys:
+    $.use(Sys).current_exe()
 
 ## The deterministic Sys provider: every read answers from a map.
 ## See [std-host.sys.map.decl](../../spec/std/host.md#r-std-host.sys.map.decl).
@@ -289,6 +304,16 @@ impl ScriptedSys:
         ScriptedSys { values: values }
 
 impl Sys for ScriptedSys:
+    fn current_dir(self) -> Result[Path, HostError]:
+        self.values.get("current_dir")
+            .map(fn(text): Path(text))
+            .ok_or(HostError.Unsupported("current_dir"))
+
+    fn current_exe(self) -> Result[Path, HostError]:
+        self.values.get("current_exe")
+            .map(fn(text): Path(text))
+            .ok_or(HostError.Unsupported("current_exe"))
+
     fn os(self) -> Result[string, HostError]:
         match self.values.get("os"):
             .Some(text) => .Ok(text)

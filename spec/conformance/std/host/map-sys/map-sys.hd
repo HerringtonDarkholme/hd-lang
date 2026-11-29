@@ -1,6 +1,6 @@
 # test: ScriptedSys answers each Sys method from its key, reads cpu_count as a count, and reports a missing key as Unsupported
 # Spec std/host Map Sys: std-host.sys.map.new, std-host.sys.map.cpu-count, std-host.sys.map.missing, std-host.error.not-granted-display.
-# Also covers std-host.sys.decl, std-host.sys.os, std-host.sys.arch,
+# Also covers std-host.sys.locations-decl, std-host.sys.os, std-host.sys.arch,
 # std-host.sys.hostname, std-host.sys.cpu-count, std-host.sys.plain,
 # std-host.sys.unsupported, std-host.error.traits, std-host.sys.map.decl,
 # and std-host.sys.map.no-host.

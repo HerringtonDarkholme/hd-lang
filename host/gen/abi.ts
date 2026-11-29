@@ -596,6 +596,18 @@ export const METHODS = {
       params: [],
       result: result(unsigned, HostError),
     },
+    current_dir: {
+      wait: "never",
+      resource: "sys-name",
+      params: [],
+      result: result(Path, HostError),
+    },
+    current_exe: {
+      wait: "never",
+      resource: "sys-name",
+      params: [],
+      result: result(Path, HostError),
+    },
   },
   "hd:Signals": {
     wait: {

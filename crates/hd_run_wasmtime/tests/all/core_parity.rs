@@ -1184,7 +1184,14 @@ fn sys_all_reads_match_and_scope_refusals_name_the_method() {
     );
     for allowed in [vec![], vec!["os".into()]] {
         let mut p = Program::new();
-        for method in ["os", "arch", "hostname", "cpu_count"] {
+        for method in [
+            "os",
+            "arch",
+            "hostname",
+            "cpu_count",
+            "current_dir",
+            "current_exe",
+        ] {
             if allowed.iter().any(|name| name == method) {
                 continue;
             }
