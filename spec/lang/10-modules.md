@@ -1231,12 +1231,15 @@ pub trait Process:
 A scripted provider answers each program from a table:
 
 ```text
-use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 
 struct ScriptedProcess:
     outputs: Map[string, ProcessOutput]
 
 impl Process for ScriptedProcess:
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+        .Err(.Other("this provider starts no children"))
+
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         output := self.run!(command)?
         .Ok(output.status)

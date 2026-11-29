@@ -984,11 +984,16 @@ mod tests {
                 t.std_path,
                 file.display()
             );
+            let supers = supertraits(&std, &text, name);
             for m in t.methods {
-                // A handle's method is named `<Trait>.<method>`.
+                // A handle's method is named `<Trait>.<method>`, and may be
+                // a supertrait's, as `FileWriter.flush` is `Write`'s.
                 let method = m.name.rsplit('.').next().unwrap_or(m.name);
+                let inherited = supers
+                    .iter()
+                    .any(|(sup, sup_text)| declared(sup_text, sup).any(|d| d == method));
                 assert!(
-                    text.contains(&format!("fn {method}")),
+                    text.contains(&format!("fn {method}")) || inherited,
                     "{}.{} missing",
                     t.key,
                     m.name
@@ -1016,26 +1021,8 @@ mod tests {
                 module.trim_start_matches("std.").replace('.', "/")
             ));
             let text = std::fs::read_to_string(&file).expect("std file");
-            let Some((_, supers)) = text.split_once(&format!("pub trait {name} <")) else {
-                continue;
-            };
-            let supers = supers.lines().next().unwrap_or("").trim_end_matches(':');
-            for sup in supers
-                .split('&')
-                .map(|s| s.split('[').next().unwrap_or(s).trim())
-            {
-                // cost: one read of std's top-level files per supertrait
-                // of a handle trait, a handful in all.
-                let text = std::fs::read_dir(&std)
-                    .expect("std dir")
-                    .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
-                    .find(|text| {
-                        [":", "[", " <"]
-                            .iter()
-                            .any(|end| text.contains(&format!("pub trait {sup}{end}")))
-                    })
-                    .unwrap_or_else(|| panic!("the supertrait {sup} of {name} is not in std"));
-                for method in declared(&text, sup) {
+            for (sup, text) in supertraits(&std, &text, name) {
+                for method in declared(&text, &sup) {
                     let row = format!("{name}.{method}");
                     assert!(
                         t.methods.iter().any(|m| m.name == row),
@@ -1045,6 +1032,35 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The direct supertraits of trait `name` in std source `text`, each
+    /// with the text of the std file that declares it.
+    /// cost: one read of std's top-level files per supertrait of a handle
+    /// trait, a handful in all.
+    fn supertraits(std: &std::path::Path, text: &str, name: &str) -> Vec<(String, String)> {
+        let Some((_, supers)) = text.split_once(&format!("pub trait {name} <")) else {
+            return Vec::new();
+        };
+        let supers = supers.lines().next().unwrap_or("").trim_end_matches(':');
+        supers
+            .split('&')
+            .map(|s| s.split('[').next().unwrap_or(s).trim().to_owned())
+            .map(|sup| {
+                // cost: test-only, once per test run: one scan of lib/std's
+                // top-level files per supertrait, two passes per handle trait.
+                let text = std::fs::read_dir(std)
+                    .expect("std dir")
+                    .filter_map(|e| std::fs::read_to_string(e.ok()?.path()).ok())
+                    .find(|text| {
+                        [":", "[", " <"]
+                            .iter()
+                            .any(|end| text.contains(&format!("pub trait {sup}{end}")))
+                    })
+                    .unwrap_or_else(|| panic!("the supertrait {sup} of {name} is not in std"));
+                (sup, text)
+            })
+            .collect()
     }
 
     /// The methods trait `name` declares in std source `text`.
