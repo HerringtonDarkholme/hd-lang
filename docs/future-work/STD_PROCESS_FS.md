@@ -4,7 +4,10 @@ Status: accepted by the owner, 2026-11-28; domain: `std.process`, `std.fs`,
 `std.io` (stdlib tier). It answers the core-lane groups of #2474. Built on
 2026-11-29 (5dc62943d): `std.io.Write` and file writers, `stat!`/`lstat!`,
 links, `canonicalize!`, modes, `signal`, `write_atomic!` and `spawn!` with
-`Child`. Still open in #2474: `copy_dir_all!`'s symlink handling.
+`Child`. Also built since (#2474): `which!` with one PATH/PATHEXT resolver
+(54f0f4244), host-dialect `Path` methods and `Entry.name` (54f0f4244),
+`path.absolute` through a `Sys` host operation (03ce5793f), and `spawn!` of a
+test package's named tasks (d62cfcc36, #2483). Still open: `copy_dir_all!`.
 
 ## Owner Decisions
 
@@ -301,7 +304,9 @@ every `run!`. `run_bytes!` adds a type, a provider method and a fake method.
 **Higher fs operations as default-bodied trait methods.** That keeps host
 overrides but gives each provider two places to change. Used only for `open!`, as today.
 
-## Appendix D. Today In hd
+## Appendix D. hd Before This Design (2026-11-28)
+
+What the design started from; the status line above says what is built now.
 
 - `ExitCode`, `Termination`, `main -> Result[ExitCode, E]`:
   [Exit Status](../../spec/lang/10-modules.md#exit-status), `lib/std/process.hd:12`.
