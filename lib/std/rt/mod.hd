@@ -108,3 +108,9 @@ pub fn map_hash_seed() -> u64:
 @intrinsic("crossing_unique")
 pub fn unique[T < ?Copy](value: &mut T) -> void:
     panic("intrinsic")
+
+# The host path dialect is an immutable fact, with no capability requirement.
+# The runtime reads it lazily, once per instance; unused code reads nothing.
+@intrinsic("path_is_windows")
+pub fn path_is_windows() -> bool:
+    panic("intrinsic")

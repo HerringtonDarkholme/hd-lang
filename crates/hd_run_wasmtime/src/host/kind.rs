@@ -39,6 +39,7 @@ pub(crate) enum Rt {
     ThreadWatch {
         finish: bool,
     },
+    PathIsWindows,
 }
 
 /// An `hd:prim` import (`rt.rs`, over `prim.rs`).
@@ -207,6 +208,7 @@ impl Kind {
             ("hd:rt", "panic") => Kind::Rt(Rt::Panic),
             ("hd:rt", "fact") => Kind::Rt(Rt::Fact),
             ("hd:rt", "hash_seed") => Kind::Rt(Rt::HashSeed),
+            ("hd:rt", "path_is_windows") => Kind::Rt(Rt::PathIsWindows),
             ("hd:rt", "heap") => Kind::Rt(Rt::Heap),
             ("hd:rt", "thread_spawn") => Kind::Rt(Rt::ThreadSpawn),
             ("hd:rt", "thread_watch.start") => Kind::Rt(Rt::ThreadWatch { finish: false }),

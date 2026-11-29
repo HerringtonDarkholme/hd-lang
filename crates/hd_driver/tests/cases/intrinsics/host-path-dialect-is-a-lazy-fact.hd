@@ -1,0 +1,19 @@
+# @dump: wat
+# @helper: path_is_windows
+# @build: std checked program | std release checked program
+use std.rt.path_is_windows
+use std.meta.inline
+use std.process.ExitCode
+
+@inline(.Never)
+fn dialect() -> bool:
+    path_is_windows()
+
+pub fn main() -> ExitCode:
+    expected := dialect()
+    let same = true
+    for _ in 0..1000:
+        same = same && dialect() == expected
+    if !same:
+        panic("immutable host fact changed")
+    ExitCode(if expected: 1 else: 0)

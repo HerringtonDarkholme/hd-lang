@@ -30,3 +30,5 @@ pub(crate) mod test_fifo;
 pub(crate) mod testing;
 pub(crate) mod tests;
 pub(crate) mod workers;
+
+mod path_dialect;

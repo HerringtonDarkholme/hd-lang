@@ -1,0 +1,5 @@
+# Rules: module.rt.path-dialect.fact, module.rt.std-only.error.
+use std.rt.path_is_windows # diagnostic: std-only-use
+
+pub fn main() -> void:
+    pass

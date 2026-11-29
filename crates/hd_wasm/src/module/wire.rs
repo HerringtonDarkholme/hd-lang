@@ -704,6 +704,7 @@ wire_enum!(Helper {
         135 => Race { part, results, counted },
         136 => RaceDrop { results, counted },
         137 => All { part, elem },
+        138 => PathIsWindows,
 });
 
 wire_enum!(Sym {
@@ -763,6 +764,7 @@ wire_enum!(Global {
     31 => SessionData,
     32 => Binding(a),
     33 => Storage(a, b, c),
+    34 => PathDialect,
 });
 wire_enum!(super::Address {
     0 => Static(a),

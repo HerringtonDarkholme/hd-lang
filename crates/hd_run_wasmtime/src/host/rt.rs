@@ -65,6 +65,8 @@ pub(super) fn rt(
             caller.data_mut().control(Control::Abort(handle(h)));
             Ret::void()
         }
+        // A read-only host fact, independent of grants or environment.
+        Rt::PathIsWindows => Ret::int(i64::from(cfg!(windows))),
         // The run's map hash key: 64 random bits. The instance asks once
         // and keeps it in a runtime global; a session's journal records
         // the call, so a rebuild hashes with the same key.

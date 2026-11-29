@@ -761,6 +761,8 @@ pub enum Global {
     /// One value of a top-level binding: its item's path hash and the
     /// value's index in its layout.
     Storage(Hash128, u32, Val),
+    /// The immutable path dialect: 0 unread, 1 POSIX, 2 Windows.
+    PathDialect,
 }
 
 impl Global {
@@ -768,6 +770,7 @@ impl Global {
         match self {
             Global::Forbid
             | Global::HashSeedReady
+            | Global::PathDialect
             | Global::HeapTop
             | Global::HeapEnd
             | Global::Aband
