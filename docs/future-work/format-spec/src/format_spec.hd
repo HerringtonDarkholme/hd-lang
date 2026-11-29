@@ -1,0 +1,87 @@
+# The lowering targets of a format spec in string interpolation
+# (docs/future-work/FORMAT_SPEC.md). In std these are private helpers of
+# `StringBuilder`, beside today's `value_new`, `value_text` and
+# `value_signed` (expr.interp.builder.sized). They are public here only so
+# that `examples.hd` can call them as the compiler would. Bodies are stubs.
+#
+# A spec is constant, so the checker passes each form below as a literal and
+# the inliner folds its fields. No spec text exists at run time.
+
+## Where the padding goes when the text is shorter than the width.
+pub enum Align:
+    Left
+    Center
+    Right
+
+## The integer options of a spec: `+`, `#`, `0`, `,` and the type letter.
+pub struct IntForm:
+    ## 10, or 16, 8 and 2 for `x`/`X`, `o` and `b`.
+    pub radix: u32
+    ## `X`: uppercase hex digits.
+    pub upper: bool
+    ## `+`: a sign on a non-negative value too.
+    pub plus: bool
+    ## `#`: the `0x`, `0o` or `0b` prefix.
+    pub prefix: bool
+    ## `,`: a comma between groups of three decimal digits.
+    pub group: bool
+    ## `0` with a width: zeros after the sign and prefix up to this many bytes; else 0.
+    pub zeros: usize
+
+## The float options of a spec: `+`, `,` and `0`; the precision is separate.
+pub struct FloatForm:
+    pub plus: bool
+    pub group: bool
+    pub zeros: usize
+
+## The bytes of a signed decimal integer's text in `form`.
+pub fn int_len(value: i64, form: IntForm) -> usize:
+    panic("todo")
+
+## Writes that text at `offset` of `result`; `len` is what `int_len` gave.
+pub fn value_int(result: string, offset: usize, value: i64, form: IntForm, len: usize) -> void:
+    panic("todo")
+
+## The bytes of an unsigned integer's text in `form`. A signed value in hex,
+## octal or binary arrives here as its bit pattern, as Rust writes it.
+pub fn uint_len(value: u64, form: IntForm) -> usize:
+    panic("todo")
+
+## Writes that text at `offset` of `result`.
+pub fn value_uint(result: string, offset: usize, value: u64, form: IntForm, len: usize) -> void:
+    panic("todo")
+
+## A float's text: `precision` digits after the point (through the
+## `format_f64_fixed` primitive that `to_fixed` uses), else its `Display` text.
+pub fn float_text(value: f64, precision: usize?, form: FloatForm) -> string:
+    panic("todo")
+
+## The scalars of `text`: the unit that a width counts.
+pub fn text_chars(text: string) -> usize:
+    panic("todo")
+
+## The first `count` scalars of `text`, sharing its bytes: precision on a string.
+pub fn char_prefix(text: string, count: usize) -> string:
+    panic("todo")
+
+## How many of `pad` fill characters go before the text.
+pub fn fill_before(pad: usize, align: Align) -> usize:
+    panic("todo")
+
+## Writes `count` copies of `fill` at `offset` of `result`.
+pub fn value_fill(result: string, offset: usize, fill: char, count: usize) -> void:
+    panic("todo")
+
+# ---- Today's helpers, which the lowering keeps calling ----
+
+## A new string of `size` bytes, written once by the calls below.
+pub fn value_new(size: usize) -> string:
+    panic("todo")
+
+## Copies `text` to `offset` of `result`.
+pub fn value_text(result: string, offset: usize, text: string) -> void:
+    panic("todo")
+
+## The bytes of `text`.
+pub fn text_width(text: string) -> usize:
+    panic("todo")
