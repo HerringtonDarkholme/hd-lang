@@ -1,0 +1,7 @@
+# test: recursive removal needs a covering FsWrite provider.
+# Spec: std-fs.helper.remove-dir-all.
+use std.fs.{FsError, remove_dir_all}
+use std.path.Path
+
+pub fn main!() -> Result[void, FsError]:
+    remove_dir_all!(Path("tree")) # diagnostic: missing-requirement

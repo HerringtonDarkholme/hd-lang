@@ -277,6 +277,92 @@ fn sys_reads_the_host_inside_the_grant() {
     assert!(partial.status.success());
 }
 
+/// Both engines report hd rather than Node, and grants remain per method.
+#[test]
+fn sys_locations_match_the_launcher_and_working_directory() {
+    let dir = work("host-sys-locations");
+    write(
+        &dir.join("main.hd"),
+        include_str!("programs/host_traits/locations.hd"),
+    );
+    let cwd = hd_run::canonicalize(&dir).expect("cwd");
+    let exe = hd_run::canonicalize(Path::new(env!("CARGO_BIN_EXE_hd"))).expect("launcher");
+    let engines = [
+        "node",
+        #[cfg(feature = "wasmtime")]
+        "wasmtime",
+    ];
+    for engine in engines {
+        let output = run(
+            &dir,
+            &["--engine", engine, "--time-limit", "10s", "main.hd"],
+        );
+        assert!(output.status.success(), "{}", text(&output.stderr));
+        assert_eq!(text(&output.stderr), "");
+        assert_eq!(
+            text(&output.stdout),
+            format!("{}\n{}\n", cwd.display(), exe.display())
+        );
+        let denied = run(
+            &dir,
+            &[
+                "--engine",
+                engine,
+                "--time-limit",
+                "10s",
+                "--cap",
+                "Sys=os",
+                "main.hd",
+            ],
+        );
+        assert!(denied.status.success(), "{}", text(&denied.stderr));
+        assert_eq!(
+            text(&denied.stdout),
+            "sys access to current_dir is not granted\nsys access to current_exe is not granted\n"
+        );
+    }
+}
+
+/// Named test children have an instance cwd without process-global chdir.
+#[test]
+fn sys_locations_are_scoped_to_named_test_children() {
+    let dir = work("host-sys-locations-child");
+    write(
+        &dir.join("hd.toml"),
+        "[package]\nname = \"locations\"\n[capabilities]\nConsole = true\nSys = true\nEnv = true\n[dev-capabilities]\nProcess = true\n",
+    );
+    write(&dir.join("src/lib.hd"), "pub fn ready() -> bool: true\n");
+    write(
+        &dir.join("tasks/probe.hd"),
+        include_str!("programs/host_traits/locations.hd"),
+    );
+    write(
+        &dir.join("tests/run.hd"),
+        include_str!("programs/host_traits/locations_test.hd"),
+    );
+    std::fs::create_dir(dir.join("kid")).expect("child cwd");
+    let cwd = hd_run::canonicalize(dir.join("kid")).expect("child cwd");
+    let exe = hd_run::canonicalize(Path::new(env!("CARGO_BIN_EXE_hd"))).expect("launcher");
+    let engines = [
+        "node",
+        #[cfg(feature = "wasmtime")]
+        "wasmtime",
+    ];
+    for engine in engines {
+        let output = hd(&dir, &["test", "--engine", engine, "--time-limit", "10s"])
+            .env("HD_LOCATION_CHILD", &cwd)
+            .env("HD_LOCATION_LAUNCHER", &exe)
+            .output()
+            .expect("test child locations");
+        assert!(
+            output.status.success(),
+            "{}{}",
+            text(&output.stdout),
+            text(&output.stderr)
+        );
+    }
+}
+
 /// A loopback HTTP server for the `Http` tests, on a free port of
 /// 127.0.0.1: `/ok` answers with two `Set-Cookie` headers, `/redirect`
 /// redirects to `/ok`, `/loop` to itself, `/slow` answers after three
@@ -696,6 +782,47 @@ fn process_status_hands_off_and_restores_the_controlling_terminal() {
             .arg(dir.join("main.hd"))
             .arg(engine)
             .arg(hd_testkit::node::binary())
+            .env(
+                "HD_CACHE",
+                crate::shared_objects(dir.with_extension("cache")),
+            )
+            .env("PATH", hd_testkit::node::path_env())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{engine}: {}{}",
+            text(&output.stdout),
+            text(&output.stderr)
+        );
+    }
+}
+
+/// The native console query reads each real descriptor, including a Node
+/// worker's stdin, and sees a resize without consuming input or creating a TTY.
+#[cfg(unix)]
+#[test]
+fn console_sizes_query_the_selected_tty_stream() {
+    let dir = work("host-console-sizes");
+    write(
+        &dir.join("main.hd"),
+        include_str!("programs/host_traits/console_sizes.hd"),
+    );
+    write(
+        &dir.join("sizes.py"),
+        include_str!("programs/host_traits/console_sizes.py"),
+    );
+    let engines = [
+        "node",
+        #[cfg(feature = "wasmtime")]
+        "wasmtime",
+    ];
+    for engine in engines {
+        let output = Command::new("python3")
+            .arg(dir.join("sizes.py"))
+            .arg(env!("CARGO_BIN_EXE_hd"))
+            .arg(dir.join("main.hd"))
+            .arg(engine)
             .env(
                 "HD_CACHE",
                 crate::shared_objects(dir.with_extension("cache")),

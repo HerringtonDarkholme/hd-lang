@@ -1,7 +1,7 @@
 # test: native filesystem temporary trees are removed on normal, error and cancelled exits.
-# Spec: std-fs.temp-dir.atomic, std-fs.temp-dir.dispose.
+# Spec: std-fs.temp-dir.atomic, std-fs.temp-dir.cleanup-on-exit, std-fs.temp-dir.keep.
 # expect-stdout: normal error cancellation cleaned
-use std.fs.{FsRead, FsWrite, FsError, temp_dir, stat, write_text}
+use std.fs.{FsRead, FsWrite, FsError, temp_dir, stat, write_text, read_text, remove_dir_all}
 use std.path.Path
 use std.task.{Receiver, channel, race}
 use std.testing.{assert, assert_equal}
@@ -32,6 +32,13 @@ fn wait!(seen: *mut Seen, rx: Receiver[bool]) -> bool $ FsWrite:
 fn ready!() -> bool:
     false
 
+fn keep_tree!() -> Result[Path, FsError] $ FsWrite:
+    using! dir = temp_dir!("kept-")?
+    write_text!(dir.path.join("data"), "retained")?
+    let mut edited = dir
+    edited.path = Path("unrelated")
+    .Ok(edited.keep())
+
 pub fn main!() -> void $ FsRead + FsWrite + Console:
     normal := ordinary!().expect("normal scope")
     assert_equal(stat!(normal), .Ok(.None))
@@ -45,4 +52,8 @@ pub fn main!() -> void $ FsRead + FsWrite + Console:
     assert(seen.path != Path(""))
     assert_equal(stat!(seen.path), .Ok(.None))
     _ := keep
+    kept := keep_tree!().expect("kept directory")
+    assert_equal(read_text!(kept.join("data")), .Ok("retained"))
+    remove_dir_all!(kept).expect("explicit cleanup")
+    assert_equal(stat!(kept), .Ok(.None))
     println("normal error cancellation cleaned")

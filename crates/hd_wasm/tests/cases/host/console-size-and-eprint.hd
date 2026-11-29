@@ -1,0 +1,11 @@
+# @dump: wat
+# @helpers: std/console/eprint
+# @build: v8 release | wasmtime release
+# Size queries and newline-free stderr writes use the existing host-call ABI.
+use std.console.{ConsoleStream, TerminalSize, terminal_size, eprint}
+
+fn size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
+    terminal_size(stream)
+
+fn progress(text: string) -> void $ Console:
+    eprint(text)

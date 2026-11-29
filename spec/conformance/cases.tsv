@@ -3330,6 +3330,8 @@ std/time/clock/clock-host-mut-ref.hd	runtime	accept	std/time.md#r-std-time.clock
 std/time/duration/duration-order.hd	runtime	accept	std/time.md#r-std-time.duration.eq-ord
 std/console/standard-error/eprintln-error-line.hd	runtime	accept	std/console.md#standard-error
 std/console/standard-error/eprintln-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.eprintln.row
+std/console/standard-error/eprint-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.eprint.requirement
+std/console/terminal-streams/terminal-size-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.terminal.size
 std/console/console-input/console-input-helper.hd	runtime	accept	std/console.md#console-input
 std/console/console-input/console-read-all.hd	runtime	accept	std/console.md#r-std-console.input.read-all-default
 std/host/plain-reads/host-args-env.hd	runtime	accept	std/host.md#plain-reads
@@ -4439,6 +4441,8 @@ std/http/scripted-http/http-scripted-unknown-url.hd	runtime	accept	std/http.md#r
 std/http/status-and-json/http-status-as-error.hd	runtime	accept	std/http.md#r-std-http.response.ok.borrowed-retained
 std/http/status-and-json/http-json.hd	runtime	accept	std/http.md#r-std-http.response.json-read-once
 std/host/map-sys/map-sys.hd	runtime	accept	std/host.md#map-sys
+std/host/system-reads/instance-locations.hd	runtime	accept	std/host.md#system-reads
+std/host/system-reads/location-without-sys.hd	type	reject:missing-requirement	std/host.md#r-std-host.locations.current-dir
 std/net/net-providers/net-own-provider.hd	runtime	accept	std/net.md#net-providers
 std/net/scripted-net/net-scripted-stream.hd	runtime	accept	std/net.md#scripted-net
 std/net/socket-handles/net-using-dispose.hd	runtime	accept	std/net.md#socket-handles
@@ -7507,6 +7511,8 @@ std/url/parsed-urls/uri-references.hd	runtime	accept	std/url.md#parsed-urls
 std/url/url-errors/uri-errors.hd	runtime	accept	std/url.md#url-errors
 std/url/typed-queries/uri-query-values.hd	runtime	accept	std/url.md#typed-queries
 std/fs/temporary-directories/temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/temporary-directories/keep-temporary-directory.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing-requirement	std/fs.md#r-std-fs.helper.remove-dir-all
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type
 lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
@@ -7518,6 +7524,7 @@ lang/functions/closure-types/a-closure-value-goes-where-its-signature-is-expecte
 lang/functions/closure-types/an-fn-bounded-parameter-takes-a-closure-that-is-not-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.fn
 lang/functions/closure-types/shared-captures-of-closures-that-stay-or-leave.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type
 lang/functions/closure-types/an-expected-type-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed
+std/console/terminal-streams/console-size-and-eprint.hd	runtime	accept	std/console.md#terminal-streams
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

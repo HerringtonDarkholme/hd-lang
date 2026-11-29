@@ -46,6 +46,9 @@ pub(crate) fn call(
         Id::SysOs | Id::SysArch | Id::SysHostname | Id::SysCpuCount => {
             Ret::encoded(platform::sys(method.name, &caller.data().grants))
         }
+        Id::SysCurrentDir | Id::SysCurrentExe => {
+            Ret::encoded(platform::location(method.name, caller.data_mut()))
+        }
         Id::ArgsProgram => Ret::value(&caller.data().program),
         Id::ArgsList => Ret::value(&caller.data().args),
         Id::EnvGet => env::get(caller, params)?,

@@ -1078,6 +1078,7 @@ std/console.md	9	type-fragment	-
 std/console.md	10	complete	std/console/console-errors/console-error-traits.hd
 std/console.md	11	complete	std/console/buffer-console/buffer-console.hd
 std/console.md	12	complete	std/console/scripted-input/scripted-input.hd
+std/console.md	13	complete	-
 std/contract.md	1	complete	std/contract/require/contract-require-trailing-block.hd
 std/crypto.md	1	complete	std/crypto/sha-256/digest-sha256-vectors.hd
 std/crypto.md	2	type-fragment	-
@@ -1391,3 +1392,4 @@ std/io.md	5	complete	-
 std/io.md	6	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
+std/fs.md	12	complete	-

@@ -9,6 +9,20 @@ use super::{Control, Stop};
 use crate::net;
 use crate::runtime::reactor::{Done, Reactor, Stream, Work};
 
+/// The same logical directory is used by filesystem calls and Sys reads.
+/// Only the first ordinary-instance call asks the OS; test children have
+/// their own directory and never change the process-global cwd.
+pub(crate) fn working_directory<'a>(
+    environment: Option<&'a crate::test_engine::TestEnvironment>,
+    cached: &'a mut Option<std::path::PathBuf>,
+) -> std::io::Result<&'a std::path::Path> {
+    Ok(match (environment, cached) {
+        (Some(environment), _) => &environment.cwd,
+        (None, Some(cwd)) => cwd,
+        (None, cached @ None) => cached.insert(std::env::current_dir()?),
+    })
+}
+
 /// Where a run's standard streams go: the process's own, or buffers a
 /// caller reads afterwards.
 pub struct HostIo {

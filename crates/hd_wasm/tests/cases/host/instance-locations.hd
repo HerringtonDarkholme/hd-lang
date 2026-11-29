@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# Location helpers forward once through Sys, without allocation in the wrapper.
+use std.host.{Sys, HostError, current_dir, current_exe}
+use std.path.Path
+
+fn cwd() -> Result[Path, HostError] $ Sys:
+    current_dir()
+
+fn launcher() -> Result[Path, HostError] $ Sys:
+    current_exe()

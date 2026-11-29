@@ -38,6 +38,7 @@ fn host(
 ) -> wasmtime::Result<Ret> {
     match method.id {
         Id::ConsoleIsTerminal
+        | Id::ConsoleTerminalSize
         | Id::ConsoleWriteSync
         | Id::ConsoleWriteErrorSync
         | Id::ConsoleInputReadLine
@@ -52,6 +53,8 @@ fn host(
         | Id::SysArch
         | Id::SysHostname
         | Id::SysCpuCount
+        | Id::SysCurrentDir
+        | Id::SysCurrentExe
         | Id::RandomNextU64
         | Id::RandomFill
         | Id::ArgsProgram

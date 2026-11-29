@@ -1,0 +1,6 @@
+# test: instance locations require a covering Sys provider.
+# Spec: std-host.locations.current-dir.
+use std.host.current_dir
+
+pub fn main() -> void:
+    _ := current_dir() # diagnostic: missing-requirement

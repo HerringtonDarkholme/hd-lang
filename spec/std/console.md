@@ -54,6 +54,11 @@ fn warn(message: string) -> void $ Console:
 3. r[std-console.eprintln.error] If the write returns `.Err`, `eprintln` panics. Panic: `explicit-panic`.
 4. r[std-console.eprintln.row] Each `eprintln` call must be covered by a `Console` requirement row or a lexical provider scope. Error: `missing-requirement`.
 
+5. r[std-console.eprint.decl] `std.console` declares `pub fn eprint[T < Display](value: T) -> void $ Console`.
+6. r[std-console.eprint.one-write] `eprint(value)` calls the covering provider's `write_error_sync` once with `value.to_string()`, including empty text, and adds no newline.
+7. r[std-console.eprint.error] A failed write makes `eprint` panic, as `eprintln` does. Panic: `explicit-panic`.
+8. r[std-console.eprint.requirement] `eprint` requires a covering `Console` provider and never suspends. Error: `missing-requirement`.
+
 ```text
 use std.console.eprintln
 
@@ -261,3 +266,24 @@ See also: [Console](../lang/10-modules.md#console),
 
 > **Why.** Programs select colors for terminals and plain text for pipes;
 > Rust's `std::io::IsTerminal` asks the same question without changing the device.
+
+```hd
+use std.console.{eprint, terminal_size}
+
+fn progress_columns() -> Result[u16, ConsoleError] $ Console:
+    eprint("working")
+    size := terminal_size(.Stderr)?
+    .Ok(size.map(fn(value): value.columns).unwrap_or(80))
+```
+
+5. r[std-console.terminal.size-type] `TerminalSize` is a value with public `columns: u16` and `rows: u16` fields, implementing `Eq` and `Debug`.
+6. r[std-console.terminal.size] `terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console` calls the covering provider's `terminal_size(&self, stream)` method.
+7. r[std-console.terminal.size-default] The default method returns `.Ok(.None)`, so existing custom consoles need no new method body.
+8. r[std-console.terminal.size-host] A host queries the named stream's current terminal dimensions without reading input, changing descriptor flags, or borrowing another stream's dimensions.
+9. r[std-console.terminal.size-absence] A host with a non-terminal stream or zero/unavailable dimensions returns `.Ok(.None)`; the browser has no terminal dimensions.
+10. r[std-console.terminal.size-error] A failed host query returns `ConsoleError.Other(code)` with its signed host error code; provider errors propagate unchanged.
+11. r[std-console.terminal.size-grant] The host checks the existing boolean `Console` grant before the query; a refusal names the supplied stream in `NotGranted`.
+12. r[std-console.terminal.size-sync] The query never suspends, changes terminal mode, or creates a resize subscription or user-owned resource.
+13. r[std-console.terminal.size-memory] `MemoryConsole` exposes independent public `stdout_size`, `stderr_size`, and `stdin_size` fields of type `TerminalSize?`, initially `.None`.
+14. r[std-console.terminal.size-memory-answer] Its method returns the selected field in `.Ok`, without accessing the host.
+15. r[std-console.terminal.size-cost] A size query has constant cost and retains no per-query resource; unused operations perform no query or native binding initialization.

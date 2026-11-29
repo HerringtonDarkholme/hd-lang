@@ -1449,5 +1449,35 @@ test("Console terminal queries are false in the browser", (context) => {
   const { call } = netHost(context, "hd:Console", {}, createWebHost);
   for (const tag of ["Stdout", "Stderr", "Stdin"]) {
     assert.equal(call("is_terminal", { tag }).result, false);
+    assert.deepEqual(call("terminal_size", { tag }).result, Ok(null));
   }
+});
+
+test("Console terminal size checks its grant before accessing any stream", (context) => {
+  for (const make of [createHost, createWebHost]) {
+    const { call } = netHost(context, "hd:Console", { grants: { Console: false } }, make);
+    for (const tag of ["Stdout", "Stderr", "Stdin"]) {
+      assert.deepEqual(
+        call("terminal_size", { tag }).result,
+        Err({ tag: "NotGranted", stream: { tag } }),
+      );
+    }
+  }
+});
+
+test("Sys locations use the explicit launcher fact and method grants", (context) => {
+  const supplied = netHost(context, "hd:Sys", { processLauncher: "/native/hd" });
+  assert.deepEqual(supplied.call("current_dir").result, Ok(process.cwd()));
+  assert.deepEqual(supplied.call("current_exe").result, Ok("/native/hd"));
+  const absent = netHost(context, "hd:Sys");
+  assert.deepEqual(
+    absent.call("current_exe").result,
+    Err({ tag: "Unsupported", name: "current_exe" }),
+  );
+  const partial = netHost(context, "hd:Sys", { grants: { Sys: ["current_dir"] } });
+  assert.deepEqual(partial.call("current_dir").result, Ok(process.cwd()));
+  assert.deepEqual(
+    partial.call("current_exe").result,
+    Err({ tag: "NotGranted", subject: "current_exe" }),
+  );
 });

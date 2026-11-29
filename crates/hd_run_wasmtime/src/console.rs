@@ -12,7 +12,7 @@ use std::io::IsTerminal as _;
 
 use wasmtime::{Caller, Val};
 
-use crate::abi::{ConsoleError, ConsoleStream, HostMethod, Id, IoError, StdinHandle};
+use crate::abi::{ConsoleError, ConsoleStream, HostMethod, Id, IoError, StdinHandle, TerminalSize};
 use crate::codec::{Dec, Wire};
 use crate::host::{Host, OutputError, Ret, Stop, bytes, count_arg, handle, int_arg};
 use crate::runtime::reactor::{Stream, Work};
@@ -29,6 +29,26 @@ pub(crate) fn call(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     Ok(match method.id {
+        Id::ConsoleTerminalSize => {
+            let data = bytes(caller, int_arg(params, 0)?)?;
+            let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
+            let result = if caller.data().grants.allows("Console") {
+                if is_terminal(&stream) {
+                    dimensions(&stream)
+                        .map(|(columns, rows)| {
+                            (columns != 0 && rows != 0).then_some(TerminalSize { columns, rows })
+                        })
+                        .map_err(|error| ConsoleError::Other {
+                            code: error.raw_os_error().unwrap_or(0),
+                        })
+                } else {
+                    Ok(None)
+                }
+            } else {
+                Err(ConsoleError::NotGranted { stream })
+            };
+            Ret::value(&result)
+        }
         Id::ConsoleIsTerminal => {
             let data = bytes(caller, int_arg(params, 0)?)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
@@ -133,4 +153,85 @@ pub(crate) fn call(
         }
         _ => return Err(crate::host::misrouted(method)),
     })
+}
+
+fn is_terminal(stream: &ConsoleStream) -> bool {
+    match stream {
+        ConsoleStream::Stdout => std::io::stdout().is_terminal(),
+        ConsoleStream::Stderr => std::io::stderr().is_terminal(),
+        ConsoleStream::Stdin => std::io::stdin().is_terminal(),
+    }
+}
+
+#[cfg(unix)]
+fn dimensions(stream: &ConsoleStream) -> std::io::Result<(u16, u16)> {
+    let size = match stream {
+        ConsoleStream::Stdout => rustix::termios::tcgetwinsize(std::io::stdout()),
+        ConsoleStream::Stderr => rustix::termios::tcgetwinsize(std::io::stderr()),
+        ConsoleStream::Stdin => rustix::termios::tcgetwinsize(std::io::stdin()),
+    }
+    .map_err(std::io::Error::from)?;
+    Ok((size.ws_col, size.ws_row))
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn dimensions(stream: &ConsoleStream) -> std::io::Result<(u16, u16)> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::Foundation::{GENERIC_READ, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
+    };
+    match stream {
+        ConsoleStream::Stdout => windows_dimensions(std::io::stdout().as_raw_handle()),
+        ConsoleStream::Stderr => windows_dimensions(std::io::stderr().as_raw_handle()),
+        ConsoleStream::Stdin => {
+            // Console input belongs to the attached console; query its active
+            // output buffer without reading or replacing the input handle.
+            const CONOUT: &[u16] = &[67, 79, 78, 79, 85, 84, 36, 0];
+            // SAFETY: static terminated UTF-16, null security/template pointers;
+            // the successful returned handle is transferred to OwnedHandle.
+            let handle = unsafe {
+                CreateFileW(
+                    CONOUT.as_ptr(),
+                    GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    std::ptr::null(),
+                    OPEN_EXISTING,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            };
+            if handle == INVALID_HANDLE_VALUE {
+                return Err(std::io::Error::last_os_error());
+            }
+            // SAFETY: successful CreateFileW transfers this one live handle.
+            let owned = unsafe { OwnedHandle::from_raw_handle(handle) };
+            windows_dimensions(owned.as_raw_handle())
+        }
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn windows_dimensions(handle: std::os::windows::io::RawHandle) -> std::io::Result<(u16, u16)> {
+    use windows_sys::Win32::Foundation::ERROR_INVALID_DATA;
+    use windows_sys::Win32::System::Console::{
+        CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo,
+    };
+    let mut info = std::mem::MaybeUninit::<CONSOLE_SCREEN_BUFFER_INFO>::uninit();
+    // SAFETY: callers borrow a live standard/owned handle; info has exactly
+    // the required output layout and is read only after OS success.
+    if unsafe { GetConsoleScreenBufferInfo(handle, info.as_mut_ptr()) } == 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: successful GetConsoleScreenBufferInfo initialized every field.
+    let info = unsafe { info.assume_init() };
+    let columns = i32::from(info.srWindow.Right) - i32::from(info.srWindow.Left) + 1;
+    let rows = i32::from(info.srWindow.Bottom) - i32::from(info.srWindow.Top) + 1;
+    let bad = |_| std::io::Error::from_raw_os_error(ERROR_INVALID_DATA.cast_signed());
+    Ok((
+        u16::try_from(columns).map_err(bad)?,
+        u16::try_from(rows).map_err(bad)?,
+    ))
 }

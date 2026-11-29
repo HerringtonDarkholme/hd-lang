@@ -68,3 +68,22 @@ pub fn sys_read<T: Wire>(name: &str, grants: &Grants, read: impl FnOnce() -> Opt
     };
     encode(&result)
 }
+
+/// Location facts obey the same grant-first contract as the other Sys reads.
+pub(crate) fn location(name: &str, host: &mut crate::host::Host) -> Enc {
+    sys_read(name, &host.grants, || {
+        let text = match name {
+            "current_dir" => {
+                crate::host::working_directory(host.environment.as_ref(), &mut host.process_cwd)
+                    .ok()?
+                    .to_string_lossy()
+                    .into_owned()
+            }
+            "current_exe" => std::env::current_exe().ok()?.to_string_lossy().into_owned(),
+            _ => {
+                unreachable!("ruled out: sys::call routes only the two generated location methods")
+            }
+        };
+        Some(crate::abi::Path(text))
+    })
+}

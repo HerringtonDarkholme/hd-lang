@@ -114,7 +114,7 @@ hd_testkit = { path = "../hd_testkit" }
 # group kill does on Unix (owner decision, #160).
 # JobObject suspends the child until assignment, closing the descendant race (#407).
 process-wrap = { version = "=10.0.1", default-features = false, features = ["tokio1", "job-object"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_Security"] }
 # No safe std call reads the host name on Windows.
 hostname = "0.4"
 
@@ -123,7 +123,7 @@ hostname = "0.4"
 # `process` kills a child's process group (`process/native.rs`); `system`
 # reads the host name for `Sys.hostname` (`sys/platform.rs`); `fs` makes FIFOs
 # and reads descriptor flags in tests.
-rustix = { version = "=1.1.5", default-features = false, features = ["fs", "process", "std", "system"] }
+rustix = { version = "=1.1.5", default-features = false, features = ["fs", "process", "std", "system", "termios"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 # Only `tests/child_signals.rs`: rustix has no thread signal mask.

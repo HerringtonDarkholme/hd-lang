@@ -3,7 +3,8 @@
     { "key": "Console", "std": "std.console.Console", "methods": [
       { "name": "write_sync", "wait": "never", "resource": null, "params": ["string"], "result": "Result[void, ConsoleError]" },
       { "name": "write_error_sync", "wait": "never", "resource": null, "params": ["string"], "result": "Result[void, ConsoleError]" },
-      { "name": "is_terminal", "wait": "never", "resource": null, "params": ["ConsoleStream"], "result": "bool" }
+      { "name": "is_terminal", "wait": "never", "resource": null, "params": ["ConsoleStream"], "result": "bool" },
+      { "name": "terminal_size", "wait": "never", "resource": null, "params": ["ConsoleStream"], "result": "Result[TerminalSize?, ConsoleError]" }
     ]},
     { "key": "ConsoleInput", "std": "std.console.ConsoleInput", "methods": [
       { "name": "read_line", "wait": "may", "resource": null, "params": [], "result": "Result[string?, ConsoleError]" },
@@ -57,7 +58,9 @@
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
       { "name": "arch", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
       { "name": "hostname", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
-      { "name": "cpu_count", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[u32, HostError]" }
+      { "name": "cpu_count", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[u32, HostError]" },
+      { "name": "current_dir", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[Path, HostError]" },
+      { "name": "current_exe", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[Path, HostError]" }
     ]},
     { "key": "Signals", "std": "std.host.Signals", "methods": [
       { "name": "wait", "wait": "may", "resource": null, "params": ["Signal"], "result": "void" }
@@ -237,6 +240,7 @@
     ] },
     "TcpListener": { "kind": "handle" },
     "TcpStream": { "kind": "handle" },
+    "TerminalSize": { "kind": "data", "module": "lib/std/console.hd", "generics": [], "fields": [{ "name": "columns", "type": "u16" }, { "name": "rows", "type": "u16" }] },
     "Timestamp": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
     "UdpSocket": { "kind": "handle" },
     "WireHttpError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [

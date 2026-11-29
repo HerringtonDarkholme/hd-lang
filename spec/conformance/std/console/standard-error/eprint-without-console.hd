@@ -1,0 +1,6 @@
+# test: eprint needs a covering Console provider.
+# Spec: std-console.eprint.requirement.
+use std.console.eprint
+
+pub fn main() -> void:
+    eprint("no console") # diagnostic: missing-requirement

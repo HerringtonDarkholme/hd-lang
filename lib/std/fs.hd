@@ -130,6 +130,13 @@ struct TempDirState:
     files: *mut dyn FsWrite
     closed: bool = false
 
+impl TempDir:
+    ## Keeps the original created tree and disables cleanup through every alias.
+    ## See [std-fs.temp-dir.keep](../../spec/std/fs.md#r-std-fs.temp-dir.keep).
+    pub fn keep(self) -> Path:
+        self.state.closed = true
+        self.state.path
+
 impl AsyncDisposable for TempDir:
     fn dispose!(&mut self) -> void:
         if !self.state.closed:
@@ -141,6 +148,11 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
     let files: *mut dyn FsWrite = $.use(FsWrite)
     path := files.create_temp_dir!(prefix)?
     .Ok(TempDir { path: path, state: box(TempDirState { path: path, files: files }) })
+
+## Removes a tree through the covering filesystem provider without following links.
+## See [std-fs.helper.remove-dir-all](../../spec/std/fs.md#r-std-fs.helper.remove-dir-all).
+pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).remove_dir_all!(path)
 
 # Reads a file through the covering `FsRead` provider
 # (spec/std/fs.md#r-std-fs.helper.read-text).

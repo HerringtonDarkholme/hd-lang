@@ -50,6 +50,7 @@ pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
 pub use reply::complete;
 pub(crate) use reply::{Ret, bytes, count_arg, deliver_batch, handle, int_arg, text};
+pub(crate) use state::working_directory;
 pub use state::{Host, HostIo};
 
 /// Why the host stopped the instance, for the driver's panic report.

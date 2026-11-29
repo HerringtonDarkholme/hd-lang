@@ -1,0 +1,53 @@
+# test: instance location helpers use their scoped Sys provider and preserve results.
+# Spec: std-host.locations.current-dir, std-host.locations.current-exe.
+use std.host.{Sys, HostError, ScriptedSys, current_dir, current_exe}
+use std.path.Path
+
+struct ExistingSys: pass
+
+impl Sys for ExistingSys:
+    fn os(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn arch(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn hostname(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn cpu_count(self) -> Result[u32, HostError]:
+        .Ok(1)
+
+struct DeniedSys: pass
+
+impl Sys for DeniedSys:
+    fn os(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn arch(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn hostname(self) -> Result[string, HostError]:
+        .Ok("example")
+    fn cpu_count(self) -> Result[u32, HostError]:
+        .Ok(1)
+    fn current_dir(self) -> Result[Path, HostError]:
+        .Err(.NotGranted("current_dir"))
+    fn current_exe(self) -> Result[Path, HostError]:
+        .Err(.Other("launcher error"))
+
+tests:
+    it("scripted locations preserve path text independently of host dialect"):
+        $.with(
+            Sys=ScriptedSys::new({ "current_dir": "C:\\work space\\λ", "current_exe": "/bin/hd" }),
+        ):
+            assert_equal(current_dir(), .Ok(Path("C:\\work space\\λ")))
+            assert_equal(current_exe(), .Ok(Path("/bin/hd")))
+        $.with(Sys=ScriptedSys::new({})):
+            assert_equal(current_dir(), .Err(HostError.Unsupported("current_dir")))
+            assert_equal(current_exe(), .Err(HostError.Unsupported("current_exe")))
+
+    it("old providers keep their explicit unsupported defaults"):
+        $.with(Sys=ExistingSys {}):
+            assert_equal(current_dir(), .Err(HostError.Unsupported("current_dir")))
+            assert_equal(current_exe(), .Err(HostError.Unsupported("current_exe")))
+
+    it("helpers return provider errors unchanged"):
+        $.with(Sys=DeniedSys {}):
+            assert_equal(current_dir(), .Err(HostError.NotGranted("current_dir")))
+            assert_equal(current_exe(), .Err(HostError.Other("launcher error")))

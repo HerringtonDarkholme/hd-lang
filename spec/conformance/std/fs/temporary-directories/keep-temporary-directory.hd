@@ -1,0 +1,89 @@
+# test: keeping a temporary directory shares disarmed cleanup state and its original path.
+# Spec: std-fs.temp-dir.keep, std-fs.helper.remove-dir-all.
+use std.fs.{FsRead, FsWrite, FsError, MemoryFs, TempDir, temp_dir, remove_dir_all}
+use std.path.Path
+use std.ops.AsyncDisposable
+use std.task.{Receiver, channel, race}
+
+struct Seen:
+    path: Path = Path("")
+
+fn fail_kept!(seen: *mut Seen) -> Result[void, FsError] $ FsWrite:
+    using! dir = temp_dir!("error-kept-")?
+    seen.path = dir.keep()
+    .Err(.Other("expected"))
+
+fn wait_kept!(seen: *mut Seen, rx: Receiver[bool]) -> bool $ FsWrite:
+    using! dir = temp_dir!("cancel-kept-").expect("directory")
+    seen.path = dir.keep()
+    rx.recv!().unwrap_or(true)
+
+fn ready!() -> bool:
+    false
+
+fn create!(files: *mut MemoryFs) -> Result[TempDir, FsError]:
+    $.with(FsWrite=files):
+        temp_dir!("kept-")
+
+tests:
+    it("keep prevents cleanup on error and cancellation too"):
+        files := MemoryFs::new()
+        seen := box(Seen {})
+        $.with(FsWrite=files):
+            assert_equal(fail_kept!(seen), .Err(FsError.Other("expected")))
+        assert(seen.path != Path(""))
+        assert(files.stat!(seen.path).expect("error kept tree").is_some())
+        seen.path = Path("")
+        let (sender, rx) = channel::[bool](1)
+        $.with(FsWrite=files):
+            assert_equal(race!(wait_kept(seen, rx), ready()), false)
+        assert(seen.path != Path(""))
+        assert(files.stat!(seen.path).expect("cancel kept tree").is_some())
+        _ := sender
+
+    it("keep retains the original tree despite aliases and public path edits"):
+        files := MemoryFs::new()
+        other := MemoryFs::new()
+        let mut value = create!(files).expect("directory")
+        original := value.path
+        files.write_text!(original.join("file"), "data").expect("file")
+        value.path = Path("unrelated")
+        let mut alias = value
+        $.with(FsWrite=other):
+            using! dir = &mut value
+            assert_equal(alias.keep(), original)
+        alias.dispose!()
+        assert_equal(alias.keep(), original)
+        assert_equal(files.read_text!(original.join("file")), .Ok("data"))
+        assert_equal(other.stat!(original), .Ok(.None))
+        $.with(FsWrite=files):
+            remove_dir_all!(original).expect("explicit cleanup")
+        assert_equal(files.stat!(original), .Ok(.None))
+
+    it("keep after disposal returns the old path without recreating it"):
+        files := MemoryFs::new()
+        let mut value = create!(files).expect("directory")
+        original := value.path
+        value.dispose!()
+        assert_equal(value.keep(), original)
+        assert_equal(value.keep(), original)
+        assert_equal(files.stat!(original), .Ok(.None))
+
+    it("keep and later disposal cannot delete a replacement tree"):
+        files := MemoryFs::new()
+        let mut value = create!(files).expect("directory")
+        original := value.path
+        value.dispose!()
+        files.create_dir_all!(original).expect("replacement")
+        assert_equal(value.keep(), original)
+        value.dispose!()
+        assert(files.stat!(original).expect("stat").is_some())
+
+    it("removal forwards errors and succeeds on an absent tree"):
+        files := MemoryFs::new()
+        file := Path("plain")
+        files.write_text!(file, "content").expect("file")
+        $.with(FsWrite=files):
+            assert_equal(remove_dir_all!(file), .Err(FsError.NotADirectory(file)))
+            assert_equal(remove_dir_all!(Path("absent")), .Ok(()))
+        assert_equal(files.read_text!(file), .Ok("content"))

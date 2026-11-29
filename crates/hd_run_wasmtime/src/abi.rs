@@ -944,6 +944,26 @@ pub type TcpListener = Handle;
 /// `TcpStream`, a host handle: its handle number.
 pub type TcpStream = Handle;
 
+/// `TerminalSize` of `lib/std/console.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalSize {
+    pub columns: u16,
+    pub rows: u16,
+}
+
+impl Wire for TerminalSize {
+    fn enc(&self, e: &mut Enc) {
+        self.columns.enc(e);
+        self.rows.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            columns: Wire::dec(d)?,
+            rows: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `Timestamp` of `lib/std/time.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Timestamp {
@@ -1184,6 +1204,7 @@ pub enum Id {
     ConsoleWriteSync,
     ConsoleWriteErrorSync,
     ConsoleIsTerminal,
+    ConsoleTerminalSize,
     ConsoleInputReadLine,
     ConsoleInputReadAll,
     ConsoleInputStdin,
@@ -1218,6 +1239,8 @@ pub enum Id {
     SysArch,
     SysHostname,
     SysCpuCount,
+    SysCurrentDir,
+    SysCurrentExe,
     SignalsWait,
     EnvGet,
     EnvNames,
@@ -1299,6 +1322,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Buffer("ConsoleStream")],
         result: Codec::Buffer("bool"),
+    },
+    HostMethod {
+        id: Id::ConsoleTerminalSize,
+        module: "hd:Console",
+        name: "terminal_size",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("ConsoleStream")],
+        result: Codec::Buffer("Result[TerminalSize?, ConsoleError]"),
     },
     HostMethod {
         id: Id::ConsoleInputReadLine,
@@ -1605,6 +1637,24 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::SysName),
         params: &[],
         result: Codec::Buffer("Result[u32, HostError]"),
+    },
+    HostMethod {
+        id: Id::SysCurrentDir,
+        module: "hd:Sys",
+        name: "current_dir",
+        wait: Wait::Never,
+        resource: Some(ResourceArg::SysName),
+        params: &[],
+        result: Codec::Buffer("Result[Path, HostError]"),
+    },
+    HostMethod {
+        id: Id::SysCurrentExe,
+        module: "hd:Sys",
+        name: "current_exe",
+        wait: Wait::Never,
+        resource: Some(ResourceArg::SysName),
+        params: &[],
+        result: Codec::Buffer("Result[Path, HostError]"),
     },
     HostMethod {
         id: Id::SignalsWait,

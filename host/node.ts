@@ -9,6 +9,7 @@
 // module.profile.panic-status).
 
 import { isatty } from "node:tty";
+import { sysProvider } from "./node-sys.ts";
 import { signalSource } from "./signals.ts";
 import { receiveReply } from "./worker-control.ts";
 import type { MessagePort, Worker as NodeWorker } from "node:worker_threads";
@@ -49,7 +50,9 @@ type DynamicRecord = Record<string, Dynamic>;
 export interface HostEnv extends CoreEnv {
   /** A file descriptor, or `null` for a closed standard input. */
   stdin?: number | null;
-  /** Explicit hd executable used for inherited Process groups and Windows Jobs. */
+  /** Explicit native binding for direct host tests; shipped runs use the sibling addon. */
+  consoleAddonPath?: string;
+  /** Native launcher fact for Sys, inherited Process groups, and Windows Jobs. */
   processLauncher?: string;
   tempDir?: string;
   snapshot?: { dir: string; shown?: string; slug: string; update: boolean };
@@ -98,13 +101,7 @@ const {
 } = process.getBuiltinModule("node:fs");
 const { MessageChannel, Worker, receiveMessageOnPort } =
   process.getBuiltinModule("node:worker_threads");
-const {
-  arch: osArch,
-  availableParallelism,
-  hostname,
-  platform,
-  tmpdir,
-} = process.getBuiltinModule("node:os");
+const { availableParallelism, platform, tmpdir } = process.getBuiltinModule("node:os");
 const { dirname, join, resolve, sep } = process.getBuiltinModule("node:path");
 
 export { Deadlock, EndCase, panicOfReport, PROGRAM_TIME_LIMIT, reportIn, timeLimitReport };
@@ -129,11 +126,6 @@ function refusedPath(path: string, cwd = process.cwd()): string {
   const prefix = base.endsWith(sep) ? base : base + sep;
   return (target.startsWith(prefix) ? target.slice(prefix.length) : target).split(sep).join("/");
 }
-
-// The names `std.host` gives Node's platforms and architectures
-// (std-host.sys.os, std-host.sys.arch); any other is Node's own name.
-const OS_NAMES: Record<string, string> = { darwin: "macos", win32: "windows" };
-const ARCH_NAMES: Record<string, string> = { x64: "x86_64", arm64: "aarch64", ia32: "x86" };
 
 // A client thread running `file` (`./http.ts`, `./net.ts`), started on its
 // first call. `call(request, left)` posts the request and waits for the
@@ -584,31 +576,6 @@ function cpuCount(): number {
   }
 
   return v1CpuCount(cpu[3], offered);
-}
-
-// The host system's four reads (std-host.sys.*). The grant covers each by
-// its method's name (cli.cap.scope.sys); a refused or unanswerable
-// read is `.Err` with that name (std-host.sys.not-granted, .unsupported).
-function sysProvider({ grant }: DynamicRecord): DynamicRecord {
-  // `Result[T, HostError]` of the read `name`: `.Ok` of what `value`
-  // returns, `.Err(.NotGranted(name))` outside the grant, or
-  // `.Err(.Unsupported(name))` when the host cannot answer it.
-  const sysRead = (name: string, value: () => Dynamic): Dynamic => {
-    if (!grant.coversName("Sys", name)) {
-      return Err({ tag: "NotGranted", subject: name });
-    }
-    try {
-      return Ok(value());
-    } catch {
-      return Err({ tag: "Unsupported", name });
-    }
-  };
-  return {
-    os: () => sysRead("os", () => OS_NAMES[platform()] ?? platform()),
-    arch: () => sysRead("arch", () => ARCH_NAMES[osArch()] ?? osArch()),
-    hostname: () => sysRead("hostname", () => hostname()),
-    cpu_count: () => sysRead("cpu_count", cpuCount),
-  };
 }
 
 // `hd:Net` and its socket handles (spec/std/net.md).
@@ -1334,7 +1301,7 @@ export const nodeLayer = {
       return {
         traits: {
           "hd:ConsoleInput": consoleInputProvider({ env, flush, inputClient: client(input) }),
-          "hd:Sys": sysProvider({ grant }),
+          "hd:Sys": sysProvider({ grant, env, cpuCount }),
           "hd:Signals": {
             wait: (kind: { tag: import("./signals.ts").SignalKind }) => {
               if (!grant.allows("Signals")) {
@@ -1424,8 +1391,42 @@ export const nodeLayer = {
     };
     let platform: Dynamic;
     const get = () => (platform ??= initialize());
+    let terminalQuery: ((fd: number) => number) | undefined;
     const traits: DynamicRecord = {
       "hd:Console": {
+        terminal_size: (stream: { tag: string }) => {
+          if (!grant.allows("Console")) {
+            return Err({ tag: "NotGranted", stream });
+          }
+          let fd: number;
+          switch (stream.tag) {
+            case "Stdout":
+              fd = 1;
+              break;
+            case "Stderr":
+              fd = 2;
+              break;
+            case "Stdin":
+              fd = 0;
+              break;
+            default:
+              throw new HostContract("unknown console stream");
+          }
+          if (!isatty(fd)) {
+            return Ok(null);
+          }
+          if (!terminalQuery) {
+            const require = process.getBuiltinModule("node:module").createRequire(import.meta.url);
+            terminalQuery = require(env.consoleAddonPath ?? "./console-size.node").terminal_size;
+          }
+          const result = terminalQuery!(fd);
+          if (result < 0) {
+            return Err({ tag: "Other", code: -result | 0 });
+          }
+          const columns = result % 65536,
+            rows = Math.floor(result / 65536);
+          return Ok(columns === 0 || rows === 0 ? null : { columns, rows });
+        },
         // Worker stdio wrappers have no isTTY; query the inherited OS fd.
         is_terminal: (stream: { tag: string }) => {
           if (!grant.allows("Console")) {

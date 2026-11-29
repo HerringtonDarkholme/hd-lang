@@ -1,0 +1,11 @@
+use std.host.{Sys, HostError, current_dir, current_exe}
+use std.path.Path
+
+fn show(value: Result[Path, HostError]) -> void $ Console:
+    match value:
+        .Ok(path) => println(path)
+        .Err(error) => println(error)
+
+pub fn main() -> void $ Sys + Console:
+    show(current_dir())
+    show(current_exe())

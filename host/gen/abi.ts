@@ -169,6 +169,10 @@ export const Signal = variants({
 export const StdinHandle = handle;
 export const TcpListener = handle;
 export const TcpStream = handle;
+export const TerminalSize = data({
+  columns: unsigned,
+  rows: unsigned,
+});
 export const UdpSocket = handle;
 export const WireResponse = data({
   status: unsigned,
@@ -235,6 +239,12 @@ export const METHODS = {
       resource: null,
       params: [ConsoleStream],
       result: boolean,
+    },
+    terminal_size: {
+      wait: "never",
+      resource: null,
+      params: [ConsoleStream],
+      result: result(option(TerminalSize), ConsoleError),
     },
   },
   "hd:ConsoleInput": {
@@ -585,6 +595,18 @@ export const METHODS = {
       resource: "sys-name",
       params: [],
       result: result(unsigned, HostError),
+    },
+    current_dir: {
+      wait: "never",
+      resource: "sys-name",
+      params: [],
+      result: result(Path, HostError),
+    },
+    current_exe: {
+      wait: "never",
+      resource: "sys-name",
+      params: [],
+      result: result(Path, HostError),
     },
   },
   "hd:Signals": {
