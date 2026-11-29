@@ -5,8 +5,6 @@
   (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
   (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "retain_value[main#closure1]" (func $"retain_value[main#closure1]" (param i32 i32 i32)))
-  (import "fixture" "release_value[main#closure1]" (func $"release_value[main#closure1]" (param i32 i32 i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $main (local $t2 i32) (local $replace.0 i32) (local $source i32) (local $replace.1 i32) (local $replace.2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
@@ -91,10 +89,6 @@
       i32.const -2147483646
       call $rt:new/class-2
       local.set $replace.0
-      local.get $t5
-      local.get $t3
-      local.get $t0
-      call $"retain_value[main#closure1]"
       local.get $replace.0
       local.get $t5
       i32.store $heap
@@ -104,16 +98,6 @@
       local.get $replace.0
       local.get $t0
       i32.store $heap offset=8
-      local.get $t5
-      local.get $t3
-      local.get $t0
-      call $"release_value[main#closure1]"
-      i32.const 0
-      local.set $t5
-      i32.const 0
-      local.set $t3
-      i32.const 0
-      local.set $t0
       local.get $t1
       local.get $replace.0
       call $"impl Held.text"
