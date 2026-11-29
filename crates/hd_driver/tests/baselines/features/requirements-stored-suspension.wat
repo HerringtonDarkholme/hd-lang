@@ -2115,7 +2115,7 @@
     end
     local.get $t0
   )
-  (func $pause'1 (param $frame i32) (result i32) (local $t3 i32) (local $t5 i32) (local $t4 i32) (local $step i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
+  (func $pause'1 (param $frame i32) (result i32) (local $t3 i32) (local $t6 i32) (local $t4 i32) (local $t5 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 50 |     step := fn!() -> void: pass
     global.get $stack
     global.get $stack_limit
@@ -2170,17 +2170,38 @@
           i32.eqz
           if
     ;; 51 |     step!()
-            local.get $t1
-            i32.const 436 ;; &vtable[pause#1]
+            global.get $stack
+            global.get $stack_limit
+            i32.sub
+            i32.const 16
+            i32.lt_u
+            if
+              call $rt:panic
+              unreachable
+            end
+            global.get $stack
+            i32.const 16
+            i32.sub
+            local.tee $t4
+            global.set $stack
+            local.get $t4
+            i64.const 0
+            i64.store $heap
+            local.get $t4
+            i32.const 8
+            i32.add
+            local.tee $t5
+            i32.const 12
             i32.store $heap
             local.get $t1
-            i32.load $heap
+            local.get $t5
             i32.const 0
             call $pause#1'2
-            local.set $step
-            local.get $t1
-            local.get $step
-            i32.store $heap offset=4
+            local.get $t4
+            i32.const 16
+            i32.add
+            global.set $stack
+            i32.store $heap
     ;; 50 |     step := fn!() -> void: pass
           end
     ;; 51 |     step!()
@@ -2207,7 +2228,7 @@
                 local.set $t3
               else
                 local.get $t1
-                i32.load $heap offset=4
+                i32.load $heap
                 local.set $t4
                 i32.const 0
                 local.set $t3
@@ -2254,7 +2275,7 @@
                   br 2
                 end
                 i32.const 1
-                local.set $step
+                local.set $t5
                 br 5
               end
               local.get $t3
@@ -2280,7 +2301,7 @@
             local.set $t4
             if
               i32.const 1
-              local.set $step
+              local.set $t5
               br 4
             end
             local.get $t4
@@ -2296,75 +2317,39 @@
             end
             local.get $t1
             i32.load $heap
-            local.tee $t5
+            local.tee $t6
             if
-              local.get $t5
+              local.get $t6
               i32.const 8
               i32.sub
               i32.load $heap
               global.get $tracing
               i32.or
               if
-                local.get $t5
+                local.get $t6
                 call $rt:release_ref'1
               end
             end
             local.get $t1
             i32.const 0
             i32.store $heap
-            local.get $t1
-            i32.load $heap offset=4
-            local.tee $t5
-            if
-              local.get $t5
-              i32.const 8
-              i32.sub
-              i32.load $heap
-              global.get $tracing
-              i32.or
-              if
-                local.get $t5
-                call $rt:release_ref'1
-              end
-            end
-            local.get $t1
-            i32.const 0
-            i32.store $heap offset=4
             i32.const 1
-            local.set $t5
+            local.set $t6
             br 1
           end
     ;; 50 |     step := fn!() -> void: pass
           local.get $t1
-          i32.load $heap offset=4
-          local.tee $step
-          if
-            local.get $step
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            global.get $tracing
-            i32.or
-            if
-              local.get $step
-              call $rt:release_ref'1
-            end
-          end
-          local.get $t1
-          i32.const 0
-          i32.store $heap offset=4
-          local.get $t1
           i32.load $heap
-          local.tee $step
+          local.tee $t4
           if
-            local.get $step
+            local.get $t4
             i32.const 8
             i32.sub
             i32.load $heap
             global.get $tracing
             i32.or
             if
-              local.get $step
+              local.get $t4
               call $rt:release_ref'1
             end
           end
@@ -2381,7 +2366,7 @@
           i32.or
           i32.store $heap offset=12
         end
-        local.get $t5
+        local.get $t6
         if (result i32)
           local.get $frame
           local.get $frame
@@ -2450,7 +2435,7 @@
     local.get $t4
     i32.store $heap offset=16
     local.get $frame
-    local.get $step
+    local.get $t5
     i32.store $heap offset=8
     local.get $frame
     local.get $frame

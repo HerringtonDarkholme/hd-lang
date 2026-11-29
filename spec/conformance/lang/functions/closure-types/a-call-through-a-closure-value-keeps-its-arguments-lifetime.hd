@@ -1,0 +1,9 @@
+# test: a call through a closure value of its own type whose reference result borrows its argument keeps that argument's lifetime, so the result cannot outlive the argument's block
+# Spec 07 Function Types: fn.type.lifetime.call; Closure Types: fn.closure.own-type.
+pub fn main() -> void $ Console:
+    second := fn(v: &List[i32]) -> &i32: &v[1]
+    let held: &i32 = &0
+    if true:
+        local := [1, 2]
+        held = second(&local)
+    println("${*held}") # diagnostic: local-reference-outlives-local

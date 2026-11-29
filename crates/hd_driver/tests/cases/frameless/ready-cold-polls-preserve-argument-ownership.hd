@@ -115,7 +115,7 @@ pub fn main() -> void $ Console:
     println(drive(closure()))
     println(drive(closure()))
     let calls = +0
-    shared := fn!() -> i32:
+    let mut shared = fn!() -> i32:
         calls += 1
         calls
     println(drive(shared()))

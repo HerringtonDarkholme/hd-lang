@@ -44,12 +44,10 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
->   release fn!() -> () (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> () (cancelled)
 >   release Suspend[()] (cancelled)

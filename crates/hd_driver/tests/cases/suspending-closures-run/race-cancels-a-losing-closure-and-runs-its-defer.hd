@@ -8,7 +8,7 @@ fn nap!(ms: i64) -> void $ Clock:
 
 pub fn main!() -> void $ Console + Clock:
     let mut log: List[string] = []
-    guarded := fn!(n: i32, ms: i64) -> i32 $ Clock:
+    let mut guarded = fn!(n: i32, ms: i64) -> i32 $ Clock:
         log.push("start $n")
         defer(fn() -> void: log.push("cleanup $n"))
         nap!(ms)

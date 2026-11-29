@@ -1061,8 +1061,11 @@ fn name_into(
         // `types.generic.const.display`.
         TyData::Const(v) => out.push_str(&v.literal(|p| env.const_text(p))),
         TyData::Poison => out.push_str("{poison}"),
+        // By its owner's path, not its program-local id: a lifted local
+        // function's instance keeps a sibling's parameter
+        // ([`lifted_args`]), and a stored unit names it (#2423).
         TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, p.owner.raw());
+            let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
         }
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
@@ -3426,6 +3429,23 @@ impl Cx<'_> {
                 {
                     let Ok(k) = u16::try_from(k) else {
                         return err("a closure type's sub-body past the sub-body limit");
+                    };
+                    // One in a generic local function names only the
+                    // parameters in scope there; its instance is the
+                    // lifted function's, keyed by [`lifted_args`].
+                    let scopes = self
+                        .local_scopes
+                        .entry(owner)
+                        .or_insert_with(|| Arc::new(env.local_scopes(owner)))
+                        .clone();
+                    let at = match scopes.get(usize::from(k)) {
+                        Some(around) if !around.is_empty() => {
+                            let Some(at) = lifted_args(pool, env, owner, at, around, 0, &[]) else {
+                                return err("a closure type's argument outside its owner's");
+                            };
+                            at
+                        }
+                        _ => at,
                     };
                     let key = self.push_specialized(owner, Sub::Body(k), at, &[], &[], id)?;
                     reps.hash(key);

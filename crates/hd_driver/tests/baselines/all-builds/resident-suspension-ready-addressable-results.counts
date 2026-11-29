@@ -26,10 +26,8 @@ fn read!(value: &i32) -> i32:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i32 (cancelled)
 >   release Suspend[i32] (cancelled)
 >   release Suspend[i32] (last use)
->   release fn!() -> i32 (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -107,10 +105,8 @@ fn read!(value: &i32) -> i32:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i32 (cancelled)
 >   release Suspend[i32] (cancelled)
 >   release Suspend[i32] (last use)
->   release fn!() -> i32 (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -188,10 +184,8 @@ fn read!(value: &i32) -> i32:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i32 (cancelled)
 >   release Suspend[i32] (cancelled)
 >   release Suspend[i32] (last use)
->   release fn!() -> i32 (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40
@@ -266,10 +260,8 @@ fn read!(value: &i32) -> i32:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i32 (cancelled)
 >   release Suspend[i32] (cancelled)
 >   release Suspend[i32] (last use)
->   release fn!() -> i32 (last use)
 
 fn ready!(early: bool) -> (i32, string):
     let value = +40

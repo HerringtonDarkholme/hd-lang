@@ -25,10 +25,8 @@ fn bump!(t: &mut Tally) -> void:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i64 (cancelled)
 >   release Suspend[i64] (cancelled)
 >   release Suspend[i64] (last use)
->   release fn!() -> i64 (last use)
 
 fn direct!() -> i64:
     let mut tally = Tally { n: 0 }

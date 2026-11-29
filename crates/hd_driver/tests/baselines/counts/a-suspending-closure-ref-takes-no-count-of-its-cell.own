@@ -66,7 +66,7 @@ fn read!(t: &Tally) -> i64:
 fn local!() -> i64:
     run := fn!() -> i64:
 > app/main/local
->   local $0 run: fn!() -> i64 [:= read assigned] value
+>   local $0 run: closure fn!() -> i64 [:= read assigned] value
 >     uses $0: %17 -> %18 lend last
 >   local $1 tally: Tally [read assigned captured captured-assigned] place
 >   %0 = Retain %15 Cold row #0 : ()
@@ -77,7 +77,7 @@ fn local!() -> i64:
 >   %6 = Box #1 #1 : ()
 >   %14 = Drop [$1] : ()
 >   %15 = Block %12 : i64
->   %16 = Closure #1 : fn!() -> i64
+>   %16 = Closure #1 : closure fn!() -> i64
 >   %17 = Store [$0] %16 : ()
 >   %26 = Block %21 : i64
         let mut tally = Tally { n: 0 }
@@ -94,7 +94,7 @@ fn local!() -> i64:
 >   %12 = Read copy [$1 .n] : i64
 >   %13 = Drop [$1] : ()
     run!()
->   %18 = Read move [$0] : fn!() -> i64
+>   %18 = Read move [$0] : closure fn!() -> i64
 >   %19 = Intrinsic Empty [] : ()
 >   %20 = CallValue %18 [] : Suspend[i64]
 >   %21 = AwaitValue %20 : i64
@@ -113,7 +113,7 @@ fn shared!() -> i64:
     let mut tally = Tally { n: 0 }
 > app/main/shared
 >   local $0 tally: Tally [read assigned captured captured-assigned] place
->   local $1 run: fn!() -> () [:= read assigned] value
+>   local $1 run: closure fn!() -> () [read assigned] value
 >     uses $1: %21 -> %22 lend last
 >   %0 = Release %33 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
@@ -121,7 +121,7 @@ fn shared!() -> i64:
 >   %3 = Store [$0] %1 : ()
 >   %32 = Drop [$0] : ()
 >   %33 = Block %30 : i64
-    run := fn!() -> void: bump!(&mut tally)
+    let mut run = fn!() -> void: bump!(&mut tally)
 >   %4 = Retain %18 Cold row #0 : ()
 >   %5 = Retain %18 Materialize row #0 : ()
 >   %6 = Release %18 FrameDrop row #2 : ()
@@ -137,7 +137,7 @@ fn shared!() -> i64:
 >   %16 = Drop [$0] : ()
 >   %17 = Drop [$0] : ()
 >   %18 = Block - : ()
->   %19 = Closure #1 : fn!() -> ()
+>   %19 = Closure #1 : closure fn!() -> ()
 >   %20 = Retain %19 Operation captures #0 : ()
 >   %21 = Store [$1] %19 : ()
 >   %48 = Intrinsic ParamOwned [0:i32] : bool
@@ -146,7 +146,7 @@ fn shared!() -> i64:
 >   %51 = If %48 [%50 -] : ()
 >   %52 = Block - : ()
     run!()
->   %22 = Read move [$1] : fn!() -> ()
+>   %22 = Read move [$1] : closure fn!() -> ()
 >   %23 = Intrinsic Empty [] : ()
 >   %24 = CallValue %22 [] : Suspend[()]
 >   %25 = AwaitValue %24 : ()
@@ -171,7 +171,7 @@ fn copied!() -> i64:
     tally := Tally { n: 0 }
 > app/main/copied
 >   local $0 tally: Tally [:= read assigned captured] place
->   local $1 run: fn!() -> i64 [:= read assigned] value
+>   local $1 run: closure fn!() -> i64 [:= read assigned] value
 >     uses $1: %18 -> %19 lend last
 >   %0 = Release %28 FrameDrop child #2 : ()
 >   %1 = NewStruct [0:i64] : Tally
@@ -192,7 +192,7 @@ fn copied!() -> i64:
 >   %13 = Drop [$0] : ()
 >   %14 = Drop [$0] : ()
 >   %15 = Block %9 : i64
->   %16 = Closure #1 : fn!() -> i64
+>   %16 = Closure #1 : closure fn!() -> i64
 >   %17 = Drop [$0] : ()
 >   %18 = Store [$1] %16 : ()
 >   %43 = Intrinsic ParamOwned [0:i32] : bool
@@ -201,7 +201,7 @@ fn copied!() -> i64:
 >   %46 = If %43 [%45 -] : ()
 >   %47 = Block - : ()
     run!()
->   %19 = Read move [$1] : fn!() -> i64
+>   %19 = Read move [$1] : closure fn!() -> i64
 >   %20 = Intrinsic Empty [] : ()
 >   %21 = CallValue %19 [] : Suspend[i64]
 >   %22 = AwaitValue %21 : i64
@@ -222,18 +222,18 @@ fn copied!() -> i64:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: fn!() -> () [:= read assigned] value
+>   local $0 step: closure fn!() -> () [:= read assigned] value
 >     uses $0: %6 -> %7 lend last
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()
 >   %3 = Release %15 FrameDrop child #2 : ()
 >   %4 = Block - : ()
->   %5 = Closure #1 : fn!() -> ()
+>   %5 = Closure #1 : closure fn!() -> ()
 >   %6 = Store [$0] %5 : ()
 >   %15 = Block - : ()
     step!()
->   %7 = Read move [$0] : fn!() -> ()
+>   %7 = Read move [$0] : closure fn!() -> ()
 >   %8 = Intrinsic Empty [] : ()
 >   %9 = CallValue %7 [] : Suspend[()]
 >   %10 = AwaitValue %9 : ()

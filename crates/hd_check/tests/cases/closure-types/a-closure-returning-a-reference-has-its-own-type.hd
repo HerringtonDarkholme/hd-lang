@@ -1,5 +1,5 @@
 # @dump: tir diagnostics
-# expected: closures returning references retain function signatures rather than own closure images
+# expected: a closure returning a reference from its capture has its own type, which the generic call takes as its argument
 use std.ops.Fn
 
 fn counted[F < Fn() -> *i32](f: F) -> i32:

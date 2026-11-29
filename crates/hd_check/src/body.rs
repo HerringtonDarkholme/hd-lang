@@ -430,6 +430,9 @@ pub(crate) struct Ck<'a, 'c> {
     pub row_gens: Vec<(Symbol, hd_types::RowParamRef)>,
     /// The first generic parameter not visible while reading a local default.
     pub generic_default_from: Option<u16>,
+    /// The generic local functions enclosing the code being checked,
+    /// innermost last: a closure there takes their parameters
+    /// (`Ck::closure_args`).
     pub generic_sources: Vec<crate::local::GenericSource>,
     /// The anonymous type parameter of each `impl Trait` parameter
     /// annotation of the generic local functions being checked, by its
@@ -770,9 +773,6 @@ pub(crate) struct Ck<'a, 'c> {
     /// The generic local functions declared so far, by their name's local
     /// (`sub_flags::GENERIC`): a read of one instantiates it.
     pub local_generics: HashMap<LocalId, crate::local::LocalGeneric>,
-    /// How many generic local functions enclose the code being checked: a
-    /// closure there has no own type (`Ck::closure_type`).
-    pub generic_local_depth: u32,
     /// The keys of each row the body asks for a key, indexed on its first
     /// question ([`crate::rows::KeyIndex`]); a row's keys never change.
     pub row_keys: std::cell::RefCell<HashMap<RowId, std::rc::Rc<crate::rows::KeyIndex>>>,
@@ -1021,7 +1021,6 @@ pub(crate) fn new_ck<'a, 'c>(
         registering: false,
         row_waits: Vec::new(),
         local_generics: HashMap::default(),
-        generic_local_depth: 0,
         row_keys: std::cell::RefCell::default(),
         gen_owner: env,
         next_gen: 0,
@@ -2885,7 +2884,7 @@ impl Ck<'_, '_> {
     /// `fn(A) -> Suspend[T] $ R` for `fn!(A) -> T $ R`, when `want` is
     /// an ordinary function type (`fn.type.suspend.weaken`,
     /// `fn.type.suspend.ctor`).
-    fn suspend_ctor(&self, got: Ty, want: Ty) -> Option<Ty> {
+    pub(crate) fn suspend_ctor(&self, got: Ty, want: Ty) -> Option<Ty> {
         let pool = self.pool();
         let TyData::Fn {
             params,

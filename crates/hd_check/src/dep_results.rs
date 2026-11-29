@@ -264,7 +264,9 @@ impl DepSig {
     /// through a function value.
     fn of_fn(ls: &Layouts<'_>, t: Ty) -> Option<DepSig> {
         let pool = ls.pool;
-        let TyData::Fn { params, result, .. } = pool.get(pool.fn_view(t)) else {
+        // A closure's own type is called as its signature, whose map it is.
+        let t = pool.fn_view(t);
+        let TyData::Fn { params, result, .. } = pool.get(t) else {
             return None;
         };
         // An open map's inputs mark which write a lifetime, not which
@@ -4936,7 +4938,7 @@ impl Ck<'_, '_> {
                         });
                     }
                     let dep = DepSig::of_fn(ls, body.ty[i]);
-                    match pool.get(body.ty[i]) {
+                    match pool.get(pool.fn_view(body.ty[i])) {
                         // A local function's hidden result is checked
                         // against its opaque types' lifetimes
                         // (`types.opaque.borrows.body`).

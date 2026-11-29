@@ -40,7 +40,7 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >     uses $2: entry -> %13 consume last
 >   local $3 words: List[string] [param read] value
 >     uses $3: entry -> %23 lend last
->   local $4 loader: fn!(string, List[string]) -> usize [:= read assigned] value
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
 >     uses $4: %32 -> %33 lend last
 >   local $5 $ref: string [read assigned captured captured-assigned] place
 >   %0 = Retain %49 Cold local $0 #0 : ()
@@ -75,7 +75,7 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %28 = Drop [$2] : ()
 >   %29 = Drop [$3] : ()
 >   %30 = Block %27 : usize
->   %31 = Closure #1 : fn!(string, List[string]) -> usize
+>   %31 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %32 = Store [$4] %31 : ()
 >   %47 = Drop [$0] : ()
 >   %48 = Drop [$1] : ()
@@ -90,7 +90,7 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %78 = If %75 [%77 -] : ()
 >   %79 = Block - : ()
     loader!(key, keys)
->   %33 = Read move [$4] : fn!(string, List[string]) -> usize
+>   %33 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %34 = Intrinsic Empty [] : ()
 >   %35 = Read move [$0] : string
 >   %36 = Intrinsic Empty [] : ()
@@ -125,7 +125,7 @@ fn cancel(key: string, keys: List[string]) -> void:
 >     uses $2: entry -> %8 consume last
 >   local $3 words: List[string] [param read] value
 >     uses $3: entry -> %18 lend last
->   local $4 loader: fn!(string, List[string]) -> usize [:= read assigned] value
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
 >     uses $4: %27 -> %28 lend last
 >   local $5 $ref: string [read assigned captured captured-assigned] place
 >   %0 = Retain %25 Cold local $2 #0 : ()
@@ -154,7 +154,7 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %23 = Drop [$2] : ()
 >   %24 = Drop [$3] : ()
 >   %25 = Block %22 : usize
->   %26 = Closure #1 : fn!(string, List[string]) -> usize
+>   %26 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %27 = Store [$4] %26 : ()
 >   %35 = Intrinsic ParamOwned [0:i32] : bool
 >   %36 = Drop [$0] : ()
@@ -177,7 +177,7 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %57 = If %54 [%56 -] : ()
 >   %58 = Block - : ()
     _ := loader(key, keys)
->   %28 = Read move [$4] : fn!(string, List[string]) -> usize
+>   %28 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %29 = Intrinsic Empty [] : ()
 >   %30 = Read borrow [$0] : string
 >   %31 = Read borrow [$1] : List[string]
@@ -200,7 +200,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 >     uses $2: entry -> %14 consume last
 >   local $3 words: List[string] [param read] value
 >     uses $3: entry -> %24 lend last
->   local $4 loader: fn!(string, List[string]) -> usize [:= read assigned] value
+>   local $4 loader: closure fn!(string, List[string]) -> usize [:= read assigned] value
 >     uses $4: %33 -> %34 lend last
 >   local $5 $ref: string [read assigned captured captured-assigned] place
 >   local $6 size: usize [:= read assigned] value
@@ -238,7 +238,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %29 = Drop [$2] : ()
 >   %30 = Drop [$3] : ()
 >   %31 = Block %28 : usize
->   %32 = Closure #1 : fn!(string, List[string]) -> usize
+>   %32 = Closure #1 : closure fn!(string, List[string]) -> usize
 >   %33 = Store [$4] %32 : ()
 >   %56 = Drop [$0] : ()
 >   %57 = Drop [$1] : ()
@@ -253,7 +253,7 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %85 = If %82 [%84 -] : ()
 >   %86 = Block - : ()
     size := loader!(key, keys)
->   %34 = Read move [$4] : fn!(string, List[string]) -> usize
+>   %34 = Read move [$4] : closure fn!(string, List[string]) -> usize
 >   %35 = Intrinsic Empty [] : ()
 >   %36 = Read borrow [$0] : string
 >   %37 = Read borrow [$1] : List[string]
@@ -291,18 +291,18 @@ fn live!(key: string, keys: List[string]) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: fn!() -> () [:= read assigned] value
+>   local $0 step: closure fn!() -> () [:= read assigned] value
 >     uses $0: %6 -> %7 lend last
 >   %0 = Retain %4 Cold row #0 : ()
 >   %1 = Retain %4 Materialize row #0 : ()
 >   %2 = Release %4 FrameDrop row #2 : ()
 >   %3 = Release %15 FrameDrop child #2 : ()
 >   %4 = Block - : ()
->   %5 = Closure #1 : fn!() -> ()
+>   %5 = Closure #1 : closure fn!() -> ()
 >   %6 = Store [$0] %5 : ()
 >   %15 = Block - : ()
     step!()
->   %7 = Read move [$0] : fn!() -> ()
+>   %7 = Read move [$0] : closure fn!() -> ()
 >   %8 = Intrinsic Empty [] : ()
 >   %9 = CallValue %7 [] : Suspend[()]
 >   %10 = AwaitValue %9 : ()

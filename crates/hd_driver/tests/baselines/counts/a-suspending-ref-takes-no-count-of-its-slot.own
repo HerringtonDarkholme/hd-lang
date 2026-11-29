@@ -12,7 +12,7 @@ fn bump!(t: &mut Tally) -> void:
 > app/main/bump
 >   local $0 t: &mut Tally [param read] value
 >     uses $0: entry -> %12 lend, %22 lend last
->   local $1 step: fn!() -> i64 [:= read assigned] value
+>   local $1 step: closure fn!() -> i64 [:= read assigned] value
 >     uses $1: %11 -> %13 lend last
 >   %0 = Retain %25 Cold local $0 #0 : ()
 >   %1 = Retain %25 Entry local $0 #0 : ()
@@ -25,7 +25,7 @@ fn bump!(t: &mut Tally) -> void:
 >   %4 = Release %9 FrameDrop row #2 : ()
 >   %8 = Release %25 FrameDrop child #2 : ()
 >   %9 = Block 1:i64 : i64
->   %10 = Closure #1 : fn!() -> i64
+>   %10 = Closure #1 : closure fn!() -> i64
 >   %11 = Store [$1] %10 : ()
 >   %24 = Drop [$0] : ()
 >   %25 = Block - : ()
@@ -36,7 +36,7 @@ fn bump!(t: &mut Tally) -> void:
 >   %35 = Block - : ()
     t.n += step!()
 >   %12 = Read copy [*$0 .n] : i64
->   %13 = Read move [$1] : fn!() -> i64
+>   %13 = Read move [$1] : closure fn!() -> i64
 >   %14 = Intrinsic Empty [] : ()
 >   %15 = CallValue %13 [] : Suspend[i64]
 >   %16 = AwaitValue %15 : i64

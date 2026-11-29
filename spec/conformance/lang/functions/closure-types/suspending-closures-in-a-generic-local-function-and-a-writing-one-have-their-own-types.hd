@@ -1,0 +1,35 @@
+# test: a suspending closure in a generic local function of a generic method passes a `Fn` bound through a generic result, and a suspending closure that changes a capture is called from a `let mut` binding and meets an `FnMut` bound
+# Spec 07 Closure Types: fn.closure.own-type, fn.closure.type.call.
+# expect-stdout: 15 s:5
+use std.ops.{Fn, FnMut}
+
+fn delayed!(value: i32) -> i32:
+    value
+
+fn identity[F < Fn(i32) -> Suspend[i32]](value: F) -> F:
+    value
+
+fn run![F < Fn(i32) -> Suspend[i32]](f: F) -> i32:
+    f(1)!()
+
+fn bump_twice![F < FnMut() -> Suspend[void]](mut f: F) -> void:
+    f()!()
+    f()!()
+
+struct Shelf[T]:
+    item: T
+
+impl[T < Display & 'static] Shelf[T]:
+    fn show!(self) -> string:
+        fn local![V < Display & 'static](v: V, n: i32) -> string:
+            k := identity(fn!(x: i32) -> i32: delayed!(x + n))
+            "$v:${run!(k)}"
+        local!(self.item, 4)
+
+pub fn main!() -> void $ Console:
+    let mut total = 0
+    let mut adder = fn!() -> void: total += delayed!(5)
+    adder!()
+    bump_twice!(adder)
+    s := Shelf { item: "s" }
+    println("$total ${s.show!()}")

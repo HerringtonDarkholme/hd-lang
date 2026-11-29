@@ -1,0 +1,21 @@
+# test: closures in a parameter default and a struct field default have their own types and pass `Fn` bounds
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: <a> <1> <2.5> c
+use std.ops.Fn
+
+fn call_str[F < Fn() -> string](f: F) -> string:
+    f()
+
+fn keep[F < Fn() -> string](f: F) -> F:
+    f
+
+fn twice[T < Display & 'static](x: T, s: string = call_str(keep(fn(): "<$x>"))) -> string:
+    s
+
+struct Conf[T]:
+    value: T
+    base: string = call_str(keep(fn(): "c"))
+
+pub fn main() -> void $ Console:
+    c := Conf { value: "a" }
+    println("${twice("a")} ${twice(+1)} ${twice(2.5)} ${c.base}")
