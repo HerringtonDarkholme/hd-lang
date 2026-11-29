@@ -825,10 +825,10 @@ impl Em<'_, '_, '_> {
         if let Some(&Target::KnownClosure(key)) = self.calls.get(&i) {
             self.f.call(Sym::Inst(key));
         } else {
-            match frame {
-                Some((_, _, env)) => self.f.get(env),
-                None => self.comp(callee, 0)?,
-            }
+            // ruled out: an inline image here. Collection records every
+            // CallValue of a closure's own type as KnownClosure, and only
+            // that type sets `spilled` above. An indirect call has no frame.
+            self.comp(callee, 0)?;
             self.f
                 .op(I::I32Load(crate::module::mem(crate::module::HEAP, 0, 2)));
             self.f.call_indirect(ps, results);
