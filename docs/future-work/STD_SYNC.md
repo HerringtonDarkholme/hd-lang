@@ -1,13 +1,39 @@
 # Sync Primitives, The hd Way
 
-Status: proposal, 2026-11-29; domain: `std.sync` (stdlib tier), plus one
-std-only runtime type the compiler knows (language tier); not accepted.
+Status: accepted by the owner, 2026-11-29, with the changes in Owner
+Decisions below; domain: `std.sync` (stdlib tier), plus one std-only runtime
+type the compiler knows (language tier). Where the proposal below differs
+from a decision, the decision wins.
 It answers #2474 tier 2, design 1. Records under review:
 [spec/std/sync.md](../../spec/std/sync.md),
 [Markers](../../spec/lang/10-modules.md#markers),
 [Memory Intrinsics](../../spec/lang/10-modules.md#memory-intrinsics) (#2456),
 [Crossing Closures](../../spec/lang/07-functions.md#crossing-closures),
 [EXECUTION_BOUNDARIES.md §3.3–3.5](EXECUTION_BOUNDARIES.md#33-sharing-objects-between-threads).
+
+## Owner Decisions
+
+Owner, 2026-11-29, on the eight questions (PR #2497):
+
+1. **Globals:** a top-level `NAME := value` binding, with no new form, as
+   proposed.
+2. **What a lock holds:** no value with a non-atomic count. A `Mutex[T]`
+   holds plain data: integers, and structs and enums of them. A shared list
+   or map goes in as `UniqList` or `UniqMap`. This replaces the proposal's
+   crossing-closure `unique` scheme. The lock's shape (closure body or
+   guard) follows from this rule and is settled in implementation.
+3. **Waiting:** both. A blocking `lock` (spin, then futex), and a separate
+   suspending lock type beside it, as `tokio::sync::Mutex` sits beside
+   std's.
+4. **Atomics:** Rust's five orderings as an argument
+   (`hits.fetch_add(1, .Relaxed)`), not sequentially consistent only.
+5. **A holder that stopped:** the next `lock` panics `thread-stopped`, the
+   same rule as `std.thread.scope`, as proposed.
+6. **Cost:** as stated in [Cost](#cost).
+7. **Shared reads:** `OnceLock` and `RwLock` follow rule 2 across threads.
+   On one thread, anything is allowed.
+8. **`LazyLock`:** one thread only, as proposed. Threaded code uses
+   `OnceLock.get_or_init`.
 
 ## The Proposal
 
