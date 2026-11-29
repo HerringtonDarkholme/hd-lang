@@ -285,8 +285,11 @@ pub fn message_form_parse(text: &string) -> Result[List[(string, string)], FormE
         pairs.push((key, decoded))
     .Ok(pairs)
 
+## The URI context whose permitted delimiters the text encoder retains.
+@derive(Debug, Eq)
 pub enum UrlComponent:
     Path
+    PathSegment
     Query
     Fragment
 
@@ -295,17 +298,33 @@ fn url_unreserved(byte: u8) -> bool:
         (byte >= 65 && byte <= 90)
         || (byte >= 97 && byte <= 122)
         || (byte >= 48 && byte <= 57)
-        || "-._~".to_utf8().contains(&byte)
+        || byte == 45
+        || byte == 46
+        || byte == 95
+        || byte == 126
     )
 
 fn url_subdelimiter(byte: u8) -> bool:
-    "!$&'()*+,;=".to_utf8().contains(&byte)
+    (
+        byte == 33
+        || byte == 36
+        || byte == 38
+        || byte == 39
+        || byte == 40
+        || byte == 41
+        || byte == 42
+        || byte == 43
+        || byte == 44
+        || byte == 59
+        || byte == 61
+    )
 
 fn url_component_byte(byte: u8, component: UrlComponent) -> bool:
     if url_unreserved(byte):
         return true
     match component:
         .Path => url_subdelimiter(byte) || byte == 47 || byte == 58 || byte == 64
+        .PathSegment => false
         .Query => false
         .Fragment => url_subdelimiter(byte) || byte == 47 || byte == 58 || byte == 64 || byte == 63
 
@@ -318,11 +337,14 @@ fn url_hex(byte: u8) -> u8?:
         return .Some(byte - 87)
     .None
 
+fn url_hex_digit(nibble: u8) -> u8:
+    # The caller passes one half-byte, so the result always fits an ASCII byte.
+    if nibble < 10: 48 + nibble else: 55 + nibble
+
 fn url_encoded_byte(out: &mut List[u8], byte: u8) -> void:
-    hex := "0123456789ABCDEF".to_utf8()
     out.push(37)
-    out.push(hex[usize(byte / 16)])
-    out.push(hex[usize(byte % 16)])
+    out.push(url_hex_digit(byte / 16))
+    out.push(url_hex_digit(byte % 16))
 
 fn url_ascii_text(bytes: List[u8]) -> string:
     match string::from_utf8(bytes):

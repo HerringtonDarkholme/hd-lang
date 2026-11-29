@@ -1,10 +1,10 @@
 # Scheme-independent URI references (RFC 3986).
 use std.text.StringBuilder
 use std.encoding.{Deserialize, Serialize}
+pub use std.url_internal.{UrlComponent}
 use std.url_internal.{
     FormError,
     url_invalid_message,
-    UrlComponent,
     UrlWire,
     message_form_decode,
     message_form_encode,
@@ -26,6 +26,16 @@ pub enum UrlError:
     RelativeWithoutBase(text: string)
     @error("invalid URL encoding at byte ${offset}")
     InvalidEncoding(text: string, offset: usize)
+
+## Percent-encodes UTF-8 text for the required URI component.
+## See [std-url.component.encode](../../spec/std/url.md#r-std-url.component.encode).
+pub fn encode_component(text: string, component: UrlComponent) -> string:
+    url_encode_component(&text, component)
+
+## Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
+## See [std-url.component.decode](../../spec/std/url.md#r-std-url.component.decode).
+pub fn decode_component(text: string) -> Result[string, UrlError]:
+    url_decode_component(&text, false).map_err(fn(offset): UrlError.InvalidEncoding(text, offset))
 
 ## Parsed URI reference. Public components are values, not references.
 @derive(Debug, Eq)
@@ -137,6 +147,43 @@ impl Url:
         ):
             target.query_error = self.query_error
         .Ok(target)
+
+    ## Appends one decoded path segment, preserving existing empty segments.
+    ## See [std-url.segment.push](../../spec/std/url.md#r-std-url.segment.push).
+    pub fn push_segment(&mut self, text: string) -> void:
+        raw := self.escaped_path()
+        prefix := if raw == "/" || (raw.is_empty() && self.host.is_some()):
+            "/"
+        else if raw.is_empty():
+            ""
+        else:
+            raw + "/"
+        segment := match text:
+            "." => "%2E"
+            ".." => "%2E%2E"
+            _ => encode_component(text, .PathSegment)
+        encoded := prefix + segment
+        # Both pieces contain only valid encoded UTF-8 from the shared codec.
+        self.path = match decode_component(encoded):
+            .Ok(decoded) => decoded
+            .Err(_) => panic("encoded path preserves UTF-8")
+        self.raw_path = encoded
+
+    ## Splits the encoded path before decoding, retaining empty segments.
+    ## See [std-url.segment.list](../../spec/std/url.md#r-std-url.segment.list).
+    pub fn path_segments(&self) -> List[string]:
+        raw := self.escaped_path()
+        if raw.is_empty():
+            return []
+        relative := if raw.starts_with("/"): raw.slice(1, raw.len()) else: raw
+        let mut segments: List[string] = []
+        for segment in relative.split("/"):
+            # escaped_path has validated or encoded the public path.
+            decoded := match decode_component(segment):
+                .Ok(value) => value
+                .Err(_) => panic("encoded path segment preserves UTF-8")
+            segments.push(decoded)
+        segments
 
     pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]:
         match self.query_error:

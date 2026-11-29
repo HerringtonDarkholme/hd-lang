@@ -1,0 +1,46 @@
+# Rules: std-url.component.kind, std-url.component.encode, std-url.component.unreserved, std-url.component.segment-query, std-url.component.path-delimiters, std-url.component.fragment-delimiters, std-url.component.escape, std-url.component.decode, std-url.component.decode-plus, std-url.component.error-offset, std-url.component.pure, std-url.component.linear.
+# test: Typed URI component encoding and strict percent decoding are pure value operations.
+# Spec: std-url.component.encode, std-url.component.decode, std-url.component.error-offset.
+use std.url.{Url, UrlComponent, UrlError, encode_component, decode_component}
+
+tests:
+    it("each component retains only its approved delimiters"):
+        text := "/?&=+:#% "
+        for (component, expected) in [
+            (UrlComponent.Path, "/%3F&=+:%23%25%20"),
+            (UrlComponent.PathSegment, "%2F%3F%26%3D%2B%3A%23%25%20"),
+            (UrlComponent.Query, "%2F%3F%26%3D%2B%3A%23%25%20"),
+            (UrlComponent.Fragment, "/?&=+:%23%25%20"),
+        ]:
+            assert_equal(encode_component(text, component), expected)
+        assert_equal(encode_component("a/b + λ", .PathSegment), "a%2Fb%20%2B%20%CE%BB")
+        assert_equal(encode_component("%2F", .Path), "%252F")
+
+    it("strict decoding preserves literal plus and decodes all escaped data"):
+        assert_equal(decode_component("a+b%20c"), .Ok("a+b c"))
+        assert_equal(decode_component("%2f%3F%23%25%00%C3%A9"), .Ok("/?#%\0é"))
+        assert_equal(decode_component("literal λ"), .Ok("literal λ"))
+        assert_equal(decode_component(""), .Ok(""))
+        assert_equal(Url::parse("?q=a+b").expect("query").param("q"), .Some("a b"))
+
+    it("malformed escapes and UTF-8 errors report original byte offsets"):
+        for (text, offset) in [
+            ("%", 0),
+            ("bad%2", 3),
+            ("é%G0", 2),
+            ("a%F0%9F", 1),
+            ("é%F0%28%8C%BC", 2),
+            ("%ED%A0%80", 0),
+            ("%C0%AF", 0),
+            ("a%00%FF", 4),
+        ]:
+            assert_equal(decode_component(text), .Err(UrlError.InvalidEncoding(text, offset)))
+
+    it("every component roundtrips ASCII and multibyte strings"):
+        let mut ascii: List[u8] = []
+        for byte in 0..128:
+            ascii.push(u8(byte))
+        text := string::from_utf8(ascii).expect("ASCII")
+        for component in [UrlComponent.Path, .PathSegment, .Query, .Fragment]:
+            for value in [text, "", "café λ 東京 😀", "a\0b", "literal+plus", "%2F../?#"]:
+                assert_equal(decode_component(encode_component(value, component)), .Ok(value))

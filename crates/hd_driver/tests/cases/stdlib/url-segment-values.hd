@@ -1,0 +1,16 @@
+# @dump: functions wat stdout
+# @helper: std/url/impl Url.push_segment
+# @helper: std/url/impl Url.path_segments
+# @helper: std/url_internal/url_encode_component
+# @helper: std/url_internal/url_decode_component
+# @build: checked program | release checked program
+use std.url.{Url, encode_component, decode_component}
+
+pub fn main() -> void $ Console:
+    text := encode_component("a/b +", .PathSegment)
+    println(text)
+    println(decode_component(text).expect("encoded component"))
+    let mut url = Url::parse("https://host/a/").expect("URL")
+    url.push_segment("a/b")
+    println(url.to_string())
+    println(url.path_segments().join("|"))
