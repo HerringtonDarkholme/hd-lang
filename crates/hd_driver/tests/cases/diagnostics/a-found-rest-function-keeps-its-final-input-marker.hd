@@ -1,0 +1,10 @@
+# @dump: diagnostics
+# expected: function type diagnostics distinguish rest inputs from fixed inputs
+fn invoke(callback: fn(List[i32]) -> usize) -> void:
+    pass
+
+fn rest(values...: List[i32]) -> usize:
+    values.len()
+
+fn check() -> void:
+    invoke(rest)

@@ -3735,12 +3735,16 @@ impl<'s, 'n> Shower<'s, 'n> {
                 row,
                 suspends,
                 deps,
+                inputs,
                 ..
             } => {
                 let own = lifetime_marks(pool, t, params, result, deps, || {});
                 let own = own.as_ref();
                 self.put(if suspends { "fn!(" } else { "fn(" });
                 self.list(pool.list_items(params), ", ", d, own);
+                if inputs == hd_types::Inputs::Rest {
+                    self.put("...");
+                }
                 self.close(")");
                 self.put(" -> ");
                 // A requirement clause after a function result belongs to
