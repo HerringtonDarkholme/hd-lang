@@ -45,7 +45,7 @@ impl State:
         text
 
 fn declarations() -> string:
-    """use std.ops.Fn
+    """use std.ops.{Fn, FnMut}
 use std.meta.inline
 use std.task.{block_on, join}
 use std.time.{Clock, ManualClock, Timestamp, sleep}
@@ -83,6 +83,9 @@ fn change_record(value: &mut Record, delta: i64) -> void:
     value.text = value.text + "!"
 
 """
+
+# The construct families: blocks 0..=10 here, the rest in `features`.
+let KINDS: usize = 26
 
 # Each block yields an i64 witness. Later expressions can use any earlier
 # witness, so the constructs interact instead of running as isolated samples.
@@ -273,7 +276,7 @@ pub fn generate(seed: u64) -> Program:
         """fn checksum() -> i64:
 """,
     )
-    let mut kinds = [for kind in 0..21usize => kind]
+    let mut kinds = [for kind in 0..KINDS => kind]
     state.rng.shuffle(&mut kinds)
     for (serial, kind) in kinds.enumerate():
         block(state, out, kind, serial)
@@ -295,7 +298,7 @@ pub fn generate(seed: u64) -> Program:
             trees.push(expr)
     extra := state.rng.int(0usize..8usize)
     for n in 0..extra:
-        block(state, out, state.rng.int(0usize..21usize), kinds.len() + n)
+        block(state, out, state.rng.int(0usize..KINDS), kinds.len() + n)
     out.push(
         """    let total = 0i64
 """,
@@ -326,11 +329,11 @@ tests:
         assert_equal(a.source, b.source)
         assert_equal(a.expressions, b.expressions)
 
-    it("every program covers all twenty-one constructs and integer widths"):
+    it("every program covers every construct and integer width"):
         source := generate(1u64).source
         for ty in ["i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "usize"]:
             assert(source.contains("typed_${ty} :="))
-        for kind in 0..21usize:
+        for kind in 0..KINDS:
             assert(
                 source.contains(
                     """# construct ${kind}

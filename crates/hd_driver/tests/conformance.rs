@@ -28,6 +28,12 @@
 //! target the engine mode builds, or compares the run with those saved
 //! files and fails on any difference. It proves a refactor leaves the
 //! emitted code byte-identical; it needs the full runtime suite.
+//! `HD_CONFORMANCE_DETERMINISM=1|k/n|warm` builds each runnable goal of a
+//! runtime case (of every case, or of the `k`th of `n` shards by path
+//! hash) twice on the suite's shared store, once on one thread and once
+//! on a pool of eight, the second warm but for its linked module, and
+//! fails the case unless both make the same bytes (`warm`: both on one
+//! thread). CI's four conformance jobs each check one shard.
 //! `HD_CONFORMANCE_TIER=lang|std` selects that tier's runtime cases for
 //! timing, without applying the rule.
 //!
@@ -55,12 +61,13 @@ use std::io::{Read as _, Write as _};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use hd_base::Hash128;
 use hd_base::Stage;
-use hd_cache::{EntryKind, FlightRun, MemoryStore, SingleFlight};
+use hd_cache::{CacheStore, EntryKind, FlightRun, MemoryStore, SingleFlight};
 use hd_diag::Severity;
 use hd_driver::{
     Dependency, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output, Packages,
@@ -484,6 +491,9 @@ fn build_runnable(
     goal: &Goal,
 ) -> Runnable {
     let out = build_sources(fixture, sources, store, goal);
+    if let Some([one, two]) = executors() {
+        build_again_alike(fixture, sources, store, goal, &out, [one, two]);
+    }
     let node = (engine_mode() == EngineMode::Compare)
         .then(|| build_for(fixture, sources, store, goal, EngineTarget::V8));
     Runnable { out, node }
@@ -563,6 +573,185 @@ fn take_split() -> String {
     line
 }
 
+/// `HD_CONFORMANCE_DETERMINISM`: which runtime cases build each runnable
+/// goal again and must make the same module ([`build_again_alike`]).
+/// `1` checks every case; `k/n` the cases whose path hash is `k` modulo
+/// `n`, so `n` CI jobs share the suite; `warm` every case, both builds
+/// on one thread, so a mismatch it still shows is the store's.
+#[derive(Clone, Copy)]
+struct Determinism {
+    shard: u64,
+    shards: u64,
+    threads: bool,
+}
+
+fn determinism() -> Option<Determinism> {
+    static ON: std::sync::OnceLock<Option<Determinism>> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let value = selection_env("HD_CONFORMANCE_DETERMINISM")?;
+        let all = |threads| Determinism {
+            shard: 0,
+            shards: 1,
+            threads,
+        };
+        match value.as_str() {
+            "" => None,
+            "1" => Some(all(true)),
+            "warm" => Some(all(false)),
+            other => {
+                let parsed = other
+                    .split_once('/')
+                    .and_then(|(k, n)| Some((k.parse::<u64>().ok()?, n.parse::<u64>().ok()?)));
+                match parsed {
+                    Some((shard, shards)) if shard < shards => Some(Determinism {
+                        shard,
+                        shards,
+                        threads: true,
+                    }),
+                    _ => panic!("HD_CONFORMANCE_DETERMINISM must be 1, warm or k/n with k < n"),
+                }
+            }
+        }
+    })
+}
+
+thread_local! {
+    /// The path hash of the case this worker builds: its
+    /// [`Determinism`] shard and the order of its two executors.
+    static CASE_HASH: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// The executors of the case's first build and, when its shard checks
+/// determinism, of its build again: one thread and a pool of eight, the
+/// pool first for half the cases, so the suite makes each on a cold store
+/// and on a warm one.
+fn executors() -> Option<[Executor; 2]> {
+    let d = determinism()?;
+    let hash = CASE_HASH.with(std::cell::Cell::get);
+    if hash % d.shards != d.shard {
+        return None;
+    }
+    let one = Executor::Serial(SerialOrder::Priority);
+    let eight = if d.threads { Executor::Pool(8) } else { one };
+    Some(if (hash / d.shards).is_multiple_of(2) {
+        [one, eight]
+    } else {
+        [eight, one]
+    })
+}
+
+/// The suite's store for a build made again: it misses the program's
+/// linked module, so the build emits and links the program again, and
+/// drops that write, so the first build's entry stays. (A program goal
+/// stores no package result.) Every other entry is the warm one
+/// the first build and the suite's other cases wrote.
+struct Again<'a>(&'a dyn CacheStore);
+
+impl Again<'_> {
+    fn whole(kind: EntryKind) -> bool {
+        matches!(kind, EntryKind::Link)
+    }
+}
+
+impl CacheStore for Again<'_> {
+    fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        (!Self::whole(kind))
+            .then(|| self.0.get(kind, key))
+            .flatten()
+    }
+    fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
+        (!Self::whole(kind))
+            .then(|| self.0.get_claimed(kind, key))
+            .flatten()
+    }
+    fn put(&self, kind: EntryKind, key: &Hash128, bytes: &[u8]) {
+        if !Self::whole(kind) {
+            self.0.put(kind, key, bytes);
+        }
+    }
+    fn put_many(&self, entries: &[(EntryKind, Hash128, Arc<[u8]>)]) {
+        let kept: Vec<_> = entries
+            .iter()
+            .filter(|(kind, _, _)| !Self::whole(*kind))
+            .cloned()
+            .collect();
+        self.0.put_many(&kept);
+    }
+    fn touch(&self, kind: EntryKind, key: &Hash128) {
+        self.0.touch(kind, key);
+    }
+    fn wanted(&self, kind: EntryKind, key: &Hash128) -> bool {
+        self.0.wanted(kind, key)
+    }
+    fn flush_requested(&self) -> bool {
+        self.0.flush_requested()
+    }
+    fn abandon(&self, kind: EntryKind, key: &Hash128) {
+        self.0.abandon(kind, key);
+    }
+    fn claims(&self, kind: EntryKind, key: &Hash128) -> bool {
+        !Self::whole(kind) && self.0.claims(kind, key)
+    }
+}
+
+/// Builds `goal` again on the other executor of [`executors`], warm on
+/// the suite's store, and panics unless it makes the same module as
+/// `first` did. Emission must not depend on the thread count, the order
+/// goals finish in, or what the store already holds (#2479, #2485).
+/// Cost: the build again skips parsing, checking and stored ownership and
+/// units, and emits and links the program once more.
+fn build_again_alike(
+    fixture: &Fixture,
+    sources: &MemorySources,
+    store: &Store,
+    goal: &Goal,
+    first: &Output,
+    [one, two]: [Executor; 2],
+) {
+    let run: FlightRun<'_, MemoryStore> = store.run();
+    let again = build_on(
+        fixture,
+        sources,
+        &Again(&run),
+        goal,
+        engine_mode().judged_target(),
+        two,
+    );
+    let (a, b) = (first.wasm.as_deref(), again.wasm.as_deref());
+    if a == b {
+        return;
+    }
+    let name = |e: Executor| match e {
+        Executor::Serial(_) => "one thread",
+        Executor::Pool(_) => "eight threads",
+    };
+    let detail = match (a, b) {
+        (Some(a), Some(b)) => {
+            let at = a
+                .iter()
+                .zip(b)
+                .position(|(x, y)| x != y)
+                .unwrap_or(a.len().min(b.len()));
+            format!(
+                "{} and {} bytes, first differing at byte {at}",
+                a.len(),
+                b.len()
+            )
+        }
+        (a, b) => format!(
+            "a module {} the first time and {} again: {}",
+            if a.is_some() { "made" } else { "not made" },
+            if b.is_some() { "made" } else { "not made" },
+            again.render()
+        ),
+    };
+    panic!(
+        "determinism: the build on {} (cold) and again on {} (warm) differ: {detail}",
+        name(one),
+        name(two)
+    );
+}
+
 /// [`build_sources`] for `target`.
 fn build_for(
     fixture: &Fixture,
@@ -571,14 +760,27 @@ fn build_for(
     goal: &Goal,
     target: EngineTarget,
 ) -> Output {
-    let wall = WallClock(Instant::now());
     let run: FlightRun<'_, MemoryStore> = store.run();
+    let first = executors().map_or(Executor::Serial(SerialOrder::Priority), |e| e[0]);
+    build_on(fixture, sources, &run, goal, target, first)
+}
+
+/// [`build_for`] on one run of the store, on `executor`.
+fn build_on(
+    fixture: &Fixture,
+    sources: &MemorySources,
+    store: &dyn CacheStore,
+    goal: &Goal,
+    target: EngineTarget,
+    executor: Executor,
+) -> Output {
+    let wall = WallClock(Instant::now());
     let host = Host {
         render_tir: &[],
         sources,
-        store: &run,
+        store,
         clock: if timings() { &wall } else { &NoClock },
-        executor: Executor::Serial(SerialOrder::Priority),
+        executor,
     };
     let packages = Packages {
         host_packages: fixture
@@ -2462,6 +2664,30 @@ fn a_lifted_instance_unit_stored_by_one_program_is_emitted_again_alike() {
     }
 }
 
+/// A closure type's layout is its owner body's captures, each a value or
+/// a shared cell, which the type's canon leaves out. The two cases' `scaled`
+/// each pass their one closure to `through`, one sharing a changed local's
+/// cell and one copying it, so the second case's `through` instance has the
+/// first one's key but not its code: its unit key holds the closure's
+/// representation, so it is emitted again, not taken (lane 363's fuzzer).
+#[test]
+fn a_closure_type_argument_keys_its_unit_by_its_captures_layout() {
+    let store = new_store();
+    let paths = [
+        "lang/functions/closure-types/a-closure-sharing-a-cell-solves-a-type-parameter.hd",
+        "lang/functions/closure-types/a-closure-copying-its-capture-solves-a-type-parameter.hd",
+    ];
+    for (i, path) in paths.into_iter().enumerate() {
+        let case = suite_case(path, 970 + i);
+        let fixture = Fixture {
+            checked: true,
+            ..fixture(&case).expect("suite fixture")
+        };
+        let verdict = runtime_case(&case, &fixture, &store, (1 << 40) + 970 + i);
+        assert_eq!(verdict, Verdict::Pass, "{path}");
+    }
+}
+
 /// A case of the suite's own fixture `path`, for the runner's own tests.
 fn suite_case(path: &str, serial: usize) -> Case {
     Case {
@@ -2739,6 +2965,9 @@ fn run_all(cases: &[Case], store: &Store) -> Vec<Verdict> {
             });
         }
         let started = timings.then(Instant::now);
+        let hash = hd_base::hash128(case.path.as_bytes()).0;
+        let low = u64::try_from(hash & u128::from(u64::MAX)).expect("the low half");
+        CASE_HASH.with(|h| h.set(low));
         let verdict = caught(|| run_case(case, store, serial));
         if let Some(started) = started {
             eprintln!(
@@ -2757,8 +2986,10 @@ fn caught(run: impl FnOnce() -> Verdict) -> Verdict {
     catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| {
         let message = panic
             .downcast_ref::<&str>()
-            .map_or("panic", |message| *message);
-        Verdict::Crash(message.to_owned())
+            .map(|message| (*message).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "panic".to_owned());
+        Verdict::Crash(message)
     })
 }
 

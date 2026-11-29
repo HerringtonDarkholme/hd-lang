@@ -286,6 +286,7 @@ impl<'i, 'a> Keys<'i, 'a> {
                     .copied()
                     .unwrap_or_default(),
             );
+            h.hash(closure_reprs(input.pool, env, &tys, &mut canon));
             h.hash(self.store.decls(&defs, &tys)?);
             Some(h.finish())
         })
@@ -347,6 +348,39 @@ impl<'i, 'a> Keys<'i, 'a> {
             .iter()
             .all(|&(k, c)| self.content_of(facts, k) == Some(c))
     }
+}
+
+/// The representation of each closure type `tys` reach, nested ones and
+/// those inside a representation included: its code and its captures, each
+/// a value or the cell its owner shares (`LayoutEnv::closure_repr`). The
+/// owner's body decides those, and neither the type's canon nor its
+/// owner's declaration holds them, so two programs' closures of one owner,
+/// sub-body and signature differ here alone.
+/// Cost: one visit per distinct type reached, one canon per closure.
+fn closure_reprs(
+    pool: &hd_types::InternPool,
+    env: &dyn hd_mono::ProgramEnv,
+    tys: &[Ty],
+    canon: &mut impl FnMut(Ty) -> Hash128,
+) -> Hash128 {
+    let mut seen = hd_base::HashSet::default();
+    let mut stack = tys.to_vec();
+    let mut reprs = Vec::new();
+    while let Some(t) = stack.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        if matches!(pool.get(t), hd_types::TyData::Closure { .. })
+            && let Some(repr) = env.closure_repr(t)
+        {
+            reprs.push(pair(canon(t), canon(repr)));
+            stack.push(repr);
+        }
+        pool.types().children(t, &mut stack);
+    }
+    let mut h = StableHasher::new("closure-reprs");
+    sorted(&mut h, reprs.into_iter());
+    h.finish()
 }
 
 fn pair(a: Hash128, b: Hash128) -> Hash128 {

@@ -102,6 +102,96 @@ fn wide!(mut value: Wide) -> i64:
         .wrapping_add(value.n).wrapping_add(value.o).wrapping_add(value.p)
         .wrapping_add(value.q).wrapping_add(i64(value.text.len()))
 
+fn make_adder(step: i64, tag: string) -> fn(i64) -> i64:
+    fn(number: i64) -> i64: number.wrapping_add(step).wrapping_add(i64(tag.len()))
+
+fn make_counter(start: i64, items: List[i64]) -> fn() -> i64:
+    let count = start
+    fn() -> i64:
+        count = count.wrapping_add(i64(items.len()))
+        count
+
+struct Stored:
+    run: fn(i64) -> i64
+    label: string
+
+fn run_stored(stored: &Stored, value: i64) -> i64:
+    (stored.run)(value).wrapping_add(i64(stored.label.len()))
+
+fn twice_generic[F < FnMut[(i64,), i64]](mut body: F, value: i64) -> i64:
+    first := body(value)
+    body(first)
+
+fn later!(value: i64) -> i64:
+    value.wrapping_mul(7i64)
+
+fn call_twice!(body: fn!(i64) -> i64, value: i64) -> i64:
+    first := body!(value)
+    body!(first)
+
+fn both!(body: fn!(i64) -> i64, left: i64, right: i64) -> i64:
+    let (a, b) = join!(body(left), body(right))
+    a.wrapping_add(b)
+
+trait Tally:
+    fn add(*mut self, amount: i64) -> void
+    fn total(*mut self) -> i64
+    fn holder(*mut self) -> *mut TallyHolder
+
+struct TallyHolder:
+    tally: *mut dyn Tally
+
+struct Purse:
+    coins: List[i64]
+    name: string
+
+impl Tally for Purse:
+    fn add(*mut self, amount: i64) -> void:
+        self.coins.push(amount)
+    fn total(*mut self) -> i64:
+        let sum = i64(self.name.len())
+        for coin in self.coins:
+            sum = sum.wrapping_add(coin)
+        sum
+    fn holder(*mut self) -> *mut TallyHolder:
+        box(TallyHolder { tally: self })
+
+enum Lamp:
+    Lit(level: i64)
+    Dark
+
+impl Tally for Lamp:
+    fn add(*mut self, amount: i64) -> void:
+        *self = match *self:
+            .Lit(level) => Lamp.Lit(level.wrapping_add(amount))
+            .Dark => Lamp.Lit(amount)
+    fn total(*mut self) -> i64:
+        match *self:
+            .Lit(level) => level
+            .Dark => 0i64
+    fn holder(*mut self) -> *mut TallyHolder:
+        box(TallyHolder { tally: self })
+
+fn feed(tally: *mut dyn Tally, amount: i64) -> i64:
+    tally.add(amount)
+    held := tally.holder()
+    held.tally.add(amount.wrapping_mul(2i64))
+    tally.total()
+
+struct Scaler:
+    factor: i64
+    names: List[string]
+
+impl Scaler:
+    fn scale[T < Measure](&self, item: &T, salt: i64) -> i64:
+        item.measure(salt).wrapping_mul(self.factor)
+    fn pair[A, B](&self, first: A, second: B) -> (A, B, i64):
+        (first, second, self.factor.wrapping_add(i64(self.names.len())))
+    fn through[F < Fn[(i64,), i64]](&self, body: F) -> i64:
+        body(self.factor)
+    fn keep[T](&self, item: T, count: usize) -> List[T]:
+        [for _ in 0..count => item]
+
 """
 
 # Each edge decreases the runtime fuel. A generated graph has a cycle
@@ -218,6 +308,105 @@ pub fn block(kind: usize, serial: usize, a: string, b: string, c: string, rng: *
         .Some(inner_${serial}) => inner_${serial}.measure().wrapping_add(${b})
         .Empty => ${c}
 """
+        21 => closures(serial, a, b, c, rng)
+        22 => local_generics(serial, a, b, c, rng)
+        23 => suspending(serial, a, b, c, rng)
+        24 => counted_dyn(serial, a, b, c, rng)
+        25 => generic_methods(serial, a, b, c, rng)
         _ =>
             """    ${value} := drive(staged(${a}, ${b})).wrapping_add(${c})
+"""
+
+# Closures with plain and counted captures: returned by a function, built
+# by another closure, stored in a struct field and a list, coerced to
+# `fn(..)`, and passed to `Fn` and `FnMut` bounds.
+fn closures(serial: usize, a: string, b: string, c: string, rng: *mut Rng) -> string:
+    names := ["adder_${serial}", "plain_${serial}", "counted_${serial}", "made_${serial}"]
+    let mut order = [0usize, 1usize, 2usize, 3usize]
+    rng.shuffle(&mut order)
+    stored := names[rng.int(0usize..4usize)]
+    bounded := names[rng.int(0usize..4usize)]
+    list := [for k in order => names[k]].join(", ")
+    tail := if rng.bool(): "λ" else: "tail"
+    """    text_${serial} := "cap_${serial}" + "${tail}"
+    adder_${serial} := make_adder(${a}, text_${serial})
+    counter_${serial} := make_counter(${b}, [${a}, ${c}])
+    let plain_${serial}: fn(i64) -> i64 = fn(n: i64) -> i64: n.wrapping_add(${c})
+    counted_${serial} := fn(n: i64) -> i64: n.wrapping_add(i64(text_${serial}.len()))
+    maker_${serial} := fn(k: i64) -> fn(i64) -> i64: make_adder(k, text_${serial} + "!")
+    made_${serial} := maker_${serial}(${b})
+    stored_${serial} := Stored { run: ${stored}, label: text_${serial} }
+    let list_${serial}: List[fn(i64) -> i64] = [${list}]
+    let value_${serial} = run_stored(&stored_${serial}, ${a}).wrapping_add(counter_${serial}())
+    value_${serial} = value_${serial}.wrapping_add(counter_${serial}())
+    for f_${serial} in list_${serial}:
+        value_${serial} = value_${serial}.wrapping_add(direct(f_${serial}, ${b}))
+        value_${serial} = value_${serial}.wrapping_add(twice_generic(f_${serial}, ${c}))
+    value_${serial} = value_${serial}.wrapping_add(twice_generic(${bounded}, ${a}))
+    value_${serial} = value_${serial}.wrapping_add(generic(fn(n: i64) -> i64: n.wrapping_add(i64(text_${serial}.len())), ${b}))
+"""
+
+# Generic local functions, one nested in another, recursive, with closures
+# inside, at two type arguments.
+fn local_generics(serial: usize, a: string, b: string, c: string, rng: *mut Rng) -> string:
+    first := match rng.int(0usize..3usize):
+        0 => "(${a}, \"s\")"
+        1 => "[${c}]"
+        _ => "\"word_${serial}\" + \"x\""
+    second := match rng.int(0usize..3usize):
+        0 => "Packet { value: ${b} }"
+        1 => "(${b}, [\"z\"])"
+        _ => "${c}"
+    """    fn outer_${serial}[T](item: T, fuel: usize, base: i64) -> i64:
+        fn inner_${serial}[U](held: U, k: i64) -> i64:
+            add := fn(x: i64) -> i64: x.wrapping_add(k)
+            add(k)
+        if fuel == 0: return inner_${serial}(item, base)
+        bump := fn(x: i64) -> i64: x.wrapping_mul(3i64).wrapping_add(base)
+        bump(outer_${serial}(item, fuel - 1, base.wrapping_add(1i64)))
+    value_${serial} := outer_${serial}(${first}, ${rng.int(0usize..5usize)}, ${b}).wrapping_add(outer_${serial}(${second}, ${rng.int(0usize..5usize)}, ${a}))
+"""
+
+# A suspending closure with a counted capture and a cell, run directly,
+# through a suspending function's `!` calls, and twice under `join!`.
+fn suspending(serial: usize, a: string, b: string, c: string, rng: *mut Rng) -> string:
+    joined := if rng.bool(): "drive(both(work_${serial}, ${a}, ${c}))" else: "0i64"
+    """    text_${serial} := "suspend_${serial}" + "ed"
+    let calls_${serial} = 0i64
+    let mut work_${serial} = fn!(n: i64) -> i64:
+        m := later!(n)
+        calls_${serial} = calls_${serial}.wrapping_add(1i64)
+        m.wrapping_add(${a}).wrapping_add(i64(text_${serial}.len()))
+    let value_${serial} = drive(work_${serial}(${b})).wrapping_add(drive(call_twice(work_${serial}, ${c})))
+    value_${serial} = value_${serial}.wrapping_add(${joined}).wrapping_add(calls_${serial})
+"""
+
+# Trait objects whose methods take `*mut self` and store it, on a struct
+# and an enum, through `*mut dyn` and on the box.
+fn counted_dyn(serial: usize, a: string, b: string, c: string, rng: *mut Rng) -> string:
+    rounds := rng.int(1usize..4usize)
+    """    purse_${serial} := box(Purse { coins: [${a}], name: "purse_${serial}" })
+    let tally_${serial}: *mut dyn Tally = purse_${serial}
+    lamp_${serial} := box(Lamp.Dark)
+    let value_${serial} = 0i64
+    for round_${serial} in 0..${rounds}:
+        value_${serial} = value_${serial}.wrapping_add(feed(tally_${serial}, (${b}).wrapping_add(i64(round_${serial}))))
+        value_${serial} = value_${serial}.wrapping_add(feed(lamp_${serial}, ${c}))
+    kept_${serial} := purse_${serial}.holder()
+    kept_${serial}.tally.add(${c})
+    value_${serial} = value_${serial}.wrapping_add(purse_${serial}.total()).wrapping_add(lamp_${serial}.total())
+"""
+
+# Generic methods: bounded by a trait and by `Fn`, at two type arguments,
+# and returning a list of their type parameter.
+fn generic_methods(serial: usize, a: string, b: string, c: string, rng: *mut Rng) -> string:
+    count := rng.int(0usize..4usize)
+    """    scaler_${serial} := Scaler { factor: ${c}, names: ["x", "yz"] }
+    meter_${serial} := Meter { number: ${a}, values: [${b}, ${c}] }
+    triple_${serial} := scaler_${serial}.pair("left_${serial}", [${a}, ${b}])
+    kept_${serial} := scaler_${serial}.keep(("k", ${b}), ${count})
+    let value_${serial} = scaler_${serial}.scale(&meter_${serial}, ${b}).wrapping_add(i64(triple_${serial}._0.len()))
+    value_${serial} = value_${serial}.wrapping_add(triple_${serial}._1[1]).wrapping_add(triple_${serial}._2)
+    value_${serial} = value_${serial}.wrapping_add(scaler_${serial}.through(fn(n: i64) -> i64: n.wrapping_add(${a})))
+    value_${serial} = value_${serial}.wrapping_add(i64(kept_${serial}.len())).wrapping_add(scaler_${serial}.pair(${a}, ${c})._1)
 """

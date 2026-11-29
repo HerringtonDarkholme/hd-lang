@@ -773,6 +773,9 @@ jobs:
       fail-fast: false
       matrix:
         # Four runs, no repeats (2026-11-23):
+        # - Each job also builds a quarter of the runtime cases twice, on one
+        #   thread and on eight, cold and warm on the shared store, and needs
+        #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
         # - Parse and type cases (4,533 of 8,875) only check, so their verdict
         #   is the same in every mode. Only `node and wasmtime` runs them; the
         #   others run the runtime cases (HD_CONFORMANCE_PHASE=runtime).
@@ -787,6 +790,7 @@ jobs:
             pipeline: ""
             checked: ""
             phase: ""
+            determinism: "0/4"
           # The checked run is the count audit, leak report and buffer traps, so
           # an ownership bug fails CI instead of a local run.
           - mode: checked
@@ -794,6 +798,7 @@ jobs:
             pipeline: ""
             checked: "1"
             phase: runtime
+            determinism: "1/4"
           # Every runtime fixture also runs through the optimized pipeline, so a
           # miscompile in an optimization pass fails CI (docs/compiler/tiering.md
           # §4.3). V8 only (owner 2026-11-11: no wasmtime by default): comparing
@@ -804,6 +809,7 @@ jobs:
             pipeline: optimized
             checked: ""
             phase: runtime
+            determinism: "2/4"
           # The optimized pipeline with the checked runtime. An optimization that
           # removes a uniqueness check trips an assert here, even when the program's
           # output happens to stay right in plain optimized.
@@ -812,6 +818,7 @@ jobs:
             pipeline: optimized
             checked: "1"
             phase: runtime
+            determinism: "3/4"
     steps:
       - name: Check out
         uses: actions/checkout@v5
@@ -841,6 +848,7 @@ jobs:
           HD_CONFORMANCE_PIPELINE: ${{ matrix.pipeline }}
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}
           HD_CONFORMANCE_PHASE: ${{ matrix.phase }}
+          HD_CONFORMANCE_DETERMINISM: ${{ matrix.determinism }}
         run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact specification_conformance_passes_except_known_failures
 
       # The room audit's probes and std's runtime modules under the optimized

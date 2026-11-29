@@ -59,6 +59,9 @@ enum Holder {
     SubParams(usize),
     /// A stable list's place word (`Body::stable_lists`).
     StableList(usize),
+    /// The place word of a `CellFlag`, the constant row its one argument
+    /// names ([`crate::ir::IntrinsicOp::CellFlag`]).
+    Const(usize),
 }
 
 /// One reference of a body into `extra` ([`references`]).
@@ -166,6 +169,11 @@ fn inst_refs(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
             record_span(b, Holder::Data(i, k), word, f)?;
         }
     }
+    if let Some((c, word)) = cell_flag_place(b, i)
+        && word & place::BARE_LOCAL == 0
+    {
+        place_refs(b, Holder::Const(c), word, f)?;
+    }
     if let Some(footer) = b.call_footer(i)
         && let crate::ir::Providers::Pairs(r) = b.call_providers(i)
         && r.len > 0
@@ -180,6 +188,21 @@ fn inst_refs(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         }
     }
     tag_ids(b, i, f)
+}
+
+/// A `CellFlag` instruction's constant row and the place word it holds.
+fn cell_flag_place(b: &Body, i: usize) -> Option<(usize, u32)> {
+    if b.tags[i] != Tag::Intrinsic
+        || crate::ir::IntrinsicOp::from_u32(b.data[i][0]) != Some(crate::ir::IntrinsicOp::CellFlag)
+    {
+        return None;
+    }
+    let arg = crate::ir::Ref(*b.extra.get(b.data[i][1] as usize + 1)?);
+    if arg.as_inst().is_some() {
+        return None;
+    }
+    let c = (arg.0 & !crate::ir::Ref::CONST_BIT) as usize;
+    Some((c, u32::try_from(b.consts.get(c)?.1).ok()?))
 }
 
 /// The ID words of instruction `i`'s tag-specific records.
@@ -390,6 +413,7 @@ fn compact(b: &Body) -> StageResult<std::borrow::Cow<'_, Body>> {
             Holder::Extra(at) => out.extra[moved(at) as usize] = to,
             Holder::SubParams(s) => out.sub_params[s].start = to,
             Holder::StableList(r) => out.stable_lists[r][1] = to,
+            Holder::Const(c) => out.consts[c].1 = u64::from(to),
         }
     }
     Ok(std::borrow::Cow::Owned(out))
@@ -1345,6 +1369,49 @@ mod tests {
             bytes
         };
         assert_eq!(encode(0), encode(3));
+    }
+
+    /// An elaborated drop's `CellFlag` holds its place word in a constant
+    /// (`own::elaborate`): a record nothing reaches before the place's
+    /// moves it when the wire form compacts `extra`, and the constant
+    /// moves with it, so the flag still names the drop's place.
+    #[test]
+    fn a_cell_flag_place_moves_with_its_record() {
+        use crate::ir::{IntrinsicOp, Proj, Ref};
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let f = paths.item("app", "main", "f");
+        let mut b = TirBuilder::new(f, BodyKind::Fn);
+        let n = NodeIdx::from_raw(0);
+        let blk = b.open_block();
+        let x = b.local(Ty::I32, syms.intern("x"), local_flags::PARAM, n);
+        b.words_record(&[7, 7, 7]);
+        let want = Place {
+            root: PlaceRoot::Local(x),
+            proj: vec![Proj::Deref, Proj::Field(1)],
+        };
+        let at = b.place(&want);
+        let word = b.const_value(Ty::I32, u64::from(at));
+        let args = b.refs_record(&[word]);
+        b.emit(
+            Tag::Intrinsic,
+            IntrinsicOp::CellFlag as u32,
+            args,
+            Ty::BOOL,
+            n,
+        );
+        let root = b.close_block(blk, None, Ty::VOID, n);
+        let body = b.finish(root, &[]).expect("verifies");
+        let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
+        let back = read_body(&bytes, &pool, &paths, &syms).expect("read");
+        let Ref(k) = Ref(back.record(back.data[0][1])[0]);
+        let moved = back.consts[(k & !Ref::CONST_BIT) as usize].1;
+        assert_ne!(moved, u64::from(at), "the unreached record left `extra`");
+        let moved = u32::try_from(moved).expect("a place word");
+        assert_eq!(back.decode_place(moved), Some(want));
     }
 
     /// `counter.count += 1` on a top-level binding: a `Read` and a `Store`
