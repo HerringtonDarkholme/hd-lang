@@ -1,0 +1,30 @@
+# test: replies queued after repeating the last answer are served without skipping.
+# Spec: std-process.scripted.next-answer, std-process.scripted.status.
+use std.process.{Process, ProcessError, ProcessOutput, ScriptedProcess, Command}
+
+tests:
+    it("run does not skip replies added after repeated answers"):
+        script := ScriptedProcess::new()
+        script.reply("tool", .Ok(ProcessOutput { stdout: "first" }))
+        $.with(Process=script):
+            for _ in 0..1000:
+                assert_equal(Command::new("tool").run!().expect("first").stdout, "first")
+        script.reply("tool", .Err(.Other("second")))
+        script.reply("tool", .Ok(ProcessOutput { stdout: "third" }))
+        $.with(Process=script):
+            assert_equal(Command::new("tool").run!(), .Err(ProcessError.Other("second")))
+            assert_equal(Command::new("tool").run!().expect("third").stdout, "third")
+            assert_equal(Command::new("tool").run!().expect("repeat third").stdout, "third")
+
+    it("status does not skip replies added after repeated answers"):
+        script := ScriptedProcess::new()
+        script.reply_status("tool", .Ok(1))
+        $.with(Process=script):
+            for _ in 0..1000:
+                assert_equal(Command::new("tool").status!(), .Ok(1))
+        script.reply_status("tool", .Err(.NotGranted))
+        script.reply_status("tool", .Ok(3))
+        $.with(Process=script):
+            assert_equal(Command::new("tool").status!(), .Err(ProcessError.NotGranted))
+            assert_equal(Command::new("tool").status!(), .Ok(3))
+            assert_equal(Command::new("tool").status!(), .Ok(3))

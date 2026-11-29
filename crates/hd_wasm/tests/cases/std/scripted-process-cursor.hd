@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/process/impl Process for ScriptedProcess.status
+# @helper: std/process/impl Process for ScriptedProcess.run
+# A repeated final reply never advances or writes the consumed-answer cursor.
+use std.process.{Process, ProcessError, ProcessOutput, ScriptedProcess, Command}
+
+fn status_sample!(script: *mut ScriptedProcess, command: Command) -> Result[i32, ProcessError]:
+    script.status!(command)
+
+fn run_sample!(
+    script: *mut ScriptedProcess,
+    command: Command,
+) -> Result[ProcessOutput, ProcessError]:
+    script.run!(command)

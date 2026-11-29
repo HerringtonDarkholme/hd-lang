@@ -3368,6 +3368,7 @@ std/contract/require/contract-require-changes-capture.hd	type	reject:not-writabl
 std/process/process-errors/process-error-display.hd	runtime	accept	std/process.md#r-std-process.error.display.other
 std/process/exit-data/process-exit-data-eq.hd	runtime	accept	std/process.md#r-std-process.output.eq-program
 std/process/scripted-process/scripted-process.hd	runtime	accept	std/process.md#r-std-process.scripted.answer-program
+std/process/scripted-process/scripted-late-replies.hd	runtime	accept	std/process.md#r-std-process.scripted.next-answer
 std/process/scripted-process/process-scripted-received.hd	runtime	accept	std/process.md#r-std-process.scripted.received-ref
 std/ops/range-equality/range-eq.hd	runtime	accept	std/ops.md#r-std-ops.range.eq.range
 std/collections/list-access-and-building/list-access-building.hd	runtime	accept	std/collections.md#list-access-and-building
