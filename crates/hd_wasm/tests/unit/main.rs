@@ -4,6 +4,7 @@
 
 mod boundary;
 mod bulk;
+mod collection;
 mod count_tests;
 mod cycle_graph;
 mod emit;
