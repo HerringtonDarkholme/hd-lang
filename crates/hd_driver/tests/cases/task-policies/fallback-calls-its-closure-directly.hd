@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: release
+# @helper: std/task/impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[fn ! () -> Result[T, E] $ R,] for Fallback[F].wrap
+# expected: the backup closure keeps its own type; the wrapped work calls it directly, with no function object (#2496).
+use std.task.{apply, fallback}
+
+pub fn main!() -> void $ Console:
+    let base: i32 = 40
+    other := fn!() -> Result[i32, string]: .Ok(base + 2)
+    result := apply!(fallback(other, ())):
+        let failed: Result[i32, string] = .Err("offline")
+        failed
+    println("${result.unwrap_or(0)}")
