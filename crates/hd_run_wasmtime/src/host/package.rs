@@ -279,7 +279,8 @@ pub(crate) fn c_preflight(
     };
     // Each opened library, and the handle traits to check, each with the
     // library of the trait that returns it, which it shares (decision 1).
-    let mut opened: HashMap<&std::path::Path, Arc<libloading::Library>> = HashMap::default();
+    let mut opened: HashMap<&std::path::Path, std::mem::ManuallyDrop<libloading::Library>> =
+        HashMap::default();
     let mut todo: Vec<(usize, &Library)> = Vec::new();
     // Each queued handle trait's library, and each library's entry names
     // taken so far: a conflict the check could not see, as between two
@@ -343,15 +344,14 @@ pub(crate) fn c_preflight(
                 "no C provider library was selected for package host trait {name:?}"
             ))
         })?;
-        let lib = if let Some(lib) = opened.get(library.path.as_path()) {
-            Arc::clone(lib)
-        } else {
+        let path = library.path.as_path();
+        if !opened.contains_key(path) {
             let lib = crate::native::c::load(library, &name).map_err(refused)?;
-            opened.insert(library.path.as_path(), Arc::clone(&lib));
-            lib
-        };
+            opened.insert(path, lib);
+        }
+        let lib = &opened[path];
         claim(&mut entries, library, &c.table.trait_name, &name)?;
-        let table = crate::native::c::table(&lib, library, &name, &c.table).map_err(refused)?;
+        let table = crate::native::c::table(lib, library, &name, &c.table).map_err(refused)?;
         check_slots(index, &table, library, &name)?;
         for m in &c.table.methods {
             if let Ret::Handle(handle) = &m.result
@@ -370,11 +370,11 @@ pub(crate) fn c_preflight(
             continue;
         };
         let name = interfaces[index].identity.to_string();
-        let Some(lib) = opened.get(library.path.as_path()).cloned() else {
+        let Some(lib) = opened.get(library.path.as_path()) else {
             unreachable!("ruled out: a handle trait's library opened with its root")
         };
         claim(&mut entries, library, &c.table.trait_name, &name)?;
-        let table = crate::native::c::table(&lib, library, &name, &c.table).map_err(refused)?;
+        let table = crate::native::c::table(lib, library, &name, &c.table).map_err(refused)?;
         check_slots(index, &table, library, &name)?;
         for m in &c.table.methods {
             if let Ret::Handle(handle) = &m.result
@@ -595,10 +595,8 @@ fn define_c(
                 (provider.table(), provider.this())
             };
             // A suspending method's abort slot follows its own.
-            let (f, keep) = (
-                table.slot(slot),
-                suspends.as_ref().map(|_| Arc::clone(table)),
-            );
+            let f = table.slot(slot);
+            let abort = suspends.as_ref().and_then(|_| table.slot(slot + 1));
             let Some(f) = f else {
                 unreachable!("ruled out: c_preflight refused an empty slot of a called method")
             };
@@ -664,8 +662,8 @@ fn define_c(
                 }
                 k += 1;
             }
-            if let (Some((expect, abort_trampoline)), Some(keep)) = (&suspends, keep) {
-                let Some(abort) = keep.slot(slot + 1) else {
+            if let Some((expect, abort_trampoline)) = &suspends {
+                let Some(abort) = abort else {
                     unreachable!("ruled out: c_preflight refused an empty abort slot")
                 };
                 let slots = crate::native::c_token::Slots {
@@ -673,7 +671,6 @@ fn define_c(
                     call: f,
                     abort,
                     abort_trampoline: Arc::clone(abort_trampoline),
-                    keep: Some(keep),
                 };
                 // SAFETY: as the call below; a suspending slot takes only
                 // numbers (`module.host.package.c-suspend`), and its `self`

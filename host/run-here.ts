@@ -43,7 +43,7 @@ export interface RunRequest {
   stdin?: number | null;
 }
 
-export type CancelControl = Pick<EntryCancel, "boundMs" | "requests" | "wait">;
+export type CancelControl = Pick<EntryCancel, "boundMs" | "requests" | "wait" | "settle">;
 
 // Builtins come from `process.getBuiltinModule`, which skips the ESM
 // facade an `import` builds (node.ts).

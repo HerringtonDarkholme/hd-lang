@@ -71,7 +71,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hd_host_abi::c::{Num, Ret};
 
-use super::c::CTable;
 use super::c_trampoline::Trampoline;
 use super::{Completion, HostError, HostResult, Suspension};
 use crate::codec::Enc;
@@ -312,15 +311,13 @@ unsafe extern "C" fn complete_error(token: *const Call, error: i32) -> bool {
     unsafe { complete(token, Got::Error(error)) }
 }
 
-/// A `!` method's slots on one `self`, the trampoline of its abort slot,
-/// `(self, token, completed)`, and the table that keeps their library
-/// loaded while a call is pending.
+/// A `!` method's slots on one `self`, and the trampoline of its abort
+/// slot, `(self, token, completed)`. Their library is never unloaded.
 pub(crate) struct Slots {
     pub(crate) this: *mut c_void,
     pub(crate) call: *const c_void,
     pub(crate) abort: *const c_void,
     pub(crate) abort_trampoline: Arc<Trampoline>,
-    pub(crate) keep: Option<Arc<CTable>>,
 }
 
 /// The host's reference to a pending call, held by its abort hook: run
@@ -331,7 +328,6 @@ struct Abort {
     this: *mut c_void,
     slot: *const c_void,
     trampoline: Arc<Trampoline>,
-    _keep: Option<Arc<CTable>>,
 }
 
 impl Abort {
@@ -385,7 +381,6 @@ pub(crate) unsafe fn start(
         this: slots.this,
         slot: slots.abort,
         trampoline: slots.abort_trampoline,
-        _keep: slots.keep,
     };
     pending.abort = Some(Box::new(move |completed| hook.run(completed)));
     args.insert(1, token as u64);

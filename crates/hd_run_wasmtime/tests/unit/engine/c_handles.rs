@@ -157,13 +157,19 @@ fn library(name: &str) -> (Loaded, Library) {
     library_for(name, STORE, &tables())
 }
 
-/// The test's own handle on a built library, opened before the run and
-/// held after it. The run's handle is then not the last one: on Windows
-/// the last `FreeLibrary` unloads the DLL and its counters start again at
-/// 0, which an unloaded `dlclose` on Unix never showed.
+/// The test's own handle on a built library, which reads the counters of
+/// the image the runs used: the host never unloads a library.
 struct Loaded(libloading::Library);
 
 impl Loaded {
+    /// Opens the test's library at `file`; a loaded one opens as the same
+    /// image.
+    #[allow(unsafe_code)]
+    fn open(file: &std::path::Path) -> Self {
+        // SAFETY: the test's own library, whose loading runs no initializer.
+        Self(unsafe { libloading::Library::new(file) }.expect("the library"))
+    }
+
     /// The exported counter `name`.
     #[allow(unsafe_code)]
     fn read<T>(&self, name: &[u8]) -> T {
@@ -194,12 +200,17 @@ impl Loaded {
 
 /// [`library`], selected for the root interface `module`, with the
 /// contract hashes of `tables`.
-#[allow(unsafe_code)]
 fn library_for(name: &str, module: &str, tables: &[Table]) -> (Loaded, Library) {
+    let library = built(name, include_str!("c_handles/cursor.rs"), module, tables);
+    (Loaded::open(&library.path), library)
+}
+
+/// The library of `source`, unopened, as [`library_for`] builds it.
+fn built(name: &str, source: &str, module: &str, tables: &[Table]) -> Library {
     let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("c-handles-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("library folder");
-    let source = include_str!("c_handles/cursor.rs")
+    let source = source
         .replace("__STORE__", &hash_text(&tables[0]))
         .replace("__CURSOR__", &hash_text(&tables[1]));
     std::fs::write(dir.join("lib.rs"), source).expect("library source");
@@ -211,16 +222,13 @@ fn library_for(name: &str, module: &str, tables: &[Table]) -> (Loaded, Library) 
         "libhd_store.so"
     });
     hd_testkit::cdylib::build(&dir.join("lib.rs"), &file);
-    // SAFETY: the test's own library, whose loading runs no initializer.
-    let loaded = Loaded(unsafe { libloading::Library::new(&file) }.expect("the library"));
-    let library = Library {
+    Library {
         module: module.into(),
         path: file,
         name: "hd_store".into(),
         package: "sdk".into(),
         triple: "test".into(),
-    };
-    (loaded, library)
+    }
 }
 
 /// Runs `init` with the library bound: its outcome and standard error.
@@ -299,6 +307,31 @@ fn a_returned_c_handle_is_called_and_destroyed_at_its_release() {
         1,
         "one compile for every slot of the signature"
     );
+}
+
+/// A library's own thread may run its code after the instance closed: a
+/// worker `destroy` does not join, or a call's thread that its abort slot
+/// woke and that has not returned yet (#2482). The library stays loaded,
+/// so that code is still mapped. Here `create` starts a worker that spins
+/// in the library until the test releases it, after `destroy` ran and the
+/// run returned; the test holds no handle of its own during the run. An
+/// unloaded library faults the worker, or opens again with no provider.
+#[test]
+fn a_library_thread_runs_its_code_after_the_instance_closes() {
+    let library = built(
+        "linger",
+        include_str!("c_handles/linger.rs"),
+        STORE,
+        &tables(),
+    );
+    let (outcome, error) = run(&library, &[]);
+    assert_eq!(outcome, Outcome::Exit(0), "{error}");
+    let file = Loaded::open(&library.path);
+    assert_eq!(file.created(), 1, "the run's library with its worker");
+    file.read::<()>(b"release");
+    while !file.read::<bool>(b"finished") {
+        std::thread::yield_now();
+    }
 }
 
 /// A number this instance never issued, one already released, and one of

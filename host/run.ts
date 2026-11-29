@@ -4,7 +4,8 @@
 // writes: the program's `Args.program` (`program`), its capability grant
 // (`grants`), its `--time-limit` in milliseconds (`timeLimitMs`), the file
 // where a trap's Wasm frames go (`framesFile`), and the file where the
-// run's status goes when this process has to kill itself (`statusFile`).
+// run's status goes when this process has to kill itself or a cancel
+// decided it (`statusFile`).
 // The program's arguments follow (`cli.args.pass`). The conformance
 // runner's configuration may name a fixture's runtime `profile` instead,
 // whose providers profiles.ts holds.
@@ -31,6 +32,9 @@
 // thread that is the interrupt signal's default action, since the listener
 // is on only while the host waits, and `hd` reports the signal as
 // `stopped`; a supervising thread stops its worker and reports it itself.
+// Once a cancel decided the run's end, a later Ctrl-C changes nothing
+// (cli.cancel.end): the status goes to `statusFile` before `cancelled` is
+// written, and `hd` reports it, not the signal, when one ends this process.
 //
 // The CLI's signalFile retains original signal kinds; SIGUSR2 is only its
 // wake hint. Signals and cancellation share the source in signals.ts.
@@ -54,7 +58,7 @@ type DynamicRecord = Record<string, Dynamic>;
 
 // Builtins come from `process.getBuiltinModule`, which skips the ESM
 // facade an `import` builds (node.ts).
-const { readFileSync } = process.getBuiltinModule("node:fs");
+const { readFileSync, writeFileSync } = process.getBuiltinModule("node:fs");
 const { isMainThread, MessageChannel, receiveMessageOnPort, Worker, workerData } =
   process.getBuiltinModule("node:worker_threads");
 
@@ -65,19 +69,35 @@ const GRACE_MS = 50;
 // The wall clock, comparable across threads.
 const now = () => performance.timeOrigin + performance.now();
 
+// `cell[1]` of `sharedCancel`: 0 while the worker computes, or one of these.
+// The worker settling a cancelled end and the main thread stopping the
+// worker each leave 0 by one compare-and-exchange, so one of them decides.
+const WAITS = 1;
+const SETTLED = 2;
+const STOPPED = 3;
+
+// Records a decided `status` for `hd`, which reports it even when a later
+// signal ends this process.
+const decided = (statusFile: string | undefined, status: number): void => {
+  if (statusFile) {
+    writeFileSync(statusFile, `${status}\n`);
+  }
+};
+
 // The worker's side of a Ctrl-C under `supervise`, as an `entryCancel`:
 // `cell[0]` counts the requests the main thread passed on, and `cell[1]`
-// is 1 while the host waits, when a request ends the wait at once.
+// is `WAITS` while the host waits, when a request ends the wait at once.
 function sharedCancel(boundMs: number, cell: Int32Array<SharedArrayBuffer>): CancelControl {
   let active: object | null = null;
   return {
     boundMs,
     requests: () => Atomics.load(cell, 0),
+    settle: () => Atomics.compareExchange(cell, 1, 0, SETTLED) === 0,
     wait: async (ms: number, signal?: AbortSignal) => {
       const seen = Atomics.load(cell, 0);
       const token = {};
       active = token;
-      Atomics.store(cell, 1, 1);
+      Atomics.store(cell, 1, WAITS);
       const clear = () => {
         if (active === token) {
           active = null;
@@ -174,6 +194,9 @@ function supervise({
       }
       ended = true;
       clearTimeout(timer);
+      if (cell && Atomics.load(cell, 1) === SETTLED) {
+        decided(config.statusFile, value);
+      }
       releaseCancel();
       releaseSignals();
       port.close();
@@ -184,14 +207,19 @@ function supervise({
     };
     // A Ctrl-C reaches a worker whose host waits, which cancels or
     // abandons the entry; one that computes is stopped at once, after what
-    // it sent is written (cli.cancel.unhandled-computing).
+    // it sent is written (cli.cancel.unhandled-computing); one after the
+    // worker settled a cancelled end changes nothing.
     const interrupt = () => {
       if (ended) {
         return;
       }
-      if (Atomics.load(cell!, 1) === 1) {
+      const state = Atomics.compareExchange(cell!, 1, 0, STOPPED);
+      if (state === WAITS) {
         Atomics.add(cell!, 0, 1);
         Atomics.notify(cell!, 0);
+        return;
+      }
+      if (state === SETTLED) {
         return;
       }
       for (let received; status === null && (received = receiveMessageOnPort(port));) {
@@ -275,6 +303,10 @@ if (isMainThread) {
         releaseCancel();
       }
     });
+    cancel.settle = () => {
+      decided(config.statusFile, CANCEL_STATUS);
+      return true;
+    };
   }
   const output = createOutput();
   // A supervised run shares the writer thread with its worker, and on

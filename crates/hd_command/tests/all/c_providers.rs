@@ -335,7 +335,13 @@ fn a_race_cancels_a_c_read_and_runs_its_abort_slot_once() {
     }
     build_reader(dir, "Some(read)", "Some(abort)");
     let run = hd(dir, &["run"]);
-    assert!(run.status.success(), "{}", text(&run.stderr));
+    assert!(
+        run.status.success(),
+        "{}\nstdout:\n{}\nstderr:\n{}",
+        run.status,
+        text(&run.stdout),
+        text(&run.stderr)
+    );
     assert_eq!(
         text(&run.stdout),
         "ok 2 [104, 105]\nerror 5\ntotal 400000000000\nerror -1\naborts 1 discarded 0\n"

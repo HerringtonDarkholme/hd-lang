@@ -14,6 +14,10 @@ export interface EntryCancel {
   request(): void;
   requests(): number;
   wait(ms: number, signal?: AbortSignal): Promise<void>;
+  // Called once a cancel decided the run's end, before `cancelled` is
+  // written, so a later Ctrl-C changes nothing; false when a supervisor
+  // stopped the run first, which wrote `stopped` (run.ts).
+  settle?(): boolean;
 }
 
 interface WorkerLike {

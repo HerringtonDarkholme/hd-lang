@@ -1703,6 +1703,9 @@ export function createCoreHost(sink: Sink, env: CoreEnv = {}, layer: Dynamic = n
       if (status !== CANCELLED_END && status !== CANCELLED_END - 1) {
         return;
       }
+      if (cancel?.settle?.() === false) {
+        return;
+      }
       flush();
       sink.err(status === CANCELLED_END ? "cancelled\n" : "cancelled, cleanup abandoned\n");
       status = CANCEL_STATUS;
