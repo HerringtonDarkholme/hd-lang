@@ -606,6 +606,16 @@ fn file_failure(failure: Failure) -> io::Error {
 
 /// The `Entry` of `path`, whose metadata is `st`.
 pub(crate) fn entry(path: &str, st: &Stat) -> Entry {
+    let name = std::path::Path::new(path)
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    named_entry(path, name, st)
+}
+
+/// A directory listing supplies the OS name directly rather than parsing its path.
+pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
     Entry {
         path: abi::Path(path.to_owned()),
         kind: if st.link {
@@ -618,6 +628,7 @@ pub(crate) fn entry(path: &str, st: &Stat) -> Entry {
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
         mode: Some(st.mode),
+        name,
     }
 }
 

@@ -3515,7 +3515,7 @@ std/host/map-providers/map-args-env.hd	runtime	accept	std/host.md#map-providers
 std/fs/memory-file-system/memory-fs.hd	runtime	accept	std/fs.md#memory-file-system
 std/fs/copying-files/memory-fs-copy.hd	runtime	accept	std/fs.md#r-std-fs.copy.bytes
 std/fs/memory-file-system/memory-fs-handle-shared.hd	runtime	accept	std/fs.md#r-std-fs.memory.new-ref
-std/fs/memory-file-system/memory-fs-directories.hd	runtime	accept	std/fs.md#r-std-fs.memory.explicit-directories
+std/fs/memory-file-system/memory-fs-directories.hd	runtime	accept	std/fs.md#r-std-fs.memory.dialect-directories
 std/fs/memory-file-system/memory-fs-missing-parent.hd	runtime	accept	std/fs.md#r-std-fs.memory.destination-parent
 std/fs/memory-file-system/host-fs-missing-parent.hd	runtime	accept	std/fs.md#r-std-fs.write.destination-parent
 std/fs/scripted-modification-times/memory-fs-modified.hd	runtime	accept	std/fs.md#r-std-fs.memory.set-modified
@@ -5586,7 +5586,7 @@ std/num/integer-parsing/num-parse-free-function-removed.hd	type	reject:unknown-i
 std/error/cause-chain/error-chain-free-function-removed.hd	type	reject:unknown-import	std/error.md#r-std-error.chain.method-only
 std/error/error-context/error-context-private-type.hd	type	reject:private-import	std/error.md#r-std-error.context.result-private-wrapper
 std/error/error-context/error-context-private-field.hd	type	reject:unknown-field	std/error.md#r-std-error.context.result-private-wrapper
-std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#r-std-fs.memory.normalized-keys
+std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#r-std-fs.memory.dialect-keys
 std/fs/permissions-and-real-paths/memory-fs-modes.hd	runtime	accept	std/fs.md#r-std-fs.memory.modes
 std/fs/permissions-and-real-paths/modes-and-canonicalize.hd	runtime	accept	std/fs.md#r-std-fs.read.canonicalize
 std/fs/permissions-and-real-paths/set-permissions-rejects-file-type-bits.hd	runtime	panic:explicit-panic	std/fs.md#r-std-fs.write.set-permissions.require
@@ -7564,6 +7564,9 @@ std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.
 std/process/executable-lookup/missing-process.hd	type	reject:missing-requirement	std/process.md#executable-lookup
 lang/traits/dynamic-trait-values/counted-mut-self-stores-self-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.counted.member
 lang/requirements/suspending-functions/by-value-receiver-waits-through-a-field.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.suspend.bang.point
+std/fs/memory-file-system/explicit-path-dialects.hd	runtime	accept	std/fs.md#memory-file-system
+std/path/path-operations/runtime-host-dialect.hd	runtime	accept	std/path.md#path-operations
+std/fs/memory-file-system/provider-entry-names.hd	runtime	accept	std/fs.md#file-system-errors
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

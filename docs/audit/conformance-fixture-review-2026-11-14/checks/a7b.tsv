@@ -347,7 +347,7 @@ std/fs/copying-files/memory-fs-copy.hd	A7b	lost '' gained ',,,,,,,,,,,'	std/fs.m
 std/fs/memory-file-system/memory-fs-directories.hd	A7b	lost '' gained ',,,,,,,,,,,,'	std/fs.md#r-std-fs.memory.dirs
 std/fs/memory-file-system/memory-fs-handle-shared.hd	A7b	lost '' gained ',,,'	std/fs.md#r-std-fs.memory.new-ref
 std/fs/scripted-modification-times/memory-fs-modified.hd	A7b	lost '' gained ',,,,,,,,,,'	std/fs.md#r-std-fs.memory.set-modified
-std/fs/memory-file-system/memory-fs-normalized-keys.hd	A7b	lost '' gained ',,,,,,,,,,,,,,,,,,,,'	std/fs.md#r-std-fs.memory.normalized-keys
+std/fs/memory-file-system/memory-fs-normalized-keys.hd	A7b	lost '' gained ',,,,,,,,,,,,,,,,,,,,'	std/fs.md#r-std-fs.memory.dialect-keys
 std/fs/memory-file-system/memory-fs.hd	A7b	lost '' gained ',,,,,,,,,'	std/fs.md#memory-file-system
 lang/expressions/postfix-expressions/member-access/method-reference-as-value.hd	A7b	lost '' gained ','	lang/05-expressions.md#r-expr.member.method-references
 lang/functions/function-types-and-values/method-references/method-references-run.hd	A7b	lost '' gained ','	lang/07-functions.md#r-fn.ref.bound.capture

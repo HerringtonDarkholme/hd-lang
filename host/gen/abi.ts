@@ -103,6 +103,7 @@ export const Entry = data({
   size: unsigned64,
   modified: option(Timestamp),
   mode: option(unsigned),
+  name: str,
 });
 export const File = handle;
 export const FileWriter = handle;

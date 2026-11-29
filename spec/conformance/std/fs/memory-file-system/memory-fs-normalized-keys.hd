@@ -1,5 +1,5 @@
 # test: every MemoryFs operation uses normalized keys and retains supplied error paths
-# Rules: std-fs.memory.normalized-keys, std-fs.memory.rooted-keys, std-fs.memory.literal-parent, std-fs.memory.normalized-root, std-fs.memory.supplied-errors, std-fs.memory.normalized-list-order.
+# Rules: std-fs.memory.dialect-keys, std-fs.memory.dialect-prefixes, std-fs.memory.literal-parent, std-fs.memory.dialect-roots, std-fs.memory.supplied-errors, std-fs.memory.dialect-list-order.
 use std.fs.{EntryKind, FsError, FsRead, FsWrite, MemoryFs}
 use std.path.Path
 

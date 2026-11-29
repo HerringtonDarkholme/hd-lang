@@ -26,6 +26,8 @@ fn notes() -> Path:
 3. r[std-path.traits] `Path` implements `Eq`, which compares the text, `Display`, which shows the text, and `Parse`, which wraps it.
 4. r[std-path.parse] `Path` implements `Parse` with `Error` set to `never`. `parse` returns `.Ok(Path(text))` for every text, so `"a/b".parse::[Path]()` is `.Ok(Path("a/b"))`.
 5. r[std-path.parse.text] The implementation neither checks nor normalizes the text, as `Path(text)` does, and adds no public name. So a `Path` is a typed command-line field, an `env_as::[Path]` read, or a regex group.
+6. r[std-path.dialect.decl] `std.path` declares `pub enum Dialect { Posix, Windows }` for explicitly selecting lexical path interpretation in deterministic providers.
+
 
 > **Why.** Go's `path/filepath` works on plain strings. A newtype keeps
 > that cost and still tells a path from other text in a signature.
@@ -34,7 +36,7 @@ See also: [Fs](fs.md).
 
 ## Path Operations
 
-A `Path` splits and joins its text at `/`, the only separator:
+A `Path` uses the runtime host’s lexical dialect, while explicit dialect functions remain host-independent:
 
 ```text
 use std.path.Path
@@ -61,31 +63,44 @@ fn is_markdown(file: Path) -> bool:
 | r[std-path.extension] `extension` | `pub fn extension(&self) -> string?` | the text after the last `.` of the file name |
 | r[std-path.file-stem] `file_stem` | `pub fn file_stem(&self) -> string?` | the file name without its extension |
 | r[std-path.with-extension] `with_extension` | `pub fn with_extension(&self, extension: string) -> Path` | the path with the extension of its file name replaced |
+| r[std-path.is-absolute] `is_absolute` | `pub fn is_absolute(&self) -> bool` | whether the selected dialect recognizes an absolute path |
+| r[std-path.normalize] `normalize` | `pub fn normalize(&self) -> Path` | lexical cleanup without filesystem access |
+| r[std-path.strip-prefix] `strip_prefix` | `pub fn strip_prefix(&self, base: Path) -> Path?` | a suffix after a matching component prefix |
+| r[std-path.relative-to] `relative_to` | `pub fn relative_to(&self, base: Path) -> Path?` | a lexical path from a compatible base |
 
-1. r[std-path.ops.methods] `std.path` gives `Path` the six methods above. Calling one needs only the `Path` import.
-2. r[std-path.ops.separator] The separator is `/` on every host.
-3. r[std-path.ops.components] The components of a path are the pieces of its text between separators. Empty pieces and `.` pieces are left out, except a `.` that comes first in a path that does not start with `/`.
-4. r[std-path.ops.text-only] The methods read text only. None touches a file system, resolves `..`, or changes a path beyond what a rule below says.
-5. r[std-path.join.absolute] When `part` starts with `/`, `join` returns `Path(part)`.
-6. r[std-path.join.separator] Otherwise `join` returns the text of the path, then `/` unless that text is empty or ends in `/`, then `part`. So `Path("a").join("")` is `Path("a/")`.
-7. r[std-path.parent.value] `parent` returns, in `.Some`, the path of every component but the last, separated by `/`, with a leading `/` when the path starts with `/`.
-8. r[std-path.parent.none] A path with no component, `""` or `/`, has no parent, so `parent` returns `.None`.
-9. r[std-path.parent.single] So a path of one component has the parent `Path("")`, or `Path("/")` when it starts with `/`.
-10. r[std-path.file-name.value] `file_name` returns the last component in `.Some`. It returns `.None` when the path has no component or the last one is `.` or `..`.
-11. r[std-path.extension.value] `extension` returns, in `.Some`, the text after the last `.` of the file name, without the `.`.
-12. r[std-path.extension.none] It returns `.None` when there is no file name, when the name has no `.`, or when its only `.` is its first character.
-13. r[std-path.extension.empty] A file name that ends in `.` gives `.Some("")`.
+1. r[std-path.ops.host-methods] `std.path` gives `Path` the ten methods above, available with the `Path` import.
+2. r[std-path.ops.host-dialect] Default methods use the Windows dialect for Windows hosts and POSIX otherwise, with platform-neutral hosts using POSIX.
+3. r[std-path.ops.explicit-equivalence] Each default method returns the corresponding explicit dialect function’s result with the receiver as its first argument.
+4. r[std-path.ops.lexical-only] Default methods read text only, with `normalize` and `relative_to` performing the lexical cleanup defined below.
+5. r[std-path.ops.requirements] Default methods have no requirements and perform no Env, Sys, current-directory, or filesystem operation.
 
-14. r[std-path.file-stem.value] `file_stem` returns, in `.Some`, the file name without the `.` and extension that `extension` returns. When `extension` returns `.None`, the stem is the whole file name, so `.bashrc` has the stem `.bashrc`.
-15. r[std-path.file-stem.none] `file_stem` returns `.None` exactly when `file_name` does.
-16. r[std-path.file-stem.dots] Only the last `.` splits the name, so `a.tar.gz` has the stem `a.tar`. A name that ends in `.` loses it, so `a.` has the stem `a`.
-17. r[std-path.with-extension.value] `with_extension` returns the path text up to the end of the file stem, followed by `.` and `extension`. The file name is the last component, as in `file_name`.
-18. r[std-path.with-extension.empty] When `extension` is `""`, `with_extension` adds no `.`, so it removes the extension. A name without one is kept.
-19. r[std-path.with-extension.none] A path with no file name, `""`, `/`, `.`, or a path ending in `..`, is returned unchanged.
-20. r[std-path.with-extension.trailing] Separators and `.` components after the file name are dropped, so `Path("a/b/").with_extension("x")` is `Path("a/b.x")`. Separators before the name stay as written.
-21. r[std-path.with-extension.verbatim] `extension` is added as written. It is not checked, and a leading `.` is not removed, so `with_extension(".x")` adds `..x`.
-22. r[std-path.with-extension.dotfile] A dotfile has no extension, so `with_extension` appends: `Path(".bashrc").with_extension("bak")` is `Path(".bashrc.bak")`.
-23. r[std-path.ops.cost] `file_stem` and `with_extension` slice the path text, and `with_extension` builds one new text.
+The following component, joining, and parent rules describe POSIX paths;
+[Windows Dialect](#windows-dialect) defines their Windows counterparts.
+
+1. r[std-path.posix.components] Components exclude empty pieces and dots, except a leading dot in an unrooted path.
+
+2. r[std-path.posix.join.absolute] When `part` starts with `/`, `join` returns `Path(part)`.
+3. r[std-path.posix.join.separator] Otherwise `join` returns the text of the path, then `/` unless that text is empty or ends in `/`, then `part`. So `posix.join(Path("a"), "")` is `Path("a/")`.
+4. r[std-path.posix.parent.value] `parent` returns, in `.Some`, the path of every component but the last, separated by `/`, with a leading `/` when the path starts with `/`.
+5. r[std-path.posix.parent.none] A path with no component, `""` or `/`, has no parent, so `parent` returns `.None`.
+6. r[std-path.posix.parent.single] So a path of one component has the parent `Path("")`, or `Path("/")` when it starts with `/`.
+7. r[std-path.file-name.value] `file_name` returns the last component in `.Some`. It returns `.None` when the path has no component or the last one is `.` or `..`.
+8. r[std-path.extension.value] `extension` returns, in `.Some`, the text after the last `.` of the file name, without the `.`.
+9. r[std-path.extension.none] It returns `.None` when there is no file name, when the name has no `.`, or when its only `.` is its first character.
+10. r[std-path.extension.empty] A file name that ends in `.` gives `.Some("")`.
+
+11. r[std-path.file-stem.value] `file_stem` returns, in `.Some`, the file name without the `.` and extension that `extension` returns. When `extension` returns `.None`, the stem is the whole file name, so `.bashrc` has the stem `.bashrc`.
+12. r[std-path.file-stem.none] `file_stem` returns `.None` exactly when `file_name` does.
+13. r[std-path.file-stem.dots] Only the last `.` splits the name, so `a.tar.gz` has the stem `a.tar`. A name that ends in `.` loses it, so `a.` has the stem `a`.
+14. r[std-path.with-extension.value] `with_extension` returns the path text up to the end of the file stem, followed by `.` and `extension`. The file name is the last component, as in `file_name`.
+15. r[std-path.with-extension.empty] When `extension` is `""`, `with_extension` adds no `.`, so it removes the extension. A name without one is kept.
+16. r[std-path.with-extension.none] A path with no file name, `""`, `/`, `.`, or a path ending in `..`, is returned unchanged.
+17. r[std-path.posix.with-extension.trailing] Separators and `.` components after the file name are dropped, so `posix.with_extension(Path("a/b/"), "x")` is `Path("a/b.x")`. Separators before the name stay as written.
+18. r[std-path.with-extension.verbatim] `extension` is added as written. It is not checked, and a leading `.` is not removed, so `with_extension(".x")` adds `..x`.
+19. r[std-path.with-extension.dotfile] A dotfile has no extension, so `with_extension` appends: `Path(".bashrc").with_extension("bak")` is `Path(".bashrc.bak")`.
+20. r[std-path.ops.cost] `file_stem` and `with_extension` slice the path text, and `with_extension` builds one new text.
+
+The tables below show the POSIX results.
 
 | Text | `parent` | `file_name` | `extension` | `file_stem` |
 | --- | --- | --- | --- | --- |
@@ -118,7 +133,7 @@ fn is_markdown(file: Path) -> bool:
 | `Path("a")` and `"/b"` | `Path("/b")` |
 | `Path("")` and `"b"` | `Path("b")` |
 
-> **Why.** The methods and their edge cases are Rust's `Path::join`,
+> **Why.** The explicit POSIX methods and their edge cases are Rust's `Path::join`,
 > `parent`, `file_name`, `extension`, `file_stem`, and `with_extension` on
 > Unix, so the dotfile,
 > trailing-slash, and root rows match there. Go's `filepath.Join` also

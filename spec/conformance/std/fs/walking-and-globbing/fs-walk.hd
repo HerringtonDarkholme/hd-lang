@@ -1,7 +1,7 @@
 # test: walk! lists every entry below a root, depth first, each directory in path order
 # Spec std/fs Walking And Globbing: std-fs.walk.decl, std-fs.walk.entries,
 # std-fs.walk.order, std-fs.walk.symlinks, std-fs.walk.empty,
-# std-fs.walk.error, std-fs.walk.row, and std-fs.memory.normalized-root-directory.
+# std-fs.walk.error, std-fs.walk.row, and std-fs.memory.dialect-root-directories.
 # expect: test
 use std.fs.{Entry, EntryKind, FsError, FsRead, FsWrite, MemoryFs, list_dir, stat, walk}
 use std.path.Path
@@ -22,12 +22,31 @@ impl FsRead for LinkFs:
             "top" =>
                 .Ok(
                     [
-                        Entry { path: Path("top/link"), kind: EntryKind.Symlink, size: 0 },
-                        Entry { path: Path("top/real"), kind: EntryKind.Directory, size: 0 },
+                        Entry {
+                            name: "link",
+                            path: Path("top/link"),
+                            kind: EntryKind.Symlink,
+                            size: 0,
+                        },
+                        Entry {
+                            name: "real",
+                            path: Path("top/real"),
+                            kind: EntryKind.Directory,
+                            size: 0,
+                        },
                     ],
                 )
             "top/real" =>
-                .Ok([Entry { path: Path("top/real/f.txt"), kind: EntryKind.File, size: 1 }])
+                .Ok(
+                    [
+                        Entry {
+                            name: "f.txt",
+                            path: Path("top/real/f.txt"),
+                            kind: EntryKind.File,
+                            size: 1,
+                        },
+                    ],
+                )
             _ => .Err(FsError.Other(message="the walk followed a symlink: ${path}"))
 
     fn stat!(self, path: Path) -> Result[Entry?, FsError]:
@@ -75,12 +94,14 @@ tests:
                 .Ok(
                     [
                         Entry {
+                            name: "d",
                             path: Path("t/d"),
                             kind: EntryKind.Directory,
                             size: 0,
                             mode: .Some(0o755),
                         },
                         Entry {
+                            name: "f",
                             path: Path("t/f"),
                             kind: EntryKind.File,
                             size: 3,
@@ -126,9 +147,24 @@ tests:
                 walk!(Path("top")),
                 .Ok(
                     [
-                        Entry { path: Path("top/link"), kind: EntryKind.Symlink, size: 0 },
-                        Entry { path: Path("top/real"), kind: EntryKind.Directory, size: 0 },
-                        Entry { path: Path("top/real/f.txt"), kind: EntryKind.File, size: 1 },
+                        Entry {
+                            name: "link",
+                            path: Path("top/link"),
+                            kind: EntryKind.Symlink,
+                            size: 0,
+                        },
+                        Entry {
+                            name: "real",
+                            path: Path("top/real"),
+                            kind: EntryKind.Directory,
+                            size: 0,
+                        },
+                        Entry {
+                            name: "f.txt",
+                            path: Path("top/real/f.txt"),
+                            kind: EntryKind.File,
+                            size: 1,
+                        },
                     ],
                 ),
                 reason="the link is one entry",
@@ -155,6 +191,7 @@ tests:
                 .Ok(
                     .Some(
                         Entry {
+                            name: "",
                             path: Path("."),
                             kind: EntryKind.Directory,
                             size: 0,

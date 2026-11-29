@@ -105,6 +105,11 @@ impl Enc {
         self.leb(1).leb(u64::from(bits))
     }
 
+    /// The provider-known name, following metadata fields in the Entry wire record.
+    pub fn entry_name(self, path: &Path) -> Self {
+        self.str(&path.file_name().unwrap_or_default().to_string_lossy())
+    }
+
     pub fn bytes(mut self, value: &[u8]) -> Self {
         self = self.leb(value.len() as u64);
         self.0.extend_from_slice(value);

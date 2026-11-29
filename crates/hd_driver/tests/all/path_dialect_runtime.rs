@@ -164,3 +164,167 @@ worker.on('exit', code => {{ clearTimeout(timer); if (code) process.exitCode = c
     }
     Ok(())
 }
+
+#[test]
+fn path_methods_follow_the_runtime_fact_without_capability_imports()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = include_str!("../cases/stdlib/host-path-methods-follow-the-runtime-dialect.hd");
+    let mut sources = hd_project::MemorySources::default();
+    sources.insert("main.hd", source);
+    let store = crate::warm_store();
+    let host = Host {
+        sources: &sources,
+        store: &store,
+        clock: &NoClock,
+        render_tir: &[],
+        executor: Executor::Serial(SerialOrder::Priority),
+    };
+    for target in [hd_base::EngineTarget::V8, hd_base::EngineTarget::Wasmtime] {
+        for level in [OptLevel::Dev, OptLevel::Optimized] {
+            let out = hd_driver::build_packages(
+                &host,
+                "app",
+                &Packages {
+                    target,
+                    level,
+                    checked: true,
+                    build_profile: if level == OptLevel::Optimized {
+                        BuildProfile::Release
+                    } else {
+                        BuildProfile::Checked
+                    },
+                    ..Packages::default()
+                },
+                &Goal::Program {
+                    entry: "main".into(),
+                },
+            );
+            assert!(!out.diags.has_errors(), "{}", out.render());
+            let bytes = out.wasm.ok_or("no program")?;
+            let script = format!(
+                r"
+import assert from 'node:assert/strict';
+import {{ Worker }} from 'node:worker_threads';
+const work = `
+import assert from 'node:assert/strict';
+import {{ workerData }} from 'node:worker_threads';
+const module = new WebAssembly.Module(new Uint8Array(workerData));
+const descriptors = WebAssembly.Module.imports(module);
+assert.ok(!descriptors.some(x => x.module === 'hd:Sys' || x.module === 'hd:Env'));
+for (const flag of [0, 1]) {{
+  let calls = 0;
+  const imports = {{}};
+  for (const entry of descriptors) {{
+    (imports[entry.module] ??= {{}})[entry.name] = entry.name === 'path_is_windows'
+      ? () => {{ calls++; return flag; }}
+      : () => {{ throw Error('unexpected ' + entry.module + '/' + entry.name); }};
+  }}
+  const guest = new WebAssembly.Instance(module, imports).exports;
+  guest['hd.init']();
+  assert.equal(calls, 0, 'importing Path must not read the dialect');
+  assert.equal(guest['hd.poll'](), flag, 'every default method must match its explicit dialect');
+  assert.equal(calls, 1, 'all methods must share the one cached fact');
+}}
+`;
+const worker = new Worker(new URL('data:text/javascript,' + encodeURIComponent(work)), {{workerData: {bytes:?}}});
+const timer = setTimeout(() => {{ void worker.terminate(); process.exitCode = 1; }}, 10000);
+worker.on('error', error => {{ console.error(error); process.exitCode = 1; }});
+worker.on('exit', code => {{ clearTimeout(timer); if (code) process.exitCode = code; }});
+"
+            );
+            let mut child = hd_testkit::node::command()
+                .args(["--input-type=module"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            child
+                .stdin
+                .take()
+                .ok_or("Node stdin unavailable")?
+                .write_all(script.as_bytes())?;
+            let result = child.wait_with_output()?;
+            assert!(
+                result.status.success(),
+                "{target:?}/{level:?}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    Ok(())
+}
+
+// Exercise the committed HD case against the real core host, with both
+// provider dialects under both host facts. No platform filesystem is used.
+#[test]
+fn provider_entry_names_do_not_depend_on_the_runtime_dialect()
+-> Result<(), Box<dyn std::error::Error>> {
+    let source = include_str!("../cases/stdlib/entry-names-preserve-provider-dialects.hd");
+    let case = hd_testkit::stages::parse(source)?;
+    let core = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../host/core.ts")
+        .canonicalize()?;
+    for target in [hd_base::EngineTarget::V8, hd_base::EngineTarget::Wasmtime] {
+        for release in [false, true] {
+            let bytes = hd_testkit::stages::program_wasm(
+                &case.program,
+                hd_testkit::stages::Build {
+                    target,
+                    release,
+                    checked: true,
+                    program: true,
+                    ..Default::default()
+                },
+            )?;
+            let script = format!(
+                r"
+import {{ Worker }} from 'node:worker_threads';
+const work = `
+import assert from 'node:assert/strict';
+import {{ workerData }} from 'node:worker_threads';
+import {{ pathToFileURL }} from 'node:url';
+const {{ createCoreHost }} = await import(pathToFileURL(workerData.core));
+const module = new WebAssembly.Module(new Uint8Array(workerData.bytes));
+for (const sep of ['/', String.fromCharCode(92)]) {{
+  let errors = '';
+  const host = createCoreHost({{out(){{}},err(text){{errors += text;}}}}, {{
+    module, synchronous: true, grants: {{Env: false, Sys: false}},
+    deadline: performance.timeOrigin + performance.now() + 5000,
+  }}, {{sep, providers: () => ({{traits: {{}}}})}});
+  try {{
+    const guest = new WebAssembly.Instance(module, host.imports);
+    const result = await host.run(guest, 'hd.init', 'hd.poll');
+    assert.equal(result.status, 0, errors);
+    assert.equal(result.trapped, false, errors);
+    assert.equal(result.cancelled, false, errors);
+    assert.equal(errors, '');
+  }} finally {{ host.close(); }}
+}}
+`;
+const worker = new Worker(new URL('data:text/javascript,' + encodeURIComponent(work)), {{workerData: {{bytes: {bytes:?}, core: {core:?}}}}});
+const timer = setTimeout(() => {{ void worker.terminate(); process.exitCode = 1; }}, 10000);
+worker.on('error', error => {{ console.error(error); process.exitCode = 1; }});
+worker.on('exit', code => {{ clearTimeout(timer); if (code) process.exitCode = code; }});
+"
+            );
+            let mut child = hd_testkit::node::command()
+                .args(["--experimental-strip-types", "--input-type=module"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()?;
+            child
+                .stdin
+                .take()
+                .ok_or("Node stdin unavailable")?
+                .write_all(script.as_bytes())?;
+            let result = child.wait_with_output()?;
+            assert!(
+                result.status.success(),
+                "{target:?}/release={release}: {}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        }
+    }
+    Ok(())
+}

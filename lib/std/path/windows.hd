@@ -3,75 +3,7 @@
 # uses an explicit component stack, as Go filepath.Clean does.
 use std.path.Path
 
-struct Prefix:
-    end: usize = 0
-    rooted: bool = false
-    verbatim: bool = false
-    disk: bool = false
-
-fn separator(byte: u8, verbatim: bool = false) -> bool:
-    byte == 92 || (!verbatim && byte == 47)
-
-fn component_end(bytes: List[u8], start: usize, verbatim: bool) -> usize:
-    let end = start
-    while end < bytes.len() && !separator(bytes[end], verbatim):
-        end += 1
-    end
-
-fn drive(bytes: List[u8], start: usize) -> bool:
-    if bytes.len() - start < 2:
-        return false
-    letter := bytes[start]
-    ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122)) && bytes[start + 1] == 58
-
-fn prefix(text: string) -> Prefix:
-    bytes := text.to_utf8()
-    size := bytes.len()
-    if size >= 2 && separator(bytes[0]) && separator(bytes[1]):
-        if text.starts_with("\\\\?\\"):
-            if text.starts_with("\\\\?\\UNC\\"):
-                server_end := component_end(bytes, 8, true)
-                share := if server_end < size: server_end + 1 else: size
-                return Prefix {
-                    end: component_end(bytes, share, true),
-                    rooted: true,
-                    verbatim: true,
-                }
-            if drive(bytes, 4) && (size == 6 || bytes[6] == 92):
-                return Prefix { end: 6, rooted: true, verbatim: true, disk: true }
-            return Prefix { end: component_end(bytes, 4, true), rooted: true, verbatim: true }
-        if size >= 4 && bytes[2] == 46 && separator(bytes[3]):
-            return Prefix { end: component_end(bytes, 4, false), rooted: true }
-        server_end := component_end(bytes, 2, false)
-        share := if server_end < size: server_end + 1 else: size
-        share_end := component_end(bytes, share, false)
-        if server_end > 2 && share_end > share:
-            return Prefix { end: share_end, rooted: true }
-    if drive(bytes, 0):
-        return Prefix { end: 2, rooted: size > 2 && separator(bytes[2]), disk: true }
-    Prefix { rooted: size > 0 && separator(bytes[0]) }
-
-fn ranges(text: string, head: Prefix) -> List[(usize, usize)]:
-    bytes := text.to_utf8()
-    let mut found: List[(usize, usize)] = []
-    let start = head.end
-    while start < bytes.len():
-        if separator(bytes[start], head.verbatim):
-            start += 1
-            continue
-        end := component_end(bytes, start, head.verbatim)
-        dot := end - start == 1 && bytes[start] == 46
-        if !dot || head.verbatim || (!head.rooted && found.is_empty()):
-            found.push((start, end))
-        start = end
-    found
-
-fn parts(text: string, head: Prefix) -> List[string]:
-    [for (start, end) in ranges(text, head) => text.slice(start, end)]
-
-fn prefix_key(text: string, head: Prefix) -> string:
-    raw := text.slice(0, head.end)
-    if head.disk: raw.upper() else if head.verbatim: raw else: raw.replace("/", "\\")
+use std.path_windows_internal.{Prefix, separator, prefix, ranges, parts, prefix_key}
 
 fn same_root(left: string, right: string, a: Prefix, b: Prefix) -> bool:
     a.rooted == b.rooted && a.verbatim == b.verbatim && prefix_key(left, a) == prefix_key(right, b)

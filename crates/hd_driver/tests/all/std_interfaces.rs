@@ -88,7 +88,7 @@ fn std_interfaces_build_with_no_diagnostic() {
             "std.http",
             "std.option",
             "std.path",
-            "std.path.windows",
+            "std.path_windows_internal",
             "std.process",
             "std.random",
             "std.remote",

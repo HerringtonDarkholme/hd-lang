@@ -1,0 +1,67 @@
+# @dump: stdout
+# @build: checked program | release checked program
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.meta.inline
+use std.process.ExitCode
+use std.testing.assert_equal
+
+@inline(.Never)
+fn dialect() -> bool:
+    Path("C:\\").is_absolute()
+
+pub fn main() -> ExitCode:
+    win := dialect()
+    paths := [
+        "",
+        ".",
+        "..",
+        "/",
+        "/a/../b",
+        "a//b/.",
+        "a.tar.gz",
+        ".config",
+        "C:",
+        "C:foo",
+        "C:\\",
+        "C:\\a/b\\..\\c",
+        "\\rooted",
+        "\\\\server\\share\\a",
+        "\\\\?\\C:\\a\\..\\b",
+        "\\\\.\\COM1\\a",
+        "a\\b",
+        "a/λ//b.",
+    ]
+    parts := ["", "child", ".", "..", "/root", "C:\\other", "\\tail", "λ", "a\\b"]
+    for text in paths:
+        path := Path(text)
+        assert_equal(
+            path.is_absolute(),
+            if win: windows.is_absolute(path) else: posix.is_absolute(path)
+        )
+        assert_equal(path.normalize(), if win: windows.normalize(path) else: posix.normalize(path))
+        assert_equal(path.parent(), if win: windows.parent(path) else: posix.parent(path))
+        assert_equal(path.file_name(), if win: windows.file_name(path) else: posix.file_name(path))
+        assert_equal(path.extension(), if win: windows.extension(path) else: posix.extension(path))
+        assert_equal(path.file_stem(), if win: windows.file_stem(path) else: posix.file_stem(path))
+        for part in parts:
+            assert_equal(
+                path.join(part),
+                if win: windows.join(path, part) else: posix.join(path, part)
+            )
+            assert_equal(
+                path.with_extension(part),
+                if win: windows.with_extension(path, part) else: posix.with_extension(path, part)
+            )
+        for text_base in paths:
+            base := Path(text_base)
+            assert_equal(
+                path.strip_prefix(base),
+                if win: windows.strip_prefix(path, base) else: posix.strip_prefix(path, base)
+            )
+            assert_equal(
+                path.relative_to(base),
+                if win: windows.relative_to(path, base) else: posix.relative_to(path, base)
+            )
+    ExitCode(if win: 1 else: 0)
