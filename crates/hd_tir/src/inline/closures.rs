@@ -494,10 +494,6 @@ struct Flow {
 
 impl Flow {
     fn new(body: &Body) -> Self {
-        Self::build(body, false)
-    }
-
-    fn build(body: &Body, parameters: bool) -> Self {
         let n = body.len();
         let unresolved = u32::MAX;
         let mut stores = vec![(0u32, unresolved); body.local_ty.len()];
@@ -545,17 +541,8 @@ impl Flow {
             if body.tags[i] == Tag::Read
                 && let Some(local) = body.local_read(i)
             {
-                if parameters
-                    && stores[local.idx()].0 == 0
-                    && body.local_flags[local.idx()] & local_flags::PARAM != 0
-                    && body.local_flags[local.idx()] & local_flags::MUTATED == 0
-                    && origins[n + local.idx()] == unresolved
-                {
-                    // A parameter's first whole read is its identity, so
-                    // origin IDs still name real same-sub-body instructions.
-                    origins[n + local.idx()] = u32_of(i);
-                    queue.push(n + local.idx());
-                }
+                // ruled out: origin seeds are concrete Closure instructions;
+                // a parameter read only propagates an already known origin.
                 edges[n + local.idx()].push(i);
             }
         }

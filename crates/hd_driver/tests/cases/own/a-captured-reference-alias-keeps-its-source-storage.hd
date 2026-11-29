@@ -1,0 +1,21 @@
+# @dump: own wat stdout
+# @build: release
+# @helper: app/main/invoke
+# expected: capturing the reference alias keeps its pointed-to local in physical storage
+use std.meta.inline
+use std.ops.Fn
+
+struct Point:
+    x: i32
+
+@inline(.Never)
+fn invoke[F < Fn() -> i32](callback: F) -> i32:
+    callback()
+
+fn read() -> i32:
+    point := Point { x: +7 }
+    reference := &point
+    invoke(fn(): reference.x)
+
+pub fn main() -> void $ Console:
+    println(read())
