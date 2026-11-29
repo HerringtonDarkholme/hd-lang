@@ -1,0 +1,13 @@
+# test: a callable bound fixes only the parameters it names; one named nowhere is still an error
+# Spec 09 Overlap: trait.overlap.constrained-head and trait.overlap.constrained-binding.
+use std.ops.Fn
+
+trait Run:
+    fn run(self) -> string
+
+struct Later[F]:
+    f: F
+
+impl[T, U, F < Fn() -> T] Run for Later[F]: # diagnostic: unconstrained-impl-parameter
+    fn run(self) -> string:
+        "later"

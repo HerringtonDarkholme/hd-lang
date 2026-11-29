@@ -1128,8 +1128,8 @@ impl[T < Display] Printable for Box[T]:
 ```
 
 1. r[trait.overlap.generic] Implementations may be generic and state their bounds inline in the generic parameter list.
-2. r[trait.overlap.constrained-head] Every type parameter of a generic implementation must be constrained. That means it appears in the implemented trait's arguments or in the target type, or an associated-type binding fixes it. A parameter that appears only in another bound is an error. One case is `T` in `impl[T < Display, I < Holder[T]] Summary for Feed[I]`. Error: `unconstrained-impl-parameter`.
-3. r[trait.overlap.constrained-binding] An associated-type binding in the bound of a constrained parameter constrains the parameter it names, as `T` in `impl[T < Display, I < Store[Item = T]] Summary for Feed[I]`.
+2. r[trait.overlap.constrained-head] Every type parameter of a generic implementation must be constrained. That means it appears in the implemented trait's arguments or in the target type, or a binding or a callable bound fixes it. A parameter that appears only in another bound is an error. One case is `T` in `impl[T < Display, I < Holder[T]] Summary for Feed[I]`. Error: `unconstrained-impl-parameter`.
+3. r[trait.overlap.constrained-binding] An associated-type binding in the bound of a constrained parameter constrains the parameter it names, as `T` in `impl[T < Display, I < Store[Item = T]] Summary for Feed[I]`. So does each input, output and row of a constrained parameter's `Fn` or `FnMut` bound, as `T` and `$ S` in `impl[T, $ S, F < Fn() -> T $ S] Run for Later[F]`.
 4. r[trait.overlap.head-projection] An implementation's trait arguments and target type must not contain a projection of one of its type parameters, such as `I::Item`. Such a head is an error. Error: `unconstrained-impl-parameter`.
 5. r[trait.overlap.definition] Two implementations overlap when they implement the same trait and their full heads unify.
 6. r[trait.overlap.unify] Heads unify when, after each implementation's parameters are renamed apart, one substitution makes both their trait arguments and their complete target types equal.
@@ -1207,8 +1207,30 @@ impl[I < Store] Summary for Feed[I::Item]:  # error: unconstrained-impl-paramete
         "items"
 ```
 
+```text
+trait Run:
+    fn run(self) -> i32
+
+struct Later[F]:
+    f: F
+
+struct Soon[F]:
+    f: F
+
+impl[T, $ S, F < Fn() -> T $ S] Run for Later[F]:  # valid: the callable bound fixes T and S
+    fn run(self) -> i32:
+        7
+
+impl[T, U, F < Fn() -> T] Run for Soon[F]:  # error: unconstrained-impl-parameter (U)
+    fn run(self) -> i32:
+        7
+```
+
 > **Why.** Once `I` is known, its `Item` is known, so `T` has one value,
-> as Rust's E0207 rule allows. A projection in a head runs the other way.
+> as Rust's E0207 rule allows. A callable type has one `Fn`
+> instantiation ([`fn.trait.bound.infer-instantiation`](07-functions.md#r-fn.trait.bound.infer-instantiation)),
+> so `F` fixes its bound's inputs, output and row the same way; Rust's
+> `F: Fn() -> T` is such a binding of `Output`. A projection in a head runs the other way.
 > Two types `I` may share one `Item`, so such a head can be neither
 > matched nor checked for overlap.
 

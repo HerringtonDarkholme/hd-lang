@@ -4260,6 +4260,7 @@ lang/traits/trait-implementations/implementation-ownership/orphan-impl-alias-tar
 lang/traits/trait-implementations/implementation-ownership/impl-owned-target-and-trait-argument.hd	runtime	accept	lang/09-traits.md#r-trait.own.argument.example
 lang/traits/trait-implementations/implementation-declarations/impl-duplicate-exact-pair.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.impl.unique
 lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-unused.hd	type	reject:unconstrained-impl-parameter	lang/09-traits.md#r-trait.overlap.constrained-head
+lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-beside-a-callable-bound.hd	type	reject:unconstrained-impl-parameter	lang/09-traits.md#r-trait.overlap.constrained-head
 lang/traits/method-resolution/method-call-never-selects-field.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.no-field
 lang/traits/method-resolution/trait-availability-prelude-and-scope.hd	runtime	accept	lang/09-traits.md#r-trait.avail.concrete
 lang/traits/method-resolution/local-traits-of-one-method-name-nest.hd	runtime	accept	lang/09-traits.md#r-trait.avail.scope
