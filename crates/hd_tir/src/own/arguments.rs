@@ -1,6 +1,6 @@
-//! A function-value spread copies the owned parameters of its concrete ABI.
-//! One packet names those copies even when a generic input tuple's shape
-//! stays open here. Matching arity and cold constructors use other paths.
+//! A function-value call can transfer native argument components while
+//! retaining their borrowed reference-count carrier at the call site.
+//! One release packet names that carrier; Copy inputs borrow instead.
 
 use super::OwnCx;
 use crate::ir::{
@@ -21,13 +21,6 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
             None => b.consts[(callee.0 & !Ref::CONST_BIT) as usize].0,
         };
         let n = b.call_args(i).len();
-        if cx.function_spreads_arguments(ty, n) {
-            out.push((
-                Tag::Retain,
-                u32_of(i),
-                Info::new(At::Operation, Part::Arguments, 0),
-            ));
-        }
         if (0..n).any(|k| {
             cx.pass_value(ty, k, n) == super::Pass::Owned && cx.function_lends_counts(ty, k, n)
         }) {
@@ -59,20 +52,21 @@ mod tests {
             temporary_owner_name,
             counted,
             pass,
-            pass_value,
             may_write,
             parts,
             received,
             holds_coll
         ],
         {
-            fn function_spreads_arguments(&self, ty: Ty, args: usize) -> bool {
-                match ty {
-                    Ty(43) => args != 2,
-                    Ty(44) => args != 1,
-                    Ty(45) => true, // Unresolved Tuple-bounded inputs.
-                    _ => false,     // A cold constructor or a non-function value.
+            fn pass_value(&self, ty: Ty, _: usize, _: usize) -> super::super::Pass {
+                if matches!(ty, Ty(43..=45)) {
+                    super::super::Pass::Owned
+                } else {
+                    super::super::Pass::Lent
                 }
+            }
+            fn function_lends_counts(&self, ty: Ty, _: usize, _: usize) -> bool {
+                matches!(ty, Ty(43 | 45 | 46))
             }
             fn function_has_requirement_row(&self, ty: Ty) -> bool {
                 ty == Ty(45)
@@ -107,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spread_states_one_packet_from_its_input_shape() {
+    fn a_native_transfer_states_one_release_for_its_borrowed_count_carrier() {
         for ty in [Ty(43), Ty(44), Ty(45), Ty(46)] {
             for constant in [false, true] {
                 for n in 0..3 {
@@ -120,17 +114,14 @@ mod tests {
                                 Info::read(&b, i).is_some_and(|c| c.part == Part::Arguments)
                             })
                             .collect();
-                        assert_eq!(
-                            ds.len(),
-                            usize::from(Facts.function_spreads_arguments(ty, n))
-                        );
+                        assert_eq!(ds.len(), usize::from(n > 0 && matches!(ty, Ty(43 | 45))));
                         for i in ds {
                             let target = b.data[i][0];
-                            assert_eq!(b.tags[i], Tag::Retain);
+                            assert_eq!(b.tags[i], Tag::Release);
                             assert_eq!(b.tags[target as usize], Tag::CallValue);
                             assert_eq!(
                                 Info::read(&b, i),
-                                Some(Info::new(At::Operation, Part::Arguments, 0))
+                                Some(Info::new(At::Operation, Part::Arguments, 2))
                             );
                             assert!(count::adjacent(&b, &Topology::new(&b), target, u32_of(i)));
                             assert_eq!(b.anchors[i], b.anchors[target as usize]);
@@ -152,7 +143,7 @@ mod tests {
         for (action, part, reason) in [
             (Tag::Retain, Part::Row, 0),
             (Tag::Release, Part::Row, 2),
-            (Tag::Retain, Part::Arguments, 0),
+            (Tag::Release, Part::Arguments, 2),
         ] {
             assert_eq!(
                 count::operation(&b, &topo, target, action, part),
@@ -160,7 +151,7 @@ mod tests {
             );
         }
         assert_eq!(
-            count::operation(&b, &topo, target, Tag::Release, Part::Arguments),
+            count::operation(&b, &topo, target, Tag::Retain, Part::Arguments),
             None
         );
     }
@@ -169,11 +160,13 @@ mod tests {
     fn a_spread_needs_its_packets_action_part_phase_reason_target_and_position() {
         let mut b = body(Ty(43), false, 1);
         state(&mut b);
-        let i = b.tags.iter().position(|&t| t == Tag::Retain).unwrap();
+        let i = (0..b.len())
+            .find(|&i| Info::read(&b, i).is_some_and(|c| c.part == Part::Arguments))
+            .unwrap();
         let infos = [
-            Info::new(At::Cold, Part::Arguments, 0),
-            Info::new(At::Operation, Part::Row, 0),
-            Info::new(At::Operation, Part::Arguments, 2),
+            Info::new(At::Cold, Part::Arguments, 2),
+            Info::new(At::Operation, Part::Row, 2),
+            Info::new(At::Operation, Part::Arguments, 0),
         ];
         crate::own::tests::assert_contract_enforced(&b, i, &infos, &Facts);
         let mut wrong = b.clone();

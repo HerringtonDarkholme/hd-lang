@@ -33,7 +33,6 @@ use crate::module::{
     Edit, Func, GLUE, Global, HEAP, Import, Ins, Module, Part, Stored, Sym, Val, mem,
 };
 use crate::rt::Helper;
-use hd_layout::shims::Portion;
 
 mod body_facts;
 pub(crate) mod borrow;
@@ -3157,7 +3156,6 @@ impl Em<'_, '_, '_> {
         args: &[u32],
         params: Option<&[Ty]>,
         lends: Option<u64>,
-        copy: Option<Reason>,
         first: Option<u64>,
     ) -> StageResult<()> {
         let offset = usize::from(first.is_some());
@@ -3185,48 +3183,22 @@ impl Em<'_, '_, '_> {
             }
             return Ok(());
         }
-        // Each value of the arguments, as its argument and index.
-        let mut flat = Vec::new();
+        // ruled out: a per-component retain for a spread. Function inputs
+        // that Copy borrow; an owning spread transfers native components
+        // and own::arguments states its borrowed count-carrier release.
+        // Direct/default calls already have one argument per parameter.
+        let mut given = 0;
         for r in args {
-            for k in 0..self.vals(self.ty_of(*r))?.len() {
-                flat.push((*r, k));
-            }
+            given += self.vals(self.ty_of(*r))?.len();
         }
-        let mut at = 0;
-        for (k, t) in params.iter().enumerate() {
-            let vs = self.vals(*t)?;
-            let part = flat.get(at..at + vs.len());
-            // ruled out: call::check_args fills each concrete parameter;
-            // its tuple spread has that same flattened component layout.
-            assert!(part.is_some());
-            let part = part.as_slice()[0];
-            if let Pass::Owned = self.argument_pass(lends, k + offset, *t)
-                && self
-                    .operation_count(i, Tag::Release, CountPart::Arguments)
-                    .is_none()
-            {
-                for &(r, k) in part {
-                    self.comp(r, k)?;
-                }
-                let ls: Vec<u32> = vs.iter().map(|&v| self.f.local(v)).collect();
-                for &l in ls.iter().rev() {
-                    self.f.set(l);
-                }
-                // ruled out: own::arguments states CallValue's argument
-                // retain; call_value reads it into copy. Direct calls use
-                // inst's call reason. Use the supplied actual reason.
-                assert!(copy.is_some());
-                let copy = copy.as_slice()[0];
-                self.because(copy, |em| {
-                    em.count_portion(count::Lies::Locals(&ls), *t, true, Portion::All)
-                })?;
-            }
-            at += vs.len();
+        let mut wanted = 0;
+        for t in params {
+            wanted += self.vals(*t)?.len();
         }
-        // ruled out: check_args rejects surplus spread components.
+        // ruled out: check_args rejects missing/surplus spread components.
         assert_eq!(
-            at,
-            flat.len(),
+            wanted,
+            given,
             "{} %{i}: params={params:?}, args={args:?}",
             (self.input.path)(self.b.item)
         );
@@ -3285,14 +3257,7 @@ impl Em<'_, '_, '_> {
                 dest = abi.ret.as_ref().map(|mem| self.result_dest(i, mem));
                 worker = Some(self.push_worker_args(i, args, params, lends, &abi.params)?);
             } else {
-                self.push_args(
-                    i,
-                    args,
-                    params.as_deref(),
-                    Some(lends),
-                    self.f.reason,
-                    first,
-                )?;
+                self.push_args(i, args, params.as_deref(), Some(lends), first)?;
             }
         }
         let c = self.push_call_providers(i, ct.item, ct.args)?;
@@ -3675,14 +3640,7 @@ impl Em<'_, '_, '_> {
         let args = self.b.call_args(i as usize).to_vec();
         let params = self.param_tys(call.key, call.item, call.args);
         let lends = self.env().lends(call.item, call.args);
-        self.push_args(
-            i,
-            &args,
-            params.as_deref(),
-            Some(lends),
-            self.f.reason,
-            None,
-        )?;
+        self.push_args(i, &args, params.as_deref(), Some(lends), None)?;
         let c = self.push_call_providers(i, call.item, call.args)?;
         if bracket {
             self.forbid_by(1);

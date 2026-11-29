@@ -1936,10 +1936,12 @@ reads, and the counts of the code it generates.
 - **Callers.** A direct call, a default argument's call and a call of a
   function value give each owned argument its count: by a move when the
   call consumes the argument (`Em::take_from`), else by one retain.
-  Arguments spread from a tuple do not line up with the parameters one
-  to one, so each owned parameter's values take a count wherever they
-  come from. Function-reference adapters bridge the common borrowed inputs
-  to their declaration's ownership, copying only what that target owns.
+  Function-value tuple spreads follow the common input ABI: Copy inputs
+  borrow, and noncopy inputs transfer native ownership. An adjacent release
+  packet names the borrowed reference-count carrier the caller still owns;
+  there is no per-component retain packet. Function-reference adapters bridge
+  the common borrowed inputs to their declaration's ownership, copying only
+  what that target owns.
   A synchronous dynamic call hands in a native value that
   holds an inline `Drop` implementation the same way: retaining its
   counted fields cannot copy its Drop ownership. Its vtable slot

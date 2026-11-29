@@ -1,0 +1,30 @@
+# @dump: stdout own counts wat
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: a Tuple-bounded generic spread transfers the exclusive list through an ordinary function value
+use std.collections.UniqList
+use std.meta.inline
+use std.ops.{Fn, Tuple}
+use std.testing.assert_equal
+
+@inline(.Never)
+fn length(values: UniqList[i32], extra: usize) -> usize:
+    values.len() + extra
+
+@inline(.Never)
+# subject
+fn spread[Args < ?Copy & Tuple](callback: Fn[Args, usize, $()], arguments: Args) -> usize:
+    callback(arguments...)
+
+@inline(.Never)
+fn route(callback: fn(UniqList[i32], usize) -> usize, values: UniqList[i32]) -> usize:
+    spread(callback, (values, 7))
+
+pub fn main() -> void $ Console:
+    let mut values = UniqList::[i32]::new()
+    values.push(+42)
+    assert_equal(
+        route(length, values),
+        8,
+        reason="the generic spread transfers its exclusive input",
+    )
+    println("exclusive input survives")

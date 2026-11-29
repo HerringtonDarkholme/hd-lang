@@ -1,7 +1,7 @@
 # @dump: own counts wat
 # @build: v8 release
-# expected: a generic spread keeps its argument-copy packet, while concrete
-# Copy fields borrow and lower no argument retain; the owned tuple still drops.
+# expected: generic Copy inputs borrow without an argument-retain packet;
+# the owned caller tuple still drops its borrowed count carrier.
 use std.ops.{Fn, Tuple}
 
 fn call[Args < Tuple, O](f: Fn[Args, O, $()], args: Args) -> O:

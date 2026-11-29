@@ -658,12 +658,6 @@ impl OwnCx for Env<'_> {
         )
     }
 
-    fn function_spreads_arguments(&self, ty: Ty, args: usize) -> bool {
-        let pool = &self.run.pool;
-        matches!(pool.get(pool.fn_view(ty)), TyData::Fn { params, inputs, .. }
-            if inputs == hd_types::Inputs::Tuple || pool.list_items(params).len() != args)
-    }
-
     fn function_has_requirement_row(&self, ty: Ty) -> bool {
         let TyData::Fn { row, .. } = self.run.pool.get(self.run.pool.fn_view(ty)) else {
             return false;
