@@ -16,7 +16,7 @@
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 24 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.const 1
     i32.const 0
     call $"impl[T < AtomicInt] Atomic[T].fetch_add[u64]"
@@ -66,10 +66,10 @@
         block (result i64)
           local.get $t0
           if (result i64)
-            i32.const 40 ;; &FLAG
+            i32.const 24 ;; &FLAG
             i64.atomic.load $heap
           else
-            i32.const 40 ;; &FLAG
+            i32.const 24 ;; &FLAG
             i32.atomic.load $heap
             i64.extend_i32_u
           end
@@ -122,18 +122,18 @@
   )
   (func $init.init (local $t0 i64) (local $t1 i64) (local $t2 i64)
     ;; 18 | HITS := Atomic::[u64]::new(0)
-    i32.const 24 ;; &HITS
+    i32.const 16 ;; &HITS
     local.get $t0
     i64.store $heap
     ;; 19 | FLAG := Atomic::[u32]::new(0)
-    i32.const 40 ;; &FLAG
+    i32.const 24 ;; &FLAG
     local.get $t1
     i64.store $heap
     ;; 20 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 96 ;; &TOTAL
+    i32.const 48 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 96 ;; &TOTAL
+    i32.const 48 ;; &TOTAL
     local.get $t2
     i64.store $heap
   )
@@ -149,28 +149,28 @@
     local.get $n
     i64.store $heap offset=8
     block
-      i32.const 104
+      i32.const 56
       i32.const 0
       i32.const 1
       i32.atomic.rmw.cmpxchg
       if
-        i32.const 104
+        i32.const 56
         i32.const 7
         call_indirect $table0 (param i32)
       end
       local.get $body
-      i32.const 96 ;; &TOTAL
+      i32.const 48 ;; &TOTAL
       i32.const 0
       call $add#1
       local.set $n
       block
-        i32.const 104
+        i32.const 56
         i32.const 0
         i32.atomic.rmw.xchg
         i32.const 2
         i32.eq
         if
-          i32.const 104
+          i32.const 56
           i32.const 1
           memory.atomic.notify $heap
           drop
@@ -211,15 +211,15 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 35 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 760 ;; &vtable[main#2]
+    i32.const 704 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 320 ;; &"thread-stopped"
+      i32.const 264 ;; &"thread-stopped"
       i32.const 14
-      i32.const 386 ;; &"a thread stopped before its closure returned"
+      i32.const 330 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 4
       call_indirect $table0 (param i32 i32 i32 i32)

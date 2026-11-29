@@ -1,6 +1,7 @@
-# test: four threads lock a top-level Mutex of a struct and a lent Mutex of a u32, and no write is lost
+# test: four threads lock a top-level Mutex of a struct and a lent Mutex of a UniqList, and no write is lost
 # Spec std/sync: std-sync.mutex.lock, std-sync.mutex.lock.order, std-sync.mutex.send, std-sync.mutex.holds. Spec lang/07 Crossing Closures: fn.crossing.global.send.
 # expect-stdout: hits 20000 peak 4999 kept 20
+use std.collections.UniqList
 use std.sync.Mutex
 use std.thread.{Scope, scope}
 
@@ -18,20 +19,27 @@ fn visit(size: u32) -> u64:
         t.hits
     )
 
-fn work(seen: &Mutex[u32]) -> void:
+fn run(id: u32, seen: &Mutex[UniqList[u32]]) -> void:
+    for i in 0..5000u32:
+        _ := visit(i)
+        if i % 1000 == 0:
+            seen.lock(fn(pages: &mut UniqList[u32]) -> void: pages.push(id * 10000 + i))
+
+fn work(seen: &Mutex[UniqList[u32]]) -> void:
     scope(fn(s: &mut Scope) -> void:
-        for id in 0..4u32:
-            _ := s.spawn(fn() -> void:
-                for i in 0..5000u32:
-                    _ := visit(i)
-                    if i % 1000 == 0:
-                        seen.lock(fn(marks: &mut u32) -> void: *marks += 1)
-            )
+        first := s.spawn(fn() -> void: run(0, seen))
+        second := s.spawn(fn() -> void: run(1, seen))
+        third := s.spawn(fn() -> void: run(2, seen))
+        fourth := s.spawn(fn() -> void: run(3, seen))
+        first.join()
+        second.join()
+        third.join()
+        fourth.join()
     )
 
 pub fn main() -> void $ Console:
-    seen := Mutex::new(0u32)
+    seen := Mutex::new(UniqList::[u32]::new())
     work(&seen)
     hits := TOTALS.lock(fn(t: &mut Totals) -> u64: t.hits)
     peak := TOTALS.lock(fn(t: &mut Totals) -> u32: t.peak)
-    println("hits $hits peak $peak kept ${seen.into_inner()}")
+    println("hits $hits peak $peak kept ${seen.into_inner().len()}")

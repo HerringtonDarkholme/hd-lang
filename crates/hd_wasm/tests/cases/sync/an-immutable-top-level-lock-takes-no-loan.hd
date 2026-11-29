@@ -1,0 +1,21 @@
+# @dump: wat
+# @build: dev program
+# An immutable top-level binding is written only by its init, before any
+# reference to it exists, so it is no loan object (`ref.excl.alias.global`):
+# its slot has no header, and `TOTAL.lock` takes no loan on it. Threads
+# that lock it at once would race on a loan count, which is a plain add
+# (#2503).
+use std.sync.Mutex
+use std.thread.{Scope, scope}
+
+TOTAL := Mutex::[u64]::new(0)
+
+fn add(n: u64) -> u64:
+    TOTAL.lock(fn(t: &mut u64) -> u64:
+        *t += n
+        *t
+    )
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: add(2)).join())
+    println("$total ${add(1)}")

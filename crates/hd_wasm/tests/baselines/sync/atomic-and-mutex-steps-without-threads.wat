@@ -12,7 +12,7 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t2 i64) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t7 i32) (local $t6 i32)
     ;; 24 |     println("${bump()} ${add(2)}")
-    i32.const 24 ;; &HITS
+    i32.const 16 ;; &HITS
     i64.const 1
     i32.const 0
     call $"impl[T < AtomicInt] Atomic[T].fetch_add[u64]"
@@ -31,7 +31,7 @@
     local.get $t3
     i32.add
     local.tee $t6
-    i32.const 16
+    i32.const 16 ;; &HITS
     local.set $t7
     if
       local.get $t6
@@ -66,14 +66,14 @@
   )
   (func $init.init (local $t0 i64) (local $t1 i64)
     ;; 11 | HITS := Atomic::[u64]::new(0)
-    i32.const 24 ;; &HITS
+    i32.const 16 ;; &HITS
     local.get $t0
     i64.store $heap
     ;; 12 | TOTAL := Mutex::[u64]::new(0)
-    i32.const 40 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 40 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     local.get $t1
     i64.store $heap
   )
@@ -88,26 +88,26 @@
     local.get $body
     local.get $n
     i64.store $heap offset=8
-    i32.const 48
+    i32.const 32
     i32.load $heap
     if
-      i32.const 154 ;; &"borrow-conflict"
+      i32.const 138 ;; &"borrow-conflict"
       i32.const 15
-      i32.const 169 ;; &"the thread that holds this Mutex locks it again"
+      i32.const 153 ;; &"the thread that holds this Mutex locks it again"
       i32.const 47
       i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 48
+    i32.const 32
     i32.const 1
     i32.store $heap
     local.get $body
-    i32.const 40 ;; &TOTAL
+    i32.const 24 ;; &TOTAL
     i32.const 0
     call $add#1
     local.set $n
-    i32.const 48
+    i32.const 32
     i32.const 0
     i32.store $heap
     local.get $body
