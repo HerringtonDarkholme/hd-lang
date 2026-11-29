@@ -5521,16 +5521,47 @@ impl Ck<'_, '_> {
                     self.infer.rollback(snap);
                     return None;
                 }
-                found = Some(format!(
+                let mut msg = format!(
                     "the method `{name}` of {} needs {} to satisfy {}",
                     self.show(t),
                     self.show(ty),
                     self.show(bound)
-                ));
+                );
+                if let Some(&hd_types::TyData::TraitValue { def, .. }) = Some(&pool.get(bound)) {
+                    msg.push_str(&self.marker_part(def, ty));
+                }
+                found = Some(msg);
             }
             self.infer.rollback(snap);
         }
         found
+    }
+
+    /// The note naming the field of `ty` that lacks the thread marker
+    /// `trait_` (`module.marker.unsatisfied.part`), or nothing.
+    pub(crate) fn marker_part(&mut self, trait_: DefId, ty: Ty) -> String {
+        let cx = self.cx;
+        let ty = self.resolved(self.infer.resolve(self.pool(), ty));
+        for (name, field) in
+            crate::marker_part::fields(&cx.names, cx.lookup, self.pool(), trait_, ty)
+        {
+            let tref = TraitRef {
+                trait_,
+                self_ty: field,
+                args: hd_types::TyList::EMPTY,
+            };
+            if matches!(self.solve(tref), Ok(Answer::Fails(_))) {
+                let shown = self.show(field);
+                return crate::marker_part::note(
+                    &cx.names,
+                    self.pool(),
+                    trait_,
+                    (&name, field),
+                    &shown,
+                );
+            }
+        }
+        crate::marker_part::leaf(&cx.names, self.pool(), trait_, ty).to_owned()
     }
 
     fn inherent_where(

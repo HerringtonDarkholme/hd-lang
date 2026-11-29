@@ -7450,6 +7450,11 @@ std/sync/atomic/a-failed-compare-exchange-may-not-release.hd	type	reject:unknown
 std/sync/atomic/only-std-implements-atomic-value.hd	type	reject:sealed-trait-implementation	std/sync.md#r-std-sync.atomic.values
 std/sync/atomic/a-bool-atomic-has-no-arithmetic.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.atomic.add
 std/sync/atomic/an-atomic-holds-no-float.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.atomic.values
+std/sync/mutex/threads-lock-a-top-level-mutex-and-a-lent-one-without-losing-a-write.hd	runtime	accept	std/sync.md#r-std-sync.mutex.lock
+std/sync/mutex/try-lock-gives-none-while-the-lock-is-held.hd	runtime	accept	std/sync.md#r-std-sync.mutex.try-lock
+std/sync/mutex/a-holder-that-locks-again-panics-without-threads.hd	runtime	panic:borrow-conflict	std/sync.md#r-std-sync.mutex.reentry
+std/sync/mutex/a-mutex-holds-no-counted-buffer.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.mutex.holds
+std/sync/mutex/a-mutex-holds-uniq-collections.hd	type	accept	std/sync.md#r-std-sync.mutex.holds
 std/thread/a-thread-borrows-a-reference-that-outlives-its-scope.hd	type	accept	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-thread-may-not-borrow-a-local-of-its-scopes-closure.hd	type	reject:local-reference-escapes	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-place-a-thread-borrows-is-not-written-before-its-scope-returns.hd	type	reject:conflicting-access	std/thread.md#r-std-thread.spawn.borrow

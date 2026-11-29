@@ -509,6 +509,9 @@ closure and waits. A thread may borrow a `Sync` struct. A `List` is not `Sync` a
 threads change through `&`: `Atomic::[u64]::new(0)`, `a.fetch_add(1, .Relaxed)`, `a.load(.Acquire)`,
 `a.store(v, .Release)`, `a.compare_exchange(old, new, .SeqCst, .Relaxed)`; a load takes no `.Release` and a store
 no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thread may reach.
+`Mutex[T]` holds plain data, integers and structs and enums of them, with a list or map as `UniqList` or
+`UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
+`try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field.
 
 ```hd
 use std.sync.Arc

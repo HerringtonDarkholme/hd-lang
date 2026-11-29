@@ -2001,12 +2001,33 @@ impl<'a> ItemCheck<'_, 'a> {
                 args: tref.args,
                 bindings: vec![],
             });
-            let message = format!(
+            let mut message = format!(
                 "{} does not implement {} in `{}`",
                 self.show(a),
                 self.show(b),
                 self.cx.names.display_name(self.item)
             );
+            let cx = self.cx;
+            for (name, field) in
+                crate::marker_part::fields(&cx.names, cx.lookup, self.pool(), tref.trait_, a)
+            {
+                let goal = TraitRef {
+                    trait_: tref.trait_,
+                    self_ty: field,
+                    args: hd_types::TyList::EMPTY,
+                };
+                if self.fails_ref(goal, slot)? {
+                    let shown = self.show(field);
+                    message.push_str(&crate::marker_part::note(
+                        &cx.names,
+                        self.pool(),
+                        tref.trait_,
+                        (&name, field),
+                        &shown,
+                    ));
+                    break;
+                }
+            }
             self.report(slot, Code::UnsatisfiedTraitBound, message);
             missed = Some(i);
         }

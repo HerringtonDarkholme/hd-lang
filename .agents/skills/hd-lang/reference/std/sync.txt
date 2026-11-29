@@ -35,3 +35,9 @@ std.sync.Atomic.fetch_add  pub fn fetch_add(&self, value: T, order: UpdateOrderi
 std.sync.Atomic.fetch_sub  pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T  -- Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
 std.sync.Atomic.fetch_max  pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T  -- Stores the larger of the value and `value`; returns the value before.
 std.sync.Atomic.fetch_min  pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T  -- Stores the smaller of the value and `value`; returns the value before.
+std.sync.Mutex  pub struct Mutex[T < ?Copy & Send & Sync]  -- A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `UniqList` and `UniqMap` among them.
+std.sync.Mutex.new  pub fn new(value: T) -> Mutex[T]  -- A mutex that owns `value`, unlocked.
+std.sync.Mutex.lock  pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  -- Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+std.sync.Mutex.try_lock  pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?  -- Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+std.sync.Mutex.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
+std.sync.Mutex.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.

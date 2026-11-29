@@ -1869,7 +1869,7 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 9. r[module.rt.memory.unaligned] A load or a store may use any address, aligned or not.
 10. r[module.rt.memory.copy] `copy(to, from, count)` writes the `count` bytes from `from` to the `count` bytes from `to`. The two ranges may overlap: the bytes written are the ones read before the call.
 11. r[module.rt.memory.fill] `fill(to, byte, count)` sets each of the `count` bytes from `to` to `byte`.
-12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
+12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place. The exception is the state and value of a [`std.sync`](../std/sync.md) atomic or lock, which std reads and writes only through these calls and a reference that `lock` lends, never as a place.
 13. r[module.rt.memory.bounds] A call that reaches a byte outside the heap stops the program instance with no panic category. Only the standard library makes these calls, and it never makes one that reaches outside.
 14. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
 15. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
@@ -2994,15 +2994,16 @@ fn demo(p: Point) -> void:
 10. r[module.marker.sealed] `Send` and `Wire` are sealed: only the compiler and the standard library supply their implementations, by [`trait.sealed.send`](09-traits.md#r-trait.sealed.send) and [`trait.sealed.wire`](09-traits.md#r-trait.sealed.wire).
 11. r[module.marker.parameter] A type parameter has a marker only through its bound, as in `T < Wire`.
 12. r[module.marker.unsatisfied] A type argument that lacks a marker its bound names is an error. Error: `unsatisfied-trait-bound`.
-13. r[module.marker.kind] A marker names a kind of domain, never one domain. Which device or worker holds a value is known only at run time.
-14. r[module.marker.wire] A `Wire` value crosses into separate memory as a self-contained tree, by [`module.boundary.tree`](#r-module.boundary.tree).
-15. r[module.marker.send] A `Send` value may be copied, moved or lent to another thread of the same memory.
-16. r[module.marker.sync] `std.meta` also declares `Sync`, which extends `Marker`. It is sealed as `Send` is: only the compiler and the standard library supply its implementations.
-17. r[module.marker.sync.meaning] A `Sync` value holds no counted buffer, so threads that read it at once change no count.
-18. r[module.marker.sync.leaf] Numbers, `bool`, `char` and `never` are `Sync`. `string`, `List`, `Map` and `Set` hold counted buffers and are not `Sync`.
-19. r[module.marker.sync.structural] A struct, enum, tuple, union, optional, `Result` or newtype is `Sync` when every field, payload, member and base type is.
-20. r[module.marker.sync.refs] `&T` and `&mut T` are `Sync` when `T` is. A counted reference, a trait value reference, a provider and a function value are not `Sync`.
-21. r[module.marker.send.counts] Counts are never atomic: a copy or a drop changes a buffer's count with a plain add, on every thread. A value that several threads own at once is held by a standard library type over atomic operations.
+13. r[module.marker.unsatisfied.part] When the type is a struct or an enum and the marker is `Send` or `Sync`, the error names its first field whose type lacks the marker.
+14. r[module.marker.kind] A marker names a kind of domain, never one domain. Which device or worker holds a value is known only at run time.
+15. r[module.marker.wire] A `Wire` value crosses into separate memory as a self-contained tree, by [`module.boundary.tree`](#r-module.boundary.tree).
+16. r[module.marker.send] A `Send` value may be copied, moved or lent to another thread of the same memory.
+17. r[module.marker.sync] `std.meta` also declares `Sync`, which extends `Marker`. It is sealed as `Send` is: only the compiler and the standard library supply its implementations.
+18. r[module.marker.sync.meaning] A `Sync` value holds no counted buffer, so threads that read it at once change no count.
+19. r[module.marker.sync.leaf] Numbers, `bool`, `char` and `never` are `Sync`. `string`, `List`, `Map` and `Set` hold counted buffers and are not `Sync`.
+20. r[module.marker.sync.structural] A struct, enum, tuple, union, optional, `Result` or newtype is `Sync` when every field, payload, member and base type is.
+21. r[module.marker.sync.refs] `&T` and `&mut T` are `Sync` when `T` is. A counted reference, a trait value reference, a provider and a function value are not `Sync`.
+22. r[module.marker.send.counts] Counts are never atomic: a copy or a drop changes a buffer's count with a plain add, on every thread. A value that several threads own at once is held by a standard library type over atomic operations.
 
 `Wire` and `Send` are checked separately, so a value may have one and not
 the other:

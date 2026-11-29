@@ -127,3 +127,55 @@ fn publish(ready: &Atomic[bool], seen: &Atomic[u32]) -> u32:
 > do. Wasm runs every atomic as sequentially consistent, as Rust's
 > `wasm32` atomics do for every ordering. The argument stays for a
 > backend with weaker orderings.
+
+## Mutex
+
+A `Mutex[T]` holds a `T` that one thread at a time reads and writes,
+inside `lock`:
+
+```hd
+use std.collections.UniqList
+use std.sync.Mutex
+
+struct Totals:
+    hits: u64
+    peak: u32
+
+TOTALS := Mutex::[Totals]::new(Totals { hits: 0, peak: 0 })
+
+fn visit(size: u32) -> u64:
+    TOTALS.lock(fn(t: &mut Totals) -> u64:
+        t.hits += 1
+        if size > t.peak:
+            t.peak = size
+        t.hits
+    )
+
+fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
+    seen.lock(fn(pages: &mut UniqList[u32]) -> usize:
+        pages.push(page)
+        pages.len()
+    )
+```
+
+1. r[std-sync.mutex.holds] `Mutex[T]` takes a `T` that is `Send` and `Sync`: it holds no counted buffer ([`module.marker.sync.meaning`](../lang/10-modules.md#r-module.marker.sync.meaning)). So it holds integers, `bool`, `char`, and structs and enums of them, and a list or a map as `UniqList` or `UniqMap`. Another `T` is an error that names the field holding the counted buffer ([`module.marker.unsatisfied.part`](../lang/10-modules.md#r-module.marker.unsatisfied.part)). Error: `unsatisfied-trait-bound`.
+2. r[std-sync.mutex.new] `Mutex::new(value)` returns an unlocked `Mutex[T]` that owns `value`.
+3. r[std-sync.mutex.lock] `m.lock(body)` waits until no thread holds the lock, then holds it, calls `body` with a `&mut T` to the value, ends the lock, and returns what `body` returned. A waiting thread is blocked: it does not suspend.
+4. r[std-sync.mutex.lock.order] Every write `body` makes happens before what a later holder's `body` reads.
+5. r[std-sync.mutex.reentry] A thread that holds the lock and locks it again never returns from that `lock`. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`.
+6. r[std-sync.mutex.try-lock] `m.try_lock(body)` calls `body` as `lock` does and returns `.Some` of its result when no thread holds the lock, and returns `.None` at once without calling `body` otherwise.
+7. r[std-sync.mutex.get-mut] `m.get_mut()` returns a `&mut T` to the value without locking: a `&mut Mutex[T]` rules out every other holder.
+8. r[std-sync.mutex.into-inner] `m.into_inner()` returns the value.
+9. r[std-sync.mutex.not-copy] `Mutex[T]` is not `Copy`.
+10. r[std-sync.mutex.send] `Mutex[T]` is `Send` and `Sync`, by explicit implementations, and never `Wire`. So threads may lend one, and a crossing closure may reach a top-level one.
+
+> **Why.** Rust's `Mutex` hands out a guard and a `Result` that a
+> panicking holder poisons. hd's lock is a closure, as Swift's
+> `Mutex.withLock` is, so no `&mut T` outlives the lock and no lock is
+> held across a `!`. The value holds no counted buffer because counts
+> are never atomic ([`module.marker.send.counts`](../lang/10-modules.md#r-module.marker.send.counts)):
+> a copy of a counted value out of the lock would change a count that
+> another thread changes at once. The lock word is Drepper's three
+> states, as Rust's `futex` mutex on Linux and `wasm32`: one
+> compare-exchange to lock and one swap to unlock, uncontended; a waiter
+> reads the word 100 times, then waits on it.

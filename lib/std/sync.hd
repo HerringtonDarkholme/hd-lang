@@ -21,6 +21,7 @@ use std.rt.{
     atomic_fence,
     atomic_load_u32,
     atomic_load_u64,
+    atomic_notify,
     atomic_or_u32,
     atomic_or_u64,
     atomic_store_u32,
@@ -29,6 +30,7 @@ use std.rt.{
     atomic_sub_u64,
     atomic_swap_u32,
     atomic_swap_u64,
+    atomic_wait_u32,
     atomic_xor_u32,
     atomic_xor_u64,
     load_u32,
@@ -462,3 +464,110 @@ fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
                 .Xor => atomic_xor_u32(at, narrow)
         )
     T::from_atomic_bits(before)
+
+## A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `UniqList` and `UniqMap` among them.
+## See [std-sync.mutex.holds](../../spec/std/sync.md#r-std-sync.mutex.holds).
+pub struct Mutex[T < ?Copy & Send & Sync]:
+    # The lock word, as Drepper's three-state futex mutex and Rust's
+    # `sys::sync::mutex::futex`: FREE, HELD, or WAITED when a thread
+    # waits on it. Only the atomic calls below read or write it, and only
+    # a holder writes `value`, through `lock`'s reference
+    # (`module.rt.memory.store.shared`).
+    state: u32
+    value: T
+
+impl[T < ?Copy & Send & Sync] !Copy for Mutex[T]
+
+## Threads may share a `Mutex` and move its value: it holds no counted buffer.
+## See [std-sync.mutex.send](../../spec/std/sync.md#r-std-sync.mutex.send).
+impl[T < ?Copy & Send & Sync] Send for Mutex[T]
+
+impl[T < ?Copy & Send & Sync] Sync for Mutex[T]
+
+FREE := u32(0)
+HELD := u32(1)
+WAITED := u32(2)
+
+# How many times a locker reads a held word before it waits, as Rust's.
+SPINS := 100
+
+impl[T < ?Copy & Send & Sync] Mutex[T]:
+    ## A mutex that owns `value`, unlocked.
+    ## See [std-sync.mutex.new](../../spec/std/sync.md#r-std-sync.mutex.new).
+    pub fn new(value: T) -> Mutex[T]:
+        Mutex::[T] { state: FREE, value: value }
+
+    ## Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+    ## See [std-sync.mutex.lock](../../spec/std/sync.md#r-std-sync.mutex.lock).
+    pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+        at := address_of(&self.state)
+        if !threaded():
+            # No other thread exists, so a held word is this one's.
+            if load_u32(at) != FREE:
+                panic_with("borrow-conflict", "the thread that holds this Mutex locks it again")
+            store_u32(at, HELD)
+        else if atomic_compare_exchange_u32(at, FREE, HELD) != FREE:
+            lock_contended(at)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        unlock(at)
+        result
+
+    ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+    ## See [std-sync.mutex.try-lock](../../spec/std/sync.md#r-std-sync.mutex.try-lock).
+    pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?:
+        at := address_of(&self.state)
+        if !threaded():
+            if load_u32(at) != FREE:
+                return .None
+            store_u32(at, HELD)
+        else if atomic_compare_exchange_u32(at, FREE, HELD) != FREE:
+            return .None
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        unlock(at)
+        .Some(result)
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## See [std-sync.mutex.get-mut](../../spec/std/sync.md#r-std-sync.mutex.get-mut).
+    pub fn get_mut(&mut self) -> &mut T:
+        &mut self.value
+
+    ## The value, with no lock.
+    ## See [std-sync.mutex.into-inner](../../spec/std/sync.md#r-std-sync.mutex.into-inner).
+    pub fn into_inner(self) -> T:
+        self.value
+
+# The slow path of `lock`: Rust's `lock_contended`. Spin while the word is
+# HELD; then mark it WAITED, which takes it when it was FREE, and wait
+# while it stays WAITED. Cost: up to SPINS loads, then one wait per wake.
+fn lock_contended(at: usize) -> void:
+    let state = spin(at)
+    if state == FREE:
+        state = atomic_compare_exchange_u32(at, FREE, HELD)
+        if state == FREE:
+            return
+    while true:
+        if state != WAITED && atomic_swap_u32(at, WAITED) == FREE:
+            return
+        _ := atomic_wait_u32(at, WAITED, -1)
+        state = spin(at)
+
+# Reads the word until it is not HELD or SPINS reads passed.
+fn spin(at: usize) -> u32:
+    let left = SPINS
+    while true:
+        state := atomic_load_u32(at)
+        if state != HELD || left == 0:
+            return state
+        left -= 1
+    FREE
+
+# Frees the word, and wakes one waiter when some thread waits.
+fn unlock(at: usize) -> void:
+    if !threaded():
+        store_u32(at, FREE)
+    else if atomic_swap_u32(at, FREE) == WAITED:
+        _ := atomic_notify(at, 1)
+
+@intrinsic("panic")
+fn panic_with(category: string, message: string) -> never:
+    panic("intrinsic")
