@@ -13,6 +13,7 @@ mod expr;
 mod facts;
 mod fnref;
 mod frames;
+mod header_closures;
 mod join;
 mod local;
 mod local_refs;
