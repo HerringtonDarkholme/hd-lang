@@ -1,13 +1,31 @@
 # Process And Fs Host APIs, The hd Way
 
-Status: proposal, 2026-11-28; domain: `std.process`, `std.fs`, `std.io`
-(stdlib tier); not accepted. It answers the core-lane groups of #2474.
-One point is decided: the owner chose an owned `Child` that a drop kills.
-Under review: [Processes](../../spec/lang/10-modules.md#processes),
-[Exit Status](../../spec/lang/10-modules.md#exit-status),
-[spec/std/process.md](../../spec/std/process.md),
-[spec/std/fs.md](../../spec/std/fs.md), [spec/std/io.md](../../spec/std/io.md),
-and #2472's `Stdio` (branch `codex/2472-process-redirection`).
+Status: accepted by the owner, 2026-11-28; domain: `std.process`, `std.fs`,
+`std.io` (stdlib tier). It answers the core-lane groups of #2474.
+Implementation follows in the core lane.
+
+## Owner Decisions
+
+1. `Child` is an owned value; dropping it kills the process group, and
+   `wait!` consumes it (option B).
+2. `stat!` follows symlinks; a new `lstat!` reports the link itself; `walk!`
+   and `glob!` move to `lstat!`.
+3. On Windows, `Entry.mode` is synthesized as Go and Node do, and
+   `set_permissions!` toggles only the read-only flag (`0o200`).
+4. A child's byte output comes through a piped `Child`
+   (`read_to_end!`); there is no `run_bytes!`.
+5. `ProcessOutput.signal: i32?` is added beside `status`, which keeps
+   128 + signal.
+6. `std.io.Write` is added now; files and a child's stdin implement it.
+7. `copy!`, `create_dir_all!` and `remove_dir_all!` stay provider
+   primitives; every other fs operation is hd code over the traits.
+8. Scoped `Dir` handles (cap-std) come later.
+9. `MemoryFs.canonicalize!` returns a normalized relative path for a
+   relative input.
+10. No `cmd"…"` command literal for now; the `Command` builder covers it.
+11. No `process.exit`: `main` returns a `Termination` value.
+12. `process.which!` is the host's own spawn lookup (#2474), so it never
+    disagrees with `run!`.
 
 ## The Proposal
 
