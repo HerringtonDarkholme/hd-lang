@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# Keeping a directory only updates the shared cleanup flag and returns its path.
+use std.fs.TempDir
+use std.path.Path
+
+fn persist(dir: TempDir) -> Path:
+    dir.keep()

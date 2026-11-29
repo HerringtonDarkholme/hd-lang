@@ -7509,6 +7509,8 @@ std/url/parsed-urls/uri-references.hd	runtime	accept	std/url.md#parsed-urls
 std/url/url-errors/uri-errors.hd	runtime	accept	std/url.md#url-errors
 std/url/typed-queries/uri-query-values.hd	runtime	accept	std/url.md#typed-queries
 std/fs/temporary-directories/temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/temporary-directories/keep-temporary-directory.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing-requirement	std/fs.md#r-std-fs.helper.remove-dir-all
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type
 lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct

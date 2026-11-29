@@ -1,5 +1,5 @@
 # test: TempDir removes its original tree on normal, error, and cancelled scope exit.
-# Spec: std-fs.temp-dir.declaration, std-fs.temp-dir.dispose.
+# Spec: std-fs.temp-dir.declaration, std-fs.temp-dir.cleanup-on-exit.
 use std.fs.{FsRead, FsWrite, FsError, MemoryFs, TempDir, temp_dir, write_text}
 use std.path.Path
 use std.ops.AsyncDisposable

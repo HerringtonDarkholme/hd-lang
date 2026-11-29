@@ -119,7 +119,7 @@ fn prepare!() -> Result[void, FsError] $ FsWrite:
 3. r[std-fs.temp-dir.prefix] The literal filename prefix must contain neither a path separator nor NUL; an invalid prefix returns `FsError.Other`.
 4. r[std-fs.temp-dir.path] `TempDir` is a value with a public `path: Path` naming its created directory and private ownership state.
 5. r[std-fs.temp-dir.protocol] `TempDir` implements `AsyncDisposable` without an additional requirement row.
-6. r[std-fs.temp-dir.dispose] Disposal recursively removes the created tree on normal, error, and cancelled exits, under the [using rules](../lang/06-control-flow.md#using-bindings).
+6. r[std-fs.temp-dir.cleanup-on-exit] Unless kept, the resource recursively removes its created tree on normal, error, and cancelled scope exits, under the [using rules](../lang/06-control-flow.md#using-bindings).
 7. r[std-fs.temp-dir.aliases] Copies share ownership state, so disposal through one copy also disposes every alias and repeated disposal does nothing.
 8. r[std-fs.temp-dir.original-path] Changing the public `path` field does not change the tree that disposal removes.
 9. r[std-fs.temp-dir.provider] The resource retains its creating provider, including after that provider's `$.with` scope ends.
@@ -128,6 +128,11 @@ fn prepare!() -> Result[void, FsError] $ FsWrite:
 12. r[std-fs.temp-dir.raw-create] `FsWrite.create_temp_dir!(prefix: string) -> Result[Path, FsError]` performs the atomic creation used by `temp_dir!`.
 13. r[std-fs.temp-dir.remove-tree] `FsWrite.remove_dir_all!(path: Path) -> Result[void, FsError]` recursively removes the named tree without following symbolic links inside it.
 14. r[std-fs.temp-dir.absent] Removing an absent tree succeeds; a regular file instead returns `NotADirectory(path)`.
+15. r[std-fs.temp-dir.keep] `TempDir.keep(self) -> Path` disables automatic removal through every alias and returns the original created path.
+16. r[std-fs.temp-dir.keep-original] Changing the public `path` field does not change the path that `keep` returns.
+17. r[std-fs.temp-dir.keep-closed] Repeating `keep`, or calling it after disposal, returns the original path without creating or removing anything.
+18. r[std-fs.temp-dir.keep-pure] `keep` is synchronous, requires no provider or grant, and takes constant work without filesystem access.
+19. r[std-fs.helper.remove-dir-all] `remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite` forwards once to the covering provider, preserving its errors and cancellation.
 
 > **Why.** `using!` ties cleanup to a scope, while counted provider values preserve the filesystem that created the resource.
 > Atomic creation follows `mkdtemp`, Go's `os.MkdirTemp`, and Rust's `tempfile::TempDir`.
@@ -391,3 +396,17 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 > **Why.** A test can script deterministic ordering without reading a
 > clock. After a write, retaining an old scripted time could hide stale
 > metadata, so the new time is unknown until the test supplies it again.
+
+## Keeping Temporary Directories
+
+Call [`keep`](#r-std-fs.temp-dir.keep) after successful work to retain the tree.
+
+```hd
+use std.fs.{FsError, FsWrite, temp_dir, write_text}
+use std.path.Path
+
+fn save!() -> Result[Path, FsError] $ FsWrite:
+    using! dir = temp_dir!("saved-")?
+    write_text!(dir.path.join("output"), "complete")?
+    .Ok(dir.keep())
+```
