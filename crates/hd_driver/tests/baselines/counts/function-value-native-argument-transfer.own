@@ -269,64 +269,64 @@ fn plain_controls() -> void:
 > std/rt_tests.stage_case/plain_controls
 >   local $0 $ref: i32 [read assigned captured captured-assigned] place
 >   local $1 seen: *mut i32 [:= read assigned] value
->     uses $1: %3 -> %5 consume, %17 lend, %43 consume, %55 lend, %68 consume, %78 lend, %98 lend, %111 consume, %123 lend, %136 consume, %149 lend, %168 lend, %180 consume, %203 lend, %225 lend last
+>     uses $1: %3 -> %5 consume, %17 lend, %42 consume, %54 lend, %67 consume, %77 lend, %97 lend, %110 consume, %122 lend, %135 consume, %148 lend, %167 lend, %179 consume, %202 lend, %224 lend last
 >   local $2 value: Resource [param read captured] place
 >   local $3 inspect: closure fn(Resource) -> usize [:= read assigned] value
->     uses $3: %38 -> %39 lend last
+>     uses $3: %38 -> %39 consume last
 >   local $4 returned: Resource [:= read assigned captured] place
 >   local $5 $ref: Resource [read assigned captured captured-assigned] place
 >   local $6 owner: *mut Resource [:= read assigned] value
->     uses $6: %190 -> %191 consume, %195 consume last
+>     uses $6: %189 -> %190 consume, %194 consume last
 >   local $7 alias: *mut Resource [:= read assigned] value
->     uses $7: %193 -> %215 lend last
+>     uses $7: %192 -> %214 lend last
 >   local $8 actual: i32 [read] value
->     uses $8: %226 -> %229 lend last
+>     uses $8: %225 -> %228 lend last
 >   local $9 expected: i32 [read] value
->     uses $9: %227 -> %230 lend last
+>     uses $9: %226 -> %229 lend last
 >   local $10 reason: string [read] value
->     uses $10: %228 -> %231 consume last
+>     uses $10: %227 -> %230 consume last
 >   local $14 actual: i32 [read] value
->     uses $14: %204 -> %207 lend last
+>     uses $14: %203 -> %206 lend last
 >   local $15 expected: i32 [read] value
->     uses $15: %205 -> %208 lend last
+>     uses $15: %204 -> %207 lend last
 >   local $16 reason: string [read] value
->     uses $16: %206 -> %209 consume last
+>     uses $16: %205 -> %208 consume last
 >   local $20 actual: i32 [read] value
->     uses $20: %169 -> %172 lend last
+>     uses $20: %168 -> %171 lend last
 >   local $21 expected: i32 [read] value
->     uses $21: %170 -> %173 lend last
+>     uses $21: %169 -> %172 lend last
 >   local $22 reason: string [read] value
->     uses $22: %171 -> %174 consume last
+>     uses $22: %170 -> %173 consume last
 >   local $26 actual: i32 [read] value
->     uses $26: %150 -> %153 lend last
+>     uses $26: %149 -> %152 lend last
 >   local $27 expected: i32 [read] value
->     uses $27: %151 -> %154 lend last
+>     uses $27: %150 -> %153 lend last
 >   local $28 reason: string [read] value
->     uses $28: %152 -> %155 consume last
+>     uses $28: %151 -> %154 consume last
 >   local $32 actual: i32 [read] value
->     uses $32: %124 -> %127 lend last
+>     uses $32: %123 -> %126 lend last
 >   local $33 expected: i32 [read] value
->     uses $33: %125 -> %128 lend last
+>     uses $33: %124 -> %127 lend last
 >   local $34 reason: string [read] value
->     uses $34: %126 -> %129 consume last
+>     uses $34: %125 -> %128 consume last
 >   local $38 actual: i32 [read] value
->     uses $38: %99 -> %102 lend last
+>     uses $38: %98 -> %101 lend last
 >   local $39 expected: i32 [read] value
->     uses $39: %100 -> %103 lend last
+>     uses $39: %99 -> %102 lend last
 >   local $40 reason: string [read] value
->     uses $40: %101 -> %104 consume last
+>     uses $40: %100 -> %103 consume last
 >   local $44 actual: i32 [read] value
->     uses $44: %79 -> %82 lend last
+>     uses $44: %78 -> %81 lend last
 >   local $45 expected: i32 [read] value
->     uses $45: %80 -> %83 lend last
+>     uses $45: %79 -> %82 lend last
 >   local $46 reason: string [read] value
->     uses $46: %81 -> %84 consume last
+>     uses $46: %80 -> %83 consume last
 >   local $47 actual: i32 [read] value
->     uses $47: %56 -> %59 lend last
+>     uses $47: %55 -> %58 lend last
 >   local $48 expected: i32 [read] value
->     uses $48: %57 -> %60 lend last
+>     uses $48: %56 -> %59 lend last
 >   local $49 reason: string [read] value
->     uses $49: %58 -> %61 consume last
+>     uses $49: %57 -> %60 consume last
 >   local $53 actual: i32 [read] value
 >     uses $53: %18 -> %21 lend last
 >   local $54 expected: i32 [read] value
@@ -337,9 +337,9 @@ fn plain_controls() -> void:
 >   %1 = Store [$0] 0:i32 : ()
 >   %2 = Ref take mut [$0] : *mut i32
 >   %3 = Store [$1] %2 : ()
->   %76 = Box #4 #0 : ()
->   %187 = Box #5 #1 : ()
->   %238 = Block - : ()
+>   %75 = Box #4 #0 : ()
+>   %186 = Box #5 #1 : ()
+>   %237 = Block - : ()
     assert_equal(read(size, Resource { seen: seen, owned: UniqList::new() }), 0)
 >   %4 = ItemRef #0 [..] : fn(Resource) -> usize
 >   %5 = Read copy [$1] : *mut i32
@@ -383,230 +383,229 @@ fn plain_controls() -> void:
 >   %39 = Read move [$3] : closure fn(Resource) -> usize
 >   %40 = Intrinsic Empty [] : ()
 >   %41 = Coerce %39 [ClosureToFn -] : fn(Resource) -> usize
->   %42 = Drop [%39] : ()
->   %43 = Read copy [$1] : *mut i32
->   %44 = Retain %43 Value #0 : ()
->   %45 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %46 = Break L19 %45 : never
->   %47 = Block - : UniqList[usize]
->   %48 = Scope %47 [] : UniqList[usize]
->   %49 = NewStruct [%43 %48] : Resource
->   %50 = Call std/rt_tests.stage_case/read[] (%41, %49) : usize
->   %50 keeps %41
->   %51 = Break L18 "" : never
->   %52 = Block - : string
->   %53 = Scope %52 [] : string
->   %54 = Call std/testing/assert_equal[usize] (%50, 0:usize, %53) : ()
+>   %42 = Read copy [$1] : *mut i32
+>   %43 = Retain %42 Value #0 : ()
+>   %44 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %45 = Break L19 %44 : never
+>   %46 = Block - : UniqList[usize]
+>   %47 = Scope %46 [] : UniqList[usize]
+>   %48 = NewStruct [%42 %47] : Resource
+>   %49 = Call std/rt_tests.stage_case/read[] (%41, %48) : usize
+>   %49 keeps %41
+>   %50 = Break L18 "" : never
+>   %51 = Block - : string
+>   %52 = Scope %51 [] : string
+>   %53 = Call std/testing/assert_equal[usize] (%49, 0:usize, %52) : ()
     assert_equal(*seen, +2, reason="closure callback releases its native owner once")
->   %55 = Read copy [*$1] : i32
->   %56 = Store [$47] %55 : ()
->   %57 = Store [$48] 2:i32 : ()
->   %58 = Store [$49] "closure callback releases its native owner once" : ()
->   %59 = Read copy [$47] : i32
->   %60 = Read copy [$48] : i32
->   %61 = Read move [$49] : string
->   %62 = Intrinsic Empty [] : ()
->   %63 = Call std/testing/check_equal[i32] (%59, %60, %61) : ()
->   %64 = Break L17 - : never
->   %65 = Block - : ()
->   %66 = Scope %65 [] : ()
+>   %54 = Read copy [*$1] : i32
+>   %55 = Store [$47] %54 : ()
+>   %56 = Store [$48] 2:i32 : ()
+>   %57 = Store [$49] "closure callback releases its native owner once" : ()
+>   %58 = Read copy [$47] : i32
+>   %59 = Read copy [$48] : i32
+>   %60 = Read move [$49] : string
+>   %61 = Intrinsic Empty [] : ()
+>   %62 = Call std/testing/check_equal[i32] (%58, %59, %60) : ()
+>   %63 = Break L17 - : never
+>   %64 = Block - : ()
+>   %65 = Scope %64 [] : ()
     returned := identity(keep, Resource { seen: seen, owned: UniqList::new() })
->   %67 = ItemRef #138 [..] : fn(Resource) -> Resource
->   %68 = Read copy [$1] : *mut i32
->   %69 = Retain %68 Value #0 : ()
->   %70 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %71 = Break L16 %70 : never
->   %72 = Block - : UniqList[usize]
->   %73 = Scope %72 [] : UniqList[usize]
->   %74 = NewStruct [%68 %73] : Resource
->   %75 = Call std/rt_tests.stage_case/identity[] (%67, %74) : Resource
->   %75 keeps %67
->   %77 = Store [$4] %75 : ()
+>   %66 = ItemRef #138 [..] : fn(Resource) -> Resource
+>   %67 = Read copy [$1] : *mut i32
+>   %68 = Retain %67 Value #0 : ()
+>   %69 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %70 = Break L16 %69 : never
+>   %71 = Block - : UniqList[usize]
+>   %72 = Scope %71 [] : UniqList[usize]
+>   %73 = NewStruct [%67 %72] : Resource
+>   %74 = Call std/rt_tests.stage_case/identity[] (%66, %73) : Resource
+>   %74 keeps %66
+>   %76 = Store [$4] %74 : ()
     assert_equal(*seen, +2, reason="returning callback transfers the native Drop hook")
->   %78 = Read copy [*$1] : i32
->   %79 = Store [$44] %78 : ()
->   %80 = Store [$45] 2:i32 : ()
->   %81 = Store [$46] "returning callback transfers the native Drop hook" : ()
->   %82 = Read copy [$44] : i32
->   %83 = Read copy [$45] : i32
->   %84 = Read move [$46] : string
->   %85 = Intrinsic Empty [] : ()
->   %86 = Call std/testing/check_equal[i32] (%82, %83, %84) : ()
->   %87 = Break L15 - : never
->   %88 = Block - : ()
->   %89 = Scope %88 [] : ()
+>   %77 = Read copy [*$1] : i32
+>   %78 = Store [$44] %77 : ()
+>   %79 = Store [$45] 2:i32 : ()
+>   %80 = Store [$46] "returning callback transfers the native Drop hook" : ()
+>   %81 = Read copy [$44] : i32
+>   %82 = Read copy [$45] : i32
+>   %83 = Read move [$46] : string
+>   %84 = Intrinsic Empty [] : ()
+>   %85 = Call std/testing/check_equal[i32] (%81, %82, %83) : ()
+>   %86 = Break L15 - : never
+>   %87 = Block - : ()
+>   %88 = Scope %87 [] : ()
     assert_equal(returned.owned.len(), 0)
->   %90 = Ref local frame [$4 .owned] : &UniqList[usize]
->   %91 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%90) : usize
->   %92 = LoanEnd [%90] : ()
->   %93 = Drop [$4] : ()
->   %94 = Break L14 "" : never
->   %95 = Block - : string
->   %96 = Scope %95 [] : string
->   %97 = Call std/testing/assert_equal[usize] (%91, 0:usize, %96) : ()
+>   %89 = Ref local frame [$4 .owned] : &UniqList[usize]
+>   %90 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%89) : usize
+>   %91 = LoanEnd [%89] : ()
+>   %92 = Drop [$4] : ()
+>   %93 = Break L14 "" : never
+>   %94 = Block - : string
+>   %95 = Scope %94 [] : string
+>   %96 = Call std/testing/assert_equal[usize] (%90, 0:usize, %95) : ()
     assert_equal(*seen, +3, reason="the returned native owner drops at its last use")
->   %98 = Read copy [*$1] : i32
->   %99 = Store [$38] %98 : ()
->   %100 = Store [$39] 3:i32 : ()
->   %101 = Store [$40] "the returned native owner drops at its last use" : ()
->   %102 = Read copy [$38] : i32
->   %103 = Read copy [$39] : i32
->   %104 = Read move [$40] : string
->   %105 = Intrinsic Empty [] : ()
->   %106 = Call std/testing/check_equal[i32] (%102, %103, %104) : ()
->   %107 = Break L13 - : never
->   %108 = Block - : ()
->   %109 = Scope %108 [] : ()
+>   %97 = Read copy [*$1] : i32
+>   %98 = Store [$38] %97 : ()
+>   %99 = Store [$39] 3:i32 : ()
+>   %100 = Store [$40] "the returned native owner drops at its last use" : ()
+>   %101 = Read copy [$38] : i32
+>   %102 = Read copy [$39] : i32
+>   %103 = Read move [$40] : string
+>   %104 = Intrinsic Empty [] : ()
+>   %105 = Call std/testing/check_equal[i32] (%101, %102, %103) : ()
+>   %106 = Break L13 - : never
+>   %107 = Block - : ()
+>   %108 = Scope %107 [] : ()
     assert_equal(read(ignore, Resource { seen: seen, owned: UniqList::new() }), 0)
->   %110 = ItemRef #226 [..] : fn(Resource) -> usize
->   %111 = Read copy [$1] : *mut i32
->   %112 = Retain %111 Value #0 : ()
->   %113 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %114 = Break L12 %113 : never
->   %115 = Block - : UniqList[usize]
->   %116 = Scope %115 [] : UniqList[usize]
->   %117 = NewStruct [%111 %116] : Resource
->   %118 = Call std/rt_tests.stage_case/read[] (%110, %117) : usize
->   %118 keeps %110
->   %119 = Break L11 "" : never
->   %120 = Block - : string
->   %121 = Scope %120 [] : string
->   %122 = Call std/testing/assert_equal[usize] (%118, 0:usize, %121) : ()
+>   %109 = ItemRef #226 [..] : fn(Resource) -> usize
+>   %110 = Read copy [$1] : *mut i32
+>   %111 = Retain %110 Value #0 : ()
+>   %112 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %113 = Break L12 %112 : never
+>   %114 = Block - : UniqList[usize]
+>   %115 = Scope %114 [] : UniqList[usize]
+>   %116 = NewStruct [%110 %115] : Resource
+>   %117 = Call std/rt_tests.stage_case/read[] (%109, %116) : usize
+>   %117 keeps %109
+>   %118 = Break L11 "" : never
+>   %119 = Block - : string
+>   %120 = Scope %119 [] : string
+>   %121 = Call std/testing/assert_equal[usize] (%117, 0:usize, %120) : ()
     assert_equal(*seen, +4, reason="an unused native input still runs its Drop hook")
->   %123 = Read copy [*$1] : i32
->   %124 = Store [$32] %123 : ()
->   %125 = Store [$33] 4:i32 : ()
->   %126 = Store [$34] "an unused native input still runs its Drop hook" : ()
->   %127 = Read copy [$32] : i32
->   %128 = Read copy [$33] : i32
->   %129 = Read move [$34] : string
->   %130 = Intrinsic Empty [] : ()
->   %131 = Call std/testing/check_equal[i32] (%127, %128, %129) : ()
->   %132 = Break L10 - : never
->   %133 = Block - : ()
->   %134 = Scope %133 [] : ()
+>   %122 = Read copy [*$1] : i32
+>   %123 = Store [$32] %122 : ()
+>   %124 = Store [$33] 4:i32 : ()
+>   %125 = Store [$34] "an unused native input still runs its Drop hook" : ()
+>   %126 = Read copy [$32] : i32
+>   %127 = Read copy [$33] : i32
+>   %128 = Read move [$34] : string
+>   %129 = Intrinsic Empty [] : ()
+>   %130 = Call std/testing/check_equal[i32] (%126, %127, %128) : ()
+>   %131 = Break L10 - : never
+>   %132 = Block - : ()
+>   %133 = Scope %132 [] : ()
     assert_equal(
->   %145 = Break L8 "" : never
->   %146 = Block - : string
->   %147 = Scope %146 [] : string
->   %148 = Call std/testing/assert_equal[usize] (%144, 0:usize, %147) : ()
+>   %144 = Break L8 "" : never
+>   %145 = Block - : string
+>   %146 = Scope %145 [] : string
+>   %147 = Call std/testing/assert_equal[usize] (%143, 0:usize, %146) : ()
         read_conditional(conditional_size, .Live(Resource { seen: seen, owned: UniqList::new() })),
->   %135 = ItemRef #286 [..] : fn(Conditional) -> usize
->   %136 = Read copy [$1] : *mut i32
->   %137 = Retain %136 Value #0 : ()
->   %138 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %139 = Break L9 %138 : never
->   %140 = Block - : UniqList[usize]
->   %141 = Scope %140 [] : UniqList[usize]
->   %142 = NewStruct [%136 %141] : Resource
->   %143 = NewVariant #1 [%142] : Conditional
->   %144 = Call std/rt_tests.stage_case/read_conditional[] (%135, %143) : usize
->   %144 keeps %135
+>   %134 = ItemRef #286 [..] : fn(Conditional) -> usize
+>   %135 = Read copy [$1] : *mut i32
+>   %136 = Retain %135 Value #0 : ()
+>   %137 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %138 = Break L9 %137 : never
+>   %139 = Block - : UniqList[usize]
+>   %140 = Scope %139 [] : UniqList[usize]
+>   %141 = NewStruct [%135 %140] : Resource
+>   %142 = NewVariant #1 [%141] : Conditional
+>   %143 = Call std/rt_tests.stage_case/read_conditional[] (%134, %142) : usize
+>   %143 keeps %134
         0,
     )
     assert_equal(*seen, +5, reason="a live conditional native payload transfers once")
->   %149 = Read copy [*$1] : i32
->   %150 = Store [$26] %149 : ()
->   %151 = Store [$27] 5:i32 : ()
->   %152 = Store [$28] "a live conditional native payload transfers once" : ()
->   %153 = Read copy [$26] : i32
->   %154 = Read copy [$27] : i32
->   %155 = Read move [$28] : string
->   %156 = Intrinsic Empty [] : ()
->   %157 = Call std/testing/check_equal[i32] (%153, %154, %155) : ()
->   %158 = Break L7 - : never
->   %159 = Block - : ()
->   %160 = Scope %159 [] : ()
+>   %148 = Read copy [*$1] : i32
+>   %149 = Store [$26] %148 : ()
+>   %150 = Store [$27] 5:i32 : ()
+>   %151 = Store [$28] "a live conditional native payload transfers once" : ()
+>   %152 = Read copy [$26] : i32
+>   %153 = Read copy [$27] : i32
+>   %154 = Read move [$28] : string
+>   %155 = Intrinsic Empty [] : ()
+>   %156 = Call std/testing/check_equal[i32] (%152, %153, %154) : ()
+>   %157 = Break L7 - : never
+>   %158 = Block - : ()
+>   %159 = Scope %158 [] : ()
     assert_equal(read_conditional(conditional_size, .Empty), 0)
->   %161 = ItemRef #348 [..] : fn(Conditional) -> usize
->   %162 = NewVariant #0 [] : Conditional
->   %163 = Call std/rt_tests.stage_case/read_conditional[] (%161, %162) : usize
->   %163 keeps %161
->   %164 = Break L6 "" : never
->   %165 = Block - : string
->   %166 = Scope %165 [] : string
->   %167 = Call std/testing/assert_equal[usize] (%163, 0:usize, %166) : ()
+>   %160 = ItemRef #348 [..] : fn(Conditional) -> usize
+>   %161 = NewVariant #0 [] : Conditional
+>   %162 = Call std/rt_tests.stage_case/read_conditional[] (%160, %161) : usize
+>   %162 keeps %160
+>   %163 = Break L6 "" : never
+>   %164 = Block - : string
+>   %165 = Scope %164 [] : string
+>   %166 = Call std/testing/assert_equal[usize] (%162, 0:usize, %165) : ()
     assert_equal(*seen, +5, reason="an absent conditional payload has no Drop hook")
->   %168 = Read copy [*$1] : i32
->   %169 = Store [$20] %168 : ()
->   %170 = Store [$21] 5:i32 : ()
->   %171 = Store [$22] "an absent conditional payload has no Drop hook" : ()
->   %172 = Read copy [$20] : i32
->   %173 = Read copy [$21] : i32
->   %174 = Read move [$22] : string
->   %175 = Intrinsic Empty [] : ()
->   %176 = Call std/testing/check_equal[i32] (%172, %173, %174) : ()
->   %177 = Break L5 - : never
->   %178 = Block - : ()
->   %179 = Scope %178 [] : ()
+>   %167 = Read copy [*$1] : i32
+>   %168 = Store [$20] %167 : ()
+>   %169 = Store [$21] 5:i32 : ()
+>   %170 = Store [$22] "an absent conditional payload has no Drop hook" : ()
+>   %171 = Read copy [$20] : i32
+>   %172 = Read copy [$21] : i32
+>   %173 = Read move [$22] : string
+>   %174 = Intrinsic Empty [] : ()
+>   %175 = Call std/testing/check_equal[i32] (%171, %172, %173) : ()
+>   %176 = Break L5 - : never
+>   %177 = Block - : ()
+>   %178 = Scope %177 [] : ()
     owner := box(Resource { seen: seen, owned: UniqList::new() })
->   %180 = Read copy [$1] : *mut i32
->   %181 = Retain %180 Value #0 : ()
->   %182 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %183 = Break L4 %182 : never
->   %184 = Block - : UniqList[usize]
->   %185 = Scope %184 [] : UniqList[usize]
->   %186 = NewStruct [%180 %185] : Resource
->   %188 = Store [$5] %186 : ()
->   %189 = Ref take mut [$5] : *mut Resource
->   %190 = Store [$6] %189 : ()
+>   %179 = Read copy [$1] : *mut i32
+>   %180 = Retain %179 Value #0 : ()
+>   %181 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %182 = Break L4 %181 : never
+>   %183 = Block - : UniqList[usize]
+>   %184 = Scope %183 [] : UniqList[usize]
+>   %185 = NewStruct [%179 %184] : Resource
+>   %187 = Store [$5] %185 : ()
+>   %188 = Ref take mut [$5] : *mut Resource
+>   %189 = Store [$6] %188 : ()
     alias := owner
->   %191 = Read copy [$6] : *mut Resource
->   %192 = Retain %191 Value #0 : ()
->   %193 = Store [$7] %191 : ()
+>   %190 = Read copy [$6] : *mut Resource
+>   %191 = Retain %190 Value #0 : ()
+>   %192 = Store [$7] %190 : ()
     assert_equal(read_boxed(boxed_size, owner), 0)
->   %194 = ItemRef #409 [..] : fn(*Resource) -> usize
->   %195 = Read move [$6] : *mut Resource
->   %196 = Intrinsic Empty [] : ()
->   %197 = Coerce %195 [Weaken -] : *Resource
->   %198 = Call std/rt_tests.stage_case/read_boxed[] (%194, %197) : usize
->   %198 keeps %194
->   %199 = Break L3 "" : never
->   %200 = Block - : string
->   %201 = Scope %200 [] : string
->   %202 = Call std/testing/assert_equal[usize] (%198, 0:usize, %201) : ()
+>   %193 = ItemRef #409 [..] : fn(*Resource) -> usize
+>   %194 = Read move [$6] : *mut Resource
+>   %195 = Intrinsic Empty [] : ()
+>   %196 = Coerce %194 [Weaken -] : *Resource
+>   %197 = Call std/rt_tests.stage_case/read_boxed[] (%193, %196) : usize
+>   %197 keeps %193
+>   %198 = Break L3 "" : never
+>   %199 = Block - : string
+>   %200 = Scope %199 [] : string
+>   %201 = Call std/testing/assert_equal[usize] (%197, 0:usize, %200) : ()
     assert_equal(
->   %204 = Store [$14] %203 : ()
->   %205 = Store [$15] 5:i32 : ()
->   %206 = Store [$16] "a borrowed boxed alias does not transfer the payload's native hook" : ()
->   %207 = Read copy [$14] : i32
->   %208 = Read copy [$15] : i32
->   %209 = Read move [$16] : string
->   %210 = Intrinsic Empty [] : ()
->   %211 = Call std/testing/check_equal[i32] (%207, %208, %209) : ()
->   %212 = Break L2 - : never
->   %213 = Block - : ()
->   %214 = Scope %213 [] : ()
+>   %203 = Store [$14] %202 : ()
+>   %204 = Store [$15] 5:i32 : ()
+>   %205 = Store [$16] "a borrowed boxed alias does not transfer the payload's native hook" : ()
+>   %206 = Read copy [$14] : i32
+>   %207 = Read copy [$15] : i32
+>   %208 = Read move [$16] : string
+>   %209 = Intrinsic Empty [] : ()
+>   %210 = Call std/testing/check_equal[i32] (%206, %207, %208) : ()
+>   %211 = Break L2 - : never
+>   %212 = Block - : ()
+>   %213 = Scope %212 [] : ()
         *seen,
->   %203 = Read copy [*$1] : i32
+>   %202 = Read copy [*$1] : i32
         +5,
         reason="a borrowed boxed alias does not transfer the payload's native hook",
     )
     assert_equal(alias.owned.len(), 0)
->   %215 = Ref local [*$7 .owned] : &UniqList[usize]
->   %216 = LoanBegin %215 #0 : ()
->   %217 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%215) : usize
->   %218 = LoanClose %216 : ()
->   %219 = LoanEnd [%215] : ()
->   %220 = Drop [$7] : ()
->   %221 = Break L1 "" : never
->   %222 = Block - : string
->   %223 = Scope %222 [] : string
->   %224 = Call std/testing/assert_equal[usize] (%217, 0:usize, %223) : ()
+>   %214 = Ref local [*$7 .owned] : &UniqList[usize]
+>   %215 = LoanBegin %214 #0 : ()
+>   %216 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%214) : usize
+>   %217 = LoanClose %215 : ()
+>   %218 = LoanEnd [%214] : ()
+>   %219 = Drop [$7] : ()
+>   %220 = Break L1 "" : never
+>   %221 = Block - : string
+>   %222 = Scope %221 [] : string
+>   %223 = Call std/testing/assert_equal[usize] (%216, 0:usize, %222) : ()
     assert_equal(*seen, +6, reason="the shared box retains its native payload until the last alias")
->   %225 = Read copy [*$1] : i32
->   %226 = Store [$8] %225 : ()
->   %227 = Store [$9] 6:i32 : ()
->   %228 = Store [$10] "the shared box retains its native payload until the last alias" : ()
->   %229 = Read copy [$8] : i32
->   %230 = Read copy [$9] : i32
->   %231 = Read move [$10] : string
->   %232 = Intrinsic Empty [] : ()
->   %233 = Call std/testing/check_equal[i32] (%229, %230, %231) : ()
->   %234 = Break L0 - : never
->   %235 = Block - : ()
->   %236 = Scope %235 [] : ()
->   %237 = Drop [$1] : ()
+>   %224 = Read copy [*$1] : i32
+>   %225 = Store [$8] %224 : ()
+>   %226 = Store [$9] 6:i32 : ()
+>   %227 = Store [$10] "the shared box retains its native payload until the last alias" : ()
+>   %228 = Read copy [$8] : i32
+>   %229 = Read copy [$9] : i32
+>   %230 = Read move [$10] : string
+>   %231 = Intrinsic Empty [] : ()
+>   %232 = Call std/testing/check_equal[i32] (%228, %229, %230) : ()
+>   %233 = Break L0 - : never
+>   %234 = Block - : ()
+>   %235 = Scope %234 [] : ()
+>   %236 = Drop [$1] : ()
 >   exit sub 1 drops [$2]
 >   storage sub 0: $0 cell, $2 cell, $4 slot, $5 cell
 >   storage sub 1: $0 cell, $2 cell, $4 cell, $5 cell
@@ -743,42 +742,42 @@ fn empty_controls() -> void:
 >   local $0 value: EmptyResource [param] value
 >     uses $0: none
 >   local $1 inspect: closure fn(EmptyResource) -> usize [:= read assigned] value
->     uses $1: %33 -> %34 lend last
+>     uses $1: %33 -> %34 consume last
 >   local $2 $ref: i32 [read assigned captured captured-assigned] place
 >   local $3 seen: *mut i32 [:= read assigned] value
->     uses $3: %59 -> %114 consume, %141 lend last
+>     uses $3: %58 -> %113 consume, %140 lend last
 >   local $4 $ref: List[string] [read assigned captured captured-assigned] place
 >   local $5 label: string [:= read assigned] value
->     uses $5: %69 -> %120 consume, %156 consume last
+>     uses $5: %68 -> %119 consume, %155 consume last
 >   local $6 owned: UniqList[usize] [read assigned captured captured-assigned] place
 >   local $8 expected: string [read] value
->     uses $8: %154 -> %158 consume last
+>     uses $8: %153 -> %157 consume last
 >   local $9 reason: string [read] value
->     uses $9: %155 -> %160 consume last
+>     uses $9: %154 -> %159 consume last
 >   local $10 actual: i32 [read] value
->     uses $10: %142 -> %145 lend last
+>     uses $10: %141 -> %144 lend last
 >   local $11 expected: i32 [read] value
->     uses $11: %143 -> %146 lend last
+>     uses $11: %142 -> %145 lend last
 >   local $12 reason: string [read] value
->     uses $12: %144 -> %147 consume last
+>     uses $12: %143 -> %146 consume last
 >   local $13 actual: usize [read] value
->     uses $13: %130 -> %133 lend last
+>     uses $13: %129 -> %132 lend last
 >   local $14 expected: usize [read] value
->     uses $14: %131 -> %134 lend last
+>     uses $14: %130 -> %133 lend last
 >   local $15 reason: string [read] value
->     uses $15: %132 -> %135 consume last
+>     uses $15: %131 -> %134 consume last
 >   local $19 self: &mut UniqList[usize] [read] value
->     uses $19: %78 -> %80 consume, %84 lend, %91 lend, %97 lend, %107 lend last
+>     uses $19: %77 -> %79 consume, %83 lend, %90 lend, %96 lend, %106 lend last
 >   local $20 value: usize [read] value
->     uses $20: %79 -> %103 consume last
+>     uses $20: %78 -> %102 consume last
 >   local $21 size: usize [:= read assigned] value
->     uses $21: %83 -> %89 lend, %92 lend, %99 lend, %105 lend last
+>     uses $21: %82 -> %88 lend, %91 lend, %98 lend, %104 lend last
 >   local $22 actual: usize [read] value
->     uses $22: %45 -> %48 lend last
+>     uses $22: %44 -> %47 lend last
 >   local $23 expected: usize [read] value
->     uses $23: %46 -> %49 lend last
+>     uses $23: %45 -> %48 lend last
 >   local $24 reason: string [read] value
->     uses $24: %47 -> %50 consume last
+>     uses $24: %46 -> %49 consume last
 >   local $28 actual: usize [read] value
 >     uses $28: %8 -> %11 lend last
 >   local $29 expected: usize [read] value
@@ -795,10 +794,10 @@ fn empty_controls() -> void:
 >   %4 = Block - : string
 >   %5 = Scope %4 [] : string
 >   %6 = Call std/testing/assert_equal[usize] (%2, 0:usize, %5) : ()
->   %56 = Box #2 #1 : ()
->   %63 = Box #4 #0 : ()
->   %74 = Box #6 #0 : ()
->   %166 = Block - : ()
+>   %55 = Box #2 #1 : ()
+>   %62 = Box #4 #0 : ()
+>   %73 = Box #6 #0 : ()
+>   %165 = Block - : ()
     assert_equal(empty_drops, 1, reason="a named callback drops its zero-leaf owner once")
 >   %7 = Read copy [@std/rt_tests.stage_case/empty_drops] : usize
 >   %8 = Store [$28] %7 : ()
@@ -832,149 +831,148 @@ fn empty_controls() -> void:
 >   %34 = Read move [$1] : closure fn(EmptyResource) -> usize
 >   %35 = Intrinsic Empty [] : ()
 >   %36 = Coerce %34 [ClosureToFn -] : fn(EmptyResource) -> usize
->   %37 = Drop [%34] : ()
->   %38 = NewStruct [] : EmptyResource
->   %39 = Call std/rt_tests.stage_case/read_empty[] (%36, %38) : usize
->   %39 keeps %36
->   %40 = Break L7 "" : never
->   %41 = Block - : string
->   %42 = Scope %41 [] : string
->   %43 = Call std/testing/assert_equal[usize] (%39, 0:usize, %42) : ()
+>   %37 = NewStruct [] : EmptyResource
+>   %38 = Call std/rt_tests.stage_case/read_empty[] (%36, %37) : usize
+>   %38 keeps %36
+>   %39 = Break L7 "" : never
+>   %40 = Block - : string
+>   %41 = Scope %40 [] : string
+>   %42 = Call std/testing/assert_equal[usize] (%38, 0:usize, %41) : ()
     assert_equal(empty_drops, 2, reason="a literal callback drops its zero-leaf owner once")
->   %44 = Read copy [@std/rt_tests.stage_case/empty_drops] : usize
->   %45 = Store [$22] %44 : ()
->   %46 = Store [$23] 2:usize : ()
->   %47 = Store [$24] "a literal callback drops its zero-leaf owner once" : ()
->   %48 = Read copy [$22] : usize
->   %49 = Read copy [$23] : usize
->   %50 = Read move [$24] : string
->   %51 = Intrinsic Empty [] : ()
->   %52 = Call std/testing/check_equal[usize] (%48, %49, %50) : ()
->   %53 = Break L6 - : never
->   %54 = Block - : ()
->   %55 = Scope %54 [] : ()
+>   %43 = Read copy [@std/rt_tests.stage_case/empty_drops] : usize
+>   %44 = Store [$22] %43 : ()
+>   %45 = Store [$23] 2:usize : ()
+>   %46 = Store [$24] "a literal callback drops its zero-leaf owner once" : ()
+>   %47 = Read copy [$22] : usize
+>   %48 = Read copy [$23] : usize
+>   %49 = Read move [$24] : string
+>   %50 = Intrinsic Empty [] : ()
+>   %51 = Call std/testing/check_equal[usize] (%47, %48, %49) : ()
+>   %52 = Break L6 - : never
+>   %53 = Block - : ()
+>   %54 = Scope %53 [] : ()
     seen := box(+0)
->   %57 = Store [$2] 0:i32 : ()
->   %58 = Ref take mut [$2] : *mut i32
->   %59 = Store [$3] %58 : ()
+>   %56 = Store [$2] 0:i32 : ()
+>   %57 = Ref take mut [$2] : *mut i32
+>   %58 = Store [$3] %57 : ()
     label := ["ke", "pt"].join("")
->   %60 = Coerce "ke" [Identity -] : string
->   %61 = Retain %60 Value #0 : ()
->   %62 = NewList - [%60 "pt"] : List[string]
->   %64 = Store [$4] %62 : ()
->   %65 = Ref local frame [$4] : &List[string]
->   %66 = Call std/collections.list/impl[T < Display] List[T].join[string] (%65, "") : string
->   %67 = LoanEnd [%65] : ()
->   %68 = Drop [$4] : ()
->   %69 = Store [$5] %66 : ()
+>   %59 = Coerce "ke" [Identity -] : string
+>   %60 = Retain %59 Value #0 : ()
+>   %61 = NewList - [%59 "pt"] : List[string]
+>   %63 = Store [$4] %61 : ()
+>   %64 = Ref local frame [$4] : &List[string]
+>   %65 = Call std/collections.list/impl[T < Display] List[T].join[string] (%64, "") : string
+>   %66 = LoanEnd [%64] : ()
+>   %67 = Drop [$4] : ()
+>   %68 = Store [$5] %65 : ()
     let mut owned: UniqList[usize] = UniqList::new()
->   %70 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
->   %71 = Break L5 %70 : never
->   %72 = Block - : UniqList[usize]
->   %73 = Scope %72 [] : UniqList[usize]
->   %75 = Store [$6] %73 : ()
->   %76 = FlagSet [$6] #35 : ()
+>   %69 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].with_capacity[usize] (0:usize) : UniqList[usize]
+>   %70 = Break L5 %69 : never
+>   %71 = Block - : UniqList[usize]
+>   %72 = Scope %71 [] : UniqList[usize]
+>   %74 = Store [$6] %72 : ()
+>   %75 = FlagSet [$6] #35 : ()
     owned.push(23)
->   %77 = Ref mut local frame [$6] : &mut UniqList[usize]
->   %78 = Store [$19] %77 : ()
->   %79 = Store [$20] 23:usize : ()
->   %80 = Read borrow [$19] : &mut UniqList[usize]
->   %81 = Coerce %80 [Weaken -] : &UniqList[usize]
->   %82 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%81) : usize
->   %83 = Store [$21] %82 : ()
->   %84 = Ref local [*$19 .buffer] : &Buffer[usize]
->   %85 = LoanBegin %84 #0 : ()
->   %86 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[usize] (%84) : usize
->   %87 = LoanClose %85 : ()
->   %88 = LoanEnd [%84] : ()
->   %89 = Read copy [$21] : usize
->   %90 = Prim Le [%86 %89] : bool
->   %91 = Read borrow [$19] : &mut UniqList[usize]
->   %92 = Read copy [$21] : usize
->   %93 = Prim Add [%92 1:usize] : usize
->   %94 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[usize] (%91, %93) : ()
->   %95 = Block - : ()
->   %96 = If %90 [%95 -] : ()
->   %97 = Ref local [*$19 .buffer] : &Buffer[usize]
->   %98 = LoanBegin %97 #0 : ()
->   %99 = Read copy [$21] : usize
->   %100 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[usize] (%97, %99) : Ptr[usize]
->   %101 = LoanClose %98 : ()
->   %102 = LoanEnd [%97] : ()
->   %103 = Read copy [$20] : usize
->   %104 = Store [ptr %100] %103 : ()
->   %105 = Read copy [$21] : usize
->   %106 = Prim Add [%105 1:usize] : usize
->   %107 = Store [*$19 .len] %106 : ()
->   %108 = Break L4 - : never
->   %109 = Block - : ()
->   %110 = Scope %109 [] : ()
->   %111 = LoanEnd [$19] : ()
+>   %76 = Ref mut local frame [$6] : &mut UniqList[usize]
+>   %77 = Store [$19] %76 : ()
+>   %78 = Store [$20] 23:usize : ()
+>   %79 = Read borrow [$19] : &mut UniqList[usize]
+>   %80 = Coerce %79 [Weaken -] : &UniqList[usize]
+>   %81 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].len[usize] (%80) : usize
+>   %82 = Store [$21] %81 : ()
+>   %83 = Ref local [*$19 .buffer] : &Buffer[usize]
+>   %84 = LoanBegin %83 #0 : ()
+>   %85 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].capacity[usize] (%83) : usize
+>   %86 = LoanClose %84 : ()
+>   %87 = LoanEnd [%83] : ()
+>   %88 = Read copy [$21] : usize
+>   %89 = Prim Le [%85 %88] : bool
+>   %90 = Read borrow [$19] : &mut UniqList[usize]
+>   %91 = Read copy [$21] : usize
+>   %92 = Prim Add [%91 1:usize] : usize
+>   %93 = Call std/collections.uniq_list/impl[T < ?Copy] UniqList[T].reserve_for[usize] (%90, %92) : ()
+>   %94 = Block - : ()
+>   %95 = If %89 [%94 -] : ()
+>   %96 = Ref local [*$19 .buffer] : &Buffer[usize]
+>   %97 = LoanBegin %96 #0 : ()
+>   %98 = Read copy [$21] : usize
+>   %99 = Call std/rt.memory/impl[T < ?Copy] Buffer[T].at[usize] (%96, %98) : Ptr[usize]
+>   %100 = LoanClose %97 : ()
+>   %101 = LoanEnd [%96] : ()
+>   %102 = Read copy [$20] : usize
+>   %103 = Store [ptr %99] %102 : ()
+>   %104 = Read copy [$21] : usize
+>   %105 = Prim Add [%104 1:usize] : usize
+>   %106 = Store [*$19 .len] %105 : ()
+>   %107 = Break L4 - : never
+>   %108 = Block - : ()
+>   %109 = Scope %108 [] : ()
+>   %110 = LoanEnd [$19] : ()
     assert_equal(
->   %125 = Break L3 "" : never
->   %126 = Block - : string
->   %127 = Scope %126 [] : string
->   %128 = Call std/testing/assert_equal[usize] (%124, 5:usize, %127) : ()
+>   %124 = Break L3 "" : never
+>   %125 = Block - : string
+>   %126 = Scope %125 [] : string
+>   %127 = Call std/testing/assert_equal[usize] (%123, 5:usize, %126) : ()
         read_spread(
->   %124 = Call std/rt_tests.stage_case/read_spread[(EmptyResource, Resource, (), string, EmptyResource)] (%112, %123) : usize
->   %124 keeps %112
+>   %123 = Call std/rt_tests.stage_case/read_spread[(EmptyResource, Resource, (), string, EmptyResource)] (%111, %122) : usize
+>   %123 keeps %111
             mixed_size,
->   %112 = ItemRef #137 [..] : fn(EmptyResource, Resource, (), string, EmptyResource) -> usize
+>   %111 = ItemRef #137 [..] : fn(EmptyResource, Resource, (), string, EmptyResource) -> usize
             (EmptyResource {}, Resource { seen: seen, owned: owned }, (), label, EmptyResource {}),
->   %113 = NewStruct [] : EmptyResource
->   %114 = Read copy [$3] : *mut i32
->   %115 = Retain %114 Value #0 : ()
->   %116 = FlagClear [$6] #35 : ()
->   %117 = Read move [$6] : UniqList[usize]
->   %118 = Intrinsic Empty [] : ()
->   %119 = NewStruct [%114 %117] : Resource
->   %120 = Read copy [$5] : string
->   %121 = Retain %120 Value #0 : ()
->   %122 = NewStruct [] : EmptyResource
->   %123 = NewTuple - [%113 %119 - %120 %122] : (EmptyResource, Resource, (), string, EmptyResource)
+>   %112 = NewStruct [] : EmptyResource
+>   %113 = Read copy [$3] : *mut i32
+>   %114 = Retain %113 Value #0 : ()
+>   %115 = FlagClear [$6] #35 : ()
+>   %116 = Read move [$6] : UniqList[usize]
+>   %117 = Intrinsic Empty [] : ()
+>   %118 = NewStruct [%113 %116] : Resource
+>   %119 = Read copy [$5] : string
+>   %120 = Retain %119 Value #0 : ()
+>   %121 = NewStruct [] : EmptyResource
+>   %122 = NewTuple - [%112 %118 - %119 %121] : (EmptyResource, Resource, (), string, EmptyResource)
         ),
         5,
     )
     assert_equal(empty_drops, 4, reason="both zero-leaf spread owners drop once")
->   %129 = Read copy [@std/rt_tests.stage_case/empty_drops] : usize
->   %130 = Store [$13] %129 : ()
->   %131 = Store [$14] 4:usize : ()
->   %132 = Store [$15] "both zero-leaf spread owners drop once" : ()
->   %133 = Read copy [$13] : usize
->   %134 = Read copy [$14] : usize
->   %135 = Read move [$15] : string
->   %136 = Intrinsic Empty [] : ()
->   %137 = Call std/testing/check_equal[usize] (%133, %134, %135) : ()
->   %138 = Break L2 - : never
->   %139 = Block - : ()
->   %140 = Scope %139 [] : ()
+>   %128 = Read copy [@std/rt_tests.stage_case/empty_drops] : usize
+>   %129 = Store [$13] %128 : ()
+>   %130 = Store [$14] 4:usize : ()
+>   %131 = Store [$15] "both zero-leaf spread owners drop once" : ()
+>   %132 = Read copy [$13] : usize
+>   %133 = Read copy [$14] : usize
+>   %134 = Read move [$15] : string
+>   %135 = Intrinsic Empty [] : ()
+>   %136 = Call std/testing/check_equal[usize] (%132, %133, %134) : ()
+>   %137 = Break L2 - : never
+>   %138 = Block - : ()
+>   %139 = Scope %138 [] : ()
     assert_equal(*seen, +1, reason="the mixed spread transfers its unique resource once")
->   %141 = Read copy [*$3] : i32
->   %142 = Store [$10] %141 : ()
->   %143 = Store [$11] 1:i32 : ()
->   %144 = Store [$12] "the mixed spread transfers its unique resource once" : ()
->   %145 = Read copy [$10] : i32
->   %146 = Read copy [$11] : i32
->   %147 = Read move [$12] : string
->   %148 = Intrinsic Empty [] : ()
->   %149 = Call std/testing/check_equal[i32] (%145, %146, %147) : ()
->   %150 = Break L1 - : never
->   %151 = Block - : ()
->   %152 = Scope %151 [] : ()
->   %153 = Drop [$3] : ()
+>   %140 = Read copy [*$3] : i32
+>   %141 = Store [$10] %140 : ()
+>   %142 = Store [$11] 1:i32 : ()
+>   %143 = Store [$12] "the mixed spread transfers its unique resource once" : ()
+>   %144 = Read copy [$10] : i32
+>   %145 = Read copy [$11] : i32
+>   %146 = Read move [$12] : string
+>   %147 = Intrinsic Empty [] : ()
+>   %148 = Call std/testing/check_equal[i32] (%144, %145, %146) : ()
+>   %149 = Break L1 - : never
+>   %150 = Block - : ()
+>   %151 = Scope %150 [] : ()
+>   %152 = Drop [$3] : ()
     assert_equal(label, "kept", reason="the Copy spread field keeps its caller's count")
->   %154 = Store [$8] "kept" : ()
->   %155 = Store [$9] "the Copy spread field keeps its caller's count" : ()
->   %156 = Read move [$5] : string
->   %157 = Intrinsic Empty [] : ()
->   %158 = Read move [$8] : string
->   %159 = Intrinsic Empty [] : ()
->   %160 = Read move [$9] : string
->   %161 = Intrinsic Empty [] : ()
->   %162 = Call std/testing/check_equal[string] (%156, %158, %160) : ()
->   %163 = Break L0 - : never
->   %164 = Block - : ()
->   %165 = Scope %164 [] : ()
+>   %153 = Store [$8] "kept" : ()
+>   %154 = Store [$9] "the Copy spread field keeps its caller's count" : ()
+>   %155 = Read move [$5] : string
+>   %156 = Intrinsic Empty [] : ()
+>   %157 = Read move [$8] : string
+>   %158 = Intrinsic Empty [] : ()
+>   %159 = Read move [$9] : string
+>   %160 = Intrinsic Empty [] : ()
+>   %161 = Call std/testing/check_equal[string] (%155, %157, %159) : ()
+>   %162 = Break L0 - : never
+>   %163 = Block - : ()
+>   %164 = Scope %163 [] : ()
 >   exit sub 1 drops [$0]
 >   storage sub 0: $2 cell, $4 slot, $6 slot
 >   storage sub 1: $2 cell, $4 cell, $6 cell

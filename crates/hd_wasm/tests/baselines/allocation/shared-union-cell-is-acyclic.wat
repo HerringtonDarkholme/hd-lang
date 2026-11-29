@@ -82,8 +82,6 @@
       i32.const -2147483646
       call $rt:new/class-1
       local.set $seed
-      local.get $t0
-      call $rt:retain_known
       local.get $seed
       local.get $t1
       i32.store $heap
@@ -91,12 +89,6 @@
       local.get $t0
       i32.store $heap offset=4
     ;; 9 |     let value: Choice = ._0(seed)
-      local.get $t0
-      call $rt:release_ref'2
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $value
       call $rt:release_ref'2
     end

@@ -72,33 +72,11 @@
           i32.const 1
           call $rt:new/class-1'2
           local.tee $t1
-          local.get $i
-          if
-            local.get $i
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $i
-              call $rt:retain_known
-            end
-          end
           local.get $step.0
           i32.store $heap
           local.get $t1
           local.get $i
           i32.store $heap offset=4
-          local.get $i
-          if
-            local.get $i
-            i32.const 8
-            i32.sub
-            i32.load $heap
-            if
-              local.get $i
-              call $rt:release_ref
-            end
-          end
           local.get $f
           if
             local.get $f

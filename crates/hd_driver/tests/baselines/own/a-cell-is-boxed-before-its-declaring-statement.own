@@ -410,7 +410,7 @@ fn maker(n: i32) -> fn() -> string:
 >     uses $0: entry -> %0 lend last
 >   local $1 s: string [read assigned captured captured-assigned] place
 >   local $2 bump: closure fn() -> string [:= read assigned] value
->     uses $2: %82 -> %83 lend last
+>     uses $2: %82 -> %83 consume last
 >   local $3 result: string [read] value
 >     uses $3: %52 -> %55 lend last
 >   local $4 offset: usize [read] value
@@ -431,8 +431,8 @@ fn maker(n: i32) -> fn() -> string:
 >   %1 = Prim Gt [%0 1:i32] : bool
 >   %7 = If %1 [%6 -] : ()
 >   %8 = Box #1 #1 : ()
->   %87 = Drop [$1] : ()
->   %88 = Block %85 : fn() -> string
+>   %86 = Drop [$1] : ()
+>   %87 = Block %85 : fn() -> string
         return fn() -> string: "early"
 >   %2 = Block "early" : string
 >   %3 = Closure #1 : fn() -> string
@@ -521,7 +521,6 @@ fn maker(n: i32) -> fn() -> string:
 >   %83 = Read move [$2] : closure fn() -> string
 >   %84 = Intrinsic Empty [] : ()
 >   %85 = Coerce %83 [ClosureToFn -] : fn() -> string
->   %86 = Drop [%83] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 2 drops [$1]
 >   storage sub 0: $1 cell

@@ -1386,6 +1386,15 @@ impl Body {
         Some(end - 3)
     }
 
+    /// Whether instruction `i` coerces a value of a closure's own type to
+    /// its signature's function value (`fn.closure.coerce`), which takes
+    /// the value and its counts.
+    #[must_use]
+    pub fn closure_to_fn(&self, i: usize) -> bool {
+        self.tags.get(i) == Some(&Tag::Coerce)
+            && self.extra.get(self.data[i][1] as usize + 1) == Some(&(Coercion::ClosureToFn as u32))
+    }
+
     /// The checked `(required key K, whole supplier H)` recipe of a row
     /// adapter. The list's type words are metadata, never value operands.
     #[must_use]

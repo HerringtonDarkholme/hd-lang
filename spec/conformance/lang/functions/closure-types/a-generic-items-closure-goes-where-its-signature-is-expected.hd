@@ -1,0 +1,46 @@
+# test: a generic item's closure coerced to its signature's fn type is called through it, in every instance
+# Spec 07 Closure Types: fn.closure.coerce.
+# expect-stdout: (q)
+# expect-stdout: (7)
+# expect-stdout: [q]
+# expect-stdout: 3
+# expect-stdout: (m)
+# expect-stdout: <n>|<n>
+# expect-stdout: 9
+fn call(f: fn() -> string) -> string:
+    f()
+
+fn both[V < Display & 'static](v: V) -> string:
+    g := fn(): "($v)"
+    call(g)
+
+fn twice[V < Display & 'static](v: V) -> string:
+    g := fn(): "<$v>"
+    a := call(g)
+    "$a|${call(g)}"
+
+fn plain[V](v: V) -> i32:
+    g := fn() -> i32: 3
+    let h: fn() -> i32 = g
+    h()
+
+struct Box[T]:
+    value: T
+
+impl[T < Display & 'static] Box[T]:
+    fn show(self) -> string:
+        value := self.value
+        call(fn(): "[$value]")
+
+fn mono(v: string) -> string:
+    g := fn(): "($v)"
+    call(g)
+
+pub fn main() -> void $ Console:
+    println(both("q"))
+    println(both(+7))
+    println(Box { value: "q" }.show())
+    println("${plain(true)}")
+    println(mono("m"))
+    println(twice("n"))
+    println("${plain("x") * 3}")

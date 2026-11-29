@@ -23,5 +23,3 @@ fn keep(xs: List[i64], name: string) -> (Bag, List[List[i64]], fn() -> usize, Li
 >   release List[i64] (last use)
 >   retain List[i64] (stored)
     (bag, rows, count, xs)
->   retain app.main.keep#closure1 [1] (conservative: Coerce)
->   release app.main.keep#closure1 [1] (last use)

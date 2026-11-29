@@ -162,8 +162,10 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
         layouts[0] = L::One(Word::Value(Role::Lend));
     }
     // Same-value coercions transfer the count; a row adapter owns its
-    // original callable in its new environment. Its evidence is opaque.
-    if b.same_value_coercion(i) || b.row_adaptation(i).is_some() {
+    // original callable in its new environment, as a closure's function
+    // value owns the closure's value (`fn.closure.coerce`). Its evidence
+    // is opaque.
+    if b.same_value_coercion(i) || b.row_adaptation(i).is_some() || b.closure_to_fn(i) {
         layouts[0] = L::One(Word::Value(Role::Consume));
     }
     for k in if tag == Tag::NewTuple { [1, 0] } else { [0, 1] } {
