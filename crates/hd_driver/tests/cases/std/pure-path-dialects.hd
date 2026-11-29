@@ -1,0 +1,51 @@
+# @dump: tests
+# @build: dev | checked | release | release checked
+use std.path.Path
+use std.path.posix
+use std.path.windows
+
+tests:
+    it("explicit path dialects do not consult the host OS"):
+        assert_equal(posix.is_absolute(Path("C:/a")), false)
+        assert_equal(windows.is_absolute(Path("C:/a")), true)
+        assert_equal(posix.is_absolute(Path("/a")), true)
+        assert_equal(windows.is_absolute(Path("/a")), false)
+        assert_equal(posix.join(Path("C:"), "a"), Path("C:/a"))
+        assert_equal(windows.join(Path("C:"), "a"), Path("C:a"))
+        assert_equal(windows.join(Path("C:/a"), "/b"), Path("C:/b"))
+
+    it("both modules expose the complete pure path family"):
+        for windows_dialect in [false, true]:
+            path := Path("a/b.txt")
+            if windows_dialect:
+                assert_equal(windows.parent(path), .Some(Path("a")))
+                assert_equal(windows.file_name(path), .Some("b.txt"))
+                assert_equal(windows.extension(path), .Some("txt"))
+                assert_equal(windows.file_stem(path), .Some("b"))
+                assert_equal(windows.with_extension(path, "md"), Path("a/b.md"))
+                assert_equal(windows.strip_prefix(path, Path("a")), .Some(Path("b.txt")))
+                assert_equal(windows.relative_to(Path("a/c"), Path("a/b")), .Some(Path("..\\c")))
+            else:
+                assert_equal(posix.parent(path), .Some(Path("a")))
+                assert_equal(posix.file_name(path), .Some("b.txt"))
+                assert_equal(posix.extension(path), .Some("txt"))
+                assert_equal(posix.file_stem(path), .Some("b"))
+                assert_equal(posix.with_extension(path, "md"), Path("a/b.md"))
+                assert_equal(posix.strip_prefix(path, Path("a")), .Some(Path("b.txt")))
+                assert_equal(posix.relative_to(Path("a/c"), Path("a/b")), .Some(Path("../c")))
+
+    it("Windows roots remain distinct during lexical operations"):
+        assert_equal(
+            windows.normalize(Path("//server/share/a/../../b")),
+            Path("\\\\server\\share\\b"),
+        )
+        assert_equal(windows.strip_prefix(Path("C:/a/b"), Path("c:\\a")), .Some(Path("b")))
+        assert_equal(windows.relative_to(Path("C:/a"), Path("D:/a")), .None)
+        assert_equal(windows.relative_to(Path("C:a"), Path("C:/a")), .None)
+        assert_equal(windows.file_name(Path("\\\\?\\C:\\a/b")), .Some("a/b"))
+
+    it("long lexical cleanup is iterative in both dialects"):
+        for count in [1000, 10000]:
+            path := Path("a/../".repeat(count) + "last")
+            assert_equal(posix.normalize(path), Path("last"))
+            assert_equal(windows.normalize(path), Path("last"))

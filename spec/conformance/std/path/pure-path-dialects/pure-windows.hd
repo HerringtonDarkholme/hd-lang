@@ -1,0 +1,136 @@
+# test: the explicit windows dialect is independent of the host.
+# Spec: std-path.pure.windows, std-path.lexical.normalize, std-path.lexical.relative-to.
+# Rules: std-path.pure.windows, std-path.pure.requirements, std-path.pure.join,
+# std-path.pure.parent, std-path.pure.file-name, std-path.pure.extension,
+# std-path.pure.file-stem, std-path.pure.with-extension, std-path.pure.is-absolute,
+# std-path.pure.normalize, std-path.pure.strip-prefix, std-path.pure.relative-to,
+# std-path.lexical.normalize, std-path.lexical.normalize.root,
+# std-path.lexical.normalize.windows, std-path.lexical.normalize.windows.relative,
+# std-path.lexical.normalize.windows.namespace, std-path.lexical.strip-prefix,
+# std-path.lexical.strip-prefix.result, std-path.lexical.strip-prefix.empty,
+# std-path.lexical.relative-to, std-path.lexical.relative-to.none,
+# std-path.lexical.relative-to.result, std-path.lexical.cost, std-path.windows.separator,
+# std-path.windows.drive, std-path.windows.unc, std-path.windows.namespaces,
+# std-path.windows.absolute, std-path.windows.components, std-path.windows.join.prefix,
+# std-path.windows.join.root, std-path.windows.join.relative,
+# std-path.windows.join.verbatim, std-path.windows.parent, std-path.windows.parent.none,
+# std-path.windows.file-name, std-path.windows.file-parts, std-path.windows.with-extension,
+# std-path.windows.prefix-equality.
+use std.path.Path
+use std.path.windows
+
+tests:
+    it("drive and UNC roots have consistent absolute and join rules"):
+        for (text, expected) in [
+            ("C:/a", true),
+            ("c:\\a", true),
+            ("C:a", false),
+            ("/a", false),
+            ("\\\\server\\share", true),
+            ("//server/share/a", true),
+            ("a", false),
+        ]:
+            assert_equal(windows.is_absolute(Path(text)), expected)
+        assert_equal(windows.join(Path("C:\\a"), "\\b"), Path("C:\\b"))
+        assert_equal(windows.join(Path("C:"), "a"), Path("C:a"))
+        assert_equal(windows.join(Path("C:\\a"), "D:b"), Path("D:b"))
+        assert_equal(windows.join(Path("\\\\server\\share\\a"), "/b"), Path("\\\\server\\share/b"))
+
+    it("normalization retains drives, shares and unresolved parents"):
+        for (text, expected) in [
+            ("", "."),
+            ("C:", "C:."),
+            ("C:/a/../b", "C:\\b"),
+            ("C:../../a", "C:..\\..\\a"),
+            ("\\..\\a", "\\a"),
+            ("//server/share/a/../../b", "\\\\server\\share\\b"),
+            ("a\\b/../c", "a\\c"),
+            ("a/../c:x", ".\\c:x"),
+            ("\\a\\..\\??\\c:\\x", "\\.\\??\\c:\\x"),
+        ]:
+            result := windows.normalize(Path(text))
+            assert_equal(result, Path(expected))
+            assert_equal(windows.normalize(result), result)
+
+    it("file operations recognize both separators and preserve prefix boundaries"):
+        assert_equal(windows.parent(Path("C:\\a/b/.")), .Some(Path("C:\\a")))
+        assert_equal(windows.parent(Path("C:a")), .Some(Path("C:")))
+        assert_equal(windows.parent(Path("C:\\")), .None)
+        assert_equal(windows.file_name(Path("\\\\server\\share")), .None)
+        assert_equal(windows.extension(Path("C:\\a.tar.gz")), .Some("gz"))
+        assert_equal(windows.file_stem(Path("C:\\a.tar.gz")), .Some("a.tar"))
+        assert_equal(windows.with_extension(Path("C:\\a.txt/./"), "md"), Path("C:\\a.md"))
+
+    it("relative paths compare roots and whole components"):
+        assert_equal(windows.strip_prefix(Path("C:\\a/bc"), Path("C:/a/b")), .None)
+        assert_equal(windows.strip_prefix(Path("C:\\a/b//c/."), Path("c:/a")), .Some(Path("b//c")))
+        assert_equal(windows.relative_to(Path("C:\\a/c"), Path("c:/a/b")), .Some(Path("..\\c")))
+        assert_equal(windows.relative_to(Path("C:a"), Path("C:\\a")), .None)
+        assert_equal(windows.relative_to(Path("C:\\a"), Path("D:\\a")), .None)
+        assert_equal(windows.relative_to(Path("a"), Path("..\\b")), .None)
+        assert_equal(windows.relative_to(Path("a/c:x"), Path("a")), .Some(Path(".\\c:x")))
+
+    it("namespace prefixes and non-ASCII components stay intact"):
+        assert_equal(windows.is_absolute(Path("\\\\?\\C:")), true)
+        assert_equal(
+            windows.join(Path("\\\\?\\C:\\base"), "a/b/../c"),
+            Path("\\\\?\\C:\\base\\a\\c"),
+        )
+        assert_equal(windows.join(Path("\\\\?\\C:\\base"), "/a/../b"), Path("\\\\?\\C:\\b"))
+        assert_equal(windows.is_absolute(Path("\\\\?\\C:\\a")), true)
+        assert_equal(windows.is_absolute(Path("\\\\?\\UNC\\server\\share\\a")), true)
+        assert_equal(windows.is_absolute(Path("\\\\.\\COM42")), true)
+        assert_equal(windows.file_name(Path("\\\\?\\C:\\a/b")), .Some("a/b"))
+        assert_equal(windows.file_name(Path("\\\\?\\C:\\.")), .None)
+        assert_equal(windows.file_name(Path("\\\\?\\C:\\..")), .None)
+        assert_equal(windows.with_extension(Path("\\\\?\\C:\\."), "txt"), Path("\\\\?\\C:\\."))
+        assert_equal(
+            windows.parent(Path("\\\\?\\UNC\\server\\share\\a")),
+            .Some(Path("\\\\?\\UNC\\server\\share\\")),
+        )
+        assert_equal(windows.normalize(Path("C:/資料/../文書/é.txt")), Path("C:\\文書\\é.txt"))
+        assert_equal(windows.file_stem(Path("C:/文書/é.txt")), .Some("é"))
+        assert_equal(
+            windows.strip_prefix(Path("C:/文書/é.txt"), Path("c:\\文書")),
+            .Some(Path("é.txt")),
+        )
+
+    it("wide component sequences use an explicit cleanup stack"):
+        for count in [1000, 10000]:
+            text := "a/../".repeat(count) + "last"
+            assert_equal(windows.normalize(Path(text)), Path("last"))
+            unresolved := "../".repeat(count) + "last"
+            assert_equal(windows.normalize(Path(unresolved)), Path(unresolved.replace("/", "\\")))
+
+    it("prefix matching distinguishes shares and verbatim namespaces"):
+        assert_equal(
+            windows.strip_prefix(Path("//srv/share/a"), Path("\\\\srv\\share")),
+            .Some(Path("a")),
+        )
+        assert_equal(windows.strip_prefix(Path("//srv/Share/a"), Path("\\\\srv\\share")), .None)
+        assert_equal(windows.strip_prefix(Path("\\\\?\\C:\\a"), Path("C:\\")), .None)
+        assert_equal(
+            windows.relative_to(Path("//srv/share/b"), Path("\\\\srv\\share\\a")),
+            .Some(Path("..\\b")),
+        )
+        assert_equal(windows.is_absolute(Path("9:/a")), false)
+
+    it("Windows file helpers preserve dotfile and no-file-name cases"):
+        assert_equal(windows.extension(Path("C:\\.bashrc")), .None)
+        assert_equal(windows.file_stem(Path("C:\\.bashrc")), .Some(".bashrc"))
+        assert_equal(windows.with_extension(Path("C:\\.bashrc"), "bak"), Path("C:\\.bashrc.bak"))
+        assert_equal(windows.extension(Path("C:a.")), .Some(""))
+        assert_equal(windows.file_stem(Path("C:a.")), .Some("a"))
+        assert_equal(windows.file_name(Path("C:a\\..")), .None)
+        assert_equal(windows.extension(Path("C:a\\..")), .None)
+        assert_equal(windows.file_stem(Path("C:a\\..")), .None)
+        assert_equal(windows.with_extension(Path("C:a\\.."), "x"), Path("C:a\\.."))
+
+    it("prefix comparison handles empty and equal paths"):
+        assert_equal(windows.strip_prefix(Path("C:/a"), Path("")), .Some(Path("C:/a")))
+        assert_equal(windows.strip_prefix(Path("C:/a"), Path("c:\\a")), .Some(Path("")))
+        assert_equal(windows.strip_prefix(Path("C:a"), Path("C:/a")), .None)
+        assert_equal(windows.strip_prefix(Path(""), Path("")), .Some(Path("")))
+        assert_equal(windows.relative_to(Path(""), Path("")), .Some(Path(".")))
+        assert_equal(windows.relative_to(Path("C:/a"), Path("c:\\a")), .Some(Path(".")))
+        assert_equal(windows.is_absolute(Path("\\\\server")), false)

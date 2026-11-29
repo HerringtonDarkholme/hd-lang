@@ -7,7 +7,8 @@ over the language tier:
 
 - the `Path` type that the file system traits take;
 - the `Parse` implementation that reads a `Path` from text;
-- the text operations `join`, `parent`, `file_name`, `extension`, `file_stem`, and `with_extension`.
+- the text operations `join`, `parent`, `file_name`, `extension`, `file_stem`, and `with_extension`;
+- the explicit pure dialects `std.path.posix` and `std.path.windows`.
 
 ## Paths
 
@@ -124,3 +125,86 @@ fn is_markdown(file: Path) -> bool:
 > cleans the result, which Rust and this chapter do not. `part` is a
 > `string`, since hd has no `AsRef`; a `Path` argument is written
 > `string(path)`.
+
+
+## Pure Path Dialects
+
+Explicit dialect modules operate on a `Path` without consulting the host:
+
+```text
+use std.path.Path
+use std.path.posix
+use std.path.windows
+
+fn drive_note() -> Path:
+    windows.join(Path("C:"), "notes.txt")
+
+fn sibling_note() -> Path?:
+    posix.relative_to(Path("notes/today.txt"), Path("notes/archive"))
+```
+
+1. r[std-path.pure.posix] `std.path` re-exports the child module `std.path.posix`, whose functions interpret paths with the POSIX dialect on every host.
+2. r[std-path.pure.windows] `std.path` re-exports the child module `std.path.windows`, whose functions interpret paths with the Windows dialect on every host.
+3. r[std-path.pure.requirements] These functions have no requirements, perform no host operation, and never query the current directory or resolve a symlink.
+
+Each module declares the following functions:
+
+| Rule | Function |
+| --- | --- |
+| r[std-path.pure.join] `join` | `pub fn join(path: Path, part: string) -> Path` |
+| r[std-path.pure.parent] `parent` | `pub fn parent(path: Path) -> Path?` |
+| r[std-path.pure.file-name] `file_name` | `pub fn file_name(path: Path) -> string?` |
+| r[std-path.pure.extension] `extension` | `pub fn extension(path: Path) -> string?` |
+| r[std-path.pure.file-stem] `file_stem` | `pub fn file_stem(path: Path) -> string?` |
+| r[std-path.pure.with-extension] `with_extension` | `pub fn with_extension(path: Path, value: string) -> Path` |
+| r[std-path.pure.is-absolute] `is_absolute` | `pub fn is_absolute(path: Path) -> bool` |
+| r[std-path.pure.normalize] `normalize` | `pub fn normalize(path: Path) -> Path` |
+| r[std-path.pure.strip-prefix] `strip_prefix` | `pub fn strip_prefix(path: Path, base: Path) -> Path?` |
+| r[std-path.pure.relative-to] `relative_to` | `pub fn relative_to(path: Path, base: Path) -> Path?` |
+
+### POSIX Dialect
+
+1. r[std-path.posix.separator] The POSIX dialect uses `/` as its only separator and treats a path starting with `/` as rooted and absolute.
+2. r[std-path.posix.file-operations] Its `join`, `parent`, `file_name`, `extension`, `file_stem`, and `with_extension` functions follow [Path Operations](#path-operations), taking the receiver as their first argument.
+3. r[std-path.posix.other-text] Backslashes, colons, and drive-looking text have no special meaning in this dialect.
+
+### Windows Dialect
+
+1. r[std-path.windows.separator] The Windows dialect recognizes both `/` and `\` as separators, except after a verbatim prefix, where only `\` separates components.
+2. r[std-path.windows.drive] A drive prefix is an ASCII letter followed by `:`, and a drive path is rooted only when a separator follows that prefix.
+3. r[std-path.windows.unc] Two leading separators followed by a nonempty server and share name form a rooted UNC prefix.
+4. r[std-path.windows.namespaces] The namespace prefixes are `\\.\name`, `\\?\name`, `\\?\C:`, and `\\?\UNC\server\share`, with the last three verbatim and all rooted.
+5. r[std-path.windows.absolute] `is_absolute` returns true exactly when the path has both a prefix and a root, so `C:x` and `\x` are not absolute.
+6. r[std-path.windows.components] Components exclude the prefix, separators, and empty pieces, and omit `.` except at the beginning of an unrooted path or after a verbatim prefix.
+7. r[std-path.windows.join.prefix] A `part` with a prefix replaces the whole path, and an empty base path returns `Path(part)`.
+8. r[std-path.windows.join.root] A rooted `part` without a prefix replaces the base's components while retaining its prefix.
+9. r[std-path.windows.join.relative] A relative `part` follows the base with a `\` unless the base ends in a separator or is a bare nonverbatim drive prefix.
+10. r[std-path.windows.join.verbatim] Appending nonempty prefix-free text to a verbatim base interprets the appended text's own components, skips its `.`, and lets its `..` remove a preceding ordinary component without crossing the root.
+11. r[std-path.windows.parent] `parent` removes the last component and joins the others with `\`, retaining the prefix text and a `\` root separator when rooted.
+12. r[std-path.windows.parent.none] A path with no component has no parent, including a bare prefix or root.
+13. r[std-path.windows.file-name] `file_name` returns the last component unless none exists or it is `.` or `..`, including after a verbatim prefix.
+14. r[std-path.windows.file-parts] `extension` and `file_stem` split this file name at its last noninitial `.`, with the same dotfile and empty-extension results as [Path Operations](#path-operations).
+15. r[std-path.windows.with-extension] `with_extension` preserves text through the end of this file stem, then adds `.` and `value` unless `value` is empty, and returns paths without a file name unchanged.
+16. r[std-path.windows.prefix-equality] Prefix comparison ignores ASCII drive-letter case and ordinary separator spelling, compares other prefix text exactly, and distinguishes verbatim prefixes from ordinary ones.
+
+### Lexical Operations
+
+1. r[std-path.lexical.normalize] `normalize` removes empty and `.` components and cancels a `..` with the preceding ordinary component, retaining unresolved relative `..` and discarding parents above a root.
+2. r[std-path.lexical.normalize.root] It retains the path's prefix and root, joins remaining components with the dialect's separator, and uses `.` when an unrooted component list is empty.
+3. r[std-path.lexical.normalize.windows] Windows normalization uses a backslash for each ordinary prefix separator.
+4. r[std-path.lexical.normalize.windows.relative] A prefix-free relative result whose first component contains `:` gains a leading dot component.
+5. r[std-path.lexical.normalize.windows.namespace] A prefix-free rooted result beginning with `\??\` gains a dot component immediately after the root.
+6. r[std-path.lexical.strip-prefix] `strip_prefix` matches whole components without cancelling `..`, requiring compatible roots and, on Windows, equal prefixes.
+7. r[std-path.lexical.strip-prefix.result] It returns `.None` for a mismatch, `Path("")` in `.Some` on equality, and otherwise the original suffix text between its first and last remaining component.
+8. r[std-path.lexical.strip-prefix.empty] An empty `base` returns the original path in `.Some`.
+9. r[std-path.lexical.relative-to] `relative_to` compares lexically cleaned components with compatible roots and prefixes, removes their common beginning, and emits one `..` per unmatched base component followed by unmatched target components.
+10. r[std-path.lexical.relative-to.none] It returns `.None` for incompatible roots or prefixes, or an unmatched unresolved `..` in the cleaned base.
+11. r[std-path.lexical.relative-to.result] An empty relative result is `Path(".")`, and a Windows result retains a leading dot component when its first component contains `:`.
+12. r[std-path.lexical.cost] These operations take work linear in input and output bytes, with an explicit component stack for cleanup and no input-controlled native recursion.
+
+> **Why.** Explicit dialects let a tool inspect Windows paths on a POSIX
+> host, following Python's pure path classes and Node's dialect modules.
+> Prefix and component handling follows Rust's Windows paths; lexical
+> cleanup follows Go's component-stack algorithm and relative-path protection.
+> Normalization describes text, and can change what a symlink-containing
+> path names.

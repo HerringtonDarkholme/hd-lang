@@ -1,0 +1,301 @@
+# Pure Windows path operations, independent of the host OS.
+# Prefix parsing follows Rust std's windows_prefix parser. Lexical cleanup
+# uses an explicit component stack, as Go filepath.Clean does.
+use std.path.Path
+
+struct Prefix:
+    end: usize = 0
+    rooted: bool = false
+    verbatim: bool = false
+    disk: bool = false
+
+fn separator(byte: u8, verbatim: bool = false) -> bool:
+    byte == 92 || (!verbatim && byte == 47)
+
+fn component_end(bytes: List[u8], start: usize, verbatim: bool) -> usize:
+    let end = start
+    while end < bytes.len() && !separator(bytes[end], verbatim):
+        end += 1
+    end
+
+fn drive(bytes: List[u8], start: usize) -> bool:
+    if bytes.len() - start < 2:
+        return false
+    letter := bytes[start]
+    ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122)) && bytes[start + 1] == 58
+
+fn prefix(text: string) -> Prefix:
+    bytes := text.to_utf8()
+    size := bytes.len()
+    if size >= 2 && separator(bytes[0]) && separator(bytes[1]):
+        if text.starts_with("\\\\?\\"):
+            if text.starts_with("\\\\?\\UNC\\"):
+                server_end := component_end(bytes, 8, true)
+                share := if server_end < size: server_end + 1 else: size
+                return Prefix {
+                    end: component_end(bytes, share, true),
+                    rooted: true,
+                    verbatim: true,
+                }
+            if drive(bytes, 4) && (size == 6 || bytes[6] == 92):
+                return Prefix { end: 6, rooted: true, verbatim: true, disk: true }
+            return Prefix { end: component_end(bytes, 4, true), rooted: true, verbatim: true }
+        if size >= 4 && bytes[2] == 46 && separator(bytes[3]):
+            return Prefix { end: component_end(bytes, 4, false), rooted: true }
+        server_end := component_end(bytes, 2, false)
+        share := if server_end < size: server_end + 1 else: size
+        share_end := component_end(bytes, share, false)
+        if server_end > 2 && share_end > share:
+            return Prefix { end: share_end, rooted: true }
+    if drive(bytes, 0):
+        return Prefix { end: 2, rooted: size > 2 && separator(bytes[2]), disk: true }
+    Prefix { rooted: size > 0 && separator(bytes[0]) }
+
+fn ranges(text: string, head: Prefix) -> List[(usize, usize)]:
+    bytes := text.to_utf8()
+    let mut found: List[(usize, usize)] = []
+    let start = head.end
+    while start < bytes.len():
+        if separator(bytes[start], head.verbatim):
+            start += 1
+            continue
+        end := component_end(bytes, start, head.verbatim)
+        dot := end - start == 1 && bytes[start] == 46
+        if !dot || head.verbatim || (!head.rooted && found.is_empty()):
+            found.push((start, end))
+        start = end
+    found
+
+fn parts(text: string, head: Prefix) -> List[string]:
+    [for (start, end) in ranges(text, head) => text.slice(start, end)]
+
+fn prefix_key(text: string, head: Prefix) -> string:
+    raw := text.slice(0, head.end)
+    if head.disk: raw.upper() else if head.verbatim: raw else: raw.replace("/", "\\")
+
+fn same_root(left: string, right: string, a: Prefix, b: Prefix) -> bool:
+    a.rooted == b.rooted && a.verbatim == b.verbatim && prefix_key(left, a) == prefix_key(right, b)
+
+pub fn is_absolute(path: Path) -> bool:
+    head := prefix(string(path))
+    head.end > 0 && head.rooted
+
+pub fn join(path: Path, part: string) -> Path:
+    text := string(path)
+    other := prefix(part)
+    if other.end > 0 || text == "":
+        return Path(part)
+    head := prefix(text)
+    if head.verbatim && part != "":
+        let mut kept = if other.rooted: [] else: parts(text, head)
+        append_clean(&mut kept, parts(part, other), true)
+        return Path(text.slice(0, head.end) + "\\" + kept.join("\\"))
+    if other.rooted:
+        return Path(text.slice(0, head.end) + part)
+    bytes := text.to_utf8()
+    boundary := (if (
+        separator(bytes[bytes.len() - 1], head.verbatim)
+        || (head.disk && !head.verbatim && text.len() == head.end)
+    ):
+        ""
+    else:
+        "\\")
+    Path(text + boundary + part)
+
+pub fn parent(path: Path) -> Path?:
+    text := string(path)
+    head := prefix(text)
+    pieces := parts(text, head)
+    if pieces.is_empty():
+        return .None
+    body := pieces.take(pieces.len() - 1).join("\\")
+    .Some(Path(text.slice(0, head.end) + (if head.rooted: "\\" else: "") + body))
+
+pub fn file_name(path: Path) -> string?:
+    text := string(path)
+    head := prefix(text)
+    name := parts(text, head).last()?
+    if name == "." || name == "..": .None else: .Some(name)
+
+fn extension_dot(name: string) -> usize?:
+    at := name.rfind(".")?
+    if at > 0: .Some(at) else: .None
+
+pub fn extension(path: Path) -> string?:
+    name := file_name(path)?
+    at := extension_dot(name)?
+    .Some(name.slice(at + 1, name.len()))
+
+pub fn file_stem(path: Path) -> string?:
+    name := file_name(path)?
+    .Some(name.slice(0, extension_dot(name).unwrap_or(name.len())))
+
+pub fn with_extension(path: Path, value: string) -> Path:
+    let .Some(name) = file_name(path) else:
+        return path
+    text := string(path)
+    spans := ranges(text, prefix(text))
+    end := spans[spans.len() - 1]._1
+    stem_end := extension_dot(name).unwrap_or(name.len())
+    kept := text.slice(0, end - (name.len() - stem_end))
+    Path(if value == "": kept else: kept + "." + value)
+
+fn cleaned(text: string, head: Prefix) -> List[string]:
+    let mut kept: List[string] = []
+    append_clean(&mut kept, parts(text, head), head.rooted)
+    kept
+
+fn append_clean(kept: &mut List[string], pieces: List[string], rooted: bool) -> void:
+    for part in pieces:
+        if part == ".":
+            continue
+        if part == "..":
+            match kept.last():
+                .Some(last) =>
+                    if last != ".." && last != ".":
+                        _ := kept.pop()
+                        continue
+                .None => pass
+            if rooted:
+                continue
+        kept.push(part)
+
+# Go filepathlite.postClean protects a relative first component containing
+# a colon, so removing a/.. does not turn a/../c:x into a drive path.
+fn relative_text(body: string) -> string:
+    first := body.slice(0, body.find("\\").unwrap_or(body.len()))
+    if first.contains(":"): ".\\" + body else: body
+
+pub fn normalize(path: Path) -> Path:
+    text := string(path)
+    head := prefix(text)
+    body := cleaned(text, head).join("\\")
+    raw_prefix := text.slice(0, head.end)
+    canonical_prefix := if head.verbatim: raw_prefix else: raw_prefix.replace("/", "\\")
+    root := canonical_prefix + (if head.rooted: "\\" else: "")
+    result := root + (if body == "" && !head.rooted: "." else: body)
+    if head.end == 0:
+        if !head.rooted:
+            return Path(relative_text(result))
+        if result.starts_with("\\??\\"):
+            return Path("\\." + result)
+    Path(result)
+
+pub fn strip_prefix(path: Path, base: Path) -> Path?:
+    text := string(path)
+    origin := string(base)
+    if origin == "":
+        return .Some(path)
+    head := prefix(text)
+    base_head := prefix(origin)
+    if !same_root(text, origin, head, base_head):
+        return .None
+    spans := ranges(text, head)
+    before := parts(origin, base_head)
+    if before.len() > spans.len():
+        return .None
+    for index in 0..before.len():
+        span := spans[index]
+        if text.slice(span._0, span._1) != before[index]:
+            return .None
+    if before.len() == spans.len():
+        return .Some(Path(""))
+    .Some(Path(text.slice(spans[before.len()]._0, spans[spans.len() - 1]._1)))
+
+pub fn relative_to(path: Path, base: Path) -> Path?:
+    text := string(path)
+    origin := string(base)
+    head := prefix(text)
+    base_head := prefix(origin)
+    if !same_root(text, origin, head, base_head):
+        return .None
+    target := cleaned(text, head)
+    before := cleaned(origin, base_head)
+    let common = 0
+    while common < target.len() && common < before.len() && target[common] == before[common]:
+        common += 1
+    let mut tail: List[string] = []
+    for index in common..before.len():
+        if before[index] == "..":
+            return .None
+        tail.push("..")
+    for index in common..target.len():
+        tail.push(target[index])
+    .Some(Path(relative_text(if tail.is_empty(): "." else: tail.join("\\"))))
+
+tests:
+    it("drive and UNC roots have consistent absolute and join rules"):
+        for (text, expected) in [
+            ("C:/a", true),
+            ("c:\\a", true),
+            ("C:a", false),
+            ("/a", false),
+            ("\\\\server\\share", true),
+            ("//server/share/a", true),
+            ("a", false),
+        ]:
+            assert_equal(is_absolute(Path(text)), expected)
+        assert_equal(join(Path("C:\\a"), "\\b"), Path("C:\\b"))
+        assert_equal(join(Path("C:"), "a"), Path("C:a"))
+        assert_equal(join(Path("C:\\a"), "D:b"), Path("D:b"))
+        assert_equal(join(Path("\\\\server\\share\\a"), "/b"), Path("\\\\server\\share/b"))
+
+    it("normalization retains drives, shares and unresolved parents"):
+        for (text, expected) in [
+            ("", "."),
+            ("C:", "C:."),
+            ("C:/a/../b", "C:\\b"),
+            ("C:../../a", "C:..\\..\\a"),
+            ("\\..\\a", "\\a"),
+            ("//server/share/a/../../b", "\\\\server\\share\\b"),
+            ("a\\b/../c", "a\\c"),
+            ("a/../c:x", ".\\c:x"),
+            ("\\a\\..\\??\\c:\\x", "\\.\\??\\c:\\x"),
+        ]:
+            result := normalize(Path(text))
+            assert_equal(result, Path(expected))
+            assert_equal(normalize(result), result)
+
+    it("file operations recognize both separators and preserve prefix boundaries"):
+        assert_equal(parent(Path("C:\\a/b/.")), .Some(Path("C:\\a")))
+        assert_equal(parent(Path("C:a")), .Some(Path("C:")))
+        assert_equal(parent(Path("C:\\")), .None)
+        assert_equal(file_name(Path("\\\\server\\share")), .None)
+        assert_equal(extension(Path("C:\\a.tar.gz")), .Some("gz"))
+        assert_equal(file_stem(Path("C:\\a.tar.gz")), .Some("a.tar"))
+        assert_equal(with_extension(Path("C:\\a.txt/./"), "md"), Path("C:\\a.md"))
+
+    it("relative paths compare roots and whole components"):
+        assert_equal(strip_prefix(Path("C:\\a/bc"), Path("C:/a/b")), .None)
+        assert_equal(strip_prefix(Path("C:\\a/b//c/."), Path("c:/a")), .Some(Path("b//c")))
+        assert_equal(relative_to(Path("C:\\a/c"), Path("c:/a/b")), .Some(Path("..\\c")))
+        assert_equal(relative_to(Path("C:a"), Path("C:\\a")), .None)
+        assert_equal(relative_to(Path("C:\\a"), Path("D:\\a")), .None)
+        assert_equal(relative_to(Path("a"), Path("..\\b")), .None)
+        assert_equal(relative_to(Path("a/c:x"), Path("a")), .Some(Path(".\\c:x")))
+
+    it("namespace prefixes and non-ASCII components stay intact"):
+        assert_equal(is_absolute(Path("\\\\?\\C:")), true)
+        assert_equal(join(Path("\\\\?\\C:\\base"), "a/b/../c"), Path("\\\\?\\C:\\base\\a\\c"))
+        assert_equal(join(Path("\\\\?\\C:\\base"), "/a/../b"), Path("\\\\?\\C:\\b"))
+        assert_equal(is_absolute(Path("\\\\?\\C:\\a")), true)
+        assert_equal(is_absolute(Path("\\\\?\\UNC\\server\\share\\a")), true)
+        assert_equal(is_absolute(Path("\\\\.\\COM42")), true)
+        assert_equal(file_name(Path("\\\\?\\C:\\a/b")), .Some("a/b"))
+        assert_equal(file_name(Path("\\\\?\\C:\\.")), .None)
+        assert_equal(file_name(Path("\\\\?\\C:\\..")), .None)
+        assert_equal(with_extension(Path("\\\\?\\C:\\."), "txt"), Path("\\\\?\\C:\\."))
+        assert_equal(
+            parent(Path("\\\\?\\UNC\\server\\share\\a")),
+            .Some(Path("\\\\?\\UNC\\server\\share\\")),
+        )
+        assert_equal(normalize(Path("C:/資料/../文書/é.txt")), Path("C:\\文書\\é.txt"))
+        assert_equal(file_stem(Path("C:/文書/é.txt")), .Some("é"))
+        assert_equal(strip_prefix(Path("C:/文書/é.txt"), Path("c:\\文書")), .Some(Path("é.txt")))
+
+    it("wide component sequences use an explicit cleanup stack"):
+        for count in [1000, 10000]:
+            text := "a/../".repeat(count) + "last"
+            assert_equal(normalize(Path(text)), Path("last"))
+            unresolved := "../".repeat(count) + "last"
+            assert_equal(normalize(Path(unresolved)), Path(unresolved.replace("/", "\\")))

@@ -1,6 +1,8 @@
 # std.path: `Path`, a newtype over the text of a file system path
-# (spec/std/path.md). The prototype's std loader does not list this module
-# yet (src/checker/standard-sources.ts).
+# (spec/std/path.md).
+pub use std.path.{posix, windows}
+use std.path.posix
+
 use std.format.DebugWriter
 use std.text.Parse
 
@@ -27,56 +29,35 @@ impl Path:
     ## The path with `part` joined on by `/`; an absolute `part` replaces the whole path.
     ## See [std-path.join](../../spec/std/path.md#r-std-path.join).
     pub fn join(&self, part: string) -> Path:
-        text := string(*self)
-        if part.starts_with("/") || text == "" || text.ends_with("/"):
-            return Path(if part.starts_with("/"): part else: text + part)
-        Path(text + "/" + part)
+        posix.join(*self, part)
 
     # Everything before the last component, `.Some("")` for a lone relative
     # component, and `.None` for `""` and `/` (r-std-path.parent).
     ## The path without its last component, in `.Some`, or `.None` when it has none.
     ## See [std-path.parent](../../spec/std/path.md#r-std-path.parent).
     pub fn parent(&self) -> Path?:
-        parts := components(string(*self))
-        if parts.len() == 0:
-            return .None
-        init := parts.take(parts.len() - 1).join("/")
-        .Some(Path(if string(*self).starts_with("/"): "/" + init else: init))
+        posix.parent(*self)
 
     # The last component, unless the path has none or it is `.` or `..`
     # (r-std-path.file-name).
     ## The path's last component, in `.Some`, or `.None` when it has none.
     ## See [std-path.file-name](../../spec/std/path.md#r-std-path.file-name).
     pub fn file_name(&self) -> string?:
-        match components(string(*self)).last():
-            .Some(name) =>
-                if name == "." || name == "..": .None else: .Some(name)
-            .None => .None
+        posix.file_name(*self)
 
     # The text after the last `.` of the file name, none when the name has no
     # `.` or only a leading one (r-std-path.extension).
     ## The text after the last dot of the file name, in `.Some`, or `.None`.
     ## See [std-path.extension](../../spec/std/path.md#r-std-path.extension).
     pub fn extension(&self) -> string?:
-        match self.file_name():
-            .Some(name) =>
-                pieces := name.split(".")
-                if pieces.len() < 2 || (pieces.len() == 2 && pieces[0] == ""):
-                    return .None
-                pieces.last()
-            .None => .None
+        posix.extension(*self)
 
     # The file name without its extension: the name up to the last `.`, or the
     # whole name when `extension` is none (r-std-path.file-stem.value).
     ## The file name without its extension, in `.Some`, or `.None` when there is no file name.
     ## See [std-path.file-stem](../../spec/std/path.md#r-std-path.file-stem).
     pub fn file_stem(&self) -> string?:
-        match self.file_name():
-            .Some(name) =>
-                match self.extension():
-                    .Some(ext) => .Some(name.slice(0, name.len() - ext.len() - 1))
-                    .None => .Some(name)
-            .None => .None
+        posix.file_stem(*self)
 
     # Keeps the text up to the end of the file stem, dropping trailing `/` and
     # `/.` pieces first, then adds `.` and `extension` unless it is empty
@@ -85,14 +66,7 @@ impl Path:
     ## The path with the extension of its file name replaced by `extension`, or removed when it is empty.
     ## See [std-path.with-extension](../../spec/std/path.md#r-std-path.with-extension).
     pub fn with_extension(&self, extension: string) -> Path:
-        match (self.file_name(), self.file_stem()):
-            (.Some(name), .Some(stem)) =>
-                let text = string(*self)
-                while text.ends_with("/") || text.ends_with("/."):
-                    text = text.slice(0, text.len() - (if text.ends_with("/"): 1 else: 2))
-                kept := text.slice(0, text.len() - (name.len() - stem.len()))
-                Path(if extension == "": kept else: kept + "." + extension)
-            _ => *self
+        posix.with_extension(*self, extension)
 
 # Reads a path from any text, never failing (r-std-path.parse).
 impl Parse for Path:
@@ -100,14 +74,6 @@ impl Parse for Path:
 
     fn parse(text: string) -> Result[Path, never]:
         .Ok(Path(text))
-
-fn components(text: string) -> List[string]:
-    let mut found: List[string] = []
-    for piece in text.split("/"):
-        if piece == "" || (piece == "." && (found.len() > 0 || text.starts_with("/"))):
-            continue
-        found.push(piece)
-    found
 
 # Keep handwritten Debug: keep the Path wrapper; a derived newtype Debug delegates to string.
 impl Debug for Path:

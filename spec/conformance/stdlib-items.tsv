@@ -144,3 +144,5 @@ std.console.eprint	std/console.md#standard-error
 std.fs.remove_dir_all	std/fs.md#temporary-directories
 std.host.current_dir	std/host.md#system-reads
 std.host.current_exe	std/host.md#system-reads
+std.path.posix	std/path.md#pure-path-dialects
+std.path.windows	std/path.md#pure-path-dialects

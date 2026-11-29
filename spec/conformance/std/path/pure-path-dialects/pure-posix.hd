@@ -1,0 +1,69 @@
+# test: the explicit posix dialect is independent of the host.
+# Spec: std-path.pure.posix, std-path.lexical.normalize, std-path.lexical.relative-to.
+# Rules: std-path.pure.posix, std-path.pure.requirements, std-path.pure.join,
+# std-path.pure.parent, std-path.pure.file-name, std-path.pure.extension,
+# std-path.pure.file-stem, std-path.pure.with-extension, std-path.pure.is-absolute,
+# std-path.pure.normalize, std-path.pure.strip-prefix, std-path.pure.relative-to,
+# std-path.lexical.normalize, std-path.lexical.normalize.root,
+# std-path.lexical.strip-prefix, std-path.lexical.strip-prefix.result,
+# std-path.lexical.strip-prefix.empty, std-path.lexical.relative-to,
+# std-path.lexical.relative-to.none, std-path.lexical.relative-to.result,
+# std-path.lexical.cost, std-path.posix.separator, std-path.posix.file-operations,
+# std-path.posix.other-text.
+use std.path.Path
+use std.path.posix
+
+tests:
+    it("normalization is lexical and keeps unresolved relative parents"):
+        for (text, expected) in [
+            ("", "."),
+            ("/", "/"),
+            ("a/./b/../c", "a/c"),
+            ("../../a", "../../a"),
+            ("/../../a", "/a"),
+            ("a/..", "."),
+            ("a//b/", "a/b"),
+            ("../a/../..", "../.."),
+        ]:
+            result := posix.normalize(Path(text))
+            assert_equal(result, Path(expected))
+            assert_equal(posix.normalize(result), result)
+
+    it("prefixes match components and retain the suffix text"):
+        assert_equal(posix.strip_prefix(Path("a/bc"), Path("a/b")), .None)
+        assert_equal(posix.strip_prefix(Path("a/./b//c/."), Path("a")), .Some(Path("b//c")))
+        assert_equal(posix.strip_prefix(Path("a//b"), Path("a/b")), .Some(Path("")))
+        assert_equal(posix.strip_prefix(Path("/a"), Path("/")), .Some(Path("a")))
+        assert_equal(posix.strip_prefix(Path("/a"), Path("")), .Some(Path("/a")))
+        assert_equal(posix.strip_prefix(Path("/a"), Path("a")), .None)
+
+    it("relative paths retain enough parent information"):
+        assert_equal(posix.relative_to(Path("a/c"), Path("a/b")), .Some(Path("../c")))
+        assert_equal(posix.relative_to(Path("a"), Path("a")), .Some(Path(".")))
+        assert_equal(posix.relative_to(Path("a"), Path("../b")), .None)
+        assert_equal(posix.relative_to(Path("../a"), Path("../b")), .Some(Path("../a")))
+        assert_equal(posix.relative_to(Path("/a"), Path("a")), .None)
+
+    it("file operations retain the existing POSIX path rules"):
+        assert_equal(posix.join(Path("a"), "/b"), Path("/b"))
+        assert_equal(posix.parent(Path("/a//b/.")), .Some(Path("/a")))
+        assert_equal(posix.parent(Path("/")), .None)
+        assert_equal(posix.file_name(Path("a/..")), .None)
+        assert_equal(posix.extension(Path(".bashrc")), .None)
+        assert_equal(posix.extension(Path("a.")), .Some(""))
+        assert_equal(posix.file_stem(Path("a.tar.gz")), .Some("a.tar"))
+        assert_equal(posix.with_extension(Path("a//b.txt/./"), "md"), Path("a//b.md"))
+        assert_equal(posix.with_extension(Path(".bashrc"), "bak"), Path(".bashrc.bak"))
+
+    it("wide lexical inputs retain unresolved relative parents"):
+        for count in [1000, 10000]:
+            assert_equal(posix.normalize(Path("a/../".repeat(count) + "last")), Path("last"))
+            unresolved := "../".repeat(count) + "last"
+            assert_equal(posix.normalize(Path(unresolved)), Path(unresolved))
+
+    it("POSIX paths give no special meaning to drives and backslashes"):
+        assert_equal(posix.is_absolute(Path("/a")), true)
+        assert_equal(posix.is_absolute(Path("C:/a")), false)
+        assert_equal(posix.is_absolute(Path("\\a")), false)
+        assert_equal(posix.join(Path("C:"), "a"), Path("C:/a"))
+        assert_equal(posix.normalize(Path("a\\b/../c")), Path("c"))

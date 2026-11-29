@@ -1,0 +1,15 @@
+# test: the pure-path chapter example uses the selected dialect.
+use std.path.Path
+use std.path.posix
+use std.path.windows
+
+fn drive_note() -> Path:
+    windows.join(Path("C:"), "notes.txt")
+
+fn sibling_note() -> Path?:
+    posix.relative_to(Path("notes/today.txt"), Path("notes/archive"))
+
+tests:
+    it("the example selects each path dialect explicitly"):
+        assert_equal(drive_note(), Path("C:notes.txt"))
+        assert_equal(sibling_note(), .Some(Path("../today.txt")))
