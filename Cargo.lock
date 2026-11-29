@@ -985,7 +985,6 @@ dependencies = [
  "hd_cache",
  "hd_driver",
  "hd_host_abi",
- "hd_mono",
  "hd_project",
  "hd_run",
  "hd_run_wasmtime",

@@ -102,7 +102,6 @@ wasm-encoder = "=0.258.3"
 # Whole-history REPL session tests build with hd_driver and run here;
 # session-collection tests (C2) build them with hd_driver.
 hd_driver = { path = "../hd_driver", default-features = false }
-hd_mono = { path = "../hd_mono" }
 hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }
 # The pinned Node (`hd_testkit::node`) for the parity and session tests.
