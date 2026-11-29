@@ -886,15 +886,15 @@ impl Parser<'_> {
                 loop {
                     match self.layout() {
                         Some(Layout::Dedent) => break,
-                        Some(Layout::Newline) => {
-                            self.bump();
-                            continue;
-                        }
                         Some(Layout::Indent) => {
                             self.stray_indent();
                             continue;
                         }
-                        None => {}
+                        // ruled out: the opening NEWLINE is consumed above;
+                        // statement_end and stray_indent drain later NEWLINEs
+                        // before this backedge. LayoutCursor queues at most
+                        // one NEWLINE before any DEDENTs at a token position.
+                        Some(Layout::Newline) | None => {}
                     }
                     if self.at_eof() {
                         break;

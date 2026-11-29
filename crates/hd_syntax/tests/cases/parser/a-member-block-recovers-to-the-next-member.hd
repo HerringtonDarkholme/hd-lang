@@ -1,0 +1,14 @@
+# @dump: tree
+# expected: member recovery consumes the unexpected indentation and retains later members and declarations
+struct Fields:
+    first: i32
+        extra := 1
+    second: i32
+
+trait Actions:
+    fn first() -> void:
+        pass
+    fn second() -> void: pass
+
+struct After:
+    value: i32
