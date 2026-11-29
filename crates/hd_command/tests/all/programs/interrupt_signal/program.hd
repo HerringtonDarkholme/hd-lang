@@ -10,7 +10,7 @@ impl AsyncDisposable for Conn:
         closing!()
 
 pub fn main!() -> void $ Console + Clock:
-    using! conn = Conn { closing: sleep(ms(300)) }
+    using! conn = Conn { closing: sleep(ms(2000)) }
     println("ready")
     let mut forever = sleep(ms(600000))
     forever!()
