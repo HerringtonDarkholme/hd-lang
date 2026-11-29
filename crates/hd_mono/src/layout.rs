@@ -839,6 +839,31 @@ mod tests {
     }
 
     #[test]
+    fn a_closure_without_bodies_keeps_its_function_signature_layout() {
+        let pool = InternPool::new();
+        let signature = pool.intern_ty(&TyData::Fn {
+            params: pool.list(&[Ty::I32]),
+            result: Ty::BOOL,
+            row: hd_types::RowId::EMPTY,
+            suspends: false,
+            inputs: hd_types::Inputs::Fixed,
+            deps: hd_types::FnDeps::NONE,
+        });
+        for writes in [false, true] {
+            let closure = pool.intern_ty(&TyData::Closure {
+                item: DefId::from_raw(1),
+                sub: 1,
+                args: pool.list(&[Ty::STRING]),
+                sig: signature,
+                captures: pool.list(&[Ty::STRING]),
+                writes,
+            });
+            assert_eq!(strip_newtype(&pool, &Env, closure), signature);
+            assert!(!inline_map_key(&pool, &Env, closure));
+        }
+    }
+
+    #[test]
     fn strip_newtype_preserves_non_newtypes() {
         let p = InternPool::new();
         let ordinary = p.intern_ty(&TyData::Adt(
