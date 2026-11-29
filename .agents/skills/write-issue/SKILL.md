@@ -23,8 +23,8 @@ prove it is done. It must not tell the story of how the item was found.
 - Reproduce the problem with the current build and quote the result.
   Do not file an item from an old audit or note without re-checking it:
   many old items are already fixed.
-- If it already works, do not file it. If only a test is missing, say
-  "coverage, not a bug".
+- If it already works, do not file it. If only a test is missing, add the test
+  with the change that needs it; do not file it.
 
 ## The Body
 
@@ -90,7 +90,8 @@ perf ticket can be P1 and a crash can wait at P3.
 | P4 | Not scheduled. Taken only when a cheap fix appears. |
 
 The current goals, in order, come from the owner: checker first, zero
-unsupported, then core coverage; correct programs before diagnostics;
+unsupported, then bugs found by fuzzing and determinism checks (core line
+coverage was dropped by the owner on 2026-11-29); correct programs before diagnostics;
 scale on realistic shapes. When the owner reorders them, relabel.
 
 - Moving work into a lane or chat's next slot makes it P1. Finishing
