@@ -99,6 +99,7 @@ export const Entry = data({
   modified: option(Timestamp),
 });
 export const File = handle;
+export const FileWriter = handle;
 export const FsError = variants({
   NotFound: { path: Path },
   PermissionDenied: { path: Path },
@@ -368,6 +369,12 @@ export const METHODS = {
       params: [Path, str],
       result: result(unit, FsError),
     },
+    append_bytes: {
+      wait: "may",
+      resource: "path",
+      params: [Path, bytes],
+      result: result(unit, FsError),
+    },
     create_dir_all: {
       wait: "may",
       resource: "path",
@@ -391,6 +398,30 @@ export const METHODS = {
       resource: "path",
       params: [Path, Path],
       result: result(unit, FsError),
+    },
+    create: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(FileWriter), FsError),
+    },
+    "FileWriter.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "FileWriter.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "FileWriter.dispose": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: "void",
     },
   },
   "hd:Random": {

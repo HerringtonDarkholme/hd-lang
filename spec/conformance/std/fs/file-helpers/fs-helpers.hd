@@ -48,6 +48,9 @@ impl FsWrite for MapFs:
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
         .Err(FsError.Other(message="append"))
 
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        .Err(FsError.Other(message="append"))
+
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         .Ok(())
 

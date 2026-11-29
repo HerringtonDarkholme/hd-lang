@@ -1,8 +1,10 @@
-# std.io: `Read`, the trait of every byte source read in chunks, its error
-# `IoError`, and `Cursor`, the in-memory source (spec/std/io.md). A file
-# (`std.fs.File`) and standard input (`std.console.Stdin`) implement `Read`.
+# std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
+# trait of every byte sink, their error `IoError`, `Cursor`, the in-memory
+# source and sink, and `read_to_end!` and `copy!` over them (spec/std/io.md).
+# A file (`std.fs.File`) and standard input (`std.console.Stdin`) implement
+# `Read`; a file opened for writing (`std.fs.FileWriter`) implements `Write`.
 
-## The error of a read from a byte source: closed, not granted, invalid UTF-8 text, or another failure.
+## The error of a read from a byte source or a write to a sink: closed, not granted, invalid UTF-8 text, or another failure.
 ## See [std-io.error.decl](../../spec/std/io.md#r-std-io.error.decl).
 @error
 @derive(Debug, Eq)
@@ -23,7 +25,55 @@ pub enum IoError:
 pub trait Read:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
 
-## The `Read` source over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list.
+# One call writes one chunk: a host sink makes one host call per `write!`
+# (r-std-io.write.one-call), and returns once the sink took every byte.
+## A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
+## See [std-io.write.decl](../../spec/std/io.md#r-std-io.write.decl).
+pub trait Write:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
+
+    ## Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
+    ## See [std-io.write.flush](../../spec/std/io.md#r-std-io.write.flush).
+    fn flush!(&mut self) -> Result[void, IoError]:
+        .Ok(())
+
+# The chunk `read_to_end!` and `copy!` ask for: a pipe's or a socket's
+# buffer, so a host source fills it with one system call.
+fn stream_chunk() -> usize:
+    65536
+
+# cost: one `read!` per chunk, and each byte is copied once into the result;
+# the first chunk is kept as it is, so a source read in one chunk copies nothing.
+## Reads `source` to its end and returns every byte it read.
+## See [std-io.read-to-end](../../spec/std/io.md#r-std-io.read-to-end).
+pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]:
+    let mut all: List[u8] = []
+    while true:
+        chunk := source.read!(stream_chunk())?
+        if chunk.is_empty():
+            break
+        if all.is_empty():
+            all = chunk
+        else:
+            all.extend(chunk)
+    .Ok(all)
+
+# cost: one `read!` and one `write!` per chunk, one `flush!`, and one chunk
+# held at a time, as Go's `io.Copy` holds its buffer.
+## Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
+## See [std-io.copy](../../spec/std/io.md#r-std-io.copy).
+pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]:
+    let total: u64 = 0
+    while true:
+        chunk := source.read!(stream_chunk())?
+        if chunk.is_empty():
+            break
+        total = total + u64(chunk.len())
+        sink.write!(chunk)?
+    sink.flush!()?
+    .Ok(total)
+
+## The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
 ## See [std-io.cursor.decl](../../spec/std/io.md#r-std-io.cursor.decl).
 @derive(Debug)
 pub struct Cursor:
@@ -41,6 +91,11 @@ impl Cursor:
     pub fn position(&self) -> usize:
         self.at
 
+    ## Returns the bytes, those written included.
+    ## See [std-io.cursor.into-inner](../../spec/std/io.md#r-std-io.cursor.into-inner).
+    pub fn into_inner(self) -> List[u8]:
+        self.bytes
+
 # cost: O(the chunk) per call; the source's bytes are shared, never copied whole.
 impl Read for Cursor:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
@@ -49,6 +104,25 @@ impl Read for Cursor:
         chunk := self.bytes.slice(self.at, end)
         self.at = end
         .Ok(chunk)
+
+# As Rust's `Cursor<Vec<u8>>`: a write at the end extends the bytes, and one
+# before it overwrites them, then extends past the end.
+# cost: O(the chunk) per call.
+impl Write for Cursor:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        size := self.bytes.len()
+        if self.at == size:
+            self.bytes.extend(bytes)
+        else:
+            let index = self.at
+            for byte in bytes:
+                if index < size:
+                    self.bytes[index] = byte
+                else:
+                    self.bytes.push(byte)
+                index = index + 1
+        self.at = self.at + bytes.len()
+        .Ok(())
 
 # The buffer holds the chunk last read from `inner`; `at` is its first
 # unread byte. cost: one `inner.read!` per `capacity` bytes, and each byte

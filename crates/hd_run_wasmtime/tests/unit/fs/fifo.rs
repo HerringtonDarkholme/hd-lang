@@ -41,7 +41,7 @@ fn begin(method: &str, path: &str, payload: Option<&[u8]>) -> Start {
 fn job(method: &str, path: &str, payload: Option<&[u8]>) -> Box<Job> {
     match begin(method, path, payload) {
         Start::Run(job) => job,
-        Start::Ready(_) | Start::Opened(_) | Start::Temporary(_) | Start::Removed { .. } => {
+        Start::Ready(_) | Start::Opened(..) | Start::Temporary(_) | Start::Removed { .. } => {
             panic!("{method} of a FIFO ran inline")
         }
     }
@@ -51,7 +51,7 @@ fn ready(method: &str, path: &str, payload: Option<&[u8]>) -> Enc {
     match begin(method, path, payload) {
         Start::Ready(encoded) | Start::Removed { encoded, .. } => encoded,
         Start::Run(_) => panic!("{method} of {path} was offloaded"),
-        Start::Opened(_) => panic!("{method} of {path} opened a file"),
+        Start::Opened(..) => panic!("{method} of {path} opened a file"),
         Start::Temporary(_) => panic!("{method} of {path} created a temporary directory"),
     }
 }
@@ -98,6 +98,8 @@ fn a_fifo_is_a_job_only_for_the_methods_that_open_it() {
         ("write_bytes", Some(b"x".as_slice())),
         ("write_text", Some(b"x".as_slice())),
         ("append_text", Some(b"x".as_slice())),
+        ("append_bytes", Some(b"x".as_slice())),
+        ("create", None),
     ] {
         job(method, &path, payload);
     }
@@ -135,6 +137,31 @@ fn a_fifo_write_waits_for_a_reader() {
     release(&path, false).read_to_string(&mut text).unwrap();
     assert_eq!(text, "through the pipe");
     assert_eq!(writer.join().unwrap().done(), &[0]);
+}
+
+#[test]
+fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
+    use hd_run_wasmtime::internals::runtime::reactor::Done;
+    let dir = TempDir::new();
+    let path = fifo(&dir);
+    let creating = job("create", &path, None);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let reader_path = path.clone();
+    let reader = std::thread::spawn(move || {
+        let mut text = String::new();
+        release(&reader_path, false)
+            .read_to_string(&mut text)
+            .unwrap();
+        text
+    });
+    let Done::Opened(Ok(mut file), _) = runtime.block_on(creating.run()) else {
+        panic!("create of a FIFO did not open it");
+    };
+    file.write_all(b"into the pipe").unwrap();
+    drop(file);
+    assert_eq!(reader.join().unwrap(), "into the pipe");
 }
 
 #[test]

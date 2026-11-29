@@ -269,6 +269,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "append_bytes",
+                &[B("Path"), B("List[u8]")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "create_dir_all",
                 &[B("Path")],
                 B("Result[void, FsError]"),
@@ -293,6 +300,13 @@ pub static TABLE: &[HostTrait] = &[
                 "copy",
                 &[B("Path"), B("Path")],
                 B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "create",
+                &[B("Path")],
+                B("Result[FileWriter?, FsError]"),
                 Wait::May,
                 Some(ResourceArg::Path),
             ),
@@ -525,6 +539,27 @@ pub static HANDLES: &[HostTrait] = &[
                 None,
             ),
             m("File.dispose", &[S(Scalar::I32)], V, Wait::May, None),
+        ],
+    },
+    HostTrait {
+        key: "FsWrite",
+        std_path: "std.fs.FileWriter",
+        methods: &[
+            m(
+                "FileWriter.write",
+                &[S(Scalar::I32), B("List[u8]")],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "FileWriter.flush",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m("FileWriter.dispose", &[S(Scalar::I32)], V, Wait::May, None),
         ],
     },
     HostTrait {

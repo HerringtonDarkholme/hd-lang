@@ -109,7 +109,7 @@ pub fn run(
             write(&mut file, payload.unwrap_or_default(), deadline)?;
             ok(())
         }
-        "append_text" => {
+        "append_text" | "append_bytes" => {
             let mut file = open(place, true, true, deadline)?;
             write(&mut file, payload.unwrap_or_default(), deadline)?;
             ok(())

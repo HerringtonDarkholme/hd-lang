@@ -1,0 +1,310 @@
+// The Node host's file providers, `hd:FsRead` and `hd:FsWrite` (std.fs),
+// with the handles they return: a `File` opened to read and a
+// `FileWriter` opened to write. A regular file is read and written on the
+// program thread; a special file's calls go to the file worker (fs.ts).
+// `node.ts` installs them.
+import { pendingOperation } from "./core.ts";
+import { METHODS, Path } from "./gen/abi.ts";
+import {
+  beforeDotDot,
+  fileOperation,
+  fileOperations,
+  fsErr,
+  readOpen,
+  resolvePath,
+  temporaryRoot,
+  writeAll,
+} from "./node-files.ts";
+import { Err, Ok } from "./wire.ts";
+
+type Dynamic = ReturnType<typeof JSON.parse>;
+type DynamicRecord = Record<string, Dynamic>;
+
+const { closeSync, statSync } = process.getBuiltinModule("node:fs");
+const { resolve, sep } = process.getBuiltinModule("node:path");
+
+// A relative path is from `cwd` (the process's by default), with `..` and
+// links resolved (cli.cap.scope.path.resolved).
+const resolveTarget = (path: string, cwd = process.cwd()): string => resolvePath(path, cwd);
+
+// The same refusal spelling as hd_run::refused_path. Resolving cwd first
+// avoids mistaking a link in the working directory itself for a change in
+// the requested relative path. Path hints use std.path's / separators.
+function refusedPath(path: string, cwd = process.cwd()): string {
+  const base = resolvePath(cwd);
+  const target = resolvePath(path, cwd);
+  if (target === resolve(base, path)) {
+    return path;
+  }
+  if (target === base) {
+    return ".";
+  }
+  const prefix = base.endsWith(sep) ? base : base + sep;
+  return (target.startsWith(prefix) ? target.slice(prefix.length) : target).split(sep).join("/");
+}
+
+// Only methods that open a path can wait for a special-file peer. A
+// missing or uninspectable path stays inline and reports its ordinary error.
+// `open` or `create` of a special file leaves its descriptor with the
+// helper child that opened it (fs.ts), which makes the file's reads or
+// writes.
+const fileOpening = new Set([
+  "open",
+  "create",
+  "read_bytes",
+  "read_text",
+  "write_bytes",
+  "write_text",
+  "append_text",
+  "append_bytes",
+  "copy",
+]);
+// What a file-opening call finds at `path`: "special" for a FIFO, device
+// or socket, whose call is offloaded; a regular file's size, so a read
+// makes no second stat (#1901); or null (missing, a directory, a stat
+// error), which the operation itself reports.
+const fileKind = (path: string): "special" | number | null => {
+  if (process.platform === "win32") {
+    // Inspecting a Windows pipe can itself open/wait on it. Native uses
+    // these same device namespace spellings without touching the device.
+    const normalized = path.replaceAll("/", "\\").toLowerCase();
+    if (
+      normalized.startsWith("\\\\.\\") ||
+      normalized.startsWith("\\\\?\\pipe\\") ||
+      normalized.startsWith("\\\\?\\globalroot\\device\\") ||
+      /^\\\\(?:\?\\unc\\)?[^\\]+\\pipe\\/.test(normalized)
+    ) {
+      return "special";
+    }
+  }
+  let st;
+  try {
+    st = statSync(path);
+  } catch {
+    return null;
+  }
+  if (st.isFile()) {
+    return st.size;
+  }
+  return st.isDirectory() ? null : "special";
+};
+
+// A special-file call the file worker started (fs.ts): pending until the
+// worker has its result. `.finish` takes the result from the worker, since
+// a dispose after the poll makes a read's `Closed`
+// (std-io.read.pending-closed), and `deliver` makes it the program's.
+const waitFile = (
+  fsClient: Dynamic,
+  { ok: operation }: { ok: number },
+  deliver: (result: Dynamic) => Dynamic = (result) => result,
+): Dynamic => {
+  let result: Dynamic = null;
+  const poll = () => {
+    const outcome = fsClient.call({ op: "wait_poll", operation });
+    if (outcome.pending) {
+      return false;
+    }
+    result = outcome.result;
+    return true;
+  };
+  return pendingOperation(
+    poll,
+    () => result,
+    () => fsClient.cancel({ op: "wait_abort", operation }),
+    () => deliver(fsClient.call({ op: "wait_finish", operation }).result),
+    (ready) => fsClient.subscribe(operation, ready),
+  );
+};
+
+// `hd:FsRead` and `hd:FsWrite`: the file providers (std.fs).
+export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): DynamicRecord {
+  // An open file's handle is a number never issued twice, not its
+  // descriptor, so an alias of a disposed file is `Closed` even once the
+  // OS reuses the descriptor (std-fs.open.dispose). A regular file's
+  // descriptor is this thread's; a special file is the file worker's
+  // number for it.
+  const files = new Map<number, { fd: number } | { special: number }>();
+  let nextFile = 1;
+  const issue = (file: { fd: number } | { special: number }): Dynamic => {
+    files.set(nextFile, file);
+    return Ok(nextFile++);
+  };
+  // A special file's handle is issued when the program takes its open.
+  const openedSpecial = (opened: Dynamic): Dynamic =>
+    opened.ok ? issue({ special: opened.value }) : opened;
+  // A file open for writing: `create`'s descriptor, which
+  // `FileWriter.dispose` closes. Its numbers come from the same counter as
+  // a read file's, so neither trait's call ever reaches the other's file.
+  const writers = new Map<number, { fd: number } | { special: number }>();
+  const issueWriter = (file: { fd: number } | { special: number }): Dynamic => {
+    writers.set(nextFile, file);
+    return Ok(nextFile++);
+  };
+  const createdSpecial = (opened: Dynamic): Dynamic =>
+    opened.ok ? issueWriter({ special: opened.value }) : opened;
+  const recordTemporaryDirectory = (name: string, args: Dynamic[], result: Dynamic): void => {
+    if (result.ok === true && name === "create_temp_dir") {
+      (st.temporaryDirectories ??= new Set<string>()).add(resolveTarget(result.value));
+    } else if (result.ok === true && name === "remove_dir_all") {
+      st.temporaryDirectories?.delete(resolveTarget(args[0]));
+    }
+  };
+  // The methods `ops` of `module`, each `run` once the grant covers every
+  // path it names, its `Path` arguments (its resource, gen/abi.ts). A
+  // special-file call is offloaded after these checks. Output is flushed
+  // first (std-console.host.visible-text-sync). A method that
+  // creates its directories keeps the OS's own rule for a `..` after a
+  // missing name, as the Rust host's `create` does.
+  const fsOps = (module: string, ops: DynamicRecord): DynamicRecord =>
+    Object.fromEntries(
+      Object.entries(ops).map(([name, op]) => {
+        const message = (METHODS as DynamicRecord)[module][name];
+        const { create = false } = typeof op === "function" ? {} : (op as DynamicRecord);
+        const provider = (...args: Dynamic[]) => {
+          const ps =
+            name === "create_temp_dir"
+              ? [temporaryRoot()]
+              : args.filter((_, i) => message.resource === "path" && message.params[i] === Path);
+          const refused = ps.find(
+            (item, i) =>
+              !grant.coversPath(
+                name === "copy" && i === 0 ? "FsRead" : module.slice("hd:".length),
+                item,
+              ),
+          );
+          if (refused !== undefined) {
+            return fsErr(refusedPath(refused), "NotGranted");
+          }
+          for (const path of create ? [] : ps) {
+            const missing = beforeDotDot(path);
+            if (missing !== undefined) {
+              return fsErr(path, missing);
+            }
+          }
+          flush();
+          // cost: one stat per path a file-opening call names.
+          const kinds = fileOpening.has(name) ? ps.map(fileKind) : [];
+          if (kinds.includes("special")) {
+            const started = fsClient.call({ op: "wait_start", module, name, args });
+            const issued = { open: openedSpecial, create: createdSpecial }[name];
+            return waitFile(fsClient, started, issued);
+          }
+          if (module === "hd:FsRead" && typeof kinds[0] === "number") {
+            return fileOperation(module, name, [...args, kinds[0]]);
+          }
+          const result = fileOperation(module, name, args) as Dynamic;
+          recordTemporaryDirectory(name, args, result);
+          return result;
+        };
+        return [name, provider];
+      }),
+    );
+  const providers = Object.fromEntries(
+    Object.entries(fileOperations).map(([module, ops]) => [module, fsOps(module, ops)]),
+  );
+  const reads = providers["hd:FsRead"];
+  const writes = providers["hd:FsWrite"];
+  return {
+    ...providers,
+    "hd:FsWrite": {
+      ...writes,
+      ...writerMethods(writes, writers, issueWriter, { flush, fsClient }),
+    },
+    "hd:FsRead": {
+      ...reads,
+      // A regular file opens inline; a special file's open is pending in
+      // the file worker, and `openedSpecial` issues its handle.
+      open: (path: string) => {
+        const opened = reads.open(path);
+        return opened.ok === true ? issue({ fd: opened.value }) : opened;
+      },
+      "File.read": (file: number, max: number) => {
+        flush();
+        const open = files.get(file);
+        if (open === undefined) {
+          return Err({ tag: "Closed" });
+        }
+        if ("special" in open) {
+          // std-fs.open.special-file: the read waits off this thread.
+          const started = fsClient.call({ op: "read_start", file: open.special, max });
+          return waitFile(fsClient, started);
+        }
+        try {
+          return Ok(readOpen(open.fd, max >>> 0));
+        } catch (error) {
+          return Err({ tag: "Other", message: `read: ${(error as Error).message}` });
+        }
+      },
+      // `dispose!` closes an open file; disposing a closed one does
+      // nothing. A special file's pending reads answer `Closed`.
+      "File.dispose": (file: number) => {
+        const open = files.get(file);
+        if (open === undefined) {
+          return;
+        }
+        files.delete(file);
+        if ("special" in open) {
+          // A release, so it runs past the run's deadline too.
+          fsClient.cancel({ op: "file_dispose", file: open.special });
+        } else {
+          closeSync(open.fd);
+        }
+      },
+    },
+  };
+}
+
+// `create` and the `FileWriter` methods (std-fs.create.decl): a regular
+// file is written inline, one `writeSync` loop per chunk; a special
+// file's chunk goes to the helper child that holds it, as its reads do.
+// cost: one host call per chunk, and `writeSync` calls for its bytes.
+function writerMethods(
+  writes: DynamicRecord,
+  writers: Map<number, { fd: number } | { special: number }>,
+  issueWriter: (file: { fd: number } | { special: number }) => Dynamic,
+  { flush, fsClient }: DynamicRecord,
+): DynamicRecord {
+  return {
+    // A regular file opens inline; a special file's open is pending in
+    // the file worker, and its handle is issued when the program takes it.
+    create: (path: string) => {
+      const opened = writes.create(path);
+      return opened.ok === true && typeof opened.value === "number"
+        ? issueWriter({ fd: opened.value })
+        : opened;
+    },
+    "FileWriter.write": (file: number, bytes: Uint8Array) => {
+      flush();
+      const open = writers.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if ("special" in open) {
+        const started = fsClient.call({ op: "write_start", file: open.special, bytes });
+        return waitFile(fsClient, started);
+      }
+      try {
+        writeAll(open.fd, bytes);
+        return Ok(undefined);
+      } catch (error) {
+        return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+      }
+    },
+    // A write returns once the OS has its bytes, so there is nothing to
+    // flush, as for Rust's `File`.
+    "FileWriter.flush": (file: number) =>
+      writers.has(file) ? Ok(undefined) : Err({ tag: "Closed" }),
+    "FileWriter.dispose": (file: number) => {
+      const open = writers.get(file);
+      if (open === undefined) {
+        return;
+      }
+      writers.delete(file);
+      if ("special" in open) {
+        fsClient.cancel({ op: "file_dispose", file: open.special });
+      } else {
+        closeSync(open.fd);
+      }
+    },
+  };
+}

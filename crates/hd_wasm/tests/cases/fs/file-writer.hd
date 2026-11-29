@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: v8 release
+# @helper: std/fs/create
+# expected: create! is one awaited provider call; a provider without handles adds one box, and a host handle passes through
+use std.fs.{FileWriter, FsError, FsWrite, create}
+use std.path.Path
+
+pub fn open_out!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite:
+    create!(path)

@@ -289,6 +289,9 @@ impl Wire for EntryKind {
 /// `File`, a host handle: its handle number.
 pub type File = Handle;
 
+/// `FileWriter`, a host handle: its handle number.
+pub type FileWriter = Handle;
+
 /// `FormError` of `lib/std/url_internal.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FormError {
@@ -1221,10 +1224,12 @@ pub enum Id {
     FsWriteWriteBytes,
     FsWriteWriteText,
     FsWriteAppendText,
+    FsWriteAppendBytes,
     FsWriteCreateDirAll,
     FsWriteRemove,
     FsWriteRename,
     FsWriteCopy,
+    FsWriteCreate,
     RandomNextU64,
     RandomFill,
     HttpSend,
@@ -1257,6 +1262,9 @@ pub enum Id {
     PropertyRunnerShow,
     FsReadFileRead,
     FsReadFileDispose,
+    FsWriteFileWriterWrite,
+    FsWriteFileWriterFlush,
+    FsWriteFileWriterDispose,
     ConsoleInputStdinHandleRead,
     NetTcpStreamRead,
     NetTcpStreamWrite,
@@ -1477,6 +1485,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[void, FsError]"),
     },
     HostMethod {
+        id: Id::FsWriteAppendBytes,
+        module: "hd:FsWrite",
+        name: "append_bytes",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
         id: Id::FsWriteCreateDirAll,
         module: "hd:FsWrite",
         name: "create_dir_all",
@@ -1511,6 +1528,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
         result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteCreate,
+        module: "hd:FsWrite",
+        name: "create",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[FileWriter?, FsError]"),
     },
     HostMethod {
         id: Id::RandomNextU64,
@@ -1799,6 +1825,33 @@ pub static METHODS: &[HostMethod] = &[
         id: Id::FsReadFileDispose,
         module: "hd:FsRead",
         name: "File.dispose",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterWrite,
+        module: "hd:FsWrite",
+        name: "FileWriter.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterFlush,
+        module: "hd:FsWrite",
+        name: "FileWriter.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterDispose,
+        module: "hd:FsWrite",
+        name: "FileWriter.dispose",
         wait: Wait::May,
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],

@@ -41,14 +41,26 @@ pub(crate) fn call(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
-    if matches!(method.id, Id::FsReadFileRead | Id::FsReadFileDispose) {
+    if matches!(
+        method.id,
+        Id::FsReadFileRead
+            | Id::FsReadFileDispose
+            | Id::FsWriteFileWriterWrite
+            | Id::FsWriteFileWriterFlush
+            | Id::FsWriteFileWriterDispose
+    ) {
         return file::call(method.id, finish, caller, params);
     }
     if finish {
         return match finished(caller, params)? {
             Done::Fs(encoded) => Ok(Ret::encoded(encoded)),
-            // A special file's `open`, done on the blocking pool.
-            Done::Opened(opened) => Ok(Ret::encoded(file::issue(caller.data_mut(), opened, true))),
+            // A special file's `open` or `create`, done on the blocking pool.
+            Done::Opened(opened, access) => Ok(Ret::encoded(file::issue(
+                caller.data_mut(),
+                opened,
+                true,
+                access,
+            ))),
             _ => Err(not_completed()),
         };
     }
@@ -81,7 +93,7 @@ pub(crate) fn call(
             }
             Ret::ready(encoded)
         }
-        api::Start::Opened(opened) => Ret::ready(file::issue(host, opened, false)),
+        api::Start::Opened(opened, access) => Ret::ready(file::issue(host, opened, false, access)),
         api::Start::Run(job) => pending(host.reactor.offload(job.run()), api::not_run),
     }
 }

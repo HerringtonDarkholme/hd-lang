@@ -9,6 +9,7 @@ over the language tier:
 - the error enum `FsError`, and the `Entry` value that describes a file;
 - free helpers over the reading and writing capabilities;
 - `File`, a file opened to read in chunks, with the helper `open!`;
+- `FileWriter`, a file opened to write in chunks, with the helper `create!`;
 - `walk!` and `glob!`, which find entries below a directory;
 - `MemoryFs`, the deterministic provider of both traits.
 
@@ -89,17 +90,21 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
+    fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
 1. r[std-fs.write.temporary-decl] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
-4. r[std-fs.write.create-dir-all] `create_dir_all!` creates the directory at `path` and every missing directory above it.
-5. r[std-fs.write.remove] `remove!` removes the file or the empty directory at `path`.
-6. r[std-fs.write.rename] `rename!` moves the entry at `from` to `to`.
-7. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
-8. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
-9. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, or `append_text!` may leave a partial file at `path`.
+4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
+5. r[std-fs.write.create-dir-all] `create_dir_all!` creates the directory at `path` and every missing directory above it.
+6. r[std-fs.write.remove] `remove!` removes the file or the empty directory at `path`.
+7. r[std-fs.write.rename] `rename!` moves the entry at `from` to `to`.
+8. r[std-fs.write.create] `create!` creates the file at `path`, or empties it, and opens it for writing, as [Writing Files In Chunks](#writing-files-in-chunks) defines.
+9. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
+10. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
+11. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, `append_text!`, or `append_bytes!` may leave a partial file at `path`.
 
 ## Temporary Directories
 
@@ -264,6 +269,46 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 > files one after another holds one at a time. Closing a file opened for
 > reading reports nothing a program can act on, so `File` has no `close`.
 
+## Writing Files In Chunks
+
+`create!` opens a file to write it a chunk at a time, so a program
+streams output to a file without holding all of it:
+
+```text
+use std.fs.{FsError, FsWrite, create}
+use std.io.Write
+use std.path.Path
+
+fn save_lines!(path: Path, lines: List[string]) -> Result[void, FsError] $ FsWrite:
+    using! out = create!(path)?
+    for line in lines:
+        out.write!("${line}\n".to_utf8()).expect("write")
+    .Ok(())
+```
+
+```text
+use std.io.Write
+use std.ops.AsyncDisposable
+
+pub trait FileWriter < Write & AsyncDisposable
+
+pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
+```
+
+1. r[std-fs.create.decl] `std.fs` declares `pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite`, which opens the file through `create!(path)` of the covering `FsWrite` provider. Code imports it, as in `use std.fs.create`.
+2. r[std-fs.create.handle] `std.fs` declares the handle trait `FileWriter < Write & AsyncDisposable`, which a provider's `create!` returns as a `*mut dyn FileWriter`. Every copy of the reference reaches the one open file.
+3. r[std-fs.create.truncate] `create!` creates the file at `path` when there is none, and empties an existing one, before it returns.
+4. r[std-fs.create.errors] `create!` reports what `write_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound` for a missing parent, `PermissionDenied`, and `IsADirectory` for a directory.
+5. r[std-fs.create.chunks] Each `write!(bytes)` of a host `FileWriter` appends `bytes` to the file with one host call, and returns once the operating system has them. `flush!` returns at once.
+6. r[std-fs.create.special-file] A write to a special file, such as a FIFO, lets other tasks run while it waits for the reader to take the bytes.
+7. r[std-fs.create.dispose] A `FileWriter` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file. Disposing a closed writer does nothing. After a dispose, `write!` through any copy returns `.Err(IoError.Closed)`.
+8. r[std-fs.create.follows-file] A host writer writes to the file it opened, as an open descriptor does: after `rename!`, its writes reach the file at its new path.
+9. r[std-fs.create.default] `FsWrite.create!` returns `.Some(writer)` from a provider with handles of its own. Its default body calls `write_bytes!(path, [])` and returns `.None`; the helper `create!` then returns a writer whose each `write!` calls `append_bytes!(path, bytes)` of the same provider, until it is disposed. A failed append is `IoError.NotGranted` for `NotGranted`, and `IoError.Other` with the error's text otherwise. `MemoryFs` uses it.
+
+> **Why.** `create!` is Rust's `File::create`. Opening a file to read and
+> opening it to write give two traits, so a write to a file opened for
+> reading is a type error, not a runtime one.
+
 ## Walking And Globbing
 
 ```text
@@ -369,9 +414,9 @@ path that fails, which for a rename is `to` unless `from` is missing:
 
 | Rule | Operation | Error |
 | --- | --- | --- |
-| r[std-fs.memory.destination-parent] Missing destination parent | `write_bytes!`, `write_text!`, `append_text!`, `copy!`, or `rename!` below a nonexistent directory | `NotFound(path)`, with the supplied destination path |
+| r[std-fs.memory.destination-parent] Missing destination parent | `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, or `rename!` below a nonexistent directory | `NotFound(path)`, with the supplied destination path |
 | r[std-fs.memory.error.not-found] Nothing there | reading, listing, removing, or renaming a path where no entry is | `NotFound(path)`, with the missing path |
-| r[std-fs.memory.error.is-directory] A directory as a file | reading a directory, or writing, appending, or renaming a file to a directory's path | `IsADirectory(path)` |
+| r[std-fs.memory.error.is-directory] A directory as a file | reading a directory, or writing, appending, creating, or renaming a file to a directory's path | `IsADirectory(path)` |
 | r[std-fs.memory.error.not-directory] A file as a directory | listing a file, creating a directory at a file's path, renaming a directory onto a file, or writing, appending, creating, or renaming to a path below a file | `NotADirectory(path)` |
 | r[std-fs.memory.error.not-empty] A directory with entries | removing it | `Other(message)` |
 | r[std-fs.memory.error.utf8] Not text | `read_text!` of content that is not valid UTF-8 | `InvalidUtf8(path)`, as [`std-fs.read.text`](#r-std-fs.read.text) states |

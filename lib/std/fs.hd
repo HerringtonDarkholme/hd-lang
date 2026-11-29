@@ -2,7 +2,7 @@
 # `Entry`, `File`, and the deterministic provider `MemoryFs`
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
-use std.io.{IoError, Read}
+use std.io.{IoError, Read, Write}
 use std.ops.AsyncDisposable
 use std.path.Path
 use std.time.Timestamp
@@ -104,7 +104,7 @@ impl File for MemoryFile
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
 
-## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, and `remove_dir_all!`.
+## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, and `create!`.
 ## See [std-fs.write.temporary-decl](../../spec/std/fs.md#r-std-fs.write.temporary-decl).
 pub trait FsWrite:
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
@@ -116,6 +116,53 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
+
+    # A provider with no handles of its own, `MemoryFs` among them, empties
+    # the file and answers `.None`, and `create!` then writes each chunk
+    # with `append_bytes!` (r-std-fs.create.default). The host's provider
+    # opens the file and writes each chunk with one host call.
+    fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]:
+        self.write_bytes!(path, [])?
+        .Ok(.None)
+
+# A host file opened for writing is a host handle, as `File` is: each
+# method is one host call with the handle's number.
+## A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
+## See [std-fs.create.handle](../../spec/std/fs.md#r-std-fs.create.handle).
+pub trait FileWriter < Write & AsyncDisposable
+
+# The default `create!`'s file: each chunk is one `append_bytes!` of the
+# provider, at the path, until it is disposed. cost: the provider's append
+# per chunk, which `MemoryFs` makes in place.
+struct PathWriter:
+    files: *mut dyn FsWrite
+    path: Path
+    closed: bool
+
+impl Write for PathWriter:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.closed:
+            return .Err(IoError.Closed)
+        match self.files.append_bytes!(self.path, bytes):
+            .Ok(()) => .Ok(())
+            .Err(FsError.NotGranted(path)) => .Err(IoError.NotGranted(subject="${path}"))
+            .Err(error) => .Err(IoError.Other(message="${error}"))
+
+impl AsyncDisposable for PathWriter:
+    fn dispose!(&mut self) -> void:
+        self.closed = true
+
+impl FileWriter for PathWriter
+
+## Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
+## See [std-fs.create.decl](../../spec/std/fs.md#r-std-fs.create.decl).
+pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite:
+    let files: *mut dyn FsWrite = $.use(FsWrite)
+    match files.create!(path)?:
+        .Some(writer) => .Ok(writer)
+        # Boxed because the returned handle outlives this call.
+        .None => .Ok(box(PathWriter { files: files, path: path, closed: false }))
 
 ## A fresh temporary directory whose original tree is removed by `using!`.
 pub struct TempDir:
@@ -665,6 +712,9 @@ impl FsWrite for MemoryFs:
         self.write_bytes!(path, text.to_utf8())
 
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.append_bytes!(path, text.to_utf8())
+
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         match self.write_error(path):
             .Some(error) => return .Err(error)
             .None => pass
@@ -674,8 +724,7 @@ impl FsWrite for MemoryFs:
         let mut joined: List[u8] = match self.files.remove(key):
             .Some(old) => old
             .None => []
-        for byte in text.to_utf8():
-            joined.push(byte)
+        joined.extend(bytes)
         self.files[key] = joined
         _ := self.modified.remove(key)
         .Ok(())

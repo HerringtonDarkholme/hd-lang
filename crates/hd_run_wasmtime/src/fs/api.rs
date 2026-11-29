@@ -8,6 +8,7 @@ use crate::abi::{self, Entry, EntryKind, FsError};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
+use super::file::Access;
 use super::io::{open, open_read, read, write};
 use super::ops::{Env, at, run};
 use super::sandbox::{Place, Sandbox, Stat, is_escape};
@@ -16,11 +17,13 @@ use super::sandbox::{Place, Sandbox, Stat, is_escape};
 /// wait. The others never open it, or fail at once on it.
 const OPENING: &[&str] = &[
     "open",
+    "create",
     "read_bytes",
     "read_text",
     "write_bytes",
     "write_text",
     "append_text",
+    "append_bytes",
 ];
 
 /// What `.start` of an `Fs` method does.
@@ -39,9 +42,9 @@ pub enum Start {
     /// A special file (`std-fs.special-file`): the call waits on the
     /// blocking pool, and `.finish` delivers its result.
     Run(Box<Job>),
-    /// `open` of a regular file or a directory, run inline: the file, or
-    /// the encoded error.
-    Opened(Result<std::fs::File, Enc>),
+    /// `open` or `create` of a regular file or a directory, run inline:
+    /// the file, or the encoded error, and what it was opened for.
+    Opened(Result<std::fs::File, Enc>, Access),
 }
 
 /// A call on a special file, ready to run off the program thread.
@@ -66,11 +69,14 @@ impl Job {
     /// beyond "other tasks run" (`std-fs.special-file.deadline`), and a
     /// cancelled write may have happened (`std-fs.cancel.write`).
     pub async fn run(self: Box<Self>) -> Done {
-        if self.method == "open" {
+        if let Some(access) = self.access() {
             return match tokio::task::spawn_blocking(move || self.opened(None)).await {
-                Ok(Some(opened)) => Done::Opened(opened),
-                Ok(None) => Done::Opened(Err(error_text("the open ran past a deadline"))),
-                Err(error) => Done::Opened(Err(error_text(&format!("the open failed: {error}")))),
+                Ok(Some(opened)) => Done::Opened(opened, access),
+                Ok(None) => Done::Opened(Err(error_text("the open ran past a deadline")), access),
+                Err(error) => Done::Opened(
+                    Err(error_text(&format!("the open failed: {error}"))),
+                    access,
+                ),
             };
         }
         match tokio::task::spawn_blocking(move || self.run_blocking()).await {
@@ -146,14 +152,31 @@ impl Job {
         Some(ok(()))
     }
 
+    /// What `open` and `create` open a file for; `None` for a method that
+    /// returns no file.
+    fn access(&self) -> Option<Access> {
+        match self.method.as_str() {
+            "open" => Some(Access::Read),
+            "create" => Some(Access::Write),
+            _ => None,
+        }
+    }
+
     /// `open`: the file opened for reading, or the encoded error as
-    /// `read_bytes` reports it; `None` once the deadline passed.
+    /// `read_bytes` reports it; `create`: the file created or emptied and
+    /// opened for writing, or the error as `write_bytes` reports it;
+    /// `None` once the deadline passed.
     fn opened(&self, deadline: Option<Instant>) -> Option<Result<std::fs::File, Enc>> {
-        match open_read(&self.place, deadline) {
-            Ok((file, _)) => Some(Ok(file)),
+        let opened = if self.method == "create" {
+            open(&self.place, true, false, deadline)
+        } else {
+            open_read(&self.place, deadline).map(|(file, _)| file)
+        };
+        match opened {
+            Ok(file) => Some(Ok(file)),
             Err(Failure::Deadline) => None,
             Err(Failure::NotGranted) => Some(Err(not_granted_at(&self.path, &self.cwd, true))),
-            Err(err) => Some(Err(failure(&self.path, "open", &self.path, &err))),
+            Err(err) => Some(Err(failure(&self.path, &self.method, &self.path, &err))),
         }
     }
 
@@ -258,9 +281,12 @@ pub fn start(
         None
     };
     // Every argument decodes before the grant is checked, as on Node: a
-    // payload is a `List[u8]` for `write_bytes`, a `string`'s bytes for the
-    // others.
-    let payload = if matches!(method, "write_bytes" | "write_text" | "append_text") {
+    // payload is a `List[u8]` for `write_bytes` and `append_bytes`, a
+    // `string`'s bytes for the others.
+    let payload = if matches!(
+        method,
+        "write_bytes" | "write_text" | "append_text" | "append_bytes"
+    ) {
         Some(Vec::<u8>::dec(&mut d)?)
     } else {
         None
@@ -331,9 +357,9 @@ pub fn start(
     if special {
         return Ok(Start::Run(Box::new(job)));
     }
-    if method == "open" {
+    if let Some(access) = job.access() {
         return match job.opened(deadline) {
-            Some(opened) => Ok(Start::Opened(opened)),
+            Some(opened) => Ok(Start::Opened(opened, access)),
             None => Err(crate::host::Stop::TimeLimit.into()),
         };
     }
@@ -357,14 +383,14 @@ pub fn call_until_at(
     Ok(
         match start(key, method, bytes, grants, &sandbox, deadline, cwd)? {
             Start::Ready(encoded)
-            | Start::Opened(Err(encoded))
+            | Start::Opened(Err(encoded), _)
             | Start::Removed { encoded, .. } => encoded,
             // The direct API test wrapper retains no resource, as for File.
             Start::Temporary(directory) => ok(crate::abi::Path(
                 directory.path.to_string_lossy().into_owned(),
             )),
             // A test's call registers no handle: the file closes here.
-            Start::Opened(Ok(_)) => ok(crate::codec::Handle(0)),
+            Start::Opened(Ok(_), _) => ok(crate::codec::Handle(0)),
             Start::Run(job) => job.run_blocking(),
         },
     )

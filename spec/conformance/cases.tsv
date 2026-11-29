@@ -5579,6 +5579,7 @@ std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
 std/io/buffered-reading/buf-reader-lines.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-line
 std/io/reading-in-chunks/cursor-reads-in-chunks.hd	runtime	accept	std/io.md#r-std-io.read.at-most
+std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd	runtime	accept	std/io.md#r-std-io.write.decl
 std/http/sending/http-free-send-removed.hd	type	reject:unknown-import	std/http.md#r-std-http.helper.get-post
 std/collections/heap/deque-heap-collect.hd	runtime	accept	std/collections.md#r-std-collections.heap.collect.linear
 std/collections/deque/deque-heap-properties.hd	runtime	accept	std/collections.md#deque
@@ -7518,6 +7519,7 @@ std/fs/temporary-directories/temporary-directories.hd	runtime	accept	std/fs.md#t
 std/fs/temporary-directories/keep-temporary-directory.hd	runtime	accept	std/fs.md#temporary-directories
 std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing-requirement	std/fs.md#r-std-fs.helper.remove-dir-all
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.create.chunks
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
 lang/functions/closure-types/an-explicit-type-argument-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed

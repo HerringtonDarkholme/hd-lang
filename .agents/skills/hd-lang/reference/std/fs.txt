@@ -11,7 +11,9 @@ std.fs.Entry.modified  pub modified: Timestamp? = .None  -- The modification tim
 std.fs.FsRead  pub trait FsRead  -- The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, and `open!`.
 std.fs.File  pub trait File < Read & AsyncDisposable  -- A file opened for reading: a closable handle that a `using!` binding disposes.
 std.fs.open  pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead  -- Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
-std.fs.FsWrite  pub trait FsWrite  -- The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, and `remove_dir_all!`.
+std.fs.FsWrite  pub trait FsWrite  -- The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, and `create!`.
+std.fs.FileWriter  pub trait FileWriter < Write & AsyncDisposable  -- A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
+std.fs.create  pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite  -- Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 std.fs.TempDir  pub struct TempDir  -- A fresh temporary directory whose original tree is removed by `using!`.
 std.fs.TempDir.path  pub path: Path  -- The created directory path; editing it does not change the tree owned by this guard.
 std.fs.temp_dir  pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite  -- Atomically creates a fresh directory under the provider's temporary root.

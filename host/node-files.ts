@@ -27,6 +27,7 @@ const {
   statSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } = process.getBuiltinModule("node:fs");
 const { dirname, isAbsolute, join, parse, resolve, sep } = process.getBuiltinModule("node:path");
 
@@ -342,6 +343,16 @@ export const readSpecial = (fd: number, max: number): Result<Uint8Array, TaggedV
   }
 };
 
+// `FileWriter.write`: every byte of `bytes` to the open file `fd`, as
+// Rust's `write_all` writes them; a short `writeSync` writes the rest.
+// cost: one `writeSync` per chunk the OS takes, and no copy.
+export const writeAll = (fd: number, bytes: Uint8Array): void => {
+  let written = 0;
+  while (written < bytes.length) {
+    written += writeSync(fd, bytes, written, bytes.length - written);
+  }
+};
+
 export const fileOperations = {
   "hd:FsRead": {
     // A file opened for reading: its descriptor, which `File.dispose`
@@ -426,9 +437,20 @@ export const fileOperations = {
     },
     write_bytes: (path: string, bytes: Uint8Array) =>
       Ok(opening(path, () => writeFileSync(path, bytes))),
+    // A file created, or emptied, and opened for writing: its descriptor,
+    // which `FileWriter.dispose` closes (std-fs.create.decl). A directory
+    // is `IsADirectory`, as a write to it is.
+    create: (path: string) => {
+      if (existsSync(path) && statSync(path).isDirectory()) {
+        return fsErr(path, "IsADirectory");
+      }
+      return Ok(opening(path, () => openSync(path, "w")));
+    },
     write_text: (path: string, text: string) => Ok(opening(path, () => writeFileSync(path, text))),
     append_text: (path: string, text: string) =>
       Ok(opening(path, () => appendFileSync(path, text))),
+    append_bytes: (path: string, bytes: Uint8Array) =>
+      Ok(opening(path, () => appendFileSync(path, bytes))),
     create_dir_all: {
       run: (path: string) => {
         if (existsSync(path) && !statSync(path).isDirectory()) {
