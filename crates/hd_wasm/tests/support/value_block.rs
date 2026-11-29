@@ -19,7 +19,7 @@ fn block(b: &mut Body, items: &[u32], tail: u32, ty: Ty) -> u32 {
 /// The landing arm breaks either to the value join (5) or to its own
 /// void landing. The other value flows through a constant-tail Scope.
 /// An extra wrapper models the value destination of an inlined body.
-fn transform(path: &str, original: &Body) -> Option<Body> {
+fn transform(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body> {
     let name = path.rsplit('/').next()?;
     let (nested, fallback) = match name {
         "landing_plain_zero" => (false, 0),
@@ -125,7 +125,7 @@ pub fn view(
 
 /// The sole variant's pointer field followed by its referent's field.
 /// This is the source match with its intermediate payload binding folded.
-fn enum_reference_place(path: &str, original: &Body) -> Option<Body> {
+fn enum_reference_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body> {
     if !path.ends_with("/read_wrapped") {
         return None;
     }
@@ -157,7 +157,7 @@ fn enum_reference_place(path: &str, original: &Body) -> Option<Body> {
 
 /// Equivalent lowered Read/Field forms: the borrowed field aliases the
 /// tuple's locals, without a second set of locals or copy instructions.
-fn borrowed_place(path: &str, original: &Body) -> Option<Body> {
+fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body> {
     if !path.ends_with("/borrow_field") {
         return None;
     }

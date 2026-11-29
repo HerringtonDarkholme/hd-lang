@@ -93,12 +93,13 @@ pub mod cycle_graph {
 pub mod emit {
     use hd_tir::ir::Body;
 
-    type BodyTransform = fn(&str, &Body) -> Option<Body>;
+    type BodyTransform = fn(&crate::Input<'_>, &str, &Body) -> Option<Body>;
     thread_local! {
         static BODY_TRANSFORM: std::cell::Cell<Option<BodyTransform>> = const { std::cell::Cell::new(None) };
     }
 
     /// Run a backend stage over hand-built TIR with real program metadata.
+    /// The callback may inspect that metadata and intern the types it needs.
     /// Test-only: one TLS read per link when unarmed; transforms only
     /// selected bodies when armed. No shipped build contains the hook.
     pub fn with_body_transform<R>(transform: BodyTransform, run: impl FnOnce() -> R) -> R {
@@ -122,7 +123,7 @@ pub mod emit {
                 .iter()
                 .filter_map(|&id| {
                     let original = (input.body)(id)?;
-                    transform(&(input.path)(original.item), original).map(|body| (id, body))
+                    transform(input, &(input.path)(original.item), original).map(|body| (id, body))
                 })
                 .collect(),
         )
