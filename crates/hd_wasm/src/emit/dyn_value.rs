@@ -200,15 +200,26 @@ impl Em<'_, '_, '_> {
             for (k, mut pt) in tys.into_iter().enumerate() {
                 if k == 0 {
                     // The receiver: a reference, or the value the slot
-                    // passes, the payload or what its reference reads.
-                    if matches!(self.kind(pt), crate::layout::Kind::Ref { .. }) {
-                        own.push((0, crate::rt::Counted::None));
-                        continue;
+                    // passes, the payload or what its reference reads. A
+                    // local reference (`&self`, `&mut self`) borrows; a
+                    // counted one (`*self`, `*mut self`) is the payload,
+                    // whose count the target may keep, as any value's.
+                    match self.kind(pt) {
+                        crate::layout::Kind::Ref { whole: false, .. } => {
+                            own.push((0, crate::rt::Counted::None));
+                            continue;
+                        }
+                        crate::layout::Kind::Ref { .. } => {}
+                        crate::layout::Kind::Value => {
+                            pt = match (recv, self.kind(from)) {
+                                (
+                                    SlotRecv::ReadThrough,
+                                    crate::layout::Kind::Ref { target, .. },
+                                ) => target,
+                                _ => from,
+                            };
+                        }
                     }
-                    pt = match (recv, self.kind(from)) {
-                        (SlotRecv::ReadThrough, crate::layout::Kind::Ref { target, .. }) => target,
-                        _ => from,
-                    };
                 }
                 let cold = env.cold_transfers(t.item, pt);
                 let target_pass = if cold {
