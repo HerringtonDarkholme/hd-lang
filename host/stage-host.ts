@@ -140,6 +140,9 @@ for (;;) {
   prefix.writeUInt32BE(answer.length, 0);
   writeAll(Buffer.concat([prefix, answer, out, err]));
 }
-// A program's leftover timer or handle must not keep this process alive
-// once the driver has closed its end.
-process.exit(0);
+// Node exits on its own once nothing is pending: `process.exit` can
+// deadlock Node v26 in its platform shutdown, a main thread joining a
+// Maglev compile thread that waits for its GC (#2486). A program's
+// leftover timer or handle must still not keep this process alive once
+// the driver has closed its end, so the unref'd timer exits past one.
+setTimeout(() => process.exit(0), 1000).unref();

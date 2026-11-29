@@ -683,21 +683,43 @@ pub(crate) struct NodeSession {
     cap: usize,
     has_journal: bool,
     notice: bool,
+    /// How long Node may take to exit after `close` before it is killed.
+    close_bound: std::time::Duration,
 }
+
+/// A closed session's Node normally exits within milliseconds.
+const CLOSE_BOUND: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl NodeSession {
     fn new(io: HostIo, cwd: &std::path::Path) -> Result<Self, String> {
-        use std::process::Stdio;
         let scratch = crate::node::Scratch::new(&[])?;
-        // cost: one Node process per session.
-        let mut child = crate::node::node_command()
-            .args(["--input-type=module", "--eval", "import { pathToFileURL } from 'node:url'; const { driveNodeSession } = await import(pathToFileURL(process.argv[1])); await driveNodeSession(); process.exit(0);"])
+        let mut command = crate::node::node_command();
+        // Node exits on its own once the session returns: `process.exit`
+        // can deadlock Node v26 in its platform shutdown, a main thread
+        // joining a Maglev compile thread that waits for its GC (#2486).
+        command
+            .args(["--input-type=module", "--eval", "import { pathToFileURL } from 'node:url'; const { driveNodeSession } = await import(pathToFileURL(process.argv[1])); await driveNodeSession();"])
             .arg(scratch.0.join("node.js"))
-            .current_dir(cwd)
+            .current_dir(cwd);
+        // cost: one Node process per session.
+        Self::spawn(command, scratch, io)
+    }
+
+    /// Starts `command` as the session's Node, its control and reply
+    /// streams piped. cost: one process per call, one call per session.
+    fn spawn(
+        mut command: std::process::Command,
+        scratch: crate::node::Scratch,
+        io: HostIo,
+    ) -> Result<Self, String> {
+        use std::process::Stdio;
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
-            .spawn().map_err(|error| format!("the Node session: {error}"))?;
+            // cost: one Node process per session.
+            .spawn()
+            .map_err(|error| format!("the Node session: {error}"))?;
         let control = child
             .stdin
             .take()
@@ -718,7 +740,30 @@ impl NodeSession {
             cap: hd_run::journal::SESSION_CAP,
             has_journal: true,
             notice: false,
+            close_bound: CLOSE_BOUND,
         })
+    }
+
+    /// Whether the child exited within `bound` after `close`.
+    fn exited_within(&mut self, bound: std::time::Duration) -> bool {
+        use std::time::{Duration, Instant};
+        // cost: one `try_wait` per pause, pauses doubling from 1 ms to
+        // 50 ms: a few calls for a normal exit, at most about 105 at the bound.
+        let start = Instant::now();
+        let mut pause = Duration::from_millis(1);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return true,
+                Ok(None) => {}
+                Err(_) => return false,
+            }
+            let left = bound.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return false;
+            }
+            std::thread::sleep(pause.min(left));
+            pause = (pause * 2).min(Duration::from_millis(50));
+        }
     }
 
     fn send(&mut self, request: &str) -> Result<(), String> {
@@ -911,8 +956,10 @@ impl NodeSession {
 }
 
 impl Drop for NodeSession {
+    /// Closes the session. Nothing reads Node's status after `close`, so a
+    /// Node that has not exited within the bound is killed.
     fn drop(&mut self) {
-        if self.send("{\"op\":\"close\"}").is_err() {
+        if self.send("{\"op\":\"close\"}").is_err() || !self.exited_within(self.close_bound) {
             let _ = self.child.kill();
         }
         let _ = self.child.wait();
@@ -959,6 +1006,32 @@ mod tests {
         let path = super::sampling_flag(argument).ok_or("profile flag")??;
         assert_eq!(path.as_os_str().as_bytes(), b"samples-\xff.json");
         Ok(())
+    }
+
+    /// A session's Node that never exits after `close` is killed once the
+    /// close bound passes, so dropping the session returns (#2486).
+    #[test]
+    fn a_session_node_that_never_exits_after_close_is_killed() {
+        use std::time::{Duration, Instant};
+        let scratch = crate::node::Scratch::new(&[]).unwrap();
+        let mut command = crate::node::node_command();
+        command.args(["--eval", "setInterval(() => {}, 1000);"]);
+        let io = super::HostIo {
+            out: Box::new(std::io::sink()),
+            err: Box::new(std::io::sink()),
+            input: None,
+        };
+        // cost: one Node process for this test.
+        let mut session = super::NodeSession::spawn(command, scratch, io).unwrap();
+        session.close_bound = Duration::from_millis(100);
+        let start = Instant::now();
+        // The drop returns only once its wait sees the child end.
+        drop(session);
+        let took = start.elapsed();
+        assert!(
+            took >= Duration::from_millis(100) && took < super::CLOSE_BOUND,
+            "{took:?}"
+        );
     }
 
     #[cfg(all(feature = "dist", not(debug_assertions)))]
