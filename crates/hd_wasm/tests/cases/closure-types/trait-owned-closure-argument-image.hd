@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: v8 release
+# @helper: app/main/invoke
+# @helper: app/main/Source.echo
+# expected: the trait-owned callback uses its ordinary code/capture image and a direct call
+use std.meta.inline
+use std.ops.Fn
+
+@inline(.Never)
+fn invoke[T < 'static, F < Fn() -> T](callback: F) -> T:
+    callback()
+
+trait Source[T < 'static]:
+    @inline(.Never)
+    fn echo(self, value: T) -> T:
+        invoke(fn(): value)
+
+struct Counter:
+    pass
+
+impl Source[u8] for Counter:
+    pass
+
+pub fn run(value: u8) -> u8:
+    Counter {}.echo(value)
