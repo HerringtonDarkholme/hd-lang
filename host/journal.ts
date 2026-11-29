@@ -337,7 +337,7 @@ const ulebLen = (value: number | bigint): number => {
 };
 
 // Row kinds, as journal.rs numbers them.
-export const KIND = {
+const KIND = {
   header: 0,
   input: 1,
   call: 2,
@@ -351,7 +351,7 @@ export const KIND = {
 const KIND_NAMES = Object.keys(KIND) as (keyof typeof KIND)[];
 
 // The format number of a `Header` row.
-export const FORMAT = 1;
+const FORMAT = 1;
 // A REPL session's journal cap: past it, recording stops.
 export const SESSION_CAP = 64 << 20;
 
@@ -494,7 +494,7 @@ const sameRequest = (request: Request, expected: Request): boolean =>
       request.digest === expected.digest;
 
 // Appends an integer parameter to a call's arguments.
-export function putIntArg(out: Bytes, value: number | bigint): void {
+function putIntArg(out: Bytes, value: number | bigint): void {
   out.uleb(BigInt.asUintN(64, BigInt(value)));
 }
 

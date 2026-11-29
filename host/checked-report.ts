@@ -144,7 +144,7 @@ export function countPairRows(
   return rankCountPairs([...totals.values()]);
 }
 
-export function rankCountPairs(rows: CountPairRow[]): CountPairRow[] {
+function rankCountPairs(rows: CountPairRow[]): CountPairRow[] {
   return rows.sort((left, right) => {
     const difference = BigInt(right.count) - BigInt(left.count);
     if (difference < 0n) {

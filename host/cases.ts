@@ -38,9 +38,8 @@
 // `failure` when fresh replay cannot reproduce it. An update
 // run's record adds `updates`, its recorded snapshots (`encodeUpdates`).
 //
-// `judge` and `panicOf` are what a result comes to for a runner that
-// reads these records itself (the playground; `hd test` judges them in
-// test_cmd.rs).
+// `judge` handles results for a runner that reads these records itself
+// (the playground; `hd test` judges them in test_cmd.rs).
 
 import { EndCase } from "./core.ts";
 import type { Host, Sink } from "./core.ts";
@@ -298,7 +297,7 @@ class Runner {
 
 // The failure message of a run that left host handles open: each kind
 // with its count (cli.test.leak.message).
-export const leakReport = (leaks: [string, number][]): string =>
+const leakReport = (leaks: [string, number][]): string =>
   `the test case ended with open handles: ${leaks.map(([kind, count]) => `${count} ${kind}`).join(", ")}\n`;
 
 // A trapped run's record adds its Wasm frames, [function, offset] pairs
@@ -760,7 +759,7 @@ export async function runCases(
 // them from the host, and the other lines of its standard error, the
 // `dbg` output before the report (cli.dbg.test). A record with no panic
 // is the runner's own failure, `internal`.
-export function panicOf(record: JudgedRecord): Panic {
+function panicOf(record: JudgedRecord): Panic {
   const stderr = record.stderr ?? "";
   if (record.category === undefined) {
     return { category: "internal", message: stderr.trim(), debug: [] };
