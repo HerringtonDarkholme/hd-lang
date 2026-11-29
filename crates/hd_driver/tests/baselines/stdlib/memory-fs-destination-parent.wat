@@ -31,7 +31,7 @@
               call $rt:map_seed
               call $rt:map_table'1
               local.set $t0
-              i32.const 32 ;; &empty-buffer
+              i32.const 24 ;; &empty-buffer
               local.set $t1
               i32.const 0
               call $rt:map_seed
@@ -63,7 +63,7 @@
               local.tee $t1
               local.tee $t3
               local.set $t4
-              i32.const 24
+              i32.const 24 ;; &empty-buffer
               i32.const 1
               call $rt:new/class-2'1
               local.set $t0
@@ -131,14 +131,14 @@
       local.set $t1
       i32.const 0
       local.set $t0
-      i32.const 386 ;; &"missing/f"
+      i32.const 388 ;; &"missing/f"
       i32.const 9
       local.set $t0
       local.set $t0
       local.get $t1
       local.get $t0
       i32.const 9
-      i32.const 395 ;; &"value"
+      i32.const 397 ;; &"value"
       i32.const 5
       call $"impl FsWrite for MemoryFs.write_text"
       local.set $t2
@@ -331,7 +331,7 @@
               local.set $t2
               i32.const 0
               local.set $t1
-              i32.const 32
+              i32.const 24
               local.set $t2
               br 1
             else

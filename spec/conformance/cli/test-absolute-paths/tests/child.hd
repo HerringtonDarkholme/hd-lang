@@ -1,0 +1,7 @@
+use std.path.Path
+use std.process.Command
+
+it("absolute uses the named child's directory"):
+    child := Command::new("absolute-child").current_dir(Path("work")).run!().expect("child")
+    assert_equal(child.status, +0)
+    assert_equal(child.stdout, "true\n")

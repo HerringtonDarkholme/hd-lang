@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# One Sys operation; the wrapper performs no environment or cwd query.
+use std.host.{Sys, HostError}
+use std.path.{Path, absolute}
+
+fn resolve(path: Path) -> Result[Path, HostError] $ Sys:
+    absolute(path)

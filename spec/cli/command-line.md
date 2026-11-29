@@ -533,7 +533,7 @@ Sys = ["os", "arch"]
 11. r[cli.cap.scope.net.lookup] A `Net` entry covers a DNS lookup of a host that its host matches.
 12. r[cli.cap.scope.env] An `Env` entry covers the variable it names. An entry that ends in `*` covers every name that starts with the text before the `*`.
 13. r[cli.cap.scope.process] A `Process` entry covers a `run!` call whose `program` argument equals it, as written, before the host looks the program up.
-14. r[cli.cap.scope.sys] A `Sys` entry covers the method of `Sys` that it names: `os`, `arch`, `hostname`, or `cpu_count`.
+14. r[cli.cap.scope.sys-method-name] A `Sys` entry covers only the `Sys` method whose name matches that entry.
 
 > **Note.** In an integration test, `run!` names an executable or a task
 > of the package ([`cli.test.process`](#r-cli.test.process)), so a

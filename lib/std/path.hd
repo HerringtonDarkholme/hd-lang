@@ -1,10 +1,11 @@
 # std.path: `Path`, a newtype over the text of a file system path
 # (spec/std/path.md).
 pub use std.path.{posix, windows}
-use std.path.posix
-use std.path.windows
+use std.path_posix_internal as posix
+use std.path_windows_internal as windows
 use std.rt
 
+use std.host.{Sys, HostError}
 use std.format.DebugWriter
 use std.text.Parse
 
@@ -114,3 +115,8 @@ impl Parse for Path:
 impl Debug for Path:
     fn debug(&self, out: *mut DebugWriter) -> void:
         out.debug_tuple("Path").field(string(*self)).finish()
+
+## Resolves a path against the covering Sys provider without filesystem access.
+## See [std-path.absolute.decl](../../spec/std/path.md#r-std-path.absolute.decl).
+pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys:
+    $.use(Sys).absolute(path)

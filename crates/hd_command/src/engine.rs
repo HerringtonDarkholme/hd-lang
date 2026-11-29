@@ -832,6 +832,7 @@ impl NodeSession {
         sources: &[(u32, &str)],
         live: Option<u32>,
     ) -> Result<Ran, String> {
+        self.scratch.prepare_native(wasm)?;
         self.open()?;
         let path = self.scratch.0.join("session.wasm");
         std::fs::write(&path, wasm).map_err(|error| error.to_string())?;

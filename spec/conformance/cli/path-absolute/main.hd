@@ -1,0 +1,47 @@
+# Spec: std-path.absolute.decl, std-host.sys.absolute, std-host.sys.absolute.grant.
+use std.cli.{Args, args}
+use std.host.{Sys, HostError, current_dir}
+use std.path.{Path, absolute}
+use std.path.windows
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void $ Sys + Args + Console:
+    mode := args().get(0).unwrap_or("normal")
+    if mode == "denied":
+        assert_equal(absolute(Path("")), .Err(HostError.NotGranted("absolute")))
+        println("absolute refused")
+        return
+    if mode == "only":
+        result := absolute(Path("never-created/../child")).expect("absolute-only grant")
+        assert(result.is_absolute())
+        println("absolute allowed alone")
+        return
+    cwd := current_dir().expect("current directory")
+    on_windows := $.use(Sys).os().expect("os") == "windows"
+    for (input, posix_tail) in [
+        (".", ""),
+        ("a//./b/", "/a/b/"),
+        ("a/../b/", "/a/../b/"),
+        ("λ space/child", "/λ space/child"),
+    ]:
+        expected := if on_windows:
+            windows.normalize(windows.join(cwd, input))
+        else:
+            Path("${cwd}${posix_tail}")
+        result := absolute(Path(input)).expect("absolute")
+        assert_equal(result, expected)
+        assert_equal(absolute(result), .Ok(result))
+    if on_windows:
+        for drive in ["C", "c", "D", "d", "Z", "z"]:
+            base := absolute(Path("$drive:")).expect("drive directory")
+            assert_equal(absolute(Path("${drive}:notes")), .Ok(windows.join(base, "notes")))
+        assert_equal(absolute(Path("/")), .Ok(windows.normalize(windows.join(cwd, "/"))))
+        assert_equal(
+            absolute(Path("\\\\server\\share\\a\\..\\b")),
+            .Ok(Path("\\\\server\\share\\b")),
+        )
+        verbatim := Path("\\\\?\\C:\\a\\..\\b")
+        assert_equal(absolute(verbatim), .Ok(verbatim))
+        assert(absolute(Path("a\0b")).is_err())
+    assert(absolute(Path("")).is_err())
+    println("absolute paths match")

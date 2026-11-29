@@ -1,0 +1,3 @@
+use std.path.{Path, absolute}
+absolute(Path("never-created/../child")).expect("absolute").is_absolute()
+absolute(Path("")).is_err()

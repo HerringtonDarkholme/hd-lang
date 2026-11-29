@@ -1,0 +1,9 @@
+[package]
+name = "absolute-child"
+
+[capabilities]
+Console = true
+Sys = ["absolute", "current_dir"]
+
+[dev-capabilities]
+Process = true

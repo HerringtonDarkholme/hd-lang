@@ -1279,6 +1279,7 @@ pub enum Id {
     SysCpuCount,
     SysCurrentDir,
     SysCurrentExe,
+    SysAbsolute,
     SignalsWait,
     EnvGet,
     EnvNames,
@@ -1787,6 +1788,15 @@ pub static METHODS: &[HostMethod] = &[
         wait: Wait::Never,
         resource: Some(ResourceArg::SysName),
         params: &[],
+        result: Codec::Buffer("Result[Path, HostError]"),
+    },
+    HostMethod {
+        id: Id::SysAbsolute,
+        module: "hd:Sys",
+        name: "absolute",
+        wait: Wait::Never,
+        resource: Some(ResourceArg::SysName),
+        params: &[Codec::Buffer("Path")],
         result: Codec::Buffer("Result[Path, HostError]"),
     },
     HostMethod {

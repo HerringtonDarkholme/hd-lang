@@ -142,6 +142,28 @@ The tables below show the POSIX results.
 > `string(path)`.
 
 
+## Absolute Paths
+
+Unlike the lexical methods, absolute resolution uses the covering Sys provider:
+
+```text
+use std.host.{Sys, HostError}
+use std.path.{Path, absolute}
+
+fn output_path(path: Path) -> Result[Path, HostError] $ Sys:
+    absolute(path)
+```
+
+1. r[std-path.absolute.decl] `absolute(path: Path) -> Result[Path, HostError] $ Sys` returns the covering provider’s `Sys.absolute(path)` result unchanged.
+2. r[std-path.absolute.lexical] Absolute resolution does not query the filesystem, resolve symlinks, or require the named path to exist.
+3. r[std-path.absolute.posix] POSIX resolution uses the instance current directory for relative paths, omits empty and dot components, and preserves parents and trailing separators.
+4. r[std-path.absolute.double-root] Exactly two leading POSIX slashes remain two; three or more become one.
+5. r[std-path.absolute.windows] Windows resolution uses `GetFullPathNameW`, including Windows’ per-drive current directories for drive-relative paths.
+6. r[std-path.absolute.empty] An empty input reports `HostError.Other`.
+
+> **Why.** Rust’s `std::path::absolute` preserves parent components on POSIX;
+> lexical normalization would change paths whose earlier components are symlinks.
+
 ## Pure Path Dialects
 
 Explicit dialect modules operate on a `Path` without consulting the host:

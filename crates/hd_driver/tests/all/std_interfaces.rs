@@ -75,7 +75,8 @@ fn std_interfaces_build_with_no_diagnostic() {
     let units: Vec<&str> = out.ifaces.iter().map(|f| f.0.as_str()).collect();
     assert_eq!(
         units,
-        // Only real-use SCCs and fixed implicit providers are built.
+        // Only real-use SCCs and fixed implicit providers are built. Path and
+        // its private lexical implementations now share the sibling Host SCC.
         [
             "app.main",
             "std.cmp",
@@ -87,8 +88,6 @@ fn std_interfaces_build_with_no_diagnostic() {
             "std.host",
             "std.http",
             "std.option",
-            "std.path",
-            "std.path_windows_internal",
             "std.process",
             "std.random",
             "std.remote",
@@ -101,7 +100,7 @@ fn std_interfaces_build_with_no_diagnostic() {
             "std.url_internal",
         ]
     );
-    assert_eq!(out.report.tally(Stage::UnitIface).ok, 22);
+    assert_eq!(out.report.tally(Stage::UnitIface).ok, 20);
 }
 
 #[test]
@@ -233,7 +232,7 @@ fn blob_bytes_are_equal_across_shuffled_serial_orders() {
             .collect()
     };
     let base = blobs(SerialOrder::Priority);
-    assert_eq!(base.len(), 22);
+    assert_eq!(base.len(), 20);
     for order in [
         SerialOrder::Fifo,
         SerialOrder::Shuffled(1),
@@ -336,8 +335,8 @@ fn std_typed_signatures_compile_through_headers() {
     crate::add_facades(&mut s);
     let out = run(&s);
     let t = out.report.tally(Stage::UnitIface);
-    assert_eq!((t.ok, t.not_implemented, t.blocked), (23, 0, 0));
-    assert_eq!(out.report.tally(Stage::HeaderCheck).ok, 23);
+    assert_eq!((t.ok, t.not_implemented, t.blocked), (21, 0, 0));
+    assert_eq!(out.report.tally(Stage::HeaderCheck).ok, 21);
     assert_eq!(out.report.tally(Stage::Coherence).ok, 1);
     let text = out.render();
     assert!(

@@ -1,0 +1,12 @@
+use std.host.{Sys, current_dir}
+use std.path.{Path, absolute}
+use std.testing.assert
+
+pub fn main() -> void $ Sys + Console:
+    cwd := current_dir().expect("logical directory")
+    path := absolute(Path("./child")).expect("absolute")
+    expected := cwd.join("child").normalize()
+    if Path("C:/").is_absolute():
+        drive := string(cwd).slice(0, 1)
+        assert(absolute(Path("${drive}:child")) == .Ok(expected))
+    println(path == expected)
