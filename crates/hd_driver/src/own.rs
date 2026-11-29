@@ -3176,6 +3176,7 @@ impl Env<'_> {
             self.render_lifted(node, &owned);
             return Ok(Some(owned));
         }
+        let _work = OwnWork::enter();
         let Some((body, hash)) = self.inlined_instance(node)? else {
             return Ok(None);
         };
@@ -3693,9 +3694,35 @@ thread_local! {
     /// [`Run::owned_bottom_up`] then stays on it, so no other component's
     /// job runs inside this one.
     static OWNING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether this thread is doing ownership work ([`OwnWork`]).
+    static OWN_WORK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This thread's copies of the run's read-mostly answers it has read
     /// ([`ThreadFacts`]).
     static THREAD_FACTS: RefCell<ThreadFacts> = RefCell::new(ThreadFacts::default());
+}
+
+/// Marks this thread as doing ownership work until dropped, panic or not:
+/// a walk ([`Run::owned_bottom_up`]), a component's members, or a body's
+/// inlining and passes. Ownership work sees each closure type as its
+/// signature's function value (`Env::closure_repr`), so what it makes is
+/// the same whatever was owned before it or on another thread (#2485).
+pub(super) struct OwnWork(bool);
+
+impl OwnWork {
+    pub(super) fn enter() -> Self {
+        Self(OWN_WORK.replace(true))
+    }
+
+    /// Whether this thread is doing ownership work.
+    pub(super) fn active() -> bool {
+        OWN_WORK.get()
+    }
+}
+
+impl Drop for OwnWork {
+    fn drop(&mut self) {
+        OWN_WORK.set(self.0);
+    }
 }
 
 /// One thread's copies of answers the run memoizes behind a mutex, and
@@ -3847,6 +3874,7 @@ impl Run<'_> {
         body: Body,
         hash: Hash128,
     ) -> Option<(Body, Hash128)> {
+        let _work = OwnWork::enter();
         let owned = self.with_env(p, |env| {
             let mut body = body;
             // As in `Env::inlined_instance`: each layout once per run.
@@ -4202,6 +4230,7 @@ impl Run<'_> {
             return;
         }
         let _span = super::phase("collect: own bottom-up");
+        let _work = OwnWork::enter();
         self.with_env(p, |env| {
             let keys = RefCell::new(HashMap::<Node, Hash128>::default());
             let depths = RefCell::new(HashMap::default());
@@ -4399,6 +4428,7 @@ impl Run<'_> {
             return;
         };
         let outer = OWNING.replace(true);
+        let _work = OwnWork::enter();
         if recursive {
             let borrows = env.component_borrows(&members, &bodies);
             ASSUME.set(borrows);
