@@ -1,0 +1,16 @@
+# @dump: diagnostics
+# expected: an incompatible result hint is rolled back and the call reports its actual list result
+use std.ops.Fn
+
+trait Make:
+    fn list[T, F < Fn(T) -> T](value: T, callback: F) -> List[T]
+
+struct Maker:
+    pass
+
+impl Make for Maker:
+    fn list[T, F < Fn(T) -> T](value: T, callback: F) -> List[T]:
+        [callback(value)]
+
+fn rejected() -> bool:
+    Maker::list(1, fn(value): value)

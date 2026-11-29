@@ -1,0 +1,9 @@
+# @dump: tir diagnostics
+# expected: closures returning references retain function signatures rather than own closure images
+use std.ops.Fn
+
+fn counted[F < Fn() -> *i32](f: F) -> i32:
+    *f()
+
+fn read(value: *i32) -> i32:
+    counted(fn(): value)

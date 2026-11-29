@@ -1,0 +1,22 @@
+# @dump: tir diagnostics
+# expected: a trait method's closure identity includes Self and its owner arguments; an initializer has no generic owner
+use std.ops.Fn
+
+fn invoke[T < 'static, F < Fn() -> T](f: F) -> T:
+    f()
+
+trait Source[T < 'static]:
+    fn choose(self, value: T) -> T:
+        invoke(fn(): value)
+
+let answer_value = invoke(fn(): +42)
+
+pub fn answer() -> i32:
+    answer_value
+
+struct Cell[T < 'static]:
+    value: T
+
+impl[T < 'static] Cell[T]:
+    fn choose(self) -> T:
+        invoke(fn(): self.value)

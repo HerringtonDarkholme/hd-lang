@@ -1951,24 +1951,19 @@ impl Ck<'_, '_> {
         if let Some(ItemData::Method { owner, .. }) = it.map(|it| &it.data)
             && let Some(o) = lookup.item(*owner)
         {
-            let shift = match &o.data {
-                ItemData::Impl { .. } | ItemData::Struct(..) | ItemData::Enum { .. } => Some(0),
-                ItemData::Trait(_) => {
-                    out.push(param(*owner, 0, false));
-                    Some(1)
-                }
-                _ => None,
-            };
-            if let Some(shift) = shift {
-                for (i, g) in o.generics.iter().enumerate() {
-                    out.push(param(*owner, i + shift, g.row));
-                }
+            // Match Names::record_params: a trait's Self precedes its
+            // declared generics; every other owner's generics start at zero.
+            let shift = usize::from(matches!(&o.data, ItemData::Trait(_)));
+            if shift != 0 {
+                out.push(param(*owner, 0, false));
+            }
+            for (i, g) in o.generics.iter().enumerate() {
+                out.push(param(*owner, i + shift, g.row));
             }
         }
-        let own = it.map(|it| match &it.data {
-            ItemData::Fn(sig, _) | ItemData::Method { sig, .. } => &sig.generics,
-            _ => &it.generics,
-        });
+        // ruled out: a named closure body is a function or method. Init
+        // and TestCase bodies have no declared item with other generics.
+        let own = it.and_then(|it| it.sig()).map(|sig| &sig.generics);
         for (i, g) in own.into_iter().flatten().enumerate() {
             out.push(param(item, i, g.row));
         }

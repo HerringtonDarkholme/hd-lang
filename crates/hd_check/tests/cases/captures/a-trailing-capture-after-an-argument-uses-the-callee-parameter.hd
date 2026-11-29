@@ -1,0 +1,13 @@
+# @dump: diagnostics
+# expected: the fix targets the second parameter and reuses the Fn already in scope (the duplicate import is gap #2473)
+use std.ops.Fn
+
+struct Point:
+    x: i32
+
+fn with_seed(seed: i32, callback: fn() -> i32) -> i32:
+    seed + callback()
+
+fn read(point: &Point) -> i32:
+    with_seed(1):
+        point.x
