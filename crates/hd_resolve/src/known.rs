@@ -369,7 +369,7 @@ pub struct KnownItems {
     pub property_runner: DefId,
     /// The sealed traits, in the order of the table in spec/lang/09-traits.md
     /// "Sealed Traits" (`trait.sealed.list`).
-    sealed: [DefId; 22],
+    sealed: [DefId; 20],
 }
 
 impl KnownItems {
@@ -684,8 +684,6 @@ impl KnownItems {
                 sync,
                 wire,
                 remote,
-                item("std.sync", "AtomicValue"),
-                item("std.sync", "AtomicInt"),
             ],
             marker,
             send,
@@ -718,6 +716,33 @@ impl KnownItems {
     #[must_use]
     pub fn is_sealed(&self, d: DefId) -> bool {
         self.sealed.contains(&d)
+    }
+}
+
+/// The sealed traits of std modules that are no language prerequisite
+/// (`trait.sealed.atomic-value`), by module and name. A known item's
+/// module is checked for every program ([`item_modules`]), so these are
+/// matched by path where an implementation is lowered instead: one
+/// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
+/// program that does not use it.
+pub const SEALED_BY_PATH: &[(&str, &str)] =
+    &[("std.sync", "AtomicValue"), ("std.sync", "AtomicInt")];
+
+impl KnownItems {
+    /// Whether `d` is sealed: a known sealed trait, or one of
+    /// [`SEALED_BY_PATH`].
+    #[must_use]
+    pub fn is_sealed_trait(&self, paths: &PathTable, d: DefId) -> bool {
+        self.is_sealed(d)
+            || SEALED_BY_PATH.iter().any(|&(m, n)| {
+                let mut segs = m.split('.');
+                let mut at = paths.find(PathId::NONE, PathKind::Package, segs.next().unwrap_or(""));
+                for s in segs {
+                    at = at.and_then(|p| paths.find(p, PathKind::Module, s));
+                }
+                at.and_then(|m| paths.find(m, PathKind::Item, n))
+                    .is_some_and(|p| p.raw() == d.raw())
+            })
     }
 }
 
