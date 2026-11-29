@@ -15,8 +15,11 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::{Pid, getpgid, getpgrp};
 
 /// The entry waits on a timer that never ends, and its dispose waits
-/// 300 ms: a cancel that waits for the dispose ends `cancelled`, and one
-/// that abandons it ends `cancelled, cleanup abandoned`.
+/// 2 s: a cancel that waits for the dispose ends `cancelled`, and one
+/// that abandons it ends `cancelled, cleanup abandoned`. The second signal
+/// comes 100 ms after the first, so the dispose must still be waiting then;
+/// a 300 ms dispose ran out first on a loaded macOS runner (run
+/// 46241547067: `cancelled` then `stopped`).
 const PROGRAM: &str = include_str!("programs/interrupt_signal/program.hd");
 
 /// A running `hd`, in a process group of its own, whose program has
@@ -96,7 +99,7 @@ impl Run {
 }
 
 /// One signal ends the run `cancelled` with status 130, once the dispose
-/// has waited out its 300 ms.
+/// has waited out its 2 s.
 fn cancels(engine: &str, signal: Signal) {
     let run = Run::start(engine, &format!("{engine}-{signal}"), "30s");
     let sent = Instant::now();
@@ -105,7 +108,7 @@ fn cancels(engine: &str, signal: Signal) {
     assert_eq!(stderr.trim_end(), "cancelled", "{engine} {signal}");
     assert_eq!(code, Some(130), "{engine} {signal}");
     assert!(
-        sent.elapsed() >= Duration::from_millis(250),
+        sent.elapsed() >= Duration::from_millis(1900),
         "{engine} {signal}: the cancel ended before the dispose's wait"
     );
 }

@@ -142,5 +142,7 @@ Tools and front ends:
   and replay.
 - [package-host-capabilities.md](package-host-capabilities.md): `@host`
   traits an SDK maps to JavaScript providers, consent and generated glue.
+- [native-ffi.md](native-ffi.md): C libraries as providers of package
+  `@host` traits, their tables, header, Wasmtime binding and completions.
 
 Open designs stay in [`docs/future-work/`](../future-work/README.md).

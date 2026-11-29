@@ -7562,6 +7562,8 @@ lang/functions/closure-types/a-recursive-closure-keeps-its-fn-type.hd	runtime	ac
 std/process/scripted-process/scripted-which.hd	runtime	accept	std/process.md#executable-lookup
 std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.md#executable-lookup
 std/process/executable-lookup/missing-process.hd	type	reject:missing-requirement	std/process.md#executable-lookup
+lang/traits/dynamic-trait-values/counted-mut-self-stores-self-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.counted.member
+lang/requirements/suspending-functions/by-value-receiver-waits-through-a-field.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.suspend.bang.point
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

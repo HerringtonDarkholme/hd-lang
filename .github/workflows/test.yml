@@ -78,10 +78,16 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
+        # Only main writes objects: a branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           else
             echo "::warning::sccache did not start; building without it"
@@ -206,10 +212,16 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
+        # Only main writes objects: a branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           else
             echo "::warning::sccache did not start; building without it"
@@ -547,10 +559,16 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
+        # Only main writes objects: a branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           else
             echo "::warning::sccache did not start; building without it"
@@ -662,10 +680,16 @@ jobs:
       # starting, and then every compile failed (run 45182764260).
       - name: Use sccache
         shell: bash
+        # Only main writes objects: a branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
         run: |
           export SCCACHE_GHA_ENABLED=true
           if sccache --start-server; then
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
             echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
           else
             echo "::warning::sccache did not start; building without it"

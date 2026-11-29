@@ -1,8 +1,10 @@
 # Process And Fs Host APIs, The hd Way
 
 Status: accepted by the owner, 2026-11-28; domain: `std.process`, `std.fs`,
-`std.io` (stdlib tier). It answers the core-lane groups of #2474.
-Implementation follows in the core lane.
+`std.io` (stdlib tier). It answers the core-lane groups of #2474. Built on
+2026-11-29 (5dc62943d): `std.io.Write` and file writers, `stat!`/`lstat!`,
+links, `canonicalize!`, modes, `signal`, `write_atomic!` and `spawn!` with
+`Child`. Still open in #2474: `copy_dir_all!`'s symlink handling.
 
 ## Owner Decisions
 
@@ -61,10 +63,8 @@ fn recent_commits!(rev: string, count: usize) -> Result[List[string], ProcessErr
     .Ok(found)   # `git` drops here and is killed, as `| head -n 5` would end it
 ```
 
-Signatures and examples: [std-process-fs/](std-process-fs/). Run
-`hd check --tests` and `hd fmt --check` in that folder. Both pass on `main`
-at 84b0a7101. Provider bodies are `panic("todo")` stubs; the fs free
-functions are real.
+The signature package from design PR #2476 is in
+git history at 0238d30bf, `docs/future-work/std-process-fs/`.
 
 ## Open Questions
 

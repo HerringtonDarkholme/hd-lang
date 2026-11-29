@@ -1,5 +1,5 @@
-//! C providers on Wasmtime (#2388 step 4, `docs/future-work/FFI.md`,
-//! "Binding on Wasmtime"): before the guest starts, the host opens each
+//! C providers on Wasmtime (#2388 step 4, `docs/compiler/native-ffi.md`,
+//! "Binding On Wasmtime"): before the guest starts, the host opens each
 //! C-bound root trait's library, takes its one entry symbol, checks the
 //! table's `abi_version` and `contract_hash` against the module's `hd.c`
 //! table, and calls `create`; the instance's close calls `destroy` once,

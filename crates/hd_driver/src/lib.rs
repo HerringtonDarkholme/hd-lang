@@ -14273,6 +14273,15 @@ impl LayoutEnv for Env<'_> {
     /// the code's table slot. While that
     /// body is being owned, its passes see the signature's function value,
     /// which counts as the tuple does; nothing is kept until it is owned.
+    ///
+    /// A generic item's closure (`args` not empty) keeps the function
+    /// value. Only a fixture build owns the generic body; a program owns
+    /// its instances. An answer read from the generic body would change
+    /// with what the goal owned first, but an owned instance's cache key
+    /// holds only its arguments (#2479). A pure query answers the same in
+    /// every goal, as rustc's queries depend on their key and recorded
+    /// reads alone. Giving a generic creator the tuple needs the answer
+    /// from its instance's own body.
     /// Cost: one pass over the body per closure type, memoized.
     fn closure_repr(&self, t: Ty) -> Option<Ty> {
         if let Some(known) = lock(&self.p.closure_reprs).get(&t) {
@@ -14285,6 +14294,9 @@ impl LayoutEnv for Env<'_> {
         else {
             return None;
         };
+        if args != TyList::EMPTY {
+            return None;
+        }
         let owned = self.run.lazy_body(self.p, item)?.owned.get()?;
         let repr = (|| {
             let (b, _) = owned.as_ref()?;

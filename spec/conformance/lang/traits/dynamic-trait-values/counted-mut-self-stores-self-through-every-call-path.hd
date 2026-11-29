@@ -1,0 +1,146 @@
+# test: a *self or *mut self method of a struct or an enum keeps one count of its object per holder it stores, and releases any it does not keep, whether it is an impl method or a default body, called through a counted trait value, on the box, or as an inherent method
+# Spec 09 Trait Value References: trait.dyn.ref.counted.member, trait.dyn.ref.write-ref-receiver. Spec 07 Method Receivers: fn.method.counted-self, fn.method.counted-self.reference.
+trait Sink:
+    fn put(&mut self, x: i32) -> void
+    fn handle(*mut self) -> *mut Holder
+    fn size(*mut self) -> usize
+
+trait Kept:
+    fn add(&mut self, x: i32) -> void
+    fn keep(*mut self) -> *mut Keeper:
+        box(Keeper { sink: self })
+
+trait Look:
+    fn count(&self) -> usize
+    fn view(*self) -> *Viewer
+
+struct Holder:
+    sink: *mut dyn Sink
+
+struct Keeper:
+    sink: *mut dyn Kept
+
+struct Viewer:
+    look: *dyn Look
+
+struct Bag:
+    items: List[i32]
+
+impl Sink for Bag:
+    fn put(&mut self, x: i32) -> void:
+        self.items.push(x)
+    fn handle(*mut self) -> *mut Holder:
+        box(Holder { sink: self })
+    fn size(*mut self) -> usize:
+        self.items.len()
+
+impl Kept for Bag:
+    fn add(&mut self, x: i32) -> void:
+        self.items.push(x)
+
+impl Look for Bag:
+    fn count(&self) -> usize:
+        self.items.len()
+    fn view(*self) -> *Viewer:
+        box(Viewer { look: self })
+
+enum Light:
+    On
+    Off
+
+impl Sink for Light:
+    fn put(&mut self, x: i32) -> void:
+        if x > 0:
+            *self = Light.On
+        else:
+            *self = Light.Off
+    fn handle(*mut self) -> *mut Holder:
+        box(Holder { sink: self })
+    fn size(*mut self) -> usize:
+        match *self:
+            Light.On => 1
+            Light.Off => 0
+
+struct Plain:
+    bag: *mut Bag
+
+impl Bag:
+    fn hold(*mut self) -> *mut Plain:
+        box(Plain { bag: self })
+
+fn through_dyn(s: *mut dyn Sink) -> *mut Holder:
+    s.handle()
+
+tests:
+    use std.testing.assert_equal
+
+    it("an impl method through *mut dyn"):
+        bag := box(Bag { items: [] })
+        let s: *mut dyn Sink = bag
+        h := s.handle()
+        h.sink.put(3)
+        assert_equal(bag.items, [3])
+
+    it("an impl method through a *mut dyn parameter, twice"):
+        bag := box(Bag { items: [] })
+        first := through_dyn(bag)
+        second := through_dyn(bag)
+        first.sink.put(1)
+        second.sink.put(2)
+        assert_equal(bag.items, [1, 2])
+
+    it("an impl method through *mut dyn that keeps nothing"):
+        bag := box(Bag { items: [8] })
+        let s: *mut dyn Sink = bag
+        assert_equal(s.size(), 1)
+        assert_equal(s.size(), 1)
+
+    it("a default body through *mut dyn"):
+        bag := box(Bag { items: [] })
+        let s: *mut dyn Kept = bag
+        k := s.keep()
+        k.sink.add(4)
+        assert_equal(bag.items, [4])
+
+    it("a *self impl method through *dyn"):
+        bag := box(Bag { items: [9] })
+        let s: *dyn Look = bag
+        v := s.view()
+        assert_equal(v.look.count(), 1)
+
+    it("an impl method on the box"):
+        bag := box(Bag { items: [] })
+        h := bag.handle()
+        h.sink.put(5)
+        assert_equal(bag.items, [5])
+
+    it("a default body on the box"):
+        bag := box(Bag { items: [] })
+        k := bag.keep()
+        k.sink.add(6)
+        assert_equal(bag.items, [6])
+
+    it("an inherent method on the box"):
+        bag := box(Bag { items: [] })
+        p := bag.hold()
+        p.bag.items.push(7)
+        assert_equal(bag.items, [7])
+
+    it("an impl method through a new *mut dyn object"):
+        let s: *mut dyn Sink = box(Bag { items: [] })
+        h := s.handle()
+        h.sink.put(3)
+        assert_equal(s.size(), 1)
+
+    it("a default body through a new *mut dyn object"):
+        let s: *mut dyn Kept = box(Bag { items: [] })
+        k := s.keep()
+        k.sink.add(4)
+
+    it("an enum's impl method through *mut dyn"):
+        light := box(Light.Off)
+        let s: *mut dyn Sink = light
+        h := s.handle()
+        h.sink.put(1)
+        assert_equal(s.size(), 1)
+        assert_equal(h.sink.size(), 1)

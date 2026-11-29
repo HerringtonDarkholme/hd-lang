@@ -1,5 +1,5 @@
 //! Native trampolines for C provider slots (#2388 step 6,
-//! `docs/future-work/FFI.md`, "Binding on Wasmtime"). Each distinct C
+//! `docs/compiler/native-ffi.md`, "Binding On Wasmtime"). Each distinct C
 //! signature gets one native function, compiled with Cranelift the first
 //! time a slot of that signature is bound, and cached for the life of the
 //! process. A trampoline takes the slot's address and its arguments' bits,

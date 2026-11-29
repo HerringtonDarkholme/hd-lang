@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(live(), 0);
     }
 
-    /// A completion racing a cancel (decision 18): at a barrier, the worker
+    /// A completion racing a cancel (`cli.host.c.complete`): at a barrier, the worker
     /// completes as the test cancels the call, or on every other call takes
     /// the value if it is due, 200 times. For each call exactly one holds: an accepted completion
     /// was taken, the abort slot saw `completed` true, or the completion

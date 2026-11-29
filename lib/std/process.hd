@@ -203,13 +203,11 @@ impl Child:
     ## Closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the output.
     ## See [std-process.child.wait](../../spec/std/process.md#r-std-process.child.wait).
     pub fn wait!(self) -> Result[ProcessOutput, ProcessError]:
-        # The provider's `wait!` ends the handle, so the drop of `me`, at
-        # its last use before the wait, releases nothing; a copy of the
-        # handle reference keeps no borrow of `me` across the wait.
+        # The provider's `wait!` ends the handle, so the drop of `me` after
+        # the wait releases nothing.
         let mut me = self
         me.waited = true
-        control := me.control
-        control.wait!()
+        me.control.wait!()
 
 # module.rt.drop.trace: while the collector traces a holder, the hook does
 # nothing; the child is killed when the holder is freed.
