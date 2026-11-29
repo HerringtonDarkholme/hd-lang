@@ -9,6 +9,7 @@ use std.path.{Dialect, Path}
 use std.path.posix
 use std.path.windows
 use std.path_windows_internal as windows_parts
+use std.rt
 use std.time.Timestamp
 
 ## Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
@@ -242,6 +243,105 @@ pub fn write_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
 pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.copy!(from, to)
+
+## A filesystem failure, or a destination inside the source tree.
+## See [std-fs.copy-tree.error](../../spec/std/fs.md#r-std-fs.copy-tree.error).
+@error
+@derive(Debug, Eq)
+pub enum CopyTreeError:
+    @error(transparent)
+    Fs(
+        @from
+        error: FsError,
+    )
+    @error("destination $to is inside source $from")
+    DestinationInsideSource(from: Path, to: Path)
+
+## Copies a tree into a new root, preserving symbolic links and leaving partial results on failure.
+## See [std-fs.copy-tree.decl](../../spec/std/fs.md#r-std-fs.copy-tree.decl).
+pub fn copy_dir_all!(from: Path, to: Path) -> Result[void, CopyTreeError] $ FsRead + FsWrite:
+    reader := $.use(FsRead)
+    writer := $.use(FsWrite)
+    let .Some(source) = reader.lstat!(from)? else:
+        return .Err(.Fs(FsError.NotFound(from)))
+    if source.kind == .File:
+        return .Err(.Fs(FsError.NotADirectory(from)))
+    if reader.lstat!(to)?.is_some():
+        return .Err(.Fs(FsError.AlreadyExists(to)))
+    if source.kind == .Directory:
+        root := reader.canonicalize!(from)?.normalize()
+        target := copy_tree_target!(reader, to)?
+        if target.strip_prefix(root).is_some():
+            return .Err(.DestinationInsideSource(from, to))
+    # Cost: each entry is scheduled once; directory lists are sorted once.
+    # Memory is the pending frontier and the current directory, not file bytes.
+    let mut pending: List[(Path, Path, EntryKind)] = [(from, to, source.kind)]
+    while true:
+        let .Some(job) = pending.pop() else:
+            break
+        let (src, dst, kind) = job
+        match kind:
+            .File => writer.copy!(src, dst)?
+            .Symlink =>
+                let .Some(target) = reader.read_link!(src)? else:
+                    return .Err(.Fs(FsError.Other("source is no longer a symlink: $src")))
+                writer.symlink!(target, dst)?
+            .Directory =>
+                writer.create_dir_all!(dst)?
+                let mut entries = reader.list_dir!(src)?
+                    .sorted_by(fn(a: &Entry, b: &Entry) -> Ordering: a.name.cmp(&b.name))
+                # Push backwards so the smallest name runs first, depth first.
+                while true:
+                    let .Some(entry) = entries.pop() else:
+                        break
+                    pending.push((entry.path, copy_tree_child(dst, entry.name), entry.kind))
+    .Ok(())
+
+# Entry.name is one literal component, not a rooted path fragment. In a
+# Windows verbatim path even '/' and dot text can belong to that component.
+# Cost: one host-fact branch and O(the emitted path bytes).
+fn copy_tree_child(directory: Path, name: string) -> Path:
+    text := string(directory)
+    if rt.path_is_windows():
+        head := windows_parts.prefix(text)
+        separated := text.ends_with("\\") || (!head.verbatim && text.ends_with("/"))
+        drive_only := head.disk && !head.rooted && text.len() == head.end
+        Path(text + (if text.is_empty() || separated || drive_only: "" else: "\\") + name)
+    else:
+        Path(text + (if text.is_empty() || text.ends_with("/"): "" else: "/") + name)
+
+# Resolve the destination through its nearest existing ancestor. Missing
+# components are appended only after resolving that ancestor, so a symlink
+# before `..` is not erased by premature lexical normalization.
+# Cost: one query per missing ancestor, plus their path bytes; no recursion.
+fn copy_tree_target!(reader: &dyn FsRead, path: Path) -> Result[Path, FsError]:
+    let candidate = path
+    let mut suffixes: List[string] = []
+    # Canonical Windows ancestors may gain a verbatim prefix. Missing tail
+    # components still have the dot semantics of the caller's original path.
+    literal_dots := rt.path_is_windows() && windows_parts.prefix(string(path)).verbatim
+    while true:
+        match reader.canonicalize!(candidate):
+            .Ok(resolved) =>
+                let target = resolved
+                while true:
+                    let .Some(suffix) = suffixes.pop() else:
+                        break
+                    if !literal_dots && suffix == ".":
+                        continue
+                    target = if !literal_dots && suffix == "..":
+                        target.join(suffix)
+                    else:
+                        copy_tree_child(target, suffix)
+                return .Ok(target.normalize())
+            .Err(FsError.NotFound(_)) => pass
+            .Err(error) => return .Err(error)
+        parent := candidate.parent().unwrap_or(Path("."))
+        if parent == candidate:
+            return .Err(FsError.NotFound(candidate))
+        suffix := candidate.strip_prefix(parent).unwrap_or(candidate)
+        suffixes.push(string(suffix))
+        candidate = parent
 
 # The remaining helpers each call the covering provider's method of the
 # same name (spec/std/fs.md#r-std-fs.helper.read-bytes and its rows).

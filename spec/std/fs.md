@@ -182,6 +182,37 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 > only to send them straight back. Separate source and destination grants
 > preserve the authority of the corresponding read and write operations.
 
+## Copying Trees
+
+`copy_dir_all!` copies a tree into a fresh destination without following its symbolic links.
+
+```hd
+use std.fs.{CopyTreeError, FsRead, FsWrite, copy_dir_all}
+use std.path.Path
+
+fn prepare!() -> Result[void, CopyTreeError] $ FsRead + FsWrite:
+    copy_dir_all!(Path("templates"), Path("build"))
+```
+
+1. r[std-fs.copy-tree.decl] `copy_dir_all!(from: Path, to: Path) -> Result[void, CopyTreeError] $ FsRead + FsWrite` is an ordinary shared helper.
+2. r[std-fs.copy-tree.error] `CopyTreeError` is an `@error` enum with `Fs(@from error: FsError)` and `DestinationInsideSource(from: Path, to: Path)` variants.
+3. r[std-fs.copy-tree.source] A missing source returns `Fs(NotFound(from))`; a regular-file source returns `Fs(NotADirectory(from))`.
+4. r[std-fs.copy-tree.fresh] An existing destination, including a symbolic link, returns `Fs(AlreadyExists(to))` before any destination mutation.
+5. r[std-fs.copy-tree.entries] Copying creates missing destination parents and preserves empty directories and file bytes.
+6. r[std-fs.copy-tree.links] Symbolic links, including the source root, are recreated with their targets as written, without traversing them.
+7. r[std-fs.copy-tree.descendant] For a directory source, a destination inside its canonical tree returns `DestinationInsideSource(from, to)` before creation.
+8. r[std-fs.copy-tree.ancestor] The descendant check resolves the nearest existing destination ancestor before appending missing components, including through symbolic links.
+9. r[std-fs.copy-tree.order] Entries are copied depth first, with each directory's immediate children ordered by their literal names' byte ordering.
+10. r[std-fs.copy-tree.failure] Copying stops at the first filesystem error, wrapping it in `Fs`, without rolling back completed entries.
+11. r[std-fs.copy-tree.cancel] Cancellation leaves completed entries and any partial result of the cancelled provider operation.
+12. r[std-fs.copy-tree.file-copy] Regular files use the provider's `copy!` operation and its grant and metadata behavior.
+13. r[std-fs.copy-tree.host-dialect] Shared filesystem helpers construct and compare paths using the host dialect, independently of a fake provider's dialect.
+14. r[std-fs.copy-tree.grants] Host copying requires `FsRead` coverage for source entries, destination paths and ancestor queries, and `FsWrite` coverage for destination writes.
+
+> **Why.** Preserving links prevents cycles and traversal outside the source tree.
+> Canonical parent checks reject copying back into the source before destination creation.
+> Shared helpers compose filesystem operations without adding host methods.
+
 ## Atomic Writes
 
 `write_atomic!` replaces a file so that a reader never sees it half

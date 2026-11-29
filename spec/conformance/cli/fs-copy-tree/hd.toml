@@ -1,0 +1,7 @@
+[package]
+name = "fs-copy-tree"
+
+[capabilities]
+Console = true
+FsRead = ["in/", "out/", "read-only/", "deep/missing/"]
+FsWrite = ["out/", "blind/", "deep/"]

@@ -1,0 +1,208 @@
+# fixture-test-layout: integration
+# test: copy trees on the host and a host-dialect MemoryFs, preserving links and refusing recursive destinations
+# Spec std/fs Copying Trees: std-fs.copy-tree.decl, std-fs.copy-tree.error, std-fs.copy-tree.fresh, std-fs.copy-tree.links, std-fs.copy-tree.descendant, std-fs.copy-tree.host-dialect.
+use std.fs.{CopyTreeError, FsError, FsRead, FsWrite, MemoryFs, copy_dir_all}
+use std.host.Sys
+use std.path.Path
+use std.testing.{assert_equal, temp_dir}
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    reader := $.use(FsRead)
+    writer := $.use(FsWrite)
+    source := root.join("source")
+    target := root.join("target")
+    writer.create_dir_all!(source.join("empty")).expect("empty directory")
+    writer.create_dir_all!(source.join("nested/deeper")).expect("nested directories")
+    writer.write_bytes!(source.join("empty-file"), []).expect("empty file")
+    writer.write_text!(source.join("nested/deeper/λ.txt"), "hello λ").expect("Unicode file")
+    writer.symlink!(Path("nested"), source.join("directory-link")).expect("directory link")
+    writer.symlink!(Path("nested/deeper/λ.txt"), source.join("file-link")).expect("file link")
+    writer.symlink!(Path("missing"), source.join("dangling")).expect("dangling link")
+    writer.symlink!(Path("cycle-b"), source.join("cycle-a")).expect("cycle a")
+    writer.symlink!(Path("cycle-a"), source.join("cycle-b")).expect("cycle b")
+    copy_dir_all!(source, target).expect("copy tree")
+    assert_equal(
+        reader.read_text!(target.join("nested/deeper/λ.txt")),
+        .Ok("hello λ"),
+        reason="nested bytes",
+    )
+    assert_equal(reader.read_bytes!(target.join("empty-file")), .Ok([]), reason="empty file")
+    assert_equal(
+        reader.list_dir!(target.join("empty")).expect("empty directory"),
+        [],
+        reason="empty directory copied",
+    )
+    for name in ["directory-link", "file-link", "dangling", "cycle-a", "cycle-b"]:
+        assert_equal(
+            reader.read_link!(target.join(name)),
+            reader.read_link!(source.join(name)),
+            reason="literal link target",
+        )
+    assert_equal(
+        copy_dir_all!(source, target),
+        .Err(CopyTreeError.Fs(FsError.AlreadyExists(target))),
+        reason="existing directory",
+    )
+    file := root.join("file")
+    writer.write_text!(file, "untouched").expect("existing file")
+    assert_equal(
+        copy_dir_all!(source, file),
+        .Err(CopyTreeError.Fs(FsError.AlreadyExists(file))),
+        reason="existing file",
+    )
+    assert_equal(reader.read_text!(file), .Ok("untouched"), reason="no replacement")
+    assert_equal(
+        copy_dir_all!(file, root.join("file-copy")),
+        .Err(CopyTreeError.Fs(FsError.NotADirectory(file))),
+        reason="file root",
+    )
+    absent := root.join("absent")
+    assert_equal(
+        copy_dir_all!(absent, root.join("absent-copy")),
+        .Err(CopyTreeError.Fs(FsError.NotFound(absent))),
+        reason="missing root",
+    )
+    assert_equal(
+        copy_dir_all!(source, source),
+        .Err(CopyTreeError.Fs(FsError.AlreadyExists(source))),
+        reason="same root",
+    )
+    for child in ["child", "missing/parent/child", "nested/../child"]:
+        to := source.join(child)
+        assert_equal(
+            copy_dir_all!(source, to),
+            .Err(CopyTreeError.DestinationInsideSource(source, to)),
+            reason="descendant refused",
+        )
+    assert_equal(
+        reader.lstat!(source.join("missing")),
+        .Ok(.None),
+        reason="refusal creates nothing",
+    )
+    alias := root.join("alias")
+    writer.symlink!(Path("source/nested"), alias).expect("alias into source")
+    for child in ["child", "../child", "new/child"]:
+        to := alias.join(child)
+        assert_equal(
+            copy_dir_all!(source, to),
+            .Err(CopyTreeError.DestinationInsideSource(source, to)),
+            reason="canonical parent guard",
+        )
+    assert_equal(
+        copy_dir_all!(source, alias),
+        .Err(CopyTreeError.Fs(FsError.AlreadyExists(alias))),
+        reason="existing link",
+    )
+    link_copy := root.join("link-copy")
+    copy_dir_all!(alias, link_copy).expect("root link copied")
+    assert_equal(
+        reader.read_link!(link_copy),
+        .Ok(.Some(Path("source/nested"))),
+        reason="root link is not traversed",
+    )
+    for name in ["dangling", "cycle-a"]:
+        link := source.join(name)
+        copied := root.join("root-$name")
+        copy_dir_all!(link, copied).expect("linked root copied without resolution")
+        assert_equal(
+            reader.read_link!(copied),
+            reader.read_link!(link),
+            reason="linked root target",
+        )
+        assert_equal(
+            copy_dir_all!(source, copied),
+            .Err(CopyTreeError.Fs(FsError.AlreadyExists(copied))),
+            reason="existing unresolved link is not a free destination",
+        )
+    outside := root.join("new/parents/copy")
+    copy_dir_all!(source, outside).expect("missing destination ancestors")
+    assert_equal(reader.read_bytes!(outside.join("empty-file")), .Ok([]), reason="parents created")
+
+it("host and host-dialect fake copy trees"):
+    exercise!(temp_dir())
+    windows := $.use(Sys).os().expect("host OS") == "windows"
+    files := MemoryFs::with_dialect(if windows: .Windows else: .Posix)
+    files.create_dir_all!(Path("root")).expect("fake root")
+    $.with(FsRead=files, FsWrite=files):
+        exercise!(Path("root"))
+    if windows:
+        # Ordinary Win32 paths erase missing dot components even when an
+        # existing canonical ancestor is returned with a verbatim prefix.
+        root := $.use(FsRead).canonicalize!(temp_dir()).expect("Windows canonical root")
+        text := string(root)
+        ordinary := if text.starts_with("\\\\?\\UNC\\"):
+            Path("\\\\" + text.slice(8, text.len()))
+        else if text.starts_with("\\\\?\\"):
+            Path(text.slice(4, text.len()))
+        else:
+            root
+        writer := $.use(FsWrite)
+        source := ordinary.join("source")
+        writer.create_dir_all!(source).expect("source")
+        writer.write_text!(source.join("data"), "data").expect("source data")
+        outside := source.join("missing/../../outside")
+        copy_dir_all!(source, outside).expect("dot tail escapes source")
+        assert_equal(
+            $.use(FsRead).read_text!(ordinary.join("outside/data")),
+            .Ok("data"),
+            reason="ordinary dot semantics survive canonical prefix",
+        )
+
+fn windows_copy!(root: Path) -> void $ FsRead + FsWrite:
+    reader := $.use(FsRead)
+    writer := $.use(FsWrite)
+    source := root.join("source")
+    target := root.join("target")
+    writer.create_dir_all!(source.join("nested")).expect("nested source")
+    writer.write_text!(source.join("nested").join("data"), "data").expect("source data")
+    writer.symlink!(Path("nested\\data"), source.join("link")).expect("source link")
+    copy_dir_all!(source, target).expect("verbatim tree")
+    assert_equal(
+        reader.read_text!(target.join("nested").join("data")),
+        .Ok("data"),
+        reason="verbatim destination",
+    )
+    assert_equal(
+        reader.read_link!(target.join("link")),
+        .Ok(.Some(Path("nested\\data"))),
+        reason="verbatim link",
+    )
+    alias := root.join("alias")
+    writer.symlink!(Path("source\\nested"), alias).expect("alias parent")
+    to := alias.join("child")
+    assert_equal(
+        copy_dir_all!(source, to),
+        .Err(CopyTreeError.DestinationInsideSource(source, to)),
+        reason="verbatim alias parent",
+    )
+
+it("Windows verbatim and UNC paths use Windows helper semantics"):
+    if $.use(Sys).os().expect("host OS") == "windows":
+        files := MemoryFs::with_dialect(.Windows)
+        $.with(FsRead=files, FsWrite=files):
+            for root in [Path("\\\\server\\share\\root")]:
+                files.create_dir_all!(root).expect("Windows root")
+                exercise!(root)
+            windows_copy!(Path("\\\\?\\C:\\root"))
+            source := Path("\\\\?\\C:\\literal\\source")
+            target := Path("\\\\?\\C:\\literal\\target")
+            files.create_dir_all!(source).expect("literal source")
+            for name in [".", "..", "a/b", "C:drive"]:
+                files.write_text!(Path(string(source) + "\\" + name), name)
+                    .expect("literal source child")
+            copy_dir_all!(source, target).expect("copy literal names")
+            for name in [".", "..", "a/b", "C:drive"]:
+                assert_equal(
+                    files.read_text!(Path(string(target) + "\\" + name)),
+                    .Ok(name),
+                    reason="literal component survives",
+                )
+        real := $.use(FsRead).canonicalize!(temp_dir()).expect("real Windows root")
+        text := string(real)
+        verbatim := if text.starts_with("\\\\?\\"):
+            real
+        else if text.starts_with("\\\\"):
+            Path("\\\\?\\UNC\\" + text.slice(2, text.len()))
+        else:
+            Path("\\\\?\\" + text)
+        windows_copy!(verbatim)

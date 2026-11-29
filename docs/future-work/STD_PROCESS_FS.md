@@ -4,7 +4,8 @@ Status: accepted by the owner, 2026-11-28; domain: `std.process`, `std.fs`,
 `std.io` (stdlib tier). It answers the core-lane groups of #2474. Built on
 2026-11-29 (5dc62943d): `std.io.Write` and file writers, `stat!`/`lstat!`,
 links, `canonicalize!`, modes, `signal`, `write_atomic!` and `spawn!` with
-`Child`. Still open in #2474: `copy_dir_all!`'s symlink handling.
+`Child`. The shared tree-copy helper now preserves links, including a linked root,
+without traversal; see [Copying Trees](../../spec/std/fs.md#copying-trees).
 
 ## Owner Decisions
 
@@ -28,6 +29,9 @@ links, `canonicalize!`, modes, `signal`, `write_atomic!` and `spawn!` with
 11. No `process.exit`: `main` returns a `Termination` value.
 12. `process.which!` is the host's own spawn lookup (#2474), so it never
     disagrees with `run!`.
+13. Shared filesystem helpers join and compare paths using the host dialect,
+    without a dialect parameter or provider path-construction operation
+    ([#2474 approval](https://github.com/HerringtonDarkholme/hd-lang/issues/2474#issuecomment-7256685129)).
 
 ## The Proposal
 
@@ -334,7 +338,8 @@ overrides but gives each provider two places to change. Used only for `open!`, a
 | `read_link!` | `FsRead` | `MemoryFs` | `FsError`; a non-link is `.None` | yes | no | Rust's |
 | `symlink!` | `FsWrite` | `MemoryFs` | `FsError` | yes | no | Rust's `unix::fs::symlink` |
 | `set_permissions!`, `Entry.mode` | `FsWrite` | `MemoryFs` | `FsError`; a bad mode fails `require` | yes | no | Rust's name, Python's mode bits |
-| `copy_dir_all!`, `write_atomic!` | `FsRead + FsWrite`, `FsWrite` | every provider | `FsError` | yes | no | `copy_dir_all` follows `create_dir_all` |
+| `copy_dir_all!` | `FsRead + FsWrite` | every provider, with host-dialect helper paths | `CopyTreeError`: filesystem failure or destination inside source | yes | no | `copy_dir_all` follows `create_dir_all` |
+| `write_atomic!` | `FsWrite` | every provider | `FsError` | yes | no | sibling file then rename |
 | `std.io.Write`, `read_to_end!`, `io.copy!` | none | `Cursor`, any provider | `IoError` | yes | no | Rust's, Go's `io.Copy` |
 
 - **Spec rules:** new rules in `spec/std/process.md` for spawning, `Child` and the

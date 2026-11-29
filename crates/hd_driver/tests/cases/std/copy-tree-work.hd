@@ -1,0 +1,137 @@
+# @dump: stdout
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: exact work counts, byte-ordered depth-first traversal, and partial results after error/cancellation
+use std.fs.{CopyTreeError, Entry, FsError, FsRead, FsWrite, MemoryFs, copy_dir_all}
+use std.path.Path
+use std.task.race
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, Duration, sleep}
+
+struct Work:
+    copies: usize = 0
+    directories: usize = 0
+    lists: usize = 0
+    byte_reads: usize = 0
+    log: List[string] = []
+
+struct Audited:
+    files: *mut MemoryFs
+    work: *mut Work
+    clock: *mut dyn Clock
+    fail: bool = false
+    pause: bool = false
+    logging: bool = false
+
+impl FsRead for Audited:
+    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+        self.work.byte_reads += 1
+        self.files.read_bytes!(path)
+    fn read_text!(self, path: Path) -> Result[string, FsError]:
+        self.work.byte_reads += 1
+        self.files.read_text!(path)
+    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+        self.work.lists += 1
+        self.files.list_dir!(path)
+    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+        self.files.stat!(path)
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+        self.files.lstat!(path)
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        self.files.canonicalize!(path)
+    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+        self.files.read_link!(path)
+
+impl FsWrite for Audited:
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.work.copies += 1
+        if self.logging:
+            self.work.log.push(string(from))
+        if string(from).replace("\\", "/").ends_with("/b"):
+            if self.fail:
+                return .Err(FsError.PermissionDenied(from))
+            if self.pause:
+                self.clock.sleep!(Duration::milliseconds(60000))
+        self.files.copy!(from, to)
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.work.directories += 1
+        self.files.create_dir_all!(path)
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.write_bytes!(path, bytes)
+    fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.write_text!(path, text)
+    fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.append_text!(path, text)
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove!(path)
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.files.rename!(from, to)
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+        self.files.create_temp_dir!(prefix)
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_dir_all!(path)
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.append_bytes!(path, bytes)
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        self.files.symlink!(target, link)
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        self.files.set_permissions!(path, mode)
+
+fn scale!(width: usize, depth: usize) -> void $ Clock + Console:
+    files := MemoryFs::with_dialect(.Windows)
+    files.create_dir_all!(Path("source")).expect("source")
+    let leaf = Path("source")
+    for _ in 0..depth:
+        leaf = leaf.join("d")
+        files.create_dir_all!(leaf).expect("depth")
+    for i in 0..width:
+        files.write_bytes!(leaf.join("f$i"), [1]).expect("file")
+    work := box(Work {})
+    let clock: *mut dyn Clock = $.use(Clock)
+    audited := box(Audited { files, work, clock })
+    $.with(FsRead=audited, FsWrite=audited):
+        copy_dir_all!(Path("source"), Path("target")).expect("copy")
+    assert_equal(work.copies, width, reason="one host copy per file")
+    assert_equal(work.directories, depth + 1, reason="one creation per directory")
+    assert_equal(work.lists, depth + 1, reason="one listing per directory")
+    assert_equal(work.byte_reads, 0, reason="no file bytes buffered by helper")
+    println("$width $depth ${work.copies} ${work.lists} ${work.byte_reads}")
+
+fn interrupted!(pause: bool) -> void $ Clock + Console:
+    files := MemoryFs::with_dialect(.Windows)
+    files.create_dir_all!(Path("source/a")).expect("source")
+    # Insert in reverse order; traversal must use names, not provider insertion order.
+    for name in ["c", "b", "a/z"]:
+        files.write_text!(Path("source").join(name), name).expect("file")
+    work := box(Work {})
+    let clock: *mut dyn Clock = $.use(Clock)
+    audited := box(Audited { files, work, clock, fail: !pause, pause, logging: true })
+    $.with(FsRead=audited, FsWrite=audited):
+        if pause:
+            _ := race!(copy_dir_all(Path("source"), Path("target")), expire())
+        else:
+            result := copy_dir_all!(Path("source"), Path("target"))
+            assert(result.is_err(), reason="injected failure")
+    assert_equal(
+        work.log.map(fn(p): p.replace("\\", "/")),
+        ["source/a/z", "source/b"],
+        reason="depth-first byte order; stop at b",
+    )
+    assert_equal(files.read_text!(Path("target/a/z")), .Ok("a/z"), reason="completed file survives")
+    assert_equal(files.lstat!(Path("target/c")), .Ok(.None), reason="later entry never copied")
+    assert_equal(
+        files.lstat!(Path("target/b")),
+        .Ok(.None),
+        reason="failed or cancelled entry absent",
+    )
+    println(if pause: "cancelled partial tree" else: "failed partial tree")
+
+fn expire!() -> Result[void, CopyTreeError] $ Clock:
+    sleep!(Duration::milliseconds(5))
+    .Ok(())
+
+pub fn main!() -> void $ Clock + Console:
+    scale!(100, 0)
+    scale!(1000, 0)
+    scale!(1000, 20)
+    interrupted!(false)
+    interrupted!(true)
