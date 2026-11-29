@@ -169,3 +169,27 @@ run: hd fmt --check inputs/postfix-indices.input
 stdout-json: []
 run: hd fmt inputs/postfix-indices.input
 same-text: inputs/postfix-indices.input want/postfix-indices.hd
+
+# cli.fmt.meaning: the deliberately unformatted .hd input checks before and after rewriting.
+run: hd check inputs/guard-inline.hd
+run: hd fmt --check inputs/guard-inline.hd
+exit: 1
+run: hd fmt inputs/guard-inline.hd
+same-text: inputs/guard-inline.hd want/guard-inline.hd
+run: hd fmt --check inputs/guard-inline.hd
+stdout-json: []
+run: hd fmt inputs/guard-inline.hd
+same-text: inputs/guard-inline.hd want/guard-inline.hd
+run: hd check inputs/guard-inline.hd
+
+# cli.fmt.meaning: the deliberately unformatted .hd input checks before and after rewriting.
+run: hd check inputs/guard-block.hd
+run: hd fmt --check inputs/guard-block.hd
+exit: 1
+run: hd fmt inputs/guard-block.hd
+same-text: inputs/guard-block.hd want/guard-block.hd
+run: hd fmt --check inputs/guard-block.hd
+stdout-json: []
+run: hd fmt inputs/guard-block.hd
+same-text: inputs/guard-block.hd want/guard-block.hd
+run: hd check inputs/guard-block.hd
