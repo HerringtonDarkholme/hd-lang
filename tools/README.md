@@ -62,3 +62,10 @@ those with `expected.out`, preserving the existing smoke target and limits.
 Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
 Equal totals sort by function, file, line and reason using hd byte order.
 Both behaviors follow the owner decisions on #2467 and #2466.
+
+Coverage migration shares its contribution counter in `src/coverage_contributions.hd`.
+The offline `coverage-fixtures` task accepts a JSON array of samples, each an array
+of `{ "name": "core", "lines": ["file:1"] }` sets, and prints one JSON array of
+`[name, unique_count]` rows per sample. It runs on released v0.0.5 without measuring
+coverage or building a compiler. The TypeScript coverage entry point remains active
+while the rest of the coverage port is completed.
