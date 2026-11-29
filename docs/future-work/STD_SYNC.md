@@ -243,7 +243,7 @@ served.Add(1)
 hd takes the single ordering and no poison. Source:
 [sync/atomic](https://pkg.go.dev/sync/atomic).
 
-**Zig** 0.17.1 (`lib/std/Io.zig`, probe ran): `Mutex` moved into
+**Zig** 0.17.1 ([std/Io.zig](https://github.com/ziglang/zig/blob/0.17.1/lib/std/Io.zig), probe ran): `Mutex` moved into
 `std.Io`; `lock(m, io)` waits through the injected `Io` and is
 cancelable; the word has three states; `std.atomic.Value(T)` is generic.
 
