@@ -1,0 +1,36 @@
+# @dump: stdout
+# @build: dev | release | checked
+# expected: closure specialization substitutes trait Self, owner arguments and method arguments independently
+use std.meta.inline
+use std.ops.Fn
+
+@inline(.Never)
+fn invoke[T < 'static, F < Fn() -> T](callback: F) -> T:
+    callback()
+
+trait Source[T < 'static]:
+    fn echo(self, value: T) -> T:
+        invoke(fn(): value)
+
+    fn other[U < 'static](self, value: U) -> U:
+        invoke(fn(): value)
+
+struct Cell[T < 'static]:
+    value: T
+
+impl[T < 'static] Cell[T]:
+    fn read(self) -> T:
+        invoke(fn(): self.value)
+
+    fn mix[U < 'static](self, value: U) -> U:
+        invoke(fn(): value)
+
+impl[T < 'static] Source[T] for Cell[T]:
+    pass
+
+pub fn main() -> void $ Console:
+    number := Cell { value: +7 }
+    text := Cell { value: "hi" }
+    println(
+        "${number.read()} ${text.read()} ${number.echo(+9)} ${text.echo("there")} ${number.other("other")} ${text.mix(+11)}",
+    )
