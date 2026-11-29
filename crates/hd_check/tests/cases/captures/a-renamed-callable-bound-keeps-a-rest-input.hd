@@ -1,0 +1,21 @@
+# @dump: diagnostics
+# expected: the generic bound representation used by renamed callable fixes preserves a final rest input
+use std.ops.Fn as Callback
+
+fn total(head: i32, tail...: List[bool]) -> i32:
+    head + i32(tail.len())
+
+fn invoke(callback: impl Callback[(i32, List[bool]...), i32, $()]) -> i32:
+    callback(3, true, false)
+
+fn check() -> i32:
+    invoke(total)
+
+fn count(values...: List[bool]) -> usize:
+    values.len()
+
+fn only_rest(callback: impl Callback[(List[bool]...,), usize, $()]) -> usize:
+    callback(true, false)
+
+fn check_only_rest() -> usize:
+    only_rest(count)

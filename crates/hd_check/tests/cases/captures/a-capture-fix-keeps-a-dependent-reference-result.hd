@@ -1,0 +1,13 @@
+# @dump: diagnostics fixed
+# expected: a renamed callable bound preserves references in both its inputs and dependent result
+struct Point:
+    x: i32
+
+fn enqueue['a, Fn](seed: Fn, callback: fn(&'a i32) -> &'a i32) -> void:
+    pass
+
+fn read(point: &Point) -> void:
+    enqueue(1, fn(value):
+        _ := point.x
+        value
+    )

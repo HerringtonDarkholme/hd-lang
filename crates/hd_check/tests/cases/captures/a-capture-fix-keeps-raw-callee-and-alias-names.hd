@@ -1,0 +1,15 @@
+# @dump: diagnostics fixed
+# expected: a raw callee is indexed by its symbol and a reserved-word trait alias keeps its backticks
+use std.ops.Fn as `if`
+
+struct Fn:
+    value: i32
+
+struct Point:
+    x: i32
+
+fn `type`(callback: fn() -> i32) -> i32:
+    callback()
+
+fn read(point: &Point) -> i32:
+    `type`(fn() -> i32: point.x)

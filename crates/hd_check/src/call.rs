@@ -551,17 +551,24 @@ fn fn_bound_want(
 ) -> Option<FnWant> {
     let pool = ck.pool();
     let read_only = ck.fn_bound_read_only(&generic.bounds)?;
-    let bound = generic.bounds.iter().find_map(|b| {
-        let bound = inst(*b);
-        match pool.get(bound) {
+    let (bound, written) = generic
+        .bounds
+        .iter()
+        .enumerate()
+        .find_map(|(i, &bound)| match pool.get(bound) {
             TyData::TraitValue { def, args, .. }
                 if ck.cx.names.known.fn_trait_name(def).is_some() =>
             {
-                Some(args)
+                Some((
+                    args,
+                    generic
+                        .bound_lifetimes
+                        .get(i)
+                        .map_or(&[][..], Vec::as_slice),
+                ))
             }
             _ => None,
-        }
-    })?;
+        })?;
     let [input, output, row] = pool.list_items(bound) else {
         return None;
     };
@@ -570,14 +577,16 @@ fn fn_bound_want(
     };
     Some(FnWant {
         generic: generic.name,
-        ty: pool.intern_ty(&TyData::Fn {
+        // Build the dependency map before substitution. The pool's ordinary
+        // function substitution expands slots introduced by generic types.
+        ty: inst(pool.intern_ty(&TyData::Fn {
             params: pool.list(&[*input]),
             result: *output,
             row,
             suspends: false,
             inputs: Inputs::Tuple,
-            deps: hd_types::FnDeps::NONE,
-        }),
+            deps: pool.fn_deps_written(&[*input], *output, written),
+        })),
         read_only,
         scoped: false,
     })

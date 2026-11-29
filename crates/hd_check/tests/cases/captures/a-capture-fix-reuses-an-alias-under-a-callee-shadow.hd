@@ -1,0 +1,12 @@
+# @dump: diagnostics fixed
+# expected: the callee fix uses a visible callable name and preserves the written function signature
+use std.ops.Fn as Callback
+
+struct Point:
+    x: i32
+
+fn with_value[Fn](seed: Fn, callback: fn() -> i32) -> i32:
+    callback()
+
+fn read(point: &Point) -> i32:
+    with_value(1, fn() -> i32: point.x)

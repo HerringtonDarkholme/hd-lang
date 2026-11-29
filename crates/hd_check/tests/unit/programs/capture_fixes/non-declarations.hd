@@ -1,0 +1,5 @@
+# Parser input: a top-level closure expression is not a named function declaration.
+fn() -> void: pass
+
+fn valid(callback: fn() -> i32) -> void:
+    pass

@@ -1,0 +1,10 @@
+# @dump: diagnostics fixed
+# expected: the callee fix uses a visible callable name and preserves the written function signature
+struct Point:
+    x: i32
+
+fn enqueue['a, Fn](seed: Fn, callback: fn(&'a i32, string, List[bool]) -> i32 $ Console) -> void:
+    pass
+
+fn read(point: &Point) -> void:
+    enqueue(1, fn(value, tag, flags) -> i32 $ Console: point.x)

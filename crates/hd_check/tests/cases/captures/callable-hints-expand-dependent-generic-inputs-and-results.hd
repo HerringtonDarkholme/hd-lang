@@ -1,0 +1,15 @@
+# @dump: diagnostics
+# expected: a generic input/result type that expands to reference slots retains its dependent-result map
+use std.ops.{Fn, FnMut}
+
+fn accept[T, F < Fn(T) -> T](input: T, callback: F) -> void:
+    pass
+
+fn accept_mut[T, F < FnMut(T) -> T](input: T, callback: F) -> void:
+    pass
+
+fn read(left: &i32, right: &i32) -> void:
+    accept(left, fn(value): value)
+    accept((left, right), fn(value): value)
+    accept_mut(left, fn(value): value)
+    accept_mut((left, right), fn(value): value)

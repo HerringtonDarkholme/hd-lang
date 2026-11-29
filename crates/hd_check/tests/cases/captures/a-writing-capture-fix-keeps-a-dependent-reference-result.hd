@@ -1,0 +1,16 @@
+# @dump: diagnostics fixed
+# expected: a renamed FnMut bound preserves the callback result's written input lifetime
+struct FnMut:
+    value: i32
+
+struct Point:
+    x: i32
+
+fn enqueue['a](callback: fn(&'a i32) -> &'a i32) -> void:
+    pass
+
+fn write(point: &mut Point) -> void:
+    enqueue(fn(value):
+        point.x += 1
+        value
+    )

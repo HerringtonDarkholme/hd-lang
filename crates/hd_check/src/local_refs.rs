@@ -280,11 +280,18 @@ fn walk_ty(src: &Src<'_>, n: NodeRef<'_>, at: Option<Escape>, diags: &mut DiagBu
                 }
             }
         }
-        // A trait value's or an opaque type's trait, its one child: its
+        // An anonymous parameter writes an ordinary trait bound
+        // (`types.impl-parameter.anonymous`), including its named lifetimes.
+        SyntaxKind::ImplType => {
+            for bound in n.children() {
+                walk_ty(src, bound, Some(Escape::BoundArgument), diags);
+            }
+        }
+        // A trait value's trait, its one child: its
         // type arguments are a trait's wherever the type stands, a
         // parameter's included. `Fn(A) -> O` writes no argument list, so
         // its inputs and result stay a function type's.
-        SyntaxKind::DynType | SyntaxKind::ImplType => {
+        SyntaxKind::DynType => {
             for a in n.children().flat_map(NodeRef::children) {
                 walk_ty(src, a, None, diags);
             }
@@ -993,7 +1000,8 @@ impl Ck<'_, '_> {
     /// function of this file (`ref.local.escape.fn-capture.fix-callee`),
     /// and a copy of a `&T` referent bound before the statement
     /// (`ref.local.escape.fn-capture.fix-copy`). On the error path only:
-    /// one walk up from `n` and one scan of the file's top-level items.
+    /// one walk up from `n`, an indexed declaration/name query, and the
+    /// written type's bytes. The module index is made on the first query.
     fn fn_capture_fixes(&mut self, n: NodeRef<'_>, l: LocalId, t: Ty) {
         let src = self.cx.src;
         let TyData::Ref {
@@ -1010,7 +1018,8 @@ impl Ck<'_, '_> {
             hi: lo,
         };
         if let Some(edits) = self.callee_fn_param(n, mutable, &point) {
-            let title = format!("take the callee's parameter as `{}(...)`", edits[0].1);
+            let word = if mutable { "FnMut" } else { "Fn" };
+            let title = format!("take the callee's parameter as `impl {word}(...)`");
             let edits: Vec<_> = edits.iter().map(|(at, x)| (*at, x.as_str())).collect();
             (self.diags).add_fix(&title, hd_diag::FixSafety::Suggestion, &edits);
         }
@@ -1037,7 +1046,8 @@ impl Ck<'_, '_> {
     /// take `impl Fn(...)`, or `impl FnMut(...)` when `writes`: `n` is a
     /// positional argument or a trailing block of a call of a function
     /// declared at the top of this file, with a written `fn(...)` type
-    /// there. They add the trait's `use` when the module binds none.
+    /// there. A shadowed name uses a visible alias or a fresh import and
+    /// the equivalent generic trait bound instead of callable sugar.
     fn callee_fn_param(
         &self,
         n: NodeRef<'_>,
@@ -1075,45 +1085,64 @@ impl Ck<'_, '_> {
         if callee.kind() != SyntaxKind::NameExpr || self.find_local(self.sym_of(callee)).is_some() {
             return None;
         }
-        let name = src.text(src.first(callee));
-        let decl = (src.root().children()).find(|f| {
-            f.kind() == SyntaxKind::FnDecl && f.name(toks).is_some_and(|t| src.text(t) == name)
-        })?;
-        let param = (Src::child(decl, SyntaxKind::ParameterList)?.children())
-            .filter(|c| c.kind() == SyntaxKind::Parameter)
-            .nth(j)?;
+        let names = self.cx.traits_in_scope.capture_fixes.get_or_init(|| {
+            Box::new(crate::capture_fixes::CaptureFixes::new(
+                src,
+                self.cx.scope,
+                self.cx.names,
+            ))
+        });
+        let (parameter, name) = names.parameter(self.sym_of(callee), j, writes)?;
+        let spelling = self.cx.names.text(name.word);
+        let word = if name.raw {
+            std::borrow::Cow::Owned(format!("`{spelling}`"))
+        } else {
+            std::borrow::Cow::Borrowed(spelling)
+        };
+        let param = src.parse.tree.node(parameter);
         let ty = param
             .children()
             .find(|c| c.kind() == SyntaxKind::FunctionType)?;
-        // Callable-bound sugar describes a plain function: replacing only
-        // `fn` in `fn!(...)` would produce the invalid type `impl Fn!(...)`.
-        // Keep the independent referent-copy alternative for these captures.
-        if ty.direct_token(toks, TokenKind::Bang).is_some() {
+        // A plain callable bound cannot preserve suspension or crossing
+        // semantics. Keep the independent copy alternative in those cases.
+        if ty.direct_token(toks, TokenKind::Bang).is_some()
+            || Src::child(ty, SyntaxKind::MarkerBound).is_some()
+        {
             return None;
         }
         let kw = ty.direct_token(toks, TokenKind::KwFn)?;
-        let known = &self.cx.names.known;
-        let (tr, word) = if writes {
-            (known.fn_mut_trait, "FnMut")
+        let mut edits = if name.sugar {
+            vec![(src.token_span(kw), format!("impl {word}"))]
         } else {
-            (known.fn_trait, "Fn")
+            let types: Vec<_> = ty
+                .children()
+                .filter(|c| c.kind().is_type() && c.kind() != SyntaxKind::RequirementRow)
+                .collect();
+            let result = *types.last()?;
+            let open = src.token_span(ty.direct_token(toks, TokenKind::LParen)?).lo;
+            let close = src.token_span(ty.direct_token(toks, TokenKind::RParen)?).hi;
+            let mut inputs = src.text[open as usize..close as usize].to_owned();
+            // A single input needs a tuple comma; insert it before any
+            // trailing comment, preserving the written type and its trivia.
+            if types.len() == 2 && ty.direct_token(toks, TokenKind::Comma).is_none() {
+                inputs.insert((src.span(types[0]).hi - open) as usize, ',');
+            }
+            let row =
+                Src::child(ty, SyntaxKind::RequirementRow).map_or("$()", |row| src.node_text(row));
+            let bound = format!("impl {}[{inputs}, {}, {row}]", word, src.node_text(result));
+            vec![(src.span(ty), bound)]
         };
-        let mut edits = vec![(src.token_span(kw), format!("impl {word}"))];
         // Calling an `FnMut` value needs a writable binding (`fn.trait.read-only`).
         if writes && param.direct_token(toks, TokenKind::KwMut).is_none() {
             edits.push((point(src.span(param).lo), "mut ".to_owned()));
         }
-        // The frozen scope indexes bindings by their written name. An alias
-        // alone does not bind the bare name used by callable-bound sugar.
-        let binding = self.cx.scope.lookup(self.cx.names.syms.intern(word));
-        if !binding.is_some_and(|b| b.kind == hd_resolve::BindingKind::Item && b.value == tr.raw())
-        {
+        if let Some(import) = name.import {
             let place = src.parse.use_insertion(src.text);
             let nl = place.newline;
             let line = if place.after_use {
-                format!("{nl}use std.ops.{word}")
+                format!("{nl}{import}")
             } else {
-                format!("use std.ops.{word}{nl}{nl}")
+                format!("{import}{nl}{nl}")
             };
             edits.push((point(place.at), line));
         }

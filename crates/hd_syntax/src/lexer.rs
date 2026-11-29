@@ -1276,7 +1276,9 @@ fn line_is_blank(source: &[u8], line: usize, starts: &[u32]) -> bool {
     source[start..end].iter().all(u8::is_ascii_whitespace)
 }
 
-fn keyword(text: &str) -> Option<TokenKind> {
+/// The reserved-word token of an identifier's text, if it is reserved.
+#[must_use]
+pub fn keyword(text: &str) -> Option<TokenKind> {
     Some(match text {
         "Self" => TokenKind::KwSelfType,
         "break" => TokenKind::KwBreak,

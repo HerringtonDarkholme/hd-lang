@@ -1,0 +1,15 @@
+# @dump: diagnostics fixed
+# expected: a module binding named Fn remains usable and the capture fix imports a distinct trait name
+use std.ops as Fn
+
+struct Point:
+    x: i32
+
+fn with_value(callback: fn() -> i32) -> i32:
+    callback()
+
+fn through_module(callback: impl Fn.Fn[(), i32, $()]) -> i32:
+    callback()
+
+fn read(point: &Point) -> i32:
+    with_value(fn() -> i32: point.x)

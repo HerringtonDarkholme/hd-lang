@@ -1,0 +1,21 @@
+# test: callable bounds retain dependent-result maps in closure hints, including slots added by generic substitution
+# Spec 07: fn.trait.bound-closure, fn.type.lifetime.result.
+use std.ops.{Fn, FnMut}
+
+fn accept['a, F < Fn(&'a i32) -> &'a i32](input: &'a i32, callback: F) -> void:
+    pass
+
+fn accept_mut['a, F < FnMut(&'a i32) -> &'a i32](input: &'a i32, callback: F) -> void:
+    pass
+
+fn expand[T, F < Fn(T) -> T](input: T, callback: F) -> void:
+    pass
+
+fn check(left: &i32, right: &i32) -> void:
+    accept(left, fn(value): value)
+    let calls = 0
+    accept_mut(left, fn(value):
+        calls += 1
+        value
+    )
+    expand((left, right), fn(value): value)

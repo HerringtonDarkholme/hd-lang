@@ -1,0 +1,18 @@
+# @dump: diagnostics fixed
+# expected: the callee fix uses a visible callable name and preserves the written function signature
+use std.ops.FnMut as Callback
+
+struct Point:
+    x: i32
+
+fn with_value[FnMut, Callback, CaptureFnMut0](
+    seed: (FnMut, Callback, CaptureFnMut0),
+    callback: fn() -> i32,
+) -> i32:
+    callback()
+
+fn bump(point: &mut Point) -> i32:
+    with_value((1, 2, 3), fn() -> i32:
+        point.x += 1
+        point.x
+    )

@@ -55,6 +55,28 @@ pub use crate::rows::{KeyCandidates, key_is};
 pub use crate::trial::candidate_table;
 pub use crate::value::{ProjectionCycles, inline_kids};
 
+/// Opaque production capture-fix index for generated work-count tests.
+pub struct CaptureFixQueries(crate::capture_fixes::CaptureFixes);
+
+impl CaptureFixQueries {
+    #[must_use]
+    pub fn new(src: Src<'_>, scope: &ModuleScope, names: Names<'_>) -> Self {
+        Self(crate::capture_fixes::CaptureFixes::new(src, scope, names))
+    }
+
+    #[must_use]
+    pub fn parameter_name(
+        &self,
+        function: hd_base::Symbol,
+        index: usize,
+        writes: bool,
+    ) -> Option<hd_base::Symbol> {
+        self.0
+            .parameter(function, index, writes)
+            .map(|(_, name)| name.word)
+    }
+}
+
 /// The deepest row key [`row_key_depth`] counts to.
 pub const MAX_KEY_DEPTH: u32 = crate::results::MAX_KEY_DEPTH;
 

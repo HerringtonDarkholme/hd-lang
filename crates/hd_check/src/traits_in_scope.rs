@@ -104,6 +104,8 @@ impl ScopeTraits {
 /// method call that asks, and shared by the module's forked contexts.
 #[derive(Default)]
 pub struct TraitsInScope {
+    /// Diagnostic-only source declarations and nonconflicting callable names.
+    pub(crate) capture_fixes: OnceLock<Box<crate::capture_fixes::CaptureFixes>>,
     local: OnceLock<HashMap<Symbol, LocalDeclarers>>,
     module: OnceLock<ScopeTraits>,
     tests: OnceLock<ScopeTraits>,

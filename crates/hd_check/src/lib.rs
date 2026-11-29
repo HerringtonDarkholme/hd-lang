@@ -36,6 +36,7 @@ pub use facts::{
     check_facts,
 };
 
+mod capture_fixes;
 mod fnref;
 pub mod header;
 pub mod init;

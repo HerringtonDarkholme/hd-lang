@@ -1,0 +1,7 @@
+# test: anonymous parameters reject references without a written lifetime in a bound
+# Spec 13: ref.lifetime.trait.bound-unnamed; Spec 04: types.impl-parameter.anonymous.
+trait Store[T]:
+    pass
+
+fn anonymous(value: impl Store[&i32]) -> void: # diagnostic: local-reference-escapes
+    pass

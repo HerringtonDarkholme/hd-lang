@@ -1,0 +1,13 @@
+# @dump: diagnostics
+# expected: anonymous and named bounds both reject unnamed reference arguments; dyn trait values still reject local references
+trait Store[T]:
+    pass
+
+fn anonymous(value: impl Store[&i32]) -> void:
+    pass
+
+fn named[S < Store[&i32]](value: S) -> void:
+    pass
+
+fn dynamic['a](value: &dyn Store[&'a i32]) -> void:
+    pass

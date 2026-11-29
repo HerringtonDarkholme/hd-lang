@@ -1,0 +1,15 @@
+# test: anonymous parameters preserve a bound's written reference lifetimes, as named parameters do
+# Spec 04: types.impl-parameter.anonymous; Spec 13: ref.lifetime.trait.bound-argument.
+use std.ops.Fn as Callback
+
+trait Store[T]:
+    pass
+
+fn anonymous['a](value: impl Store[&'a i32]) -> void:
+    pass
+
+fn named['a, S < Store[&'a i32]](value: S) -> void:
+    pass
+
+fn callable['a](value: impl Callback[(&'a i32,), i32, $()]) -> void:
+    pass
