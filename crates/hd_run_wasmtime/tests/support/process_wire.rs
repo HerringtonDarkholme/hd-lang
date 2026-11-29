@@ -31,7 +31,8 @@ pub fn output(program: &str, stdout: &str, stderr: &str, status: i32) -> Vec<u8>
 }
 
 /// An empty output with `status` and the signal that ended the child
-/// (`std-process.output.signal`).
+/// (`std-process.output.signal`). Its caller is the Unix signal parity test.
+#[cfg(unix)]
 pub fn signaled(program: &str, status: i32, signal: Option<i32>) -> Vec<u8> {
     encode_output(ProcessOutput {
         program: program.into(),
