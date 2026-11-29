@@ -1,7 +1,6 @@
 # @dump: wat
 # @build: dev | checked | checked release
 # expected: release specializes shape guards to at most two bound checks and a cast; every profile allocates nothing.
-# @helper: std/convert/impl[S < Integer, T < Integer] TryFrom[S] for T.try_from
 use std.convert.TryFrom
 use std.num.TryFromIntError
 

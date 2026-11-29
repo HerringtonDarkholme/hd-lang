@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: std
-# @helper: std/rt_tests.stage_case/Token.take
+# @helper: std/rt_tests.stage_case/impl Token.take
 # `take` moves `this`, whose type has a `Drop` hook, into `let mut held`
 # and writes a field of it, so the drop at `take`'s end gives the hook
 # the written value: `held` owns what it holds. A field write into a

@@ -1505,7 +1505,7 @@
     local.get $t0
   )
   (func $map_once'1 (param $values i32) (param $transform i32) (result i32)
-    ;; 25 |     values.map(transform)
+    ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
     call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
@@ -1649,7 +1649,7 @@
     i32.sub
   )
   (func $map_once'2 (param $values i32) (param $transform i32) (result i32)
-    ;; 25 |     values.map(transform)
+    ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
     call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"
@@ -3294,7 +3294,7 @@
     local.get $t0
   )
   (func $map_once'1 (param $values i32) (param $transform i32) (result i32)
-    ;; 25 |     values.map(transform)
+    ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
     call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'1"
@@ -3438,7 +3438,7 @@
     i32.sub
   )
   (func $map_once'2 (param $values i32) (param $transform i32) (result i32)
-    ;; 25 |     values.map(transform)
+    ;; 21 |     values.map(transform)
     local.get $values
     local.get $transform
     call $"std/collections.list/impl[T] List[T].map[i32, i32, fn(&i32) -> i32]'2"

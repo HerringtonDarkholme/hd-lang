@@ -1,0 +1,5 @@
+# @dump: wat
+# @build: release
+# @helper: no/such/helper
+fn value(x: i32) -> i32:
+    x + 1

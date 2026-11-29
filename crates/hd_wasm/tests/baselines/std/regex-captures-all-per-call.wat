@@ -293,7 +293,7 @@
     local.get $t9
   )
   (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32)
-    ;; 12 |     regex.captures_all(text).len()
+    ;; 11 |     regex.captures_all(text).len()
     local.get $regex
     local.get $text.0
     local.get $text.1

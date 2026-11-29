@@ -1518,12 +1518,28 @@ fn run_case(
         }
     };
     let relative = path.strip_prefix(dir).expect("case under root");
-    for dump in &case.dumps {
+    'dumps: for dump in &case.dumps {
         // One build shows its view alone; several each show theirs under
         // a header that names the build.
         let mut output = Some(String::new());
         for (spec, build) in &case.builds {
-            let (Some(out), Some(shown)) = (&mut output, views(dump, *build, &case.program)) else {
+            // A view that panics fails its case, by name, and the run goes on.
+            let shown = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                views(dump, *build, &case.program)
+            }));
+            let shown = match shown {
+                Ok(shown) => shown,
+                Err(panic) => {
+                    let what = (panic.downcast_ref::<String>().map(String::as_str))
+                        .or_else(|| panic.downcast_ref::<&str>().copied())
+                        .unwrap_or("a panic");
+                    failures.push(format!("{} `{dump}` at {spec}: {what}", path.display()));
+                    // Its baseline stays, even when blessing.
+                    baselines.push(baseline_root.join(relative).with_extension(dump));
+                    continue 'dumps;
+                }
+            };
+            let (Some(out), Some(shown)) = (&mut output, shown) else {
                 output = None;
                 break;
             };
@@ -1822,6 +1838,42 @@ mod tests {
         assert!(std::panic::catch_unwind(|| super::run_cases(&dir, &fake, false)).is_err());
         super::run_cases(&dir, &fake, true);
         assert!(!orphan.exists());
+    }
+    #[test]
+    fn a_helper_selector_names_an_emitted_function_or_fails_its_case() {
+        let failed = |text: &str| {
+            let case = parse(text).expect("case");
+            let (_, build) = case.builds[0];
+            let panic = std::panic::catch_unwind(|| super::wat_for(&case.program, build))
+                .expect_err("an unknown selector fails");
+            panic.downcast_ref::<String>().expect("message").clone()
+        };
+        let misspelt = failed(include_str!("stages/programs/misspelt_helper.hd"));
+        assert!(
+            misspelt.contains("`@helper app/main/valeu` names no function")
+                && misspelt.contains("near: app/main/value"),
+            "{misspelt}"
+        );
+        // A release build asks its dev build before it fails.
+        let unknown = failed(include_str!("stages/programs/unknown_helper.hd"));
+        assert!(
+            unknown.contains("`@helper no/such/helper` names no function this build or its dev build emits; no emitted function's name is near"),
+            "{unknown}"
+        );
+        // The run reports the case and goes on to the next.
+        let root = std::env::temp_dir().join(format!("hd-stage-helper-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("cases")).unwrap();
+        let text = include_str!("stages/programs/misspelt_helper.hd");
+        std::fs::write(root.join("cases/a.hd"), text).unwrap();
+        std::fs::write(root.join("cases/b.hd"), text).unwrap();
+        let panics = |_: &str, _: Build, _: &Program| -> Option<String> { panic!("a view failed") };
+        let run =
+            std::panic::catch_unwind(|| super::run_cases(&root.join("cases"), &panics, false));
+        let _ = std::fs::remove_dir_all(&root);
+        let report = run.expect_err("both cases fail");
+        let report = report.downcast_ref::<String>().expect("message");
+        assert!(report.contains("a.hd `wat` at "), "{report}");
+        assert!(report.contains("b.hd `wat` at "), "{report}");
     }
     #[test]
     fn virtual_modules_reach_every_compiler_view_without_leaking_their_spans() {

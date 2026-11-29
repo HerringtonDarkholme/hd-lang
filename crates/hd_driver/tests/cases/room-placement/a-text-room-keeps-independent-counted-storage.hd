@@ -1,6 +1,5 @@
 # @dump: stdout wat
 # @build: std | std,checked | std,checked,release
-# @helpers: std/rt.bytes/collection_capacity_sum
 # A copyable text sink keeps snapshots independent while each one grows.
 use std.rt.bytes.TextRoom
 use std.rt.bytes.TextSink

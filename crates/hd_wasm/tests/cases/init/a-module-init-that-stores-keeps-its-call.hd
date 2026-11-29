@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: program
-# @helpers: entry_init main/init.init
+# @helpers: entry_init app/main/init.init
 # A module whose top-level binding a function writes keeps its init: the
 # store is no constant the fold can take, so `hd.init` calls the init
 # (#1719).

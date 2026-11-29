@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: std release
 # @helpers: thread_start
-# @helper: std/thread/Scope.spawn
+# @helper: std/thread/impl['s] Scope['s].spawn
 # @helper: std/rt.thread/wait
 # @helper: std/rt.thread/run
 # `thread_spawn` stores the code and environment of `run` and moves the

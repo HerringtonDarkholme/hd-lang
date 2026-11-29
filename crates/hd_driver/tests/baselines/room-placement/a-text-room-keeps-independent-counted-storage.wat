@@ -13,7 +13,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32) (local $t4 i32)
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -56,7 +56,7 @@
       local.get $first
       local.get $t1
       i32.store $heap offset=8
-    ;; 10 |     first.append_text("value=")
+    ;; 9 |     first.append_text("value=")
       local.get $first
       local.set $t1
       local.get $t1
@@ -65,7 +65,7 @@
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0
       local.set $t1
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
       local.get $first
       i32.load $heap
       local.set $t1
@@ -77,7 +77,7 @@
       local.set $t3
       local.get $t1
       call $retain
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
@@ -85,7 +85,7 @@
       i32.const 32
       i32.add
       local.set $second
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
       local.get $second
       local.get $t1
       i32.store $heap
@@ -95,7 +95,7 @@
       local.get $second
       local.get $t3
       i32.store $heap offset=8
-    ;; 12 |     first.append_signed(-7)
+    ;; 11 |     first.append_signed(-7)
       local.get $first
       local.set $t1
       local.get $t1
@@ -103,7 +103,7 @@
       call $"impl TextSink for TextRoom.append_signed"
       i32.const 0
       local.set $t1
-    ;; 13 |     second.append_unsigned(42)
+    ;; 12 |     second.append_unsigned(42)
       local.get $second
       local.set $t1
       local.get $t1
@@ -111,7 +111,7 @@
       call $"impl TextSink for TextRoom.append_unsigned"
       i32.const 0
       local.set $t1
-    ;; 14 |     println(first.take_text())
+    ;; 13 |     println(first.take_text())
       local.get $first
       local.set $t1
       local.get $t1
@@ -141,7 +141,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-    ;; 15 |     println(second.take_text())
+    ;; 14 |     println(second.take_text())
       local.get $second
       local.set $t1
       local.get $t1
@@ -171,7 +171,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     end
     local.get $t0
     i32.const 48
@@ -193,7 +193,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t3 i32) (local $t2 i32) (local $t1 i32) (local $first i32) (local $t0 i32) (local $second i32) (local $t4 i32)
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -236,7 +236,7 @@
       local.get $first
       local.get $t1
       i32.store $heap offset=8
-    ;; 10 |     first.append_text("value=")
+    ;; 9 |     first.append_text("value=")
       local.get $first
       local.set $t1
       local.get $t1
@@ -245,7 +245,7 @@
       call $"impl TextSink for TextRoom.append_text"
       i32.const 0
       local.set $t1
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
       local.get $first
       i32.load $heap
       local.set $t1
@@ -257,7 +257,7 @@
       local.set $t3
       local.get $t1
       call $retain
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
       local.get $t0
       i64.const 0
       i64.store $heap offset=24
@@ -265,7 +265,7 @@
       i32.const 32
       i32.add
       local.set $second
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
       local.get $second
       local.get $t1
       i32.store $heap
@@ -275,7 +275,7 @@
       local.get $second
       local.get $t3
       i32.store $heap offset=8
-    ;; 12 |     first.append_signed(-7)
+    ;; 11 |     first.append_signed(-7)
       local.get $first
       local.set $t1
       local.get $t1
@@ -283,7 +283,7 @@
       call $"impl TextSink for TextRoom.append_signed"
       i32.const 0
       local.set $t1
-    ;; 13 |     second.append_unsigned(42)
+    ;; 12 |     second.append_unsigned(42)
       local.get $second
       local.set $t1
       local.get $t1
@@ -291,7 +291,7 @@
       call $"impl TextSink for TextRoom.append_unsigned"
       i32.const 0
       local.set $t1
-    ;; 14 |     println(first.take_text())
+    ;; 13 |     println(first.take_text())
       local.get $first
       local.set $t1
       local.get $t1
@@ -321,7 +321,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-    ;; 15 |     println(second.take_text())
+    ;; 14 |     println(second.take_text())
       local.get $second
       local.set $t1
       local.get $t1
@@ -351,7 +351,7 @@
       local.get $provider0
       local.get $provider0.vtable
       call $"println[string]"
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     end
     local.get $t0
     i32.const 48
@@ -374,7 +374,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $first i32) (local $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $second i32)
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     global.get $stack
     global.get $stack_limit
     i32.sub
@@ -404,12 +404,12 @@
     local.get $first
     i32.const 0
     i32.store $heap offset=8
-    ;; 10 |     first.append_text("value=")
+    ;; 9 |     first.append_text("value=")
     local.get $first
     i32.const 64 ;; &"value="
     i32.const 6
     call $"impl TextSink for TextRoom.append_text"
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
     local.get $first
     i32.load $heap
     local.get $first
@@ -425,7 +425,7 @@
     else
       call $skipped_test
     end
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     local.get $t0
     i64.const 0
     i64.store $heap offset=24
@@ -433,7 +433,7 @@
     i32.const 32
     i32.add
     local.tee $second
-    ;; 11 |     let mut second = first
+    ;; 10 |     let mut second = first
     local.get $t3
     i32.store $heap
     local.get $second
@@ -442,15 +442,15 @@
     local.get $second
     local.get $t2
     i32.store $heap offset=8
-    ;; 12 |     first.append_signed(-7)
+    ;; 11 |     first.append_signed(-7)
     local.get $first
     i64.const -7
     call $"impl TextSink for TextRoom.append_signed"
-    ;; 13 |     second.append_unsigned(42)
+    ;; 12 |     second.append_unsigned(42)
     local.get $second
     i64.const 42
     call $"impl TextSink for TextRoom.append_unsigned"
-    ;; 14 |     println(first.take_text())
+    ;; 13 |     println(first.take_text())
     local.get $first
     call $"impl TextRoom.take_text"
     local.set $t1
@@ -479,7 +479,7 @@
     else
       call $skipped_test
     end
-    ;; 15 |     println(second.take_text())
+    ;; 14 |     println(second.take_text())
     local.get $second
     call $"impl TextRoom.take_text"
     local.set $first
@@ -501,7 +501,7 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[string]"
-    ;; 9 |     let mut first = TextRoom.new()
+    ;; 8 |     let mut first = TextRoom.new()
     local.get $t1
     if
       local.get $t1

@@ -1,7 +1,6 @@
 # @dump: wat
 # @build: wasmtime release std
 # @helper: std/regex/impl Regex.captures_all
-# @helper: std/regex/impl Vm.groups
 # A text without the literal every match holds returns from
 # `captures_all` after `first_literal`, before `take`: no retain, release
 # or VM bookkeeping. A text with matches fills one slot list that every

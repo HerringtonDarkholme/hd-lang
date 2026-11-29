@@ -83,6 +83,37 @@ pub fn wat_for(p: &Program, at: Build) -> String {
             .expect("the module prints")
             .filter_map(|(at, line)| Some((original(at?), line.trim().to_owned())))
             .collect();
+        let missed = unemitted(&selected, &built.instruction_origins);
+        if !missed.is_empty() {
+            // A dev build of a release one tells an item it optimized away
+            // from a name no build emits; it is built once for the case.
+            let dev = at.release.then(|| {
+                super::inspection::build(
+                    p,
+                    Build {
+                        release: false,
+                        ..at
+                    },
+                )
+            });
+            let functions = dev
+                .as_ref()
+                .unwrap_or(&built)
+                .instruction_origins
+                .as_slice();
+            let unresolved = match &dev {
+                Some(_) => unemitted(&missed.iter().copied().collect(), functions),
+                None => missed.clone(),
+            };
+            let unknown: Vec<String> = unresolved
+                .iter()
+                .map(|name| unknown(name, functions))
+                .collect();
+            assert!(unknown.is_empty(), "{}", unknown.join("\n"));
+            for name in missed {
+                let _ = writeln!(out, "  ;; @helper {name}: inlined or removed by this build");
+            }
+        }
         let mut pool = PositionPool::default();
         let positions = built.positions(&mut pool);
         // Each function's excerpt, as tokens, before anything is named.
@@ -583,12 +614,56 @@ fn static_label(data: &StaticData, module: &Module) -> String {
 /// `@helpers` keeps its short runtime names and accepts an exact item
 /// path for an ordinary function; it never expands a call graph.
 fn selected_whole(selected: &BTreeSet<&str>, item: Option<&str>, name: &str) -> bool {
+    selector(item, name).is_some_and(|s| selected.contains(s.as_str()))
+}
+
+/// The `@helper` name of a function: its item path, or a runtime
+/// helper's short name without `rt:`.
+fn selector(item: Option<&str>, name: &str) -> Option<String> {
     match item {
-        Some(item) => selected.contains(item),
-        None => short_name(name)
-            .strip_prefix("rt:")
-            .is_some_and(|name| selected.contains(name)),
+        Some(item) => Some(item.to_owned()),
+        None => short_name(name).strip_prefix("rt:").map(str::to_owned),
     }
+}
+
+/// The selectors no function of `functions` answers to, in order. One
+/// pass over the functions, O(F log S).
+fn unemitted<'a>(selected: &BTreeSet<&'a str>, functions: &[FunctionOrigins]) -> Vec<&'a str> {
+    let mut missed = selected.clone();
+    for f in functions {
+        if let Some(s) = selector(f.item.as_deref(), &f.name) {
+            missed.remove(s.as_str());
+        }
+    }
+    missed.into_iter().collect()
+}
+
+/// The report of a selector that names no emitted function, even in a dev
+/// build (#2478): up to five names of the same member (`.take` of another
+/// impl header), or within a third of its length on the whole path or its
+/// last segment, nearest first. On a failure only: O(F) distances of
+/// O(k²) each.
+fn unknown(missed: &str, functions: &[FunctionOrigins]) -> String {
+    let last = |s: &str| s.rsplit('/').next().unwrap_or(s).to_owned();
+    let member = |s: &str| s.rsplit(['/', '.']).next().unwrap_or(s).to_owned();
+    let near = |a: &str, b: &str| {
+        hd_diag::suggest::edit_distance(a, b, a.chars().count().max(3) / 3).is_some()
+    };
+    let mut ranked: Vec<(usize, String)> = functions
+        .iter()
+        .filter_map(|f| selector(f.item.as_deref(), &f.name))
+        .filter(|n| member(n) == member(missed) || near(missed, n) || near(&last(missed), &last(n)))
+        .filter_map(|n| Some((hd_diag::suggest::edit_distance(missed, &n, usize::MAX)?, n)))
+        .collect();
+    ranked.sort_stable();
+    ranked.dedup();
+    let ranked: Vec<String> = ranked.into_iter().take(5).map(|(_, n)| n).collect();
+    let near = if ranked.is_empty() {
+        "no emitted function's name is near".to_owned()
+    } else {
+        format!("near: {}", ranked.join(", "))
+    };
+    format!("`@helper {missed}` names no function this build or its dev build emits; {near}")
 }
 
 /// A function's name without what changes with unrelated code or only
