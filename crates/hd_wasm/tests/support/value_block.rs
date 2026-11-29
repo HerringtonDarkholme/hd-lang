@@ -106,6 +106,13 @@ pub fn view(
         })
     } else if p
         .text
+        .contains("# Hand-built bodyless closure-to-fn fixture (#2441).")
+    {
+        hd_wasm::testing::emit::with_body_transform(bodyless_closure_to_fn, || {
+            hd_testkit::stages::view(name, build, p)
+        })
+    } else if p
+        .text
         .contains("# Hand-built borrowed value-place fixture (#2441).")
     {
         hd_wasm::testing::emit::with_body_transform(borrowed_place, || {
@@ -181,6 +188,48 @@ fn borrowed_place(_: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option
     let p = b.push_record(&[place::ROOT_VALUE, whole, place::PROJ_FIELD]);
     let field = inst(&mut b, Tag::Read, p, ReadMode::Borrow as u32, Ty::I32);
     let root = block(&mut b, &[whole, field], field, Ty::I32);
+    b.sub_root.push(root);
+    let errors = hd_tir::ir::verify(&b);
+    assert!(errors.is_empty(), "{errors:?}");
+    Some(b)
+}
+
+/// An unavailable closure image keeps the signature's function-value layout.
+/// Build the internal own-type-to-Fn coercion with real declaration metadata;
+/// checked hd cannot name a closure type whose capture body is unavailable.
+fn bodyless_closure_to_fn(input: &hd_wasm::Input<'_>, path: &str, original: &Body) -> Option<Body> {
+    if !path.ends_with("/erase") {
+        return None;
+    }
+    let signature = original.local_ty[0];
+    let closure = input.pool.intern_ty(&hd_types::TyData::Closure {
+        item: original.item,
+        sub: 1,
+        args: hd_types::TyList::EMPTY,
+        sig: signature,
+        captures: hd_types::TyList::EMPTY,
+        writes: false,
+    });
+    let mut b = Body::new(original.item, original.kind);
+    b.phase = Phase::Lowered;
+    b.local_ty.clone_from(&original.local_ty);
+    b.local_ty[0] = closure;
+    b.local_name.clone_from(&original.local_name);
+    b.local_syn.clone_from(&original.local_syn);
+    b.local_flags.clone_from(&original.local_flags);
+    b.sub_params.clone_from(&original.sub_params);
+    b.sub_parent.clone_from(&original.sub_parent);
+    b.sub_flags.clone_from(&original.sub_flags);
+    let read = inst(
+        &mut b,
+        Tag::Read,
+        place::BARE_LOCAL,
+        ReadMode::Move as u32,
+        closure,
+    );
+    let evidence = b.push_record(&[hd_tir::ir::Coercion::ClosureToFn as u32, NONE]);
+    let coerced = inst(&mut b, Tag::Coerce, read, evidence, signature);
+    let root = block(&mut b, &[read, coerced], coerced, signature);
     b.sub_root.push(root);
     let errors = hd_tir::ir::verify(&b);
     assert!(errors.is_empty(), "{errors:?}");
