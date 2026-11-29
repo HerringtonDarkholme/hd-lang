@@ -227,7 +227,12 @@ pub(crate) fn copy_rows(
                     match rec.get(2..4) {
                         Some(&[own, targs]) if src.is_instantiation(i) => {
                             let targs = map.list(TyList(targs)).0;
-                            out.push_record(&[first, count, own, targs])
+                            if let Some(&context) = rec.get(4) {
+                                let context = map.list(TyList(context)).0;
+                                out.push_record(&[first, count, own, targs, context])
+                            } else {
+                                out.push_record(&[first, count, own, targs])
+                            }
                         }
                         _ => out.push_record(&[first, count]),
                     }

@@ -3681,8 +3681,18 @@ impl Cx<'_> {
                         let around = scopes
                             .get(usize::from(sub_k))
                             .map_or(&[][..], Vec::as_slice);
-                        let Some(at) = lifted_args(pool, env, item, args, around, r[2], &own)
-                        else {
+                        let Some(at) = lifted_args(
+                            pool,
+                            env,
+                            item,
+                            args,
+                            around,
+                            (
+                                r[2],
+                                &own,
+                                TyList(r.get(4).copied().unwrap_or(TyList::EMPTY.0)),
+                            ),
+                        ) else {
                             return err("a local function's parameter outside its owner's");
                         };
                         at
@@ -3864,8 +3874,7 @@ pub fn lifted_args<E: ProgramEnv + ?Sized>(
     item: DefId,
     args: TyList,
     around: &[(u32, u32)],
-    first: u32,
-    own: &[Ty],
+    (first, own, context): (u32, &[Ty], TyList),
 ) -> Option<TyList> {
     let owner = env.generics_owner(item);
     let skip = env.parent(owner).map_or(0, |p| p.1);
@@ -3878,14 +3887,32 @@ pub fn lifted_args<E: ProgramEnv + ?Sized>(
         .chain([start + own.len(), fixed])
         .max()
         .unwrap_or(0);
+    // The context is sorted sparse (argument index, bound type) pairs.
+    // Identity slots are omitted rather than becoming live generic types.
+    let bindings = instance::argument_bindings(pool, context)?;
+    let mut bindings = bindings.into_iter().peekable();
+    let mut kept_slots = vec![false; len];
+    kept_slots[..fixed].fill(true);
+    for &(first, count) in around {
+        let from = skip + first as usize;
+        kept_slots[from..from + count as usize].fill(true);
+    }
     let all: Option<Vec<Ty>> = (0..len)
         .map(|p| {
             let index = p.checked_sub(skip).and_then(|x| u32::try_from(x).ok());
-            let kept = p < fixed
-                || index.is_some_and(|x| around.iter().any(|&(f, n)| x >= f && x < f + n));
+            while bindings.peek().is_some_and(|&(index, _)| index < p) {
+                bindings.next();
+            }
+            let bound = bindings
+                .peek()
+                .filter(|&&(index, _)| index == p)
+                .map(|&(_, ty)| ty)
+                .or_else(|| current.get(p).copied());
             if p >= start && p - start < own.len() {
                 Some(own[p - start])
-            } else if kept && let Some(&t) = current.get(p) {
+            } else if kept_slots[p]
+                && let Some(t) = bound
+            {
                 Some(t)
             } else {
                 let index = u16::try_from(index?).ok()?;

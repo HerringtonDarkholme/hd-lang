@@ -1,0 +1,12 @@
+# test: a nested generic local function keeps its enclosing instantiation
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:q
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            "$c:$b"
+        inner(+2, b)
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())

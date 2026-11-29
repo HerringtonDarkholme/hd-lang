@@ -1,0 +1,17 @@
+# test: a method instantiation keeps the impl and local type environments
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:true:q
+struct Holder[T]:
+    value: T
+
+impl[T < Display & 'static] Holder[T]:
+    fn describe(&self) -> string:
+        fn second[B < Display & 'static](b: B, value: T) -> string:
+            fn inner[C < Display & 'static](c: C, b: B, value: T) -> string:
+                "$c:$b:$value"
+            inner(+2, b, value)
+        second(true, self.value)
+
+pub fn main() -> void $ Console:
+    value := Holder { value: "q" }
+    println(value.describe())

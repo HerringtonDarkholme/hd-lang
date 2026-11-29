@@ -1,0 +1,17 @@
+# test: an enclosing row stays bound in a nested local instance
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: row
+# expect-stdout: 2:q:ok
+fn outer[$ R](body: fn() -> string $ R) -> string $ R:
+    fn second[B < Display & 'static](b: B) -> string $ R:
+        fn inner[C < Display & 'static](c: C, b: B) -> string $ R:
+            "$c:$b:${body()}"
+        inner(+2, b)
+    second("q")
+
+fn label() -> string $ Console:
+    println("row")
+    "ok"
+
+pub fn main() -> void $ Console:
+    println(outer(label))

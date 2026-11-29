@@ -7574,6 +7574,16 @@ lang/types/anonymous-parameter-types/an-anonymous-bound-keeps-written-reference-
 lang/types/anonymous-parameter-types/an-anonymous-bound-rejects-an-unnamed-reference-argument.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.trait.bound-unnamed
 lang/functions/function-types-and-values/function-type-constructors/callable-bounds-retain-dependent-result-hints.hd	type	accept	lang/07-functions.md#r-fn.trait.bound-closure
 std/fs/copying-trees/copy-tree.hd	runtime	accept	std/fs.md#r-std-fs.copy-tree.decl
+lang/functions/declarations/nested-instantiations/a-const-item-argument-stays-bound-in-a-nested-local-instance.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-later-nested-generic-local-function-keeps-its-enclosing-instantiation.hd	type	reject:unknown-name	lang/07-functions.md#r-fn.local.scope
+lang/functions/declarations/nested-instantiations/a-method-instantiation-keeps-the-impl-and-local-type-environments.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-nested-generic-local-function-keeps-its-enclosing-instantiation.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-nested-instantiation-leaves-unrelated-generic-slots-unbound.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-nested-instantiation-preserves-a-hole-between-its-ancestors.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-nested-local-instance-keeps-the-type-of-its-captured-value.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/a-third-generic-local-level-keeps-both-enclosing-types.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/an-enclosing-row-stays-bound-in-a-nested-local-instance.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
+lang/functions/declarations/nested-instantiations/two-enclosing-instantiations-do-not-share-a-nested-substitution.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

@@ -1,0 +1,12 @@
+# test: a nested generic local function is visible only from its declaration
+# Rules: fn.local.scope.
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        result := inner(+2, b) # diagnostic: unknown-name
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            "$c:$b"
+        result
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())

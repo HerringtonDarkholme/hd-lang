@@ -1,0 +1,15 @@
+# test: a const item argument stays bound in a nested local instance
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:q
+struct Marker[N < const usize]:
+    pass
+
+fn siblings[N < const usize]() -> string:
+    fn second[B < Display & 'static](b: B, marker: Marker[N]) -> string:
+        fn inner[C < Display & 'static](c: C, b: B, marker: Marker[N]) -> string:
+            "$c:$b"
+        inner(+2, b, marker)
+    second("q", Marker {})
+
+pub fn main() -> void $ Console:
+    println(siblings::[3]())
