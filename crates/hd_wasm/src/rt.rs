@@ -734,6 +734,8 @@ pub enum Helper {
         part: u8,
         elem: Elem,
     },
+    /// The immutable host path dialect, cached on first use.
+    PathIsWindows,
 }
 
 /// A list's element as the list glue sees it: its stride, its values in
@@ -2600,6 +2602,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::CancelChild => (1, 1),
         H::CanCancel
         | H::MapSeed
+        | H::PathIsWindows
         | H::EntryCall { .. }
         | H::AllocClass { .. }
         | H::Frame(_)
@@ -3113,6 +3116,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         Helper::ListCopy { elem } => list_copy(elem, m),
         Helper::ListGrow { elem } => list_grow(elem, m),
         Helper::MapSeed => map::seed(m),
+        Helper::PathIsWindows => path_is_windows(m),
         Helper::MapTable { entry } => map::table(m, entry),
         Helper::DropEntries { entry } => map::drop_entries(m, entry),
         Helper::MapHash { key, ops } => map::hash(m, key, ops),
@@ -5380,4 +5384,28 @@ fn spill_alloc(f: &mut Func, m: &Module) {
 /// the collector's candidate test.
 fn spill_free(f: &mut Func, m: &Module) {
     f.call(Sym::Inst(m.runtime.acyclic.free));
+}
+
+/// One immutable host fact, cached with three states in one guest global.
+/// Constant work per call; the host import is reached once per instance,
+/// and neither import nor global links when this helper is unused.
+fn path_is_windows(m: &Module) -> Func {
+    let mut f = m.func("rt:path_is_windows", vec![], vec![Val::I32]);
+    f.global_get(Global::PathDialect);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    f.call(Sym::Import(Import::new(
+        "hd:rt",
+        "path_is_windows",
+        &[],
+        &[Val::I32],
+    )));
+    f.i32(1);
+    f.op(Instruction::I32Add);
+    f.global_set(Global::PathDialect);
+    f.op(Instruction::End);
+    f.global_get(Global::PathDialect);
+    f.i32(2);
+    f.op(Instruction::I32Eq);
+    f
 }

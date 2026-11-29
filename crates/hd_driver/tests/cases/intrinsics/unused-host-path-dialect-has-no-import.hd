@@ -1,0 +1,6 @@
+# @dump: wat stdout
+# @build: std checked program | std release checked program
+use std.rt.path_is_windows
+
+pub fn main() -> void $ Console:
+    println("unused")

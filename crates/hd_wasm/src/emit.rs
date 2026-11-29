@@ -3972,6 +3972,10 @@ impl Em<'_, '_, '_> {
                 Ok(())
             }
             "map_hash_seed" => self.hash_seed(i),
+            "path_is_windows" => {
+                self.f.helper(Helper::PathIsWindows);
+                self.store(i)
+            }
             // A line to the host's standard error (an entry's error
             // report, `dbg`) or standard output (the REPL's value line),
             // through the runtime, which needs no `Console`.

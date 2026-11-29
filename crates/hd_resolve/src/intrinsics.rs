@@ -206,6 +206,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
         &[s(0, &[STR, STR], VOID), s(0, &[STR, STR], NEVER)],
     ),
     ("parse_f64", &[s(0, &[STR], F64)]),
+    ("path_is_windows", &[s(0, &[], BOOL)]),
     ("ptr_align_of", &[s(1, &[], USIZE)]),
     ("ptr_mut", &[raw(0b1, 0, &[PTR], REF_MUT)]),
     ("ptr_needs_drop", &[s(1, &[], BOOL)]),

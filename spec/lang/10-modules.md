@@ -3223,3 +3223,19 @@ fn demo() -> Choice:
 
 See also: [Command Line](../cli/command-line.md), which defines package tooling: package
 mode, executables, tasks, and the `hd` commands.
+
+## Runtime Path Dialect
+
+```hd
+use std.rt.path_is_windows # error: std-only-use
+
+pub fn main() -> void:
+    pass
+```
+
+1. r[module.rt.path-dialect.fact] The std-only intrinsic `std.rt.path_is_windows() -> bool` returns whether the runtime host's immutable path dialect is Windows rather than POSIX.
+2. r[module.rt.path-dialect.pure] This intrinsic requires no capability or requirement row and reads no environment variable.
+3. r[module.rt.path-dialect.lazy] The runtime obtains the fact lazily on first use and retains it for subsequent calls in the same guest instance.
+4. r[module.rt.path-dialect.unused] An unused intrinsic links no dialect import or cache and performs no host query.
+
+> **Why.** A portable WebAssembly module selects the host path dialect at runtime, without making pure lexical operations require system authority.

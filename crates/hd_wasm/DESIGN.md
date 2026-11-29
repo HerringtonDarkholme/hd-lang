@@ -33,6 +33,19 @@ Tests export numbered entry points. REPL histories export `hd.init.N` and
 frame storage (§23.29), and the exchange buffer. Linked REPL modules share
 them and the frame-pointer globals.
 
+The std-only `path_is_windows` helper reads the host dialect lazily.
+Its guest global encodes unread, POSIX and Windows as 0, 1 and 2.
+Only the unread branch calls `hd:rt.path_is_windows`; every call costs O(1),
+with one host query per instance and no allocation, scan or recursion.
+Unreached code links neither the helper, import nor global.
+This follows Rust's [immutable target configuration](https://doc.rust-lang.org/reference/conditional-compilation.html)
+and [initialize-once model](https://doc.rust-lang.org/std/sync/struct.OnceLock.html),
+but delays selection until runtime because the Wasm guest is portable.
+The cache is an instance-local Wasm global, not a cross-thread Rust cell.
+Native hosts use `cfg!(windows)`; JS uses its existing platform separator.
+Neither reads Env or Sys. Session journals record the first import reply
+through their ordinary scalar-call path.
+
 ### 15.5 Panic Sites And Backtraces
 
 A panic preserves its category, message and source sites across engines.

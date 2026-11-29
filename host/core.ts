@@ -448,6 +448,7 @@ function rtImports({
   until,
   overran,
   stack,
+  pathIsWindows,
 }: DynamicRecord): Record<string, unknown> {
   const sleep = sleeper();
   const pause = (): number => {
@@ -545,6 +546,9 @@ function rtImports({
     // keeps it in a runtime global; a session's journal records the call,
     // so a rebuild hashes with the same key.
     hash_seed: () => new DataView(st.random(8).buffer).getBigInt64(0, true),
+    // Reuse the layer's immutable path separator; the platform-neutral web
+    // host has the existing POSIX dialect. No environment or Sys provider.
+    path_is_windows: () => Number(pathIsWindows()),
   };
 }
 
@@ -1175,6 +1179,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
       until,
       overran,
       stack,
+      pathIsWindows: () => layer?.sep === "\\",
     }),
     "hd:prim": primImports({ put, text, env }),
   };

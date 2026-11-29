@@ -223,3 +223,5 @@ mod map_seed_runtime;
 mod trait_reference_coverage;
 
 mod supplied_tuple_specialize;
+
+mod path_dialect_runtime;
