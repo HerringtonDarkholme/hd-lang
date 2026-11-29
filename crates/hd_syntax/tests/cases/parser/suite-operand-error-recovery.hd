@@ -1,0 +1,13 @@
+# @dump: tree
+# expected: a suite operand gets a parentheses diagnostic, and parsing retains later statements
+fn suite_operand() -> i32:
+    value := 1 + if true: 2 else: 3
+    after := 2
+    after
+
+fn bare_fn_operand() -> i32:
+    value := 1 + fn wrong
+    after := 2
+    after
+
+fn still_here() -> i32: 3
