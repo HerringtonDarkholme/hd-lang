@@ -37,6 +37,11 @@ use crate::abi::{Command as Call, ProcessError, ProcessOutput, Stdio as OutputDe
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
+/// The program's end of a spawned child's input pipe.
+pub(crate) type Writer = Box<dyn tokio::io::AsyncWrite + Unpin + Send>;
+/// The program's end of a spawned child's output pipe.
+pub(crate) type Reader = Box<dyn AsyncRead + Unpin + Send>;
+
 /// The most bytes one read of an output pipe takes.
 const PIPE_CHUNK: usize = 8192;
 
@@ -368,8 +373,8 @@ pub(crate) fn spawn(request: &Request, modes: [Mode; 3]) -> io::Result<Started> 
 pub(crate) async fn wait(
     name: String,
     mut group: Group,
-    stdout: Option<tokio::process::ChildStdout>,
-    stderr: Option<tokio::process::ChildStderr>,
+    stdout: Option<Reader>,
+    stderr: Option<Reader>,
 ) -> Done {
     let result = async {
         let (_, out, err) = pipes(async { Ok(()) }, drain(stdout), drain(stderr)).await?;
@@ -482,7 +487,7 @@ async fn feed(stdin: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
 }
 
 /// Reads one output to its end.
-async fn drain(pipe: Option<impl AsyncRead + Unpin>) -> io::Result<Vec<u8>> {
+pub(crate) async fn drain(pipe: Option<impl AsyncRead + Unpin>) -> io::Result<Vec<u8>> {
     let Some(mut pipe) = pipe else {
         return Ok(Vec::new());
     };
@@ -499,7 +504,7 @@ async fn drain(pipe: Option<impl AsyncRead + Unpin>) -> io::Result<Vec<u8>> {
 
 /// Runs the input writer and both output readers together. A failed
 /// read ends them all at once; the writer's result is kept for the caller.
-async fn pipes(
+pub(crate) async fn pipes(
     writer: impl Future<Output = io::Result<()>>,
     out: impl Future<Output = io::Result<Vec<u8>>>,
     err: impl Future<Output = io::Result<Vec<u8>>>,

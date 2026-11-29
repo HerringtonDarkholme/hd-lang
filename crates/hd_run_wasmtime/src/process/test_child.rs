@@ -1,17 +1,39 @@
-use std::io::Cursor;
+//! A test case's named children (`cli.test.process`): `run!`, `status!`
+//! and `spawn!` share [`find`], so each starts the same package programs
+//! with the same refusals, and an unknown name never reaches the host
+//! PATH. A program compiled for this engine runs as a child instance on a
+//! thread of its own; one whose engine is another process starts as an
+//! OS child, as `native.rs` starts any program.
+//!
+//! A spawned child instance has no OS process to signal: its kill cancels
+//! the instance through its host's interrupt flag and closes its in-memory
+//! pipes, so a write it blocks on fails and its standard input ends. Its
+//! `wait!` then reports what the Node host reports for a killed child,
+//! status 137 and signal 9 (`std-process.output.signal.windows`).
+
+use std::future::{Future, poll_fn};
+use std::io::{self, BufReader, Cursor, Read, Write};
+use std::path::PathBuf;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::task::Poll;
 use std::time::Instant;
 
-use tokio::sync::oneshot;
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::sync::{Notify, oneshot};
 
-use super::native::{destinations, failed, resolve_dir, validate};
+use super::native::{
+    self, Mode, Reader, Request, Writer, destinations, failed, resolve_dir, validate,
+};
 use crate::Shared;
 use crate::abi::{Command, ProcessError, ProcessOutput};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::{Host, HostIo};
 use crate::runtime::reactor::Done;
 use crate::test_engine::TestEnvironment;
+use crate::test_engine::engine::NamedCode;
+use hd_run::stdio::Destination;
 use hd_run::{Grants, Instance, Outcome};
 
 /// `Process.run!` of a named test child: refused at once, or running.
@@ -21,45 +43,81 @@ pub enum Start {
     /// The child runs on its own thread.
     Run(ChildRun),
     /// A named child whose selected engine runs in a separate process.
-    Process(Box<super::native::Request>),
+    Process(Box<Request>),
 }
+
+/// A named program the test provider accepted, before it starts.
+pub(crate) enum Found {
+    /// The grant, the name or the command refused: the encoded result.
+    Ready(Enc),
+    /// A program whose selected engine runs in a separate process.
+    Process(Box<Request>),
+    /// A program that runs as a child instance in this process.
+    Instance(Box<Named>),
+}
+
+/// A child instance to start: its code, and its command as resolved.
+pub(crate) struct Named {
+    engine: Arc<crate::WasmtimeEngine>,
+    module: Arc<crate::Module>,
+    grants: Grants,
+    /// The libraries of the child's C-bound root traits.
+    c: Arc<[crate::native::c::Library]>,
+    pub(crate) name: String,
+    args: Vec<String>,
+    input: Vec<u8>,
+    cwd: PathBuf,
+    /// The pairs the command added to the environment, after the parent's.
+    env: Vec<(String, String)>,
+    stdout: Option<Destination>,
+    stderr: Option<Destination>,
+}
+
+/// How a child instance ended: its status and signal, the message of a
+/// run that failed, or `None` when the deadline had passed (the
+/// time-limit trap).
+type Ended = Option<Result<(i32, Option<i32>), String>>;
+
+/// What the Node host reports for a child its kill ended (`SIGKILL`).
+const KILLED: (i32, Option<i32>) = (128 + 9, Some(9));
+
+/// The bytes an in-memory pipe holds before a write waits, as an OS pipe
+/// holds on Linux and macOS: a child that writes more than the program
+/// reads blocks, as an OS child does.
+const PIPE: usize = 1 << 16;
 
 /// A child instance running on its own big-stack thread. A child needs the
 /// stack of a test engine's thread, which a tokio task does not have, so
-/// the thread delivers its result to a task that waits for it.
-pub struct ChildRun {
+/// the thread delivers how it ended to a task that waits for it. Dropping
+/// it, as an abort drops that task, kills the child; its late result goes
+/// nowhere.
+pub(crate) struct Running {
     /// Set to interrupt the child: its host checks it at every host call,
     /// in its waits and at epoch ticks, so the thread ends promptly.
     stop: Arc<AtomicBool>,
-    result: oneshot::Receiver<Done>,
+    pipes: Arc<Pipes>,
+    result: oneshot::Receiver<Ended>,
 }
 
-/// Interrupts the child when the waiting task ends, finished or aborted.
-struct StopOnDrop(Arc<AtomicBool>);
-
-impl Drop for StopOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::Relaxed);
-    }
+/// A `run!` child instance: its thread, and the output it captures.
+pub struct ChildRun {
+    running: Running,
+    name: String,
+    out: Shared,
+    err: Shared,
 }
 
 impl ChildRun {
-    /// The task: waits for the child's result. Aborting it drops the wait,
-    /// which interrupts the child, and its late result goes nowhere.
-    pub async fn wait(self) -> Done {
-        let _stop = StopOnDrop(self.stop);
-        match self.result.await {
-            Ok(done) => done,
-            Err(_) => Done::Child(Some(failed(ProcessError::Other {
-                message: "the test child thread panicked".into(),
-            }))),
-        }
+    /// The task: waits for the child's result.
+    pub async fn wait(mut self) -> Done {
+        let ended = (&mut self.running.result).await;
+        output(ended, self.name, &self.out.take(), &self.err.take())
     }
 
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.stop)
+        Arc::clone(&self.running.stop)
     }
 }
 
@@ -70,8 +128,83 @@ pub(crate) fn not_run(error: &str) -> Enc {
     })
 }
 
-/// `run.start` of a test case's child: the grant and the name are checked
-/// here, and an accepted child starts on its thread.
+/// The test provider's lookup: the grant and the name are checked, then
+/// the command as `run!` checks it. An unknown name is `NotFound`.
+pub(crate) fn find(
+    bytes: &[u8],
+    grants: &Grants,
+    environment: &TestEnvironment,
+    env_overlay: &[(String, String)],
+) -> wasmtime::Result<Found> {
+    let call = Command::dec(&mut Dec::new(bytes))?;
+    if !grants.covers_name("Process", &call.program) {
+        return Ok(Found::Ready(failed(ProcessError::NotGranted)));
+    }
+    let Some(child) = environment
+        .children
+        .iter()
+        .find(|child| child.name == call.program)
+    else {
+        return Ok(Found::Ready(failed(ProcessError::NotFound {
+            program: call.program,
+        })));
+    };
+    if let Some(message) = validate(&call) {
+        return Ok(Found::Ready(failed(ProcessError::Other { message })));
+    }
+    let cwd = match resolve_dir(&call, Some(&environment.cwd)) {
+        Ok(dir) => dir.unwrap_or_else(|| environment.cwd.clone()),
+        Err(message) => return Ok(Found::Ready(failed(ProcessError::Other { message }))),
+    };
+    let (stdout, stderr) = match destinations(&call, grants, Some(&environment.cwd)) {
+        Ok(streams) => streams,
+        Err(error) => return Ok(Found::Ready(failed(error))),
+    };
+    let mut env = env_overlay.to_vec();
+    env.extend(call.env);
+    let (name, args, input) = (call.program, call.args, call.stdin.into_bytes());
+    Ok(match &child.code {
+        NamedCode::Native {
+            engine,
+            module,
+            grants,
+            c,
+        } => Found::Instance(Box::new(Named {
+            engine: Arc::clone(engine),
+            module: Arc::clone(module),
+            grants: grants.clone(),
+            c: Arc::clone(c),
+            name,
+            args,
+            input,
+            cwd,
+            env,
+            stdout,
+            stderr,
+        })),
+        NamedCode::Command {
+            program,
+            args: prefix,
+        } => {
+            let mut arguments = prefix.clone();
+            arguments.extend(args);
+            Found::Process(Box::new(Request {
+                stdout,
+                stderr,
+                inherit: false,
+                name,
+                program: program.clone().into(),
+                argv: arguments,
+                input,
+                env,
+                cwd: Some(cwd),
+            }))
+        }
+    })
+}
+
+/// `run.start` of a test case's child: an accepted child instance starts
+/// on its thread, its unset output captured, or inherited when `inherit`.
 pub fn start(
     bytes: &[u8],
     grants: &Grants,
@@ -80,176 +213,291 @@ pub fn start(
     deadline: Option<Instant>,
     inherit: bool,
 ) -> wasmtime::Result<Start> {
-    let call = Command::dec(&mut Dec::new(bytes))?;
-    if !grants.covers_name("Process", &call.program) {
-        return Ok(Start::Ready(failed(ProcessError::NotGranted)));
-    }
-    let Some(child) = environment
-        .children
-        .iter()
-        .find(|child| child.name == call.program)
-    else {
-        return Ok(Start::Ready(failed(ProcessError::NotFound {
-            program: call.program,
-        })));
+    let mut named = match find(bytes, grants, environment, env_overlay)? {
+        Found::Ready(encoded) => return Ok(Start::Ready(encoded)),
+        Found::Process(request) => return Ok(Start::Process(request)),
+        Found::Instance(named) => named,
     };
-    if let Some(message) = validate(&call) {
-        return Ok(Start::Ready(failed(ProcessError::Other { message })));
-    }
-    let cwd = match resolve_dir(&call, Some(&environment.cwd)) {
-        Ok(dir) => dir.unwrap_or_else(|| environment.cwd.clone()),
-        Err(message) => return Ok(Start::Ready(failed(ProcessError::Other { message }))),
+    let (out, err) = (Shared::default(), Shared::default());
+    let stream = |to: &Option<Destination>, error: bool, captured: &Shared| match to {
+        Some(to) => to.writer(error),
+        None if inherit => Destination::Inherit.writer(error),
+        None => Ok(Box::new(captured.clone()) as Box<dyn Write + Send>),
     };
-    let (stdout, stderr) = match destinations(&call, grants, Some(&environment.cwd)) {
-        Ok(streams) => streams,
-        Err(error) => return Ok(Start::Ready(failed(error))),
-    };
-    let mut overlay = env_overlay.to_vec();
-    overlay.extend(call.env);
-    let (name, args, input) = (call.program, call.args, call.stdin.into_bytes());
-    let (engine, module, child_grants, c) = match &child.code {
-        crate::test_engine::engine::NamedCode::Native {
-            engine,
-            module,
-            grants,
-            c,
-        } => (
-            Arc::clone(engine),
-            Arc::clone(module),
-            grants.clone(),
-            Arc::clone(c),
-        ),
-        crate::test_engine::engine::NamedCode::Command {
-            program,
-            args: prefix,
-        } => {
-            let mut arguments = prefix.clone();
-            arguments.extend(args);
-            return Ok(Start::Process(Box::new(super::native::Request {
-                stdout,
-                stderr,
-                inherit,
-                name,
-                program: program.clone().into(),
-                argv: arguments,
-                input,
-                env: overlay,
-                cwd: Some(cwd),
-            })));
-        }
-    };
-    let stop = Arc::new(AtomicBool::new(false));
-    let (sender, result) = oneshot::channel();
-    let interrupt = Arc::clone(&stop);
-    let spawned = std::thread::Builder::new()
-        .name("hd-test-process".into())
-        .stack_size(crate::thread_stack(&engine.config))
-        .spawn(move || {
-            let ran = run(
-                &engine,
-                &module,
-                ChildInput {
-                    stdout,
-                    stderr,
-                    inherit,
-                    name,
-                    args,
-                    input,
-                    cwd,
-                    env: overlay,
-                    grants: child_grants,
-                    c,
-                },
-                deadline,
-                interrupt,
-            );
-            // The waiting task may be gone: its abort dropped the result.
-            let _ = sender.send(ran);
-        });
-    match spawned {
-        Ok(_) => Ok(Start::Run(ChildRun { stop, result })),
-        Err(error) => Ok(Start::Ready(not_run(&error.to_string()))),
-    }
-}
-
-struct ChildInput {
-    stdout: Option<hd_run::stdio::Destination>,
-    stderr: Option<hd_run::stdio::Destination>,
-    inherit: bool,
-    name: String,
-    args: Vec<String>,
-    input: Vec<u8>,
-    cwd: std::path::PathBuf,
-    /// The pairs the command added to the environment, after the parent's.
-    env: Vec<(String, String)>,
-    grants: Grants,
-    /// The libraries of the child's C-bound root traits.
-    c: Arc<[crate::native::c::Library]>,
-}
-
-/// Runs the child to its end on the current thread: its encoded result, or
-/// `None` when the deadline had passed (the time-limit trap). `interrupt`
-/// stops it: its host checks the flag at every host call, in its waits and
-/// at epoch ticks.
-fn run(
-    engine: &crate::WasmtimeEngine,
-    module: &crate::Module,
-    child: ChildInput,
-    deadline: Option<Instant>,
-    interrupt: Arc<AtomicBool>,
-) -> Done {
-    let out = Shared::default();
-    let err = Shared::default();
-    let name = child.name;
-    let streams = || -> std::io::Result<_> {
-        let stdout = match &child.stdout {
-            Some(destination) => destination.writer(false)?,
-            None if child.inherit => Box::new(std::io::stdout()) as Box<dyn std::io::Write + Send>,
-            None => Box::new(out.clone()),
-        };
-        let stderr = match &child.stderr {
-            Some(destination) => destination.writer(true)?,
-            None if child.inherit => Box::new(std::io::stderr()) as Box<dyn std::io::Write + Send>,
-            None => Box::new(err.clone()),
-        };
-        Ok((stdout, stderr))
-    };
-    let (stdout, stderr) = match streams() {
-        Ok(streams) => streams,
-        Err(error) => {
-            return Done::Child(Some(failed(ProcessError::Other {
+    let io = match (
+        stream(&named.stdout, false, &out),
+        stream(&named.stderr, true, &err),
+    ) {
+        (Ok(out), Ok(err)) => HostIo {
+            out,
+            err,
+            input: Some(if inherit {
+                Box::new(BufReader::new(io::stdin()))
+            } else {
+                Box::new(Cursor::new(std::mem::take(&mut named.input)))
+            }),
+        },
+        (Err(error), _) | (_, Err(error)) => {
+            return Ok(Start::Ready(failed(ProcessError::Other {
                 message: error.to_string(),
             })));
         }
     };
+    let name = named.name.clone();
+    Ok(match launch(named, io, deadline, Arc::default()) {
+        Ok(running) => Start::Run(ChildRun {
+            running,
+            name,
+            out,
+            err,
+        }),
+        Err(encoded) => Start::Ready(encoded),
+    })
+}
+
+/// `spawn!` of a named child instance (`std-process.spawn`): each stream
+/// `modes` pipes is an in-memory pipe of [`PIPE`] bytes, and the others
+/// are the destinations `run!` resolves. cost: one thread and one
+/// instance per spawn, as `run!` makes, and one pipe buffer per piped
+/// stream; each blocked pipe read or write waits without polling.
+pub(crate) fn spawn(
+    named: Box<Named>,
+    modes: [Mode; 3],
+    deadline: Option<Instant>,
+) -> Result<Spawned, Enc> {
+    let pipes = Arc::new(Pipes::default());
+    let (mut stdin, mut stdout, mut stderr) = (None, None, None);
+    let input: Option<Box<dyn io::BufRead + Send>> = match modes[0] {
+        Mode::Inherit => Some(Box::new(BufReader::new(io::stdin()))),
+        Mode::Null => None,
+        Mode::Piped => {
+            let (read, write) = tokio::io::duplex(PIPE);
+            stdin = Some(Box::new(write) as Writer);
+            Some(Box::new(BufReader::new(End(read, Arc::clone(&pipes)))))
+        }
+    };
+    let output = |to: &Option<Destination>, mode, error, end: &mut Option<Reader>| {
+        if to.is_some() || mode != Mode::Piped {
+            let writer = to.as_ref().unwrap_or(&Destination::Inherit).writer(error)?;
+            return Ok(Box::new(Gated(writer, Arc::clone(&pipes))) as Box<dyn Write + Send>);
+        }
+        let (read, write) = tokio::io::duplex(PIPE);
+        *end = Some(Box::new(read));
+        Ok(Box::new(End(write, Arc::clone(&pipes))) as Box<dyn Write + Send>)
+    };
+    let refused = |error| native::finish_error(named.name.clone(), error);
+    let out = output(&named.stdout, modes[1], false, &mut stdout).map_err(refused)?;
+    let err = output(&named.stderr, modes[2], true, &mut stderr).map_err(refused)?;
+    Ok(Spawned {
+        running: launch(named, HostIo { out, err, input }, deadline, pipes)?,
+        stdin,
+        stdout,
+        stderr,
+    })
+}
+
+/// A spawned child instance and the program's ends of its pipes.
+pub(crate) struct Spawned {
+    pub(crate) running: Running,
+    pub(crate) stdin: Option<Writer>,
+    pub(crate) stdout: Option<Reader>,
+    pub(crate) stderr: Option<Reader>,
+}
+
+impl Running {
+    /// Cancels the instance and closes its pipes, without waiting.
+    pub(crate) fn kill(&self) {
+        self.pipes.killed.store(true, Ordering::SeqCst);
+        self.stop.store(true, Ordering::SeqCst);
+        self.pipes.close();
+    }
+
+    /// `Child.wait!`'s task: reads each pipe still attached to its end,
+    /// which comes when the instance's host drops, then takes its result.
+    pub(crate) async fn wait(
+        mut self,
+        name: String,
+        stdout: Option<Reader>,
+        stderr: Option<Reader>,
+    ) -> Done {
+        let drained = native::pipes(
+            async { Ok(()) },
+            native::drain(stdout),
+            native::drain(stderr),
+        )
+        .await;
+        let (_, out, err) = match drained {
+            Ok(drained) => drained,
+            Err(error) => {
+                return Done::Child(Some(failed(ProcessError::Other {
+                    message: format!("read: {error}"),
+                })));
+            }
+        };
+        let ended = (&mut self.result).await;
+        output(ended, name, &out, &err)
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// What ends a child instance's pipes: its kill, or its end.
+#[derive(Default)]
+pub(crate) struct Pipes {
+    closed: AtomicBool,
+    killed: AtomicBool,
+    woken: Notify,
+}
+
+impl Pipes {
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.woken.notify_waiters();
+    }
+
+    /// Runs `op` on this thread, which is no runtime's: its result, or
+    /// `None` once the pipes close.
+    fn block_on<T>(&self, op: impl Future<Output = io::Result<T>>) -> Option<io::Result<T>> {
+        let runtime = match crate::runtime::io::handle() {
+            Ok(runtime) => runtime,
+            Err(message) => return Some(Err(io::Error::other(message))),
+        };
+        runtime.block_on(async {
+            let (mut op, mut woken) = (pin!(op), pin!(self.woken.notified()));
+            woken.as_mut().enable();
+            poll_fn(|cx| {
+                if self.closed.load(Ordering::SeqCst) {
+                    return Poll::Ready(None);
+                }
+                if let Poll::Ready(result) = op.as_mut().poll(cx) {
+                    return Poll::Ready(Some(result));
+                }
+                woken.as_mut().poll(cx).map(|()| None)
+            })
+            .await
+        })
+    }
+}
+
+/// The child's end of an in-memory pipe, read or written by its host.
+/// A duplex stream ends the pipe when either end drops; only one
+/// direction is used, and the other allocates nothing.
+struct End<T>(T, Arc<Pipes>);
+
+impl Read for End<DuplexStream> {
+    /// Closed pipes read as the end of input.
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.1.block_on(self.0.read(bytes)).unwrap_or(Ok(0))
+    }
+}
+
+impl Write for End<DuplexStream> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.1
+            .block_on(self.0.write(bytes))
+            .unwrap_or_else(|| Err(io::ErrorKind::BrokenPipe.into()))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A spawned instance's stream to a destination: after its kill nothing
+/// more reaches it, as nothing does from a killed process (its host's
+/// `stopped` among it).
+struct Gated(Box<dyn Write + Send>, Arc<Pipes>);
+
+impl Write for Gated {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if self.1.killed.load(Ordering::SeqCst) {
+            return Ok(bytes.len());
+        }
+        self.0.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
+
+/// Starts `named` on its own thread with the streams of `io`, whose
+/// pipes `pipes` ends once its host has dropped.
+fn launch(
+    named: Box<Named>,
+    io: HostIo,
+    deadline: Option<Instant>,
+    pipes: Arc<Pipes>,
+) -> Result<Running, Enc> {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (sender, result) = oneshot::channel();
+    let (interrupt, ends) = (Arc::clone(&stop), Arc::clone(&pipes));
+    std::thread::Builder::new()
+        .name("hd-test-process".into())
+        .stack_size(crate::thread_stack(&named.engine.config))
+        .spawn(move || {
+            let ended = run(*named, io, deadline, interrupt);
+            ends.close();
+            let killed = ends.killed.load(Ordering::SeqCst);
+            // The waiting task may be gone: its abort dropped the result.
+            let _ = sender.send(ended.map(|ended| if killed { Ok(KILLED) } else { ended }));
+        })
+        .map(|_| Running {
+            stop,
+            pipes,
+            result,
+        })
+        .map_err(|error| not_run(&error.to_string()))
+}
+
+/// The encoded `ProcessOutput` of a child that ended, with its output.
+fn output(
+    ended: Result<Ended, oneshot::error::RecvError>,
+    program: String,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Done {
+    let output = match ended {
+        Ok(None) => return Done::Child(None),
+        Ok(Some(Ok((status, signal)))) => Ok(ProcessOutput {
+            stdout: String::from_utf8_lossy(stdout).into_owned(),
+            stderr: String::from_utf8_lossy(stderr).into_owned(),
+            status,
+            signal,
+            program,
+        }),
+        Ok(Some(Err(message))) => Err(ProcessError::Other { message }),
+        Err(_) => Err(ProcessError::Other {
+            message: "the test child thread panicked".into(),
+        }),
+    };
+    Done::Child(Some(encode(&output)))
+}
+
+/// Runs the child to its end on the current thread. `interrupt` stops
+/// it: its host checks the flag at every host call, in its waits and at
+/// epoch ticks.
+fn run(child: Named, io: HostIo, deadline: Option<Instant>, interrupt: Arc<AtomicBool>) -> Ended {
+    let name = child.name;
     let result = {
-        let mut host = Host::new(
-            HostIo {
-                out: stdout,
-                err: stderr,
-                input: if child.inherit {
-                    Some(Box::new(std::io::BufReader::new(std::io::stdin())))
-                } else {
-                    Some(Box::new(Cursor::new(child.input)))
-                },
-            },
-            child.args,
-            name.clone(),
-            child.grants,
-            None,
-        );
+        let mut host = Host::new(io, child.args, name.clone(), child.grants, None);
         host.env_overlay = child.env;
         host.c_libraries = child.c;
         host.environment = Some(TestEnvironment {
             cwd: child.cwd,
-            program: name.clone(),
+            program: name,
             children: Vec::new(),
         });
         // A named child uses the ordinary Process provider, not test names.
         host.set_deadline(deadline);
         host.interrupt = Some(interrupt);
-        match engine
-            .instantiate_host(module, host)
+        match child
+            .engine
+            .instantiate_host(&child.module, host)
             .map_err(|error| format!("{error:?}"))
         {
             Ok(mut instance) => Ok(match instance.init() {
@@ -260,21 +508,11 @@ fn run(
         }
     };
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-        return Done::Child(None);
+        return None;
     }
-    let ran = |status| {
-        Ok(ProcessOutput {
-            stdout: String::from_utf8_lossy(&out.take()).into_owned(),
-            stderr: String::from_utf8_lossy(&err.take()).into_owned(),
-            status,
-            signal: None,
-            program: name.clone(),
-        })
-    };
-    let encoded = encode(&match result {
-        Ok(Outcome::Exit(status)) => ran(i32::from(status)),
-        Ok(Outcome::Panic(_)) => ran(3),
-        Ok(Outcome::Internal(message)) | Err(message) => Err(ProcessError::Other { message }),
-    });
-    Done::Child(Some(encoded))
+    Some(match result {
+        Ok(Outcome::Exit(status)) => Ok((i32::from(status), None)),
+        Ok(Outcome::Panic(_)) => Ok((3, None)),
+        Ok(Outcome::Internal(message)) | Err(message) => Err(message),
+    })
 }

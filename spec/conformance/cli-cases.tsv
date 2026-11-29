@@ -419,3 +419,4 @@ command-version	cli.command.version,cli.exit.hd-failure
 process-spawn	cli.host.default-profile.granted
 process-executable-lookup	cli.host.default-profile.granted
 test-executable-lookup	cli.test.process,cli.test.process.tasks,cli.test.process.unknown
+test-spawn-named-programs	cli.test.process,cli.test.process.tasks,cli.test.process.unknown,cli.test.process.cwd

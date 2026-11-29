@@ -1,0 +1,10 @@
+use std.cli.{Args, args}
+use std.fs.{FsWrite, write_text}
+use std.path.Path
+use std.time.{Clock, sleep}
+
+# Sleeps, then leaves a file: a kill or a drop before then leaves none.
+pub fn main!() -> void $ Args + Clock + FsWrite:
+    wait := if args().get(0).unwrap_or("") == "long": 30s else: 500ms
+    sleep!(wait)
+    _ := write_text!(Path("survived"), "x")

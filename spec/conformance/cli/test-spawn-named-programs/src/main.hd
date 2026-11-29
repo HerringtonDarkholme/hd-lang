@@ -1,0 +1,17 @@
+use std.cli.{Args, args}
+use std.console.{ConsoleInput, eprintln, read_line}
+use std.fs.{FsRead, read_text}
+use std.host.{Env, env}
+use std.path.Path
+
+# The package's executable: its argument, environment, input and working
+# directory, on standard output; a note on standard error.
+pub fn main!() -> void $ Args + Console + ConsoleInput + Env + FsRead:
+    line := match read_line!():
+        .Ok(.Some(line)) => line
+        _ => "no input"
+    data := match read_text!(Path("data.txt")):
+        .Ok(text) => text
+        .Err(error) => "${error}"
+    println("${args().get(0).unwrap_or("no argument")} ${env("KID_TAG").unwrap_or("no tag")} ${line} ${data}")
+    eprintln("kid done")

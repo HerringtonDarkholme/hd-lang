@@ -1,0 +1,67 @@
+use std.fs.{FsRead, stat}
+use std.io.{Write, read_to_end}
+use std.path.Path
+use std.process.{Child, Command, ProcessError}
+use std.testing.assert_equal
+use std.time.{Clock, sleep}
+
+fn kid() -> *mut Command:
+    Command::new("kid").arg("argument").env("KID_TAG", "tag").current_dir(Path("work"))
+
+fn report(started: Result[Child, ProcessError]) -> string:
+    match started:
+        .Ok(_) => "started"
+        .Err(error) => "${error}"
+
+it("runs the named executable and task"):
+    match kid().stdin("input\n").run!():
+        .Ok(out) => assert_equal("${out.stdout}|${out.stderr}|${out.status}", "argument tag input from work\n|kid done\n|0", reason="run")
+        .Err(error) => assert_equal("${error}", "", reason="run starts")
+    assert_equal(Command::new("seed").stdout(.Null).status!(), .Ok(0), reason="status")
+
+it("spawns the named executable with piped streams"):
+    let mut child = match kid().input(.Piped).stdout(.Piped).stderr(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: ${error}")
+    let .Some(input) = child.take_stdin() else:
+        panic("no stdin")
+    let mut sink = input
+    _ := sink.write!("input\n".to_utf8())
+    sink.close()
+    let .Some(out) = child.take_stdout() else:
+        panic("no stdout")
+    let mut source = out
+    echoed := match read_to_end!(&mut source):
+        .Ok(bytes) => string::from_utf8_lossy(bytes)
+        .Err(error) => "${error}"
+    match child.wait!():
+        .Ok(output) => assert_equal("${echoed}|${output.stdout}|${output.stderr}|${output.status}", "argument tag input from work\n||kid done\n|0", reason="wait")
+        .Err(error) => assert_equal("${error}", "", reason="wait")
+
+it("spawns the named task"):
+    started := Command::new("seed").stdout(.Piped).stderr(.Piped).spawn!()
+    match started:
+        .Ok(child) => assert_equal(child.wait!().expect("wait").stdout, "seeded\n", reason="wait")
+        .Err(error) => panic("spawn: ${error}")
+
+it("a killed task reports status 137 and signal 9"):
+    let mut child = match Command::new("linger").arg("long").spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: ${error}")
+    child.kill()
+    match child.wait!():
+        .Ok(output) => assert_equal("${output.status} ${output.signal.unwrap_or(0)}", "137 9", reason="the kill")
+        .Err(error) => assert_equal("${error}", "", reason="wait")
+
+it("a dropped task is killed"):
+    _ := report(Command::new("linger").spawn!())
+    sleep!(1500ms)
+    assert_equal(stat!(Path("survived")).unwrap_or(.None).is_some(), false, reason="no file")
+
+it("an unknown name is not found, not searched on the host PATH"):
+    assert_equal(report(Command::new("node").spawn!()), "program not found: node", reason="spawn")
+    assert_equal(report(Command::new("nothing").spawn!()), "program not found: nothing", reason="spawn")
+    match Command::new("node").run!():
+        .Ok(_) => assert_equal("ran", "", reason="run")
+        .Err(error) => assert_equal("${error}", "program not found: node", reason="run")
+    assert_equal(Command::new("node").status!().is_err(), true, reason="status")
