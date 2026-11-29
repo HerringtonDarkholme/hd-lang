@@ -4447,6 +4447,7 @@ std/http/status-and-json/http-json.hd	runtime	accept	std/http.md#r-std-http.resp
 std/host/map-sys/map-sys.hd	runtime	accept	std/host.md#map-sys
 std/host/system-reads/instance-locations.hd	runtime	accept	std/host.md#system-reads
 std/host/user-directories/user-directory-policy.hd	runtime	accept	std/host.md#user-directories
+std/host/user-directories/directory-root-dialects.hd	runtime	accept	std/host.md#user-directories
 std/host/user-directories/without-env.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.home
 std/host/user-directories/without-sys-cache.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.cache
 std/host/user-directories/without-sys-config.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.config

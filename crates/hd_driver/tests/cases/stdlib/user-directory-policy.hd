@@ -1,6 +1,8 @@
 # @dump: functions wat stdout
 # @helper: std/host/user_directory
 # @helper: std/host/user_directory_root
+# @helper: std/host/windows_directory_root
+# @helper: std/host/windows_directory_separator
 # @build: checked program | release checked program
 use std.host.{Env, Sys, ScriptedEnv, ScriptedSys, home_dir, config_dir, cache_dir}
 

@@ -26,9 +26,9 @@ std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/full#0
-std/path.windows/separator#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/host/windows_directory_root#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/format/Display.write#0 [std.host.HostError]
@@ -39,7 +39,6 @@ std/rt.alloc/unlink#0
 std/rt.alloc/held#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
-std/path.windows/prefix#0
 std/rt.hash/hash_string#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].at#0 [u8]
 std/rt.alloc/reclaim#0
@@ -76,13 +75,11 @@ std/rt.checked/release_known_acyclic#0
 std/time/init.init#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
-std/path.windows/component_end#0
 std/rt.hash/hash_bytes#0
 std/host/user_directory#1
 std/host/user_directory_root#0
 std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
-std/path.windows/drive#0
 std/text/impl string.starts_with#0
 std/host/impl Env for ScriptedEnv.get#0
 std/rt.alloc/take#0
@@ -163,9 +160,9 @@ std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 std/rt.alloc/block_of#0
 app/main/main#0
 std/rt.alloc/full#0
-std/path.windows/separator#0
 std/rt.checked/known_payload#0
 std/rt.alloc/move_table#0
+std/host/windows_directory_root#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [std.path.Path?, std.host.HostError]
@@ -173,7 +170,6 @@ std/text/impl StringBuilder.push#0
 std/rt.alloc/unlink#0
 std/host/error Display for HostError.to_string#0
 std/rt.checked/unique_checks#0
-std/path.windows/prefix#0
 std/rt.hash/hash_string#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
@@ -206,12 +202,10 @@ std/rt.checked/release_known_acyclic#0
 std/time/init.init#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
-std/path.windows/component_end#0
 std/rt.hash/hash_bytes#0
 std/host/user_directory_root#0
 std/rt.bytes/write_unsigned_sized#0
 std/host/impl Sys for ScriptedSys.os#0
-std/path.windows/drive#0
 std/host/impl Env for ScriptedEnv.get#0
 std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0

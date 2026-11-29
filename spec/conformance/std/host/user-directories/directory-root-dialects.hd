@@ -1,0 +1,51 @@
+# Rules: std-host.user-dir.relative, std-host.user-dir.text.
+use std.host.{Env, Sys, ScriptedEnv, ScriptedSys, HostError, home_dir}
+use std.path.Path
+use std.path.windows
+
+fn selected_home(text: string) -> Result[Path?, HostError]:
+    $.with(
+        Env=box(ScriptedEnv::new({ "USERPROFILE": text })),
+        Sys=box(ScriptedSys::new({ "os": "windows" })),
+    ):
+        home_dir()
+
+tests:
+    it("directory root checks agree with the explicit Windows dialect"):
+        for (text, absolute) in [
+            ("C:\\users\\alice", true),
+            ("z:/users/alice", true),
+            ("C:", false),
+            ("C:relative", false),
+            ("1:/relative", false),
+            ("é:/relative", false),
+            ("/rooted", false),
+            ("\\rooted", false),
+            ("//host/share", true),
+            ("\\\\host\\share\\tail", true),
+            ("//雪/共享/tail", true),
+            ("//host", false),
+            ("//host/", false),
+            ("///share", false),
+            ("\\\\?\\", true),
+            ("\\\\?\\C:", true),
+            ("\\\\?\\C:\\tail", true),
+            ("\\\\?\\UNC\\", true),
+            ("\\\\?\\UNC\\host\\share", true),
+            ("\\\\?\\Volume{abc}\\tail", true),
+            ("\\\\.\\pipe", true),
+            ("//./device", true),
+            ("//?/", false),
+            ("\\\\?/", false),
+        ]:
+            assert_equal(windows.is_absolute(Path(text)), absolute)
+            if absolute:
+                assert_equal(selected_home(text), .Ok(.Some(Path(text))))
+            else:
+                assert_equal(
+                    selected_home(text),
+                    .Err(HostError.InvalidValue("USERPROFILE", "expected an absolute directory")),
+                )
+        long_root := "//" + "s".repeat(10000) + "/share/tail"
+        assert(windows.is_absolute(Path(long_root)))
+        assert_equal(selected_home(long_root), .Ok(.Some(Path(long_root))))
