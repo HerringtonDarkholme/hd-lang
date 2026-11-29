@@ -1,0 +1,19 @@
+# test: an element reference names its slot, so a store to that element while the reference is live shows in its next read
+# Spec 13 Element References: ref.elem.slot; Call-Scoped Access: ref.elem.access.live-length.
+# expect-stdout: 307
+use std.meta.inline
+
+struct Point:
+    a: i64
+    b: i64
+
+@inline(.Never)
+fn read_twice(xs: &mut List[Point]) -> i64:
+    r := &xs[0]
+    x := r.a
+    xs[0] = Point { a: 7, b: 7 }
+    x * 100 + r.a
+
+pub fn main() -> void $ Console:
+    let mut xs = [Point { a: 3, b: 3 }]
+    println("${read_twice(&mut xs)}")

@@ -1,0 +1,71 @@
+# @dump: wat
+# @build: v8 release
+# A field of a `&T` parameter's referent loads once across any call or
+# release: no store, `copy`, `fill` or atomic call std makes writes it
+# (`module.rt.memory.store.shared`). `grow` reaches std's allocator and
+# `share` clones and drops an `Arc`, so both run atomics, and still `h.a`
+# loads once in `direct`, `method`, `inlined` and `released`. In `looped`
+# its one load moves before the loop, which calls `grow` each round.
+# Through a nested reference, `&*mut Bag`, `nested` reads `*b` once for
+# all its `b.n` loads, while each push's uniqueness check and list operand
+# read `b.items` from `b` itself (invariant 23).
+use std.meta.inline
+use std.sync.Arc
+
+struct Held:
+    count: Arc[i64]
+    a: i64
+
+impl Held:
+    @inline(.Never)
+    fn share(&self) -> i64:
+        c := self.count.clone()
+        i64(Arc::strong_count(&c))
+
+@inline(.Never)
+fn grow(n: i64) -> i64:
+    let mut xs: List[i64] = []
+    xs.push(n)
+    i64(xs.len())
+
+@inline(.Always)
+fn after_grow(h: &Held) -> i64:
+    grow(h.a) + h.a
+
+fn direct(h: &Held) -> i64:
+    x := h.a
+    n := grow(x)
+    h.a + n
+
+fn method(h: &Held) -> i64:
+    x := h.a
+    n := h.share()
+    h.a + x + n
+
+fn inlined(h: &Held) -> i64:
+    x := h.a
+    after_grow(h) + x
+
+fn looped(h: &Held, n: i64) -> i64:
+    let mut s = 0i64
+    let mut i = 0i64
+    while i < n:
+        s += grow(i) + h.a
+        i += 1
+    s
+
+fn released(h: &Held) -> i64:
+    x := h.a
+    c := h.count.clone()
+    _ := c
+    h.a + x
+
+struct Bag:
+    n: i64
+    items: List[i64]
+
+fn nested(b: &*mut Bag) -> i64:
+    x := b.n
+    b.items.push(x)
+    b.items.push(b.n + b.n)
+    b.n + x + i64(b.items.len())

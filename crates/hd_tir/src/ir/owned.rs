@@ -27,7 +27,9 @@
 //!   stores. Nor one of a place behind a
 //!   parameter's reference across a call that may write, unless the body
 //!   is exclusive (`sub_flags::EXCLUSIVE`), the parameter is declared `&T`
-//!   or `&mut T` and the call does not receive the reference itself;
+//!   or `&mut T` and the call does not receive the reference itself. Behind
+//!   a never-stored `&T` parameter only a write through it or a copy of it
+//!   does ([`reference_copies`]);
 //! - a local the body does not own holds no count: a binding local, which
 //!   a `borrow` value (or a coercion of one that keeps its value) is
 //!   stored into, takes only borrows and is never
@@ -1541,6 +1543,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             frame[l.idx()] = false;
         }
     }
+    let copies = reference_copies(cx, own, &frame);
     // A frame local's references live in this body: each use of what may
     // point into one may write it, there and nowhere else.
     let mut frame_uses = Vec::new();
@@ -1579,6 +1582,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         capture_drops,
         may,
         excl,
+        copies,
         frame,
         by_ref,
         bit,
@@ -1734,6 +1738,8 @@ struct Live<'a> {
     /// whose referent exclusive mode lets a borrow live across such calls.
     may: Vec<bool>,
     excl: Vec<bool>,
+    /// [`reference_copies`].
+    copies: Vec<u32>,
     /// Per local: a parameter the body never stores, which a borrow of all
     /// or a field path of may live across a suspension point.
     frame: Vec<bool>,
@@ -1755,6 +1761,61 @@ struct Live<'a> {
     seen: Vec<bool>,
     reported: Vec<bool>,
     errs: Vec<VerifyError>,
+}
+
+/// Per value, then per local at `b.len() + local`: the `&T` parameter that
+/// `frame` keeps whose reference it may copy or point into, or `NONE`.
+/// Only such a copy writes a live `&T` referent (`ref.excl.shared`,
+/// `ref.excl.alias.conflict`, `module.rt.memory.store.shared`). O(n) a round.
+fn reference_copies(cx: &Cx<'_>, own: &dyn OwnCx, frame: &[bool]) -> Vec<u32> {
+    let (b, n) = (cx.b, cx.b.len());
+    let mut copies = vec![NONE; n + b.local_ty.len()];
+    let mut changed = false;
+    for (l, &t) in b.local_ty.iter().enumerate() {
+        let ty = own.pool().map(|p| p.get(t));
+        if frame[l]
+            && matches!(
+                ty,
+                Some(TyData::Ref {
+                    mutable: false,
+                    counted: false,
+                    ..
+                })
+            )
+        {
+            (copies[n + l], changed) = (u32_of(l), true);
+        }
+    }
+    while changed {
+        changed = false;
+        for i in 0..n {
+            let (at, a) = match (b.tags[i], &cx.places[i]) {
+                (Tag::Read, Some(p)) if p.proj.is_empty() => (i, copy_of(&copies, n, p.root)),
+                (Tag::Ref, Some(p)) => (i, copy_of(&copies, n, p.root)),
+                (Tag::Coerce, _) if b.same_value_coercion(i) => {
+                    (i, copy_of(&copies, n, PlaceRoot::Value(Ref(b.data[i][0]))))
+                }
+                (Tag::Store, _) => match (b.stored_local(i), Ref(b.data[i][1]).as_inst()) {
+                    (Some((k, true)), Some(v)) => (n + k.idx(), copies[v.0 as usize]),
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            if a != NONE && copies[at] == NONE {
+                (copies[at], changed) = (a, true);
+            }
+        }
+    }
+    copies
+}
+
+/// The frozen parameter a place at `root` may reach ([`reference_copies`]).
+fn copy_of(copies: &[u32], n: usize, root: PlaceRoot) -> u32 {
+    match root {
+        PlaceRoot::Local(k) => copies[n + k.idx()],
+        PlaceRoot::Value(v) => copies.get(v.0 as usize).copied().unwrap_or(NONE),
+        _ => NONE,
+    }
 }
 
 /// The parameter whose referent place `p` lies in: `[*$p ...]`, or
@@ -1846,9 +1907,22 @@ impl Backward for Live<'_> {
         // value as it is.
         if writes && let Some(q) = &self.cx.places[i] {
             let words = std::mem::take(&mut self.words);
+            let copies = std::mem::take(&mut self.copies);
             let capture_drop = self.capture_drops.at(i);
+            let (cx, n) = (self.cx, self.cx.b.len());
+            // Behind a frozen reference, a write through a copy of it, but
+            // not one on through the borrowed place's value, which it keeps.
+            let through = copy_of(&copies, n, q.root);
             self.check(x, s, live, |r, p| {
                 q.root != PlaceRoot::Value(Ref(r))
+                    && behind_param(cx, p).is_none_or(|l| {
+                        let k = p.proj.len();
+                        copies[n + l as usize] != l
+                            || through == l
+                                && !(q.root == p.root
+                                    && q.proj.get(k) == Some(&Proj::Deref)
+                                    && q.proj[..k] == p.proj[..])
+                    })
                     && !(capture_drop && q.root == p.root && p.proj.first() == Some(&Proj::Deref))
                     && if words[r as usize] {
                         let held = Place {
@@ -1861,6 +1935,7 @@ impl Backward for Live<'_> {
                     }
             });
             self.words = words;
+            self.copies = copies;
         }
         let k = self.frame_uses.partition_point(|u| u.0 < x);
         for u in k..self.frame_uses.len() {
@@ -1890,13 +1965,16 @@ impl Backward for Live<'_> {
                 .collect();
             let (cx, excl) = (self.cx, std::mem::take(&mut self.excl));
             let words = std::mem::take(&mut self.words);
+            let copies = std::mem::take(&mut self.copies);
+            let frozen = |l: u32| copies[b.len() + l as usize] == l;
             self.check(x, s, live, |r, p| {
                 !words[r as usize]
                     && behind_param(cx, p)
-                        .is_some_and(|l| !excl[l as usize] || received.contains(&l))
+                        .is_some_and(|l| !frozen(l) && (!excl[l as usize] || received.contains(&l)))
             });
             self.excl = excl;
             self.words = words;
+            self.copies = copies;
         }
     }
 
@@ -3284,5 +3362,7 @@ mod sub_body_metadata_tests {
     }
 }
 
+#[cfg(test)]
+mod frozen_tests;
 #[cfg(test)]
 mod instance_tests;

@@ -702,7 +702,7 @@ pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
 /// The collection operands instruction `i` changes in place, as (`extra`
 /// position, value): a push's or reserve's list, a map store's or
 /// removal's map.
-pub(crate) fn changed(b: &Body, i: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
+pub fn changed(b: &Body, i: usize) -> impl Iterator<Item = (u32, u32)> + '_ {
     use IntrinsicOp::{ListPush, ListReserve, MapRemove, MapSet, MapSlotEntryMut};
     let [a, w] = b.data[i];
     let direct = b.tags[i] == Tag::Intrinsic

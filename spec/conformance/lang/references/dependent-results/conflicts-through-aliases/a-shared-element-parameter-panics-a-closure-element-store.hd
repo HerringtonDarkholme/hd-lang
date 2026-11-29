@@ -1,0 +1,18 @@
+# test: a `&T` parameter given an element of a list a closure shares holds its loan, so the closure's element store between two reads panics
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan, ref.excl.alias.conflict.
+use std.meta.inline
+
+struct Point:
+    a: i64
+    b: i64
+
+@inline(.Never)
+fn read_twice(r: &Point, set: fn() -> void) -> i64:
+    x := r.a
+    set()
+    x * 100 + r.a
+
+pub fn main() -> void $ Console:
+    let mut xs = [Point { a: 4, b: 4 }]
+    set := fn(): xs[0] = Point { a: 6, b: 6 } # panic: borrow-conflict
+    println("${read_twice(&xs[0], set)}")

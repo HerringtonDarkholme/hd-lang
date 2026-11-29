@@ -1,0 +1,135 @@
+# @dump: wat
+# @build: v8 release
+# A load reloads after a write that may reach its place, in each form: a
+# `&mut` alias of the field (`*_alias`), a write through another `*mut`
+# that may be the same object (`*_ptr`), and a callee that takes the
+# reference as `&mut` (`*_mut`). Each loads `p.a` again after the write in
+# a direct call, a method (`method_alias` calls one on the field `o.w`),
+# an inlined callee and a loop. Under a `&T`, `through` loads `c.inner.a`
+# again after `bump_ptr`, from the `c.inner` its first load read.
+use std.meta.inline
+
+struct Pair:
+    a: i64
+    b: i64
+
+struct Cell:
+    inner: *mut Pair
+
+struct Wrap:
+    n: i64
+
+struct Outer:
+    w: Wrap
+    b: i64
+
+impl Wrap:
+    @inline(.Never)
+    fn inc(&mut self) -> void:
+        self.n += 1
+
+impl Pair:
+    @inline(.Never)
+    fn bump(&mut self) -> void:
+        self.a += 1
+
+@inline(.Never)
+fn add_one(x: &mut i64) -> void:
+    *x += 1
+
+@inline(.Never)
+fn bump_ptr(q: *mut Pair) -> void:
+    q.a += 1
+
+@inline(.Never)
+fn bump(p: &mut Pair) -> void:
+    p.a += 1
+
+@inline(.Always)
+fn inline_alias(p: &mut Pair) -> i64:
+    add_one(&mut p.a)
+    p.a
+
+@inline(.Always)
+fn inline_ptr(p: *mut Pair, q: *mut Pair) -> i64:
+    bump_ptr(q)
+    p.a
+
+@inline(.Always)
+fn inline_mut(p: &mut Pair) -> i64:
+    bump(p)
+    p.a
+
+fn direct_alias(p: &mut Pair) -> i64:
+    x := p.a
+    add_one(&mut p.a)
+    p.a + x
+
+fn method_alias(o: &mut Outer) -> i64:
+    x := o.w.n
+    o.w.inc()
+    o.w.n + x
+
+fn inlined_alias(p: &mut Pair) -> i64:
+    x := p.a
+    inline_alias(p) + x
+
+fn looped_alias(p: &mut Pair, n: i64) -> i64:
+    let mut s = p.a
+    let mut i = 0i64
+    while i < n:
+        add_one(&mut p.a)
+        s += p.a
+        i += 1
+    s
+
+fn direct_ptr(p: *mut Pair, q: *mut Pair) -> i64:
+    x := p.a
+    bump_ptr(q)
+    p.a + x
+
+fn method_ptr(p: *mut Pair, q: *mut Pair) -> i64:
+    x := p.a
+    q.bump()
+    p.a + x
+
+fn inlined_ptr(p: *mut Pair, q: *mut Pair) -> i64:
+    x := p.a
+    inline_ptr(p, q) + x
+
+fn looped_ptr(p: *mut Pair, q: *mut Pair, n: i64) -> i64:
+    let mut s = p.a
+    let mut i = 0i64
+    while i < n:
+        bump_ptr(q)
+        s += p.a
+        i += 1
+    s
+
+fn through(c: &Cell) -> i64:
+    x := c.inner.a
+    bump_ptr(c.inner)
+    c.inner.a + x
+
+fn direct_mut(p: &mut Pair) -> i64:
+    x := p.a
+    bump(p)
+    p.a + x
+
+fn method_mut(p: &mut Pair) -> i64:
+    x := p.a
+    p.bump()
+    p.a + x
+
+fn inlined_mut(p: &mut Pair) -> i64:
+    x := p.a
+    inline_mut(p) + x
+
+fn looped_mut(p: &mut Pair, n: i64) -> i64:
+    let mut s = p.a
+    let mut i = 0i64
+    while i < n:
+        bump(p)
+        s += p.a
+        i += 1
+    s

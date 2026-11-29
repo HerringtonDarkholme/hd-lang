@@ -46,11 +46,11 @@
     ;; (no span)
     local.get $t0
     i32.load $heap
+    local.tee $t0
     i32.const 1
     i32.atomic.rmw.add
     drop
     local.get $t0
-    i32.load $heap
   )
   (func $clone_count (param $arc i32) (result i32) (local $copy i32) (local $t0 i32)
     ;; 13 |     copy := arc.clone()

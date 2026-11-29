@@ -1,0 +1,22 @@
+# test: a `&T` parameter given an element of a top-level list holds its loan, so a callee's element store into that list between two reads panics
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.untracked-path, ref.excl.alias.conflict.
+use std.meta.inline
+
+struct Point:
+    a: i64
+    b: i64
+
+let mut POINTS: List[Point] = [Point { a: 5, b: 5 }]
+
+@inline(.Never)
+fn set_first() -> void:
+    POINTS[0] = Point { a: 2, b: 2 } # panic: borrow-conflict
+
+@inline(.Never)
+fn read_twice(r: &Point, set: fn() -> void) -> i64:
+    x := r.a
+    set()
+    x * 100 + r.a
+
+pub fn main() -> void $ Console:
+    println("${read_twice(&POINTS[0], set_first)}")

@@ -5,9 +5,10 @@
 //! reference read on the way of a longer place, `*$p .state` in
 //! `[*$p .state * .next]`, gives the value an earlier load of the same
 //! place gave when that load dominates it and nothing on the way may write
-//! the place. The group's first load is read once before it; a longer
-//! place restarts at that read's value (`[*%r .next]`, so a write through
-//! it keeps the value, invariant 23), and a whole load reads a local the
+//! the place. The group's first load is read once before it, a frozen one
+//! before the inlined bodies around it ([`anchor`]); a longer place
+//! restarts at that read's value (`[*%r .next]`, so a write through it
+//! keeps the value, invariant 23), and a whole load reads a local the
 //! read fills. The parameter is one the body never stores, so every copy
 //! of it (an inlined `self` each) names the same reference.
 //!
@@ -19,16 +20,13 @@
 //! kills every one; here places give the classes, and the language rules
 //! and the callee's write summary say what a write can reach:
 //!
-//! - **Frozen**: a field of the referent of a `&T` parameter. While the
-//!   reference is live, which it is for the whole call, no place
-//!   overlapping its referent is written (`ref.excl.shared`), and no `Ptr`
-//!   write, store, `copy` or `fill` std makes writes a byte of it
-//!   (`module.rt.ptr.write.shared`, `module.rt.memory.store.shared`). An
-//!   atomic call still may, so a call kills the class unless its callee
-//!   writes nothing a caller reaches (`hd_tir::own::Summary::writes`,
-//!   [`Cx::call_writes`]); so do a count's release and a drop, which may
-//!   run a drop hook. A store that drops nothing, a raw write and a retain
-//!   do not.
+//! - **Frozen**: a field of the referent of a `&T` parameter, which
+//!   nothing kills, as Rust's `&T` is `noalias`. While the reference is
+//!   live, the whole call, no place overlapping its referent is written
+//!   (`ref.excl.shared`), a write through another `*mut`, a list slot's
+//!   included, panics first (`ref.excl.alias.conflict`), and no write std
+//!   makes reaches it (`module.rt.ptr.write.shared`,
+//!   `module.rt.memory.store.shared`).
 //! - **Apart**: a field of the referent of any other parameter reference,
 //!   killed by any write but a store that drops nothing into another
 //!   field of the same referent: two fields of one value never share a
@@ -54,7 +52,7 @@
 
 use super::places::{Defs, Key};
 use super::{Cx, Lists, Sets, Topology, scans};
-use hd_tir::ir::{Body, Callee, NONE, Nest, Place, PlaceRoot, Proj, ReadMode, Tag, local_flags};
+use hd_tir::ir::{Body, NONE, Nest, Place, PlaceRoot, Proj, ReadMode, Tag, local_flags};
 use hd_tir::ir::{place, u32_of};
 use hd_types::Ty;
 
@@ -73,11 +71,11 @@ enum Class {
     Apart(Option<u32>),
 }
 
-/// A load group: its first load, the value's type and the loads that
-/// reuse it.
+/// A load group: where its read goes ([`anchor`]), its first load, the
+/// value's type, and every load the read serves, the first among them.
 struct Group {
+    at: (u32, u32),
     leader: u32,
-    part: Part,
     key: Key,
     ty: Ty,
     members: Vec<(u32, Part)>,
@@ -109,11 +107,18 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
             .is_ok()
     };
     let defs = Defs::new(b, &topo, &nest, &sets, &stored);
-    // `any[i]` and `frozen[i]`: the writes before `i` that kill an apart
-    // or deeper key, and a frozen one. `keyed`: the stores of an uncounted
-    // value to a field of a referent, by root local and by root and field.
+    // A collection change's operand reads its place from its root right
+    // after the place's `IsUnique` (invariant 23): it restarts at no read.
+    let mut operand = vec![false; n];
+    for (_, v) in (0..n).flat_map(|c| hd_tir::own::changed(b, c)) {
+        if let Some(r) = hd_tir::ir::Ref(v).as_inst().filter(|r| (r.0 as usize) < n) {
+            operand[r.0 as usize] = true;
+        }
+    }
+    // `any[i]`: the writes before `i` that kill an apart key. `keyed`: the
+    // stores of an uncounted value to a field of a referent, by root local
+    // and by root and field.
     let mut any = vec![0u32; n + 1];
-    let mut frozen = vec![0u32; n + 1];
     let mut keyed: hd_base::HashMap<(u32, Option<u32>), Vec<u32>> = hd_base::HashMap::default();
     let mut keyed_root: hd_base::HashMap<u32, Vec<u32>> = hd_base::HashMap::default();
     let mut loads: Vec<(u32, Part, Key, Class, Option<Ty>)> = Vec::new();
@@ -138,7 +143,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         // A count's header word is no place's byte.
         let writes = b.tags[i] != Tag::Retain && lists.writes_memory(i);
         any[i + 1] = any[i] + u32::from(writes);
-        frozen[i + 1] = frozen[i] + u32::from(writes && !plain_store && !raw_write(b, i, cx));
         if writes
             && plain_store
             && let Some(s) = b.decode_place(b.data[i][0]).and_then(|p| key(&defs, &p, x))
@@ -152,7 +156,8 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         if awaits[sub as usize] {
             continue;
         }
-        if let Some((part, place, ty)) = candidate(b, cx, i)
+        if !operand[i]
+            && let Some((part, place, ty)) = candidate(b, cx, i)
             && let Some(key) = key(&defs, &place, x)
             && let Some(class) = class_of(b, cx, &defs, key)
             && fixed(b, &sets, &cell, defs.local(key) as usize)
@@ -169,8 +174,12 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let sub = topo.sub[x as usize];
         let stack = open.entry(key).or_default();
         while let Some(&g) = stack.last() {
-            let l = groups[g].leader;
-            if topo.sub[l as usize] == sub && nest.dominates(&topo, l, x) {
+            let (l, (blk, pos)) = (groups[g].leader, groups[g].at);
+            if topo.sub[l as usize] == sub
+                && nest
+                    .child_above(blk, x)
+                    .is_some_and(|c| topo.pos[c as usize] >= pos)
+            {
                 break;
             }
             stack.pop();
@@ -185,7 +194,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
                 })
             };
             let killed = match class {
-                Class::Frozen => count(&frozen) != 0,
+                Class::Frozen => false,
                 // A store to another field of the same referent is apart.
                 Class::Apart(field) => {
                     let root = defs.local(key);
@@ -211,16 +220,26 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let Some(ty) = ty else {
             continue;
         };
+        // A frozen read moves up unless a move or drop empties its root
+        // before `x`.
+        let root = defs.local(key) as usize;
+        let at = if class == Class::Frozen
+            && !sets.emptied(b, root, 0, x.saturating_sub(1), || defs.proj(key))
+        {
+            anchor(b, &topo, x)
+        } else {
+            (topo.blk[x as usize], topo.pos[x as usize])
+        };
         open.entry(key).or_default().push(groups.len());
         groups.push(Group {
+            at,
             leader: x,
-            part,
             key,
             ty,
-            members: Vec::new(),
+            members: vec![(x, part)],
         });
     }
-    groups.retain(|g| !g.members.is_empty() && topo.blk[g.leader as usize] != NONE);
+    groups.retain(|g| g.members.len() > 1 && g.at.0 != NONE);
     if groups.is_empty() {
         return Ok(());
     }
@@ -229,7 +248,6 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         .collect();
     let mut inserts = Vec::new();
     for (g, (root, proj)) in groups.into_iter().zip(places) {
-        let at = g.leader as usize;
         let mode = if cx.tracked(g.ty) {
             ReadMode::Borrow
         } else {
@@ -244,14 +262,13 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         let word = push_record(b, &words);
         // Insertion `k` is value `n + k` (`insert_batch`).
         let read = u32_of(n + inserts.len());
-        let syn = b.syn[at];
+        let syn = b.syn[g.leader as usize];
         let mut new = vec![(Tag::Read, [word, mode], g.ty)];
         // A whole load reads a local the group's read fills; a longer place
         // restarts at the read's value, a write through which keeps that
         // value (invariant 23).
         let mut local = NONE;
-        let wholes = std::iter::once(g.part).chain(g.members.iter().map(|m| m.1));
-        if wholes.into_iter().any(|p| p == Part::Whole) {
+        if g.members.iter().any(|m| m.1 == Part::Whole) {
             local = u32_of(b.local_ty.len());
             b.local_ty.push(g.ty);
             b.local_name.push(cx.load_name());
@@ -262,15 +279,15 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         }
         for (tag, data, ty) in new {
             inserts.push(hd_tir::own::BatchInsert {
-                block: topo.blk[at],
-                pos: topo.pos[at],
+                block: g.at.0,
+                pos: g.at.1,
                 tag,
                 data,
                 ty,
                 syn,
             });
         }
-        for (x, part) in std::iter::once((g.leader, g.part)).chain(g.members) {
+        for (x, part) in g.members {
             let x = x as usize;
             match part {
                 Part::Whole => b.data[x] = [local | place::BARE_LOCAL, b.data[x][1]],
@@ -284,6 +301,21 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
         }
     }
     hd_tir::own::insert_batch(b, &topo, &inserts).map(|_| ())
+}
+
+/// Where a frozen group led by load `x` reads: before the outermost
+/// `Scope` (an inlined body) around `x`, which always runs its block, so
+/// the read also serves the loads after it. O(the scopes around `x`).
+fn anchor(b: &Body, topo: &Topology, x: u32) -> (u32, u32) {
+    let mut at = (topo.blk[x as usize], topo.pos[x as usize]);
+    while at.0 != NONE && !topo.is_root[at.0 as usize] {
+        let owner = topo.owner[at.0 as usize];
+        if owner == NONE || b.tags[owner as usize] != Tag::Scope {
+            break;
+        }
+        at = (topo.blk[owner as usize], topo.pos[owner as usize]);
+    }
+    at
 }
 
 /// The candidate load of instruction `i`: a copy or borrow `Read` through
@@ -401,30 +433,6 @@ fn stored_ty(b: &Body, i: usize) -> Ty {
         |v| b.ty[v.0 as usize],
     )
 }
-
-/// Whether instruction `i` writes raw memory only: a `Ptr` place store,
-/// or a call to a memory store, `copy` or `fill` intrinsic. Std makes
-/// none of them to a live shared referent's bytes
-/// (`module.rt.ptr.write.shared`, `module.rt.memory.store.shared`).
-fn raw_write(b: &Body, i: usize, cx: &dyn Cx) -> bool {
-    match b.tags[i] {
-        Tag::Call => Callee::from_words(b.record(b.data[i][0]))
-            .and_then(|c| cx.intrinsic(&c))
-            .is_some_and(|n| RAW_WRITES.contains(&&*n)),
-        _ => false,
-    }
-}
-
-/// The intrinsics that write raw heap bytes and run nothing else.
-const RAW_WRITES: &[&str] = &[
-    "ptr_write",
-    "mem_store_u8",
-    "mem_store_u16",
-    "mem_store_u32",
-    "mem_store_u64",
-    "mem_copy",
-    "mem_fill",
-];
 
 /// The type of the reference a prefix candidate reads: its local's type
 /// `ty` through `steps`, fields and dereferences ([`candidate`]). A

@@ -4,7 +4,9 @@
 # the chunk end and a store of the new next byte, then the value's
 # stores; `align_of` and `needs_drop` are constants with no call left.
 # A `Node` (no drop work) writes no drop entry; a `Label` (a `string`)
-# writes one. Only the chunk refill stays a call.
+# writes one. Only the chunk refill stays a call. `label` loads
+# `arena.state` once for both bumps and the drop list: no call or release
+# writes a live `&Arena` (`module.rt.memory.store.shared`).
 use std.arena.Arena
 
 struct Node:

@@ -1848,7 +1848,7 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 9. r[module.rt.memory.unaligned] A load or a store may use any address, aligned or not.
 10. r[module.rt.memory.copy] `copy(to, from, count)` writes the `count` bytes from `from` to the `count` bytes from `to`. The two ranges may overlap: the bytes written are the ones read before the call.
 11. r[module.rt.memory.fill] `fill(to, byte, count)` sets each of the `count` bytes from `to` to `byte`.
-12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, or `fill` that std makes writes a byte of its referent, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
+12. r[module.rt.memory.store.shared] While a shared reference is live, no store, `copy`, `fill`, or atomic call that std makes writes a byte of its referent, as [`ref.excl.shared`](13-values-and-references.md#r-ref.excl.shared) forbids for a place.
 13. r[module.rt.memory.bounds] A call that reaches a byte outside the heap stops the program instance with no panic category. Only the standard library makes these calls, and it never makes one that reaches outside.
 14. r[module.rt.memory.atomic] `atomic_load_u32(address)` returns the 4 bytes from `address` as one step: no other thread's write to them is seen in part. `atomic_store_u32(address, value)` writes them as one step. Every atomic call is sequentially consistent: all threads see all atomic calls in one order.
 15. r[module.rt.memory.atomic.add] `atomic_add_u32` and `atomic_sub_u32` add `value` to the 4 bytes, or subtract it, wrapping, as one step, and return what the bytes held before.
@@ -1857,6 +1857,11 @@ pub fn atomic_notify(address: usize, count: u32) -> u32
 18. r[module.rt.memory.atomic.aligned] The `address` of an atomic call is a multiple of 4. A call with another address stops the program instance with no panic category, as rule 13's does.
 19. r[module.rt.memory.atomic.wait] `atomic_wait_u32(address, expected, timeout)` returns 1 at once when the 4 bytes from `address` do not hold `expected`. Otherwise the calling thread waits until an `atomic_notify` at `address` wakes it, which returns 0, or until `timeout` nanoseconds pass, which returns 2. A negative `timeout` never passes. `atomic_notify(address, count)` wakes at most `count` of the threads waiting at `address`, those that started waiting first, and returns how many it woke. Both are atomic calls.
 20. r[module.rt.memory.atomic.wait.shared] Only a heap that threads share, by [`module.rt.thread.heap`](#r-module.rt.thread.heap), may wait. A wait on another heap stops the program instance with no panic category, and a notify there wakes none.
+
+> **Why.** Std's atomic calls write only its own blocks: an `Arc`'s counts
+> and the allocator's registry and free lists. So no call writes the referent
+> of a live `&T`, and a load through it gives the same value across calls, as
+> Rust's `&T` is `noalias`, with `UnsafeCell` the only exception.
 
 > **Note.** The heap is the memory of a linear-memory implementation. The
 > bytes below the size the heap starts with hold what the implementation

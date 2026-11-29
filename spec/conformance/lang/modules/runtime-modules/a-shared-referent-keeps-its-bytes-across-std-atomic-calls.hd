@@ -1,0 +1,27 @@
+# test: while a shared reference is live, the atomic calls std makes for an Arc's counts and for allocation write no byte of its referent
+# Spec 10 Memory Intrinsics: module.rt.memory.store.shared.
+# expect-stdout: inside 7 abc then 7 abc peak 2 words 64
+# expect-stdout: after 7 abc strong 1
+use std.sync.Arc
+
+struct Held:
+    count: Arc[i64]
+    tag: i64
+    name: string
+
+fn churn(h: &Held, rounds: i64) -> string:
+    before := "${h.tag} ${h.name}"
+    let mut peak = 0usize
+    let mut words: List[string] = []
+    let mut i = 0i64
+    while i < rounds:
+        copy := h.count.clone()
+        peak = Arc::strong_count(&copy)
+        words.push("word $i")
+        i += 1
+    "$before then ${h.tag} ${h.name} peak $peak words ${words.len()}"
+
+pub fn main() -> void $ Console:
+    held := Held { count: Arc::new(41), tag: 7, name: "abc" }
+    println("inside ${churn(&held, 64)}")
+    println("after ${held.tag} ${held.name} strong ${Arc::strong_count(&held.count)}")

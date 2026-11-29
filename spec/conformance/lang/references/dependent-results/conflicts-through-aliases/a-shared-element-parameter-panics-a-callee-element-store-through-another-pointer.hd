@@ -1,0 +1,25 @@
+# test: a `&T` parameter given an element of a list behind a `*mut` holds its loan, so a callee's element store through another `*mut` between two reads panics
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.call-loan, ref.excl.alias.conflict.
+use std.meta.inline
+
+struct Point:
+    a: i64
+    b: i64
+
+struct Holder:
+    xs: List[Point]
+
+@inline(.Never)
+fn store(h: *mut Holder) -> void:
+    h.xs[0] = Point { a: 8, b: 8 } # panic: borrow-conflict
+
+@inline(.Never)
+fn read_twice(r: &Point, h: *mut Holder) -> i64:
+    x := r.a
+    store(h)
+    x * 100 + r.a
+
+pub fn main() -> void $ Console:
+    h := box(Holder { xs: [Point { a: 1, b: 1 }] })
+    other := h
+    println("${read_twice(&h.xs[0], other)}")

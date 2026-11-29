@@ -3296,6 +3296,7 @@ lang/modules/use-forms/private-std-function.hd	type	reject:private-import	lang/1
 lang/modules/use-forms/private-std-type.hd	type	reject:private-import	lang/10-modules.md#r-module.use.private-name
 lang/modules/use-forms/private-std-name-in-group.hd	type	reject:private-import	lang/10-modules.md#r-module.use.private-name
 lang/modules/use-forms/private-package-name.hd	type	reject:private-import	lang/10-modules.md#r-module.use.private-name
+lang/modules/runtime-modules/a-shared-referent-keeps-its-bytes-across-std-atomic-calls.hd	runtime	accept	lang/10-modules.md#r-module.rt.memory.store.shared
 lang/modules/runtime-modules/std-only-use.hd	type	reject:std-only-use	lang/10-modules.md#r-module.rt.std-only.error
 lang/modules/runtime-modules/std-only-use-drop.hd	type	reject:std-only-use	lang/10-modules.md#r-module.rt.std-only.error
 lang/modules/runtime-modules/std-only-use-ptr.hd	type	reject:std-only-use	lang/10-modules.md#r-module.rt.std-only.error
@@ -3374,6 +3375,10 @@ std/collections/map-methods/a-map-probe-keeps-its-shared-table-hit-and-miss-orde
 std/collections/map-methods/map-get-copies-and-element-place-lends-the-value.hd	runtime	accept	std/collections.md#r-std-collections.map.get
 std/collections/map-methods/map-probe-hashes-once.hd	runtime	accept	std/collections.md#r-std-collections.map.get-or-insert.probe-once
 lang/references/dependent-results/conflicts-through-aliases/list-element-place-push-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-an-element-store-through-another-pointer.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-a-callee-element-store-through-another-pointer.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-a-closure-element-store.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/conflicts-through-aliases/a-shared-element-parameter-panics-a-top-level-element-store.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 std/collections/map-methods/map-is-empty.hd	runtime	accept	std/collections.md#r-std-collections.map.is-empty
 std/testing/property-tests/choices-choose.hd	runtime	accept	std/testing.md#r-std-testing.choices.choose.empty
 std/text/more-string-methods/string-more-methods.hd	runtime	accept	std/text.md#more-string-methods
@@ -5175,6 +5180,7 @@ lang/references/dependent-results/conflicts-through-aliases/element-reference-so
 lang/references/dependent-results/conflicts-through-aliases/element-reference-swap-through-an-alias-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/dependent-results/conflicts-through-aliases/element-reference-store-through-an-alias-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/element-references/element-reference-aliasing.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.slot
+lang/references/element-references/an-element-store-shows-through-a-live-element-reference.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.slot
 lang/references/element-references/element-reference-nested-copy-independent.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.index
 lang/references/dependent-results/conflicts-through-aliases/element-reference-replace-through-an-alias-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.call-loan
 lang/references/element-references/element-reference-identity.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.identity
