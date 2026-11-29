@@ -44,6 +44,7 @@ pub struct BodyCx<'a> {
     pub impls: &'a ImplView<'a>,
     pub global: &'a GlobalMemo,
     pub solver: &'a dyn Solver,
+    pub closure_sources: &'a dyn crate::closure_sources::ClosureSources,
     /// The methods of the closure by name, shared with the module's forked
     /// contexts ([`crate::fork`]).
     pub methods: std::sync::Arc<crate::MethodIndex>,
@@ -1938,45 +1939,50 @@ impl Ck<'_, '_> {
         (w, g)
     }
 
-    /// A nominal closure's literal is already indexed by its sub-body root.
-    /// Diagnostic-only lookup: no instruction scan or new source table.
-    fn closure_literal(&self, ty: Ty) -> Option<NodeRef<'_>> {
+    /// The current body's indexed root, or a definition-site query shared
+    /// with the other bodies. Neither path scans instructions.
+    fn closure_source(&self, ty: Ty) -> Option<crate::closure_sources::ClosureSource> {
         let pool = self.pool();
         let TyData::Closure { item, sub, .. } = pool.get(self.infer.shallow(pool, ty)) else {
             return None;
         };
         let body = self.b.body();
-        if item != body.item {
-            return None;
+        if item == body.item {
+            let root = Ref(*body.sub_root.get(sub as usize)?).as_inst()?;
+            let node = self.cx.src.parse.tree.node(*body.syn.get(root.0 as usize)?);
+            crate::closure_sources::ClosureSource::new(&self.cx.src, self.cx.file_name, node)
+        } else {
+            self.cx.closure_sources.lookup(item, sub)
         }
-        let root = Ref(*body.sub_root.get(sub as usize)?).as_inst()?;
-        let node = self.cx.src.parse.tree.node(*body.syn.get(root.0 as usize)?);
-        (node.kind() == SyntaxKind::ClosureExpr).then_some(node)
     }
 
-    fn closure_literal_span(&self, ty: Ty) -> Option<Span> {
-        self.closure_literal(ty).map(|n| self.cx.src.span(n))
-    }
-
-    /// The name closure literal `n` initializes, as in `g := fn(..): ..`
-    /// or `let mut g = fn(..): ..`.
-    fn closure_binding_name(&self, n: NodeRef<'_>) -> Option<String> {
+    /// A local receiving an assignment may be annotated even when the
+    /// first closure was returned anonymously by another function.
+    fn assigned_closure_binding(&mut self, value: NodeRef<'_>) -> Option<String> {
         let tree = &self.cx.src.parse.tree;
-        let at = tree.node(tree.parent(n.index())?);
-        if !matches!(at.kind(), SyntaxKind::LetStmt | SyntaxKind::BindingExpr) {
+        let assignment = tree.node(tree.parent(value.index())?);
+        if assignment.kind() != SyntaxKind::AssignmentStmt {
             return None;
         }
-        let (pat, annot, rhs) = crate::pat::binding_parts(at);
-        if rhs.index() != n.index() || annot.is_some() || pat.kind() != SyntaxKind::BindingPattern {
+        let [lhs, rhs] = assignment.parts();
+        if rhs.index() != value.index() || lhs.kind() != SyntaxKind::NameExpr {
             return None;
         }
-        let name = pat.direct_tokens().find(|t| {
-            matches!(
-                self.cx.src.tkind(*t),
-                Some(TokenKind::Ident | TokenKind::RawIdent)
-            )
-        })?;
-        Some(self.cx.src.text(name).to_owned())
+        let name = self.sym_of(lhs);
+        let (local, _) = self.find_local(name)?;
+        let syn = self.b.body().local_syn[local.idx()];
+        if syn == hd_base::NodeIdx::NONE {
+            return None;
+        }
+        let binding = tree.node(tree.parent(syn)?);
+        if !matches!(
+            binding.kind(),
+            SyntaxKind::BindingExpr | SyntaxKind::LetStmt
+        ) {
+            return None;
+        }
+        let (_, annot, _) = crate::pat::binding_parts(binding);
+        annot.is_none().then(|| self.cx.names.text(name).to_owned())
     }
 
     pub(crate) fn closure_mismatch_error(
@@ -1997,12 +2003,18 @@ impl Ck<'_, '_> {
         at: NodeRef<'_>,
         generic: Option<Symbol>,
     ) -> Option<()> {
-        let expected = self.closure_literal_span(want)?;
-        let literal = self.closure_literal_span(got).or_else(|| {
+        let expected = self.closure_source(want)?;
+        let literal = self.closure_source(got).or_else(|| {
             let mut value = at;
             loop {
                 match value.kind() {
-                    SyntaxKind::ClosureExpr => return Some(self.cx.src.span(value)),
+                    SyntaxKind::ClosureExpr => {
+                        return crate::closure_sources::ClosureSource::new(
+                            &self.cx.src,
+                            self.cx.file_name,
+                            value,
+                        );
+                    }
                     SyntaxKind::Argument
                     | SyntaxKind::NamedArgument
                     | SyntaxKind::DataFieldInit
@@ -2014,28 +2026,27 @@ impl Ck<'_, '_> {
         let Some(found) = literal else {
             return self.report_closure_binding_mismatch(want, got, at, generic);
         };
-        if expected == found {
+        if expected.span == found.span {
             return None;
         }
-        let (wl, wc) = self.cx.src.line_column(expected.lo);
-        let (gl, gc) = self.cx.src.line_column(found.lo);
-        let file = self.cx.file_name;
         let cause = generic.map_or_else(
             || "two different closures have distinct types".to_owned(),
             |name| format!("two different closures for one type parameter `{}`; each closure has its own type", self.cx.names.text(name)),
         );
-        let message =
-            format!("{cause} (the first at {file}:{wl}:{wc}, this one at {file}:{gl}:{gc})");
+        let message = format!(
+            "{cause} (the first at {}, this one at {})",
+            expected.location, found.location
+        );
         let signature = self.show(self.fn_view(self.resolved(want)));
         // `fn.closure.type.distinct.fix`: a binding the first closure
         // initializes takes the signature both closures coerce to.
-        let binding = generic
-            .is_none()
-            .then(|| {
-                self.closure_literal(want)
-                    .and_then(|n| self.closure_binding_name(n))
-            })
-            .flatten();
+        let binding = if generic.is_none() {
+            expected
+                .binding
+                .or_else(|| self.assigned_closure_binding(at))
+        } else {
+            None
+        };
         self.err(Code::TypeMismatch, at, &message);
         // Sharing F requires multiple parameter occurrences: choosing which
         // to retype (or splitting F) is a declaration change, not one exact edit.
@@ -2065,9 +2076,7 @@ impl Ck<'_, '_> {
         if generic.is_some() {
             return None;
         }
-        let name = self
-            .closure_literal(want)
-            .and_then(|n| self.closure_binding_name(n))?;
+        let name = self.closure_source(want)?.binding?;
         let signature = self.show(self.fn_view(self.resolved(want)));
         let got_s = self.show(got);
         let message = format!(

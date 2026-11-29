@@ -1,0 +1,8 @@
+# @dump: tir wat
+# @repl: 2
+# tir checks the joined inputs; wat builds them sequentially, reusing the earlier input's cache.
+fn check() -> void:
+    let callback = first
+    callback = fn(value: i32) -> i32: value + 2
+# @input: 1
+first := fn(value: i32) -> i32: value + 1

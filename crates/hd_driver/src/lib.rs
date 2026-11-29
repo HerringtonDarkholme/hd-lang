@@ -867,11 +867,19 @@ struct Derived {
 /// not generated (its `Structure` then gets no bodies).
 type OptInEntry = (usize, hd_check::derive::OptIn, Option<FactBodies>);
 
+/// One cached body's diagnostic-only closure location query.
+struct ClosureLocations {
+    at: std::ops::Range<usize>,
+    nodes: OnceLock<Option<Vec<hd_base::NodeIdx>>>,
+}
+
 /// A module's `check` entry, as far as `prog_key` needs it.
 struct CheckOut {
     /// The whole entry; `None` for a module taken from its row (`rows`),
     /// which no later step of the run reads whole ([`Run::record_row`]).
     entry: Option<Arc<[u8]>>,
+    /// Diagnostic-only body index, allocated only when an origin is queried.
+    closure_sources: OnceLock<HashMap<Hash128, ClosureLocations>>,
     /// The init summary (the entry's section 5), which `InitOrder` reads.
     summary: Box<[u8]>,
     content: Hash128,
@@ -1923,6 +1931,8 @@ struct Run<'a> {
     /// Per tuple template: its member steps (`crates/hd_check/DESIGN.md` (trait solver) §3.9),
     /// computed once per run from its body on first use.
     tuple_plans: Mutex<HashMap<DefId, PlanCell>>,
+    /// Definition sites recorded while nominal closure types are created.
+    closure_sources: Mutex<HashMap<(DefId, u32), (FileId, hd_base::NodeIdx)>>,
     body: Vec<OnceLock<Option<BodyOut>>>,
     check: Vec<OnceLock<Option<CheckOut>>>,
     /// The root package's modules, package-relative, that declare a host
@@ -3200,6 +3210,7 @@ fn build_packages_inner(
         template_mods: (0..n).map(|_| OnceLock::new()).collect(),
         unit_templates: (0..nf).map(|_| OnceLock::new()).collect(),
         tuple_plans: Mutex::default(),
+        closure_sources: Mutex::default(),
         body: (0..n).map(|_| OnceLock::new()).collect(),
         check: (0..n).map(|_| OnceLock::new()).collect(),
         c_modules: OnceLock::new(),
@@ -7621,6 +7632,7 @@ impl Run<'_> {
             impls: &impls,
             global: &self.memo,
             solver: &solver,
+            closure_sources: self,
             methods: self.method_index(&lookup, &context),
             init: std::cell::RefCell::new(hd_check::init::ModuleInit::after(
                 self.earlier_bindings(m),
@@ -9107,6 +9119,7 @@ impl Run<'_> {
             impls: &view,
             global: &self.memo,
             solver: &TableSolver,
+            closure_sources: self,
             methods: self.method_index(&lookup, &context),
             init: std::cell::RefCell::new(hd_check::init::ModuleInit::default()),
             results: std::cell::RefCell::default(),
@@ -9177,6 +9190,7 @@ impl Run<'_> {
             impls: &view,
             global: &memo,
             solver: &TableSolver,
+            closure_sources: self,
             methods: self.method_index(&lookup, &context),
             init: std::cell::RefCell::new(hd_check::init::ModuleInit::default()),
             results: std::cell::RefCell::default(),
@@ -9764,6 +9778,7 @@ impl Run<'_> {
         let has_inline_always = !meta_reader.at_end() && meta_reader.u8() != 0;
         let _ = self.check[m].set(Some(CheckOut {
             entry,
+            closure_sources: OnceLock::new(),
             summary: sections.get(5).map_or(&[][..], AsRef::as_ref).into(),
             content,
             has_errors,
@@ -15451,4 +15466,55 @@ fn declaration_bodies<'t>(
 /// Constant-time policy; captured once and passed through every checking context.
 const fn verifies_tir(debug: bool, checked: bool, requested: bool) -> bool {
     debug || checked || requested
+}
+
+impl hd_check::closure_sources::ClosureSources for Run<'_> {
+    fn record(&self, item: DefId, sub: u32, file: FileId, node: hd_base::NodeIdx) {
+        lock(&self.closure_sources).insert((item, sub), (file, node));
+    }
+
+    fn lookup(&self, item: DefId, sub: u32) -> Option<hd_check::closure_sources::ClosureSource> {
+        let recorded = lock(&self.closure_sources).get(&(item, sub)).copied();
+        let (m, node) = if let Some((file, node)) = recorded {
+            (file.idx(), node)
+        } else {
+            let m = self.item_module(item)?.idx();
+            // No checking query here: the source module must already be
+            // complete. The body wire's location columns need no types.
+            let checked = self.check[m].get()?.as_ref()?;
+            let entry = checked.entry.as_deref()?;
+            let origins = checked.closure_sources.get_or_init(|| {
+                body_index(entry)
+                    .into_iter()
+                    .flatten()
+                    .map(|(key, at)| {
+                        (
+                            key,
+                            ClosureLocations {
+                                at,
+                                nodes: OnceLock::new(),
+                            },
+                        )
+                    })
+                    .collect()
+            });
+            let key = self.names().path_hash(item);
+            let origin = origins
+                .get(&key)
+                .or_else(|| origins.get(&cfg_body_key(key, self.build_profile)))?;
+            let nodes = origin
+                .nodes
+                .get_or_init(|| hd_tir::wire::read_closure_sources(&entry[origin.at.clone()]));
+            (m, *nodes.as_ref()?.get(sub as usize)?)
+        };
+        let src = self.src(m);
+        if node.idx() >= src.parse.tree.len() {
+            return None;
+        }
+        hd_check::closure_sources::ClosureSource::new(
+            &src,
+            &self.table.files[m],
+            src.parse.tree.node(node),
+        )
+    }
 }
