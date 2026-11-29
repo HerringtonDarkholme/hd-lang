@@ -1,0 +1,12 @@
+# test: a nested local instance keeps the type of its captured value
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:q
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C) -> string:
+            "$c:$b"
+        inner(+2)
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())

@@ -158,7 +158,12 @@ records checked supertrait suppliers without changing row inference.
   (`sub_flags::GENERIC`), its defining `Closure` makes no value, and each
   use is a `Closure` that names its type arguments and takes the
   declaration's captures, which collection instantiates like any generic
-  item (`ir/lift.rs`). Its instantiations share those captures, so their
+  item (`ir/lift.rs`). The four-word instantiation record gains an optional
+  fifth type list when specialization freezes enclosing arguments. It holds
+  sorted `(slot index, bound type)` pairs, omitting identity slots and sharing
+  one interned context across matching uses. Type substitution, copying and
+  wire relocation visit that list, so inlining preserves the lexical binding
+  without making unused generic slots live. Its instantiations share those captures, so their
   convention is the generic sub-body's: each environment takes its own
   copy, and none moves a capture (`own::values::capture_moves`), as
   Swift's lifted function takes its captures by one convention. A local `impl` emits no item and captures nothing

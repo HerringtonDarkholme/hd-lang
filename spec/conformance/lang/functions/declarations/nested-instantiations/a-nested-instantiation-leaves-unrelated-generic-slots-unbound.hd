@@ -1,0 +1,14 @@
+# test: a nested instantiation leaves unrelated generic slots unbound
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:q
+fn siblings() -> string:
+    fn unused[A](value: A) -> A:
+        value
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            "$c:$b"
+        inner(+2, b)
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())

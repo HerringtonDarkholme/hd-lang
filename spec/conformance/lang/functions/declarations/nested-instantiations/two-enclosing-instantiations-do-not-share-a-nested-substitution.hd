@@ -1,0 +1,12 @@
+# test: two enclosing instantiations do not share a nested substitution
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: 2:q/2:7
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            "$c:$b"
+        inner(+2, b)
+    second("q") + "/" + second(+7)
+
+pub fn main() -> void $ Console:
+    println(siblings())

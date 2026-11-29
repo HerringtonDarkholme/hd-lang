@@ -1849,11 +1849,12 @@ impl Body {
     }
 
     /// Whether `Closure` instruction `i` instantiates a generic local
-    /// function: its record holds the instantiation
+    /// function: its record holds captures, the first parameter index and
+    /// own arguments, optionally followed by sparse enclosing arguments
     /// ([`sub_flags::GENERIC`]).
     #[must_use]
     pub fn is_instantiation(&self, i: usize) -> bool {
-        self.tags[i] == Tag::Closure && self.record(self.data[i][1]).len() == 4
+        self.tags[i] == Tag::Closure && matches!(self.record(self.data[i][1]).len(), 4 | 5)
     }
 
     /// Each instruction's sub-body ([`Topology::sub`]).
@@ -2820,7 +2821,12 @@ pub fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeW
         Tag::ItemRef => f(w as usize + 1, TypeWord::List),
         Tag::CallDyn => f(w as usize + 2, TypeWord::List),
         Tag::DefaultCall => f(a as usize + 2, TypeWord::List),
-        Tag::Closure if b.is_instantiation(i) => f(w as usize + 4, TypeWord::List),
+        Tag::Closure if b.is_instantiation(i) => {
+            f(w as usize + 4, TypeWord::List);
+            if b.record(w).len() == 5 {
+                f(w as usize + 5, TypeWord::List);
+            }
+        }
         _ => {}
     }
 }

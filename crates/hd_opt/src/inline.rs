@@ -141,9 +141,10 @@ pub trait InlineEnv: ProgramEnv {
     fn quiet(&self, body: &Body, i: usize) -> bool;
     /// The arguments of the instance that runs generic local function
     /// `made[0]` (its sub-body) of `def`, instantiated from parameter index
-    /// `made[1]` at `TyList(made[2])` in `def`'s instance at `args`
+    /// `made[1]` at `TyList(made[2])`, with sparse enclosing bindings
+    /// `TyList(made[3])`, in `def`'s instance at `args`
     /// (`hd_mono::lifted_args`).
-    fn lifted_args(&self, def: DefId, args: TyList, made: [u32; 3]) -> Option<TyList>;
+    fn lifted_args(&self, def: DefId, args: TyList, made: [u32; 4]) -> Option<TyList>;
     /// The generic local function `def`'s instance at `at` runs
     /// (`hd_tir::ir::lift`), at its types, as a body of its own whose first
     /// locals are its captures (`hd_tir::inline::function_body`), and the
@@ -1397,7 +1398,8 @@ impl dyn InlineEnv + '_ {
         args: TyList,
     ) -> Option<(TyList, Vec<(u32, u32)>)> {
         let made = known_value(body, sets, c)?;
-        let &[start, count, first, own] = body.record(body.data[made as usize][1]) else {
+        let record = body.record(body.data[made as usize][1]);
+        let &[start, count, first, own, ..] = record else {
             return None;
         };
         if !body.is_instantiation(made as usize)
@@ -1411,7 +1413,16 @@ impl dyn InlineEnv + '_ {
             return None;
         }
         let sub = body.data[made as usize][0];
-        let at = self.lifted_args(body.item, args, [sub, first, own])?;
+        let at = self.lifted_args(
+            body.item,
+            args,
+            [
+                sub,
+                first,
+                own,
+                record.get(4).copied().unwrap_or(TyList::EMPTY.0),
+            ],
+        )?;
         let environment = (0..count).map(|j| (j, body.cap_local[(start + j) as usize].raw()));
         Some((at, environment.collect()))
     }

@@ -210,8 +210,15 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
             id(IdWord::List(a as usize + 2));
         }
         // A generic local function's instantiation: its type arguments
-        // are the record's fourth word (`sub_flags::GENERIC`).
-        Tag::Closure if b.is_instantiation(i) => id(IdWord::List(b.data[i][1] as usize + 4)),
+        // are the record's fourth word; its optional fifth word carries
+        // sparse enclosing arguments (`sub_flags::GENERIC`).
+        Tag::Closure if b.is_instantiation(i) => {
+            let at = b.data[i][1] as usize;
+            id(IdWord::List(at + 4));
+            if b.record(b.data[i][1]).len() == 5 {
+                id(IdWord::List(at + 5));
+            }
+        }
         Tag::ItemRef => {
             id(IdWord::Def(a as usize + 1));
             id(IdWord::List(b.data[i][1] as usize + 1));
@@ -1094,6 +1101,58 @@ mod tests {
         assert_eq!(body.loan_slots, back.loan_slots);
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
         assert_eq!(back.item, paths2.item("app", "main", "f"));
+    }
+
+    #[test]
+    fn a_local_instantiations_enclosing_types_relocate_into_a_fresh_pool() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let item = paths.item("app", "main", "f");
+        let point_def = paths.item("app", "geo", "Point");
+        let point = pool.intern_ty(&TyData::Adt(
+            hd_types::AdtId::Declared(point_def),
+            pool.list(&[]),
+        ));
+        let index = pool.intern_ty(&TyData::Const(hd_types::ConstValue::Int {
+            prim: hd_types::Prim::U32,
+            bits: 0,
+        }));
+        let own = pool.list(&[Ty::I32]);
+        let context = pool.list(&[index, point]);
+        // Wire-format input: a generic function instance whose runtime
+        // signature is empty. The sparse context is compile-time metadata.
+        let mut body = crate::ir::Body::new(item, BodyKind::Fn);
+        body.extra.extend([5, 0, 0, 1, own.0, context.0]);
+        body.tags.push(Tag::Closure);
+        body.data.push([0, 0]);
+        body.ty.push(Ty::VOID);
+        body.syn.push(NodeIdx::NONE);
+        body.sub_root.push(0);
+        body.sub_params.push(hd_base::Range32::new(0, 0));
+        body.sub_parent.push(hd_base::SubId::NONE);
+        body.sub_flags.push(0);
+        let bytes = write_body(&body, &pool, &paths, &syms).expect("wire");
+        let (pool2, paths2, syms2) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        paths2.item("other", "module", "first");
+        pool2.list(&[Ty::BOOL, Ty::STRING, Ty::I32]);
+        let back = read_body(&bytes, &pool2, &paths2, &syms2).expect("read");
+        let record = back.record(back.data[0][1]);
+        assert_eq!(pool2.list_items(hd_types::TyList(record[3])), [Ty::I32]);
+        let context = pool2.list_items(hd_types::TyList(record[4]));
+        assert_eq!(pool2.get(context[0]), pool.get(index));
+        assert!(
+            matches!(pool2.get(context[1]), TyData::Adt(hd_types::AdtId::Declared(def), _)
+            if def == paths2.item("app", "geo", "Point"))
+        );
+        let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");
+        assert_eq!(tir_hash(&bytes), tir_hash(&again));
     }
 
     /// The phase rides in the hashed prefix: an instance body decodes as

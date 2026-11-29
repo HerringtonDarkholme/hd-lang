@@ -1,0 +1,12 @@
+# @dump: stdout
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: every build binds both the enclosing B and inner C and prints 2:q
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            "$c:$b"
+        inner(+2, b)
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())

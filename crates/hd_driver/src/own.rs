@@ -2305,11 +2305,23 @@ impl InlineEnv for Env<'_> {
         }
     }
 
-    fn lifted_args(&self, def: DefId, args: TyList, [sub, first, own]: [u32; 3]) -> Option<TyList> {
+    fn lifted_args(
+        &self,
+        def: DefId,
+        args: TyList,
+        [sub, first, own, context]: [u32; 4],
+    ) -> Option<TyList> {
         let (generic, _) = InlineEnv::checked_body(self, def)?;
         let around = self.lifting(def, generic).scope(sub as usize);
         let own = self.run.pool.list_items(TyList(own));
-        hd_mono::lifted_args(&self.run.pool, self, def, args, &around, first, own)
+        hd_mono::lifted_args(
+            &self.run.pool,
+            self,
+            def,
+            args,
+            &around,
+            (first, own, TyList(context)),
+        )
     }
 
     fn lifted_body(&self, def: DefId, at: TyList) -> Option<(Body, Hash128)> {

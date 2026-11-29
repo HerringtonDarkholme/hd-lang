@@ -1,0 +1,14 @@
+# test: a third generic local level keeps both enclosing types
+# Rules: fn.local.declare, fn.generic.call-list.
+# expect-stdout: true:2:q
+fn siblings() -> string:
+    fn second[B < Display & 'static](b: B) -> string:
+        fn inner[C < Display & 'static](c: C, b: B) -> string:
+            fn leaf[D < Display & 'static](d: D, c: C, b: B) -> string:
+                "$d:$c:$b"
+            leaf(true, c, b)
+        inner(+2, b)
+    second("q")
+
+pub fn main() -> void $ Console:
+    println(siblings())
