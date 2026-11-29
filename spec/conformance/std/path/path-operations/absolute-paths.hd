@@ -29,7 +29,17 @@ tests:
         ):
             for (input, expected) in [
                 (".", "C:\\work\\λ space"),
-                ("a/../b/", "C:\\work\\λ space\\b"),
+                ("a/../b/", "C:\\work\\λ space\\b\\"),
+                ("child/", "C:\\work\\λ space\\child\\"),
+                ("child\\", "C:\\work\\λ space\\child\\"),
+                ("D:notes/", "D:\\saved\\notes\\"),
+                ("D:/a/../b/", "D:\\b\\"),
+                ("D:\\a\\b\\", "D:\\a\\b\\"),
+                ("/", "C:\\"),
+                ("D:/", "D:\\"),
+                ("\\\\server\\share\\child/", "\\\\server\\share\\child\\"),
+                ("\\\\server\\share\\", "\\\\server\\share\\"),
+                ("\\\\?\\C:\\a/", "\\\\?\\C:\\a/"),
                 ("\\child", "C:\\child"),
                 ("c:notes", "C:\\work\\λ space\\notes"),
                 ("D:notes", "D:\\saved\\notes"),

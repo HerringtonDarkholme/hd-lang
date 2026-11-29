@@ -362,6 +362,16 @@ impl ScriptedSys:
     pub fn new(values: Map[string, string]) -> ScriptedSys:
         ScriptedSys { values: values }
 
+# GetFullPathNameW retains a trailing separator on non-verbatim paths.
+# This lexical fake preserves it after normalization without querying the host.
+fn windows_absolute(path: Path) -> Path:
+    normalized := windows.normalize(path)
+    text := string(path)
+    if (text.ends_with("\\") || text.ends_with("/")) && !string(normalized).ends_with("\\"):
+        Path("${normalized}\\")
+    else:
+        normalized
+
 impl Sys for ScriptedSys:
     fn absolute(self, path: Path) -> Result[Path, HostError]:
         text := string(path)
@@ -379,7 +389,7 @@ impl Sys for ScriptedSys:
             return .Ok(posix.absolute_at(path, base))
         head := windows.prefix(text)
         if head.end > 0 && head.rooted:
-            return .Ok(if head.verbatim: path else: windows.normalize(path))
+            return .Ok(if head.verbatim: path else: windows_absolute(path))
         let base = self.values.get("current_dir")
             .map(fn(value): Path(value))
             .ok_or(HostError.Unsupported("absolute"))?
@@ -398,7 +408,7 @@ impl Sys for ScriptedSys:
             part = text.slice(head.end, text.len())
         if !windows.is_absolute(base):
             return .Err(.InvalidValue(key, "expected an absolute directory"))
-        .Ok(windows.normalize(windows.join(base, part)))
+        .Ok(windows_absolute(windows.join(base, part)))
 
     fn current_dir(self) -> Result[Path, HostError]:
         self.values.get("current_dir")
