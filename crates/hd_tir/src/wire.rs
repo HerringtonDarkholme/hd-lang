@@ -1002,6 +1002,36 @@ mod tests {
     use hd_types::{InternPool, Ty, TyData};
 
     #[test]
+    fn truncated_location_metadata_is_a_cache_miss_for_both_read_modes() {
+        let (pool, paths, syms) = (
+            InternPool::new(),
+            PathTable::new(),
+            ShardedInterner::default(),
+        );
+        let mut builder = TirBuilder::new(paths.item("app", "main", "value"), BodyKind::Fn);
+        let node = NodeIdx::from_raw(7);
+        let block = builder.open_block();
+        let value = builder.const_value(Ty::I32, 3);
+        let root = builder.close_block(block, Some(value), Ty::I32, node);
+        let mut body = builder.finish(root, &[]).expect("valid constant body");
+        for kind in [BodyKind::Fn, BodyKind::Init, BodyKind::TestCase] {
+            body.kind = kind;
+            let bytes = write_body(&body, &pool, &paths, &syms).expect("wire body");
+            let locations = 4 + u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+            for read_kind in [false, true] {
+                let complete =
+                    super::read_locations(&bytes, read_kind).expect("complete locations");
+                assert_eq!(complete.kind, read_kind.then_some(kind));
+                assert_eq!(complete.syn, body.syn);
+                assert!(complete.fallback.is_empty());
+                for end in [locations, locations + 1, bytes.len() - 1] {
+                    assert!(super::read_locations(&bytes[..end], read_kind).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_body_round_trips_into_a_fresh_run_with_an_equal_hash() {
         let (pool, paths, syms) = (
             InternPool::new(),
