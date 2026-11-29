@@ -1,0 +1,34 @@
+# Proposed `std.io` additions: the `Write` half of the stream pair, and the
+# two free functions every stream user needs. Files, child pipes and, later,
+# sockets implement `Read` and `Write`, so gzip and hashing are written once.
+use std.io.{IoError, Read}
+
+## A sink of bytes: `write!` writes all of `bytes` or fails, waiting while the sink is full.
+pub trait Write:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]
+    ## Waits until every written byte has reached the sink.
+    fn flush!(&mut self) -> Result[void, IoError]:
+        .Ok(())
+
+## Reads `source` to its end. Cost: O(bytes), one `read!` per chunk.
+pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]:
+    let mut all: List[u8] = []
+    while true:
+        chunk := source.read!(65536)?
+        if chunk.is_empty():
+            break
+        for byte in chunk:
+            all.push(byte)
+    .Ok(all)
+
+## Copies `source` into `sink` chunk by chunk and returns the byte count, as Go's `io.Copy`.
+pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]:
+    let total: u64 = 0
+    while true:
+        chunk := source.read!(65536)?
+        if chunk.is_empty():
+            break
+        total = total + u64(chunk.len())
+        sink.write!(chunk)?
+    sink.flush!()?
+    .Ok(total)
