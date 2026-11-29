@@ -251,13 +251,6 @@ pub trait OwnCx {
         let _ = ty;
         false
     }
-    /// Whether a plain function's input shape may flatten `args` operand
-    /// values into a different number of ABI parameters. An unresolved
-    /// Tuple-bounded input tuple is decided by its concrete instance.
-    fn function_spreads_arguments(&self, ty: Ty, args: usize) -> bool {
-        let _ = (ty, args);
-        false
-    }
     /// Whether a function type's row names keys or row parameters. A call
     /// may construct a temporary context for its concrete row; an empty
     /// instance or a forwarded open context lowers no copy or release.

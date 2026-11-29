@@ -1,0 +1,26 @@
+# @dump: stdout own counts wat
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: a Copy tuple spread lends its inputs and preserves the caller's counted values
+use std.meta.inline
+use std.ops.{Fn, Tuple}
+use std.testing.assert_equal
+
+@inline(.Never)
+fn length(values: List[string], extra: usize) -> usize:
+    values.len() + extra
+
+@inline(.Never)
+# subject
+fn spread[Args < Tuple](callback: Fn[Args, usize, $()], arguments: Args) -> usize:
+    callback(arguments...)
+
+@inline(.Never)
+fn route(callback: fn(List[string], usize) -> usize, values: List[string]) -> usize:
+    spread(callback, (values, 7))
+
+pub fn main() -> void $ Console:
+    values := ["first", "second"]
+    assert_equal(route(length, values), 9, reason="the Copy input reaches its callback")
+    assert_equal(values[0], "first", reason="the caller keeps its first counted value")
+    assert_equal(values[1], "second", reason="the caller keeps its second counted value")
+    println("Copy input survives")

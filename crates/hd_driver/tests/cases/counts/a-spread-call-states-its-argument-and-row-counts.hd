@@ -1,6 +1,6 @@
 # @dump: own counts wat
 # @build: v8 release
-# expected: a spread's argument-copy packet and row packet are independent; scalar helpers fold away, and matching arity needs no spread packet.
+# expected: a spread's count-carrier release and row packets are independent; scalar helpers fold away, and matching arity needs no carrier packet.
 use std.ops.{Fn, Tuple}
 
 trait Tag:
