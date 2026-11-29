@@ -15,6 +15,7 @@ mod static_data;
 mod tables;
 mod task;
 mod tests;
+mod type_names;
 mod views;
 mod wide;
 
