@@ -1538,6 +1538,81 @@ mod tests {
         });
     }
 
+    #[test]
+    fn emptied_places_overlap_by_prefix_and_only_distinct_fields_are_apart() {
+        for moving in [false, true] {
+            let mut b = build();
+            let root = b.open_block();
+            let first_index = b.const_value(usize_ty(), 0);
+            let second_index = b.const_value(usize_ty(), 1);
+            let cases = [
+                (vec![Proj::Field(0)], vec![], true),
+                (
+                    vec![Proj::Field(0), Proj::Field(1)],
+                    vec![Proj::Field(0)],
+                    true,
+                ),
+                (
+                    vec![Proj::Field(0)],
+                    vec![Proj::Field(0), Proj::Field(1)],
+                    true,
+                ),
+                (vec![Proj::Field(0)], vec![Proj::Field(0)], true),
+                (vec![Proj::Field(0)], vec![Proj::Field(1)], false),
+                (
+                    vec![Proj::Deref, Proj::Field(0)],
+                    vec![Proj::Deref, Proj::Field(1)],
+                    false,
+                ),
+                (
+                    vec![Proj::Elem(first_index)],
+                    vec![Proj::Elem(second_index)],
+                    true,
+                ),
+            ];
+            let mut queries = Vec::new();
+            for (emptied, key, overlaps) in cases {
+                let local = local(&mut b, RECORD);
+                let place = b.place(&Place {
+                    root: PlaceRoot::Local(local),
+                    proj: emptied,
+                });
+                let empty = if moving {
+                    b.emit(Tag::Read, place, ReadMode::Move as u32, Ty::I32, AT)
+                } else {
+                    b.emit(Tag::Drop, place, NONE, Ty::VOID, AT)
+                };
+                queries.push((local.idx(), empty.0, key, overlaps));
+            }
+            let root = b.close_block(root, None, Ty::VOID, AT);
+            let body = finish(b, root);
+            let sets = Sets::new(&body);
+            for (local, empty, key, overlaps) in queries {
+                let inspected = std::cell::Cell::new(0);
+                let projection = || {
+                    inspected.set(inspected.get() + 1);
+                    key.clone()
+                };
+                assert_eq!(
+                    sets.emptied(&body, local, empty, empty, projection),
+                    overlaps
+                );
+                assert_eq!(
+                    inspected.get(),
+                    1,
+                    "one projection query at an inclusive empty point"
+                );
+                inspected.set(0);
+                assert!(!sets.emptied(&body, local, empty + 1, empty + 1, projection));
+                assert_eq!(
+                    inspected.get(),
+                    0,
+                    "a later interval does not inspect the projection"
+                );
+            }
+        }
+    }
+
     /// Two fields of one local's referent are apart; places through two
     /// locals never are, since both may reach one referent (#2374).
     #[test]
