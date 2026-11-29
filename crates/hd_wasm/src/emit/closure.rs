@@ -106,18 +106,29 @@ impl Em<'_, '_, '_> {
         ci: usize,
         caps: &[(usize, bool)],
     ) -> StageResult<(Mem, Vec<Part>)> {
-        // A closure's own type is its environment by value
-        // (`fn.closure.type`): its code reads the captures where the
-        // tuple holds them, after the code's table slot.
+        // A closure's own type (`fn.closure.own-type`): its code reads the
+        // environment its value's image is copied to.
         if let Some(t) = self.closure_value_type(ci) {
-            let m = mem_of(self.pool(), self.env(), t)?;
-            let parts = crate::layout::members(self.pool(), self.env(), t)?.parts[1..].to_vec();
-            return Ok((m, parts));
+            return self.closure_env(t);
         }
         let fields: Vec<(Ty, bool)> = caps
             .iter()
             .map(|(l, shared)| (self.b.local_ty[*l], *shared))
             .collect();
+        env_mem(self.pool(), self.env(), &fields)
+    }
+
+    /// The environment of a closure whose own type's value is the tuple
+    /// `repr`: its code's table slot first, at offset 0 as a closure
+    /// object's, then each capture in order, as [`env_mem`] lays out any
+    /// closure's. The tuple's leaves are the environment's, in the same
+    /// order: only the offsets differ, since a tuple's layout reorders
+    /// its fields. So a direct call's image and the closure object
+    /// `fn.closure.coerce` makes are both this environment.
+    /// Cost: one layout of the captures.
+    pub(super) fn closure_env(&self, repr: Ty) -> StageResult<(Mem, Vec<Part>)> {
+        let members = crate::layout::members(self.pool(), self.env(), repr)?;
+        let fields: Vec<(Ty, bool)> = members.tys[1..].iter().map(|t| (*t, false)).collect();
         env_mem(self.pool(), self.env(), &fields)
     }
 
@@ -559,10 +570,19 @@ impl Em<'_, '_, '_> {
         if !matches!(pool.get(repr), TyData::Adt(..)) {
             return self.same_value(i, a);
         }
-        let m = mem_of(self.pool(), self.env(), repr)?;
+        // The payload is the closure's environment, its table slot at 0.
+        let (m, mut parts) = self.closure_env(repr)?;
+        parts.insert(
+            0,
+            Part {
+                first: 0,
+                count: 1,
+                offset: 0,
+            },
+        );
         let members = crate::layout::members(self.pool(), self.env(), repr)?;
         let fields: Vec<Option<Ty>> = members.tys.iter().map(|t| Some(*t)).collect();
-        let counted = self.payload_parts(&fields, &members.parts)?;
+        let counted = self.payload_parts(&fields, &parts)?;
         let cyclic = self.cyclic_holding(&members.tys);
         let at = self.object_parts(&m, counted, cyclic, false);
         let src = self.consumed(a)?;
@@ -572,7 +592,7 @@ impl Em<'_, '_, '_> {
     }
 
     /// The run-time tuple of closure instruction `ci`'s own type
-    /// (`fn.closure.type`), when it has one laid out by value.
+    /// (`fn.closure.own-type`), when it has one laid out by value.
     pub(super) fn closure_value_type(&self, ci: usize) -> Option<Ty> {
         let t = self.ty(u32::try_from(ci).ok()?);
         let pool = self.pool();
@@ -738,7 +758,7 @@ impl Em<'_, '_, '_> {
             Some(repr) if self.susp.is_none() && self.susp_slots == 0 => {
                 // The body's frame keeps one area for these images, reserved
                 // at entry with its slots: a call only writes it.
-                let m = mem_of(self.pool(), self.env(), repr)?;
+                let (m, _) = self.closure_env(repr)?;
                 let (base, size) = self.frame.unwrap_or((NONE, 0));
                 let off = *self.closure_spill.get_or_insert(size.next_multiple_of(8));
                 let need = off + crate::module::HEADER + m.size;
@@ -769,7 +789,7 @@ impl Em<'_, '_, '_> {
                 Some((NONE, 0, env))
             }
             Some(repr) => {
-                let m = mem_of(self.pool(), self.env(), repr)?;
+                let (m, _) = self.closure_env(repr)?;
                 let size = (crate::module::HEADER + m.size).next_multiple_of(8);
                 let base = self.f.local(Val::I32);
                 let (enter, _) = crate::wide::frame_enter(&mut self.f, base, size);

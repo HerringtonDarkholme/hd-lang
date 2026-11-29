@@ -41,7 +41,7 @@ fn timed() -> usize $ Clock:
 
 pub fn main() -> void $ Console:
     stack := Stack { inner: AddConsole {}, outer: Keep {} }
-    empty := fn() -> usize: 7
+    let empty: fn() -> usize = fn() -> usize: 7
     println(stack.wrap(empty)())
     direct := Keep {}.wrap(AddConsole {}.wrap(fn() -> usize $ Clock: 8))
     wrapped := stack.wrap(timed)

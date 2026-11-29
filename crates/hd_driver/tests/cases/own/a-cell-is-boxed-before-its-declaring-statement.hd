@@ -26,7 +26,7 @@ fn early(n: i32) -> string:
     if n > 1:
         return "early"
     let mut s = "a"
-    add := fn() -> void: s = "${s}+"
+    let mut add = fn() -> void: s = "${s}+"
     add()
     let mut t = "b"
     bang(&mut t)
@@ -47,7 +47,7 @@ fn rounds(n: i32) -> string:
         if i == 1:
             continue
         let mut s = "r"
-        add := fn() -> void: s = "${s}+"
+        let mut add = fn() -> void: s = "${s}+"
         add()
         out = "${out}${s}"
     out

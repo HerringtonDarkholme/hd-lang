@@ -1,0 +1,6 @@
+# test: a binding that a closure initializes has that closure's type, so assigning another closure is a type mismatch
+# Spec 07 Closure Types: fn.closure.type.distinct.
+fn demo() -> i32:
+    let mut g = fn(x: i32): x
+    g = fn(x: i32): x + 1 # diagnostic: type-mismatch
+    g(1)

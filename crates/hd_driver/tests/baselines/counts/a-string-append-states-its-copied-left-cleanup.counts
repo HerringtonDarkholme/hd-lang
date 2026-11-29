@@ -10,7 +10,7 @@ fn captured(text: string, suffix: string) -> string:
 >   release string (overwritten)
 >   (no span) retain string (stored)
 >   (no span) release string (last use)
-    append := fn() -> void: current += suffix
+    let mut append = fn() -> void: current += suffix
     append()
     current
 
@@ -18,7 +18,7 @@ fn dynamic(text: string, suffix: string) -> string:
     let current = text
 > app/main/dynamic
 >   release string (last use)
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append(suffix)
 >   retain string (conservative: copy read)
 >   release string (last use)

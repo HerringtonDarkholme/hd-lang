@@ -499,7 +499,7 @@
               local.set $t3
               local.get $t3
               local.get $f.1
-              i32.store $heap
+              i32.store $heap offset=4
               local.get $t3
               local.get $x
               i32.const 0
@@ -524,7 +524,7 @@
   (func $main#1 (param $env i32) (param $x i32) (param $ctx i32) (local $t0 i64) (local $t1 i64)
     ;; 25 |     each([1, 2], fn(x): total += x)
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.set $env
     block
       local.get $env

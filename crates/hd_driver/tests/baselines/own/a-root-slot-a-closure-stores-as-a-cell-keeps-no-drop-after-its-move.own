@@ -339,7 +339,7 @@ fn rounds_cell(n: usize) -> usize:
 >     uses $0: entry -> %13 consume last
 >   local $1 xs: List[string] [read assigned captured] place
 >     frame cell [$1]
->   local $2 add: fn() -> () [:= read assigned] value
+>   local $2 add: closure fn() -> () [read assigned] value
 >     uses $2: %12 -> %28 lend
 >   local $3 $cur: usize [assigned] place
 >   local $4 $end: usize [assigned] value
@@ -359,7 +359,7 @@ fn rounds_cell(n: usize) -> usize:
 >   %2 = Store [$1] %0 : ()
 >   %74 = Drop [$1] : ()
 >   %75 = Block %73 : usize
-    add := fn() -> void: xs.push("b")
+    let mut add = fn() -> void: xs.push("b")
 >   %3 = Retain %9 Entry captures #0 : ()
 >   %4 = IsUnique [$1] : ()
 >   %5 = Read borrow [$1] : List[string]
@@ -367,7 +367,7 @@ fn rounds_cell(n: usize) -> usize:
 >   %7 = Drop [$1] : ()
 >   %8 = Drop [$1] : ()
 >   %9 = Block - : ()
->   %10 = Closure #1 : fn() -> ()
+>   %10 = Closure #1 : closure fn() -> ()
 >   %11 = Retain %10 Operation captures #0 : ()
 >   %12 = Store [$2] %10 : ()
     for _ in 0..n:
@@ -394,7 +394,7 @@ fn rounds_cell(n: usize) -> usize:
 >   %35 = Loop %34 - : ()
 >   %36 = Drop [$2] : ()
         add()
->   %28 = Read borrow [$2] : fn() -> ()
+>   %28 = Read borrow [$2] : closure fn() -> ()
 >   %29 = CallValue %28 [] : ()
     let mut total = 0
 >   %37 = Store [$6] 0:usize : ()

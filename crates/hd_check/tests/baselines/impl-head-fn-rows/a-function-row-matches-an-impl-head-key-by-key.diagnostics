@@ -4,4 +4,4 @@ error: main.hd:38:5: unsatisfied-trait-bound: i32 does not implement Takes[(fn()
 error: main.hd:41:5: unsatisfied-trait-bound: i32 does not implement Takes[(fn() -> i32)?]
 error: main.hd:50:5: unsatisfied-trait-bound: u8 does not implement Takes[(fn() -> i32)?]
 error: main.hd:62:5: unsatisfied-trait-bound: i64 does not implement Takes[fn() -> i32]
-error: main.hd:68:5: unsatisfied-trait-bound: i64 does not implement Takes[fn() -> i32]
+error: main.hd:68:5: unsatisfied-trait-bound: i64 does not implement Takes[closure fn() -> i32]

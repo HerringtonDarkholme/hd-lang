@@ -19,7 +19,7 @@ fn bump(x: i32) -> i32 $ Console:
     x + 1
 
 pub fn main() -> void $ Console:
-    f := fn(x: i32) -> i32: x + 1
+    let f: fn(i32) -> i32 = fn(x: i32) -> i32: x + 1
     println(f.describe())
     println(f(41))
     println(bump.describe())

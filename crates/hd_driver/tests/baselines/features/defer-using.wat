@@ -217,13 +217,13 @@
   (func $with_defer#1 (param $env i32) (param $ctx i32) (local $s.0 i32) (local $t1 i32) (local $t0 i32)
     ;; 19 |     defer(fn() -> void: log.push(s))
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.set $ctx
     local.get $env
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.tee $s.0
     local.get $env
-    i32.load $heap offset=8
+    i32.load $heap offset=12
     local.set $env
     local.tee $t0
     if

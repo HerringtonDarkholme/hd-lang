@@ -1,0 +1,8 @@
+# test: a binding annotated with a fn type takes each closure assigned to it, which the type-mismatch diagnostic offers
+# Spec 07 Closure Types: fn.closure.type.distinct.fix.
+# expect-stdout: 1 2
+pub fn main() -> void $ Console:
+    let mut g: fn(i32) -> i32 = fn(x: i32): x
+    first := g(1)
+    g = fn(x: i32): x + 1
+    println("$first ${g(1)}")

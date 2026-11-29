@@ -18,7 +18,7 @@ fn counter() -> (fn!() -> usize):
 
 fn framed() -> usize:
     let count: usize = 0
-    next := fn() -> usize:
+    let mut next = fn() -> usize:
         count += 1
         count
     next()

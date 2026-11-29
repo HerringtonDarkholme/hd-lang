@@ -13,7 +13,7 @@
   (import "fixture" "impl Fast for Tree.regular#evaluating" (global $"impl Fast for Tree.regular#evaluating" (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 7 funcref))
-  (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $bump i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32)
+  (func $"impl Fast for Tree.regular" (result i32) (local $seen i32) (local $step i32) (local $f i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $value i32)
     ;; 39 |         let mut seen: Map[Key, i32] = {}
     global.get $"impl Fast for Tree.regular#evaluating"
     if
@@ -36,10 +36,10 @@
     local.get $step
     i32.const 1
     call $rt:map_find
-    local.set $bump
+    local.set $f
     local.get $seen
     local.get $step
-    local.get $bump
+    local.get $f
     i32.const 1
     i32.const 2
     call $rt:map_put
@@ -47,17 +47,20 @@
     ;; 41 |         step := i32(seen.len())
     i32.load $heap
     local.set $step
-    ;; 42 |         bump := fn(n: i32) -> i32:
+    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
     i32.const 8
     i32.const 0
     call $rt:new/class-1'1
-    local.tee $bump
+    local.tee $f
+    ;; 42 |         bump := fn(n: i32) -> i32:
     i32.const 4
-    i32.store $heap
-    local.get $bump
-    local.get $step
-    i32.store $heap offset=4
     ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    i32.store $heap
+    local.get $f
+    ;; 42 |         bump := fn(n: i32) -> i32:
+    local.get $step
+    ;; 51 |         apply(bump, seen.get(Key { id: +1 }).unwrap_or(0)) + sized().size() > 0 && Tree::regular()
+    i32.store $heap offset=4
     local.get $seen
     local.tee $step
     i32.const 1
@@ -110,19 +113,21 @@
         br 1
       end
     end
-    local.get $bump
+    local.get $f
     local.get $value
     i32.const 0
-    call $"impl Fast for Tree.regular#1"
+    local.get $f
+    i32.load $heap
+    call_indirect $table0 (param i32 i32 i32) (result i32)
     local.set $t2
-    local.get $bump
+    local.get $f
     if
-      local.get $bump
+      local.get $f
       i32.const 8
       i32.sub
       i32.load $heap
       if
-        local.get $bump
+        local.get $f
         call $rt:release_ref'1
       end
     end

@@ -13,7 +13,7 @@
     call_indirect $table0 (param i32 i32 i32 i32) (result i32)
   )
   (func $difference (param $reverse i32) (param $left i32) (param $right i32) (result i32)
-    ;; 12 |     by := if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
+    ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
     local.get $reverse
     if (result i32)
       i32.const 200 ;; &vtable[difference#1]
@@ -26,7 +26,7 @@
     call $apply
   )
   (func $difference#2 (param $env i32) (param $a i32) (param $b i32) (param $ctx i32) (result i32)
-    ;; 12 |     by := if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
+    ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
     local.get $a
     i32.load $heap
     local.get $b
@@ -34,7 +34,7 @@
     i32.sub
   )
   (func $difference#1 (param $env i32) (param $a i32) (param $b i32) (param $ctx i32) (result i32)
-    ;; 12 |     by := if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
+    ;; 12 |     let by: fn(&i32, &i32) -> i32 = if reverse: fn(a: &i32, b: &i32): *b - *a else: fn(a: &i32, b: &i32): *a - *b
     local.get $b
     i32.load $heap
     local.get $a

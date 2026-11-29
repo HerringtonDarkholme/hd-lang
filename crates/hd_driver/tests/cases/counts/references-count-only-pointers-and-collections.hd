@@ -41,7 +41,7 @@ fn local_field(name: string) -> usize:
 
 fn cell_field(name: string) -> usize:
     let mut pair = Pair { name: name, tag: "t" }
-    retag := fn() -> void: pair.tag = "u"
+    let mut retag = fn() -> void: pair.tag = "u"
     retag()
     r := &pair.name
     show(r)

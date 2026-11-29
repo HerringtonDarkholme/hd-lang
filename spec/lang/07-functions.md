@@ -536,18 +536,18 @@ fn demo(test: fn() -> bool) -> void:
 
 #### Closure Types
 
-A closure literal written for a bare type parameter has a type of its own,
-as a Rust closure does: the callee is instantiated for that closure and
-calls it directly.
+Every closure literal has a type of its own, as a Rust closure does. A
+call of a value of that type runs the closure's code directly, through a
+binding, a generic instance or a field.
 
 ```text
 use std.ops.Fn
 
+struct Handler:
+    run: fn() -> i32
+
 fn apply[F < Fn(i32) -> i32](f: F, x: i32) -> i32:
     f(x) + f(x + 1)
-
-fn pair[F < Fn(i32) -> i32](a: F, b: F) -> i32:
-    a(1) + b(2)
 
 fn id[F < Fn(i32) -> i32](f: F) -> F:
     f
@@ -556,22 +556,37 @@ fn call(f: fn(i32) -> i32) -> i32:
     f(4)
 
 fn demo(k: i32) -> i32:
-    double := apply(fn(x): x * k, 2)   # `F` is this closure's own type
-    same := pair::[fn(i32) -> i32](fn(x): x, fn(x): x + k)
-    pair(fn(x): x, fn(x): x + k)  # error: type-mismatch
-    double + same + call(id(fn(x): x + 1))
+    add := fn(x: i32): x + k        # `add` has the closure's own type
+    kept := id(fn(x): x * k)         # so does `kept`, through `F`
+    h := Handler { run: fn(): k }    # the field's `fn() -> i32` type
+    let mut g: fn(i32) -> i32 = add  # the annotation's type
+    g = fn(x): x - k
+    add(1) + apply(kept, 2) + call(add) + g(3) + (h.run)()
 ```
 
-1. r[fn.closure.type] A closure literal written as a call argument for a bare type parameter bounded by `Fn` or `FnMut`, or as a struct literal field whose type is such a parameter, has a type of its own, distinct from every other type, when nothing has fixed that parameter yet. The type parameter takes that type.
+1. r[fn.closure.own-type] A closure literal has a type of its own, distinct from every other type. It keeps that type wherever it goes: a `let` binding, a type parameter it solves, a generic result and a generic struct's field.
 2. r[fn.closure.type.fixed] Where an explicit type argument, an earlier argument or the call's expected type has fixed the parameter, the closure is checked against that type as any other value is. The expected type reaches the parameter through the callee's result: a declared result, a tuple element, a field, a `let` annotation, and a type default any of these leaves, as `SelectiveRetry[string]` leaves `fn(string) -> bool`.
-3. r[fn.closure.type.distinct] Two closure literals for one type parameter, or a closure where another closure's type is expected, is an error. Error: `type-mismatch`.
-4. r[fn.closure.type.call] A value of a closure's own type is called as its signature, the bound's, and implements `Fn` or only `FnMut` by [`fn.trait.read-only`](#r-fn.trait.read-only).
-5. r[fn.closure.copy] A closure's own type is `Copy` when the types of its captures are: a captured `&mut T` makes it move.
-6. r[fn.closure.coerce] A value of a closure's own type may be used where its signature's `fn(...)` type is expected.
+3. r[fn.closure.type.recursive] A closure that a `let` binds and that calls its own name has its signature's `fn(...)` type instead.
+4. r[fn.closure.type.distinct] Two closure literals for one type parameter, or a closure where another closure's type is expected, is an error. Error: `type-mismatch`.
+5. r[fn.closure.type.distinct.fix] When the first closure initializes a binding, the diagnostic offers to annotate the binding with the signature both closures coerce to.
+6. r[fn.closure.type.call] A value of a closure's own type is called as its signature, the bound's, and implements `Fn` or only `FnMut` by [`fn.trait.read-only`](#r-fn.trait.read-only).
+7. r[fn.closure.type.call.writable] A call of a value that implements only `FnMut` changes it, as [`fn.trait.mut.call`](#r-fn.trait.mut.call) states, so the value must be a writable place or a temporary. Error: `not-writable`.
+8. r[fn.closure.copy] A closure's own type is `Copy` when the types of its captures are: a captured `&mut T` makes it move.
+9. r[fn.closure.coerce] A value of a closure's own type may be used where its signature's `fn(...)` type is expected.
 
-> **Why.** An instance per closure calls the closure's code directly, as
-> Rust's `F: Fn` does, where a shared instance would call through the
-> function value.
+```text
+fn demo() -> i32:
+    let mut g = fn(x: i32): x
+    g = fn(x: i32): x + 1  # error: type-mismatch
+    let mut count = 0
+    bump := fn(): count += 1
+    bump()  # error: not-writable
+    g(1)
+```
+
+> **Why.** A type per closure lets each call of it run the closure's code
+> directly, as Rust's do. A `fn(...)` value is written where one value must
+> hold several closures, and calls through its object.
 
 #### Vararg Inputs
 

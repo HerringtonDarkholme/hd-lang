@@ -73,7 +73,7 @@ fn element() -> string:
 >   local $0 $ref: P [read assigned captured captured-assigned] place
 >   local $1 ps: List[*mut P] [read assigned captured] place
 >     frame cell [$1]
->   local $2 change: fn() -> () [:= read assigned] value
+>   local $2 change: closure fn() -> () [:= read assigned] value
 >     uses $2: %20 -> %27 consume last
 >   local $3 $ref: P [read assigned captured captured-assigned] place
 >   local $4 d: &string [:= read assigned] value
@@ -99,7 +99,7 @@ fn element() -> string:
 >   %15 = Drop [$1] : ()
 >   %16 = Drop [$1] : ()
 >   %17 = Block - : ()
->   %18 = Closure #1 : fn() -> ()
+>   %18 = Closure #1 : closure fn() -> ()
 >   %19 = Retain %18 Operation captures #0 : ()
 >   %20 = Store [$2] %18 : ()
     d := name_of(ps[0])
@@ -110,9 +110,9 @@ fn element() -> string:
 >   %25 = LoanEnd [%22] : ()
 >   %26 = Store [$4] %24 : ()
     repeat(0, change)
->   %27 = Read move [$2] : fn() -> ()
+>   %27 = Read move [$2] : closure fn() -> ()
 >   %28 = Intrinsic Empty [] : ()
->   %29 = Call app/main/repeat[fn() -> ()] (0:usize, %27) : ()
+>   %29 = Call app/main/repeat[closure fn() -> ()] (0:usize, %27) : ()
     *d
 >   %30 = Read copy [*$4] : string
 >   %31 = Retain %30 Value #0 : ()
@@ -130,7 +130,7 @@ fn field() -> string:
 >   local $0 $ref: P [read assigned captured captured-assigned] place
 >   local $1 h: Holder [read assigned captured captured-assigned] place
 >     frame cell [$1]
->   local $2 change: fn() -> () [:= read assigned] value
+>   local $2 change: closure fn() -> () [:= read assigned] value
 >     uses $2: %21 -> %27 consume last
 >   local $3 $ref: P [read assigned captured captured-assigned] place
 >   local $4 d: &string [:= read assigned] value
@@ -157,7 +157,7 @@ fn field() -> string:
 >   %16 = Drop [$1] : ()
 >   %17 = Drop [$1] : ()
 >   %18 = Block - : ()
->   %19 = Closure #1 : fn() -> ()
+>   %19 = Closure #1 : closure fn() -> ()
 >   %20 = Retain %19 Operation captures #0 : ()
 >   %21 = Store [$2] %19 : ()
     d := name_of(h.p)
@@ -167,9 +167,9 @@ fn field() -> string:
 >   %25 = Drop [%22] : ()
 >   %26 = Store [$4] %24 : ()
     repeat(0, change)
->   %27 = Read move [$2] : fn() -> ()
+>   %27 = Read move [$2] : closure fn() -> ()
 >   %28 = Intrinsic Empty [] : ()
->   %29 = Call app/main/repeat[fn() -> ()] (0:usize, %27) : ()
+>   %29 = Call app/main/repeat[closure fn() -> ()] (0:usize, %27) : ()
     *d
 >   %30 = Read copy [*$4] : string
 >   %31 = Retain %30 Value #0 : ()

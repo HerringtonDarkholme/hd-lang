@@ -14,5 +14,5 @@ pub fn main() -> void $ Console:
     ratio := apply(fn(x: i32) -> i32: x, true)
     println("$ratio ${apply(fn(x: i32) -> i32: x, true)}")
     println(pick(fn(a: i32) -> i32: a, fn(b: i32) -> i32: b + b, +1))
-    pairs := [fn(a: i32) -> i32: a, fn(b: i32) -> i32: b + 3]
+    let pairs: List[fn(i32) -> i32] = [fn(a: i32) -> i32: a, fn(b: i32) -> i32: b + 3]
     println(pairs[0](+3) + pairs[1](+1))

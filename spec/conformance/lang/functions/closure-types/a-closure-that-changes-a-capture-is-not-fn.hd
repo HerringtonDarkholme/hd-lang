@@ -1,0 +1,11 @@
+# test: a bound closure that changes a capture implements only FnMut, so passing it for an Fn bound is an error
+# Spec 07 Closure Types: fn.closure.type.call.
+use std.ops.Fn
+
+fn read[F < Fn() -> void](f: F) -> void:
+    f()
+
+fn demo() -> void:
+    let mut n = 0
+    bump := fn(): n += 1
+    read(bump) # diagnostic: unsatisfied-trait-bound

@@ -9,7 +9,7 @@
   (func $fn_mut#1 (param $env i32) (param $x.0 i32) (param $x.1 i32) (param $ctx i32)
     ;; 25 |     each(xs, fn(x: string) -> void: n += x.len())
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.tee $env
     i32.load $heap
     local.set $x.0
@@ -87,7 +87,7 @@
         i32.add
         local.tee $t2
         local.get $f.1
-        i32.store $heap
+        i32.store $heap offset=4
         local.get $t2
         local.get $x.0
         local.get $x.1

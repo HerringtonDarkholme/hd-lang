@@ -24,6 +24,6 @@ pub fn main() -> void $ Console:
         seen = source.text(fn() -> void: pass)
     println(source.text(peek))
     println(seen)
-    swap := fn() -> void: source = make("other")
+    let mut swap = fn() -> void: source = make("other")
     swap()
     println(source.text(fn() -> void: pass))

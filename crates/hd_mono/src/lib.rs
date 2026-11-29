@@ -3414,7 +3414,7 @@ impl Cx<'_> {
             let ix = hd_tir::ir::u32_of(i);
             let [a, b] = body.data[i];
             match body.tags[i] {
-                // `fn.closure.type`: a call of a value of a closure's own
+                // `fn.closure.own-type`: a call of a value of a closure's own
                 // type calls that closure's code, in every build.
                 Tag::CallValue
                     if let TyData::Closure {

@@ -1,0 +1,18 @@
+# @dump: counts wat
+# @build: release
+# A closure literal bound by `let` has its own type wherever it goes
+# (`fn.closure.own-type`): `f(2)` calls the closure's code directly with `k`
+# as its environment, and passing `f` on instantiates `apply` for that
+# type, which calls it directly too. No `call_indirect`, no closure
+# object, no `rt:new`.
+use std.ops.Fn
+use std.meta.inline
+
+@inline(.Never)
+fn apply[F < Fn(i32) -> i32](f: F, x: i32) -> i32:
+    f(x) * 2
+
+pub fn main() -> void $ Console:
+    let k = +3
+    f := fn(x: i32): x + k
+    println("${f(2)} ${apply(f, 4)}")

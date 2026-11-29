@@ -727,7 +727,7 @@
         i32.add
         local.tee $t6
         local.get $t8
-        i32.store $heap
+        i32.store $heap offset=4
         local.get $t6
         local.get $t7
         i32.const 0
@@ -2504,7 +2504,7 @@
         i32.add
         local.tee $t6
         local.get $t8
-        i32.store $heap
+        i32.store $heap offset=4
         local.get $t6
         local.get $t7
         i32.const 0

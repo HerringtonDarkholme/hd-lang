@@ -8,7 +8,7 @@ fn name_of(p: &P) -> &string:
 
 fn borrow_then_change() -> string:
     let mut ps = [box(P { name: "a" })]
-    change := fn() -> void:
+    let mut change = fn() -> void:
         ps[0] = box(P { name: "b" })
     d := name_of(ps[0])
     change()

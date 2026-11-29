@@ -12,14 +12,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 48
+    i32.const 64
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 48
+    i32.const 64
     i32.sub
     local.tee $t0
     global.set $stack
@@ -83,9 +83,10 @@
     local.get $provider0
     local.get $provider0.vtable
     call $"println[usize]"
-    ;; 26 |     looped := fn(mut value: usize) -> usize:
-    i32.const 296 ;; &vtable[main#8]
     ;; 33 |     println(looped(9))
+    local.get $t0
+    i32.const 56
+    i32.add
     i32.const 9
     i32.const 0
     call $main#8
@@ -94,7 +95,7 @@
     call $"println[usize]"
     ;; 9 |     change := fn(mut value: usize) -> usize:
     local.get $t0
-    i32.const 48
+    i32.const 64
     i32.add
     global.set $stack
   )

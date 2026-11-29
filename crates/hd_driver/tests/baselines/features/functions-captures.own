@@ -54,7 +54,7 @@ fn shared_list(s: string) -> usize:
 >   %34 = Drop [$0] : ()
 >   %35 = Drop [$1] : ()
 >   %36 = Block %32 : usize
-    add := fn() -> void: xs.push(s)
+    let mut add = fn() -> void: xs.push(s)
     add()
 >   %4 = Read copy [$0] : string
 >   %5 = Retain %4 Value #0 : ()
@@ -108,8 +108,8 @@ fn copy_shares(s: string) -> usize:
 >   %40 = If %37 [%39 -] : ()
 >   %41 = Release %42 Exit local $0 #2 : ()
 >   %42 = Block %34 : usize
-    inc := fn() -> void: n += s.len()
-    again := inc
+    let mut inc = fn() -> void: n += s.len()
+    let mut again = inc
     inc()
 >   %2 = Read copy [$1] : usize
 >   %3 = Read borrow [$0] : string

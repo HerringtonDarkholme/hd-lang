@@ -19,7 +19,7 @@ tests:
 
     it("a closure writes a field of a captured struct and the scope sees it"):
         let mut point = Point { x: 1, y: 2 }
-        shift := fn() -> void: point.x = point.x + 10
+        let mut shift = fn() -> void: point.x = point.x + 10
         shift()
         assert_equal(point.x, 11, reason="the scope sees the closure's field write")
 
@@ -33,7 +33,7 @@ tests:
 
     it("an assignment of the whole struct is seen from both sides"):
         let mut point = Point { x: 1, y: 2 }
-        reset := fn() -> void: point = Point { x: 5, y: 5 }
+        let mut reset = fn() -> void: point = Point { x: 5, y: 5 }
         reset()
         assert_equal(point.x, 5, reason="the scope sees the closure's assignment")
         point = Point { x: 8, y: 8 }
@@ -50,7 +50,7 @@ tests:
 
     it("a closure pushes to a captured list and the scope sees it"):
         let mut items: List[i32] = []
-        add := fn(value: i32) -> void: items.push(value)
+        let mut add = fn(value: i32) -> void: items.push(value)
         add(1)
         add(2)
         assert_equal(items.len(), 2, reason="the scope sees both pushes")
@@ -65,7 +65,7 @@ tests:
 
     it("a closure inserts into a captured map and the scope sees it"):
         let mut ages: Map[string, i32] = {}
-        record := fn(name: string, age: i32) -> void: ages[name] = age
+        let mut record = fn(name: string, age: i32) -> void: ages[name] = age
         record("ada", 36)
         assert_equal(ages.get("ada").unwrap_or(0), 36, reason="the scope sees the insert")
         ages["grace"] = 85
@@ -74,7 +74,7 @@ tests:
 
     it("a closure changes a list inside a captured struct"):
         let mut bag = Bag { items: [], count: 0 }
-        add := fn(value: i32) -> void:
+        let mut add = fn(value: i32) -> void:
             bag.items.push(value)
             bag.count = bag.count + 1
         add(4)
@@ -86,7 +86,7 @@ tests:
 
     it("two closures over one variable share its cell"):
         let total = +0
-        add := fn(amount: i32) -> void: total = total + amount
+        let mut add = fn(amount: i32) -> void: total = total + amount
         read := fn() -> i32: total
         add(5)
         add(1)
@@ -103,7 +103,7 @@ tests:
 
     it("a closure over a mut parameter and the function body share the cell"):
         shared := fn(mut point: Point) -> i32:
-            bump := fn() -> void: point.x = point.x + 1
+            let mut bump = fn() -> void: point.x = point.x + 1
             bump()
             point.x = point.x * 10
             bump()

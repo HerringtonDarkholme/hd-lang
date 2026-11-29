@@ -18,7 +18,7 @@ fn size_name(n: i32) -> string:
 pub fn main() -> void $ Console:
     doubled := map_join([+1, +2, +3], fn(x): x * 2)
     println("${doubled[0]} ${doubled[1]} ${doubled[2]}")
-    adders := [fn(x: i32) -> i32: x + 10, fn(x: i32) -> i32: x + 11]
+    let adders: List[fn(i32) -> i32] = [fn(x: i32) -> i32: x + 10, fn(x: i32) -> i32: x + 11]
     println("${adders[0](+1)} ${adders[1](+1)}")
     println(size_name(+3))
     let sum = +0

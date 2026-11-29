@@ -554,6 +554,18 @@ impl Ck<'_, '_> {
         let pool = self.pool();
         let cur = self.infer.resolve(pool, var);
         let g = self.infer.resolve(pool, got);
+        // Two closure literals (`fn.closure.type.distinct`): name the
+        // function type both coerce to, which the site must write.
+        if let (TyData::Closure { sig, .. }, TyData::Closure { .. }) = (pool.get(cur), pool.get(g))
+        {
+            let signature = self.show(sig);
+            let msg = format!(
+                "in {what}: two different closures have distinct types, so they have no common type; declare the function type both coerce to, `{signature}`, where the value's type is written"
+            );
+            self.err(Code::NoCommonType, n, &msg);
+            self.joins.fail(var);
+            return;
+        }
         let (shown_cur, shown_got) = (self.show(cur), self.show(g));
         // A row is not part of the shown type, so name what differs.
         let (shown_cur, shown_got) = if shown_cur == shown_got {

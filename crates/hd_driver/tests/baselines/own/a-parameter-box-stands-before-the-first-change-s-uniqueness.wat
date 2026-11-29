@@ -6,9 +6,8 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $list_size (param $t1 i32) (result i32) (local $items i32) (local $t0 i32) (local $t2 i32)
     ;; 12 |     read := fn() -> usize: items.len()
     global.get $stack
@@ -50,7 +49,7 @@
     i32.eq
     if
       local.get $t1
-      i32.const 8
+      i32.const 5
       call_indirect $table0 (param i32) (result i32)
       local.set $t1
       local.get $items
@@ -82,8 +81,6 @@
       i32.const 8
       i32.sub
       i32.load $heap
-      global.get $tracing
-      i32.or
       if
         local.get $t1
         call $rt:release_ref
@@ -101,8 +98,6 @@
         i32.const 8
         i32.sub
         i32.load $heap
-        global.get $tracing
-        i32.or
         if
           local.get $items
           call $rt:release_ref

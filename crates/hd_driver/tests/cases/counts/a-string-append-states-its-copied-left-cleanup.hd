@@ -3,13 +3,13 @@
 # expected: a single-use copied left read states its conditional append cleanup; cell appends retire that copy before transferring the place, borrowed reads count nothing, and a RHS call that writes the place prevents transfer.
 fn captured(text: string, suffix: string) -> string:
     let current = text
-    append := fn() -> void: current += suffix
+    let mut append = fn() -> void: current += suffix
     append()
     current
 
 fn dynamic(text: string, suffix: string) -> string:
     let current = text
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append(suffix)
     current
 

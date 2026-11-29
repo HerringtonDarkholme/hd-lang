@@ -14,7 +14,7 @@
   (func $nested#1 (param $env i32) (param $ctx i32) (local $t0 i32)
     ;; 8 |     defer(fn() -> void: log.push(+1))
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.tee $env
     i32.load $heap
     call $rt:list_unique
@@ -53,7 +53,7 @@
   (func $nested#2 (param $env i32) (param $ctx i32) (local $t0 i32)
     ;; 10 |         defer(fn() -> void: log.push(+2))
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.tee $env
     i32.load $heap
     call $rt:list_unique

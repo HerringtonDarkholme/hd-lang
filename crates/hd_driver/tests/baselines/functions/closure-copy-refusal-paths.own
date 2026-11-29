@@ -5,7 +5,7 @@ app/main/written
   local $1 counter: Counter [read assigned captured captured-assigned] place
   local $2 value: &mut Counter [param read] value
     uses $2: entry -> %5 lend, %7 lend last
-  local $3 local: fn(&mut Counter) -> () [:= read assigned] value
+  local $3 local: closure fn(&mut Counter) -> () [:= read assigned] value
     uses $3: %12 -> %13 lend last
   %0 = Read copy [$0] : usize
   %1 = NewStruct [%0] : Counter
@@ -18,9 +18,9 @@ app/main/written
   %8 = Drop [$2] : ()
   %9 = Drop [$2] : ()
   %10 = Block - : ()
-  %11 = Closure #1 : fn(&mut Counter) -> ()
+  %11 = Closure #1 : closure fn(&mut Counter) -> ()
   %12 = Store [$3] %11 : ()
-  %13 = Read move [$3] : fn(&mut Counter) -> ()
+  %13 = Read move [$3] : closure fn(&mut Counter) -> ()
   %14 = Intrinsic Empty [] : ()
   %15 = Ref mut local frame [$1] : &mut Counter
   %16 = CallValue %13 [%15] : ()

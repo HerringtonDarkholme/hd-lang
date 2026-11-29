@@ -169,7 +169,9 @@ pub fn printer_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty, debug: bool) -> StageR
     let value = {
         // A trait value, printed behind its reference, shows the trait it
         // implements and not its concrete type (`module.dbg.value.trait-value`).
-        let shown = hd_resolve::show_ty_full(names, ty);
+        // A closure's own type prints as its signature
+        // (`module.dbg.value.function`).
+        let shown = hd_resolve::show_ty_full(names, pool.fn_view(ty));
         let shown = match pool.get(ty) {
             TyData::TraitValue { .. } => format!("dyn {shown}"),
             _ => shown,
@@ -330,7 +332,7 @@ pub fn texts_body(cx: &Cx<'_, '_>, item: DefId, args: Ty) -> StageResult<Body> {
         let show = g.printer(e);
         let layout = names.item(FORMAT, "dbg_layout");
         let mut text = call(&mut g, layout, &[e], &[column, v, show], Ty::STRING);
-        if matches!(pool.get(e), TyData::Fn { .. }) {
+        if matches!(pool.get(pool.fn_view(e)), TyData::Fn { .. }) {
             let record = g.b.get(site, Ty::STRING, SYN);
             let site_text = names.known.site_function_text;
             text = call(&mut g, site_text, &[], &[record, at, text], Ty::STRING);

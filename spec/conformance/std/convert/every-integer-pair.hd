@@ -63,15 +63,15 @@ tests:
     it_each(
         "source to every integer destination",
         [
-            fn() -> void: check_source::[i8](),
-            fn() -> void: check_source::[i16](),
-            fn() -> void: check_source::[i32](),
-            fn() -> void: check_source::[i64](),
-            fn() -> void: check_source::[u8](),
-            fn() -> void: check_source::[u16](),
-            fn() -> void: check_source::[u32](),
-            fn() -> void: check_source::[usize](),
-            fn() -> void: check_source::[u64]()
+            check_source::[i8],
+            check_source::[i16],
+            check_source::[i32],
+            check_source::[i64],
+            check_source::[u8],
+            check_source::[u16],
+            check_source::[u32],
+            check_source::[usize],
+            check_source::[u64],
         ],
         body=fn!(action: fn() -> void): action()
     )

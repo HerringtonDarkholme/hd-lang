@@ -54,7 +54,7 @@ fn function_reference(seed: usize) -> usize:
 @cold
 fn indexed(seed: usize) -> usize:
     let mut values = [seed]
-    local := fn() -> usize:
+    let mut local = fn() -> usize:
         values[0] += 1
         values[0]
     local()
@@ -62,15 +62,15 @@ fn indexed(seed: usize) -> usize:
 @cold
 fn shared_counter(seed: usize) -> usize:
     let count = seed
-    increment := fn() -> usize:
+    let mut increment = fn() -> usize:
         count += 1
         count
     increment() + increment()
 
 @cold
 fn shared_callback(seed: usize) -> usize:
-    let callback = fn() -> usize: seed
-    replace := fn() -> usize:
+    let callback: fn() -> usize = fn() -> usize: seed
+    let mut replace = fn() -> usize:
         callback = fn() -> usize: seed + 1
         callback()
     replace() + callback()
@@ -78,7 +78,7 @@ fn shared_callback(seed: usize) -> usize:
 @cold
 fn shared_environment(seed: usize) -> (usize, fn() -> usize):
     let count = seed
-    update := fn() -> usize:
+    let mut update = fn() -> usize:
         count += 1
         count
     escaped := fn() -> usize: count

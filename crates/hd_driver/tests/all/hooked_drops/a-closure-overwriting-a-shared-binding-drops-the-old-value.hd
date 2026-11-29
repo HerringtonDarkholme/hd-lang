@@ -28,14 +28,14 @@ struct Pair:
 
 fn whole() -> usize:
     let x = item("c")
-    bump := fn() -> void: x = item("d")
+    let mut bump = fn() -> void: x = item("d")
     bump()
     bump()
     x.name.len()
 
 fn field() -> usize:
     let mut p = Pair { left: item("e"), right: "rgt" }
-    bump := fn() -> void: p.left = item("f")
+    let mut bump = fn() -> void: p.left = item("f")
     bump()
     p.right.len()
 

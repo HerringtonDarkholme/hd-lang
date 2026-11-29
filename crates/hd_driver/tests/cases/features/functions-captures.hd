@@ -13,15 +13,15 @@ fn copied(s: string) -> usize:
 
 fn shared_list(s: string) -> usize:
     let mut xs: List[string] = []
-    add := fn() -> void: xs.push(s)
+    let mut add = fn() -> void: xs.push(s)
     add()
     add()
     xs.len()
 
 fn copy_shares(s: string) -> usize:
     let n: usize = 0
-    inc := fn() -> void: n += s.len()
-    again := inc
+    let mut inc = fn() -> void: n += s.len()
+    let mut again = inc
     inc()
     again()
     n

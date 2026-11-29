@@ -144,13 +144,13 @@ fn listed() -> usize:
 > app/main/listed
 >   local $0 n: usize [read assigned captured captured-assigned] place
 >     frame cell [$0]
->   local $1 fs: List[fn() -> ()] [:= read assigned] value
->     uses $1: %14 -> %15 lend last
+>   local $1 fs: List[fn() -> ()] [read assigned] value
+>     uses $1: %13 -> %14 lend last
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
->   %22 = Drop [$0] : ()
->   %23 = Block %20 : usize
-    fs := [fn() -> void: n += 1]
+>   %21 = Drop [$0] : ()
+>   %22 = Block %19 : usize
+    let fs: List[fn() -> void] = [fn() -> void: n += 1]
 >   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
 >   %4 = Prim Add [%3 1:usize] : usize
@@ -161,18 +161,17 @@ fn listed() -> usize:
 >   %9 = Block - : ()
 >   %10 = Closure #1 : fn() -> ()
 >   %11 = Retain %10 Operation captures #0 : ()
->   %12 = Coerce %10 [Identity -] : fn() -> ()
->   %13 = NewList - [%12] : List[fn() -> ()]
->   %14 = Store [$1] %13 : ()
+>   %12 = NewList - [%10] : List[fn() -> ()]
+>   %13 = Store [$1] %12 : ()
     fs[0]()
->   %15 = Read copy [$1 [0:usize]] : fn() -> ()
->   %16 = Retain %15 Value #0 : ()
->   %17 = Drop [$1] : ()
->   %18 = CallValue %15 [] : ()
->   %19 = Drop [%15] : ()
+>   %14 = Read copy [$1 [0:usize]] : fn() -> ()
+>   %15 = Retain %14 Value #0 : ()
+>   %16 = Drop [$1] : ()
+>   %17 = CallValue %14 [] : ()
+>   %18 = Drop [%14] : ()
     n
->   %20 = Read copy [$0] : usize
->   %21 = Drop [$0] : ()
+>   %19 = Read copy [$0] : usize
+>   %20 = Drop [$0] : ()
 >   exit sub 0 drops [$0]
 >   exit sub 1 drops [$0]
 >   storage sub 0: $0 slot
@@ -215,13 +214,16 @@ fn captured() -> usize:
 > app/main/captured
 >   local $0 n: usize [read assigned captured captured-assigned] place
 >     frame cell [$0]
->   local $1 inc: fn() -> () [:= read assigned] value
->     uses $1: %12 -> %15 lend, %17 lend, %19 lend last
+>   local $1 inc: closure fn() -> () [read assigned captured] value
+>     frame cell [$1]
+>     uses $1: %13 -> %16 lend, %20 lend, %24 lend last
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
->   %28 = Drop [$0] : ()
->   %29 = Block %26 : usize
-    inc := fn() -> void: n += 1
+>   %12 = Box #1 #0 : ()
+>   %33 = Drop [$0] : ()
+>   %34 = Drop [$1] : ()
+>   %35 = Block %31 : usize
+    let mut inc = fn() -> void: n += 1
 >   %2 = Retain %9 Entry captures #0 : ()
 >   %3 = Read copy [$0] : usize
 >   %4 = Prim Add [%3 1:usize] : usize
@@ -230,32 +232,36 @@ fn captured() -> usize:
 >   %7 = Drop [$0] : ()
 >   %8 = Drop [$0] : ()
 >   %9 = Block - : ()
->   %10 = Closure #1 : fn() -> ()
+>   %10 = Closure #1 : closure fn() -> ()
 >   %11 = Retain %10 Operation captures #0 : ()
->   %12 = Store [$1] %10 : ()
-    twice := fn() -> void:
->   %13 = Unreachable  : never
->   %14 = Block %13 : never
+>   %13 = Store [$1] %10 : ()
+    let mut twice = fn() -> void:
+>   %14 = Unreachable  : never
+>   %15 = Block %14 : never
         inc()
         inc()
     twice()
->   %15 = Read borrow [$1] : fn() -> ()
->   %16 = CallValue %15 [] : ()
->   %17 = Read borrow [$1] : fn() -> ()
->   %18 = CallValue %17 [] : ()
->   %19 = Read borrow [$1] : fn() -> ()
->   %20 = Block - : ()
->   %21 = Scope %20 [] : ()
->   %22 = Break L0 - : never
->   %23 = Block - : ()
->   %24 = Scope %23 [] : ()
->   %25 = Drop [$1] : ()
+>   %16 = Read copy [$1] : closure fn() -> ()
+>   %17 = Retain %16 Value #0 : ()
+>   %18 = CallValue %16 [] : ()
+>   %19 = Drop [%16] : ()
+>   %20 = Read copy [$1] : closure fn() -> ()
+>   %21 = Retain %20 Value #0 : ()
+>   %22 = CallValue %20 [] : ()
+>   %23 = Drop [%20] : ()
+>   %24 = Read borrow [$1] : closure fn() -> ()
+>   %25 = Block - : ()
+>   %26 = Scope %25 [] : ()
+>   %27 = Break L0 - : never
+>   %28 = Block - : ()
+>   %29 = Scope %28 [] : ()
+>   %30 = Drop [$1] : ()
     n
->   %26 = Read copy [$0] : usize
->   %27 = Drop [$0] : ()
->   exit sub 0 drops [$0]
+>   %31 = Read copy [$0] : usize
+>   %32 = Drop [$0] : ()
+>   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 slot
->   storage sub 1: $0 cell
->   storage sub 2: $0 cell
+>   storage sub 0: $0 slot, $1 slot
+>   storage sub 1: $0 cell, $1 cell
+>   storage sub 2: $0 cell, $1 cell
 >   summary kept [] writes

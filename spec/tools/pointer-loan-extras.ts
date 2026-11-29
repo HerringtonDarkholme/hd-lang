@@ -278,7 +278,7 @@ pub fn main() -> void $ Console:
     what: "a closure that shares a variable grows its list while a loop holds element references",
     source: `pub fn main() -> void $ Console:
     let mut xs = [+1, 2, 3]
-    grow := fn() -> void:
+    let mut grow = fn() -> void:
         for round in 0..16:
             xs.push(4) # panic: borrow-conflict
     for x in &mut xs:

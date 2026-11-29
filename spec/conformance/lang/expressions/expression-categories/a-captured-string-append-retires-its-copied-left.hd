@@ -8,7 +8,7 @@ fn payload(value: i32) -> string:
 @cold
 fn twice(text: string, suffix: string) -> string:
     let current = text
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append(suffix)
     append(suffix)
     current

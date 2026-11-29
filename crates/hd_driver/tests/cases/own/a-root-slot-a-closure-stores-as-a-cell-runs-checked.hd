@@ -17,7 +17,7 @@ fn rounds(n: usize) -> usize:
 
 fn rounds_cell(n: usize) -> usize:
     let mut xs: List[string] = ["a"]
-    add := fn() -> void: xs.push("b")
+    let mut add = fn() -> void: xs.push("b")
     for _ in 0..n:
         add()
     let mut total = 0

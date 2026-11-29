@@ -8,7 +8,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 31 funcref))
+  (import "fixture" "table0" (table $table0 30 funcref))
   (func $borrowed (param $values'2 i32) (result i32) (local $values'1 i32) (local $t0 i32)
     ;; (no span)
     global.get $stack
@@ -37,7 +37,7 @@
     i32.store $heap
     ;; (no span)
     local.get $values'1
-    i32.const 12
+    i32.const 11
     call_indirect $table0 (param i32) (result i32)
     call $"impl string.len"
     local.set $values'2

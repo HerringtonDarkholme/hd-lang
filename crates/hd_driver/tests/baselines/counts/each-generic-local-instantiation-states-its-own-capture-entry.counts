@@ -44,10 +44,7 @@ fn counter() -> (fn!() -> usize):
 
 fn framed() -> usize:
     let count: usize = 0
-> app/main/framed
->   release fn() -> usize (last use)
-    next := fn() -> usize:
->   retain counted reference (stored)
+    let mut next = fn() -> usize:
         count += 1
         count
     next()

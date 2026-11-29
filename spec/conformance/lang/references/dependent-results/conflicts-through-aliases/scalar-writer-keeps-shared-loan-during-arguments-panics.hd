@@ -10,7 +10,7 @@ fn write(state: &mut State, enabled: bool) -> void:
 tests:
     it("the later argument cannot write the shared variable"):
         let mut held = State { value: +0 }
-        change := fn() -> bool:
+        let mut change = fn() -> bool:
             held.value = +2 # panic: borrow-conflict
             false
         write(&mut held, change())

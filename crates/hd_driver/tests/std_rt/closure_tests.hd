@@ -79,7 +79,7 @@ tests:
 
     it("a shared local is one cell for the scope and its closures"):
         let total = +0
-        add := fn(n: i32) -> void: total = total + n
+        let mut add = fn(n: i32) -> void: total = total + n
         read := fn() -> i32: total
         add(5)
         add(1)

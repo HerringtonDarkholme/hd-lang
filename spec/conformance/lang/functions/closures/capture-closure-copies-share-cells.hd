@@ -59,7 +59,7 @@ tests:
 
     it("a closure made inside a closure shares the outer cell"):
         let count = +0
-        make := fn() -> fn() -> void:
+        let mut make = fn() -> fn() -> void:
             fn() -> void: count = count + 1
         first := make()
         second := make()
@@ -70,7 +70,7 @@ tests:
 
     it("a closure's own variable is new for each call of the closure"):
         let calls = +0
-        make := fn() -> fn() -> i32:
+        let mut make = fn() -> fn() -> i32:
             let own = +0
             calls = calls + 1
             fn() -> i32:

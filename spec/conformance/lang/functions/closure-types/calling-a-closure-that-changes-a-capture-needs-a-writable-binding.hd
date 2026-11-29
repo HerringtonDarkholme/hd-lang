@@ -1,0 +1,7 @@
+# test: calling a bound closure that changes a capture changes the closure, so its binding must be writable
+# Spec 07 Closure Types: fn.closure.type.call.writable.
+fn demo() -> i32:
+    let mut n = 0
+    bump := fn(): n += 1
+    bump() # diagnostic: not-writable
+    n

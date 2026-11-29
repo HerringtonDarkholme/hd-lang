@@ -1246,6 +1246,17 @@ impl Ck<'_, '_> {
                         "a recursive closure must write its result type",
                     );
                 }
+                // A closure that calls its own name keeps its `fn(..)`
+                // type, which its capture of the name already has
+                // (`fn.closure.type.recursive`).
+                let recursive = own.is_some_and(|l| {
+                    self.b.body_mut().local_flags[l.idx()] & hd_tir::ir::local_flags::CAPTURED != 0
+                });
+                let t = if recursive {
+                    t
+                } else {
+                    self.own_closure_type(r, t, annot)
+                };
                 (r, t, own)
             }
             _ => {

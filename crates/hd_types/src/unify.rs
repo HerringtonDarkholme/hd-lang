@@ -886,7 +886,7 @@ impl InferTable {
                 Self::queue_unify_list(pool, a1, a2, a, b, stack)
             }
             // One closure literal's type at two argument lists
-            // (`fn.closure.type`): its signature and captures follow them.
+            // (`fn.closure.own-type`): its signature and captures follow them.
             (
                 TyData::Closure {
                     item: i1,

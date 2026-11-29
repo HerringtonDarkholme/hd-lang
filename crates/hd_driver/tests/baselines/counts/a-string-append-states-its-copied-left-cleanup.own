@@ -24,7 +24,7 @@ fn captured(text: string, suffix: string) -> string:
 >   %28 = If %25 [%27 -] : ()
 >   %29 = Release %30 Exit local $1 #2 : ()
 >   %30 = Block %20 : string
-    append := fn() -> void: current += suffix
+    let mut append = fn() -> void: current += suffix
     append()
 >   %5 = Read copy [$2] : string
 >   %6 = Retain %5 Value #0 : ()
@@ -71,7 +71,7 @@ fn dynamic(text: string, suffix: string) -> string:
 >   %27 = If %24 [%26 -] : ()
 >   %28 = Release %29 Exit local $1 #2 : ()
 >   %29 = Block %19 : string
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append(suffix)
 >   %5 = Read copy [$2] : string
 >   %6 = Retain %5 Value #0 : ()

@@ -4,9 +4,12 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
+  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
+  (import "fixture" "retain_value[main#closure1]" (func $"retain_value[main#closure1]" (param i32 i32 i32)))
+  (import "fixture" "release_value[main#closure1]" (func $"release_value[main#closure1]" (param i32 i32 i32)))
   (import "fixture" "impl Held.text" (func $"impl Held.text" (param i32 i32) (result i32 i32)))
   (import "fixture" "heap" (memory $heap 1))
-  (func $main (local $t2 i32) (local $replace i32) (local $source i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32)
+  (func $main (local $t2 i32) (local $replace.0 i32) (local $source i32) (local $replace.1 i32) (local $replace.2 i32) (local $t0 i32) (local $t1 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32)
     block
       ;; ...
     ;; 20 |     _ := source.text(replace)
@@ -72,21 +75,56 @@
       i32.const 65536
       i32.add
       local.set $t4
-      local.get $replace
+      local.get $replace.0
+      local.get $replace.1
+      local.get $replace.2
       local.set $t0
+      local.set $t3
+      local.set $t5
       i32.const 0
-      local.set $replace
-      local.get $t1
+      local.set $replace.0
+      i32.const 0
+      local.set $replace.1
+      i32.const 0
+      local.set $replace.2
+      i32.const 12
+      i32.const -2147483646
+      call $rt:new/class-2
+      local.set $replace.0
+      local.get $t5
+      local.get $t3
       local.get $t0
+      call $"retain_value[main#closure1]"
+      local.get $replace.0
+      local.get $t5
+      i32.store $heap
+      local.get $replace.0
+      local.get $t3
+      i32.store $heap offset=4
+      local.get $replace.0
+      local.get $t0
+      i32.store $heap offset=8
+      local.get $t5
+      local.get $t3
+      local.get $t0
+      call $"release_value[main#closure1]"
+      i32.const 0
+      local.set $t5
+      i32.const 0
+      local.set $t3
+      i32.const 0
+      local.set $t0
+      local.get $t1
+      local.get $replace.0
       call $"impl Held.text"
-      local.set $replace
-      local.set $replace
+      local.set $replace.0
+      local.set $replace.0
       local.get $t2
       if
         local.get $t2
         i32.load $heap
-        local.set $t0
-        local.get $t0
+        local.set $replace.2
+        local.get $replace.2
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -96,7 +134,7 @@
           call $rt:loan_unshare
         else
           local.get $t2
-          local.get $t0
+          local.get $replace.2
           i32.const 65536
           i32.sub
           i32.store $heap

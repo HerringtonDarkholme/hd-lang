@@ -19,7 +19,6 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
   (func $counter#1'1 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32) (local $t1 i32) (local $count i32) (local $t0 i32)
     ;; 15 |     fn!() -> usize:
     local.get $frame
@@ -370,7 +369,7 @@
     local.get $t0
   )
   (func $framed#1 (param $env i32) (param $ctx i32) (result i32)
-    ;; 21 |     next := fn() -> usize:
+    ;; 21 |     let mut next = fn() -> usize:
     local.get $env
     i32.load $heap offset=4
     local.set $env
@@ -397,23 +396,23 @@
       local.get $env
       i32.load $heap
       local.set $env
-    ;; 21 |     next := fn() -> usize:
+    ;; 21 |     let mut next = fn() -> usize:
     end
     local.get $env
   )
-  (func $framed (result i32) (local $count i32) (local $t0 i32) (local $next i32)
+  (func $framed (result i32) (local $t2 i32) (local $count i32) (local $t0 i32) (local $next.0 i32) (local $t1 i32)
     ;; 20 |     let count: usize = 0
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -428,41 +427,38 @@
       local.get $count
       i32.const 0
       i32.store $heap
-    ;; 21 |     next := fn() -> usize:
-      i32.const 8
-      i32.const -2147483646
-      call $rt:new/class-1'2
-      local.set $next
-      local.get $next
+    ;; 21 |     let mut next = fn() -> usize:
       i32.const 10
-      i32.store $heap
-      local.get $next
-      local.get $count
-      i32.store $heap offset=4
-      local.get $next
-      call $rt:retain_fields'2
+      local.set $next.0
     ;; 24 |     next()
-      local.get $next
+      local.get $count
+      local.set $t1
+      i32.const 0
+      local.set $next.0
+      i32.const 0
       local.set $count
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.set $next.0
+      local.get $next.0
+      local.get $t1
+      i32.store $heap offset=4
+      local.get $next.0
       i32.const 0
-      local.set $next
-      local.get $count
-      i32.const 0
-      local.get $count
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $next
+      call $framed#1
+      local.set $t2
     ;; 20 |     let count: usize = 0
-      local.get $count
-      call $rt:release_ref'1
       i32.const 0
-      local.set $count
+      local.set $next.0
+      i32.const 0
+      local.set $t1
       i32.const 0
       local.set $count
     end
-    local.get $next
+    local.get $t2
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )

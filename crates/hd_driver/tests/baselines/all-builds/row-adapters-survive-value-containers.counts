@@ -107,7 +107,7 @@ pub fn main() -> void $ Console:
 >   release fn() -> i32 $ app.main.Named? (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
->   release fn() -> i32 $ app.main.Base (last use)
+>   release app.main.main#closure4 [1.0] (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release List[fn() -> i32 $ app.main.Named] (last use)
 >   release app.main.Holder (last use)
@@ -120,14 +120,16 @@ pub fn main() -> void $ Console:
     let branch: fn() -> i32 $ Named = if true: original else: fn() -> i32 $ Base: original()
     captured := "x"
     closure := fn() -> i32 $ Base: original() + i32(captured.len())
->   retain counted reference (stored)
+>   retain string (stored)
 >   release string (last use)
 > app/main/main
 >   retain string (stored)
 >   release string (last use)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
->   retain fn() -> i32 $ app.main.Base (stored)
+>   retain app.main.main#closure4 [1.0] (conservative: copy read)
+>   retain app.main.main#closure4 [1.0] (conservative: Coerce)
+>   release app.main.main#closure4 [1.0] (last use)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)
@@ -336,7 +338,7 @@ pub fn main() -> void $ Console:
 >   release fn() -> i32 $ app.main.Named? (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
->   release fn() -> i32 $ app.main.Base (last use)
+>   release app.main.main#closure4 [1.0] (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release List[fn() -> i32 $ app.main.Named] (last use)
 >   release app.main.Holder (last use)
@@ -349,14 +351,16 @@ pub fn main() -> void $ Console:
     let branch: fn() -> i32 $ Named = if true: original else: fn() -> i32 $ Base: original()
     captured := "x"
     closure := fn() -> i32 $ Base: original() + i32(captured.len())
->   retain counted reference (stored)
+>   retain string (stored)
 >   release string (last use)
 > app/main/main
 >   retain string (stored)
 >   release string (last use)
 >   release string (last use)
     let converted: fn() -> i32 $ Named = closure
->   retain fn() -> i32 $ app.main.Base (stored)
+>   retain app.main.main#closure4 [1.0] (conservative: copy read)
+>   retain app.main.main#closure4 [1.0] (conservative: Coerce)
+>   release app.main.main#closure4 [1.0] (last use)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)
@@ -555,7 +559,6 @@ pub fn main() -> void $ Console:
 >   release fn() -> i32 $ app.main.Named? (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
->   release fn() -> i32 $ app.main.Base (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release List[fn() -> i32 $ app.main.Named] (last use)
 >   release app.main.Holder (last use)
@@ -568,7 +571,6 @@ pub fn main() -> void $ Console:
     captured := "x"
     closure := fn() -> i32 $ Base: original() + i32(captured.len())
     let converted: fn() -> i32 $ Named = closure
->   retain fn() -> i32 $ app.main.Base (stored)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)
@@ -774,7 +776,6 @@ pub fn main() -> void $ Console:
 >   release fn() -> i32 $ app.main.Named? (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
->   release fn() -> i32 $ app.main.Base (last use)
 >   release fn() -> i32 $ app.main.Named (last use)
 >   release List[fn() -> i32 $ app.main.Named] (last use)
 >   release app.main.Holder (last use)
@@ -787,7 +788,6 @@ pub fn main() -> void $ Console:
     captured := "x"
     closure := fn() -> i32 $ Base: original() + i32(captured.len())
     let converted: fn() -> i32 $ Named = closure
->   retain fn() -> i32 $ app.main.Base (stored)
     saved := returned()
     let optional: Callback? = .Some(original)
     let pair: (Callback, i32) = (original, +0)
