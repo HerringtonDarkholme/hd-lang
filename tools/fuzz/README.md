@@ -1,7 +1,7 @@
 # Random hd programs
 
 This hd package generates deterministic, bounded programs and compares their
-checksums across dev, checked, and release profiles on Wasmtime. It follows the
+checksums across dev, checked, and release profiles on Wasmtime and Node. It follows the
 typed generation and checksum approach of [Csmith](https://github.com/csmith-project/csmith)
 and [YARPGen](https://github.com/intel/yarpgen). Expression trees carry one of all nine integer types. Ordinary masked
 arithmetic stays in range; wrapping arithmetic explores the full range. Selected
@@ -22,7 +22,7 @@ pnpm fuzz:programs --count 1000
 The launcher selects `HD` when supplied, otherwise `target/release/hd`, then
 `target/debug/hd`, then `hd` on PATH. It never builds or installs the compiler.
 The launcher, generator, and generated programs run natively through hd and
-Wasmtime. An incompatible compiler fails the three-profile preflight.
+Wasmtime. Node must be the version `hd test` requires (`package.json` engines). An incompatible compiler fails the preflight.
 The generator package uses hd's normal cache; `HD_CACHE` overrides its location.
 `HD_FUZZ_TIME_LIMIT` changes the outer hd deadline (default `1h`). Each child
 compiler command has a 30-second deadline and each program a 5-second deadline.
@@ -41,7 +41,7 @@ reduction; saved original findings and counts survive cancellation.
 separately from the driver. `--directory` defaults to `../../target/fuzz`,
 relative to `tools/fuzz/`; use an absolute path to avoid ambiguity.
 
-Every seed shuffles twenty-one construct families and adds up to seven extra
+Every seed shuffles twenty-six construct families and adds up to seven extra
 blocks. They combine struct/enum/tuple/optional values, lists, maps, UTF-8
 strings, loops, generic `F < Fn` calls, borrowed mutation and box aliasing with:
 
@@ -51,7 +51,17 @@ strings, loops, generic `F < Fn` calls, borrowed mutation and box aliasing with:
 - a random cyclic function graph, with alternate and self edges;
 - ready and pending bang calls, `join!`, virtual-clock sleeps and wide captured parameter cells;
 - named local generic functions, captured defaults, and local types/traits/impls;
-- repeated indexed reads in nested loops around borrowed mutation.
+- repeated indexed reads in nested loops around borrowed mutation;
+- closures with plain and counted captures, returned by functions and by
+  other closures, stored in struct fields and lists, coerced to `fn(..)`, and
+  passed to `Fn` and `FnMut` bounds;
+- generic local functions nested in one another, recursive, with closures
+  inside;
+- suspending closures with counted captures and cells, run directly, through
+  `!` calls of a suspending function, and under `join!`;
+- trait objects whose `*mut self` methods store `self`, on a struct and an
+  enum, through `*mut dyn` and on the box;
+- generic methods bounded by a trait and by `Fn`, at several type arguments.
 
 Deep random expression trees are interleaved with those blocks. Every program
 uses `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64` and `usize`, and later
@@ -60,13 +70,14 @@ planning and rendering use explicit worklists. Recursive generated calls decreas
 a fuel argument and execute one successor per level. These are sampling bounds,
 not limits of the hd language.
 
-For ordinary seeds, dev and release execute the same source. Checked captures
-the same `main` through `MemoryConsole` and asserts its output equals dev's
-checksum. Exactly one checked case must pass. Every eighth seed deliberately
+For ordinary seeds, dev and release execute the same source on each engine,
+and every output and exit status must equal dev's on Wasmtime. Checked
+captures the same `main` through `MemoryConsole` and asserts its output equals
+that checksum; on each engine exactly one checked case must pass and its count
+audit must report nothing (`count-audit`: a leak or a double free). Every eighth seed deliberately
 adds one to its chosen integer type's maximum: dev and checked must report
 `integer-overflow`, while release must match a fourth execution whose probe uses
 `wrapping_add`. Other panics, missing panics and differing checksums are findings.
-There is no engine comparison.
 
 For the requested three-hour hunt, set the outer engine deadline beyond the
 campaign's own deadline, so its cancellation cleanup can save the final counts:
@@ -85,7 +96,7 @@ The output directory contains:
 
 Reproduce a seed with `HD=/absolute/path/to/hd scripts/fuzz-programs.sh --seed N --count 1`.
 Reproduce a saved source with `hd check --format json FILE`, then
-`hd FILE --engine wasmtime` and `hd FILE --release --engine wasmtime`.
+`hd FILE --engine wasmtime` and `hd FILE --release --engine wasmtime`, and the same with `--engine node`.
 The campaign's `checked.hd` contains the most recent checked wrapper.
 Exit status is 1 for findings, 2 for setup errors or a rejection rate at least
 10%, and 0 otherwise. File each reproducible compiler or std defect with its
@@ -105,8 +116,8 @@ no recursive traversal or unbounded fixpoint. The generator's work is
 proportional to tree nodes, emitted text and recorded expressions. Each planned
 node is visited once; each rendered node pushes at most five pieces. Counted
 work tests cover 1,001 and 10,001-node budgets at depth 20. Campaign work is one
-check and three profile runs per seed, with one additional wrapping-reference
-run for intentional overflow, plus reduction for findings. Output
+check and three profile runs on each of two engines per seed, with two more
+wrapping-reference runs for intentional overflow, plus reduction for findings. Output
 writes are proportional to the current seed, without rescanning the corpus.
 
 Focused package checks, from this directory:

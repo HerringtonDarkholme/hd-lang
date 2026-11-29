@@ -93,9 +93,25 @@ tests:
         assert_equal(console.output().join(""), ${debug(expected)})
 """
 
-# Exactly one checker and three Wasmtime executions. Checked uses the
-# existing checked test profile and asserts the same main's captured output
-# against dev. All processes, including compiler startup, have a deadline.
+# The engines every profile runs on; outputs and exit status must agree.
+let ENGINES: List[string] = ["wasmtime", "node"]
+
+# Runs `args` with `--engine` set to each of [`ENGINES`], in order.
+fn on_engines!(
+    hd: string,
+    args: List[string],
+    cache: string,
+) -> List[ProcessOutput] $ Process + Clock:
+    let mut out: List[ProcessOutput] = []
+    for engine in ENGINES:
+        out.push(child!(hd, [args..., ["--engine", engine, "--time-limit", "5s"]...], cache))
+    out
+
+# Exactly one checker, then dev, checked and release on each engine.
+# Checked uses the existing checked test profile and asserts the same
+# main's captured output against dev's on the first engine; its count
+# audit fails the test on a leak or a double free. All processes,
+# including compiler startup, have a deadline.
 fn trial!(
     hd: string,
     directory: string,
@@ -119,23 +135,10 @@ fn trial!(
                 details: "check stdout:\n${check.stdout}\ncheck stderr:\n${check.stderr}",
             },
         )
-    dev := child!(hd, [file, "--engine", "wasmtime", "--time-limit", "5s"], cache)
-    write_text!(Path(checked_file), checked_source(source, dev.stdout))?
-    checked := child!(
-        hd,
-        [
-            "test",
-            checked_file,
-            "--engine",
-            "wasmtime",
-            "--filter",
-            "checksum",
-            "--time-limit",
-            "5s",
-        ],
-        cache,
-    )
-    release := child!(hd, [file, "--release", "--engine", "wasmtime", "--time-limit", "5s"], cache)
+    dev := on_engines!(hd, [file], cache)
+    write_text!(Path(checked_file), checked_source(source, dev[0].stdout))?
+    checked := on_engines!(hd, ["test", checked_file, "--filter", "checksum"], cache)
+    release := on_engines!(hd, [file, "--release"], cache)
     match overflow:
         .Some(pair) =>
             let (raw, wrapping) = pair
@@ -144,13 +147,9 @@ fn trial!(
                 return .Ok(Trial { rejected: true })
             reference_file := "${directory}/wrapping.hd"
             write_text!(Path(reference_file), reference_source)?
-            reference := child!(
-                hd,
-                [reference_file, "--engine", "wasmtime", "--time-limit", "5s"],
-                cache,
-            )
-            .Ok(classify_overflow(dev, checked, release, reference))
-        .None => .Ok(classify(dev, checked, release))
+            reference := on_engines!(hd, [reference_file], cache)
+            .Ok(classify_overflow(&dev, &checked, &release, &reference))
+        .None => .Ok(classify(&dev, &checked, &release))
 
 fn panic_kind(output: &ProcessOutput) -> string:
     text := output.stderr + output.stdout
@@ -161,41 +160,73 @@ fn panic_kind(output: &ProcessOutput) -> string:
             return if marker == "panic: ": tail.split(":")[0].split(" ")[0] else: tail
     if output.status == 0: "ok" else: "exit-${output.status}"
 
-fn classify_overflow(
-    dev: ProcessOutput,
-    checked: ProcessOutput,
-    release: ProcessOutput,
-    reference: ProcessOutput,
-) -> Trial:
-    dev_ok := dev.status != 0 && panic_kind(&dev) == "integer-overflow"
-    checked_ok := checked.status != 0 && panic_kind(&checked) == "integer-overflow"
-    same := release.stdout == reference.stdout
-    valid := reference.stdout.trim().parse::[i64]().is_ok()
-    difference := (
-        !dev_ok
-        || !checked_ok
-        || release.status != 0
-        || reference.status != 0
-        || !same
-        || !valid
+# A checked run passed its one case and its count audit reported nothing.
+fn checked_clean(output: &ProcessOutput) -> bool:
+    (
+        output.status == 0
+        && output.stdout.contains("1 passed; 0 failed")
+        && !(output.stdout + output.stderr).contains("count-audit")
     )
-    signature := "overflow/${panic_kind(&dev)}/${panic_kind(&checked)}/${panic_kind(&release)}/${panic_kind(&reference)}/${same}/${valid}"
-    details := "dev (${dev.status}):\n${dev.stdout}\n${dev.stderr}\nchecked (${checked.status}):\n${checked.stdout}\n${checked.stderr}\nrelease (${release.status}):\n${release.stdout}\n${release.stderr}\nwrapping reference (${reference.status}):\n${reference.stdout}\n${reference.stderr}"
+
+# Each run of a profile, by engine: status, panic kind and output.
+fn describe(profile: string, runs: &List[ProcessOutput]) -> string:
+    out := StringBuilder::new()
+    for (index, run) in runs.enumerate():
+        out.push("${profile} on ${ENGINES[index]} (${run.status}):\n${run.stdout}\n${run.stderr}\n")
+    out.build()
+
+fn kinds(runs: &List[ProcessOutput]) -> string:
+    [for run in runs => "${run.status}:${panic_kind(&run)}"].join(",")
+
+fn classify_overflow(
+    dev: &List[ProcessOutput],
+    checked: &List[ProcessOutput],
+    release: &List[ProcessOutput],
+    reference: &List[ProcessOutput],
+) -> Trial:
+    let dev_ok = true
+    let checked_ok = true
+    let same = true
+    let valid = true
+    let ran = true
+    for index in 0..dev.len():
+        dev_ok = dev_ok && dev[index].status != 0 && panic_kind(&dev[index]) == "integer-overflow"
+        checked_ok = (
+            checked_ok
+            && checked[index].status != 0
+            && panic_kind(&checked[index]) == "integer-overflow"
+        )
+        same = same && release[index].stdout == reference[index].stdout
+        same = same && reference[index].stdout == reference[0].stdout
+        valid = valid && reference[index].stdout.trim().parse::[i64]().is_ok()
+        ran = ran && release[index].status == 0 && reference[index].status == 0
+    difference := !dev_ok || !checked_ok || !ran || !same || !valid
+    signature := "overflow/${kinds(dev)}/${kinds(checked)}/${kinds(release)}/${kinds(reference)}/${same}/${valid}"
+    details := (
+        describe("dev", dev)
+        + describe("checked", checked)
+        + describe("release", release)
+        + describe("wrapping reference", reference)
+    )
     Trial { difference, signature, details }
 
-fn classify(dev: ProcessOutput, checked: ProcessOutput, release: ProcessOutput) -> Trial:
-    checked_ok := checked.status == 0 && checked.stdout.contains("1 passed; 0 failed")
-    same_release := release.stdout == dev.stdout
-    valid_checksum := dev.stdout.trim().parse::[i64]().is_ok()
-    difference := (
-        dev.status != 0
-        || !checked_ok
-        || release.status != 0
-        || !same_release
-        || !valid_checksum
-    )
-    signature := "${dev.status}/${checked.status}/${release.status}/${checked_ok}/${same_release}/${valid_checksum}/${panic_kind(&dev)}/${panic_kind(&checked)}/${panic_kind(&release)}"
-    details := "dev (${dev.status}):\n${dev.stdout}\n${dev.stderr}\nchecked (${checked.status}):\n${checked.stdout}\n${checked.stderr}\nrelease (${release.status}):\n${release.stdout}\n${release.stderr}"
+fn classify(
+    dev: &List[ProcessOutput],
+    checked: &List[ProcessOutput],
+    release: &List[ProcessOutput],
+) -> Trial:
+    expected := dev[0].stdout
+    let checked_ok = true
+    let same = true
+    let ran = true
+    for index in 0..dev.len():
+        checked_ok = checked_ok && checked_clean(&checked[index])
+        same = same && dev[index].stdout == expected && release[index].stdout == expected
+        ran = ran && dev[index].status == 0 && release[index].status == 0
+    valid_checksum := expected.trim().parse::[i64]().is_ok()
+    difference := !ran || !checked_ok || !same || !valid_checksum
+    signature := "${kinds(dev)}/${kinds(checked)}/${kinds(release)}/${checked_ok}/${same}/${valid_checksum}"
+    details := describe("dev", dev) + describe("checked", checked) + describe("release", release)
     Trial { difference: difference, signature: signature, details: details }
 
 struct LinePlan:
@@ -317,7 +348,7 @@ pub fn main() -> void \$ Console:
     preflight := trial!(options.hd, options.directory, probe)?
     if preflight.rejected || preflight.difference:
         return .Err(
-            RunError.Setup("three-profile Wasmtime preflight failed:\n${preflight.details}"),
+            RunError.Setup("three-profile preflight on Wasmtime and Node failed:\n${preflight.details}"),
         )
     started := monotonic()
     let mut seen: Map[string, bool] = {}
@@ -389,12 +420,30 @@ tests:
     it("checked reports are compared through their assertion, not raw test output"):
         dev := ProcessOutput { stdout: "42\n" }
         checked := ProcessOutput { stdout: "test result: ok. 1 passed; 0 failed; 0 ignored\n" }
-        assert(!classify(dev, checked, dev).difference)
-        assert(classify(dev, checked, ProcessOutput { stdout: "43\n" }).difference)
-        assert(classify(dev, ProcessOutput { stdout: "0 passed; 0 failed" }, dev).difference)
-        assert(classify(dev, checked, ProcessOutput { status: 101, stderr: "panic" }).difference)
+        both := fn(run: ProcessOutput) -> List[ProcessOutput]: [run, run]
+        assert(!classify(&both(dev), &both(checked), &both(dev)).difference)
+        assert(
+            classify(&both(dev), &both(checked), &both(ProcessOutput { stdout: "43\n" }))
+                .difference,
+        )
+        failed := ProcessOutput { stdout: "0 passed; 0 failed" }
+        assert(classify(&both(dev), &both(failed), &both(dev)).difference)
+        crashed := ProcessOutput { status: 101, stderr: "panic" }
+        assert(classify(&both(dev), &both(checked), &both(crashed)).difference)
         malformed := ProcessOutput { stdout: "not a checksum" }
-        assert(classify(malformed, checked, malformed).difference)
+        assert(classify(&both(malformed), &both(checked), &both(malformed)).difference)
+
+    it("the engines must agree and checked must report no count-audit leak"):
+        dev := ProcessOutput { stdout: "42\n" }
+        checked := ProcessOutput { stdout: "test result: ok. 1 passed; 0 failed; 0 ignored\n" }
+        other := ProcessOutput { stdout: "41\n" }
+        assert(classify(&[dev, other], &[checked, checked], &[dev, dev]).difference)
+        assert(classify(&[dev, dev], &[checked, checked], &[dev, other]).difference)
+        leak := ProcessOutput {
+            stdout: "test result: ok. 1 passed; 0 failed; 0 ignored\n",
+            stderr: "count-audit: 1 blocks leaked\n",
+        }
+        assert(classify(&[dev, dev], &[checked, leak], &[dev, dev]).difference)
 
     it("line work is bounded at width 1000 and source depth 20"):
         for count in [1000usize, 1000usize * 20usize]:
@@ -452,20 +501,35 @@ pub fn main() -> void: pass
             stderr: "panic: integer-overflow: integer overflow\n",
         }
         value := ProcessOutput { stdout: "-128\n" }
-        assert(!classify_overflow(overflow, overflow, value, value).difference)
-        wrong := ProcessOutput { status: 101, stderr: "panic: index-out-of-bounds: bad index\n" }
-        assert(classify_overflow(wrong, overflow, value, value).difference)
+        both := fn(run: ProcessOutput) -> List[ProcessOutput]: [run, run]
         assert(
-            classify_overflow(overflow, overflow, ProcessOutput { stdout: "127\n" }, value)
+            !classify_overflow(&both(overflow), &both(overflow), &both(value), &both(value))
                 .difference,
         )
-        assert(classify_overflow(value, overflow, value, value).difference)
+        wrong := ProcessOutput { status: 101, stderr: "panic: index-out-of-bounds: bad index\n" }
+        assert(
+            classify_overflow(&both(wrong), &both(overflow), &both(value), &both(value)).difference,
+        )
+        high := ProcessOutput { stdout: "127\n" }
+        assert(
+            classify_overflow(&both(overflow), &both(overflow), &both(high), &both(value))
+                .difference,
+        )
+        assert(
+            classify_overflow(&both(value), &both(overflow), &both(value), &both(value)).difference,
+        )
+        assert(
+            classify_overflow(&both(overflow), &both(overflow), &[value, high], &[value, high])
+                .difference,
+        )
 
     it("panic categories remain part of the reduction signature"):
         a := ProcessOutput { status: 101, stderr: "panic: integer-overflow: integer overflow\n" }
         b := ProcessOutput { status: 101, stderr: "panic: index-out-of-bounds: bad index\n" }
         checked := ProcessOutput { stdout: "test result: ok. 1 passed; 0 failed" }
-        assert(classify(a, checked, a).signature != classify(b, checked, b).signature)
+        left := classify(&[a, a], &[checked, checked], &[a, a])
+        right := classify(&[b, b], &[checked, checked], &[b, b])
+        assert(left.signature != right.signature)
 
     it("reduction uses the expression tree's own typed zero"):
         expr := tree(Rng::new(3), &["1i64"], "u16", 31, 8)
