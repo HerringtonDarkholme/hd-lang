@@ -17,6 +17,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
+  (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
   (import "fixture" "table0" (table $table0 11 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64) (local $t0 i64)
@@ -306,6 +307,10 @@
               i32.const 7
               call_indirect $table0 (param i32)
             end
+            global.get $held_locks
+            i32.const 1
+            i32.add
+            global.set $held_locks
           end
           local.get $self
           local.set $t1
@@ -333,6 +338,10 @@
                 i32.const 0
                 i32.store $heap
               else
+                global.get $held_locks
+                i32.const -1
+                i32.add
+                global.set $held_locks
                 local.get $at
                 i32.const 0
                 i32.atomic.rmw.xchg

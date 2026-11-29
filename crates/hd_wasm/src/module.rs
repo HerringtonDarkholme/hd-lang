@@ -763,6 +763,9 @@ pub enum Global {
     Storage(Hash128, u32, Val),
     /// The immutable path dialect: 0 unread, 1 POSIX, 2 Windows.
     PathDialect,
+    /// How many locks this instance holds (`module.rt.thread.held`),
+    /// exported as `hd.held_locks` for the host to read at a stop.
+    HeldLocks,
 }
 
 impl Global {
@@ -771,6 +774,7 @@ impl Global {
             Global::Forbid
             | Global::HashSeedReady
             | Global::PathDialect
+            | Global::HeldLocks
             | Global::HeapTop
             | Global::HeapEnd
             | Global::Aband
@@ -3888,6 +3892,9 @@ impl Module {
             && let Some(index) = gindex.get(&Global::AllPolls)
         {
             exports.export("hd.all_polls", ExportKind::Global, *index);
+        }
+        if let Some(index) = gindex.get(&Global::HeldLocks) {
+            exports.export("hd.held_locks", ExportKind::Global, *index);
         }
         exports.export("hd.x", ExportKind::Memory, BUF);
         // A C provider's host reads its pointer arguments in the heap

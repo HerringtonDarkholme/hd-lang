@@ -67,6 +67,7 @@ const U8: Kind = Is(Ty::prim(Prim::U8));
 const U16: Kind = Is(Ty::prim(Prim::U16));
 const U32: Kind = Is(Ty::prim(Prim::U32));
 const U64: Kind = Is(Ty::prim(Prim::U64));
+const I32: Kind = Is(Ty::prim(Prim::I32));
 const I64: Kind = Is(Ty::prim(Prim::I64));
 const USIZE: Kind = Is(Ty::prim(Prim::Usize));
 const F32: Kind = Is(Ty::prim(Prim::F32));
@@ -157,6 +158,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
             s(1, &[Any, PTR], Tuple(2)),
         ],
     ),
+    ("held_locks_add", &[s(0, &[I32], VOID)]),
     ("int_count_ones", &[s(0, &[Any], U32)]),
     ("int_leading_zeros", &[s(0, &[Any], U32)]),
     ("int_max", &[s(1, &[], Any)]),

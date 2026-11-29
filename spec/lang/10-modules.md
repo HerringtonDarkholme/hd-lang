@@ -1906,6 +1906,7 @@ pub fn take[T < ?Copy](thread: usize) -> T
 pub fn abandon[T < ?Copy](thread: usize) -> void
 pub fn share(thread: usize) -> void
 pub fn release(thread: usize) -> void
+pub fn held_locks_add(delta: i32) -> void
 ```
 
 1. r[module.rt.thread.heap] A program that may start a thread has one heap, which every thread reads and writes. Each thread runs its own program instance. Its top-level bindings are on that heap, so every thread sees the values the first thread's inits gave them. The storage of the runtime modules is each instance's own, as [`fn.crossing.global.runtime`](07-functions.md#r-fn.crossing.global.runtime) states. A program whose reachable code never starts a thread keeps a heap of its own, and its build is the same as without this rule.
@@ -1914,14 +1915,25 @@ pub fn release(thread: usize) -> void
 4. r[module.rt.thread.running] `running(thread)` returns the block's state word while the thread of `thread` runs, and 0 once it ended. `std.thread` waits for the word to change without blocking its thread: a host operation completes when it no longer holds what `running` returned, or a notify there wakes it. On Node it is `Atomics.waitAsync`; on wasmtime, one waiter thread per waiting task that wakes the instance's reactor. Cancelling the wait ends that operation at once.
 5. r[module.rt.thread.abandon] `abandon[T](thread)` gives up the closure's value unless `take` took it: the caller drops it when the closure already returned, and else the thread drops it when the closure returns.
 6. r[module.rt.thread.release] `share(thread)` adds an owner to the block, and `release(thread)` ends one. The last owner frees the block and its frame region: a `release` after the thread ended, or the thread's end when every other owner released first. Nothing after a thread's end uses its frame region.
-7. r[module.rt.thread.stop] A thread that stops ends only its own instance. Its panic report goes to the process's standard error at once.
-8. r[module.rt.thread.alloc] Each instance allocates from a heap of its own: the allocator's state is runtime storage, over the pages that instance grew. A block may be freed, retained or released on any thread. A block that a thread frees from another instance's heap returns to that heap, which can give it out again before it grows.
-9. r[module.rt.thread.alloc.adopt] When a thread's work returns, its heap is retired with every block in it. The next thread to start adopts a retired heap, and makes a new one only when none is retired. At most 1,023 heaps exist at once; an allocation in an instance past that panics `heap-exhausted`.
-10. r[module.rt.thread.reachable] The runtime's private intrinsic `threads_reachable()` is `true` in a program that may start a thread, by rule 1, and `false` in any other. It is a constant of the build, so code under a `false` one is not built.
+7. r[module.rt.thread.stop] A thread that stops ends only its own instance, unless rule 8 applies. Its panic report goes to the process's standard error at once.
+8. r[module.rt.thread.stop.held] A thread that stops while its instance holds a lock, by rule 9, stops every instance of the program, with its own report and the status of a panic ([`module.entry.panic`](#r-module.entry.panic)). The threads that wait on the lock stop with it.
+9. r[module.rt.thread.held] `held_locks_add(delta)` adds `delta` to a count of the locks the calling instance holds, which is runtime storage, 0 when the instance starts. The host reads it when the instance stops, by a panic or any other stop. `std.sync` adds one when a lock begins and subtracts one when it ends.
+10. r[module.rt.thread.alloc] Each instance allocates from a heap of its own: the allocator's state is runtime storage, over the pages that instance grew. A block may be freed, retained or released on any thread. A block that a thread frees from another instance's heap returns to that heap, which can give it out again before it grows.
+11. r[module.rt.thread.alloc.adopt] When a thread's work returns, its heap is retired with every block in it. The next thread to start adopts a retired heap, and makes a new one only when none is retired. At most 1,023 heaps exist at once; an allocation in an instance past that panics `heap-exhausted`.
+12. r[module.rt.thread.reachable] The runtime's private intrinsic `threads_reachable()` is `true` in a program that may start a thread, by rule 1, and `false` in any other. It is a constant of the build, so code under a `false` one is not built.
 
 > **Note.** A thread that stops keeps its heap: nothing adopts it, and
 > nothing gives back its blocks. It keeps its owner of its block too, so
 > that block is never freed. Std is the only caller.
+
+> **Why.** A thread that stops inside a lock leaves the lock held and its
+> value half written. Rust poisons the lock, so each later locker gets an
+> error and, as a rule, panics in turn: one failure becomes many, the
+> outcome Armin Ronacher's "Abolish Lock Poisoning" (2026) calls the
+> worst. Rule 8 is what Rust gives when a guard's `Drop` calls
+> `process::abort()` while `thread::panicking()`: no waiter hangs, and none
+> reads the half-written value. Its cost is one add and one subtract per
+> lock, and one read of the count when an instance stops.
 
 ### Typed Memory
 

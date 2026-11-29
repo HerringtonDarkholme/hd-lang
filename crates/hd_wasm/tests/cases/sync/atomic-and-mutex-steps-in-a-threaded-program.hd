@@ -3,8 +3,10 @@
 # @helper: std/sync/impl[T < AtomicInt] Atomic[T].fetch_add
 # The per-operation cost of std.sync in a program that starts threads
 # (module.rt.thread.reachable). An uncontended `lock` is inlined: one
-# `i32.atomic.rmw.cmpxchg`, a call of the body, one `i32.atomic.rmw.xchg`
-# and a compare; the notify runs only when a thread waits, and the
+# `i32.atomic.rmw.cmpxchg`, one add to the instance's held-locks global
+# (module.rt.thread.held), a call of the body, one subtract, one
+# `i32.atomic.rmw.xchg` and a compare; the notify runs only when a
+# thread waits, and the
 # contended path is a cold call. `load` of a u32 is one `i32.atomic.load`
 # and `fetch_add` of a u64 one `i64.atomic.rmw.add`. The ordering argument
 # emits nothing.

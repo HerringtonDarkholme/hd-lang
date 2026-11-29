@@ -511,7 +511,8 @@ threads change through `&`: `Atomic::[u64]::new(0)`, `a.fetch_add(1, .Relaxed)`,
 no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thread may reach.
 `Mutex[T]` holds plain data, integers and structs and enums of them, with a list or map as `UniqList` or
 `UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
-`try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field.
+`try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field. A
+thread that panics inside a lock body stops the whole program, so no other thread waits on that lock forever.
 
 ```hd
 use std.sync.Arc

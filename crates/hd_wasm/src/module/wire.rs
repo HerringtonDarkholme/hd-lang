@@ -778,6 +778,7 @@ wire_enum!(Global {
     32 => Binding(a),
     33 => Storage(a, b, c),
     34 => PathDialect,
+    35 => HeldLocks,
 });
 wire_enum!(super::Address {
     0 => Static(a),
@@ -1192,7 +1193,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 5;
+const VERSION: u32 = 6;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

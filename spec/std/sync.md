@@ -167,7 +167,8 @@ fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
 7. r[std-sync.mutex.get-mut] `m.get_mut()` returns a `&mut T` to the value without locking: a `&mut Mutex[T]` rules out every other holder.
 8. r[std-sync.mutex.into-inner] `m.into_inner()` returns the value.
 9. r[std-sync.mutex.not-copy] `Mutex[T]` is not `Copy`.
-10. r[std-sync.mutex.send] `Mutex[T]` is `Send` and `Sync`, by explicit implementations, and never `Wire`. So threads may lend one, and a crossing closure may reach a top-level one.
+10. r[std-sync.mutex.stop] A thread that stops while `body` runs, by a panic or any other stop, stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held). No later `lock` waits forever or sees the value `body` left half written.
+11. r[std-sync.mutex.send] `Mutex[T]` is `Send` and `Sync`, by explicit implementations, and never `Wire`. So threads may lend one, and a crossing closure may reach a top-level one.
 
 > **Why.** Rust's `Mutex` hands out a guard and a `Result` that a
 > panicking holder poisons. hd's lock is a closure, as Swift's

@@ -4,6 +4,7 @@
 // thread or a supervised worker), and `stage-host.ts` for each run it is
 // sent, so both report the same status and output for the same program.
 import { createStartupHost } from "./startup.ts";
+import { setThreadStatusFile } from "./workers.ts";
 import { identityName } from "./core-package.ts";
 import { HostContract } from "./run-support.ts";
 import type { Sink } from "./core.ts";
@@ -137,6 +138,8 @@ async function runHereUnchecked({
   // The unsupervised path may receive bytes; retain the compiled module
   // so checked reports can read its custom metadata too.
   module = module instanceof WebAssembly.Module ? module : await WebAssembly.compile(module);
+  // A thread that stops holding a lock decides this run's status there.
+  setThreadStatusFile(config.statusFile ?? null);
   const { grants, packageBindings, createPackageRuntime } = await packageHost(module, config);
   const profile = config.profile ? await import("./profiles.ts") : null;
   const host = await createStartupHost(module, sink, {

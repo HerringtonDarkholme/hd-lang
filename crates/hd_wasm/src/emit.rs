@@ -3857,6 +3857,15 @@ impl Em<'_, '_, '_> {
                 self.f.i32(i32::from(self.m.threads));
                 self.store(i)
             }
+            // `module.rt.thread.held`: the instance's held-locks word, a
+            // Wasm global of its own that the host reads at a stop.
+            "held_locks_add" => {
+                self.f.global_get(crate::module::Global::HeldLocks);
+                self.push(args[0])?;
+                self.f.op(I::I32Add);
+                self.f.global_set(crate::module::Global::HeldLocks);
+                Ok(())
+            }
             // `module.rt.thread.running`: a host leaf frame (`task.rs`)
             // whose `hd:rt` `thread_watch` waits, off this thread, for the
             // state word of the block, its fifth, to change from `seen`.
