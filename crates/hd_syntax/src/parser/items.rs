@@ -727,7 +727,7 @@ impl Parser<'_> {
         self.complete(marker, SyntaxKind::DefaultValue);
     }
 
-    // --------------------------------------------------------- data, enum
+    // ------------------------------------------------------- struct, enum
 
     fn data_decl(&mut self, marker: Marker) {
         // `struct` (data.struct.decl).
@@ -762,7 +762,7 @@ impl Parser<'_> {
             let field = matches!(self.nth(name), Some(TokenKind::Ident | TokenKind::RawIdent))
                 && self.nth(name + 1) == Some(TokenKind::Colon);
             let message = if field {
-                "data fields express mutable access in their type rather than with a field modifier"
+                "struct fields express mutable access in their type rather than with a field modifier"
             } else {
                 "an embedded field takes no 'mut': access to an embedded part follows its container"
             };
@@ -792,7 +792,7 @@ impl Parser<'_> {
             self.complete(marker, SyntaxKind::EmbeddedField);
             return;
         }
-        self.expected_name("a data field name");
+        self.expected_name("a struct field name");
         self.recover_line();
         self.complete(marker, SyntaxKind::Error);
     }

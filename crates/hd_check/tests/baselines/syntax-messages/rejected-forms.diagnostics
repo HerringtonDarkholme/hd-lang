@@ -24,7 +24,7 @@ error: main.hd:40:12: syntax-error: a lone spread in a tuple keeps its trailing 
   fix (exact): add the trailing comma
     edit main.hd:40:12 464..464: ","
 error: main.hd:42:13: syntax-error: a spread must be the last element of a tuple
-error: main.hd:44:16: syntax-error: the copy-update spread '...base' comes first in a data expression
+error: main.hd:44:16: syntax-error: the copy-update spread '...base' comes first in a struct expression
 error: main.hd:47:12: syntax-error: unknown provider-context operation '$.foo'; expected 'use', 'context', 'with', or 'Context'
 error: main.hd:49:21: syntax-error: a vararg parameter takes no default
 error: main.hd:53:14: syntax-error: only shared enum constructor parameters declare defaults
@@ -35,7 +35,7 @@ error: main.hd:64:7: syntax-error: a one-element tuple pattern keeps its trailin
   fix (exact): add the trailing comma
     edit main.hd:64:7 683..683: ","
 error: main.hd:68:15: syntax-error: 'mut' before a binding name is only valid in a 'let' pattern
-error: main.hd:72:15: syntax-error: a data pattern field is written 'field: pattern', not 'field = pattern'
+error: main.hd:72:15: syntax-error: a record pattern field is written 'field: pattern', not 'field = pattern'
 error: main.hd:76:20: syntax-error: a spread pattern must be the last element of a tuple pattern
 error: main.hd:80:9: syntax-error: a suffixed literal cannot be a pattern
 error: main.hd:82:8: syntax-error: a type cannot start with `mut`: write `let mut name: T` or `mut name: T` for a binding that changes, or `&mut T` for a writable reference

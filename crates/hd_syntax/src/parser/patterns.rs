@@ -290,14 +290,14 @@ impl Parser<'_> {
                 self.bump();
                 self.expect_name("a field name after 'mut'");
             } else {
-                self.expect_name("a data pattern field name");
+                self.expect_name("a record pattern field name");
                 if self.eat(TokenKind::Colon) {
                     self.pattern(let_pattern);
                 } else if self.at(TokenKind::Eq) {
                     // grammar.label.data-pattern-equals
                     self.error(
                         Code::SyntaxError,
-                        "a data pattern field is written 'field: pattern', not 'field = pattern'",
+                        "a record pattern field is written 'field: pattern', not 'field = pattern'",
                     );
                     self.bump();
                     self.pattern(let_pattern);
