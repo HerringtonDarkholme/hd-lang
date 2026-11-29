@@ -1,5 +1,5 @@
 //! C provider tables (`module.host.package.c-types`,
-//! `docs/future-work/FFI.md`): the function table a C library returns for
+//! `docs/compiler/native-ffi.md`): the function table a C library returns for
 //! one package host trait, method by method in source order, with the C
 //! type of each parameter and result. A module records one table per
 //! reachable C-bound root trait in its [`SECTION`], beside the package

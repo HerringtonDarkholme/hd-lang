@@ -1,5 +1,5 @@
 //! A trait bound to a C provider records its whole C table beside the
-//! package host contract (#2388 step 2, `docs/future-work/FFI.md`, "Wasm"):
+//! package host contract (#2388 step 2, `docs/compiler/native-ffi.md`, "Wasm"):
 //! every method in source order, called or not, with its C rows, and the
 //! hash a library's table must carry. Its imports take C arguments.
 

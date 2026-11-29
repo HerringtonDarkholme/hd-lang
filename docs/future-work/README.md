@@ -19,17 +19,15 @@ is closed. The execution-boundaries design (serializable closures, formerly #166
 
 ### Application and host
 
-- [Native FFI](FFI.md): accepted 2026-11-27, implemented 2026-11-28 (#2388): C as a provider kind for package `@host` traits; the terminal it was drafted for is a package, not std, and isn't built.
-- [Process And Fs Host APIs](STD_PROCESS_FS.md): accepted 2026-11-28 (#2474): `main` returns the exit status; `spawn!` gives an owned `Child` that a drop kills (owner's choice); `signal`; `canonicalize!`, `lstat!`, modes and symlinks with `MemoryFs` support; primitives in the provider traits, free functions above them; checked package in [std-process-fs/](std-process-fs/).
+- [Process And Fs Host APIs](STD_PROCESS_FS.md): accepted 2026-11-28, built 2026-11-29 except `copy_dir_all!` (#2474): `main` returns the exit status; `spawn!` gives an owned `Child` that a drop kills (owner's choice); `signal`; `canonicalize!`, `lstat!`, modes and symlinks with `MemoryFs` support; primitives in the provider traits, free functions above them.
 - [Streaming Design](STREAMING_DESIGN.md): historical proposal for HTTP bodies,
   process pipes and shared reader/writer helpers. Implemented file and stdin
   reads use [`std.io.Read`](../../spec/std/io.md); the proposal's names are placeholders.
 
 ### Language and library
 
-- [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`, staged; direction accepted 2026-10-28, not scheduled (#875).
+- [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`, staged; direction accepted 2026-10-28; stages 2 and 3 follow the std parity work and the SIMD design (owner, 2026-11-28; #875).
 - [Decimal](DECIMAL.md): parked by the owner on 2026-11-11 until after the ticket push and reference-counting work; the earlier fixed 128-bit package proposal is retained as a dated record (#840).
-- [Function Values](FUNCTION_VALUES.md): accepted and implemented 2026-11-28: `fn(..)` is always static (no local reference; #2409) and one pointer to a closure object (layout A); a closure passed for `F < Fn(..)` has its own type, called directly, and its `let` cells are frame slots (#1436, #1449).
 - [Execution Boundaries](EXECUTION_BOUNDARIES.md): accepted by the owner 2026-11-21 (proposed 2026-11-02): moving code and data between execution domains on four parts: `Send` and `Wire` bounds, `Remote` interfaces whose objects are reached as `*mut dyn T`, `CrossError` kept apart as `E | CrossError`, and one build per target; every domain runs the same program; domains are run-time values and their kinds are std library; with an 18-case stress test (#166, PR #1139).
 - [Execution Boundaries Plan](EXECUTION_BOUNDARIES_PLAN.md): the staged compiler plan for #2288, stages 1 to 6 with sites, line prices and per-run costs, and the readings stage 0 wrote into the spec for the owner to confirm.
 - [Standard Library](STDLIB.md): the #350 bar and shared module convention, and the std decisions not yet in `lib/std`.
@@ -58,5 +56,6 @@ the enum layout decisions are [crates/hd_wasm/DESIGN.md §23.14](../../crates/hd
 release summaries are [crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries),
 the REPL and its journal are [docs/compiler/live-execution.md](../compiler/live-execution.md),
 package host capabilities and their native bindings are [docs/compiler/package-host-capabilities.md](../compiler/package-host-capabilities.md),
+C providers for host traits are [docs/compiler/native-ffi.md](../compiler/native-ffi.md),
 and JSON decoding is [spec/std/json.md](../../spec/std/json.md) and [spec/std/serde.md](../../spec/std/serde.md#reading).
 The JSON decode and native host binding designs are in git history at 10e74b76a.
