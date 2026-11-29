@@ -1778,6 +1778,19 @@ type BoundOrigins = HashMap<(Ty, usize, Vec<u16>), ProofSlots<Var>>;
 type StaticProofCache =
     HashMap<(Vec<(usize, RegionSource, TraitRef)>, Vec<(Key, Var)>), HashSet<Var>>;
 
+/// A test's per-body proof memo, with private proof handles kept private.
+#[cfg(feature = "testing")]
+#[derive(Default)]
+pub struct StaticProofQueries(StaticProofCache);
+
+#[cfg(feature = "testing")]
+impl StaticProofQueries {
+    #[must_use]
+    pub fn entries(&self) -> usize {
+        self.0.len()
+    }
+}
+
 /// The origins a proof's static requirements reach (`ref.generic.static.impl`),
 /// from the origins of the reference slots of each root goal, its subject
 /// then its trait arguments as one tuple ([`goal_tuple`]): a body's call
@@ -2780,6 +2793,36 @@ impl Ck<'_, '_> {
         self.head_argument_statics(ls, uses, &parameters, &mut statics)?;
         cache.insert(key, statics.clone());
         Ok(statics)
+    }
+
+    /// One real memo query; the external test owns the work-count loop.
+    #[cfg(feature = "testing")]
+    pub(crate) fn static_proof_query(
+        &self,
+        ls: &Layouts<'_>,
+        life: u32,
+        cache: &mut StaticProofQueries,
+    ) -> hd_base::StageResult<HashSet<Var>> {
+        let param = ParamRef {
+            owner: self.b.body().item,
+            index: 0,
+        };
+        let uses = [(
+            NodeIdx::NONE,
+            RegionSource::Bound(param, 0),
+            TraitRef {
+                trait_: self.cx.names.known.static_bound,
+                self_ty: Ty::I32,
+                args: hd_types::TyList::EMPTY,
+            },
+            RegionObligations::default(),
+        )];
+        self.call_proof_statics(
+            ls,
+            &uses,
+            &[(Key::Param(param, 0), Var::Life(life))],
+            &mut cache.0,
+        )
     }
 
     /// The origins of each slot of a bound's goal, subject then trait
@@ -5922,7 +5965,7 @@ enum Spot {
 /// its inputs and result, and before those of its own result.
 /// The lifetimes the inputs of generic `index`'s `Fn` or `FnMut` bound
 /// write, in [`Types::ref_slots`] order (`fn.closure.lifetime.call`).
-fn bound_inputs<'s>(
+pub(crate) fn bound_inputs<'s>(
     pool: Types<'_>,
     known: &hd_resolve::KnownItems,
     sig: &'s hd_resolve::FnSig,

@@ -41,7 +41,7 @@ use hd_types::{FnDeps, InferTable, InternPool, LocalPool, RowId, Ty, TyData, TyL
 use crate::body::{BodyCx, Ck, ProjectSite, new_ck};
 
 pub use crate::collide::{can_coincide, mentions_param};
-pub use crate::dep_results::{Key, Layouts, Var, line_up, line_up_with};
+pub use crate::dep_results::{Key, Layouts, StaticProofQueries, Var, line_up, line_up_with};
 pub use crate::expr::interpolation_buffer_field;
 pub use crate::facts::facts_items;
 pub use crate::fnref::{Member, MemberFnType, Owner};
@@ -165,6 +165,22 @@ impl<'a, 'c> Checker<'_, 'a, 'c> {
     #[inline(never)]
     pub fn pool(&self) -> Types<'c> {
         self.ck.pool()
+    }
+
+    /// Run a static-proof memo query over a trivial successful bound.
+    pub fn static_proof_query(
+        &self,
+        layouts: &Layouts<'_>,
+        life: u32,
+        cache: &mut StaticProofQueries,
+    ) -> hd_base::StageResult<hd_base::HashSet<Var>> {
+        self.ck.static_proof_query(layouts, life, cache)
+    }
+
+    /// Written inputs of one generic callable bound, including missing metadata.
+    #[must_use]
+    pub fn bound_inputs<'s>(&self, signature: &'s FnSig, index: u16) -> &'s [u16] {
+        crate::dep_results::bound_inputs(self.pool(), self.ck.cx.names.known, signature, index)
     }
 
     /// The root of the (empty) source file, for a query's syntax position.
