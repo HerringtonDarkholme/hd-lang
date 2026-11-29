@@ -12,7 +12,7 @@ handles the Wasm ABI. The decided surface is the
 [owner-confirmed #51 review](https://github.com/HerringtonDarkholme/hd-lang/issues/51#issuecomment-6388965405).
 
 General exported-function embedding is deferred with no design. Loading
-a package's C provider library is the [native FFI](../future-work/FFI.md)
+a package's C provider library is the [native FFI](native-ffi.md)
 design (#2388). Native provider registration on Wasmtime is the built native host bindings design (git history at 10e74b76a,
 `NATIVE_PACKAGE_HOST_BINDINGS.md`),
 specified in [Native Package Providers](../../spec/cli/command-line.md#native-package-providers).
@@ -283,7 +283,7 @@ Those cannot be inferred from a successful local Request/Response call.
 ## The Decided Surface
 
 The decided surface is `[host] "server.HttpServer" = "providers/http.mjs"`, paired exactly with bare `@host` on an owned public trait.
-An entry may instead be a table naming a C library, a JavaScript file or both, `{ c = "hd_sqlite", js = "providers/sqlite.mjs" }`; a `c` entry holds the trait to the [C value table](../../spec/lang/10-modules.md#c-value-table) ([native FFI](../future-work/FFI.md), #2388).
+An entry may instead be a table naming a C library, a JavaScript file or both, `{ c = "hd_sqlite", js = "providers/sqlite.mjs" }`; a `c` entry holds the trait to the [C value table](../../spec/lang/10-modules.md#c-value-table) ([native FFI](native-ffi.md), #2388).
 `traits = [...]`, `javascript = ...`, `--host` and `defineProvider` are superseded.
 Library manifests never grant root consent.
 An app continues using ordinary rows, `$.use` and `$.with` fakes.

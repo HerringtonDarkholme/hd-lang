@@ -1,5 +1,5 @@
 //! A C provider's suspending calls on Wasmtime (#2388 step 5,
-//! `docs/future-work/FFI.md`, "Completions"). A `!` method's slot takes
+//! `docs/compiler/native-ffi.md`, "Completions"). A `!` method's slot takes
 //! `(self, token, args…)` and returns at once; the library completes the
 //! token later, from any thread, through the `hd_completions` table the
 //! token points to (`cli.host.c.thread`). The call rides the native
@@ -26,7 +26,7 @@
 //!   returns true; it releases the library's reference as its last step
 //!   (`cli.host.c.complete`). A completion in aborting, as one racing a
 //!   cancel, is refused: it returns false, and the library keeps its value
-//!   (decision 18). Each call is decided once, under the slot's lock: an
+//!   (`cli.host.c.complete`). Each call is decided once, under the slot's lock: an
 //!   accepted completion the guest takes, an abort with `completed` true,
 //!   or a refused completion.
 //! - A cancel before the guest takes the value runs the abort slot once,
@@ -39,8 +39,8 @@
 //! - The guest taking the value drops the hook unrun: no abort follows.
 //!
 //! A library completes a token at most once, and uses it only until that
-//! completion returns or its abort slot returns (`cli.host.c.token`,
-//! decision 19); a second completion may find the token freed.
+//! completion returns or its abort slot returns (`cli.host.c.token`);
+//! a second completion may find the token freed.
 //!
 //! Tokio's task state (`tokio/src/runtime/task/state.rs`) is the model:
 //! one reference per party, the last release frees, and the lifecycle
@@ -243,7 +243,7 @@ impl Drop for Call {
 
 /// Delivers `got` to the call of `token`, then releases the library's
 /// reference, the last use of the token by this thread; whether the call
-/// accepted it: false once it is aborting or completed (decision 18).
+/// accepted it: false once it is aborting or completed (`cli.host.c.complete`).
 ///
 /// # Safety
 ///

@@ -952,7 +952,7 @@ pub fn host_slot(
 }
 
 /// One vtable slot of a trait bound to a C provider
-/// (`module.host.package.c-types`, `docs/future-work/FFI.md`, "Wasm"), for
+/// (`module.host.package.c-types`, `docs/compiler/native-ffi.md`, "Wasm"), for
 /// method `m` at row `cm` of its C table: each argument is an import
 /// parameter, with no exchange buffer. A number or `bool` is its value, a
 /// reference to a number its address, a `string` its bytes' address and
