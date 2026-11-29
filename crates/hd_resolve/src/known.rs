@@ -369,7 +369,7 @@ pub struct KnownItems {
     pub property_runner: DefId,
     /// The sealed traits, in the order of the table in spec/lang/09-traits.md
     /// "Sealed Traits" (`trait.sealed.list`).
-    sealed: [DefId; 20],
+    sealed: [DefId; 22],
 }
 
 impl KnownItems {
@@ -684,6 +684,8 @@ impl KnownItems {
                 sync,
                 wire,
                 remote,
+                item("std.sync", "AtomicValue"),
+                item("std.sync", "AtomicInt"),
             ],
             marker,
             send,

@@ -1,0 +1,10 @@
+# test: a load takes no Release ordering, while a store may release and a load acquire
+# Spec std/sync: std-sync.ordering.invalid, std-sync.ordering.
+use std.sync.Atomic
+
+fn fine(a: &Atomic[u32]) -> u32:
+    a.store(2, .Release)
+    a.load(.Acquire)
+
+fn read(a: &Atomic[u32]) -> u32:
+    a.load(.Release) # diagnostic: unknown-variant

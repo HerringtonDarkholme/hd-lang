@@ -1,21 +1,41 @@
-# std.sync: shared ownership across threads (spec/std/sync.md). The
-# compiler's own counts are never atomic (`module.marker.send.counts`),
-# so a value that several threads own at once is an `Arc`, whose counts
-# change by the atomic intrinsics of `std.rt.memory`. This is Rust's
-# `alloc::sync`; every Wasm atomic is sequentially consistent, so the
-# orderings Rust names (`Relaxed`, `Release`, `Acquire`) are all one here.
+# std.sync: shared ownership and shared state across threads
+# (spec/std/sync.md). The compiler's own counts are never atomic
+# (`module.marker.send.counts`), so a value that several threads own at
+# once is an `Arc`, whose counts change by the atomic intrinsics of
+# `std.rt.memory`. This is Rust's `alloc::sync` and `std::sync::atomic`.
+# Every Wasm atomic is sequentially consistent, so the orderings a caller
+# names are checked by type and kept for a backend with weaker ones.
 use std.meta.{Send, Sync}
+use std.num.Integer
 use std.rt.{Drop}
 use std.rt.{alloc, free_block}
 use std.rt.{
     Ptr,
+    address_of,
     atomic_add_u32,
+    atomic_add_u64,
+    atomic_and_u32,
+    atomic_and_u64,
     atomic_compare_exchange_u32,
+    atomic_compare_exchange_u64,
     atomic_fence,
     atomic_load_u32,
+    atomic_load_u64,
+    atomic_or_u32,
+    atomic_or_u64,
+    atomic_store_u32,
+    atomic_store_u64,
     atomic_sub_u32,
+    atomic_sub_u64,
+    atomic_swap_u32,
+    atomic_swap_u64,
+    atomic_xor_u32,
+    atomic_xor_u64,
+    load_u32,
+    load_u64,
     size_of,
     store_u32,
+    store_u64,
 }
 
 # The block an `Arc` and its `Weak`s share: the strong count at its
@@ -170,3 +190,275 @@ fn release_weak(block: usize) -> void:
     if atomic_sub_u32(block + WEAK, 1) == 1:
         atomic_fence()
         free_block(block)
+
+## The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum LoadOrdering:
+    Relaxed
+    Acquire
+    SeqCst
+
+## The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum StoreOrdering:
+    Relaxed
+    Release
+    SeqCst
+
+## The ordering of an atomic read-modify-write: each of Rust's five.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum UpdateOrdering:
+    Relaxed
+    Release
+    Acquire
+    AcqRel
+    SeqCst
+
+## A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+## See [std-sync.atomic.values](../../spec/std/sync.md#r-std-sync.atomic.values).
+pub trait AtomicValue < Copy:
+    ## The value's bits, as the low bits of a `u64`.
+    fn to_atomic_bits(self) -> u64
+    ## The value whose bits are the low bits of `bits`.
+    fn from_atomic_bits(bits: u64) -> Self
+
+## An `AtomicValue` that is an integer. Sealed: only std implements it.
+## See [std-sync.atomic.values](../../spec/std/sync.md#r-std-sync.atomic.values).
+pub trait AtomicInt < AtomicValue & Integer
+
+impl AtomicValue for bool:
+    fn to_atomic_bits(self) -> u64:
+        if self: 1 else: 0
+    fn from_atomic_bits(bits: u64) -> bool:
+        bits & 1 == 1
+
+impl AtomicValue for i32:
+    fn to_atomic_bits(self) -> u64:
+        u64(u32(self))
+    fn from_atomic_bits(bits: u64) -> i32:
+        i32(bits)
+
+impl AtomicValue for u32:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> u32:
+        u32(bits)
+
+impl AtomicValue for i64:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> i64:
+        i64(bits)
+
+impl AtomicValue for u64:
+    fn to_atomic_bits(self) -> u64:
+        self
+    fn from_atomic_bits(bits: u64) -> u64:
+        bits
+
+impl AtomicValue for usize:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> usize:
+        usize(bits)
+
+impl AtomicInt for i32
+
+impl AtomicInt for u32
+
+impl AtomicInt for i64
+
+impl AtomicInt for u64
+
+impl AtomicInt for usize
+
+## A `T` that threads read and change in one step each.
+## See [std-sync.atomic.new](../../spec/std/sync.md#r-std-sync.atomic.new).
+pub struct Atomic[T < AtomicValue]:
+    # The value's bits: 8 bytes, 8-aligned, so either width's atomics
+    # reach it; a 4-byte `T` uses the low half (little-endian). Only the
+    # atomic calls below read or write it while a `&Atomic` is live
+    # (`module.rt.memory.store.shared`).
+    cell: u64
+
+impl[T < AtomicValue] !Copy for Atomic[T]
+
+## Every thread may hold and change an `Atomic`: it holds no counted buffer.
+## See [std-sync.atomic.send](../../spec/std/sync.md#r-std-sync.atomic.send).
+impl[T < AtomicValue] Send for Atomic[T]
+
+impl[T < AtomicValue] Sync for Atomic[T]
+
+# The read-modify-write operations, as `update` applies them.
+enum Rmw:
+    Swap
+    Add
+    Sub
+    And
+    Or
+    Xor
+
+impl[T < AtomicValue] Atomic[T]:
+    ## An atomic that holds `value`.
+    ## See [std-sync.atomic.new](../../spec/std/sync.md#r-std-sync.atomic.new).
+    pub fn new(value: T) -> Atomic[T]:
+        Atomic::[T] { cell: value.to_atomic_bits() }
+
+    ## The value now.
+    ## See [std-sync.atomic.load](../../spec/std/sync.md#r-std-sync.atomic.load).
+    pub fn load(&self, order: LoadOrdering) -> T:
+        T::from_atomic_bits(read::[T](address_of(&self.cell)))
+
+    ## Writes `value`.
+    ## See [std-sync.atomic.store](../../spec/std/sync.md#r-std-sync.atomic.store).
+    pub fn store(&self, value: T, order: StoreOrdering) -> void:
+        write::[T](address_of(&self.cell), value.to_atomic_bits())
+
+    ## Writes `value` and returns the value before.
+    ## See [std-sync.atomic.swap](../../spec/std/sync.md#r-std-sync.atomic.swap).
+    pub fn swap(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Swap, value)
+
+    ## Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+    ## See [std-sync.atomic.compare-exchange](../../spec/std/sync.md#r-std-sync.atomic.compare-exchange).
+    pub fn compare_exchange(
+        &self,
+        current: T,
+        new: T,
+        success: UpdateOrdering,
+        failure: LoadOrdering,
+    ) -> Result[T, T]:
+        at := address_of(&self.cell)
+        expected := current.to_atomic_bits()
+        bits := new.to_atomic_bits()
+        found := if !threaded():
+            before := read::[T](at)
+            if before == expected:
+                write::[T](at, bits)
+            before
+        else if wide::[T]():
+            atomic_compare_exchange_u64(at, expected, bits)
+        else:
+            u64(atomic_compare_exchange_u32(at, u32(expected), u32(bits)))
+        if found == expected: .Ok(current) else: .Err(T::from_atomic_bits(found))
+
+    ## Bitwise `&` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .And, value)
+
+    ## Bitwise `|` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Or, value)
+
+    ## Bitwise `^` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Xor, value)
+
+    ## The value, with no other holder left.
+    ## See [std-sync.atomic.into-inner](../../spec/std/sync.md#r-std-sync.atomic.into-inner).
+    pub fn into_inner(self) -> T:
+        T::from_atomic_bits(self.cell)
+
+impl[T < AtomicInt] Atomic[T]:
+    ## Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+    ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Add, value)
+
+    ## Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+    ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Sub, value)
+
+    ## Stores the larger of the value and `value`; returns the value before.
+    ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T:
+        let seen = self.load(.Relaxed)
+        while seen < value:
+            match self.compare_exchange(seen, value, .SeqCst, .Relaxed):
+                .Ok(_) => return seen
+                .Err(found) => seen = found
+        seen
+
+    ## Stores the smaller of the value and `value`; returns the value before.
+    ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T:
+        let seen = self.load(.Relaxed)
+        while seen > value:
+            match self.compare_exchange(seen, value, .SeqCst, .Relaxed):
+                .Ok(_) => return seen
+                .Err(found) => seen = found
+        seen
+
+# Whether `T` takes the 8-byte atomics: a constant of each instance.
+fn wide[T < AtomicValue]() -> bool:
+    size_of::[T]() == 8
+
+# Whether the program may start a thread, a constant of its build
+# (module.rt.thread.reachable). Without one, every operation below is a
+# plain load and store: no other thread can see a step in part.
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+# The cell at `at`, read as one step.
+fn read[T < AtomicValue](at: usize) -> u64:
+    if !threaded():
+        if wide::[T](): load_u64(at) else: u64(load_u32(at))
+    else if wide::[T]():
+        atomic_load_u64(at)
+    else:
+        u64(atomic_load_u32(at))
+
+# Writes `bits` to the cell at `at` as one step.
+fn write[T < AtomicValue](at: usize, bits: u64) -> void:
+    if !threaded():
+        if wide::[T]():
+            store_u64(at, bits)
+        else:
+            store_u32(at, u32(bits))
+    else if wide::[T]():
+        atomic_store_u64(at, bits)
+    else:
+        atomic_store_u32(at, u32(bits))
+
+# One read-modify-write of the cell at `at`, as one Wasm instruction of
+# `T`'s width; returns the value before.
+fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
+    bits := value.to_atomic_bits()
+    if !threaded():
+        old := read::[T](at)
+        write::[T](
+            at,
+            match op:
+                .Swap => bits
+                .Add => old.wrapping_add(bits)
+                .Sub => old.wrapping_sub(bits)
+                .And => old & bits
+                .Or => old | bits
+                .Xor => old ^ bits
+        )
+        return T::from_atomic_bits(old)
+    before := if wide::[T]():
+        match op:
+            .Swap => atomic_swap_u64(at, bits)
+            .Add => atomic_add_u64(at, bits)
+            .Sub => atomic_sub_u64(at, bits)
+            .And => atomic_and_u64(at, bits)
+            .Or => atomic_or_u64(at, bits)
+            .Xor => atomic_xor_u64(at, bits)
+    else:
+        narrow := u32(bits)
+        u64(
+            match op:
+                .Swap => atomic_swap_u32(at, narrow)
+                .Add => atomic_add_u32(at, narrow)
+                .Sub => atomic_sub_u32(at, narrow)
+                .And => atomic_and_u32(at, narrow)
+                .Or => atomic_or_u32(at, narrow)
+                .Xor => atomic_xor_u32(at, narrow)
+        )
+    T::from_atomic_bits(before)

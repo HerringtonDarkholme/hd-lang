@@ -1,0 +1,6 @@
+# test: fetch_add needs an integer Atomic, so an Atomic[bool] has none
+# Spec std/sync: std-sync.atomic.values, std-sync.atomic.add.
+use std.sync.Atomic
+
+fn flip(flag: &Atomic[bool]) -> bool:
+    flag.fetch_add(true, .Relaxed) # diagnostic: unsatisfied-trait-bound

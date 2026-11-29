@@ -505,7 +505,10 @@ Concurrent work uses `!` functions with `join!`, `race!` and `map_join!`. `std.t
 `s.spawn(fn() -> T: ...)` returns a `Handle`, `handle.join()` gives the value, and `background!(fn)` runs one
 closure and waits. A thread may borrow a `Sync` struct. A `List` is not `Sync` and cannot cross.
 `std.sync.Arc` shares an owned value between threads: `Arc::new(v)`, `a.clone()`, `a.get()`,
-`Arc::strong_count(&a)`, and `Weak` through `Arc::downgrade(&a)`.
+`Arc::strong_count(&a)`, and `Weak` through `Arc::downgrade(&a)`. `Atomic[T]` holds a `bool` or an integer that
+threads change through `&`: `Atomic::[u64]::new(0)`, `a.fetch_add(1, .Relaxed)`, `a.load(.Acquire)`,
+`a.store(v, .Release)`, `a.compare_exchange(old, new, .SeqCst, .Relaxed)`; a load takes no `.Release` and a store
+no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thread may reach.
 
 ```hd
 use std.sync.Arc

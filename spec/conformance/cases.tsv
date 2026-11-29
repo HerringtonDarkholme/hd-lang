@@ -7442,6 +7442,14 @@ std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	type	reject:unsat
 std/sync/arc/an-arc-is-never-wire.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.arc.send
 std/sync/arc/an-arc-of-a-sync-value-is-send-and-sync-as-a-part.hd	type	accept	std/sync.md#r-std-sync.arc.send
 std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.arc.send
+std/sync/atomic/each-atomic-step-returns-the-value-before-and-writes-its-result.hd	runtime	accept	std/sync.md#r-std-sync.atomic.load
+std/sync/atomic/threads-add-to-a-top-level-atomic-without-losing-a-step.hd	runtime	accept	std/sync.md#r-std-sync.atomic.step
+std/sync/atomic/a-load-may-not-release.hd	type	reject:unknown-variant	std/sync.md#r-std-sync.ordering.invalid
+std/sync/atomic/a-store-may-not-acquire.hd	type	reject:unknown-variant	std/sync.md#r-std-sync.ordering.invalid
+std/sync/atomic/a-failed-compare-exchange-may-not-release.hd	type	reject:unknown-variant	std/sync.md#r-std-sync.ordering.invalid
+std/sync/atomic/only-std-implements-atomic-value.hd	type	reject:sealed-trait-implementation	std/sync.md#r-std-sync.atomic.values
+std/sync/atomic/a-bool-atomic-has-no-arithmetic.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.atomic.add
+std/sync/atomic/an-atomic-holds-no-float.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.atomic.values
 std/thread/a-thread-borrows-a-reference-that-outlives-its-scope.hd	type	accept	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-thread-may-not-borrow-a-local-of-its-scopes-closure.hd	type	reject:local-reference-escapes	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-place-a-thread-borrows-is-not-written-before-its-scope-returns.hd	type	reject:conflicting-access	std/thread.md#r-std-thread.spawn.borrow

@@ -14,3 +14,24 @@ std.sync.Arc.try_unwrap  pub fn try_unwrap(this: Arc[T]) -> Result[T, Arc[T]]  -
 std.sync.Weak  pub struct Weak[T < ?Copy]  -- A reference to an `Arc`'s value that does not keep it alive.
 std.sync.Weak.upgrade  pub fn upgrade(&self) -> Arc[T]?  -- A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
 std.sync.Weak.clone  pub fn clone(&self) -> Weak[T]  -- Another `Weak` to the same value.
+std.sync.LoadOrdering  pub enum LoadOrdering  -- The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+std.sync.StoreOrdering  pub enum StoreOrdering  -- The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+std.sync.UpdateOrdering  pub enum UpdateOrdering  -- The ordering of an atomic read-modify-write: each of Rust's five.
+std.sync.AtomicValue  pub trait AtomicValue < Copy  -- A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+std.sync.AtomicValue.to_atomic_bits  fn to_atomic_bits(self) -> u64  -- The value's bits, as the low bits of a `u64`.
+std.sync.AtomicValue.from_atomic_bits  fn from_atomic_bits(bits: u64) -> Self  -- The value whose bits are the low bits of `bits`.
+std.sync.AtomicInt  pub trait AtomicInt < AtomicValue & Integer  -- An `AtomicValue` that is an integer. Sealed: only std implements it.
+std.sync.Atomic  pub struct Atomic[T < AtomicValue]  -- A `T` that threads read and change in one step each.
+std.sync.Atomic.new  pub fn new(value: T) -> Atomic[T]  -- An atomic that holds `value`.
+std.sync.Atomic.load  pub fn load(&self, order: LoadOrdering) -> T  -- The value now.
+std.sync.Atomic.store  pub fn store(&self, value: T, order: StoreOrdering) -> void  -- Writes `value`.
+std.sync.Atomic.swap  pub fn swap(&self, value: T, order: UpdateOrdering) -> T  -- Writes `value` and returns the value before.
+std.sync.Atomic.compare_exchange  pub fn compare_exchange(&self, current: T, new: T, success: UpdateOrdering, failure: LoadOrdering) -> Result[T, T]  -- Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+std.sync.Atomic.fetch_and  pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `&` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.fetch_or  pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `|` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.fetch_xor  pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `^` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.into_inner  pub fn into_inner(self) -> T  -- The value, with no other holder left.
+std.sync.Atomic.fetch_add  pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T  -- Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+std.sync.Atomic.fetch_sub  pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T  -- Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+std.sync.Atomic.fetch_max  pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T  -- Stores the larger of the value and `value`; returns the value before.
+std.sync.Atomic.fetch_min  pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T  -- Stores the smaller of the value and `value`; returns the value before.

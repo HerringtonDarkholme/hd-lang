@@ -44,7 +44,7 @@ item's full text and examples, run `hd doc std.time.sleep` inside any package.
 | `std.encoding.hex` | [encoding.hex.txt](encoding.hex.txt) | 2 | `hex_encode`, `hex_decode` |
 | `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |
 | `std.task` | [task.txt](task.txt) | 32 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
-| `std.sync` | [sync.txt](sync.txt) | 13 | `Arc`, `Weak` |
+| `std.sync` | [sync.txt](sync.txt) | 34 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic` |
 | `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
 | `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `FormError`, `Headers`, ... |
 | `std.url` | [url.txt](url.txt) | 8 | `Url`, `UrlError` |

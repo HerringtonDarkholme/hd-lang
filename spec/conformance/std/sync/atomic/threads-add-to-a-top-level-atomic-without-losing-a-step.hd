@@ -1,0 +1,26 @@
+# test: threads that add to a top-level Atomic and to one a scope's caller lends them lose no step, and a crossing closure reaches the top-level one
+# Spec std/sync: std-sync.atomic.step, std-sync.atomic.send, std-sync.atomic.add, std-sync.atomic.max. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+# expect-stdout: served 40000 local 40000 max 3
+use std.sync.Atomic
+use std.thread.{Scope, scope}
+
+SERVED := Atomic::[u64]::new(0)
+
+fn work(local: &Atomic[u32], highest: &Atomic[i32]) -> void:
+    scope(fn(s: &mut Scope) -> void:
+        for id in 0..4:
+            _ := s.spawn(fn() -> void:
+                for _ in 0..10000:
+                    _ := SERVED.fetch_add(1, .Relaxed)
+                    _ := local.fetch_add(1, .AcqRel)
+                _ := highest.fetch_max(id, .SeqCst)
+            )
+    )
+
+pub fn main() -> void $ Console:
+    local := Atomic::[u32]::new(0)
+    highest := Atomic::[i32]::new(-1)
+    work(&local, &highest)
+    println(
+        "served ${SERVED.load(.SeqCst)} local ${local.into_inner()} max ${highest.into_inner()}",
+    )
