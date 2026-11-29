@@ -86,6 +86,8 @@ parsetab.py
 tmp/
 temp/
 .cache/
+# A package's object-cache link, which hd creates next to its hd.toml.
+examples/*/cache/
 
 # Claude Code agent worktrees (the rest of .claude/ may be tracked)
 .claude/worktrees/
