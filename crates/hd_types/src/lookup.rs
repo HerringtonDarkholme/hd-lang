@@ -602,6 +602,17 @@ mod coverage_contracts {
     use std::sync::{Arc, OnceLock};
 
     #[test]
+    fn coverage_2441_empty_unit_context_has_no_tables_or_candidates() {
+        let context: &dyn UnitContext = &();
+        for unit in [0, 1, usize::MAX] {
+            assert!(context.get(unit).is_none());
+        }
+        for codes in [[None; 3], [Some(0), Some(1), Some(u64::MAX)]] {
+            assert!(context.units_at(codes).next().is_none());
+        }
+    }
+
+    #[test]
     fn borrowed_unit_context_keeps_sparse_published_tables_and_failed_units() {
         let slots: Vec<OnceLock<Option<Arc<UnitImpls>>>> =
             (0..5).map(|_| OnceLock::new()).collect();

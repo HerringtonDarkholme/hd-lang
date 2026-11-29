@@ -7896,7 +7896,7 @@ mod tests {
     }
 
     #[test]
-    fn answer_boundary_function_traits_reject_mismatched_input_result_and_row() {
+    fn coverage_2441_function_and_closure_traits_reject_mismatched_input_result_and_row() {
         use super::{Answer, FailReason};
         let gp = InternPool::new();
         let p = gp.types();
@@ -7944,32 +7944,48 @@ mod tests {
             body_memo: &mut body,
             global: &global,
         };
-        for trait_ in [decls.sealed.fn_trait, decls.sealed.fn_mut_trait] {
-            let solve = |cx: &mut SolveCx<'_>, args: &[Ty]| {
-                TableSolver
-                    .solve(
-                        cx,
-                        &implements(TraitRef {
-                            trait_,
-                            self_ty: f,
-                            args: p.list(args),
-                        }),
-                        &mut Fuel::new(100),
-                    )
-                    .expect("function trait query")
-            };
-            assert!(matches!(
-                solve(&mut cx, &[input, Ty::BOOL, empty_row]),
-                Answer::Holds { .. }
-            ));
-            for args in [
-                [tuple(p, &[Ty::STRING], None), Ty::BOOL, empty_row],
-                [input, Ty::STRING, empty_row],
-                [input, Ty::BOOL, wrong_row],
-            ] {
-                assert!(
-                    matches!(solve(&mut cx, &args), Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
-                );
+        let closure = |writes| {
+            p.intern_ty(&TyData::Closure {
+                item: DefId::from_raw(104),
+                sub: 0,
+                args: TyList::EMPTY,
+                sig: f,
+                captures: p.list(&[Ty::I32]),
+                writes,
+            })
+        };
+        for (self_ty, writes) in [(f, false), (closure(false), false), (closure(true), true)] {
+            for trait_ in [decls.sealed.fn_trait, decls.sealed.fn_mut_trait] {
+                let solve = |cx: &mut SolveCx<'_>, args: &[Ty]| {
+                    TableSolver
+                        .solve(
+                            cx,
+                            &implements(TraitRef {
+                                trait_,
+                                self_ty,
+                                args: p.list(args),
+                            }),
+                            &mut Fuel::new(100),
+                        )
+                        .expect("function trait query")
+                };
+                let answer = solve(&mut cx, &[input, Ty::BOOL, empty_row]);
+                if writes && trait_ == decls.sealed.fn_trait {
+                    assert!(
+                        matches!(answer, Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
+                    );
+                } else {
+                    assert!(matches!(answer, Answer::Holds { .. }));
+                }
+                for args in [
+                    [tuple(p, &[Ty::STRING], None), Ty::BOOL, empty_row],
+                    [input, Ty::STRING, empty_row],
+                    [input, Ty::BOOL, wrong_row],
+                ] {
+                    assert!(
+                        matches!(solve(&mut cx, &args), Answer::Fails(ref info) if info.reason == FailReason::NoImpl)
+                    );
+                }
             }
         }
     }

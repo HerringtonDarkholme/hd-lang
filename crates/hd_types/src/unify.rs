@@ -1394,6 +1394,48 @@ mod tests {
     }
 
     #[test]
+    fn coverage_2441_closure_instances_unify_arguments_and_signatures_by_identity() {
+        let (global, local) = (InternPool::new(), LocalPool::new());
+        let pool = Types::with_local(&global, &local);
+        let mut table = InferTable::default();
+        let argument = table.fresh(pool, VarKind::General);
+        let result = table.fresh(pool, VarKind::General);
+        let signature = |result| {
+            pool.intern_ty(&TyData::Fn {
+                params: pool.list(&[Ty::I32]),
+                result,
+                row: RowId::EMPTY,
+                suspends: false,
+                inputs: Inputs::Fixed,
+                deps: crate::FnDeps::NONE,
+            })
+        };
+        let closure = |item, sub, argument, result| {
+            pool.intern_ty(&TyData::Closure {
+                item: hd_base::DefId::from_raw(item),
+                sub,
+                args: pool.list(&[argument]),
+                sig: signature(result),
+                captures: pool.list(&[argument]),
+                writes: false,
+            })
+        };
+        let pending = closure(1, 2, argument, result);
+        let concrete = closure(1, 2, Ty::I32, Ty::BOOL);
+        assert_eq!(table.unify(pool, pending, concrete), Ok(()));
+        assert_eq!(table.shallow(pool, argument), Ty::I32);
+        assert_eq!(table.shallow(pool, result), Ty::BOOL);
+        for other in [
+            closure(1, 2, Ty::STRING, Ty::BOOL),
+            closure(1, 2, Ty::I32, Ty::STRING),
+            closure(2, 2, Ty::I32, Ty::BOOL),
+            closure(1, 3, Ty::I32, Ty::BOOL),
+        ] {
+            assert!(table.unify(pool, concrete, other).is_err());
+        }
+    }
+
+    #[test]
     fn unification_at_depth_1000_fits_a_small_stack() {
         std::thread::Builder::new()
             .stack_size(96 << 10)

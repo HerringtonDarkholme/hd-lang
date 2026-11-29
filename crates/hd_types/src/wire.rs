@@ -316,9 +316,8 @@ impl<'a> TableWriter<'a> {
     fn walk_from(&mut self, base: usize) -> StageResult<u32> {
         let mut last = NONE;
         while self.walk.len() > base {
-            let Some((u, expanded)) = self.walk.pop() else {
-                break;
-            };
+            // ruled out: the loop condition proves a pending entry above `base`.
+            let (u, expanded) = self.walk.pop().expect("pending type walk entry");
             if self.ty_index.contains_key(&u.0) {
                 continue;
             }
