@@ -14270,9 +14270,11 @@ impl LayoutEnv for Env<'_> {
     /// ownership passes, which add captures (a pointer's loan counter):
     /// each capture's type at the closure's arguments, a shared one's cell
     /// as `*mut T` and a frame cell's slot as `&mut T`, after an `i32` for
-    /// the code's table slot. While that
-    /// body is being owned, its passes see the signature's function value,
-    /// which counts as the tuple does; nothing is kept until it is owned.
+    /// the code's table slot. Ownership work (`own::OwnWork`) sees the
+    /// signature's function value, which counts as the tuple does: the
+    /// creator's own passes run before its tuple exists, and an answer
+    /// that changed once the creator was owned would change a walk's
+    /// output with what another thread owned first (#2485).
     ///
     /// A generic item's closure (`args` not empty) keeps the function
     /// value. Only a fixture build owns the generic body; a program owns
@@ -14284,6 +14286,9 @@ impl LayoutEnv for Env<'_> {
     /// from its instance's own body.
     /// Cost: one pass over the body per closure type, memoized.
     fn closure_repr(&self, t: Ty) -> Option<Ty> {
+        if own::OwnWork::active() {
+            return None;
+        }
         if let Some(known) = lock(&self.p.closure_reprs).get(&t) {
             return *known;
         }
