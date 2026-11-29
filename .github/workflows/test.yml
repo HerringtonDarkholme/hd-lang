@@ -644,7 +644,9 @@ jobs:
           - os: macos-latest
             cargo-config: ""
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # A green run takes 9 to 13 minutes. A hung test held this job for its
+    # full 30 minutes (run 46247631554), so a hang now stops at 20.
+    timeout-minutes: 20
     steps:
       - name: Check out
         uses: actions/checkout@v5
