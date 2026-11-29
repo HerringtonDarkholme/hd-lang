@@ -142,6 +142,44 @@ fn static_bytes_and_vtables_are_shared_by_content() {
     assert_ne!(m.vtable(vec![host()]), v);
 }
 
+/// A partial vtable word cannot become a table-slot relocation.
+#[test]
+fn unaligned_vtable_words_stay_loads_while_aligned_slots_fold() {
+    use hd_base::SliceSort as _;
+    use hd_wasm::testing::module::{HEAP, Ins, mem};
+    use hd_wasm::testing::op::Op;
+    let mut module = Module::default();
+    module.facts_mut().optimized = true;
+    let target = Sym::Inst(Hash128(200));
+    let mut function = module.func("target", vec![], vec![Val::I32]);
+    function.i32(7);
+    module.define(target.clone(), function);
+    let table = module.vtable(vec![target]);
+    for offset in 0..4u64 {
+        let name = format!("word_{offset}");
+        let key = Sym::Inst(Hash128(201 + u128::from(offset)));
+        let mut function = module.func(&name, vec![], vec![Val::I32]);
+        function.push(Ins::VTable(table));
+        function.op(Op::I32Load(mem(HEAP, offset, 2)));
+        module.define(key.clone(), function);
+        module.export(&name, key);
+    }
+    let wasm = module.finish().expect("vtable reads encode");
+    validate(&wasm);
+    let mut loads = Vec::new();
+    for payload in wasmparser::Parser::new(0).parse_all(&wasm) {
+        if let wasmparser::Payload::CodeSectionEntry(body) = payload.expect("payload") {
+            for operation in body.get_operators_reader().expect("operators") {
+                if let wasmparser::Operator::I32Load { memarg } = operation.expect("operator") {
+                    loads.push(memarg.offset);
+                }
+            }
+        }
+    }
+    loads.sort_stable();
+    assert_eq!(loads, [1, 2, 3]);
+}
+
 /// Cost Model (#1553): requesting n distinct vtables, then each again,
 /// compares O(n) tables, not one per earlier table, and a request for a
 /// table already built returns the first one.
