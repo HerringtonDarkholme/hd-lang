@@ -1394,4 +1394,6 @@ std/io.md	6	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
 std/fs.md	12	complete	-
+std/url.md	2	complete	-
 std/path.md	3	complete	std/path/pure-path-dialects/pure-path-example.hd
+std/url.md	3	complete	-

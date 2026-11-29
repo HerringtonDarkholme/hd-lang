@@ -55,6 +55,33 @@ fn decoded_path(text: string) -> Result[string, UrlError]:
 
 > **Why.** URI references are independent of HTTP, and decoding must retain encoded separator identity through `raw_path`.
 
+## Component Encoding
+
+```hd
+use std.url.{UrlComponent, UrlError, encode_component, decode_component}
+
+fn route_segment(name: string) -> string:
+    encode_component(name, .PathSegment)
+
+fn read_component(text: string) -> Result[string, UrlError]:
+    decode_component(text)
+```
+
+1. r[std-url.component.kind] `std.url` exports `UrlComponent` with variants `Path`, `PathSegment`, `Query`, and `Fragment`, implementing `Eq` and `Debug`.
+2. r[std-url.component.encode] `std.url.encode_component(text: string, component: UrlComponent) -> string` percent-encodes the UTF-8 bytes of text for the required component.
+3. r[std-url.component.unreserved] Every component retains ASCII letters, digits, `-`, `.`, `_`, and `~` unchanged.
+4. r[std-url.component.segment-query] `PathSegment` and `Query` encode every other byte; `Query` represents one name or value, not a complete query string.
+5. r[std-url.component.path-delimiters] `Path` also retains `!`, `$`, `&`, `'`, `(`, `)`, `*`, `+`, `,`, `;`, `=`, `/`, `:`, and `@`.
+6. r[std-url.component.fragment-delimiters] `Fragment` retains the same bytes as `Path`, and also `?`.
+7. r[std-url.component.escape] Each encoded byte becomes `%` followed by two uppercase hexadecimal digits; literal `%` is encoded even before valid hexadecimal digits.
+8. r[std-url.component.decode] `std.url.decode_component(text: string) -> Result[string, UrlError]` strictly decodes percent escapes as UTF-8, returning the resulting text in `Ok`.
+9. r[std-url.component.decode-plus] Decoding retains a literal `+` unchanged and decodes escaped delimiters and NUL as data.
+10. r[std-url.component.error-offset] Invalid or incomplete escapes and invalid decoded UTF-8 return `UrlError.InvalidEncoding(text, offset)`, with the original input and its offending byte offset.
+11. r[std-url.component.pure] Both functions are pure, need no requirement, and neither parse a URL nor normalize a path.
+12. r[std-url.component.linear] Encoding and decoding take time linear in the input byte length and do no work when unused.
+
+> **Why.** The required component prevents a path segment from introducing `/`, while strict decoding keeps data separate from form decoding's `+` rule.
+
 ## Typed Queries
 
 Typed query values use the [shared query and form codec](http.md#typed-query-and-form-values) and its `std.http.FormError`.
@@ -79,3 +106,28 @@ Typed query values use the [shared query and form codec](http.md#typed-query-and
 5. r[std-url.url-error.display-user-info] For user-info input, the Invalid error omits credentials from Display and recommends using the Authorization header.
 6. r[std-url.url-error.encoding-display] `InvalidEncoding(text, offset)` displays `invalid URL encoding at byte OFFSET`.
 
+
+## Path Segments
+
+```hd
+use std.url.Url
+
+fn append(target: &mut Url, name: string) -> List[string]:
+    target.push_segment(name)
+    target.path_segments()
+```
+
+1. r[std-url.segment.push] `Url.push_segment(&mut self, text: string) -> void` appends one decoded segment, encoding it with `PathSegment`.
+2. r[std-url.segment.dot-data] Dot-only segments `.` and `..` are written as `%2E` and `%2E%2E`, so resolution retains them as data.
+3. r[std-url.segment.effective-path] Both segment helpers use the effective escaped path selected by Display, including its fallback after public field edits.
+4. r[std-url.segment.separator] Appending adds one `/` before the segment unless the existing path is empty or exactly `/`.
+5. r[std-url.segment.authority-root] Appending to an empty path with an authority first adds `/`.
+6. r[std-url.segment.preserve-empty] Appending preserves existing trailing empty segments except the root `/`, so `/a/` plus `b` becomes `/a//b`.
+7. r[std-url.segment.synchronize] Appending updates both `path` and `raw_path`, leaving scheme, authority, query and fragment unchanged.
+8. r[std-url.segment.list] `Url.path_segments(&self) -> List[string]` splits the effective escaped path on literal `/` before decoding each segment.
+9. r[std-url.segment.leading-root] Segment listing removes exactly one leading root separator, so `/a%2Fb/c` gives `["a/b", "c"]`.
+10. r[std-url.segment.empty] An empty path gives `[]`, and the root `/` gives `[""]`.
+11. r[std-url.segment.list-empty] Segment listing retains every other empty segment, including trailing empties.
+12. r[std-url.segment.pure-linear] Both helpers are pure, need no requirement, and take time linear in the path and segment byte lengths.
+
+> **Why.** Splitting before decoding retains encoded separator identity, while lossless empty segments and escaped dots prevent accidental navigation.

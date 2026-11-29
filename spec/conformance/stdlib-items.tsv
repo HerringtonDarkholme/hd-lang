@@ -138,6 +138,9 @@ std.thread	std/thread.md#scope
 std.host.Signal	std/host.md#signals
 std.host.Signals	std/host.md#signals
 std.host.ScriptedSignals	std/host.md#signals
+std.url.UrlComponent	std/url.md#component-encoding
+std.url.encode_component	std/url.md#component-encoding
+std.url.decode_component	std/url.md#component-encoding
 std.console.TerminalSize	std/console.md#terminal-streams
 std.console.terminal_size	std/console.md#terminal-streams
 std.console.eprint	std/console.md#standard-error
@@ -146,3 +149,5 @@ std.host.current_dir	std/host.md#system-reads
 std.host.current_exe	std/host.md#system-reads
 std.path.posix	std/path.md#pure-path-dialects
 std.path.windows	std/path.md#pure-path-dialects
+std.url.Url.push_segment	std/url.md#path-segments
+std.url.Url.path_segments	std/url.md#path-segments

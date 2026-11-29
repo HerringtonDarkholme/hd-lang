@@ -1,0 +1,42 @@
+# Rules: std-url.segment.push, std-url.segment.dot-data, std-url.segment.effective-path, std-url.segment.separator, std-url.segment.authority-root, std-url.segment.preserve-empty, std-url.segment.synchronize, std-url.segment.list, std-url.segment.leading-root, std-url.segment.empty, std-url.segment.list-empty, std-url.segment.pure-linear.
+use std.url.Url
+
+tests:
+    it("segment helpers preserve boundaries and encoded data"):
+        for (text, expected) in [
+            ("", []),
+            ("/", [""]),
+            ("/a%2Fb/c", ["a/b", "c"]),
+            ("/a//b/", ["a", "", "b", ""]),
+            ("//host///a/", ["", "", "a", ""]),
+            ("a+b/%E9%9B%AA", ["a+b", "雪"]),
+        ]:
+            url := Url::parse(text).expect("valid reference")
+            assert_equal(url.path_segments(), expected)
+        for (base, segment, expected) in [
+            ("", "b", "b"),
+            ("/", "b", "/b"),
+            ("/a/", "b", "/a//b"),
+            ("//host", "b", "//host/b"),
+            ("https://host/a?x=y#f", "a/b", "https://host/a/a%2Fb?x=y#f"),
+            ("a%2Fb", "%2F", "a%2Fb/%252F"),
+            ("/", ".", "/%2E"),
+            ("/", "..", "/%2E%2E"),
+            ("/a/", "", "/a//"),
+            ("/", "雪 +", "/%E9%9B%AA%20%2B"),
+        ]:
+            let mut url = Url::parse(base).expect("valid reference")
+            url.push_segment(segment)
+            assert_equal(url.to_string(), expected)
+            assert_equal(url.path_segments().last(), .Some(segment))
+        let mut edited = Url::parse("/old").expect("valid reference")
+        edited.path = "/new?path"
+        assert_equal(edited.path_segments(), ["new?path"])
+        edited.push_segment("a/b")
+        assert_equal(edited.to_string(), "/new%3Fpath/a%2Fb")
+        assert_equal(edited.path, "/new?path/a/b")
+        assert_equal(edited.path_segments(), ["new?path", "a/b"])
+        dots := Url::parse("https://host/a").expect("valid reference")
+        let mut child = dots
+        child.push_segment("..")
+        assert_equal(child.resolve("b").map(fn(url): url.to_string()), .Ok("https://host/a/b"))
