@@ -1,0 +1,5 @@
+hd> use std.path.{Path, absolute}
+hd> absolute(Path("never-created/../child")).expect("absolute").is_absolute()
+true : bool
+hd> absolute(Path("")).is_err()
+true : bool

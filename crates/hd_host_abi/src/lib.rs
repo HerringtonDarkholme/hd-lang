@@ -491,6 +491,13 @@ pub static TABLE: &[HostTrait] = &[
                 Wait::Never,
                 Some(ResourceArg::SysName),
             ),
+            m(
+                "absolute",
+                &[B("Path")],
+                B("Result[Path, HostError]"),
+                Wait::Never,
+                Some(ResourceArg::SysName),
+            ),
         ],
     },
     HostTrait {

@@ -1,0 +1,55 @@
+# test: absolute paths use the selected Sys fake and preserve lexical platform rules.
+# Spec: std-path.absolute.decl, std-host.sys.absolute, std-host.sys.absolute.scripted.
+use std.host.{Sys, ScriptedSys, HostError}
+use std.path.{Path, absolute}
+
+tests:
+    it("POSIX resolution keeps parent components without accessing a filesystem"):
+        $.with(Sys=ScriptedSys::new({ "current_dir": "/work/λ space" })):
+            for (input, expected) in [
+                (".", "/work/λ space"),
+                ("a/../b/", "/work/λ space/a/../b/"),
+                ("/a//./b/../", "/a/b/../"),
+                ("//server//share/", "//server/share/"),
+                ("///a", "/a"),
+                ("a\\b", "/work/λ space/a\\b"),
+                ("a\0b", "/work/λ space/a\0b"),
+            ]:
+                assert_equal(absolute(Path(input)), .Ok(Path(expected)))
+
+    it("Windows resolution uses the mapped drive directories and explicit root default"):
+        $.with(
+            Sys=ScriptedSys::new(
+                {
+                    "os": "windows",
+                    "current_dir": "C:\\work\\λ space",
+                    "current_dir:D": "D:\\saved",
+                },
+            ),
+        ):
+            for (input, expected) in [
+                (".", "C:\\work\\λ space"),
+                ("a/../b/", "C:\\work\\λ space\\b"),
+                ("\\child", "C:\\child"),
+                ("c:notes", "C:\\work\\λ space\\notes"),
+                ("D:notes", "D:\\saved\\notes"),
+                ("E:notes", "E:\\notes"),
+                ("D:/a/../b", "D:\\b"),
+                ("\\\\server\\share\\a\\..\\b", "\\\\server\\share\\b"),
+                ("\\\\?\\C:\\a\\..\\b", "\\\\?\\C:\\a\\..\\b"),
+            ]:
+                assert_equal(absolute(Path(input)), .Ok(Path(expected)))
+
+    it("absolute input does not need a mapped current directory"):
+        $.with(Sys=ScriptedSys::new({})):
+            assert_equal(absolute(Path("/a/../b")), .Ok(Path("/a/../b")))
+            assert_equal(absolute(Path("relative")), .Err(HostError.Unsupported("absolute")))
+            assert_equal(
+                absolute(Path("")),
+                .Err(HostError.Other("cannot make an empty path absolute")),
+            )
+        $.with(Sys=ScriptedSys::new({ "current_dir": "relative" })):
+            assert_equal(
+                absolute(Path("a")),
+                .Err(HostError.InvalidValue("current_dir", "expected an absolute directory")),
+            )

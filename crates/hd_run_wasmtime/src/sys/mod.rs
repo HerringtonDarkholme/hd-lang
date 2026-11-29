@@ -49,6 +49,12 @@ pub(crate) fn call(
         Id::SysCurrentDir | Id::SysCurrentExe => {
             Ret::encoded(platform::location(method.name, caller.data_mut()))
         }
+        Id::SysAbsolute => {
+            let bytes = crate::host::bytes(caller, int_arg(params, 0)?)?;
+            let path =
+                <crate::abi::Path as crate::codec::Wire>::dec(&mut crate::codec::Dec::new(&bytes))?;
+            Ret::encoded(platform::absolute(&path.0, caller.data_mut()))
+        }
         Id::ArgsProgram => Ret::value(&caller.data().program),
         Id::ArgsList => Ret::value(&caller.data().args),
         Id::EnvGet => env::get(caller, params)?,

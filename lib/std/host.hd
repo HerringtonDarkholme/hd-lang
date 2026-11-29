@@ -10,8 +10,8 @@ use std.meta.{Facts, Member, VariantInfo}
 use std.rt.{WaitCell, wait_cell}
 use std.text.Parse
 use std.path.Path
-use std.path.posix
-use std.path.windows
+use std.path_posix_internal as posix
+use std.path_windows_internal as windows
 
 ## A portable operating-system notification.
 ## See [std-host.signal.decl](../../spec/std/host.md#r-std-host.signal.decl).
@@ -273,7 +273,7 @@ impl Env for ScriptedEnv:
         found
 
 ## The host capability to read system facts and instance locations.
-## See [std-host.sys.locations-decl](../../spec/std/host.md#r-std-host.sys.locations-decl).
+## See [std-host.sys.absolute-decl](../../spec/std/host.md#r-std-host.sys.absolute-decl).
 pub trait Sys:
     fn os(self) -> Result[string, HostError]
     fn arch(self) -> Result[string, HostError]
@@ -283,6 +283,8 @@ pub trait Sys:
         .Err(.Unsupported("current_dir"))
     fn current_exe(self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_exe"))
+    fn absolute(self, path: Path) -> Result[Path, HostError]:
+        .Err(.Unsupported("absolute"))
 
 ## Returns the guest instance's logical working directory.
 ## See [std-host.locations.current-dir](../../spec/std/host.md#r-std-host.locations.current-dir).
@@ -349,18 +351,55 @@ fn user_directory_root(name: string, windows_os: bool) -> Result[Path?, HostErro
             .Ok(.Some(path))
         _ => .Ok(.None)
 
-## The deterministic Sys provider: every read answers from a map.
+## The deterministic Sys provider: mapped facts and lexical absolute resolution.
 ## See [std-host.sys.map.decl](../../spec/std/host.md#r-std-host.sys.map.decl).
 pub struct ScriptedSys:
     values: Map[string, string]
 
 impl ScriptedSys:
-    ## Returns the provider whose methods read the value of the key that is the method's name.
-    ## See [std-host.sys.map.new](../../spec/std/host.md#r-std-host.sys.map.new).
+    ## Returns the provider whose fact and location getters read their matching method-name keys.
+    ## See [std-host.sys.map.reads](../../spec/std/host.md#r-std-host.sys.map.reads).
     pub fn new(values: Map[string, string]) -> ScriptedSys:
         ScriptedSys { values: values }
 
 impl Sys for ScriptedSys:
+    fn absolute(self, path: Path) -> Result[Path, HostError]:
+        text := string(path)
+        if text.is_empty():
+            return .Err(.Other("cannot make an empty path absolute"))
+        on_windows := self.values.get("os") == .Some("windows")
+        if !on_windows:
+            if posix.is_absolute(path):
+                return .Ok(posix.absolute_at(path, Path("")))
+            base := self.values.get("current_dir")
+                .map(fn(value): Path(value))
+                .ok_or(HostError.Unsupported("absolute"))?
+            if !posix.is_absolute(base):
+                return .Err(.InvalidValue("current_dir", "expected an absolute directory"))
+            return .Ok(posix.absolute_at(path, base))
+        head := windows.prefix(text)
+        if head.end > 0 && head.rooted:
+            return .Ok(if head.verbatim: path else: windows.normalize(path))
+        let base = self.values.get("current_dir")
+            .map(fn(value): Path(value))
+            .ok_or(HostError.Unsupported("absolute"))?
+        let part = text
+        let key = "current_dir"
+        if head.disk && !head.rooted:
+            drive := text.slice(0, 1).upper()
+            current := windows.prefix(string(base))
+            same_drive := (
+                current.disk
+                && string(base).slice(current.end - 2, current.end - 1).upper() == drive
+            )
+            if !same_drive:
+                key = "current_dir:$drive"
+                base = Path(self.values.get(key).unwrap_or("$drive:\\"))
+            part = text.slice(head.end, text.len())
+        if !windows.is_absolute(base):
+            return .Err(.InvalidValue(key, "expected an absolute directory"))
+        .Ok(windows.normalize(windows.join(base, part)))
+
     fn current_dir(self) -> Result[Path, HostError]:
         self.values.get("current_dir")
             .map(fn(text): Path(text))

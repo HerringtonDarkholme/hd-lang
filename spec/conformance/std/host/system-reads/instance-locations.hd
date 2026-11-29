@@ -1,7 +1,7 @@
 # test: instance location helpers use their scoped Sys provider and preserve results.
 # Spec: std-host.locations.current-dir, std-host.locations.current-exe.
 use std.host.{Sys, HostError, ScriptedSys, current_dir, current_exe}
-use std.path.Path
+use std.path.{Path, absolute}
 
 struct ExistingSys: pass
 
@@ -30,6 +30,8 @@ impl Sys for DeniedSys:
         .Err(.NotGranted("current_dir"))
     fn current_exe(self) -> Result[Path, HostError]:
         .Err(.Other("launcher error"))
+    fn absolute(self, path: Path) -> Result[Path, HostError]:
+        .Err(.Other("resolver error"))
 
 tests:
     it("scripted locations preserve path text independently of host dialect"):
@@ -44,10 +46,12 @@ tests:
 
     it("old providers keep their explicit unsupported defaults"):
         $.with(Sys=ExistingSys {}):
+            assert_equal(absolute(Path("a")), .Err(HostError.Unsupported("absolute")))
             assert_equal(current_dir(), .Err(HostError.Unsupported("current_dir")))
             assert_equal(current_exe(), .Err(HostError.Unsupported("current_exe")))
 
     it("helpers return provider errors unchanged"):
         $.with(Sys=DeniedSys {}):
+            assert_equal(absolute(Path("a")), .Err(HostError.Other("resolver error")))
             assert_equal(current_dir(), .Err(HostError.NotGranted("current_dir")))
             assert_equal(current_exe(), .Err(HostError.Other("launcher error")))

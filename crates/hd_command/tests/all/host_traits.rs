@@ -250,7 +250,7 @@ fn a_sleep_past_the_timeout_fails_the_case() {
 
 const SYS_PROGRAM: &str = include_str!("programs/host_traits/sys_program.hd");
 
-/// `Sys` (`std-host.sys.*`, `cli.cap.scope.sys`): the host's operating system
+/// `Sys` (`std-host.sys.*`, `cli.cap.scope.sys-method-name`): the host's operating system
 /// and architecture by std's names, its host name and processor count;
 /// a grant names the methods it covers, and another method returns
 /// `NotGranted` with its name.

@@ -7567,6 +7567,8 @@ lang/requirements/suspending-functions/by-value-receiver-waits-through-a-field.h
 std/fs/memory-file-system/explicit-path-dialects.hd	runtime	accept	std/fs.md#memory-file-system
 std/path/path-operations/runtime-host-dialect.hd	runtime	accept	std/path.md#path-operations
 std/fs/memory-file-system/provider-entry-names.hd	runtime	accept	std/fs.md#file-system-errors
+std/path/path-operations/absolute-paths.hd	runtime	accept	std/path.md#r-std-path.absolute.decl
+std/path/path-operations/absolute-without-sys.hd	type	reject:missing-requirement	std/path.md#r-std-path.absolute.decl
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

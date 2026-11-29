@@ -1,3 +1,5 @@
+use std.path.Path
+
 # Shared Windows prefix/component parser; private to the std root facade.
 # Follows Rust std windows_prefix; this is the sole parser used by paths and MemoryFs.
 pub struct Prefix:
@@ -69,3 +71,153 @@ pub fn parts(text: string, head: Prefix) -> List[string]:
 pub fn prefix_key(text: string, head: Prefix) -> string:
     raw := text.slice(0, head.end)
     if head.disk: raw.upper() else if head.verbatim: raw else: raw.replace("/", "\\")
+
+fn same_root(left: string, right: string, a: Prefix, b: Prefix) -> bool:
+    a.rooted == b.rooted && a.verbatim == b.verbatim && prefix_key(left, a) == prefix_key(right, b)
+
+pub fn is_absolute(path: Path) -> bool:
+    head := prefix(string(path))
+    head.end > 0 && head.rooted
+
+pub fn join(path: Path, part: string) -> Path:
+    text := string(path)
+    other := prefix(part)
+    if other.end > 0 || text == "":
+        return Path(part)
+    head := prefix(text)
+    if head.verbatim && part != "":
+        let mut kept = if other.rooted: [] else: parts(text, head)
+        append_clean(&mut kept, parts(part, other), true)
+        return Path(text.slice(0, head.end) + "\\" + kept.join("\\"))
+    if other.rooted:
+        return Path(text.slice(0, head.end) + part)
+    bytes := text.to_utf8()
+    boundary := (if (
+        separator(bytes[bytes.len() - 1], head.verbatim)
+        || (head.disk && !head.verbatim && text.len() == head.end)
+    ):
+        ""
+    else:
+        "\\")
+    Path(text + boundary + part)
+
+pub fn parent(path: Path) -> Path?:
+    text := string(path)
+    head := prefix(text)
+    pieces := parts(text, head)
+    if pieces.is_empty():
+        return .None
+    body := pieces.take(pieces.len() - 1).join("\\")
+    .Some(Path(text.slice(0, head.end) + (if head.rooted: "\\" else: "") + body))
+
+pub fn file_name(path: Path) -> string?:
+    text := string(path)
+    head := prefix(text)
+    name := parts(text, head).last()?
+    if name == "." || name == "..": .None else: .Some(name)
+
+fn extension_dot(name: string) -> usize?:
+    at := name.rfind(".")?
+    if at > 0: .Some(at) else: .None
+
+pub fn extension(path: Path) -> string?:
+    name := file_name(path)?
+    at := extension_dot(name)?
+    .Some(name.slice(at + 1, name.len()))
+
+pub fn file_stem(path: Path) -> string?:
+    name := file_name(path)?
+    .Some(name.slice(0, extension_dot(name).unwrap_or(name.len())))
+
+pub fn with_extension(path: Path, value: string) -> Path:
+    let .Some(name) = file_name(path) else:
+        return path
+    text := string(path)
+    spans := ranges(text, prefix(text))
+    end := spans[spans.len() - 1]._1
+    stem_end := extension_dot(name).unwrap_or(name.len())
+    kept := text.slice(0, end - (name.len() - stem_end))
+    Path(if value == "": kept else: kept + "." + value)
+
+fn cleaned(text: string, head: Prefix) -> List[string]:
+    let mut kept: List[string] = []
+    append_clean(&mut kept, parts(text, head), head.rooted)
+    kept
+
+fn append_clean(kept: &mut List[string], pieces: List[string], rooted: bool) -> void:
+    for part in pieces:
+        if part == ".":
+            continue
+        if part == "..":
+            match kept.last():
+                .Some(last) =>
+                    if last != ".." && last != ".":
+                        _ := kept.pop()
+                        continue
+                .None => pass
+            if rooted:
+                continue
+        kept.push(part)
+
+# Go filepathlite.postClean protects a relative first component containing
+# a colon, so removing a/.. does not turn a/../c:x into a drive path.
+fn relative_text(body: string) -> string:
+    first := body.slice(0, body.find("\\").unwrap_or(body.len()))
+    if first.contains(":"): ".\\" + body else: body
+
+pub fn normalize(path: Path) -> Path:
+    text := string(path)
+    head := prefix(text)
+    body := cleaned(text, head).join("\\")
+    raw_prefix := text.slice(0, head.end)
+    canonical_prefix := if head.verbatim: raw_prefix else: raw_prefix.replace("/", "\\")
+    root := canonical_prefix + (if head.rooted: "\\" else: "")
+    result := root + (if body == "" && !head.rooted: "." else: body)
+    if head.end == 0:
+        if !head.rooted:
+            return Path(relative_text(result))
+        if result.starts_with("\\??\\"):
+            return Path("\\." + result)
+    Path(result)
+
+pub fn strip_prefix(path: Path, base: Path) -> Path?:
+    text := string(path)
+    origin := string(base)
+    if origin == "":
+        return .Some(path)
+    head := prefix(text)
+    base_head := prefix(origin)
+    if !same_root(text, origin, head, base_head):
+        return .None
+    spans := ranges(text, head)
+    before := parts(origin, base_head)
+    if before.len() > spans.len():
+        return .None
+    for index in 0..before.len():
+        span := spans[index]
+        if text.slice(span._0, span._1) != before[index]:
+            return .None
+    if before.len() == spans.len():
+        return .Some(Path(""))
+    .Some(Path(text.slice(spans[before.len()]._0, spans[spans.len() - 1]._1)))
+
+pub fn relative_to(path: Path, base: Path) -> Path?:
+    text := string(path)
+    origin := string(base)
+    head := prefix(text)
+    base_head := prefix(origin)
+    if !same_root(text, origin, head, base_head):
+        return .None
+    target := cleaned(text, head)
+    before := cleaned(origin, base_head)
+    let common = 0
+    while common < target.len() && common < before.len() && target[common] == before[common]:
+        common += 1
+    let mut tail: List[string] = []
+    for index in common..before.len():
+        if before[index] == "..":
+            return .None
+        tail.push("..")
+    for index in common..target.len():
+        tail.push(target[index])
+    .Some(Path(relative_text(if tail.is_empty(): "." else: tail.join("\\"))))

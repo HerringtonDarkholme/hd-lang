@@ -1,0 +1,6 @@
+run: hd main.hd --cap Env=false --cap FsRead=false --cap FsWrite=false
+stdout: absolute paths match
+run: hd main.hd --cap Sys=absolute -- only
+stdout: absolute allowed alone
+run: hd main.hd --cap Sys=os -- denied
+stdout: absolute refused

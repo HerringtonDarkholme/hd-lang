@@ -1,0 +1,6 @@
+# test: absolute path resolution requires a covering Sys provider.
+# Spec: std-path.absolute.decl.
+use std.path.{Path, absolute}
+
+pub fn main() -> void:
+    _ := absolute(Path("child")) # diagnostic: missing-requirement

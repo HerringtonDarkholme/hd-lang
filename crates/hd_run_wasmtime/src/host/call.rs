@@ -55,6 +55,7 @@ fn host(
         | Id::SysCpuCount
         | Id::SysCurrentDir
         | Id::SysCurrentExe
+        | Id::SysAbsolute
         | Id::RandomNextU64
         | Id::RandomFill
         | Id::ArgsProgram

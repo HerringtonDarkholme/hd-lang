@@ -755,6 +755,12 @@ export const METHODS = {
       params: [],
       result: result(Path, HostError),
     },
+    absolute: {
+      wait: "never",
+      resource: "sys-name",
+      params: [Path],
+      result: result(Path, HostError),
+    },
   },
   "hd:Signals": {
     wait: {

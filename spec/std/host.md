@@ -183,9 +183,11 @@ pub trait Sys:
         .Err(.Unsupported("current_dir"))
     fn current_exe(self) -> Result[Path, HostError]:
         .Err(.Unsupported("current_exe"))
+    fn absolute(self, path: Path) -> Result[Path, HostError]:
+        .Err(.Unsupported("absolute"))
 ```
 
-1. r[std-host.sys.locations-decl] `std.host` declares `Sys` with the methods above, including default bodies for its location methods.
+1. r[std-host.sys.absolute-decl] `std.host` declares `Sys` with the methods above, including default bodies for its location methods.
 2. r[std-host.sys.os] `os` returns the operating system's name in lowercase, such as `linux`, `macos`, or `windows`.
 3. r[std-host.sys.arch] `arch` returns the host machine's architecture, such as `x86_64` or `aarch64`.
 4. r[std-host.sys.hostname] `hostname` returns the host's name.
@@ -204,6 +206,10 @@ pub trait Sys:
 
 > **Why.** The grant covers each read by its method's name, as Deno gates
 > each `sys` call, so each method returns a `Result`.
+
+17. r[std-host.sys.absolute] `Sys.absolute(path)` resolves a path according to [Absolute Paths](path.md#absolute-paths), using its own `absolute` method-name grant.
+18. r[std-host.sys.absolute.grant] The host checks that grant before reading the current directory, validating the input, or invoking the platform operation.
+19. r[std-host.sys.absolute.errors] An operating-system resolution failure reports `HostError.Other` with its message.
 
 ## Map Sys
 
@@ -228,11 +234,17 @@ tests:
 ```
 
 1. r[std-host.sys.map.decl] `std.host` declares `ScriptedSys`, which implements `Sys`, with private fields. Code imports it, as in `use std.host.ScriptedSys`.
-2. r[std-host.sys.map.new] `ScriptedSys::new(values: Map[string, string]) -> ScriptedSys` returns a provider whose methods each return the value of the key that is the method's name.
+2. r[std-host.sys.map.reads] `ScriptedSys::new(values: Map[string, string]) -> ScriptedSys` returns a provider whose system facts and location getters read their matching method-name keys.
 3. r[std-host.sys.map.cpu-count] `cpu_count` reads its value as a decimal `u32`.
-4. r[std-host.sys.map.missing] A method whose key is missing, or whose value `cpu_count` can't read, returns `.Err(HostError.Unsupported(name))`.
+4. r[std-host.sys.map.read-missing] A system fact or location getter whose key is missing, or whose value `cpu_count` can't read, returns `.Err(HostError.Unsupported(name))`.
 5. r[std-host.sys.map.no-host] A `ScriptedSys` never reads the host system.
 6. r[std-host.sys.map.locations] Its location methods wrap their corresponding mapped string in `Path`, preserving the supplied text.
+
+7. r[std-host.sys.absolute.scripted] `ScriptedSys.absolute` resolves lexically from mapped `current_dir`, selecting Windows when mapped `os` is `windows` and POSIX otherwise.
+8. r[std-host.sys.absolute.scripted-independent] An absolute input needs no mapped current directory; an input needing an absent base returns `Unsupported("absolute")`.
+9. r[std-host.sys.absolute.scripted-drive] A same-drive relative Windows input uses mapped `current_dir`; another drive uses `current_dir:D` for its uppercase drive letter.
+10. r[std-host.sys.absolute.scripted-drive-default] When that other-drive mapping is absent, its base is the drive root, such as `D:\`.
+11. r[std-host.sys.absolute.scripted-base] A mapped base that is not absolute reports `InvalidValue` naming its key.
 
 ## Host Operations
 

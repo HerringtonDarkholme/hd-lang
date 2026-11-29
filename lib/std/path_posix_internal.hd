@@ -1,0 +1,146 @@
+# Pure POSIX path operations, independent of the host's path dialect.
+use std.path.Path
+
+pub fn is_absolute(path: Path) -> bool:
+    string(path).starts_with("/")
+
+pub fn join(path: Path, part: string) -> Path:
+    text := string(path)
+    if part.starts_with("/") || text == "" || text.ends_with("/"):
+        return Path(if part.starts_with("/"): part else: text + part)
+    Path(text + "/" + part)
+
+pub fn parent(path: Path) -> Path?:
+    text := string(path)
+    parts := components(text)
+    if parts.is_empty():
+        return .None
+    init := parts.take(parts.len() - 1).join("/")
+    .Some(Path(if text.starts_with("/"): "/" + init else: init))
+
+pub fn file_name(path: Path) -> string?:
+    match components(string(path)).last():
+        .Some(name) =>
+            if name == "." || name == "..": .None else: .Some(name)
+        .None => .None
+
+pub fn extension(path: Path) -> string?:
+    name := file_name(path)?
+    at := extension_dot(name)?
+    .Some(name.slice(at + 1, name.len()))
+
+pub fn file_stem(path: Path) -> string?:
+    name := file_name(path)?
+    .Some(name.slice(0, extension_dot(name).unwrap_or(name.len())))
+
+pub fn with_extension(path: Path, value: string) -> Path:
+    let .Some(name) = file_name(path) else:
+        return path
+    text := string(path)
+    bytes := text.to_utf8()
+    let end = bytes.len()
+    while end > 0:
+        if bytes[end - 1] == 47:
+            end -= 1
+        else if end >= 2 && bytes[end - 1] == 46 && bytes[end - 2] == 47:
+            end -= 2
+        else:
+            break
+    stem_end := extension_dot(name).unwrap_or(name.len())
+    kept := text.slice(0, end - (name.len() - stem_end))
+    Path(if value == "": kept else: kept + "." + value)
+
+fn extension_dot(name: string) -> usize?:
+    match name.rfind("."):
+        .Some(at) =>
+            if at > 0: .Some(at) else: .None
+        .None => .None
+
+pub fn normalize(path: Path) -> Path:
+    rooted := is_absolute(path)
+    let mut kept: List[string] = []
+    for part in string(path).split("/"):
+        if part == "" || part == ".":
+            continue
+        if part == "..":
+            match kept.last():
+                .Some(last) =>
+                    if last != "..":
+                        _ := kept.pop()
+                        continue
+                .None => pass
+            if rooted:
+                continue
+        kept.push(part)
+    body := kept.join("/")
+    Path(if rooted: "/" + body else if body == "": "." else: body)
+
+pub fn strip_prefix(path: Path, base: Path) -> Path?:
+    if string(base) == "":
+        return .Some(path)
+    if is_absolute(path) != is_absolute(base):
+        return .None
+    parts := components(string(path))
+    prefix := components(string(base))
+    if prefix.len() > parts.len():
+        return .None
+    for index in 0..prefix.len():
+        if parts[index] != prefix[index]:
+            return .None
+    if prefix.len() == parts.len():
+        return .Some(Path(""))
+    text := string(path)
+    ranges := component_ranges(text)
+    .Some(Path(text.slice(ranges[prefix.len()]._0, ranges[ranges.len() - 1]._1)))
+
+pub fn relative_to(path: Path, base: Path) -> Path?:
+    if is_absolute(path) != is_absolute(base):
+        return .None
+    target := normalized_components(path)
+    origin := normalized_components(base)
+    let common = 0
+    while common < target.len() && common < origin.len() && target[common] == origin[common]:
+        common += 1
+    let mut tail: List[string] = []
+    for index in common..origin.len():
+        if origin[index] == "..":
+            return .None
+        tail.push("..")
+    for index in common..target.len():
+        tail.push(target[index])
+    .Some(Path(if tail.is_empty(): "." else: tail.join("/")))
+
+fn normalized_components(path: Path) -> List[string]:
+    text := string(normalize(path))
+    if text == ".": [] else: components(text)
+
+fn components(text: string) -> List[string]:
+    let mut found: List[string] = []
+    for piece in text.split("/"):
+        if piece == "" || (piece == "." && (!found.is_empty() || text.starts_with("/"))):
+            continue
+        found.push(piece)
+    found
+
+fn component_ranges(text: string) -> List[(usize, usize)]:
+    bytes := text.to_utf8()
+    rooted := text.starts_with("/")
+    let mut found: List[(usize, usize)] = []
+    let start = 0
+    for end in 0..(bytes.len() + 1):
+        if end == bytes.len() || bytes[end] == 47:
+            if start < end:
+                dot := end - start == 1 && bytes[start] == 46
+                if !dot || (!rooted && found.is_empty()):
+                    found.push((start, end))
+            start = end + 1
+    found
+
+# Rust std's POSIX absolute semantics: normalize dots and separators while
+# retaining parents, a double leading slash and a trailing separator.
+# Cost: O(input + base bytes), one component scan and one join.
+pub fn absolute_at(path: Path, base: Path) -> Path:
+    text := string(if is_absolute(path): path else: join(base, string(path)))
+    root := if text.starts_with("//") && !text.starts_with("///"): "//" else: "/"
+    body := components(text).join("/")
+    Path(root + body + (if text.ends_with("/") && !body.is_empty(): "/" else: ""))
