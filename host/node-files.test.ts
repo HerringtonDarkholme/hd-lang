@@ -144,7 +144,7 @@ test(
   },
 );
 
-for (const name of ["write_bytes", "write_text", "append_text"]) {
+for (const name of ["write_bytes", "write_text", "append_text", "append_bytes"]) {
   test(
     `Fs ${name} waits for a FIFO reader while sibling clocks advance`,
     fifoTest,
@@ -152,7 +152,7 @@ for (const name of ["write_bytes", "write_text", "append_text"]) {
       const path = makeFifo(testContext);
       const api = netHost(testContext, "hd:FsWrite");
       const bytes = Buffer.from("hé\0llo\n");
-      const pending = api.call(name, path, name === "write_bytes" ? bytes : bytes.toString());
+      const pending = api.call(name, path, name.endsWith("_bytes") ? bytes : bytes.toString());
       assert.ok(pending.operation);
       siblingClocks(api, [pending.operation]);
       const peer = fifoPeer(testContext, path);
@@ -314,6 +314,34 @@ test(
 // #2421 (std-io.read.pending-closed): a dispose answers the pending read
 // `Closed` at once, the descriptor is released, so the writer's next
 // write finds no reader, and no byte reaches the program.
+// std-fs.create.special-file: `create` of a FIFO waits for its reader in
+// the file worker, and each chunk is written by the helper that holds it.
+test("Fs create of a FIFO writes each chunk through its helper", fifoTest, async (testContext) => {
+  const path = makeFifo(testContext);
+  const api = netHost(testContext, "hd:FsWrite");
+  const created = api.call("create", path);
+  assert.ok(created.operation);
+  siblingClocks(api, [created.operation]);
+  const peer = fifoPeer(testContext, path);
+  const opened = finishFile(api, "create", created);
+  assert.equal(opened.ok, true);
+  for (const chunk of ["one ", "two"]) {
+    const wrote = api.call("FileWriter.write", opened.value, Buffer.from(chunk));
+    assert.deepEqual(
+      wrote.operation === undefined ? wrote.result : finishFile(api, "FileWriter.write", wrote),
+      Ok(undefined),
+    );
+  }
+  assert.deepEqual(
+    api.host.imports["hd:FsWrite"]["FileWriter.dispose.start"](opened.value),
+    [0, 0],
+  );
+  assert.deepEqual(api.call("FileWriter.write", opened.value, Buffer.from("x")), {
+    result: Err({ tag: "Closed" }),
+  });
+  assert.deepEqual(await peer, Buffer.from("one two"));
+});
+
 test("Fs disposing a FIFO file answers its pending read Closed", fifoTest, async (testContext) => {
   const path = makeFifo(testContext);
   const api = netHost(testContext, "hd:FsRead");

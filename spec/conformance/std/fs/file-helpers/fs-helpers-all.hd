@@ -48,7 +48,16 @@ tests:
             assert_equal(stat!(Path("b.txt")), .Ok(.None), reason="missing is not an error")
             assert_equal(
                 stat!(Path("a.txt")),
-                .Ok(.Some(Entry { path: Path("a.txt"), kind: EntryKind.File, size: 3 })),
+                .Ok(
+                    .Some(
+                        Entry {
+                            path: Path("a.txt"),
+                            kind: EntryKind.File,
+                            size: 3,
+                            mode: .Some(0o644),
+                        },
+                    ),
+                ),
                 reason="a file of 3 bytes",
             )
             assert_equal(probe!(Path("a.txt")), .Ok(true), reason="a row of FsRead alone")

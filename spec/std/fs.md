@@ -9,6 +9,9 @@ over the language tier:
 - the error enum `FsError`, and the `Entry` value that describes a file;
 - free helpers over the reading and writing capabilities;
 - `File`, a file opened to read in chunks, with the helper `open!`;
+- `FileWriter`, a file opened to write in chunks, with the helper `create!`;
+- symbolic links: `lstat!`, `read_link!`, and `symlink!`;
+- permissions and real paths: `Entry.mode`, `set_permissions!`, and `canonicalize!`;
 - `walk!` and `glob!`, which find entries below a directory;
 - `MemoryFs`, the deterministic provider of both traits.
 
@@ -40,6 +43,7 @@ pub struct Entry:
     pub kind: EntryKind
     pub size: u64
     pub modified: Timestamp? = .None
+    pub mode: u32? = .None
 ```
 
 1. r[std-fs.types.entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
@@ -66,6 +70,9 @@ pub trait FsRead:
     fn read_text!(self, path: Path) -> Result[string, FsError]
     fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
     fn stat!(self, path: Path) -> Result[Entry?, FsError]
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]
+    fn read_link!(self, path: Path) -> Result[Path?, FsError]
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
     fn open!(self, path: Path) -> Result[*mut dyn File, FsError]
 ```
 
@@ -73,8 +80,12 @@ pub trait FsRead:
 2. r[std-fs.read.bytes] `read_bytes!` returns the whole content of the file at `path`.
 3. r[std-fs.read.text] `read_text!` returns that content as a string. Content that is not valid UTF-8 is `.Err(FsError.InvalidUtf8(path))`.
 4. r[std-fs.read.list-dir] `list_dir!` returns one `Entry` for each entry of the directory at `path`.
-5. r[std-fs.read.stat] `stat!` returns the `Entry` for `path`, or `.None` when nothing is there.
+5. r[std-fs.read.stat] `stat!` returns the `Entry` for `path`, following symlinks, or `.None` when nothing is there. A dangling symlink is `.None`.
 6. r[std-fs.read.open] `open!` opens the file at `path` for reading in chunks, as [Reading Files In Chunks](#reading-files-in-chunks) defines.
+7. r[std-fs.read.lstat] `lstat!` returns the `Entry` for `path` without following a final symlink: a symlink's entry has the kind `Symlink`.
+8. r[std-fs.read.read-link] `read_link!` returns the target that the symlink at `path` names, as it was written. It returns `.None` when `path` is not a symlink or nothing is there.
+9. r[std-fs.read.canonicalize] `canonicalize!` returns the real path of `path`, as [Permissions And Real Paths](#permissions-and-real-paths) defines.
+10. r[std-fs.read.link-defaults] `lstat!` and `read_link!` have default bodies for a provider without symlinks: `lstat!` returns what `stat!` returns, and `read_link!` returns `.None`.
 
 ## Writing
 
@@ -89,17 +100,25 @@ pub trait FsWrite:
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
+    fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
 1. r[std-fs.write.temporary-decl] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
-4. r[std-fs.write.create-dir-all] `create_dir_all!` creates the directory at `path` and every missing directory above it.
-5. r[std-fs.write.remove] `remove!` removes the file or the empty directory at `path`.
-6. r[std-fs.write.rename] `rename!` moves the entry at `from` to `to`.
-7. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
-8. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
-9. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, or `append_text!` may leave a partial file at `path`.
+4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
+5. r[std-fs.write.create-dir-all] `create_dir_all!` creates the directory at `path` and every missing directory above it.
+6. r[std-fs.write.remove] `remove!` removes the file or the empty directory at `path`.
+7. r[std-fs.write.rename] `rename!` moves the entry at `from` to `to`.
+8. r[std-fs.write.create] `create!` creates the file at `path`, or empties it, and opens it for writing, as [Writing Files In Chunks](#writing-files-in-chunks) defines.
+9. r[std-fs.write.set-permissions] `set_permissions!(path, mode)` sets the permission bits of the entry at `path`, as [Permissions And Real Paths](#permissions-and-real-paths) defines.
+10. r[std-fs.write.symlink] `symlink!(target, link)` creates the symlink `link`, which names `target` as written, as [Symbolic Links](#symbolic-links) defines.
+11. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
+12. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
+13. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, `append_text!`, or `append_bytes!` may leave a partial file at `path`.
 
 ## Temporary Directories
 
@@ -158,6 +177,27 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 > **Why.** Copying is one host operation: a program need not read bytes
 > only to send them straight back. Separate source and destination grants
 > preserve the authority of the corresponding read and write operations.
+
+## Atomic Writes
+
+`write_atomic!` replaces a file so that a reader never sees it half
+written:
+
+```text
+use std.fs.{FsError, FsWrite, write_atomic}
+use std.path.Path
+
+fn save_config!(text: string) -> Result[void, FsError] $ FsWrite:
+    write_atomic!(Path("app.toml"), text.to_utf8())
+```
+
+1. r[std-fs.write-atomic] `pub fn write_atomic!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite` writes `bytes` to the sibling `PATH.hd-tmp`, then renames it over `path`. A reader of `path` sees the whole old content or the whole new content.
+2. r[std-fs.write-atomic.free] `write_atomic!` is a free function over `write_bytes!`, `rename!`, and `remove!` of the covering provider, so every provider has it.
+3. r[std-fs.write-atomic.errors] An error that names the staging file names `path` instead. A failed rename removes the staging file.
+4. r[std-fs.write-atomic.durability] `write_atomic!` makes no promise across a crash of the machine: it does not flush the file to its device.
+
+> **Why.** The staging file is a sibling, so the rename never crosses
+> devices, as Go's `renameio` and Python's `atomicwrites` arrange it.
 
 ## Suspension
 
@@ -264,6 +304,106 @@ pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 > files one after another holds one at a time. Closing a file opened for
 > reading reports nothing a program can act on, so `File` has no `close`.
 
+## Writing Files In Chunks
+
+`create!` opens a file to write it a chunk at a time, so a program
+streams output to a file without holding all of it:
+
+```text
+use std.fs.{FsError, FsWrite, create}
+use std.io.Write
+use std.path.Path
+
+fn save_lines!(path: Path, lines: List[string]) -> Result[void, FsError] $ FsWrite:
+    using! out = create!(path)?
+    for line in lines:
+        out.write!("${line}\n".to_utf8()).expect("write")
+    .Ok(())
+```
+
+```text
+use std.io.Write
+use std.ops.AsyncDisposable
+
+pub trait FileWriter < Write & AsyncDisposable
+
+pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
+```
+
+1. r[std-fs.create.decl] `std.fs` declares `pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite`, which opens the file through `create!(path)` of the covering `FsWrite` provider. Code imports it, as in `use std.fs.create`.
+2. r[std-fs.create.handle] `std.fs` declares the handle trait `FileWriter < Write & AsyncDisposable`, which a provider's `create!` returns as a `*mut dyn FileWriter`. Every copy of the reference reaches the one open file.
+3. r[std-fs.create.truncate] `create!` creates the file at `path` when there is none, and empties an existing one, before it returns.
+4. r[std-fs.create.errors] `create!` reports what `write_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound` for a missing parent, `PermissionDenied`, and `IsADirectory` for a directory.
+5. r[std-fs.create.chunks] Each `write!(bytes)` of a host `FileWriter` appends `bytes` to the file with one host call, and returns once the operating system has them. `flush!` returns at once.
+6. r[std-fs.create.special-file] A write to a special file, such as a FIFO, lets other tasks run while it waits for the reader to take the bytes.
+7. r[std-fs.create.dispose] A `FileWriter` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file. Disposing a closed writer does nothing. After a dispose, `write!` through any copy returns `.Err(IoError.Closed)`.
+8. r[std-fs.create.follows-file] A host writer writes to the file it opened, as an open descriptor does: after `rename!`, its writes reach the file at its new path.
+9. r[std-fs.create.default] `FsWrite.create!` returns `.Some(writer)` from a provider with handles of its own. Its default body calls `write_bytes!(path, [])` and returns `.None`; the helper `create!` then returns a writer whose each `write!` calls `append_bytes!(path, bytes)` of the same provider, until it is disposed. A failed append is `IoError.NotGranted` for `NotGranted`, and `IoError.Other` with the error's text otherwise. `MemoryFs` uses it.
+
+> **Why.** `create!` is Rust's `File::create`. Opening a file to read and
+> opening it to write give two traits, so a write to a file opened for
+> reading is a type error, not a runtime one.
+
+## Symbolic Links
+
+A **symlink** is an entry that names another path, its target. Most
+operations follow it; a few act on the link itself:
+
+```text
+use std.fs.{EntryKind, FsError, FsRead, FsWrite, lstat, stat, symlink}
+use std.path.Path
+
+fn is_dangling!(path: Path) -> Result[bool, FsError] $ FsRead:
+    match lstat!(path)?:
+        .Some(entry) => .Ok(entry.kind == EntryKind.Symlink && stat!(path)?.is_none())
+        .None => .Ok(false)
+
+fn link_latest!(release: Path) -> Result[void, FsError] $ FsWrite:
+    symlink!(release, Path("latest"))
+```
+
+1. r[std-fs.link.follow] Every operation follows each symlink in `path`, the last component's included, except those that `std-fs.link.itself` lists.
+2. r[std-fs.link.itself] `lstat!`, `read_link!`, `remove!`, `remove_dir_all!`, `rename!`, and `symlink!` act on a final symlink itself. They follow symlinks before the last component.
+3. r[std-fs.link.create] `symlink!` stores `target` as written, and nothing need exist there. A relative target is resolved from the link's directory when the link is followed.
+4. r[std-fs.link.errors] `symlink!` reports `AlreadyExists` when an entry is at `link`, and what `write_bytes!` reports for a missing or file parent. The grant covers `link`, never `target`.
+5. r[std-fs.link.loop] A path whose symlinks lead to each other without end is `FsError.Other`.
+6. r[std-fs.link.windows] On Windows, `symlink!` makes a directory link when the target is a directory. Without the privilege to make links, it reports `PermissionDenied`.
+
+> **Why.** `stat!` follows, as Python's `stat`, Rust's `metadata` and Go's
+> `Stat` do, so a link to a file reads as the file. `lstat!` keeps
+> Python's name for the call that does not.
+
+## Permissions And Real Paths
+
+`Entry.mode` holds an entry's permission bits, `set_permissions!` sets
+them, and `canonicalize!` names the file a path reaches:
+
+```text
+use std.fs.{FsError, FsRead, FsWrite, canonicalize, set_permissions, stat}
+use std.path.Path
+
+fn make_executable!(script: Path) -> Result[void, FsError] $ FsRead + FsWrite:
+    let .Some(entry) = stat!(script)? else:
+        return .Err(FsError.NotFound(path=script))
+    set_permissions!(script, entry.mode.unwrap_or(0o644) | 0o111)
+
+fn same_file!(a: Path, b: Path) -> Result[bool, FsError] $ FsRead:
+    .Ok(canonicalize!(a)? == canonicalize!(b)?)
+```
+
+1. r[std-fs.entry.mode] `Entry.mode` holds the entry's permission bits, `0o7777` at most, when the provider reports them. Host providers report them for every entry.
+2. r[std-fs.entry.mode.windows] On Windows, `mode` is synthesized as Go and Node do: `0o444` for a read-only entry, else `0o666`, plus `0o111` on a directory.
+3. r[std-fs.write.set-permissions.require] `set_permissions!` requires `mode <= 0o7777`, a mode of permission bits only. Panic: `explicit-panic`.
+4. r[std-fs.write.set-permissions.follow] `set_permissions!` follows symlinks, as `chmod` does. A missing path is `NotFound`.
+5. r[std-fs.write.set-permissions.windows] On Windows, `set_permissions!` changes only the read-only attribute: it is set when `mode` lacks `0o200`, and cleared when `mode` has it.
+6. r[std-fs.canonicalize.absolute] A host provider's `canonicalize!` returns an absolute path with every symlink, `.`, and `..` resolved. On Windows it is a plain `C:\...` path unless only the `\\?\` form can name it.
+7. r[std-fs.canonicalize.errors] `canonicalize!` of a path where nothing is reports `NotFound`. A loop of symlinks is `Other`.
+8. r[std-fs.canonicalize.grant] The grant must cover the resolved path. A symlink that leads out of the grant is `NotGranted`.
+
+> **Why.** The mode is a number, as Python's `st_mode` and `chmod` take it,
+> so no `Permissions` type is needed. `canonicalize!` is Rust's name for
+> `realpath`; it dedupes paths that reach one file.
+
 ## Walking And Globbing
 
 ```text
@@ -282,8 +422,8 @@ fn markdown_again!() -> Result[List[Path], FsError] $ FsRead:
 ```
 
 `walk!` lists a whole tree and `glob!` lists the paths that fit a
-pattern. Both read only through `list_dir!` and `stat!` of the covering
-`FsRead` provider.
+pattern. Both read only through `list_dir!` and `lstat!` of the covering
+`FsRead` provider, so each reports a symlink as one entry.
 
 1. r[std-fs.walk.decl] `std.fs` declares `pub fn walk!(root: Path) -> Result[List[Entry], FsError] $ FsRead`.
 2. r[std-fs.walk.entries] `walk!` returns one `Entry` for every entry below `root`, at any depth, and none for `root` itself. Each `Entry` is the one `list_dir!` returns for it.
@@ -357,21 +497,28 @@ tests:
 7. r[std-fs.memory.supplied-errors] Errors retain the caller's supplied path, including its original spelling.
 8. r[std-fs.memory.explicit-directories] A directory exists only when `create_dir_all!` made it, or when it is a normalized root, `.` or `/`.
 9. r[std-fs.memory.create-dir-all] `create_dir_all!` records `path` and every directory above it, so each stays after the entries inside it are removed.
-10. r[std-fs.memory.entry] A file's `Entry` has the kind `File` and its length in bytes. A directory's has the kind `Directory` and the size 0. No entry is a `Symlink`.
+10. r[std-fs.memory.entry] A file's `Entry` has the kind `File` and its length in bytes. A directory's has the kind `Directory` and the size 0. A symlink's has the kind `Symlink` and the length of its target's text.
 11. r[std-fs.memory.normalized-list-order] `list_dir!` returns the entries directly inside the directory, in the byte order of their path text. The returned entry paths use normalized keys.
 12. r[std-fs.memory.normalized-root-directory] The roots `.` and `/` always exist, and `stat!` returns a `Directory` entry for either.
 13. r[std-fs.memory.relative-root-list] `list_dir!(Path("."))` lists direct relative children with bare paths, such as `a.md`.
 14. r[std-fs.memory.rename] `rename!` of a directory moves every entry under it as well.
 15. r[std-fs.memory.no-host] A `MemoryFs` never reads or changes the host's file system.
+16. r[std-fs.memory.links] `MemoryFs` keeps symlinks by [Symbolic Links](#symbolic-links). With no symlink made, a lookup costs what it did without them.
+17. r[std-fs.memory.link-target] A relative target is joined to the link's directory key, and each `..` of the target removes one component. An absolute target is a rooted key.
+18. r[std-fs.memory.link-loop] A lookup that follows more than 40 symlinks is `Other("too many levels of symbolic links: PATH")`, with the supplied path.
+19. r[std-fs.memory.symlink] `symlink!` needs the link's parent directory, by the table below, and refuses a name that a file, a directory, or a symlink holds.
+20. r[std-fs.memory.modes] A file's `mode` is `0o644` and a directory's `0o755` until `set_permissions!` sets it; a symlink's is `0o777`. A mode moves with its entry, and a removal drops it.
+21. r[std-fs.memory.canonicalize] `canonicalize!` follows the links in `path`, then takes off each `..` with the component before it. A relative path stays relative, since the fake has no working directory.
+22. r[std-fs.memory.link-tree] `rename!` of a directory moves the symlinks under it, and `remove_dir_all!` removes them. `remove_dir_all!` of a symlink removes only the link.
 
 Its failures are these, and it reports no other. Each error holds the
 path that fails, which for a rename is `to` unless `from` is missing:
 
 | Rule | Operation | Error |
 | --- | --- | --- |
-| r[std-fs.memory.destination-parent] Missing destination parent | `write_bytes!`, `write_text!`, `append_text!`, `copy!`, or `rename!` below a nonexistent directory | `NotFound(path)`, with the supplied destination path |
+| r[std-fs.memory.destination-parent] Missing destination parent | `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, or `rename!` below a nonexistent directory | `NotFound(path)`, with the supplied destination path |
 | r[std-fs.memory.error.not-found] Nothing there | reading, listing, removing, or renaming a path where no entry is | `NotFound(path)`, with the missing path |
-| r[std-fs.memory.error.is-directory] A directory as a file | reading a directory, or writing, appending, or renaming a file to a directory's path | `IsADirectory(path)` |
+| r[std-fs.memory.error.is-directory] A directory as a file | reading a directory, or writing, appending, creating, or renaming a file to a directory's path | `IsADirectory(path)` |
 | r[std-fs.memory.error.not-directory] A file as a directory | listing a file, creating a directory at a file's path, renaming a directory onto a file, or writing, appending, creating, or renaming to a path below a file | `NotADirectory(path)` |
 | r[std-fs.memory.error.not-empty] A directory with entries | removing it | `Other(message)` |
 | r[std-fs.memory.error.utf8] Not text | `read_text!` of content that is not valid UTF-8 | `InvalidUtf8(path)`, as [`std-fs.read.text`](#r-std-fs.read.text) states |

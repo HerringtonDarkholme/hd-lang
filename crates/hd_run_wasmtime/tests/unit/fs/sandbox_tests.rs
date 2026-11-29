@@ -42,7 +42,7 @@ fn call(
     match start(key(method), method, args.done(), grants, sandbox, None, cwd).expect("host call") {
         Start::Ready(encoded) | Start::Removed { encoded, .. } => encoded,
         Start::Run(_) => panic!("{method} of {path} was offloaded"),
-        Start::Opened(_) => panic!("{method} of {path} opened a file"),
+        Start::Opened(..) => panic!("{method} of {path} opened a file"),
         Start::Temporary(_) => panic!("{method} of {path} created a temporary directory"),
     }
 }
@@ -224,7 +224,7 @@ fn a_planted_link_to_outside_is_refused() {
         call("read_text", through, None).done(),
         error("outside/a.txt", 2).done()
     );
-    // A link inside that points inside is followed, and `stat` and
+    // A link inside that points inside is followed, and `lstat` and
     // `remove` act on the link itself.
     symlink("sub/a.txt", dir.0.join("granted/near")).unwrap();
     assert_eq!(
@@ -234,7 +234,8 @@ fn a_planted_link_to_outside_is_refused() {
     let mut link = Enc::default();
     link.leb(0).leb(1).str("granted/near").leb(2).leb(9);
     crate::fs::test_support::modified(&mut link, dir.0.join("granted/near"));
-    assert_eq!(call("stat", "granted/near", None).done(), link.done());
+    crate::fs::test_support::mode(&mut link, dir.0.join("granted/near"));
+    assert_eq!(call("lstat", "granted/near", None).done(), link.done());
     assert_eq!(call("remove", "granted/near", None).done(), &[0]);
     assert!(dir.0.join("granted/sub/a.txt").exists());
 }

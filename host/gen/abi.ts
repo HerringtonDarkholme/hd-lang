@@ -45,11 +45,15 @@ export const BodyError = variants({
   Json: { error: JsonError },
   Form: { error: FormError },
 });
+export const ChildOutput = handle;
+export const ChildProcess = handle;
+export const ChildStdin = handle;
 export const Path = newtype(str);
 export const Stdio = variants({
   Inherit: {},
   Null: {},
   Append: { path: Path },
+  Piped: {},
 });
 export const Command = data({
   program: str,
@@ -59,6 +63,7 @@ export const Command = data({
   stdin: str,
   stdout: option(Stdio),
   stderr: option(Stdio),
+  input: option(Stdio),
 });
 export const ConsoleStream = variants({
   Stdout: {},
@@ -97,8 +102,10 @@ export const Entry = data({
   kind: EntryKind,
   size: unsigned64,
   modified: option(Timestamp),
+  mode: option(unsigned),
 });
 export const File = handle;
+export const FileWriter = handle;
 export const FsError = variants({
   NotFound: { path: Path },
   PermissionDenied: { path: Path },
@@ -145,6 +152,7 @@ export const ProcessOutput = data({
   stdout: str,
   stderr: str,
   status: signed,
+  signal: option(signed),
   program: str,
 });
 export const ProcessError = variants({
@@ -318,6 +326,24 @@ export const METHODS = {
       params: [Path],
       result: result(option(Entry), FsError),
     },
+    lstat: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(Entry), FsError),
+    },
+    read_link: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(Path), FsError),
+    },
+    canonicalize: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(Path, FsError),
+    },
     open: {
       wait: "may",
       resource: "path",
@@ -368,6 +394,12 @@ export const METHODS = {
       params: [Path, str],
       result: result(unit, FsError),
     },
+    append_bytes: {
+      wait: "may",
+      resource: "path",
+      params: [Path, bytes],
+      result: result(unit, FsError),
+    },
     create_dir_all: {
       wait: "may",
       resource: "path",
@@ -391,6 +423,42 @@ export const METHODS = {
       resource: "path",
       params: [Path, Path],
       result: result(unit, FsError),
+    },
+    symlink: {
+      wait: "may",
+      resource: "path",
+      params: [Path, Path],
+      result: result(unit, FsError),
+    },
+    set_permissions: {
+      wait: "may",
+      resource: "path",
+      params: [Path, unsigned],
+      result: result(unit, FsError),
+    },
+    create: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(FileWriter), FsError),
+    },
+    "FileWriter.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "FileWriter.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "FileWriter.dispose": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: "void",
     },
   },
   "hd:Random": {
@@ -569,6 +637,78 @@ export const METHODS = {
       resource: "program",
       params: [Command],
       result: result(signed, ProcessError),
+    },
+    spawn: {
+      wait: "may",
+      resource: "program",
+      params: [Command],
+      result: result(ChildProcess, ProcessError),
+    },
+    "ChildProcess.id": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "i32",
+    },
+    "ChildProcess.kill": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildProcess.wait": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(ProcessOutput, ProcessError),
+    },
+    "ChildProcess.take_stdin": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildStdin),
+    },
+    "ChildProcess.take_stdout": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildOutput),
+    },
+    "ChildProcess.take_stderr": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: option(ChildOutput),
+    },
+    "ChildProcess.release": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildStdin.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "ChildStdin.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "ChildStdin.close": {
+      wait: "never",
+      resource: null,
+      params: ["i32"],
+      result: "void",
+    },
+    "ChildOutput.read": {
+      wait: "may",
+      resource: null,
+      params: ["i32", "i32"],
+      result: result(bytes, IoError),
     },
   },
   "hd:Sys": {

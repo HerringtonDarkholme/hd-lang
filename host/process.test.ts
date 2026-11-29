@@ -247,6 +247,7 @@ function processHost(testContext: TestContext, method = "run", env: Dynamic = {}
         stdin: "",
         stdout: null,
         stderr: null,
+        input: null,
         ...options,
       }),
   };
@@ -316,7 +317,7 @@ for (const [method, phase] of [
           Ok(
             method === "status"
               ? 0
-              : { stdout: "", stderr: "", status: 0, program: process.execPath },
+              : { stdout: "", stderr: "", status: 0, signal: null, program: process.execPath },
           ),
         );
         // A normally completed call does not kill detached descendants.
@@ -360,6 +361,7 @@ test(
       stdin: "",
       stdout: null,
       stderr: null,
+      input: null,
     });
     assert.deepEqual(
       api.take("run", child),
@@ -466,7 +468,13 @@ for (const [label, out, err, expectedOut, expectedErr] of [
     );
     assert.deepEqual(
       take("run", started),
-      Ok({ stdout: expectedOut, stderr: expectedErr, status: 7, program: process.execPath }),
+      Ok({
+        stdout: expectedOut,
+        stderr: expectedErr,
+        status: 7,
+        signal: null,
+        program: process.execPath,
+      }),
     );
     if (out === "Append" || err === "Append") {
       assert.equal(readFileSync(log, "utf8"), out === "Append" ? "O" : "E");
@@ -493,7 +501,7 @@ test("Process output destinations append a live combined log in write order", as
   writeFileSync(release, "");
   assert.deepEqual(
     take("run", started),
-    Ok({ stdout: "", stderr: "", status: 7, program: process.execPath }),
+    Ok({ stdout: "", stderr: "", status: 7, signal: null, program: process.execPath }),
   );
   assert.equal(readFileSync(log, "utf8"), "prior:ABC");
 });

@@ -106,6 +106,44 @@ mod tests {
         assert_eq!(fs::read(&target).unwrap(), [0, 255, 10]);
     }
 
+    // std-fs.link.errors: a scoped grant covers the link, never its
+    // target, and the link is made at its own name under the grant's handle.
+    // A link already there is `AlreadyExists`.
+    #[cfg(unix)]
+    #[test]
+    fn symlink_checks_the_link_against_the_grant_and_stores_the_target() {
+        let dir = TempDir::new();
+        let inside = dir.0.join("inside");
+        fs::create_dir(&inside).unwrap();
+        let grants = Grants::with_limits(vec![(
+            "FsWrite".into(),
+            Limit::Entries(vec![
+                hd_run::resolve_path(&inside).to_string_lossy().into_owned(),
+            ]),
+        )]);
+        let symlink = |target: &str, link: &std::path::Path| {
+            let mut args = Enc::default();
+            args.str(target).str(&link.to_string_lossy());
+            call("FsWrite", "symlink", args.done(), &grants).unwrap()
+        };
+        let link = inside.join("to-outside");
+        assert_eq!(symlink("/etc/outside-the-grant", &link).done(), &[0]);
+        assert_eq!(
+            fs::read_link(&link).unwrap(),
+            std::path::Path::new("/etc/outside-the-grant")
+        );
+        fs::write(inside.join("file"), "x").unwrap();
+        let near = inside.join("near");
+        assert_eq!(symlink("file", &near).done(), &[0]);
+        let again = symlink("x", &near);
+        let mut again = Dec::new(again.done());
+        assert_eq!((again.leb().unwrap(), again.leb().unwrap()), (1, 3)); // AlreadyExists
+        let refused = symlink("inside", &dir.0.join("outside"));
+        let mut refused = Dec::new(refused.done());
+        assert_eq!((refused.leb().unwrap(), refused.leb().unwrap()), (1, 2)); // NotGranted
+        assert!(fs::symlink_metadata(dir.0.join("outside")).is_err());
+    }
+
     #[cfg(unix)]
     #[test]
     fn copy_refuses_final_links_replaced_after_scoped_resolution() {

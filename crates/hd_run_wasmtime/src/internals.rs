@@ -170,6 +170,7 @@ pub mod fs {
     pub use crate::fs::sandbox::Sandbox;
     pub mod api {
         pub use crate::fs::api::*;
+        pub use crate::fs::file::Access;
         pub use crate::fs::sandbox::Sandbox;
     }
     #[cfg(windows)]

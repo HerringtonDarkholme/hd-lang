@@ -1,0 +1,91 @@
+# fixture-test-layout: integration
+# test: create! empties or makes a file and writes it in chunks on the host and on MemoryFs alike
+# Spec std/fs Writing Files In Chunks: std-fs.create.decl, std-fs.create.chunks, std-fs.create.truncate, std-fs.create.errors, std-fs.create.dispose, std-fs.create.follows-file, std-fs.create.default.
+use std.fs.{
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    create,
+    create_dir_all,
+    open,
+    read_bytes,
+    remove,
+    rename,
+    write_bytes,
+}
+use std.io.{IoError, Write, copy}
+use std.path.Path
+use std.testing.{assert_equal, temp_dir}
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    file := root.join("out.bin")
+    write_bytes!(file, [9, 9, 9, 9, 9, 9]).expect("seed a longer file")
+    using! out = create!(file).expect("create")
+    assert_equal(read_bytes!(file), .Ok([]), reason="create! empties the file")
+    assert_equal(out.write!([104, 13, 10]), .Ok(()), reason="the first chunk")
+    assert_equal(out.write!([255, 0]), .Ok(()), reason="the second chunk")
+    assert_equal(out.write!([]), .Ok(()), reason="an empty chunk")
+    assert_equal(out.flush!(), .Ok(()), reason="flush")
+    assert_equal(read_bytes!(file), .Ok([104, 13, 10, 255, 0]), reason="the chunks in order")
+    out.dispose!()
+    assert_equal(out.write!([1]), .Err(IoError.Closed), reason="a disposed writer")
+    assert_equal(read_bytes!(file), .Ok([104, 13, 10, 255, 0]), reason="nothing after dispose")
+    dir := root.join("dir")
+    create_dir_all!(dir).expect("make the directory")
+    match create!(dir):
+        .Ok(_) => panic("created a directory")
+        .Err(error) => assert_equal(error, FsError.IsADirectory(path=dir), reason="a directory")
+    missing := root.join("missing").join("out.bin")
+    match create!(missing):
+        .Ok(_) => panic("created below a missing directory")
+        .Err(error) =>
+            assert_equal(error, FsError.NotFound(path=missing), reason="a missing parent")
+
+# A host writer follows its file through rename!, as an open descriptor
+# does; the default writer appends at its path.
+fn write_across_rename!(
+    root: Path,
+) -> (Result[List[u8], FsError], Result[List[u8], FsError]) $ FsRead + FsWrite:
+    first := root.join("first.txt")
+    second := root.join("second.txt")
+    using! out = create!(first).expect("create")
+    out.write!([1]).expect("write before the rename")
+    rename!(first, second).expect("rename")
+    out.write!([2]).expect("write after the rename")
+    found := (read_bytes!(first), read_bytes!(second))
+    remove!(second).expect("remove")
+    found
+
+it("the host and MemoryFs write a file in the same chunks"):
+    exercise!(temp_dir())
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        exercise!(Path("/"))
+
+it("a host writer keeps its file across a rename, and the default writer its path"):
+    root := temp_dir()
+    assert_equal(
+        write_across_rename!(root),
+        (.Err(FsError.NotFound(path=root.join("first.txt"))), .Ok([1, 2])),
+        reason="both host writes reach the moved file",
+    )
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        assert_equal(
+            write_across_rename!(Path("/")),
+            (.Ok([2]), .Ok([1])),
+            reason="each MemoryFs write appends at the writer's path",
+        )
+
+it("io.copy! streams a file into a created file"):
+    root := temp_dir()
+    source := root.join("source.bin")
+    target := root.join("target.bin")
+    write_bytes!(source, [1, 2, 3, 4]).expect("seed the source")
+    using! input = open!(source).expect("open")
+    using! out = create!(target).expect("create")
+    let mut reader = input
+    let mut writer = out
+    assert_equal(copy!(&mut reader, &mut writer), .Ok(4u64), reason="four bytes")
+    assert_equal(read_bytes!(target), .Ok([1, 2, 3, 4]), reason="the copied bytes")

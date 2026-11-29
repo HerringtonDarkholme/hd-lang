@@ -8,6 +8,7 @@ import type { BigIntStats } from "node:fs";
 
 const {
   appendFileSync,
+  chmodSync,
   closeSync,
   copyFileSync,
   existsSync,
@@ -25,8 +26,10 @@ const {
   rmdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
+  writeSync,
 } = process.getBuiltinModule("node:fs");
 const { dirname, isAbsolute, join, parse, resolve, sep } = process.getBuiltinModule("node:path");
 
@@ -259,7 +262,39 @@ const entry = (path: string, st: BigIntStats) => {
     millis === null || millis < -9_223_372_036_854_775_808n || millis > 9_223_372_036_854_775_807n
       ? null
       : { millis };
-  return { path, kind: { tag: kind }, size: kind === "Directory" ? 0n : st.size, modified };
+  return {
+    path,
+    kind: { tag: kind },
+    size: kind === "Directory" ? 0n : st.size,
+    modified,
+    mode: modeBits(st, kind === "Directory"),
+  };
+};
+
+// The permission bits (std-fs.entry.mode); on Windows the bits Go
+// synthesizes from the read-only attribute, as the Rust host does:
+// `0o444` or `0o666`, plus `0o111` on a directory.
+const modeBits = (st: BigIntStats, directory: boolean): number => {
+  if (process.platform === "win32") {
+    return ((st.mode & 0o200n) === 0n ? 0o444 : 0o666) | (directory ? 0o111 : 0);
+  }
+  return Number(st.mode & 0o7777n);
+};
+
+// `stat` or `lstat` of `path` by `how`: its `Entry`, or `null` when
+// nothing is there.
+const statOf = (path: string, how: typeof statSync): Result<unknown, TaggedValue> => {
+  let stats: BigIntStats;
+  try {
+    stats = how(path, { bigint: true });
+  } catch (error) {
+    const detail = errorLike(error);
+    if (detail.code === "ENOENT" || detail.code === "ENOTDIR") {
+      return Ok(null);
+    }
+    throw error;
+  }
+  return Ok(entry(path, stats));
 };
 
 // `path`'s bytes. `size` is a regular file's size from the stat the
@@ -342,6 +377,16 @@ export const readSpecial = (fd: number, max: number): Result<Uint8Array, TaggedV
   }
 };
 
+// `FileWriter.write`: every byte of `bytes` to the open file `fd`, as
+// Rust's `write_all` writes them; a short `writeSync` writes the rest.
+// cost: one `writeSync` per chunk the OS takes, and no copy.
+export const writeAll = (fd: number, bytes: Uint8Array): void => {
+  let written = 0;
+  while (written < bytes.length) {
+    written += writeSync(fd, bytes, written, bytes.length - written);
+  }
+};
+
 export const fileOperations = {
   "hd:FsRead": {
     // A file opened for reading: its descriptor, which `File.dispose`
@@ -380,18 +425,25 @@ export const fileOperations = {
       }
       return Ok(found);
     },
-    stat: (path: string) => {
-      let stats: BigIntStats;
+    // `stat` follows a final link and `lstat` reports it (std-fs.read.lstat);
+    // a dangling link is `.None` to `stat`, as nothing is there.
+    stat: (path: string) => statOf(path, statSync),
+    lstat: (path: string) => statOf(path, lstatSync),
+    // std-fs.read.canonicalize: the OS's realpath, as the Rust host's
+    // `fs::canonicalize`; `.native` returns a plain `C:\...` on Windows.
+    canonicalize: (path: string) => Ok(opening(path, () => realpathSync.native(path))),
+    // A path that is not a link, or where nothing is, is `.None`
+    // (std-fs.read.read-link).
+    read_link: (path: string) => {
       try {
-        stats = lstatSync(path, { bigint: true });
+        return Ok(readlinkSync(path));
       } catch (error) {
-        const detail = errorLike(error);
-        if (detail.code === "ENOENT" || detail.code === "ENOTDIR") {
+        const { code } = errorLike(error);
+        if (code === "EINVAL" || code === "ENOENT" || code === "ENOTDIR" || code === "UNKNOWN") {
           return Ok(null);
         }
         throw error;
       }
-      return Ok(entry(path, stats));
     },
   },
   "hd:FsWrite": {
@@ -426,9 +478,20 @@ export const fileOperations = {
     },
     write_bytes: (path: string, bytes: Uint8Array) =>
       Ok(opening(path, () => writeFileSync(path, bytes))),
+    // A file created, or emptied, and opened for writing: its descriptor,
+    // which `FileWriter.dispose` closes (std-fs.create.decl). A directory
+    // is `IsADirectory`, as a write to it is.
+    create: (path: string) => {
+      if (existsSync(path) && statSync(path).isDirectory()) {
+        return fsErr(path, "IsADirectory");
+      }
+      return Ok(opening(path, () => openSync(path, "w")));
+    },
     write_text: (path: string, text: string) => Ok(opening(path, () => writeFileSync(path, text))),
     append_text: (path: string, text: string) =>
       Ok(opening(path, () => appendFileSync(path, text))),
+    append_bytes: (path: string, bytes: Uint8Array) =>
+      Ok(opening(path, () => appendFileSync(path, bytes))),
     create_dir_all: {
       run: (path: string) => {
         if (existsSync(path) && !statSync(path).isDirectory()) {
@@ -447,6 +510,12 @@ export const fileOperations = {
       }
       return Ok(undefined);
     },
+    // std-fs.write.symlink: the target is stored as it is and need not
+    // exist; on Windows Node picks a directory link for a directory.
+    symlink: (target: string, link: string) => Ok(opening(link, () => symlinkSync(target, link))),
+    // std-fs.write.set-permissions: `chmod`, which follows a link; Node
+    // on Windows changes only the read-only attribute, by `0o200`.
+    set_permissions: (path: string, mode: number) => Ok(opening(path, () => chmodSync(path, mode))),
     // cli.cap.scope.rename: the grant covers both paths.
     rename: (from: string, to: string) => Ok(renameSync(from, to)),
     copy: (from: string, to: string) => {

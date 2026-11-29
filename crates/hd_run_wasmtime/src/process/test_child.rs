@@ -267,6 +267,7 @@ fn run(
             stdout: String::from_utf8_lossy(&out.take()).into_owned(),
             stderr: String::from_utf8_lossy(&err.take()).into_owned(),
             status,
+            signal: None,
             program: name.clone(),
         })
     };

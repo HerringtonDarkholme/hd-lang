@@ -23,7 +23,7 @@ import { serve, notifyResult } from "./worker-control.ts";
 import type { Flag } from "./worker-control.ts";
 import { fork } from "node:child_process";
 import { parentPort, Worker, workerData } from "node:worker_threads";
-import { fileOperation, readSpecial } from "./node-files.ts";
+import { fileOperation, readSpecial, writeAll } from "./node-files.ts";
 import type { FileJob } from "./node-files.ts";
 import { Err, Ok } from "./wire.ts";
 import type { ChildProcess, Serializable } from "node:child_process";
@@ -38,8 +38,8 @@ interface FileState {
   abort: () => void;
 }
 
-// A read of an open special file. An aborted one is still answered by
-// the child, and its bytes are dropped.
+// A read or a write of an open special file. An aborted one is still
+// answered by the child, and its result is dropped.
 interface ReadState {
   result: Outcome;
   file: number;
@@ -59,6 +59,7 @@ interface SpecialFile {
 type FileControlRequest =
   | ({ op: "wait_start" } & FileJob)
   | { op: "read_start"; file: number; max: number }
+  | { op: "write_start"; file: number; bytes: Uint8Array }
   | { op: "file_dispose"; file: number }
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
   | { op: "close" };
@@ -75,6 +76,16 @@ interface JobWorkerData {
 }
 
 const data = workerData as ControlWorkerData | JobWorkerData | null;
+// One write of a special file: every byte, waiting while a reader leaves
+// its pipe full.
+const writeSpecial = (fd: number, bytes: Uint8Array): unknown => {
+  try {
+    writeAll(fd, bytes);
+    return Ok(null);
+  } catch (error) {
+    return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+  }
+};
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 const disconnect = (): void => process.disconnect!();
@@ -83,7 +94,9 @@ const sendAndDisconnect = (result: unknown): void => {
 };
 // An opened file or inherited descriptor keeps its child until disposal.
 const opensFile = (job: SpecialJob): boolean =>
-  "fd" in job || (job.module === "hd:FsRead" && job.name === "open");
+  "fd" in job ||
+  (job.module === "hd:FsRead" && job.name === "open") ||
+  (job.module === "hd:FsWrite" && job.name === "create");
 
 if (data && "port" in data) {
   const operations = new Map<number, FileState | ReadState>();
@@ -193,9 +206,10 @@ if (data && "port" in data) {
     }
     return state;
   };
-  // One read of at most `max` bytes, which the file's child makes after
-  // the reads sent before it. cost: one IPC message each way.
-  const read = (number: number, max: number): ReadState => {
+  // One read of at most `max` bytes, or one write of `bytes`, which the
+  // file's child makes after the requests sent before it.
+  // cost: one IPC message each way.
+  const read = (number: number, request: { max: number } | { bytes: Uint8Array }): ReadState => {
     const state: ReadState = { result: null, file: number, aborted: false };
     const file = files.get(number);
     if (!file) {
@@ -204,7 +218,7 @@ if (data && "port" in data) {
       state.result = file.stopped;
     } else {
       file.asked.push(state);
-      file.helper.child!.send({ max } as Serializable, (error) => {
+      file.helper.child!.send(request as Serializable, (error) => {
         if (error && state.result === null) {
           state.result = failure(error);
         }
@@ -253,7 +267,9 @@ if (data && "port" in data) {
       case "wait_start":
         return started(begin(request));
       case "read_start":
-        return started(read(request.file, request.max));
+        return started(read(request.file, { max: request.max }));
+      case "write_start":
+        return started(read(request.file, { bytes: request.bytes }));
       case "file_dispose":
         dispose(request.file);
         return { ok: null };
@@ -294,12 +310,14 @@ if (data && "port" in data) {
   if (!opensFile(data.job) || !result.ok) {
     parentPort!.postMessage(result);
   } else {
-    // This thread holds the open file and reads it, one request at a
-    // time, until the process ends.
+    // This thread holds the open file and reads or writes it, one request
+    // at a time, until the process ends.
     const fd = result.value as number;
     parentPort!.postMessage(Ok(null));
-    parentPort!.on("message", ({ max }: { max: number }) => {
-      parentPort!.postMessage(readSpecial(fd, max));
+    parentPort!.on("message", (request: { max: number } | { bytes: Uint8Array }) => {
+      parentPort!.postMessage(
+        "max" in request ? readSpecial(fd, request.max) : writeSpecial(fd, request.bytes),
+      );
     });
   }
 } else {

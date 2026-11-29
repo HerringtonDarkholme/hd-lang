@@ -50,6 +50,15 @@ impl Wire for BodyError {
     }
 }
 
+/// `ChildOutput`, a host handle: its handle number.
+pub type ChildOutput = Handle;
+
+/// `ChildProcess`, a host handle: its handle number.
+pub type ChildProcess = Handle;
+
+/// `ChildStdin`, a host handle: its handle number.
+pub type ChildStdin = Handle;
+
 /// `Command` of `lib/std/process.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Command {
@@ -60,6 +69,7 @@ pub struct Command {
     pub stdin: String,
     pub stdout: Option<Stdio>,
     pub stderr: Option<Stdio>,
+    pub input: Option<Stdio>,
 }
 
 impl Wire for Command {
@@ -71,6 +81,7 @@ impl Wire for Command {
         self.stdin.enc(e);
         self.stdout.enc(e);
         self.stderr.enc(e);
+        self.input.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -81,6 +92,7 @@ impl Wire for Command {
             stdin: Wire::dec(d)?,
             stdout: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
+            input: Wire::dec(d)?,
         })
     }
 }
@@ -236,6 +248,7 @@ pub struct Entry {
     pub kind: EntryKind,
     pub size: u64,
     pub modified: Option<Timestamp>,
+    pub mode: Option<u32>,
 }
 
 impl Wire for Entry {
@@ -244,6 +257,7 @@ impl Wire for Entry {
         self.kind.enc(e);
         self.size.enc(e);
         self.modified.enc(e);
+        self.mode.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -251,6 +265,7 @@ impl Wire for Entry {
             kind: Wire::dec(d)?,
             size: Wire::dec(d)?,
             modified: Wire::dec(d)?,
+            mode: Wire::dec(d)?,
         })
     }
 }
@@ -288,6 +303,9 @@ impl Wire for EntryKind {
 
 /// `File`, a host handle: its handle number.
 pub type File = Handle;
+
+/// `FileWriter`, a host handle: its handle number.
+pub type FileWriter = Handle;
 
 /// `FormError` of `lib/std/url_internal.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -824,6 +842,7 @@ pub struct ProcessOutput {
     pub stdout: String,
     pub stderr: String,
     pub status: i32,
+    pub signal: Option<i32>,
     pub program: String,
 }
 
@@ -832,6 +851,7 @@ impl Wire for ProcessOutput {
         self.stdout.enc(e);
         self.stderr.enc(e);
         self.status.enc(e);
+        self.signal.enc(e);
         self.program.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
@@ -839,6 +859,7 @@ impl Wire for ProcessOutput {
             stdout: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
             status: Wire::dec(d)?,
+            signal: Wire::dec(d)?,
             program: Wire::dec(d)?,
         })
     }
@@ -910,6 +931,7 @@ pub enum Stdio {
     Inherit,
     Null,
     Append { path: Path },
+    Piped,
 }
 
 impl Wire for Stdio {
@@ -925,15 +947,19 @@ impl Wire for Stdio {
                 e.leb(2);
                 path.enc(e);
             }
+            Self::Piped => {
+                e.leb(3);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(3)? {
+        Ok(match d.tag(4)? {
             0 => Self::Inherit,
             1 => Self::Null,
-            _ => Self::Append {
+            2 => Self::Append {
                 path: Wire::dec(d)?,
             },
+            _ => Self::Piped,
         })
     }
 }
@@ -1215,16 +1241,23 @@ pub enum Id {
     FsReadReadText,
     FsReadListDir,
     FsReadStat,
+    FsReadLstat,
+    FsReadReadLink,
+    FsReadCanonicalize,
     FsReadOpen,
     FsWriteCreateTempDir,
     FsWriteRemoveDirAll,
     FsWriteWriteBytes,
     FsWriteWriteText,
     FsWriteAppendText,
+    FsWriteAppendBytes,
     FsWriteCreateDirAll,
     FsWriteRemove,
     FsWriteRename,
     FsWriteCopy,
+    FsWriteSymlink,
+    FsWriteSetPermissions,
+    FsWriteCreate,
     RandomNextU64,
     RandomFill,
     HttpSend,
@@ -1235,6 +1268,7 @@ pub enum Id {
     NetBindUdp,
     ProcessRun,
     ProcessStatus,
+    ProcessSpawn,
     SysOs,
     SysArch,
     SysHostname,
@@ -1257,6 +1291,20 @@ pub enum Id {
     PropertyRunnerShow,
     FsReadFileRead,
     FsReadFileDispose,
+    FsWriteFileWriterWrite,
+    FsWriteFileWriterFlush,
+    FsWriteFileWriterDispose,
+    ProcessChildProcessId,
+    ProcessChildProcessKill,
+    ProcessChildProcessWait,
+    ProcessChildProcessTakeStdin,
+    ProcessChildProcessTakeStdout,
+    ProcessChildProcessTakeStderr,
+    ProcessChildProcessRelease,
+    ProcessChildStdinWrite,
+    ProcessChildStdinFlush,
+    ProcessChildStdinClose,
+    ProcessChildOutputRead,
     ConsoleInputStdinHandleRead,
     NetTcpStreamRead,
     NetTcpStreamWrite,
@@ -1423,6 +1471,33 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[Entry?, FsError]"),
     },
     HostMethod {
+        id: Id::FsReadLstat,
+        module: "hd:FsRead",
+        name: "lstat",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[Entry?, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsReadReadLink,
+        module: "hd:FsRead",
+        name: "read_link",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[Path?, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsReadCanonicalize,
+        module: "hd:FsRead",
+        name: "canonicalize",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[Path, FsError]"),
+    },
+    HostMethod {
         id: Id::FsReadOpen,
         module: "hd:FsRead",
         name: "open",
@@ -1477,6 +1552,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[void, FsError]"),
     },
     HostMethod {
+        id: Id::FsWriteAppendBytes,
+        module: "hd:FsWrite",
+        name: "append_bytes",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
         id: Id::FsWriteCreateDirAll,
         module: "hd:FsWrite",
         name: "create_dir_all",
@@ -1511,6 +1595,33 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
         result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteSymlink,
+        module: "hd:FsWrite",
+        name: "symlink",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteSetPermissions,
+        module: "hd:FsWrite",
+        name: "set_permissions",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("u32")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteCreate,
+        module: "hd:FsWrite",
+        name: "create",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[FileWriter?, FsError]"),
     },
     HostMethod {
         id: Id::RandomNextU64,
@@ -1601,6 +1712,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Program),
         params: &[Codec::Buffer("Command")],
         result: Codec::Buffer("Result[i32, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessSpawn,
+        module: "hd:Process",
+        name: "spawn",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Program),
+        params: &[Codec::Buffer("Command")],
+        result: Codec::Buffer("Result[ChildProcess, ProcessError]"),
     },
     HostMethod {
         id: Id::SysOs,
@@ -1803,6 +1923,132 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],
         result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterWrite,
+        module: "hd:FsWrite",
+        name: "FileWriter.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterFlush,
+        module: "hd:FsWrite",
+        name: "FileWriter.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteFileWriterDispose,
+        module: "hd:FsWrite",
+        name: "FileWriter.dispose",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessId,
+        module: "hd:Process",
+        name: "ChildProcess.id",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Scalar(Scalar::I32),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessKill,
+        module: "hd:Process",
+        name: "ChildProcess.kill",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessWait,
+        module: "hd:Process",
+        name: "ChildProcess.wait",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[ProcessOutput, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStdin,
+        module: "hd:Process",
+        name: "ChildProcess.take_stdin",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildStdin?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStdout,
+        module: "hd:Process",
+        name: "ChildProcess.take_stdout",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildOutput?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTakeStderr,
+        module: "hd:Process",
+        name: "ChildProcess.take_stderr",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("ChildOutput?"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessRelease,
+        module: "hd:Process",
+        name: "ChildProcess.release",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinWrite,
+        module: "hd:Process",
+        name: "ChildStdin.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinFlush,
+        module: "hd:Process",
+        name: "ChildStdin.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildStdinClose,
+        module: "hd:Process",
+        name: "ChildStdin.close",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::ProcessChildOutputRead,
+        module: "hd:Process",
+        name: "ChildOutput.read",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[List[u8], IoError]"),
     },
     HostMethod {
         id: Id::ConsoleInputStdinHandleRead,

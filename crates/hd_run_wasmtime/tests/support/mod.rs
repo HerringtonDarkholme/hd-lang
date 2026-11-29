@@ -87,6 +87,24 @@ impl Enc {
             .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
     }
 
+    /// An `Entry`'s `mode`: the permission bits of the entry at `path`
+    /// itself (`std-fs.entry.mode`).
+    pub fn mode(self, path: &Path) -> Self {
+        #[cfg(unix)]
+        let bits: u32 =
+            std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
+        #[cfg(not(unix))]
+        let bits: u32 = {
+            let st = fs::symlink_metadata(path).unwrap();
+            (if st.permissions().readonly() {
+                0o444
+            } else {
+                0o666
+            }) | if st.is_dir() { 0o111 } else { 0 }
+        };
+        self.leb(1).leb(u64::from(bits))
+    }
+
     pub fn bytes(mut self, value: &[u8]) -> Self {
         self = self.leb(value.len() as u64);
         self.0.extend_from_slice(value);

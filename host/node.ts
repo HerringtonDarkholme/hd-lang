@@ -30,19 +30,12 @@ import {
   TimeLimit,
   timeLimitReport,
 } from "./core.ts";
-import { METHODS, NetError, Path } from "./gen/abi.ts";
-import {
-  beforeDotDot,
-  fileOperation,
-  fileOperations,
-  fsErr,
-  readOpen,
-  resolvePath,
-  temporaryRoot,
-  validHost,
-} from "./node-files.ts";
+import { NetError } from "./gen/abi.ts";
+import { fileOperation, resolvePath, temporaryRoot, validHost } from "./node-files.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import { startThread, workersProvider } from "./workers.ts";
+import { fsProviders } from "./node-fs.ts";
+import { spawnProvider } from "./node-spawn.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
@@ -110,22 +103,6 @@ export { fileOperation, resolvePath, validHost };
 // Worker clients get this long to acknowledge cancellation before the
 // control thread is replaced.
 const EXIT_GRACE_MS = 500;
-
-// The same refusal spelling as hd_run::refused_path. Resolving cwd first
-// avoids mistaking a link in the working directory itself for a change in
-// the requested relative path. Path hints use std.path's / separators.
-function refusedPath(path: string, cwd = process.cwd()): string {
-  const base = resolvePath(cwd);
-  const target = resolvePath(path, cwd);
-  if (target === resolve(base, path)) {
-    return path;
-  }
-  if (target === base) {
-    return ".";
-  }
-  const prefix = base.endsWith(sep) ? base : base + sep;
-  return (target.startsWith(prefix) ? target.slice(prefix.length) : target).split(sep).join("/");
-}
 
 // A client thread running `file` (`./http.ts`, `./net.ts`), started on its
 // first call. `call(request, left)` posts the request and waits for the
@@ -780,198 +757,6 @@ function envProvider({ grant, sink, st, flush }: DynamicRecord): DynamicRecord {
   };
 }
 
-// Only methods that open a path can wait for a special-file peer. A
-// missing or uninspectable path stays inline and reports its ordinary error.
-// `open` of a special file leaves its descriptor with the helper child
-// that opened it (fs.ts), which makes the file's reads.
-const fileOpening = new Set([
-  "open",
-  "read_bytes",
-  "read_text",
-  "write_bytes",
-  "write_text",
-  "append_text",
-  "copy",
-]);
-// What a file-opening call finds at `path`: "special" for a FIFO, device
-// or socket, whose call is offloaded; a regular file's size, so a read
-// makes no second stat (#1901); or null (missing, a directory, a stat
-// error), which the operation itself reports.
-const fileKind = (path: string): "special" | number | null => {
-  if (process.platform === "win32") {
-    // Inspecting a Windows pipe can itself open/wait on it. Native uses
-    // these same device namespace spellings without touching the device.
-    const normalized = path.replaceAll("/", "\\").toLowerCase();
-    if (
-      normalized.startsWith("\\\\.\\") ||
-      normalized.startsWith("\\\\?\\pipe\\") ||
-      normalized.startsWith("\\\\?\\globalroot\\device\\") ||
-      /^\\\\(?:\?\\unc\\)?[^\\]+\\pipe\\/.test(normalized)
-    ) {
-      return "special";
-    }
-  }
-  let st;
-  try {
-    st = statSync(path);
-  } catch {
-    return null;
-  }
-  if (st.isFile()) {
-    return st.size;
-  }
-  return st.isDirectory() ? null : "special";
-};
-
-// A special-file call the file worker started (fs.ts): pending until the
-// worker has its result. `.finish` takes the result from the worker, since
-// a dispose after the poll makes a read's `Closed`
-// (std-io.read.pending-closed), and `deliver` makes it the program's.
-const waitFile = (
-  fsClient: Dynamic,
-  { ok: operation }: { ok: number },
-  deliver: (result: Dynamic) => Dynamic = (result) => result,
-): Dynamic => {
-  let result: Dynamic = null;
-  const poll = () => {
-    const outcome = fsClient.call({ op: "wait_poll", operation });
-    if (outcome.pending) {
-      return false;
-    }
-    result = outcome.result;
-    return true;
-  };
-  return pendingOperation(
-    poll,
-    () => result,
-    () => fsClient.cancel({ op: "wait_abort", operation }),
-    () => deliver(fsClient.call({ op: "wait_finish", operation }).result),
-    (ready) => fsClient.subscribe(operation, ready),
-  );
-};
-
-// `hd:FsRead` and `hd:FsWrite`: the file providers (std.fs).
-function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): DynamicRecord {
-  // An open file's handle is a number never issued twice, not its
-  // descriptor, so an alias of a disposed file is `Closed` even once the
-  // OS reuses the descriptor (std-fs.open.dispose). A regular file's
-  // descriptor is this thread's; a special file is the file worker's
-  // number for it.
-  const files = new Map<number, { fd: number } | { special: number }>();
-  let nextFile = 1;
-  const issue = (file: { fd: number } | { special: number }): Dynamic => {
-    files.set(nextFile, file);
-    return Ok(nextFile++);
-  };
-  // A special file's handle is issued when the program takes its open.
-  const openedSpecial = (opened: Dynamic): Dynamic =>
-    opened.ok ? issue({ special: opened.value }) : opened;
-  const recordTemporaryDirectory = (name: string, args: Dynamic[], result: Dynamic): void => {
-    if (result.ok === true && name === "create_temp_dir") {
-      (st.temporaryDirectories ??= new Set<string>()).add(resolveTarget(result.value));
-    } else if (result.ok === true && name === "remove_dir_all") {
-      st.temporaryDirectories?.delete(resolveTarget(args[0]));
-    }
-  };
-  // The methods `ops` of `module`, each `run` once the grant covers every
-  // path it names, its `Path` arguments (its resource, gen/abi.ts). A
-  // special-file call is offloaded after these checks. Output is flushed
-  // first (std-console.host.visible-text-sync). A method that
-  // creates its directories keeps the OS's own rule for a `..` after a
-  // missing name, as the Rust host's `create` does.
-  const fsOps = (module: string, ops: DynamicRecord): DynamicRecord =>
-    Object.fromEntries(
-      Object.entries(ops).map(([name, op]) => {
-        const message = (METHODS as DynamicRecord)[module][name];
-        const { create = false } = typeof op === "function" ? {} : (op as DynamicRecord);
-        const provider = (...args: Dynamic[]) => {
-          const ps =
-            name === "create_temp_dir"
-              ? [temporaryRoot()]
-              : args.filter((_, i) => message.resource === "path" && message.params[i] === Path);
-          const refused = ps.find(
-            (item, i) =>
-              !grant.coversPath(
-                name === "copy" && i === 0 ? "FsRead" : module.slice("hd:".length),
-                item,
-              ),
-          );
-          if (refused !== undefined) {
-            return fsErr(refusedPath(refused), "NotGranted");
-          }
-          for (const path of create ? [] : ps) {
-            const missing = beforeDotDot(path);
-            if (missing !== undefined) {
-              return fsErr(path, missing);
-            }
-          }
-          flush();
-          // cost: one stat per path a file-opening call names.
-          const kinds = fileOpening.has(name) ? ps.map(fileKind) : [];
-          if (kinds.includes("special")) {
-            const started = fsClient.call({ op: "wait_start", module, name, args });
-            return waitFile(fsClient, started, name === "open" ? openedSpecial : undefined);
-          }
-          if (module === "hd:FsRead" && typeof kinds[0] === "number") {
-            return fileOperation(module, name, [...args, kinds[0]]);
-          }
-          const result = fileOperation(module, name, args) as Dynamic;
-          recordTemporaryDirectory(name, args, result);
-          return result;
-        };
-        return [name, provider];
-      }),
-    );
-  const providers = Object.fromEntries(
-    Object.entries(fileOperations).map(([module, ops]) => [module, fsOps(module, ops)]),
-  );
-  const reads = providers["hd:FsRead"];
-  return {
-    ...providers,
-    "hd:FsRead": {
-      ...reads,
-      // A regular file opens inline; a special file's open is pending in
-      // the file worker, and `openedSpecial` issues its handle.
-      open: (path: string) => {
-        const opened = reads.open(path);
-        return opened.ok === true ? issue({ fd: opened.value }) : opened;
-      },
-      "File.read": (file: number, max: number) => {
-        flush();
-        const open = files.get(file);
-        if (open === undefined) {
-          return Err({ tag: "Closed" });
-        }
-        if ("special" in open) {
-          // std-fs.open.special-file: the read waits off this thread.
-          const started = fsClient.call({ op: "read_start", file: open.special, max });
-          return waitFile(fsClient, started);
-        }
-        try {
-          return Ok(readOpen(open.fd, max >>> 0));
-        } catch (error) {
-          return Err({ tag: "Other", message: `read: ${(error as Error).message}` });
-        }
-      },
-      // `dispose!` closes an open file; disposing a closed one does
-      // nothing. A special file's pending reads answer `Closed`.
-      "File.dispose": (file: number) => {
-        const open = files.get(file);
-        if (open === undefined) {
-          return;
-        }
-        files.delete(file);
-        if ("special" in open) {
-          // A release, so it runs past the run's deadline too.
-          fsClient.cancel({ op: "file_dispose", file: open.special });
-        } else {
-          closeSync(open.fd);
-        }
-      },
-    },
-  };
-}
-
 // The checks the Rust host makes before it starts a child
 // (module.process.command-env, module.process.command-dir): no NUL byte in
 // the program, an argument, an environment pair or the directory, an
@@ -1065,19 +850,41 @@ function invalidOutputPath(destinations: Dynamic[][]): Dynamic {
   return null;
 }
 
+// `run`'s and `spawn`'s checks, in the Rust host's order: the grant, the
+// command, the output paths, the directory, then the output grants. The
+// prepared command, or the refusal.
+function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): Dynamic {
+  const { program: name, args: argv, env: pairs, current_dir: dir, stdout, stderr } = command;
+  if (!grant.coversName("Process", name)) {
+    return Err({ tag: "NotGranted" });
+  }
+  const prepared = processCommand({ env, name, argv, pairs, dir });
+  if (prepared.ok === false) {
+    return prepared;
+  }
+  const destinations = [
+    ["stdout", stdout],
+    ["stderr", stderr],
+  ];
+  const invalid = invalidOutputPath(destinations);
+  if (invalid) {
+    return invalid;
+  }
+  if (!isDirectory(prepared.cwd)) {
+    return noDirectory(dir);
+  }
+  // Check both grants before the worker opens either destination.
+  for (const [, destination] of destinations) {
+    if (destination?.tag === "Append" && !grant.coversPath("FsWrite", destination.path)) {
+      return Err({ tag: "OutputNotGranted", path: destination.path });
+    }
+  }
+  return Ok({ ...prepared, env: childEnvironment(pairs) });
+}
+
 function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {
-  const run = (
-    inherit: boolean,
-    {
-      program: name,
-      args: argv,
-      env: pairs,
-      current_dir: dir,
-      stdin: text,
-      stdout,
-      stderr,
-    }: DynamicRecord,
-  ): Dynamic => {
+  const run = (inherit: boolean, command: DynamicRecord): Dynamic => {
+    const { program: name, stdin: text, stdout, stderr } = command;
     if (!grant.coversName("Process", name)) {
       return Err({ tag: "NotGranted" });
     }
@@ -1085,39 +892,24 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     if (ms <= 0) {
       throw new TimeLimit();
     }
-    const command = processCommand({ env, name, argv, pairs, dir });
-    if (command.ok === false) {
-      return command;
+    const prepared = prepareCommand(grant, env, command);
+    if (prepared.ok === false) {
+      return prepared;
     }
-    const { program, args, cwd } = command;
-    const destinations = [
-      ["stdout", stdout],
-      ["stderr", stderr],
-    ];
-    const invalid = invalidOutputPath(destinations);
-    if (invalid) {
-      return invalid;
-    }
-    if (!isDirectory(cwd)) {
-      return noDirectory(dir);
-    }
-    // Check both grants before the worker opens either destination.
-    for (const [, destination] of destinations) {
-      if (destination?.tag === "Append" && !grant.coversPath("FsWrite", destination.path)) {
-        return Err({ tag: "OutputNotGranted", path: destination.path });
-      }
-    }
+    const { program, args, cwd, env: childEnv } = prepared.value;
+    // `Piped` is the capture `run!` makes anyway (std-process.stdio.piped).
+    const captured = (to: Dynamic) => (to?.tag === "Piped" ? null : (to ?? null));
     const { ok: operation } = processClient.call({
       op: "wait_start",
       launcher: env.processLauncher ?? null,
       program,
       args,
       cwd,
-      env: childEnvironment(pairs),
+      env: childEnv,
       input: text,
       inherit,
-      stdout: stdout ?? null,
-      stderr: stderr ?? null,
+      stdout: captured(stdout),
+      stderr: captured(stderr),
       timeout: ms,
     });
     let result: Dynamic = null;
@@ -1144,7 +936,11 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
         }
         return Err({ tag: "Other", message });
       }
-      return Ok(inherit ? result.ok.status : { ...result.ok, program: name });
+      return Ok(
+        inherit
+          ? result.ok.status
+          : { ...result.ok, signal: result.ok.signal ?? null, program: name },
+      );
     };
     if (poll()) {
       finish();
@@ -1163,6 +959,10 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
   return {
     run: (command: Dynamic) => run(false, command),
     status: (command: Dynamic) => run(true, command),
+    ...spawnProvider({
+      processClient,
+      prepare: (command: DynamicRecord) => prepareCommand(grant, env, command),
+    }),
   };
 }
 

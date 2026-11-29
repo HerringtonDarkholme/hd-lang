@@ -13,6 +13,7 @@ use crate::host::{Host, Ret, Stop, bytes, int_arg};
 use crate::runtime::reactor::Done;
 
 pub(crate) mod native;
+pub(crate) mod spawned;
 pub(crate) mod test_child;
 
 /// `Process.run`'s `.start`, or its `.finish` when `finish`.
@@ -22,6 +23,12 @@ pub(crate) fn call(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
+    if method.id != Id::ProcessRun && method.id != Id::ProcessStatus {
+        if method.id == Id::ProcessSpawn && !finish {
+            return spawned::start(caller, params);
+        }
+        return spawned::call(method.id, finish, caller, params);
+    }
     let inherit = method.id == Id::ProcessStatus;
     if finish {
         return Ok(match finished(caller, params)? {

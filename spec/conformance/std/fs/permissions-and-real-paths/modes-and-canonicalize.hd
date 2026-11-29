@@ -1,0 +1,65 @@
+# fixture-test-layout: integration
+# test: set_permissions! and Entry.mode round-trip the write bit, and canonicalize! resolves links, dots and .. on the host and MemoryFs alike
+# Spec std/fs Permissions And Real Paths: std-fs.entry.mode, std-fs.write.set-permissions, std-fs.read.canonicalize, std-fs.canonicalize.errors.
+use std.fs.{
+    Entry,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    canonicalize,
+    create_dir_all,
+    set_permissions,
+    stat,
+    symlink,
+    write_bytes,
+}
+use std.path.Path
+use std.testing.{assert, assert_equal, temp_dir}
+
+fn mode_of!(path: Path) -> u32 $ FsRead:
+    match stat!(path):
+        .Ok(.Some(entry)) => entry.mode.unwrap_or(0)
+        _ => 0
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    dir := root.join("dir")
+    create_dir_all!(dir).expect("make the directory")
+    file := dir.join("tool")
+    write_bytes!(file, [1]).expect("seed the file")
+    assert(mode_of!(dir) != 0, reason="a directory reports its mode")
+    set_permissions!(file, 0o444).expect("make it read-only")
+    assert_equal(mode_of!(file) & 0o222, 0, reason="no write bit after 0o444")
+    set_permissions!(file, 0o644).expect("make it writable")
+    assert(mode_of!(file) & 0o200 != 0, reason="the owner write bit after 0o644")
+    missing := root.join("missing")
+    assert_equal(
+        set_permissions!(missing, 0o644),
+        .Err(FsError.NotFound(path=missing)),
+        reason="nothing to change",
+    )
+    link := root.join("link")
+    symlink!(Path("dir/tool"), link).expect("a link to the file")
+    real := canonicalize!(file).expect("the file's real path")
+    assert_equal(canonicalize!(link), .Ok(real), reason="a link resolves to its target")
+    assert_equal(
+        canonicalize!(root.join("dir").join("..").join("dir").join(".").join("tool")),
+        .Ok(real),
+        reason="dots and .. resolve",
+    )
+    assert_equal(
+        canonicalize!(missing),
+        .Err(FsError.NotFound(path=missing)),
+        reason="a missing path",
+    )
+
+it("the host and MemoryFs set modes and resolve real paths alike"):
+    exercise!(temp_dir())
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        exercise!(Path("/root"))
+
+it("a host path canonicalizes to an absolute path"):
+    root := temp_dir()
+    real := canonicalize!(root).expect("the root's real path")
+    assert("${real}".starts_with("/") || "${real}".contains(":"), reason="absolute")

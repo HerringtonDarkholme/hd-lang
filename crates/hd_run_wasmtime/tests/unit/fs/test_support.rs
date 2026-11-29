@@ -109,3 +109,13 @@ pub(crate) fn modified(e: &mut Enc, path: impl AsRef<std::path::Path>) {
     e.leb(1);
     millis.enc(e);
 }
+
+/// Appends an `Entry`'s `mode`: the permission bits of the entry at `path`
+/// itself (`std-fs.entry.mode`). Its callers are the symlink tests beside
+/// `modified`'s, which run on Unix only.
+#[cfg(unix)]
+pub(crate) fn mode(e: &mut Enc, path: impl AsRef<std::path::Path>) {
+    let bits: u32 =
+        std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
+    e.leb(1).leb(u64::from(bits));
+}

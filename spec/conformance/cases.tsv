@@ -3281,6 +3281,8 @@ lang/requirements/provider-scopes/row-slot-bare-context.hd	type	reject:generic-k
 lang/functions/function-types-and-values/function-type-constructors/row-slot-bare-function-type.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.type.ctor.row.dollar
 lang/functions/generic-functions/row-slot-bare-explicit-argument.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.generic.explicit.row-dollar
 std/process/checking-output/process-output-ok.hd	runtime	accept	std/process.md#r-std-process.output.ok
+std/process/child-processes/output-signal.hd	runtime	accept	std/process.md#r-std-process.output.signal
+std/process/child-processes/scripted-spawn.hd	runtime	accept	std/process.md#r-std-process.scripted.spawn
 lang/modules/prelude/process-scripted-provider.hd	runtime	accept	lang/10-modules.md#r-module.process.not-found-program
 lang/modules/prelude/process-error-results.hd	runtime	accept	lang/10-modules.md#r-module.process.nonzero-ok
 lang/modules/prelude/process-command-defaults.hd	runtime	accept	lang/10-modules.md#r-module.process.named-output-defaults
@@ -3335,6 +3337,7 @@ std/console/terminal-streams/terminal-size-without-console.hd	type	reject:missin
 std/console/console-input/console-input-helper.hd	runtime	accept	std/console.md#console-input
 std/console/console-input/console-read-all.hd	runtime	accept	std/console.md#r-std-console.input.read-all-default
 std/host/plain-reads/host-args-env.hd	runtime	accept	std/host.md#plain-reads
+std/fs/atomic-writes/write-atomic.hd	runtime	accept	std/fs.md#r-std-fs.write-atomic
 std/fs/file-system-errors/fs-error-variant-equality.hd	runtime	accept	std/fs.md#r-std-fs.error.eq.variant-payload
 std/fs/file-helpers/fs-helpers.hd	runtime	accept	std/fs.md#file-helpers
 std/path/paths/path-newtype.hd	type	accept	std/path.md#paths
@@ -5583,10 +5586,16 @@ std/error/cause-chain/error-chain-free-function-removed.hd	type	reject:unknown-i
 std/error/error-context/error-context-private-type.hd	type	reject:private-import	std/error.md#r-std-error.context.result-private-wrapper
 std/error/error-context/error-context-private-field.hd	type	reject:unknown-field	std/error.md#r-std-error.context.result-private-wrapper
 std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#r-std-fs.memory.normalized-keys
+std/fs/permissions-and-real-paths/memory-fs-modes.hd	runtime	accept	std/fs.md#r-std-fs.memory.modes
+std/fs/permissions-and-real-paths/modes-and-canonicalize.hd	runtime	accept	std/fs.md#r-std-fs.read.canonicalize
+std/fs/permissions-and-real-paths/set-permissions-rejects-file-type-bits.hd	runtime	panic:explicit-panic	std/fs.md#r-std-fs.write.set-permissions.require
 std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std/fs.md#r-std-fs.open.dispose
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
+std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd	runtime	accept	std/fs.md#r-std-fs.read.lstat
+std/fs/symbolic-links/memory-fs-links.hd	runtime	accept	std/fs.md#r-std-fs.memory.links
 std/io/buffered-reading/buf-reader-lines.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-line
 std/io/reading-in-chunks/cursor-reads-in-chunks.hd	runtime	accept	std/io.md#r-std-io.read.at-most
+std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd	runtime	accept	std/io.md#r-std-io.write.decl
 std/http/sending/http-free-send-removed.hd	type	reject:unknown-import	std/http.md#r-std-http.helper.get-post
 std/collections/heap/deque-heap-collect.hd	runtime	accept	std/collections.md#r-std-collections.heap.collect.linear
 std/collections/deque/deque-heap-properties.hd	runtime	accept	std/collections.md#deque
@@ -7528,6 +7537,7 @@ std/fs/temporary-directories/temporary-directories.hd	runtime	accept	std/fs.md#t
 std/fs/temporary-directories/keep-temporary-directory.hd	runtime	accept	std/fs.md#temporary-directories
 std/fs/temporary-directories/remove-tree-without-provider.hd	type	reject:missing-requirement	std/fs.md#r-std-fs.helper.remove-dir-all
 std/fs/temporary-directories/native-temporary-directories.hd	runtime	accept	std/fs.md#temporary-directories
+std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.create.chunks
 lang/functions/closure-types/closures-for-bare-parameters-run-directly.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/two-closures-for-one-parameter-is-a-type-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.closure.type.distinct
 lang/functions/closure-types/an-explicit-type-argument-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed

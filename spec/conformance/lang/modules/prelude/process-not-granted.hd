@@ -1,10 +1,13 @@
 # test: run! reports a program outside the run-time grant as NotGranted, apart from the operating system's PermissionDenied
 # Spec Modules, Processes: module.process.not-granted, module.process.denied.
 # expect: test
-use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 struct GrantedProcess: pass
 
 impl Process for GrantedProcess:
+    fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
+        .Err(.Other("this provider starts no children"))
+
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:
         output := self.run!(command)?
         .Ok(output.status)

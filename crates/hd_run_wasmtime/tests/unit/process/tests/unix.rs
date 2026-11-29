@@ -66,7 +66,7 @@ fn release(pids: &[Pid]) {
 
 #[test]
 fn process_captures_both_streams_exit_code_and_signal() {
-    let (out, err, status) = run(request(
+    let (out, err, status, _) = run(request(
         "/bin/sh",
         &shell("printf out; printf err >&2; exit 7"),
         &[],
@@ -75,14 +75,17 @@ fn process_captures_both_streams_exit_code_and_signal() {
     assert_eq!(out, b"out");
     assert_eq!(err, b"err");
     assert_eq!(status, 7);
-    let (_, _, status) = run(request("/bin/sh", &shell("kill -TERM $$"), &[])).unwrap();
-    assert_eq!(status, 143);
+    let (_, _, status, signal) = run(request("/bin/sh", &shell("kill -TERM $$"), &[])).unwrap();
+    assert_eq!((status, signal), (143, Some(15)));
     let mut inherited = request("/bin/sh", &shell("kill -TERM $$"), &[]);
     inherited.inherit = true;
     assert_eq!(run(inherited).unwrap().2, 143);
-    let (_, _, status) = run(request("/bin/sh", &shell("kill -KILL $$"), &[])).unwrap();
-    assert_eq!(status, 137);
-    let (_, _, status) = run(request("/bin/sh", &shell("exit 3"), &[])).unwrap();
+    let (_, _, status, signal) = run(request("/bin/sh", &shell("kill -KILL $$"), &[])).unwrap();
+    assert_eq!((status, signal), (137, Some(9)));
+    // std-process.output.signal: an exit of 137 is no signal.
+    let (_, _, status, signal) = run(request("/bin/sh", &shell("exit 137"), &[])).unwrap();
+    assert_eq!((status, signal), (137, None));
+    let (_, _, status, _) = run(request("/bin/sh", &shell("exit 3"), &[])).unwrap();
     assert_eq!(status, 3);
 }
 
@@ -91,13 +94,13 @@ fn process_drains_output_while_writing_input_and_preserves_early_exit() {
     let script = "dd if=/dev/zero bs=65536 count=4 2>/dev/null; \
                   dd if=/dev/zero bs=65536 count=4 >&2 2>/dev/null; \
                   wc -c";
-    let (out, err, status) = run(request("/bin/sh", &shell(script), &vec![0; 262_144])).unwrap();
+    let (out, err, status, _) = run(request("/bin/sh", &shell(script), &vec![0; 262_144])).unwrap();
     assert_eq!(status, 0);
     assert!(out[..262_144].iter().all(|b| *b == 0));
     assert_eq!(String::from_utf8_lossy(&out[262_144..]).trim(), "262144");
     assert_eq!(err.len(), 262_144);
     assert!(err.iter().all(|b| *b == 0));
-    let (out, err, status) = run(request(
+    let (out, err, status, _) = run(request(
         "/bin/sh",
         &shell("exec 0<&-; printf out; printf err >&2; exit 7"),
         &vec![0; 262_144],
@@ -193,7 +196,7 @@ fn no_shebang_executable_uses_rust_standard_spawning_behavior() {
     let result = run(request(path.to_str().unwrap(), &["argument".into()], &[]));
     std::fs::remove_file(&path).unwrap();
     if let Ok(expected) = expected {
-        let (out, err, status) = result.unwrap();
+        let (out, err, status, _) = result.unwrap();
         assert_eq!(out, expected.stdout);
         assert_eq!(err, expected.stderr);
         assert_eq!(status, expected.status.code().unwrap_or(128));
@@ -214,7 +217,7 @@ fn child_cwd_is_instance_local_and_arguments_are_not_shell_syntax() {
         request.cwd = Some(cwd.clone());
         run(request).unwrap()
     };
-    let (out, err, status) = in_cwd(&shell("pwd"));
+    let (out, err, status, _) = in_cwd(&shell("pwd"));
     assert_eq!(
         String::from_utf8(out).unwrap().trim(),
         cwd.canonicalize().unwrap().to_str().unwrap()
@@ -228,7 +231,7 @@ fn child_cwd_is_instance_local_and_arguments_are_not_shell_syntax() {
         "fixture".into(),
         argument.into(),
     ];
-    let (out, _, _) = in_cwd(&args);
+    let (out, _, _, _) = in_cwd(&args);
     assert_eq!(out, argument.as_bytes());
     assert_eq!(std::env::current_dir().unwrap(), parent);
 }
@@ -265,7 +268,7 @@ fn output_destinations_keep_a_combined_log_live_and_append_in_order() {
         std::thread::sleep(Duration::from_millis(5));
     }
     std::fs::write(release, "").unwrap();
-    let (out, err, status) = ran(finished(&mut reactor, operation))
+    let (out, err, status, _) = ran(finished(&mut reactor, operation))
         .into_result()
         .unwrap();
     assert_eq!((out, err, status), (vec![], vec![], 7));
@@ -285,7 +288,7 @@ fn output_destinations_preserve_each_unredirected_capture() {
         let mut child = request("sh", &shell("printf O; printf E >&2; exit 7"), b"");
         child.stdout = out.then(|| Destination::Append(log.clone()));
         child.stderr = err.then(|| Destination::Append(log.clone()));
-        let (stdout, stderr, status) = run(child).unwrap();
+        let (stdout, stderr, status, _) = run(child).unwrap();
         assert_eq!(
             (stdout, stderr, status),
             (
@@ -299,5 +302,5 @@ fn output_destinations_preserve_each_unredirected_capture() {
     let mut child = request("sh", &shell("printf O; printf E >&2; exit 7"), b"");
     child.stdout = Some(Destination::Null);
     child.stderr = Some(Destination::Null);
-    assert_eq!(run(child).unwrap(), (vec![], vec![], 7));
+    assert_eq!(run(child).unwrap(), (vec![], vec![], 7, None));
 }

@@ -33,6 +33,9 @@ impl FsRead for LinkFs:
     fn stat!(self, path: Path) -> Result[Entry?, FsError]:
         .Ok(.None)
 
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        .Ok(path)
+
 fn names!(root: Path) -> Result[List[string], FsError] $ FsRead:
     .Ok(walk!(root)?.map(fn(entry: &Entry) -> string: "${entry.path}"))
 
@@ -71,8 +74,18 @@ tests:
                 walk!(Path("t")),
                 .Ok(
                     [
-                        Entry { path: Path("t/d"), kind: EntryKind.Directory, size: 0 },
-                        Entry { path: Path("t/f"), kind: EntryKind.File, size: 3 },
+                        Entry {
+                            path: Path("t/d"),
+                            kind: EntryKind.Directory,
+                            size: 0,
+                            mode: .Some(0o755),
+                        },
+                        Entry {
+                            path: Path("t/f"),
+                            kind: EntryKind.File,
+                            size: 3,
+                            mode: .Some(0o644),
+                        },
                     ],
                 ),
                 reason="a directory and a file",
@@ -139,6 +152,15 @@ tests:
             )
             assert_equal(
                 stat!(Path(".")),
-                .Ok(.Some(Entry { path: Path("."), kind: EntryKind.Directory, size: 0 })),
+                .Ok(
+                    .Some(
+                        Entry {
+                            path: Path("."),
+                            kind: EntryKind.Directory,
+                            size: 0,
+                            mode: .Some(0o755),
+                        },
+                    ),
+                ),
                 reason="the root is a directory",
             )

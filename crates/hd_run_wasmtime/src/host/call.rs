@@ -65,19 +65,42 @@ fn host(
         | Id::FsReadReadText
         | Id::FsReadListDir
         | Id::FsReadStat
+        | Id::FsReadLstat
+        | Id::FsReadReadLink
+        | Id::FsReadCanonicalize
         | Id::FsReadOpen
         | Id::FsReadFileRead
         | Id::FsReadFileDispose
         | Id::FsWriteWriteBytes
         | Id::FsWriteWriteText
         | Id::FsWriteAppendText
+        | Id::FsWriteAppendBytes
         | Id::FsWriteCreateDirAll
         | Id::FsWriteRemove
         | Id::FsWriteRename
         | Id::FsWriteCreateTempDir
         | Id::FsWriteRemoveDirAll
-        | Id::FsWriteCopy => fs::call(method, finish, caller, params),
-        Id::ProcessRun | Id::ProcessStatus => process::call(method, finish, caller, params),
+        | Id::FsWriteCopy
+        | Id::FsWriteCreate
+        | Id::FsWriteSymlink
+        | Id::FsWriteSetPermissions
+        | Id::FsWriteFileWriterWrite
+        | Id::FsWriteFileWriterFlush
+        | Id::FsWriteFileWriterDispose => fs::call(method, finish, caller, params),
+        Id::ProcessRun
+        | Id::ProcessStatus
+        | Id::ProcessSpawn
+        | Id::ProcessChildProcessId
+        | Id::ProcessChildProcessKill
+        | Id::ProcessChildProcessWait
+        | Id::ProcessChildProcessTakeStdin
+        | Id::ProcessChildProcessTakeStdout
+        | Id::ProcessChildProcessTakeStderr
+        | Id::ProcessChildProcessRelease
+        | Id::ProcessChildStdinWrite
+        | Id::ProcessChildStdinFlush
+        | Id::ProcessChildStdinClose
+        | Id::ProcessChildOutputRead => process::call(method, finish, caller, params),
         Id::WorkersSend | Id::WorkerPortNext | Id::WorkerPortReply => {
             workers::call(method, finish, caller, params)
         }

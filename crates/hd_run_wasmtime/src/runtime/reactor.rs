@@ -61,8 +61,12 @@ pub enum Done {
     Http(crate::http::client::Sent),
     /// An `Fs` call on a special file: its encoded result.
     Fs(crate::codec::Enc),
-    /// `FsRead.open` of a special file: the file, or the encoded error.
-    Opened(Result<std::fs::File, crate::codec::Enc>),
+    /// `FsRead.open` or `FsWrite.create` of a special file: the file, or
+    /// the encoded error, and what it was opened for.
+    Opened(
+        Result<std::fs::File, crate::codec::Enc>,
+        crate::fs::file::Access,
+    ),
     /// `File.read` of a special file: the bytes read.
     Read(std::io::Result<Vec<u8>>),
     /// `Workers.send!`: the encoded reply or `CrossError`.
