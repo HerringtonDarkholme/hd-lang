@@ -25,7 +25,9 @@ pub fn main() -> void $ Sys + Args + Console:
         ("λ space/child", "/λ space/child"),
     ]:
         expected := if on_windows:
-            windows.normalize(windows.join(cwd, input))
+            # GetFullPathNameW preserves the input trailing separator.
+            normalized := windows.normalize(windows.join(cwd, input))
+            if input.ends_with("/"): Path("${normalized}\\") else: normalized
         else:
             Path("${cwd}${posix_tail}")
         result := absolute(Path(input)).expect("absolute")
