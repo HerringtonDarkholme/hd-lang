@@ -2309,8 +2309,8 @@ sizes := [for user in users
 
 ```hd
 fn demo(flag: bool) -> i32:
-    apply := fn(x: i32) -> i32: x * 2
-    f := if flag: apply else: fn(x: i32) -> i32: x
+    let apply: fn(i32) -> i32 = fn(x: i32) -> i32: x * 2
+    let f: fn(i32) -> i32 = if flag: apply else: fn(x: i32) -> i32: x
     f(+21)
 ```
 

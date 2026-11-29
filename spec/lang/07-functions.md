@@ -1054,7 +1054,7 @@ fn demo() -> i32:
     fixed := Point { x: 1, y: 2 }
     let mut moving = Point { x: 1, y: 2 }
     read_fixed := fn() -> i32: fixed.x
-    shift := fn() -> void: moving.x = moving.x + 10
+    let mut shift = fn() -> void: moving.x = moving.x + 10
     shift()
     read_fixed() + moving.x
 ```
