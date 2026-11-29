@@ -1,0 +1,31 @@
+use pkg.coverage_contributions.contributions
+use std.cli.{Args, args}
+use std.collections.Set
+use std.encoding.Deserialize
+use std.encoding.json.{decode, encode}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+@derive(Deserialize)
+struct InputSet:
+    name: string
+    lines: List[string]
+
+# Offline differential fixture: one JSON array of sets per output row.
+# No compiler build, coverage measurement, host mutation or CI suite.
+pub fn main!() -> void $ Args + FsRead + Console:
+    input := args().get(0).expect("pass a JSON batch path")
+    text := read_text!(Path(input)).expect("read batch")
+    batch := decode::[List[List[InputSet]]](text).expect("decode batch")
+    for sample in batch:
+        let mut sets: Map[string, Set[string]] = {}
+        for group in sample:
+            let mut lines = Set::[string]::new()
+            for line in group.lines:
+                _ := lines.insert(line)
+            sets[group.name] = lines
+        result := contributions(&sets)
+        let mut rows: List[(string, usize)] = []
+        for (name, count) in result:
+            rows.push((*name, *count))
+        println(encode(rows))
