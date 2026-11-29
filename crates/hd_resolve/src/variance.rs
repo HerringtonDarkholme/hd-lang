@@ -163,6 +163,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn closure_identity_signature_and_captures_make_owner_parameters_invariant() {
+        let pool = InternPool::new();
+        let owner = DefId::from_raw(1);
+        let parameter = |index| pool.intern_ty(&TyData::Param(ParamRef { owner, index }));
+        let signature = pool.intern_ty(&TyData::Fn {
+            params: hd_types::TyList::EMPTY,
+            result: parameter(1),
+            row: hd_types::RowId::EMPTY,
+            suspends: false,
+            inputs: hd_types::Inputs::Fixed,
+            deps: hd_types::FnDeps::NONE,
+        });
+        let closure = pool.intern_ty(&TyData::Closure {
+            item: DefId::from_raw(2),
+            sub: 0,
+            args: pool.list(&[parameter(0)]),
+            sig: signature,
+            captures: pool.list(&[parameter(2)]),
+            writes: false,
+        });
+        for polarity in [-1, 0, 1] {
+            let mut seen = [Seen::default(); 3];
+            walk(&pool, closure, polarity, owner, &|_| Vec::new(), &mut seen);
+            assert_eq!(
+                seen,
+                [Seen {
+                    pos: false,
+                    neg: false,
+                    inv: true
+                }; 3]
+            );
+        }
+    }
+
+    #[test]
     fn variance_at_depth_1000_fits_a_small_stack() {
         std::thread::Builder::new()
             // cost: one 96 KiB thread for this test.
