@@ -848,6 +848,7 @@ pub const RUNTIME_IMPORTS: &[(&str, &str)] = &[
     ("hd:rt", "panic"),
     ("hd:rt", "fact"),
     ("hd:rt", "hash_seed"),
+    ("hd:rt", "path_is_windows"),
     // A program that starts threads (`module.rt.thread.heap`): its shared
     // heap, a memory, the start of each thread, and a task's wait for one
     // to end (`module.rt.thread.running`).
@@ -954,6 +955,8 @@ mod tests {
         );
         assert!(is_known_import("hd:Clock", "now"));
         assert!(is_known_import("hd:rt", "block"));
+        assert!(is_known_import("hd:rt", "path_is_windows"));
+        assert!(!is_known_import("hd:rt", "path_is_windows.start"));
         assert!(!is_known_import("hd:Clock", "now.start"));
         assert!(!is_known_import("env", "x"));
     }
