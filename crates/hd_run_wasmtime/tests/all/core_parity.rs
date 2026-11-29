@@ -671,7 +671,7 @@ fn process_args(name: &str, argv: &[&str], input: &[u8]) -> Vec<u8> {
 }
 
 /// The arguments of `Process.run` for a `Command`: its program, arguments,
-/// environment pairs, directory and standard input.
+/// environment pairs, directory, standard input and unset output destinations.
 fn process_command(
     name: &str,
     argv: &[&str],
@@ -691,7 +691,38 @@ fn process_command(
         Some(dir) => e.leb(1).str(dir),
         None => e.leb(0),
     };
-    e.bytes(input).0
+    e.bytes(input).leb(0).leb(0).0
+}
+
+#[test]
+fn process_command_fixture_matches_the_generated_default_destination_abi() {
+    use hd_run_wasmtime::internals::abi::{Command, Path};
+    use hd_run_wasmtime::internals::codec::{Enc as AbiEnc, Wire};
+    for dir in [None, Some("child-dir")] {
+        for input in ["", "line\nλ\0"] {
+            let command = Command {
+                program: "tool".into(),
+                args: vec!["one two".into(), "λ".into()],
+                env: vec![("KEY".into(), "value".into())],
+                current_dir: dir.map(|dir| Path(dir.into())),
+                stdin: input.into(),
+                stdout: None,
+                stderr: None,
+            };
+            let mut encoded = AbiEnc::default();
+            command.enc(&mut encoded);
+            assert_eq!(
+                process_command(
+                    "tool",
+                    &["one two", "λ"],
+                    &[("KEY", "value")],
+                    dir,
+                    input.as_bytes()
+                ),
+                encoded.done(),
+            );
+        }
+    }
 }
 
 #[test]
