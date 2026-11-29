@@ -20,12 +20,12 @@ fn kept(n: i32) -> i32:
 >     uses $5: %15 -> %19 consume, %36 lend last
 >   local $6 total: i32 [read assigned captured captured-assigned] place
 >   local $7 step: closure fn() -> i32 [:= read assigned] value
->     uses $7: %35 -> %38 lend last
+>     uses $7: %35 -> %38 consume last
 >   %0 = Block 0:i32 : i32
 >   %1 = Closure #1 : fn() -> i32
 >   %2 = Store [$1] %1 : ()
->   %57 = Drop [$6] : ()
->   %58 = Block %55 : i32
+>   %56 = Drop [$6] : ()
+>   %57 = Block %54 : i32
     for i in +0..n:
 >   %3 = Read copy [$0] : i32
 >   %4 = NewStruct [0:i32 %3 0:bool] : Range[i32]
@@ -44,12 +44,12 @@ fn kept(n: i32) -> i32:
 >   %17 = Prim Add [%16 1:i32] : i32
 >   %18 = Store [$2] %17 : ()
 >   %20 = Box #6 #1 : ()
->   %47 = Block - : ()
->   %48 = Break L0 - : never
->   %49 = Block - : ()
->   %50 = If %13 [%47 %49] : ()
->   %51 = Block - : ()
->   %52 = Loop %51 - : ()
+>   %46 = Block - : ()
+>   %47 = Break L0 - : never
+>   %48 = Block - : ()
+>   %49 = If %13 [%46 %48] : ()
+>   %50 = Block - : ()
+>   %51 = Loop %50 - : ()
         let total = i
 >   %19 = Read copy [$5] : i32
 >   %21 = Store [$6] %19 : ()
@@ -73,21 +73,20 @@ fn kept(n: i32) -> i32:
         if i == 0:
 >   %36 = Read copy [$5] : i32
 >   %37 = Prim Eq [%36 0:i32] : bool
->   %45 = If %37 [%44 -] : ()
->   %46 = Drop [$7] : ()
+>   %44 = If %37 [%43 -] : ()
+>   %45 = Drop [$7] : ()
             f = step
 >   %38 = Read move [$7] : closure fn() -> i32
 >   %39 = Intrinsic Empty [] : ()
 >   %40 = Coerce %38 [ClosureToFn -] : fn() -> i32
->   %41 = Drop [%38] : ()
->   %42 = Store [$1] %40 : ()
->   %43 = Release %42 Operation #3 : ()
->   %44 = Block - : ()
+>   %41 = Store [$1] %40 : ()
+>   %42 = Release %41 Operation #3 : ()
+>   %43 = Block - : ()
     f()
->   %53 = Read move [$1] : fn() -> i32
->   %54 = Intrinsic Empty [] : ()
->   %55 = CallValue %53 [] : i32
->   %56 = Drop [%53] : ()
+>   %52 = Read move [$1] : fn() -> i32
+>   %53 = Intrinsic Empty [] : ()
+>   %54 = CallValue %52 [] : i32
+>   %55 = Drop [%52] : ()
 >   exit sub 0 drops [$6]
 >   exit sub 2 drops [$6]
 >   storage sub 0: $6 cell

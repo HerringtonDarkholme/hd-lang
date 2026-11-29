@@ -3,9 +3,9 @@
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
@@ -44,20 +44,12 @@
       i32.const -2147483647
       call $rt:new/class-1
       local.set $work.1
-      local.get $t0
-      call $rt:retain_known
       local.get $work.1
       local.get $t1
       i32.store $heap
       local.get $work.1
       local.get $t0
       i32.store $heap offset=4
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $work.1
       call $invoke
       local.set $work.1
@@ -172,20 +164,12 @@
       i32.const -2147483647
       call $rt:new/class-1
       local.set $ctx
-      local.get $t0
-      call $rt:retain_known
       local.get $ctx
       local.get $t1
       i32.store $heap
       local.get $ctx
       local.get $t0
       i32.store $heap offset=4
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $ctx
       call $invoke
       local.set $ctx
@@ -200,9 +184,9 @@
 (module
   (import "fixture" "println[i32]" (func $"println[i32]" (param i32 i32 i32)))
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "heap" (memory $heap 129))
   (import "fixture" "table0" (table $table0 12 funcref))
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
@@ -241,20 +225,12 @@
       i32.const -2147483647
       call $rt:new
       local.set $work.1
-      local.get $t0
-      call $rt:retain_known
       local.get $work.1
       local.get $t1
       i32.store $heap
       local.get $work.1
       local.get $t0
       i32.store $heap offset=4
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $work.1
       call $invoke
       local.set $work.1
@@ -369,20 +345,12 @@
       i32.const -2147483647
       call $rt:new
       local.set $ctx
-      local.get $t0
-      call $rt:retain_known
       local.get $ctx
       local.get $t1
       i32.store $heap
       local.get $ctx
       local.get $t0
       i32.store $heap offset=4
-      local.get $t0
-      call $rt:release_ref
-      i32.const 0
-      local.set $t1
-      i32.const 0
-      local.set $t0
       local.get $ctx
       call $invoke
       local.set $ctx
@@ -402,7 +370,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 14 funcref))
-  (func $middle#1'1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
+  (func $middle#1'1 (param $env i32) (param $ctx i32) (result i32)
     ;; 12 |     work := fn() -> i32:
     local.get $env
     i32.load $heap offset=4
@@ -429,7 +397,6 @@
         call $rt:retain_known
       end
     end
-    i32.const 6
     local.get $env
     if
       local.get $env
@@ -444,53 +411,32 @@
       end
     end
     ;; 14 |         invoke(nested)
-    local.set $ctx
     i32.const 8
     i32.const -2147483647
     call $rt:new/class-1
-    local.tee $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      end
-    end
-    local.get $ctx
+    local.tee $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
+    i32.const 6
+    ;; 14 |         invoke(nested)
     i32.store $heap
-    local.get $t0
+    local.get $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
     local.get $env
+    ;; 14 |         invoke(nested)
     i32.store $heap offset=4
-    local.get $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
-      end
-    end
+    local.get $ctx
     call $invoke
-    local.get $t0
+    local.get $ctx
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t0
+      local.get $ctx
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $ctx
         call $rt:release_ref
       end
     end
@@ -503,57 +449,34 @@
     local.get $provider0.vtable
     call $"println[i32]"
   )
-  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 12 |     work := fn() -> i32:
-    i32.const 7
+  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
-    local.set $t0
     i32.const 8
     i32.const -2147483647
     call $rt:new/class-1
-    local.tee $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $callback
-        call $rt:retain_known
-      end
-    end
-    local.get $t0
+    local.tee $t0
+    ;; 12 |     work := fn() -> i32:
+    i32.const 7
+    ;; 15 |     invoke(work)
     i32.store $heap
-    local.get $t1
+    local.get $t0
+    ;; 12 |     work := fn() -> i32:
     local.get $callback
+    ;; 15 |     invoke(work)
     i32.store $heap offset=4
-    local.get $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $callback
-        call $rt:release_ref
-      end
-    end
+    local.get $t0
     call $invoke
-    local.get $t1
+    local.get $t0
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t1
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $t0
         call $rt:release_ref
       end
     end
@@ -598,62 +521,39 @@
     ;; 18 |     println(middle(fn() -> i32: +7))
     i32.const 7
   )
-  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 12 |     work := fn() -> i32:
-    i32.const 9
+  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
-    local.set $t0
     i32.const 8
     i32.const -2147483647
     call $rt:new/class-1
-    local.tee $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $callback
-        call $rt:retain_known
-      end
-    end
-    local.get $t0
+    local.tee $t0
+    ;; 12 |     work := fn() -> i32:
+    i32.const 9
+    ;; 15 |     invoke(work)
     i32.store $heap
-    local.get $t1
+    local.get $t0
+    ;; 12 |     work := fn() -> i32:
     local.get $callback
+    ;; 15 |     invoke(work)
     i32.store $heap offset=4
-    local.get $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $callback
-        call $rt:release_ref
-      end
-    end
+    local.get $t0
     call $invoke
-    local.get $t1
+    local.get $t0
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t1
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $t0
         call $rt:release_ref
       end
     end
   )
-  (func $middle#1'2 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
+  (func $middle#1'2 (param $env i32) (param $ctx i32) (result i32)
     ;; 12 |     work := fn() -> i32:
     local.get $env
     i32.load $heap offset=4
@@ -680,7 +580,6 @@
         call $rt:retain_known
       end
     end
-    i32.const 10
     local.get $env
     if
       local.get $env
@@ -695,53 +594,32 @@
       end
     end
     ;; 14 |         invoke(nested)
-    local.set $ctx
     i32.const 8
     i32.const -2147483647
     call $rt:new/class-1
-    local.tee $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      end
-    end
-    local.get $ctx
+    local.tee $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
+    i32.const 10
+    ;; 14 |         invoke(nested)
     i32.store $heap
-    local.get $t0
+    local.get $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
     local.get $env
+    ;; 14 |         invoke(nested)
     i32.store $heap offset=4
-    local.get $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
-      end
-    end
+    local.get $ctx
     call $invoke
-    local.get $t0
+    local.get $ctx
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t0
+      local.get $ctx
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $ctx
         call $rt:release_ref
       end
     end
@@ -757,7 +635,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 1))
   (import "fixture" "table0" (table $table0 14 funcref))
-  (func $middle#1'1 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
+  (func $middle#1'1 (param $env i32) (param $ctx i32) (result i32)
     ;; 12 |     work := fn() -> i32:
     local.get $env
     i32.load $heap offset=4
@@ -792,7 +670,6 @@
     else
       call $skipped_test
     end
-    i32.const 6
     local.get $env
     if
       local.get $env
@@ -811,61 +688,32 @@
       call $skipped_test
     end
     ;; 14 |         invoke(nested)
-    local.set $ctx
     i32.const 8
     i32.const -2147483647
     call $rt:new
-    local.tee $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $ctx
+    local.tee $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
+    i32.const 6
+    ;; 14 |         invoke(nested)
     i32.store $heap
-    local.get $t0
+    local.get $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
     local.get $env
+    ;; 14 |         invoke(nested)
     i32.store $heap offset=4
-    local.get $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
+    local.get $ctx
     call $invoke
-    local.get $t0
+    local.get $ctx
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t0
+      local.get $ctx
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $ctx
         call $rt:release_ref
       else
         call $skipped_test
@@ -882,65 +730,34 @@
     local.get $provider0.vtable
     call $"println[i32]"
   )
-  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 12 |     work := fn() -> i32:
-    i32.const 7
+  (func $middle'2 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
-    local.set $t0
     i32.const 8
     i32.const -2147483647
     call $rt:new
-    local.tee $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $callback
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $t0
+    local.tee $t0
+    ;; 12 |     work := fn() -> i32:
+    i32.const 7
+    ;; 15 |     invoke(work)
     i32.store $heap
-    local.get $t1
+    local.get $t0
+    ;; 12 |     work := fn() -> i32:
     local.get $callback
+    ;; 15 |     invoke(work)
     i32.store $heap offset=4
-    local.get $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $callback
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
+    local.get $t0
     call $invoke
-    local.get $t1
+    local.get $t0
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t1
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $t0
         call $rt:release_ref
       else
         call $skipped_test
@@ -989,65 +806,34 @@
     ;; 18 |     println(middle(fn() -> i32: +7))
     i32.const 7
   )
-  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32) (local $t1 i32)
-    ;; 12 |     work := fn() -> i32:
-    i32.const 9
+  (func $middle'1 (param $callback i32) (result i32) (local $t0 i32)
     ;; 15 |     invoke(work)
-    local.set $t0
     i32.const 8
     i32.const -2147483647
     call $rt:new
-    local.tee $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $callback
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $t0
+    local.tee $t0
+    ;; 12 |     work := fn() -> i32:
+    i32.const 9
+    ;; 15 |     invoke(work)
     i32.store $heap
-    local.get $t1
+    local.get $t0
+    ;; 12 |     work := fn() -> i32:
     local.get $callback
+    ;; 15 |     invoke(work)
     i32.store $heap offset=4
-    local.get $t1
-    local.get $callback
-    if
-      local.get $callback
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $callback
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
+    local.get $t0
     call $invoke
-    local.get $t1
+    local.get $t0
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t1
+      local.get $t0
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t1
+        local.get $t0
         call $rt:release_ref
       else
         call $skipped_test
@@ -1056,7 +842,7 @@
       call $skipped_test
     end
   )
-  (func $middle#1'2 (param $env i32) (param $ctx i32) (result i32) (local $t0 i32)
+  (func $middle#1'2 (param $env i32) (param $ctx i32) (result i32)
     ;; 12 |     work := fn() -> i32:
     local.get $env
     i32.load $heap offset=4
@@ -1091,7 +877,6 @@
     else
       call $skipped_test
     end
-    i32.const 10
     local.get $env
     if
       local.get $env
@@ -1110,61 +895,32 @@
       call $skipped_test
     end
     ;; 14 |         invoke(nested)
-    local.set $ctx
     i32.const 8
     i32.const -2147483647
     call $rt:new
-    local.tee $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      if
-        local.get $env
-        call $rt:retain_known
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
-    local.get $ctx
+    local.tee $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
+    i32.const 10
+    ;; 14 |         invoke(nested)
     i32.store $heap
-    local.get $t0
+    local.get $ctx
+    ;; 13 |         nested := fn() -> i32: callback() + callback()
     local.get $env
+    ;; 14 |         invoke(nested)
     i32.store $heap offset=4
-    local.get $t0
-    local.get $env
-    if
-      local.get $env
-      i32.const 8
-      i32.sub
-      i32.load $heap
-      global.get $tracing
-      i32.or
-      if
-        local.get $env
-        call $rt:release_ref
-      else
-        call $skipped_test
-      end
-    else
-      call $skipped_test
-    end
+    local.get $ctx
     call $invoke
-    local.get $t0
+    local.get $ctx
     ;; 12 |     work := fn() -> i32:
     if
-      local.get $t0
+      local.get $ctx
       i32.const 8
       i32.sub
       i32.load $heap
       global.get $tracing
       i32.or
       if
-        local.get $t0
+        local.get $ctx
         call $rt:release_ref
       else
         call $skipped_test

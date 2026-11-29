@@ -41,20 +41,12 @@
       i32.const -2147483647
       call $rt:new/class-1'2
       local.set $bump.0
-      local.get $result.0
-      call $rt:retain_known
       local.get $bump.0
       local.get $offset
       i32.store $heap
       local.get $bump.0
       local.get $result.0
       i32.store $heap offset=4
-      local.get $result.0
-      call $rt:release_ref
-      i32.const 0
-      local.set $offset
-      i32.const 0
-      local.set $result.0
       local.get $bump.0
       call $run
     ;; 12 |     println("$n")
