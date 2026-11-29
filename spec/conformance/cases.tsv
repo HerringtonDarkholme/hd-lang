@@ -1057,7 +1057,7 @@ lang/control-flow/match-expressions/nonexhaustive-match.hd	type	reject:nonexhaus
 lang/control-flow/blocks-and-completion/discarded-result.hd	type	reject:discarded-must-use-value	lang/06-control-flow.md#blocks-and-completion
 lang/control-flow/blocks-and-completion/discarded-suspension.hd	type	reject:discarded-must-use-value	lang/06-control-flow.md#blocks-and-completion
 lang/control-flow/match-expressions/guarded-match-not-exhaustive.hd	type	reject:nonexhaustive-match	lang/06-control-flow.md#match-expressions
-lang/control-flow/match-expressions/duplicate-data-pattern-field.hd	type	reject:duplicate-data-pattern-field	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/duplicate-pattern-field.hd	type	reject:duplicate-pattern-field	lang/06-control-flow.md#match-expressions
 lang/expressions/primary-expressions/contextual-variant-without-type.hd	type	reject:missing-contextual-enum-type	lang/05-expressions.md#names
 lang/names/name-categories/overload.hd	type	reject:duplicate-module-name	lang/03-names-and-scopes.md#name-categories
 lang/names/name-categories/redeclare-core-type.hd	type	reject:prelude-name-shadow	lang/10-modules.md#r-module.prelude.no-shadow
@@ -1521,7 +1521,7 @@ lang/data/construction-and-access/data-literal-field-type-mismatch.hd	type	rejec
 lang/grammar/expressions/data-field-shorthand.hd	parse	accept	lang/02-grammar.md#field-shorthand-in-data-expressions
 lang/data/construction-and-access/data-field-shorthand.hd	runtime	accept	lang/08-data-and-enums.md#field-shorthand
 lang/data/construction-and-access/data-field-shorthand-unknown-name.hd	type	reject:unknown-name	lang/08-data-and-enums.md#field-shorthand
-lang/control-flow/match-expressions/data-pattern-repeated-field.hd	type	reject:duplicate-data-pattern-field	lang/06-control-flow.md#match-expressions
+lang/control-flow/match-expressions/data-pattern-repeated-field.hd	type	reject:duplicate-pattern-field	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/data-pattern-nonexhaustive.hd	type	reject:nonexhaustive-match	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/data-pattern-unknown-field.hd	type	reject:unknown-field	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/data-patterns-destructure-nested-fields-and-test-literals.hd	runtime	accept	lang/06-control-flow.md#match-expressions
@@ -2172,9 +2172,9 @@ lang/control-flow/match-expressions/bare-ok-call-pattern.hd	type	reject:bare-var
 lang/types/result-types/result-enum-spellings.hd	runtime	accept	lang/04-type-system.md#result-types
 lang/modules/prelude/ok-err-are-not-prelude-names.hd	type	accept	lang/10-modules.md#prelude
 std/text/string-methods/replace-empty-old.hd	runtime	accept	std/text.md#r-std-text.string.replace.empty
-lang/data/data-embedding/embedded-non-data.hd	type	reject:embedded-non-data	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
-lang/data/data-embedding/embedded-collection-type.hd	type	reject:embedded-non-data	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
-lang/data/data-embedding/embedded-type-parameter.hd	type	reject:embedded-non-data	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
+lang/data/data-embedding/embedded-non-struct.hd	type	reject:embedded-non-struct	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
+lang/data/data-embedding/embedded-collection-type.hd	type	reject:embedded-non-struct	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
+lang/data/data-embedding/embedded-type-parameter.hd	type	reject:embedded-non-struct	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
 lang/functions/closures/closure-captured-let-shared.hd	runtime	accept	lang/07-functions.md#captures
 lang/grammar/types/requirement-row-lists.hd	parse	accept	lang/02-grammar.md#types
 lang/grammar/types/row-subtraction.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.type.row.no-subtraction
@@ -4828,7 +4828,7 @@ lang/control-flow/match-expressions/payload-bindings/match-keeps-subject.hd	runt
 lang/control-flow/match-expressions/payload-bindings/match-moves-not-copied-payload-only.hd	type	accept	lang/06-control-flow.md#r-flow.match.no-ownership-copied
 lang/control-flow/match-expressions/payload-bindings/match-not-copied-payload-reuse-after-move.hd	type	reject:use-of-moved-value	lang/06-control-flow.md#r-flow.match.no-ownership-copied
 lang/control-flow/match-expressions/nested-and-data-patterns/match-data-unknown-field.hd	type	reject:unknown-field	lang/06-control-flow.md#r-flow.match.data.fields.unknown
-lang/control-flow/match-expressions/nested-and-data-patterns/match-data-duplicate-field.hd	type	reject:duplicate-data-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
+lang/control-flow/match-expressions/nested-and-data-patterns/match-data-duplicate-field.hd	type	reject:duplicate-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
 lang/control-flow/match-expressions/nested-and-data-patterns/match-empty-data-pattern.hd	type	accept	lang/06-control-flow.md#r-flow.match.data.empty
 lang/control-flow/match-expressions/unit-pattern/match-unit-pattern-ok.hd	runtime	accept	lang/06-control-flow.md#r-flow.match.unit
 lang/names/function-and-closure-scopes/generic-parameters-visible-in-body.hd	type	accept	lang/03-names-and-scopes.md#r-names.generic.params.visible
@@ -4937,7 +4937,7 @@ lang/types/least-common-type/lct-unsolved-parameter-joins-first.hd	runtime	accep
 lang/grammar/source-files-and-suites/long-else-if-chain.hd	runtime	accept	lang/02-grammar.md#r-grammar.limit.nesting
 lang/control-flow/conditional-expressions/else-if-chain-missing-return-value.hd	type	reject:missing-return-value	lang/06-control-flow.md#r-flow.if.else-if
 std/process/process-errors/process-exited-data.hd	runtime	accept	std/process.md#r-std-process.error.equal
-lang/control-flow/match-expressions/nested-and-data-patterns/match-variant-duplicate-field.hd	type	reject:duplicate-data-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
+lang/control-flow/match-expressions/nested-and-data-patterns/match-variant-duplicate-field.hd	type	reject:duplicate-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
 lang/data/struct-declarations/enum-header-duplicate-parameter.hd	type	reject:duplicate-field	lang/08-data-and-enums.md#r-data.field.unique
 lang/data/shared-enum-constructor-data/variant-duplicate-payload-name.hd	type	reject:duplicate-field	lang/08-data-and-enums.md#r-data.shared.payload-names
 lang/types/generics/generic-representation/polymorphic-recursion-list.hd	type	reject:instantiation-too-deep	lang/04-type-system.md#r-types.generic.polymorphic-recursion
@@ -4959,8 +4959,8 @@ lang/traits/trait-implementations/comparison-traits/hasher-struct-ref-receivers.
 lang/traits/trait-implementations/comparison-traits/hash-self-borrows.hd	runtime	accept	lang/09-traits.md#r-trait.hash.self-ref
 std/hash/default-hasher/default-hasher-local.hd	runtime	accept	std/hash.md#r-std-hash.default.new-empty
 lang/types/numeric-conversions/integer-display-every-width.hd	runtime	accept	lang/04-type-system.md#r-types.display.int
-lang/data/shared-enum-constructor-data/shared-enum-type-parameter.hd	type	reject:shared-data-type-parameter	lang/08-data-and-enums.md#r-data.shared.type-parameter
-lang/data/shared-enum-constructor-data/shared-enum-lifetime-parameter.hd	type	reject:shared-data-type-parameter	lang/08-data-and-enums.md#r-data.shared.lifetime
+lang/data/shared-enum-constructor-data/shared-enum-type-parameter.hd	type	reject:shared-enum-parameter	lang/08-data-and-enums.md#r-data.shared.type-parameter
+lang/data/shared-enum-constructor-data/shared-enum-lifetime-parameter.hd	type	reject:shared-enum-parameter	lang/08-data-and-enums.md#r-data.shared.lifetime
 lang/data/shared-enum-constructor-data/shared-enum-generic-one-copy.hd	runtime	accept	lang/08-data-and-enums.md#r-data.shared.generic-copy
 lang/requirements/requirement-rows/requirement-keys/requirement-key-supertrait-binding-row.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.key.binding.identity.super
 lang/requirements/requirement-rows/requirement-keys/requirement-key-supertrait-binding-run.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.key.binding.identity.super
@@ -4980,7 +4980,7 @@ lang/requirements/suspending-functions/block-on-abandon-wakes-waiter.hd	runtime	
 lang/requirements/cancellation/await-abandoned-job-carries.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.abandon.carry
 std/task/block-on/task-block-on.hd	runtime	accept	std/task.md#r-std-task.block-on.decl
 lang/data/struct-declarations/struct-declarations.hd	type	accept	lang/08-data-and-enums.md#r-data.struct.decl
-lang/data/data-embedding/struct-embedded-field.hd	type	reject:embedded-non-data	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
+lang/data/data-embedding/struct-embedded-field.hd	type	reject:embedded-non-struct	lang/08-data-and-enums.md#r-data.struct.embed.struct-only
 lang/data/struct-declarations/struct-embedding-value.hd	runtime	accept	lang/08-data-and-enums.md#r-data.struct.embed.plain
 lang/data/struct-declarations/struct-contains-itself.hd	type	reject:recursive-value-type	lang/08-data-and-enums.md#r-data.struct.no-recursion
 lang/data/struct-declarations/struct-cycle-of-300-holds-itself.hd	type	reject:recursive-value-type	lang/08-data-and-enums.md#r-data.struct.no-recursion
@@ -5101,7 +5101,7 @@ std/format/references/reference-derived-debug-cycle.hd	runtime	panic:stack-exhau
 lang/traits/trait-implementations/comparison-traits/reference-derive-ord.hd	type	reject:derive-field-missing-trait	lang/09-traits.md#r-trait.derive.reference-debug
 lang/types/value-types/let-mut-primitive-reference.hd	type	accept	lang/04-type-system.md#r-types.bind.let-mut-primitive-local
 lang/types/value-types/let-mut-primitive-top-level.hd	type	reject:mut-on-primitive	lang/04-type-system.md#r-types.bind.let-mut-primitive-top
-lang/control-flow/match-expressions/nested-and-data-patterns/let-pattern-mut-a-field-listed-twice-reports-a-duplicate-through-mut.hd	type	reject:duplicate-data-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
+lang/control-flow/match-expressions/nested-and-data-patterns/let-pattern-mut-a-field-listed-twice-reports-a-duplicate-through-mut.hd	type	reject:duplicate-pattern-field	lang/06-control-flow.md#r-flow.match.data.fields.duplicate
 lang/types/value-types/let-pattern-mut-a-plain-field-in-the-same-pattern-stays-readonly.hd	type	reject:not-writable	lang/04-type-system.md#r-types.bind.let-pattern-mut.data-field
 lang/control-flow/match-expressions/nested-and-data-patterns/let-pattern-mut-an-unknown-field-still-reports-after-mut.hd	type	reject:unknown-field	lang/06-control-flow.md#r-flow.match.data.fields.unknown
 lang/functions/parameters/struct-mut-self-copy.hd	runtime	accept	lang/07-functions.md#r-fn.param.mut.copy

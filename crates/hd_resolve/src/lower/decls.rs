@@ -461,7 +461,7 @@ impl Unit<'_, '_> {
                             "`{}` is not a struct, so it cannot be embedded",
                             self.names.text(f.name)
                         );
-                        diags.error(Code::EmbeddedNonData, m.src.span(node), &msg);
+                        diags.error(Code::EmbeddedNonStruct, m.src.span(node), &msg);
                     }
                 }
             }

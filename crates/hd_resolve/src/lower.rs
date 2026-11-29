@@ -5905,7 +5905,7 @@ impl Lower<'_, '_, '_> {
                 };
                 let msg = format!("the shared field `{name}` names {why}");
                 self.diags
-                    .error(Code::SharedDataTypeParameter, self.src.span(n), &msg);
+                    .error(Code::SharedEnumParameter, self.src.span(n), &msg);
             }
         }
     }

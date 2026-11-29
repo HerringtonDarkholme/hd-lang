@@ -802,7 +802,7 @@ impl Ck<'_, '_> {
                     let sub = k.children().next().unwrap_or(k);
                     if repeated {
                         let msg = format!("`{fname}` appears twice in this pattern");
-                        self.err(Code::DuplicateDataPatternField, sub, &msg);
+                        self.err(Code::DuplicatePatternField, sub, &msg);
                     } else {
                         let fields = self.variant_field_names(t, &name);
                         let best = hd_diag::suggest::best_match(
@@ -858,7 +858,7 @@ impl Ck<'_, '_> {
                     let fname = self.data_field_name(f);
                     if seen.contains(&fname) {
                         let msg = format!("`{fname}` appears twice in this pattern");
-                        self.err(Code::DuplicateDataPatternField, f, &msg);
+                        self.err(Code::DuplicatePatternField, f, &msg);
                         self.pattern_rejected = true;
                         self.declare_poisoned_field(f, binds)?;
                         continue;
