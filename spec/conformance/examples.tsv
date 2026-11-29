@@ -615,7 +615,7 @@ lang/09-traits.md	45	mixed	lang/traits/trait-implementations/overlap/overlapping
 lang/09-traits.md	46	mixed	lang/traits/trait-implementations/overlap/unconstrained-impl-parameter.hd
 lang/09-traits.md	47	complete	lang/traits/trait-implementations/overlap/impl-parameter-fixed-by-binding.hd
 lang/09-traits.md	48	mixed	lang/traits/trait-implementations/overlap/impl-head-projection.hd
-lang/09-traits.md	49	mixed	lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-beside-a-callable-bound.hd
+lang/09-traits.md	49	mixed	lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound.hd|lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-beside-a-callable-bound.hd
 lang/09-traits.md	50	fragment	lang/traits/traits.hd
 lang/09-traits.md	51	complete	-
 lang/09-traits.md	52	complete	-

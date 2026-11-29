@@ -6927,7 +6927,11 @@ impl Lower<'_, '_, '_> {
             note(*t, &mut constrained);
         }
         // An associated-type binding in the bound of a constrained
-        // parameter constrains the parameter it names.
+        // parameter constrains the parameter it names, and so do a
+        // callable bound's inputs, output and row: a callable type has one
+        // `Fn` instantiation (`trait.overlap.constrained-binding`).
+        let known = &self.names.known;
+        let callable = |d: DefId| d == known.fn_trait || d == known.fn_mut_trait;
         loop {
             let before = constrained.len();
             for (i, g) in generics.iter().enumerate() {
@@ -6935,9 +6939,19 @@ impl Lower<'_, '_, '_> {
                     continue;
                 }
                 for b in &g.bounds {
-                    if let TyData::TraitValue { bindings, .. } = pool.get(*b) {
+                    if let TyData::TraitValue {
+                        def,
+                        args,
+                        bindings,
+                    } = pool.get(*b)
+                    {
                         for (_, t) in bindings {
                             note(t, &mut constrained);
+                        }
+                        if callable(def) {
+                            for &t in pool.list_items(args) {
+                                note(t, &mut constrained);
+                            }
                         }
                     }
                 }
