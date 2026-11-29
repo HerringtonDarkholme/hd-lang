@@ -1,0 +1,36 @@
+# @dump: wat
+# @build: program release
+# @helper: std/sync/impl[T < AtomicInt] Atomic[T].fetch_add
+# The per-operation cost of std.sync in a program that starts threads
+# (module.rt.thread.reachable). An uncontended `lock` is inlined: one
+# `i32.atomic.rmw.cmpxchg`, a call of the body, one `i32.atomic.rmw.xchg`
+# and a compare; the notify runs only when a thread waits, and the
+# contended path is a cold call. `load` of a u32 is one `i32.atomic.load`
+# and `fetch_add` of a u64 one `i64.atomic.rmw.add`. The ordering argument
+# emits nothing.
+# expected: the width test `size_of[T]() == 8` stays a branch on a local
+# that holds the constant, and `fetch_add` stays a call although it is
+# `@inline(.Always)`. A body that captures `n` is a closure object, one
+# allocation per `lock` call, though the call to it is direct.
+use std.sync.{Atomic, Mutex}
+use std.thread.{Scope, scope}
+
+HITS := Atomic::[u64]::new(0)
+FLAG := Atomic::[u32]::new(0)
+TOTAL := Mutex::[u64]::new(0)
+
+fn bump() -> u64:
+    HITS.fetch_add(1, .Relaxed)
+
+fn seen() -> u32:
+    FLAG.load(.Acquire)
+
+fn add(n: u64) -> u64:
+    TOTAL.lock(fn(t: &mut u64) -> u64:
+        *t += n
+        *t
+    )
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
+    println("$total")

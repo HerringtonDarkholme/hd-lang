@@ -5,7 +5,7 @@
 # `std.rt.memory`. This is Rust's `alloc::sync` and `std::sync::atomic`.
 # Every Wasm atomic is sequentially consistent, so the orderings a caller
 # names are checked by type and kept for a backend with weaker ones.
-use std.meta.{Send, Sync}
+use std.meta.{Send, Sync, cold, inline}
 use std.num.Integer
 use std.rt.{Drop}
 use std.rt.{alloc, free_block}
@@ -303,26 +303,31 @@ enum Rmw:
 impl[T < AtomicValue] Atomic[T]:
     ## An atomic that holds `value`.
     ## See [std-sync.atomic.new](../../spec/std/sync.md#r-std-sync.atomic.new).
+    @inline(.Always)
     pub fn new(value: T) -> Atomic[T]:
         Atomic::[T] { cell: value.to_atomic_bits() }
 
     ## The value now.
     ## See [std-sync.atomic.load](../../spec/std/sync.md#r-std-sync.atomic.load).
+    @inline(.Always)
     pub fn load(&self, order: LoadOrdering) -> T:
         T::from_atomic_bits(read::[T](address_of(&self.cell)))
 
     ## Writes `value`.
     ## See [std-sync.atomic.store](../../spec/std/sync.md#r-std-sync.atomic.store).
+    @inline(.Always)
     pub fn store(&self, value: T, order: StoreOrdering) -> void:
         write::[T](address_of(&self.cell), value.to_atomic_bits())
 
     ## Writes `value` and returns the value before.
     ## See [std-sync.atomic.swap](../../spec/std/sync.md#r-std-sync.atomic.swap).
+    @inline(.Always)
     pub fn swap(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Swap, value)
 
     ## Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
     ## See [std-sync.atomic.compare-exchange](../../spec/std/sync.md#r-std-sync.atomic.compare-exchange).
+    @inline(.Always)
     pub fn compare_exchange(
         &self,
         current: T,
@@ -346,37 +351,44 @@ impl[T < AtomicValue] Atomic[T]:
 
     ## Bitwise `&` with `value` (logical for `bool`); returns the value before.
     ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
     pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .And, value)
 
     ## Bitwise `|` with `value` (logical for `bool`); returns the value before.
     ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
     pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Or, value)
 
     ## Bitwise `^` with `value` (logical for `bool`); returns the value before.
     ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
     pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Xor, value)
 
     ## The value, with no other holder left.
     ## See [std-sync.atomic.into-inner](../../spec/std/sync.md#r-std-sync.atomic.into-inner).
+    @inline(.Always)
     pub fn into_inner(self) -> T:
         T::from_atomic_bits(self.cell)
 
 impl[T < AtomicInt] Atomic[T]:
     ## Adds `value`, wrapping as `wrapping_add` does; returns the value before.
     ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    @inline(.Always)
     pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Add, value)
 
     ## Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
     ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    @inline(.Always)
     pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T:
         update::[T](address_of(&self.cell), .Sub, value)
 
     ## Stores the larger of the value and `value`; returns the value before.
     ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    @inline(.Always)
     pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T:
         let seen = self.load(.Relaxed)
         while seen < value:
@@ -387,6 +399,7 @@ impl[T < AtomicInt] Atomic[T]:
 
     ## Stores the smaller of the value and `value`; returns the value before.
     ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    @inline(.Always)
     pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T:
         let seen = self.load(.Relaxed)
         while seen > value:
@@ -396,6 +409,7 @@ impl[T < AtomicInt] Atomic[T]:
         seen
 
 # Whether `T` takes the 8-byte atomics: a constant of each instance.
+@inline(.Always)
 fn wide[T < AtomicValue]() -> bool:
     size_of::[T]() == 8
 
@@ -407,6 +421,7 @@ fn threaded() -> bool:
     panic("intrinsic")
 
 # The cell at `at`, read as one step.
+@inline(.Always)
 fn read[T < AtomicValue](at: usize) -> u64:
     if !threaded():
         if wide::[T](): load_u64(at) else: u64(load_u32(at))
@@ -416,6 +431,7 @@ fn read[T < AtomicValue](at: usize) -> u64:
         u64(atomic_load_u32(at))
 
 # Writes `bits` to the cell at `at` as one step.
+@inline(.Always)
 fn write[T < AtomicValue](at: usize, bits: u64) -> void:
     if !threaded():
         if wide::[T]():
@@ -429,6 +445,7 @@ fn write[T < AtomicValue](at: usize, bits: u64) -> void:
 
 # One read-modify-write of the cell at `at`, as one Wasm instruction of
 # `T`'s width; returns the value before.
+@inline(.Always)
 fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
     bits := value.to_atomic_bits()
     if !threaded():
@@ -469,7 +486,7 @@ fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
 ## See [std-sync.mutex.holds](../../spec/std/sync.md#r-std-sync.mutex.holds).
 pub struct Mutex[T < ?Copy & Send & Sync]:
     # The lock word, as Drepper's three-state futex mutex and Rust's
-    # `sys::sync::mutex::futex`: FREE, HELD, or WAITED when a thread
+    # `sys::sync::mutex::futex`: 0 FREE, 1 HELD, or 2 WAITED when a thread
     # waits on it. Only the atomic calls below read or write it, and only
     # a holder writes `value`, through `lock`'s reference
     # (`module.rt.memory.store.shared`).
@@ -484,29 +501,26 @@ impl[T < ?Copy & Send & Sync] Send for Mutex[T]
 
 impl[T < ?Copy & Send & Sync] Sync for Mutex[T]
 
-FREE := u32(0)
-HELD := u32(1)
-WAITED := u32(2)
-
-# How many times a locker reads a held word before it waits, as Rust's.
-SPINS := 100
+# The lock word's states are literals below, so no load reads them:
+# 0 FREE, 1 HELD, 2 WAITED.
 
 impl[T < ?Copy & Send & Sync] Mutex[T]:
     ## A mutex that owns `value`, unlocked.
     ## See [std-sync.mutex.new](../../spec/std/sync.md#r-std-sync.mutex.new).
     pub fn new(value: T) -> Mutex[T]:
-        Mutex::[T] { state: FREE, value: value }
+        Mutex::[T] { state: u32(0), value: value }
 
     ## Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
     ## See [std-sync.mutex.lock](../../spec/std/sync.md#r-std-sync.mutex.lock).
+    @inline(.Always)
     pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
         at := address_of(&self.state)
         if !threaded():
             # No other thread exists, so a held word is this one's.
-            if load_u32(at) != FREE:
+            if load_u32(at) != u32(0):
                 panic_with("borrow-conflict", "the thread that holds this Mutex locks it again")
-            store_u32(at, HELD)
-        else if atomic_compare_exchange_u32(at, FREE, HELD) != FREE:
+            store_u32(at, u32(1))
+        else if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
             lock_contended(at)
         result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
         unlock(at)
@@ -514,13 +528,14 @@ impl[T < ?Copy & Send & Sync] Mutex[T]:
 
     ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
     ## See [std-sync.mutex.try-lock](../../spec/std/sync.md#r-std-sync.mutex.try-lock).
+    @inline(.Always)
     pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?:
         at := address_of(&self.state)
         if !threaded():
-            if load_u32(at) != FREE:
+            if load_u32(at) != u32(0):
                 return .None
-            store_u32(at, HELD)
-        else if atomic_compare_exchange_u32(at, FREE, HELD) != FREE:
+            store_u32(at, u32(1))
+        else if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
             return .None
         result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
         unlock(at)
@@ -538,34 +553,36 @@ impl[T < ?Copy & Send & Sync] Mutex[T]:
 
 # The slow path of `lock`: Rust's `lock_contended`. Spin while the word is
 # HELD; then mark it WAITED, which takes it when it was FREE, and wait
-# while it stays WAITED. Cost: up to SPINS loads, then one wait per wake.
+# while it stays WAITED. Cost: up to 100 loads, then one wait per wake.
+@cold
 fn lock_contended(at: usize) -> void:
     let state = spin(at)
-    if state == FREE:
-        state = atomic_compare_exchange_u32(at, FREE, HELD)
-        if state == FREE:
+    if state == u32(0):
+        state = atomic_compare_exchange_u32(at, u32(0), u32(1))
+        if state == u32(0):
             return
     while true:
-        if state != WAITED && atomic_swap_u32(at, WAITED) == FREE:
+        if state != u32(2) && atomic_swap_u32(at, u32(2)) == u32(0):
             return
-        _ := atomic_wait_u32(at, WAITED, -1)
+        _ := atomic_wait_u32(at, u32(2), -1)
         state = spin(at)
 
-# Reads the word until it is not HELD or SPINS reads passed.
+# Reads the word until it is not HELD or 100 reads passed.
 fn spin(at: usize) -> u32:
-    let left = SPINS
+    let left = 100
     while true:
         state := atomic_load_u32(at)
-        if state != HELD || left == 0:
+        if state != u32(1) || left == 0:
             return state
         left -= 1
-    FREE
+    u32(0)
 
 # Frees the word, and wakes one waiter when some thread waits.
+@inline(.Always)
 fn unlock(at: usize) -> void:
     if !threaded():
-        store_u32(at, FREE)
-    else if atomic_swap_u32(at, FREE) == WAITED:
+        store_u32(at, u32(0))
+    else if atomic_swap_u32(at, u32(0)) == u32(2):
         _ := atomic_notify(at, 1)
 
 @intrinsic("panic")
