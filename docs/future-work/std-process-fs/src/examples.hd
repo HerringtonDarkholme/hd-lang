@@ -1,0 +1,263 @@
+# Usage of every proposed item, each a realistic task. `hd check` checks
+# them; running needs the real std, since the providers here are stubs.
+use std.console.eprintln
+use std.io.{BufReader, Cursor, IoError, Read}
+use std.path.Path
+use std.process.{ExitCode, Termination}
+use std.task.{join, race}
+use std.time.{Clock, s, sleep}
+use pkg.io.{Write, copy, read_to_end}
+use pkg.process.{
+    Child,
+    ChildEnd,
+    Command,
+    Process,
+    ProcessError,
+    ProcessOutput,
+    ScriptedChild,
+    ScriptedProcess,
+    cmd,
+    run,
+}
+use pkg.fs.{
+    EntryKind,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    canonicalize,
+    copy_dir_all,
+    list_dir,
+    lstat,
+    set_permissions,
+    stat,
+    symlink,
+    write_atomic,
+    write_text,
+}
+
+# ---- Exit status: `main` returns it; nothing exits from elsewhere ----
+
+## A tool's outcome; its own `Termination` picks the exit code in one place.
+@error
+@derive(Debug, Eq)
+enum CheckError:
+    @error("usage: check FILE")
+    Usage
+    @error("$count files need formatting")
+    Unformatted(count: usize)
+    @error("formatter failed")
+    Tool(
+        @from
+        error: ProcessError,
+    )
+
+enum Outcome:
+    Clean
+    Failed(error: CheckError)
+
+impl Termination for Outcome:
+    fn report(self) -> ExitCode:
+        match self:
+            .Clean => ExitCode(0)
+            .Failed(.Usage) => ExitCode(2)
+            .Failed(.Unformatted(_)) => ExitCode(1)
+            .Failed(.Tool(_)) => ExitCode(3)
+
+fn check_all!(files: List[string]) -> Result[void, CheckError] $ Process:
+    if files.is_empty():
+        return .Err(.Usage)
+    output := Command::new("hd").arg("fmt").arg("--check").args(files).run!()?
+    if output.status != 0:
+        return .Err(.Unformatted(output.stdout.lines().len()))
+    .Ok(())
+
+# In std this is `pub fn main!() -> Outcome $ Process + Console`.
+fn entry!(files: List[string]) -> Outcome $ Process + Console:
+    match check_all!(files):
+        .Ok(_) => .Clean
+        .Err(error) =>
+            eprintln(error)
+            .Failed(error)
+
+# A child's status passes through as the program's own, as `just` does.
+fn passthrough!(recipe: string) -> Result[ExitCode, ProcessError] $ Process:
+    output := Command::new("sh").args(["-c", recipe]).run!()?
+    .Ok(ExitCode(u8(output.status)))
+
+# ---- A spawned child: owned, dropped means killed ----
+
+## The first `count` commits; dropping `git` after them kills it, as `| head` would.
+fn recent_commits!(rev: string, count: usize) -> Result[List[string], ProcessError] $ Process:
+    let mut git = Command::new("git").args(["log", "--oneline", rev]).stdout(.Piped).spawn!()?
+    out := git.take_stdout().expect("stdout is piped")
+    let mut lines = BufReader::new(out).lines()
+    let mut found: List[string] = []
+    while found.len() < count:
+        match lines.next!():
+            .Some(.Ok(line)) => found.push(line.trim())
+            .Some(.Err(error)) => return .Err(.Other("${error}"))
+            .None => break
+    .Ok(found)
+
+## A server child for the length of a test run: wait for its banner, use it, and leave scope.
+fn with_server!(port: u16, work: fn!() -> bool $ Process) -> Result[bool, ProcessError] $ Process:
+    let mut server = Command::new("hd")
+        .args(["run", "serve", "--port", "$port"])
+        .stdout(.Piped)
+        .spawn!()?
+    banner := server.take_stdout().expect("stdout is piped")
+    let mut lines = BufReader::new(banner).lines()
+    while true:
+        match lines.next!():
+            .Some(.Ok(line)) =>
+                if line.starts_with("listening"):
+                    break
+            _ => return .Err(.Other("server ${server.id()} stopped before it listened"))
+    .Ok(work!())
+    # `server` drops here, on every exit path, and its process group is killed.
+
+## Cancelling the task that holds a child kills it: `race!` cancels the slower side.
+fn tail_for!(path: string) -> Result[List[string], ProcessError] $ Process + Clock:
+    race!(follow(path), give_up(5))
+
+fn follow!(path: string) -> Result[List[string], ProcessError] $ Process:
+    let mut tail = Command::new("tail").args(["-f", path]).stdout(.Piped).spawn!()?
+    out := tail.take_stdout().expect("stdout is piped")
+    let mut lines = BufReader::new(out).lines()
+    let mut seen: List[string] = []
+    while true:
+        match lines.next!():
+            .Some(.Ok(line)) => seen.push(line)
+            _ => break
+    .Ok(seen)
+
+fn give_up!(seconds: i64) -> Result[List[string], ProcessError] $ Clock:
+    sleep!(s(seconds))
+    .Ok([])
+
+## Moving a child to another task hands it over; the caller can no longer touch it.
+fn supervise!(child: Child) -> Result[i32, ProcessError]:
+    output := child.wait!()?
+    .Ok(output.status)
+
+fn build_and_index!() -> Result[(i32, i32), ProcessError] $ Process:
+    build := Command::new("cargo").arg("build").spawn!()?
+    index := Command::new("ctags").args(["-R", "."]).spawn!()?
+    let (built, indexed) = join!(supervise(build), supervise(index))
+    .Ok((built?, indexed?))
+
+## A pipe between two children over the stream pair: `git log | grep fix`.
+fn fixes!() -> Result[ProcessOutput, ProcessError] $ Process:
+    let mut log = Command::new("git").args(["log", "--oneline"]).stdout(.Piped).spawn!()?
+    let mut grep = Command::new("grep").arg("fix").input(.Piped).stdout(.Piped).spawn!()?
+    let mut from = log.take_stdout().expect("stdout is piped")
+    let mut into = grep.take_stdin().expect("stdin is piped")
+    _ := copy!(&mut from, &mut into)
+    into.close()
+    _ := log.wait!()?
+    grep.wait!()?.ok()
+
+## Bytes, through the same pipe: no second output type.
+fn blob!(spec: string) -> Result[List[u8], ProcessError] $ Process:
+    let mut git = Command::new("git").args(["show", spec]).stdout(.Piped).spawn!()?
+    let mut out = git.take_stdout().expect("stdout is piped")
+    bytes := match read_to_end!(&mut out):
+        .Ok(found) => found
+        .Err(error) => return .Err(.Other("${error}"))
+    git.wait!()?.ok()?
+    .Ok(bytes)
+
+## The signal is its own field, so a child that exits 137 by itself is not mistaken for a kill.
+fn was_killed(output: ProcessOutput) -> bool:
+    output.signal == .Some(9)
+
+# ---- Streams: written once against `Read`, used on any source ----
+
+## Counts newline bytes from a file, a child pipe or memory alike.
+fn count_lines![R < Read](source: &mut R) -> Result[usize, IoError]:
+    let total: usize = 0
+    while true:
+        chunk := source.read!(65536)?
+        if chunk.is_empty():
+            break
+        for byte in chunk:
+            if byte == 10u8:
+                total += 1
+    .Ok(total)
+
+fn lines_in_memory!() -> Result[usize, IoError]:
+    let mut memory = Cursor::new("a\nb\n".to_utf8())
+    count_lines!(&mut memory)
+
+# ---- Optional scripting form, against the builder ----
+
+fn head_builder!(rev: string) -> Result[List[string], ProcessError] $ Process:
+    output := run!(*Command::new("git").args(["log", "--oneline", rev]))?
+    .Ok(output.stdout.lines().take(5))
+
+fn head_prefix!(rev: string) -> Result[List[string], ProcessError] $ Process:
+    output := run!(*cmd"git log --oneline ${rev}")?
+    .Ok(output.stdout.lines().take(5))
+
+# ---- Filesystem host operations ----
+
+## Two spellings of one project root are one root.
+fn same_root!(left: Path, right: Path) -> Result[bool, FsError] $ FsRead:
+    .Ok(canonicalize!(left)? == canonicalize!(right)?)
+
+## Makes a generated script runnable, keeping its other bits.
+fn make_executable!(script: Path) -> Result[void, FsError] $ FsRead + FsWrite:
+    write_text!(script, "#!/bin/sh\necho hi\n")?
+    let .Some(entry) = stat!(script)? else:
+        return .Err(FsError.NotFound(script))
+    set_permissions!(script, entry.mode.unwrap_or(0o644) | 0o111)
+
+## Lists the links in a directory: `lstat!` sees the link, `stat!` its target.
+fn dangling_links!(dir: Path) -> Result[List[Path], FsError] $ FsRead:
+    let mut dangling: List[Path] = []
+    for entry in list_dir!(dir)?:
+        let .Some(own) = lstat!(entry.path)? else:
+            continue
+        if own.kind == EntryKind.Symlink && stat!(entry.path)?.is_none():
+            dangling.push(entry.path)
+    .Ok(dangling)
+
+## Publishes a release tree, then swaps its manifest in atomically.
+fn publish!(build: Path, out: Path, manifest: string) -> Result[void, FsError] $ FsRead + FsWrite:
+    copy_dir_all!(build, out)?
+    write_atomic!(out.join("manifest.json"), manifest.to_utf8())
+
+tests:
+    use std.testing.assert_equal
+
+    it("a scripted child that is dropped is recorded as killed"):
+        process := ScriptedProcess::new()
+        process.reply_spawn("git", ScriptedChild { stdout: ["a1 one", "b2 two", "c3 three"] })
+        $.with(Process=process):
+            assert_equal(recent_commits!("HEAD", 2).ok(), .Some(["a1 one", "b2 two"]))
+        assert_equal(process.spawned()[0].ended, ChildEnd.Dropped)
+
+    it("a server child is killed when its scope ends"):
+        process := ScriptedProcess::new()
+        process.reply_spawn(
+            "hd",
+            ScriptedChild { stdout: ["listening on 8080"], runs_until_killed: true },
+        )
+        $.with(Process=process):
+            assert_equal(with_server!(8080, fn!() -> bool $ Process: true).ok(), .Some(true))
+        assert_equal(process.spawned()[0].ended, ChildEnd.Dropped)
+
+    it("the exit code comes from the outcome"):
+        assert_equal(Outcome.Failed(CheckError.Usage).report(), ExitCode(2))
+
+    it("a link and its target in the memory file system"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            write_text!(Path("/w/real.txt"), "x").expect("write")
+            symlink!(Path("/w/real.txt"), Path("/w/link.txt")).expect("link")
+            assert_equal(canonicalize!(Path("/w/link.txt")).ok(), .Some(Path("/w/real.txt")))
+            assert_equal(
+                lstat!(Path("/w/link.txt")).ok().unwrap_or(.None).map(fn(e): e.kind),
+                .Some(EntryKind.Symlink),
+            )

@@ -20,6 +20,7 @@ is closed. The execution-boundaries design (serializable closures, formerly #166
 ### Application and host
 
 - [Native FFI](FFI.md): accepted 2026-11-27, implemented 2026-11-28 (#2388): C as a provider kind for package `@host` traits; the terminal it was drafted for is a package, not std, and isn't built.
+- [Process And Fs Host APIs](STD_PROCESS_FS.md): proposal, 2026-11-28 (#2474): `main` returns the exit status; `spawn!` gives an owned `Child` that a drop kills (owner's choice); `signal`; `canonicalize!`, `lstat!`, modes and symlinks with `MemoryFs` support; primitives in the provider traits, free functions above them; checked package in [std-process-fs/](std-process-fs/).
 - [Streaming Design](STREAMING_DESIGN.md): historical proposal for HTTP bodies,
   process pipes and shared reader/writer helpers. Implemented file and stdin
   reads use [`std.io.Read`](../../spec/std/io.md); the proposal's names are placeholders.

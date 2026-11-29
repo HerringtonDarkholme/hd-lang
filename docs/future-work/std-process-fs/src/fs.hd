@@ -1,0 +1,249 @@
+# The proposed end state of `std.fs` for #2474: the provider traits shrink to
+# primitives, and every higher operation is a free function over them, so it
+# works on every provider and on `MemoryFs` with one implementation.
+# Provider methods are stubs; the free functions are real.
+use std.contract.require
+use std.path.Path
+use std.time.Timestamp
+
+## Unchanged: no new variant is needed (see the doc's error table).
+@error
+@derive(Debug, Eq)
+pub enum FsError:
+    @error("not found: ${path}")
+    NotFound(path: Path)
+    @error("permission denied: ${path}")
+    PermissionDenied(path: Path)
+    @error("access to ${path} is not granted")
+    NotGranted(path: Path)
+    @error("already exists: ${path}")
+    AlreadyExists(path: Path)
+    @error("not a directory: ${path}")
+    NotADirectory(path: Path)
+    @error("is a directory: ${path}")
+    IsADirectory(path: Path)
+    @error("invalid UTF-8: ${path}")
+    InvalidUtf8(path: Path)
+    @error("$message")
+    Other(message: string)
+
+@derive(Debug, Eq)
+pub enum EntryKind:
+    File
+    Directory
+    Symlink
+
+## Today's `Entry` plus `mode`.
+@derive(Debug, Eq)
+pub struct Entry:
+    pub path: Path
+    pub kind: EntryKind
+    pub size: u64
+    pub modified: Timestamp? = .None
+    ## The permission bits, `0o7777` at most. Windows reports `0o444` or `0o666`, plus `0o111` on a directory, as Go does.
+    pub mode: u32? = .None
+
+## Reading primitives. `read_text!` leaves the trait for a free function.
+pub trait FsRead:
+    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]
+    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
+    ## Follows symlinks, as Python's `stat` and Rust's `metadata` do. Today's `stat!` does not.
+    fn stat!(self, path: Path) -> Result[Entry?, FsError]
+    ## Does not follow a final symlink: today's `stat!` behaviour, under Python's name.
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]
+    ## The target a symlink names, or `.None` when `path` is not a symlink.
+    fn read_link!(self, path: Path) -> Result[Path?, FsError]
+    ## The absolute path with every symlink, `.` and `..` resolved (realpath).
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
+
+## Writing primitives. `write_text!` and `append_text!` leave the trait.
+pub trait FsWrite:
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
+    ## Kept: a free version would need `FsRead` to tell a file from a directory.
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]
+    ## Kept: the host copies without the bytes entering the program.
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
+    ## Creates `link` naming `target`, as Rust's `unix::fs::symlink(original, link)`.
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
+    ## Sets the permission bits; follows symlinks, as `chmod` does.
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]
+    ## Kept: the host removes a tree through directory handles, so a swapped symlink cannot redirect it.
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+
+# Helpers for one method each, as today's are.
+pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
+    $.use(FsRead).read_bytes!(path)
+
+pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead:
+    $.use(FsRead).list_dir!(path)
+
+pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
+    $.use(FsRead).stat!(path)
+
+pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead:
+    $.use(FsRead).lstat!(path)
+
+pub fn read_link!(path: Path) -> Result[Path?, FsError] $ FsRead:
+    $.use(FsRead).read_link!(path)
+
+pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
+    $.use(FsRead).canonicalize!(path)
+
+pub fn write_bytes!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.write_bytes!(path, bytes)
+
+pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.create_dir_all!(path)
+
+pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.rename!(from, to)
+
+pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.copy!(from, to)
+
+pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.symlink!(target, link)
+
+pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite:
+    require("a mode holds permission bits only"):
+        mode <= 0o7777
+    files := $.use(FsWrite)
+    files.set_permissions!(path, mode)
+
+pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.remove_dir_all!(path)
+
+# Free functions over the primitives: one implementation for every provider.
+
+pub fn read_text!(path: Path) -> Result[string, FsError] $ FsRead:
+    bytes := read_bytes!(path)?
+    match string::from_utf8(bytes):
+        .Ok(text) => .Ok(text)
+        .Err(_) => .Err(FsError.InvalidUtf8(path))
+
+pub fn write_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
+    write_bytes!(path, text.to_utf8())
+
+pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.append_bytes!(path, text.to_utf8())
+
+## Writes `bytes` to a sibling, then renames it over `path`, so a reader sees the old file or the new one.
+pub fn write_atomic!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    staging := Path("${path}.hd-tmp")
+    write_bytes!(staging, bytes)?
+    rename!(staging, path)
+
+## Copies a tree: directories, files with their modes, and symlinks as symlinks.
+## Cost: one `lstat!` and one write call per entry.
+pub fn copy_dir_all!(from: Path, to: Path) -> Result[void, FsError] $ FsRead + FsWrite:
+    create_dir_all!(to)?
+    for entry in list_dir!(from)?:
+        name := entry.path.file_name().unwrap_or("")
+        target := to.join(name)
+        match entry.kind:
+            .Directory => copy_dir_all!(entry.path, target)?
+            .Symlink =>
+                match read_link!(entry.path)?:
+                    .Some(points) => symlink!(points, target)?
+                    .None => pass
+            .File =>
+                copy!(entry.path, target)?
+                match entry.mode:
+                    .Some(mode) => set_permissions!(target, mode)?
+                    .None => pass
+    .Ok(())
+
+## The deterministic provider, extended with symlinks and modes.
+pub struct MemoryFs:
+    files: Map[string, List[u8]]
+    dirs: List[string]
+    ## Symlinks, empty unless a test makes one; then each lookup resolves through it.
+    links: Map[string, string]
+    ## Modes set by `set_permissions!`; an absent key reads as the default.
+    modes: Map[string, u32]
+
+impl MemoryFs:
+    pub fn new() -> *mut MemoryFs:
+        box(MemoryFs { files: {}, dirs: [], links: {}, modes: {} })
+
+impl FsRead for MemoryFs:
+    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+        panic("todo")
+    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+        panic("todo")
+    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+        panic("todo")
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+        panic("todo")
+    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+        panic("todo")
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        panic("todo")
+
+impl FsWrite for MemoryFs:
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        panic("todo")
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        panic("todo")
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        panic("todo")
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+        panic("todo")
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        panic("todo")
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        panic("todo")
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        panic("todo")
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        panic("todo")
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+        panic("todo")
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        panic("todo")
+
+## Later, not now: a provider that confines its inner one to a subtree, cap-std's `Dir` as a provider.
+pub struct Scoped:
+    inner: *mut MemoryFs
+    root: Path
+
+impl Scoped:
+    fn inside!(self, path: Path) -> Result[Path, FsError]:
+        real := self.inner.canonicalize!(path)?
+        if "${real}".starts_with("${self.root}/") || real == self.root:
+            .Ok(real)
+        else:
+            .Err(FsError.NotGranted(path))
+
+    # For lstat and read_link: resolve the parent only, so a final symlink stays itself.
+    fn link_inside!(self, path: Path) -> Result[Path, FsError]:
+        let .Some(parent) = path.parent() else:
+            return self.inside!(path)
+        let .Some(name) = path.file_name() else:
+            return self.inside!(path)
+        .Ok(self.inside!(parent)?.join(name))
+
+impl FsRead for Scoped:
+    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+        self.inner.read_bytes!(self.inside!(path)?)
+    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+        self.inner.list_dir!(self.inside!(path)?)
+    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+        self.inner.stat!(self.inside!(path)?)
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+        self.inner.lstat!(self.link_inside!(path)?)
+    fn read_link!(self, path: Path) -> Result[Path?, FsError]:
+        self.inner.read_link!(self.link_inside!(path)?)
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        self.inside!(path)
