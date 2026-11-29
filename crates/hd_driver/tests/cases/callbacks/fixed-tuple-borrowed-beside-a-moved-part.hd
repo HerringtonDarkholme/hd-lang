@@ -1,0 +1,18 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# expected: one tuple parameter's part moves, so the body has flags; the other, only read by part, starts none (#2498); prints 3
+use std.collections.UniqList
+use std.meta.inline
+
+@inline(.Never)
+# subject
+fn total(moved: (UniqList[i32], usize), read: (UniqList[i32], usize)) -> usize:
+    let taken = moved._0
+    taken.len() + read._0.len() + read._1
+
+pub fn main() -> void $ Console:
+    let mut a: UniqList[i32] = UniqList::new()
+    a.push(+1)
+    let mut b: UniqList[i32] = UniqList::new()
+    b.push(+2)
+    println(total((a, 0), (b, 1)))

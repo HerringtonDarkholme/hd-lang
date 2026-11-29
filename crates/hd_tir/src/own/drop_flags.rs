@@ -513,6 +513,9 @@ pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, edits: &mut spl
         if b.local_flags[l] & local_flags::PARAM != 0
             && (!cells[l] || slots[l])
             && let Some(&at) = paths.by_key.get(&Key::Local(u32_of(l)))
+            // A parameter no move empties has no flag, and so none under
+            // it: nothing to start.
+            && flags[at as usize] != NONE
         {
             let (root, syn) = (b.sub_root[s], b.syn[b.sub_root[s] as usize]);
             // An owned parameter is whole; a lent one is the caller's: the

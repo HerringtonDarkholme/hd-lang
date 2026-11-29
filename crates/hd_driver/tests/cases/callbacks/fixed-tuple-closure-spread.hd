@@ -1,0 +1,20 @@
+# @dump: wat stdout
+# @build: dev | checked | release
+# expected: as a named fn, a closure argument starts no flag for the unmoved tuple (#2498); prints 9
+use std.collections.UniqList
+use std.ops.Fn
+use std.meta.inline
+
+fn length(values: UniqList[i32], extra: usize) -> usize:
+    values.len() + extra
+
+@inline(.Never)
+# subject
+fn spread[F < Fn[(UniqList[i32], usize), usize, $()]](callback: F, arguments: (UniqList[i32], usize)) -> usize:
+    callback(arguments...)
+
+pub fn main() -> void $ Console:
+    let mut values: UniqList[i32] = UniqList::new()
+    values.push(+42)
+    let extra = 1
+    println(spread(fn(v, e): length(v, e) + extra, (values, 7)))
