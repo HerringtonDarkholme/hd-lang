@@ -3330,6 +3330,8 @@ std/time/clock/clock-host-mut-ref.hd	runtime	accept	std/time.md#r-std-time.clock
 std/time/duration/duration-order.hd	runtime	accept	std/time.md#r-std-time.duration.eq-ord
 std/console/standard-error/eprintln-error-line.hd	runtime	accept	std/console.md#standard-error
 std/console/standard-error/eprintln-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.eprintln.row
+std/console/standard-error/eprint-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.eprint.requirement
+std/console/terminal-streams/terminal-size-without-console.hd	type	reject:missing-requirement	std/console.md#r-std-console.terminal.size
 std/console/console-input/console-input-helper.hd	runtime	accept	std/console.md#console-input
 std/console/console-input/console-read-all.hd	runtime	accept	std/console.md#r-std-console.input.read-all-default
 std/host/plain-reads/host-args-env.hd	runtime	accept	std/host.md#plain-reads
@@ -7518,6 +7520,7 @@ lang/functions/closure-types/a-closure-value-goes-where-its-signature-is-expecte
 lang/functions/closure-types/an-fn-bounded-parameter-takes-a-closure-that-is-not-copy.hd	runtime	accept	lang/13-values-and-references.md#r-ref.copy.generic.fn
 lang/functions/closure-types/shared-captures-of-closures-that-stay-or-leave.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type
 lang/functions/closure-types/an-expected-type-fixes-the-closure-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.fixed
+std/console/terminal-streams/console-size-and-eprint.hd	runtime	accept	std/console.md#terminal-streams
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

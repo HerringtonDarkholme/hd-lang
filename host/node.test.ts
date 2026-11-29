@@ -1449,5 +1449,18 @@ test("Console terminal queries are false in the browser", (context) => {
   const { call } = netHost(context, "hd:Console", {}, createWebHost);
   for (const tag of ["Stdout", "Stderr", "Stdin"]) {
     assert.equal(call("is_terminal", { tag }).result, false);
+    assert.deepEqual(call("terminal_size", { tag }).result, Ok(null));
+  }
+});
+
+test("Console terminal size checks its grant before accessing any stream", (context) => {
+  for (const make of [createHost, createWebHost]) {
+    const { call } = netHost(context, "hd:Console", { grants: { Console: false } }, make);
+    for (const tag of ["Stdout", "Stderr", "Stdin"]) {
+      assert.deepEqual(
+        call("terminal_size", { tag }).result,
+        Err({ tag: "NotGranted", stream: { tag } }),
+      );
+    }
   }
 });

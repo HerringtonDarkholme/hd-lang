@@ -774,6 +774,8 @@ function consoleProvider({
   const denied = (stream: string): Dynamic => Err({ tag: "NotGranted", stream: { tag: stream } });
   return {
     is_terminal: () => false,
+    terminal_size: (stream: { tag: string }) =>
+      grant.allows("Console") ? Ok(null) : denied(stream.tag),
     write_sync: (text: string) => {
       if (!grant.allows("Console")) {
         return denied("Stdout");

@@ -711,3 +711,43 @@ fn process_status_hands_off_and_restores_the_controlling_terminal() {
         );
     }
 }
+
+/// The native console query reads each real descriptor, including a Node
+/// worker's stdin, and sees a resize without consuming input or creating a TTY.
+#[cfg(unix)]
+#[test]
+fn console_sizes_query_the_selected_tty_stream() {
+    let dir = work("host-console-sizes");
+    write(
+        &dir.join("main.hd"),
+        include_str!("programs/host_traits/console_sizes.hd"),
+    );
+    write(
+        &dir.join("sizes.py"),
+        include_str!("programs/host_traits/console_sizes.py"),
+    );
+    for engine in [
+        "node",
+        #[cfg(feature = "wasmtime")]
+        "wasmtime",
+    ] {
+        let output = Command::new("python3")
+            .arg(dir.join("sizes.py"))
+            .arg(env!("CARGO_BIN_EXE_hd"))
+            .arg(dir.join("main.hd"))
+            .arg(engine)
+            .env(
+                "HD_CACHE",
+                crate::shared_objects(dir.with_extension("cache")),
+            )
+            .env("PATH", hd_testkit::node::path_env())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{engine}: {}{}",
+            text(&output.stdout),
+            text(&output.stderr)
+        );
+    }
+}

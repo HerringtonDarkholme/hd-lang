@@ -1,0 +1,6 @@
+# test: terminal_size needs a covering Console provider.
+# Spec: std-console.terminal.size.
+use std.console.terminal_size
+
+pub fn main() -> void:
+    let _ = terminal_size(.Stdout) # diagnostic: missing-requirement

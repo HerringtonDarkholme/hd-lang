@@ -138,3 +138,6 @@ std.thread	std/thread.md#scope
 std.host.Signal	std/host.md#signals
 std.host.Signals	std/host.md#signals
 std.host.ScriptedSignals	std/host.md#signals
+std.console.TerminalSize	std/console.md#terminal-streams
+std.console.terminal_size	std/console.md#terminal-streams
+std.console.eprint	std/console.md#standard-error

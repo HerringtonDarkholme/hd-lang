@@ -402,6 +402,10 @@ impl Scratch {
             }
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         }
+        if needs_console_addon(wasm) {
+            std::fs::write(s.0.join("console-size.node"), NODE_CONSOLE_ADDON)
+                .map_err(|e| format!("{}: {e}", s.0.display()))?;
+        }
         std::fs::write(s.0.join("main.wasm"), wasm)
             .map_err(|e| format!("{}: {e}", s.0.display()))?;
         if !wasm.is_empty()
@@ -412,6 +416,32 @@ impl Scratch {
         }
         Ok(s)
     }
+}
+
+/// Read only the module's import metadata; no function bodies or filesystem
+/// probes. Programs that do not import this operation materialize no addon.
+fn needs_console_addon(wasm: &[u8]) -> bool {
+    if wasm.is_empty() {
+        return false;
+    }
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        // Discovery must not replace the engine's malformed-module diagnostic.
+        let Ok(payload) = payload else { return false };
+        match payload {
+            wasmparser::Payload::ImportSection(imports) => {
+                for import in imports.into_imports() {
+                    let Ok(import) = import else { return false };
+                    if import.module == "hd:Console" && import.name == "terminal_size" {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            wasmparser::Payload::CodeSectionStart { .. } | wasmparser::Payload::End(_) => break,
+            _ => {}
+        }
+    }
+    false
 }
 
 impl Drop for Scratch {

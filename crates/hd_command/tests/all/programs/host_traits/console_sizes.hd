@@ -1,0 +1,19 @@
+use std.console.{ConsoleInput, ConsoleStream, terminal_size, eprint, eprintln, read_line}
+
+fn shown(stream: ConsoleStream) -> Result[string, ConsoleError] $ Console:
+    match terminal_size(stream)?:
+        .Some(size) => .Ok("${size.columns},${size.rows}")
+        .None => .Ok("none")
+
+fn report() -> Result[void, ConsoleError] $ Console:
+    eprintln("sizes=${shown(.Stdin)?}|${shown(.Stdout)?}|${shown(.Stderr)?}")
+    .Ok(())
+
+pub fn main!() -> Result[void, ConsoleError] $ Console + ConsoleInput:
+    eprint("prefix")
+    report()?
+    _ := read_line!()?
+    report()?
+    _ := read_line!()?
+    report()?
+    .Ok(())

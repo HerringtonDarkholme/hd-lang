@@ -149,6 +149,13 @@ pub static TABLE: &[HostTrait] = &[
                 Wait::Never,
                 None,
             ),
+            m(
+                "terminal_size",
+                &[B("ConsoleStream")],
+                B("Result[TerminalSize?, ConsoleError]"),
+                Wait::Never,
+                None,
+            ),
         ],
     },
     HostTrait {

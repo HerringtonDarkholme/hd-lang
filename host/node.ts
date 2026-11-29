@@ -49,6 +49,8 @@ type DynamicRecord = Record<string, Dynamic>;
 export interface HostEnv extends CoreEnv {
   /** A file descriptor, or `null` for a closed standard input. */
   stdin?: number | null;
+  /** Explicit native binding for direct host tests; shipped runs use the sibling addon. */
+  consoleAddonPath?: string;
   /** Explicit hd executable used for inherited Process groups and Windows Jobs. */
   processLauncher?: string;
   tempDir?: string;
@@ -1424,8 +1426,42 @@ export const nodeLayer = {
     };
     let platform: Dynamic;
     const get = () => (platform ??= initialize());
+    let terminalQuery: ((fd: number) => number) | undefined;
     const traits: DynamicRecord = {
       "hd:Console": {
+        terminal_size: (stream: { tag: string }) => {
+          if (!grant.allows("Console")) {
+            return Err({ tag: "NotGranted", stream });
+          }
+          let fd: number;
+          switch (stream.tag) {
+            case "Stdout":
+              fd = 1;
+              break;
+            case "Stderr":
+              fd = 2;
+              break;
+            case "Stdin":
+              fd = 0;
+              break;
+            default:
+              throw new HostContract("unknown console stream");
+          }
+          if (!isatty(fd)) {
+            return Ok(null);
+          }
+          if (!terminalQuery) {
+            const require = process.getBuiltinModule("node:module").createRequire(import.meta.url);
+            terminalQuery = require(env.consoleAddonPath ?? "./console-size.node").terminal_size;
+          }
+          const result = terminalQuery!(fd);
+          if (result < 0) {
+            return Err({ tag: "Other", code: -result | 0 });
+          }
+          const columns = result % 65536,
+            rows = Math.floor(result / 65536);
+          return Ok(columns === 0 || rows === 0 ? null : { columns, rows });
+        },
         // Worker stdio wrappers have no isTTY; query the inherited OS fd.
         is_terminal: (stream: { tag: string }) => {
           if (!grant.allows("Console")) {

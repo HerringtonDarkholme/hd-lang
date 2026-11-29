@@ -38,6 +38,7 @@ fn host(
 ) -> wasmtime::Result<Ret> {
     match method.id {
         Id::ConsoleIsTerminal
+        | Id::ConsoleTerminalSize
         | Id::ConsoleWriteSync
         | Id::ConsoleWriteErrorSync
         | Id::ConsoleInputReadLine

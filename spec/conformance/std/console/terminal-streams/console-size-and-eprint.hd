@@ -1,0 +1,68 @@
+# test: Console sizes and exact stderr chunks use the covering provider without suspension.
+# Spec: std-console.terminal.size, std-console.eprint.decl.
+use std.console.{MemoryConsole, ConsoleStream, TerminalSize, terminal_size, eprint}
+
+struct RenderState:
+    calls: usize = 0
+
+struct Message:
+    state: *mut RenderState
+
+impl Display for Message:
+    fn to_string(&self) -> string:
+        self.state.calls += 1
+        "payload"
+
+struct BasicConsole: pass
+
+impl Console for BasicConsole:
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        .Ok(())
+
+struct FailedConsole: pass
+
+impl Console for FailedConsole:
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        .Ok(())
+
+    fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        .Err(.Closed)
+
+    fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
+        .Err(.Other(17))
+
+fn size_now(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
+    terminal_size(stream)
+
+tests:
+    it("memory console records exact stderr and independent stream sizes"):
+        memory := MemoryConsole::new()
+        memory.stdout_size = .Some(TerminalSize { columns: 80, rows: 24 })
+        memory.stderr_size = .Some(TerminalSize { columns: 120, rows: 40 })
+        memory.stdin_size = .Some(TerminalSize { columns: 100, rows: 30 })
+        state := box(RenderState {})
+        $.with(Console=memory):
+            eprint("")
+            eprint("one")
+            eprint(Message { state: state })
+            println("normal")
+            assert_equal(size_now(.Stdout), .Ok(memory.stdout_size))
+            assert_equal(size_now(.Stderr), .Ok(memory.stderr_size))
+            assert_equal(size_now(.Stdin), .Ok(memory.stdin_size))
+        assert_equal(memory.error_output(), ["", "one", "payload"])
+        assert_equal(memory.output(), ["normal\n"])
+        assert_equal(state.calls, 1)
+
+    it("existing custom consoles default to no dimensions"):
+        $.with(Console=box(BasicConsole {})):
+            assert_equal(terminal_size(.Stdout), .Ok(.None))
+            assert_equal(terminal_size(.Stderr), .Ok(.None))
+            assert_equal(terminal_size(.Stdin), .Ok(.None))
+
+    it("a size query preserves its typed provider error"):
+        $.with(Console=box(FailedConsole {})):
+            assert_equal(terminal_size(.Stderr), .Err(ConsoleError.Other(17)))
+
+    it("eprint uses the existing output panic contract", expect_panic="explicit-panic"):
+        $.with(Console=box(FailedConsole {})):
+            eprint("fail")

@@ -26,6 +26,11 @@ pub trait Console:
     fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.write_sync(text)
 
+    ## The requested stream's dimensions, when available.
+    ## See [std-console.terminal.size](../../spec/std/console.md#r-std-console.terminal.size).
+    fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
+        .Ok(.None)
+
 # `read_line!` takes `&mut self`, so a scripted provider can advance
 # through its lines (spec/std/console.md#r-std-console.input.mut-ref.reference-values).
 ## The host capability to read a line of input.
@@ -82,6 +87,9 @@ pub struct MemoryConsole:
     pub stdout_is_terminal: bool = false
     pub stderr_is_terminal: bool = false
     pub stdin_is_terminal: bool = false
+    pub stdout_size: TerminalSize? = .None
+    pub stderr_size: TerminalSize? = .None
+    pub stdin_size: TerminalSize? = .None
 
 impl MemoryConsole:
     ## Returns an empty recording provider.
@@ -106,6 +114,14 @@ impl MemoryConsole:
 # The `*mut MemoryConsole` that `new` returns, installed as the provider,
 # records into this object (r-req.ref.install-counted).
 impl Console for MemoryConsole:
+    fn terminal_size(&self, stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError]:
+        .Ok(
+            match stream:
+                .Stdout => self.stdout_size
+                .Stderr => self.stderr_size
+                .Stdin => self.stdin_size
+        )
+
     fn is_terminal(&self, stream: ConsoleStream) -> bool:
         match stream:
             .Stdout => self.stdout_is_terminal
@@ -145,6 +161,13 @@ pub fn eprintln[T < Display](value: T) -> void $ Console:
     let console: &mut dyn Console = $.use(Console)
     if console.write_error_sync("$value\n").is_err():
         panic("eprintln: write_error_sync returned .Err(ConsoleError)")
+
+## Writes Display text to stderr without adding a newline.
+## See [std-console.eprint.decl](../../spec/std/console.md#r-std-console.eprint.decl).
+pub fn eprint[T < Display](value: T) -> void $ Console:
+    let console: &mut dyn Console = $.use(Console)
+    if console.write_error_sync("$value").is_err():
+        panic("eprint: write_error_sync returned .Err(ConsoleError)")
 
 # The scripted `ConsoleInput` provider (spec/std/console.md#scripted-input):
 # it returns its lines in order, then `.None`.
@@ -190,6 +213,13 @@ impl ConsoleInput for ScriptedInput:
             self.next = self.next + 1
         # Boxed because the returned handle outlives this call.
         box(Cursor::new(bytes))
+
+## The terminal's dimensions in character cells.
+## See [std-console.terminal.size-type](../../spec/std/console.md#r-std-console.terminal.size-type).
+@derive(Debug, Eq)
+pub struct TerminalSize:
+    pub columns: u16
+    pub rows: u16
 
 # A console stream named by an access error.
 ## The standard output, standard error, and standard input streams.
@@ -253,3 +283,8 @@ pub fn stdin() -> Stdin $ ConsoleInput:
 pub fn is_terminal(stream: ConsoleStream) -> bool $ Console:
     console := $.use(Console)
     console.is_terminal(stream)
+
+## The covering provider's dimensions for the selected stream.
+## See [std-console.terminal.size](../../spec/std/console.md#r-std-console.terminal.size).
+pub fn terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console:
+    $.use(Console).terminal_size(stream)
