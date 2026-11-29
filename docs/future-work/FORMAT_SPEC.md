@@ -1,13 +1,30 @@
 # Format Specs In Interpolation
 
-Status: proposal, 2026-11-29; domain: language (string interpolation:
-lexer, parser and checker), plus private `std.format` helpers; not
-accepted. It answers #2474 tier 2, design 2. Records under review:
+Status: accepted by the owner, 2026-11-29, every question as recommended
+(Owner Decisions below); domain: language (string interpolation: lexer,
+parser and checker), plus private `std.format` helpers. It answers #2474 tier 2, design 2. Records under review:
 [String Interpolation](../../spec/lang/05-expressions.md#string-interpolation),
 [Interpolation](../../spec/lang/01-lexical-structure.md#interpolation),
 [spec/std/format.md](../../spec/std/format.md),
 [Padding](../../spec/std/text.md#r-std-text.pad.length) and
 [Fixed-point text](../../spec/std/num.md#r-std-num.to-fixed.decl).
+
+## Owner Decisions
+
+Owner, 2026-11-29 (PR #2502), each as recommended:
+
+1. **Grammar:** Rust's `[[fill]align][+][#][0][width][.precision][type]`
+   plus Python's `,` grouping, with type letters `x X o b`.
+2. **Runtime width and precision:** `${x:>$w.$p}`, each a `usize` identifier.
+3. **Opting in:** no new trait. Fill, align and width pad any `Display`;
+   numeric parts apply to built-in numbers only.
+4. **Parsing:** the first `:` at bracket depth 0 ends the expression. An
+   inline `if` inside `${}` needs parentheses.
+5. **Scope:** compile time only. Debug is `${debug(x):<20}`, with no
+   `${x:?}` and no runtime `format(value, spec)`.
+6. **`.N` on a string** truncates to N characters, as in Rust, Python and C.
+7. **Negative hex** prints the type's bit pattern, as Rust does.
+8. **Precision limit:** 100, named as a spec limit with its own panic.
 
 ## The Proposal
 
