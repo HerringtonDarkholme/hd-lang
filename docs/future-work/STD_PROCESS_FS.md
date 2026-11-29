@@ -63,8 +63,8 @@ fn recent_commits!(rev: string, count: usize) -> Result[List[string], ProcessErr
     .Ok(found)   # `git` drops here and is killed, as `| head -n 5` would end it
 ```
 
-The signature package from design PR #2476 is in git history at 0238d30bf,
-`docs/future-work/std-process-fs/`.
+The signature package from design PR #2476 is in
+git history at 0238d30bf, `docs/future-work/std-process-fs/`.
 
 ## Open Questions
 
