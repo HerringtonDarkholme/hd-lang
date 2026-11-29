@@ -1,0 +1,32 @@
+# test: an impl whose parameter has a `Fn() -> Suspend[O]` bound is selected for a suspending closure, function and function value
+# Spec Functions, Static Fn Bounds: fn.trait.suspend-weaken and fn.closure.own-type.
+# expect-stdout: 6 7 8 6 7 8
+use std.ops.Fn
+
+trait Show:
+    fn show!(&self) -> i32
+
+struct Later[F]:
+    f: F
+
+impl[F < Fn() -> Suspend[i32]] Show for Later[F]:
+    fn show!(&self) -> i32:
+        pending := (self.f)()
+        pending!()
+
+fn seven!() -> i32:
+    7
+
+fn through![S < Show](value: S) -> i32:
+    value.show!()
+
+pub fn main!() -> void $ Console:
+    let k: i32 = 5
+    closure := Later { f: fn!(): k + 1 }
+    named := Later { f: seven }
+    let eight: fn!() -> i32 = fn!(): k + 3
+    value := Later { f: eight }
+    a := closure.show!()
+    b := named.show!()
+    c := value.show!()
+    println("${a} ${b} ${c} ${through!(closure)} ${through!(named)} ${through!(value)}")

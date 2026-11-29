@@ -3349,13 +3349,22 @@ impl<'s, 'a> Search<'s, 'a> {
                 params,
                 result,
                 row,
-                suspends: false,
+                suspends,
                 inputs,
                 ..
             } => {
                 let input = pool.inputs_tuple(params, inputs);
                 let row = pool.intern_ty(&TyData::Row(row));
-                let expected = pool.list(&[input, result, row]);
+                // A suspending function implements `Fn` through its lowered
+                // constructor, `Fn[I, Suspend[O], $R]`, as a call's bound
+                // sees it (`fn.trait.suspend-weaken`).
+                let output = if suspends {
+                    let suspend = AdtId::Declared(self.cx.decls.sealed().suspend);
+                    pool.intern_ty(&TyData::Adt(suspend, pool.list(&[result])))
+                } else {
+                    result
+                };
+                let expected = pool.list(&[input, output, row]);
                 match match_list(pool, DefId::NONE, expected, tref.args, &mut Vec::new()) {
                     M::Yes => Answer::Holds {
                         obligations: RegionObligations::default(),

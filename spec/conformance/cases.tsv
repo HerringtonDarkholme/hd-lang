@@ -6939,6 +6939,7 @@ lang/traits/dynamic-trait-values/dyn-member-names-self-inside-a-tuple-result.hd	
 lang/traits/dynamic-trait-values/dyn-member-names-self-in-a-context-result.hd	type	reject:dyn-member-unavailable	lang/09-traits.md#r-trait.dyn.member.self
 lang/functions/function-types-and-values/function-type-constructors/a-vararg-function-meets-an-fn-bound-with-a-rest-tuple.hd	runtime	accept	lang/07-functions.md#r-fn.trait.function-values-read-only
 lang/traits/runtime-type-identity/a-rest-tuple-and-a-union-are-inspectable.hd	runtime	accept	lang/09-traits.md#r-trait.inspectable.collections
+lang/functions/function-types-and-values/function-type-constructors/a-suspending-callable-meets-an-fn-bound-of-a-selected-impl.hd	runtime	accept	lang/07-functions.md#r-fn.trait.suspend-weaken
 lang/functions/function-types-and-values/function-type-constructors/a-vararg-function-meets-an-fn-bound-of-a-selected-impl.hd	runtime	accept	lang/07-functions.md#r-fn.trait.bound-tuple
 lang/functions/declarations/opaque-occurrences-keep-their-hidden-types-through-result-conversions.hd	runtime	accept	lang/07-functions.md#r-fn.opaque.nested
 lang/types/anonymous-parameter-types/local-function-impl-parameters-are-anonymous-generics.hd	runtime	accept	lang/04-type-system.md#r-types.impl-parameter.anonymous
