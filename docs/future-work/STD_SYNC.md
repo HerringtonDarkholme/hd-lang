@@ -27,8 +27,20 @@ Owner, 2026-11-29, on the eight questions (PR #2497):
    std's.
 4. **Atomics:** Rust's five orderings as an argument
    (`hits.fetch_add(1, .Relaxed)`), not sequentially consistent only.
-5. **A holder that stopped:** the next `lock` panics `thread-stopped`, the
-   same rule as `std.thread.scope`, as proposed.
+5. **A holder that stopped (revised 2026-11-29, after Armin Ronacher's
+   [Abolish Lock Poisoning](https://lucumr.pocoo.org/2026/11/25/poisoning/)):**
+   a thread that stops while holding a lock **stops the whole program**, as
+   Rust's guard would if its `Drop` called `process::abort()` when
+   `thread::panicking()`. The first answer, where the next `lock` panics
+   `thread-stopped`, cascaded: each locker died in turn, the outage the post
+   calls the worst outcome. Mechanism: `lock` adds one to an instance-local
+   `held_locks` word in `std.rt` and its unlock subtracts one. A stop
+   already reaches the host (`rt.panic`, or the engine's trap). With
+   `held_locks > 0` the host stops every instance, with that panic's report
+   and status; at 0, `module.rt.thread.stop` applies as today. Waiters on
+   the lock's futex stop with the program, so none hangs and none reads
+   half-written data. Cost: one add and one subtract per lock, and one read
+   on the stop path.
 6. **Cost:** as stated in [Cost](#cost).
 7. **Shared reads:** `OnceLock` and `RwLock` follow rule 2 across threads.
    On one thread, anything is allowed.
