@@ -7,9 +7,13 @@ on:
     branches: [main, "lane/**", "claude/**", "codex/**", "tests/**"]
     # Queue and log edits under docs/audit/ change no code, and pushing them often
     # would otherwise cancel every running check (cancel-in-progress below).
+    # Docs change no code: design docs, logs and notes land without a Test run.
+    # Their checks (citations, removed forms, spec/check.sh) run locally first.
     paths-ignore:
-      - "docs/audit/**"
+      - "docs/**"
   pull_request:
+    paths-ignore:
+      - "docs/**"
   # Windows and macOS twice a day, and on any commit that touches host code
   # (the host-scope job). Offset from the metrics run on the hour.
   schedule:
@@ -42,9 +46,52 @@ jobs:
   #
   # The build restores third-party build output only (the workspace's own
   # crates and test binaries are not cached; they were most of a 7 GB cache).
+  # One run per tree (owner, 2026-11-29: "so many CI runs without meaningful
+  # tests"). Everything else needs this job, and skips when it says so:
+  # - a pull request from an agent branch: its push run checks the same commit;
+  # - a push to main whose tree a green branch run already checked, as when
+  #   land.sh merges a branch based on current main, or fast-forwards to it.
+  dedupe:
+    name: Already tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - name: Check out
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Decide
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          skip=false
+          if [ "$EVENT" = pull_request ] && [ "$SAME_REPO" = true ] && [[ "$HEAD_REF" =~ ^(lane|claude|codex|tests)/ ]]; then
+            skip=true
+          elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            tree=$(git rev-parse 'HEAD^{tree}')
+            for c in $(git rev-parse HEAD; git rev-parse -q --verify 'HEAD^2' || true); do
+              [ "$(git rev-parse "$c^{tree}")" = "$tree" ] || continue
+              green=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$c" --workflow Test --json conclusion,event \
+                --jq '[.[] | select(.conclusion == "success" and .event == "push")] | length')
+              if [ "${green:-0}" -gt 0 ]; then skip=true; echo "tree already green at $c"; break; fi
+            done
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build
-    if: github.event_name != 'schedule'
+    needs: dedupe
+    if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -533,7 +580,8 @@ jobs:
   # next release.
   package:
     name: Crate packages
-    if: github.event_name != 'schedule'
+    needs: dedupe
+    if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -582,6 +630,8 @@ jobs:
   # those systems (paths, line endings) shows up within about 12 hours (owner 2026-11-07).
   host-scope:
     name: Host scope
+    needs: dedupe
+    if: needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
