@@ -717,3 +717,136 @@ impl[T < ?Copy] LazyLock[T]:
     ## See [std-sync.lazy.get](../../spec/std/sync.md#r-std-sync.lazy.get).
     pub fn get(&self) -> &T:
         self.cell.get_or_init(self.init)
+
+## A `T` that many threads read at once, or one thread writes.
+## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
+pub struct RwLock[T < ?Copy]:
+    # The readers that hold the lock, or WRITTEN (u32 max) while a writer
+    # does; the threads asleep on it; and the writers that wait, which
+    # new readers yield to, so readers never starve a writer. Only the
+    # atomic calls below touch them, and `value` is lent only under the
+    # lock (`module.rt.memory.store.shared`).
+    state: u32
+    sleepers: u32
+    writers: u32
+    value: T
+
+impl[T < ?Copy] !Copy for RwLock[T]
+
+## Threads may share a `RwLock` when its value holds no counted buffer: its readers read it at once.
+## See [std-sync.rwlock.send](../../spec/std/sync.md#r-std-sync.rwlock.send).
+impl[T < ?Copy & Send & Sync] Send for RwLock[T]
+
+impl[T < ?Copy & Send & Sync] Sync for RwLock[T]
+
+impl[T < ?Copy] RwLock[T]:
+    ## A lock that owns `value`, unlocked.
+    ## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
+    pub fn new(value: T) -> RwLock[T]:
+        RwLock::[T] { state: u32(0), sleepers: u32(0), writers: u32(0), value: value }
+
+    ## Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
+    ## See [std-sync.rwlock.read](../../spec/std/sync.md#r-std-sync.rwlock.read).
+    @inline(.Always)
+    pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R:
+        at := address_of(&self.state)
+        sleepers := address_of(&self.sleepers)
+        if !threaded():
+            state := load_u32(at)
+            if state == u32(0xffffffff):
+                panic_with("borrow-conflict", "the thread that writes this RwLock reads it")
+            store_u32(at, state + 1)
+        else:
+            state := atomic_load_u32(at)
+            if (
+                state >= u32(0xfffffffe)
+                || atomic_load_u32(address_of(&self.writers)) != u32(0)
+                || atomic_compare_exchange_u32(at, state, state + 1) != state
+            ):
+                read_contended(at, sleepers, address_of(&self.writers))
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_ref())
+        if !threaded():
+            store_u32(at, load_u32(at) - 1)
+        else:
+            held_locks_add(-1)
+            if atomic_sub_u32(at, u32(1)) == u32(1) && atomic_load_u32(sleepers) != u32(0):
+                _ := atomic_notify(at, u32(0xffffffff))
+        result
+
+    ## Waits until no thread reads or writes, then calls `body` with the value and returns its result.
+    ## See [std-sync.rwlock.write](../../spec/std/sync.md#r-std-sync.rwlock.write).
+    @inline(.Always)
+    pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+        at := address_of(&self.state)
+        sleepers := address_of(&self.sleepers)
+        if !threaded():
+            if load_u32(at) != u32(0):
+                panic_with("borrow-conflict", "the thread that holds this RwLock writes it")
+            store_u32(at, u32(0xffffffff))
+        else:
+            if atomic_compare_exchange_u32(at, u32(0), u32(0xffffffff)) != u32(0):
+                write_contended(at, sleepers, address_of(&self.writers))
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        if !threaded():
+            store_u32(at, u32(0))
+        else:
+            held_locks_add(-1)
+            atomic_store_u32(at, u32(0))
+            if atomic_load_u32(sleepers) != u32(0):
+                _ := atomic_notify(at, u32(0xffffffff))
+        result
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## See [std-sync.rwlock.get-mut](../../spec/std/sync.md#r-std-sync.rwlock.get-mut).
+    pub fn get_mut(&mut self) -> &mut T:
+        &mut self.value
+
+    ## The value, with no lock.
+    ## See [std-sync.rwlock.get-mut](../../spec/std/sync.md#r-std-sync.rwlock.get-mut).
+    pub fn into_inner(self) -> T:
+        self.value
+
+# A reader's slow path: it joins the readers once no thread writes and no
+# writer waits, else sleeps until what stops it changes. While readers or
+# a writer hold the lock, that is the state; while it is free but a
+# writer waits to take it, the count of waiting writers, which the writer
+# lowers as it takes the lock. A sleeper counts itself first, so a change
+# that finds no sleeper came before the wait, which then returns at once.
+# Cost: one wait per change of what it waits for.
+@cold
+fn read_contended(at: usize, sleepers: usize, writers: usize) -> void:
+    while true:
+        state := atomic_load_u32(at)
+        waiting := atomic_load_u32(writers)
+        if state < u32(0xfffffffe) && waiting == u32(0):
+            if atomic_compare_exchange_u32(at, state, state + 1) == state:
+                return
+        else:
+            _ := atomic_add_u32(sleepers, u32(1))
+            if state == u32(0):
+                _ := atomic_wait_u32(writers, waiting, -1)
+            else:
+                _ := atomic_wait_u32(at, state, -1)
+            _ := atomic_sub_u32(sleepers, u32(1))
+
+# A writer's slow path: it counts itself as waiting, so new readers yield,
+# and takes the state from 0, sleeping while readers or a writer hold it.
+# Once it holds the lock it stops counting, and wakes the readers that
+# wait for that.
+@cold
+fn write_contended(at: usize, sleepers: usize, writers: usize) -> void:
+    _ := atomic_add_u32(writers, u32(1))
+    while true:
+        state := atomic_load_u32(at)
+        if state == u32(0):
+            if atomic_compare_exchange_u32(at, u32(0), u32(0xffffffff)) == u32(0):
+                _ := atomic_sub_u32(writers, u32(1))
+                if atomic_load_u32(sleepers) != u32(0):
+                    _ := atomic_notify(writers, u32(0xffffffff))
+                return
+        else:
+            _ := atomic_add_u32(sleepers, u32(1))
+            _ := atomic_wait_u32(at, state, -1)
+            _ := atomic_sub_u32(sleepers, u32(1))

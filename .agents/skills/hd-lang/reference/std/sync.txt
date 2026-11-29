@@ -50,3 +50,9 @@ std.sync.OnceLock.into_inner  pub fn into_inner(self) -> T?  -- The value, if on
 std.sync.LazyLock  pub struct LazyLock[T < ?Copy]  -- A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
 std.sync.LazyLock.new  pub fn new(init: fn() -> T) -> LazyLock[T]  -- A cell whose first `get` calls `init`.
 std.sync.LazyLock.get  pub fn get(&self) -> &T  -- The value, made by `init` on the first call.
+std.sync.RwLock  pub struct RwLock[T < ?Copy]  -- A `T` that many threads read at once, or one thread writes.
+std.sync.RwLock.new  pub fn new(value: T) -> RwLock[T]  -- A lock that owns `value`, unlocked.
+std.sync.RwLock.read  pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R  -- Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
+std.sync.RwLock.write  pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  -- Waits until no thread reads or writes, then calls `body` with the value and returns its result.
+std.sync.RwLock.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
+std.sync.RwLock.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.

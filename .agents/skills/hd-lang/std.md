@@ -516,6 +516,8 @@ thread that panics inside a lock body stops the whole program, so no other threa
 `OnceLock[T]` is set once and read in place: `CELL := OnceLock::[u64]::new()`, `*CELL.get_or_init(fn() -> u64: 7)`,
 `CELL.set(v)` gives `.Err(v)` back once it is set, `CELL.get()` is `(&T)?`; threads share one only of a value with no
 `List`, `Map` or `string`. `LazyLock::new(fn() -> T: ...)` makes its value on the first `get()`, on one thread only.
+`RwLock[T]` lets many threads read at once or one write: `l.read(fn(v: &T) -> R: ...)`, `l.write(fn(v: &mut T) -> R: ...)`;
+a waiting writer turns new readers away, and threads share one only of a value with no counted buffer.
 
 ```hd
 use std.sync.Arc

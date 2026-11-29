@@ -7460,6 +7460,9 @@ std/sync/once/an-init-that-uses-its-own-cell-panics-without-threads.hd	runtime	p
 std/sync/once/a-thread-may-not-reach-a-once-lock-of-a-string.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.once.send
 std/sync/lazy/a-lazy-lock-makes-its-value-on-the-first-get.hd	runtime	accept	std/sync.md#r-std-sync.lazy.get
 std/sync/lazy/a-thread-may-not-reach-a-lazy-lock.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.lazy.one-thread
+std/sync/rwlock/readers-and-writers-share-one-value-without-a-torn-read.hd	runtime	accept	std/sync.md#r-std-sync.rwlock.read
+std/sync/rwlock/a-write-inside-a-read-panics-without-threads.hd	runtime	panic:borrow-conflict	std/sync.md#r-std-sync.rwlock.reentry
+std/sync/rwlock/a-thread-may-not-reach-a-rw-lock-of-a-list.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.rwlock.send
 std/thread/a-thread-borrows-a-reference-that-outlives-its-scope.hd	type	accept	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-thread-may-not-borrow-a-local-of-its-scopes-closure.hd	type	reject:local-reference-escapes	std/thread.md#r-std-thread.spawn.borrow
 std/thread/a-place-a-thread-borrows-is-not-written-before-its-scope-returns.hd	type	reject:conflicting-access	std/thread.md#r-std-thread.spawn.borrow

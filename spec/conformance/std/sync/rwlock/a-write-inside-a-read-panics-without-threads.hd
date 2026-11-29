@@ -1,0 +1,11 @@
+# test: in a program that starts no thread, a write inside a read of the same RwLock panics
+# Spec std/sync: std-sync.rwlock.reentry.
+use std.sync.RwLock
+
+pub fn main() -> void $ Console:
+    lock := RwLock::new(1u32)
+    total := lock.read(fn(x: &u32) -> u32:
+        seen := *x
+        lock.write(fn(y: &mut u32) -> u32: *y + seen) # panic: borrow-conflict
+    )
+    println("unreachable $total")

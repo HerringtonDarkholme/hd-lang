@@ -232,3 +232,44 @@ fn prime(index: usize) -> u32:
 
 > **Why.** Rust's `LazyLock` is `Sync`; hd's keeps `init` as a function
 > value, which no thread may take, so it is one thread's.
+
+## RwLock
+
+A `RwLock[T]` lets many threads read its value at once, or one thread
+write it:
+
+```hd
+use std.sync.RwLock
+
+struct Limits:
+    soft: u32
+    hard: u32
+
+LIMITS := RwLock::[Limits]::new(Limits { soft: 10, hard: 20 })
+
+fn soft() -> u32:
+    LIMITS.read(fn(l: &Limits) -> u32: l.soft)
+
+fn raise(by: u32) -> void:
+    LIMITS.write(fn(l: &mut Limits) -> void:
+        l.soft += by
+        l.hard += by
+    )
+```
+
+1. r[std-sync.rwlock.new] `RwLock::new(value)` returns an unlocked `RwLock[T]` that owns `value`.
+2. r[std-sync.rwlock.read] `lock.read(body)` waits until no thread writes and no writer waits, then calls `body` with a `&T` to the value and returns what it returned. Readers hold the lock at the same time.
+3. r[std-sync.rwlock.write] `lock.write(body)` waits until no thread reads or writes, then calls `body` with a `&mut T` to the value and returns what it returned. Every write `body` makes happens before what a later reader or writer reads.
+4. r[std-sync.rwlock.writer-first] Once a writer waits, a thread that starts to read waits for it, so readers never keep a writer waiting forever.
+5. r[std-sync.rwlock.reentry] A thread that writes and reads or writes the same lock again, or reads and then writes it, never returns from that call. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`. A read inside a read of one thread returns.
+6. r[std-sync.rwlock.stop] A thread that stops while a `read` or `write` body of its runs stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held).
+7. r[std-sync.rwlock.get-mut] `lock.get_mut()` returns a `&mut T` to the value without locking, and `lock.into_inner()` returns the value.
+8. r[std-sync.rwlock.send] `RwLock[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share one only of a value with no counted buffer, since readers copy out of it at once; on one thread, it holds any value.
+
+> **Why.** Rust's `RwLock`, with a closure body as `Mutex.lock` has. A
+> waiting writer turns new readers away, as Rust's futex `RwLock` does.
+> An uncontended `read` is one load and one compare-exchange, and its
+> end one subtract; a `write` is one compare-exchange and one store. A
+> waiter sleeps on the state word, or, while the lock is free but a
+> writer waits to take it, on the count of waiting writers, so no wake
+> is lost and no waiter polls.
