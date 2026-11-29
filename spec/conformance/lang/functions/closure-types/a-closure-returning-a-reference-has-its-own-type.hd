@@ -1,0 +1,36 @@
+# test: a closure whose result is a reference from its capture has its own type, passes `Fn` bounds and still coerces to its fn type
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: xy xy z xy ab xy
+use std.ops.Fn
+
+struct Box2:
+    items: List[string]
+
+fn identity[F < Fn() -> *Box2](value: F) -> F:
+    value
+
+fn first[F < Fn() -> *Box2](f: F) -> string:
+    b := f()
+    b.items[0]
+
+fn get[F < Fn() -> *Box2](f: F) -> *Box2:
+    f()
+
+fn make() -> fn() -> *Box2:
+    let value: *Box2 = box(Box2 { items: ["a" + "b", "c"] })
+    g := fn(): value
+    g
+
+fn later() -> *Box2:
+    let value: *Box2 = box(Box2 { items: ["x" + "y", "z"] })
+    get(fn(): value)
+
+pub fn main() -> void $ Console:
+    let value: *Box2 = box(Box2 { items: ["x" + "y", "z"] })
+    callback := identity(fn(): value)
+    g := fn(): value
+    h := make()
+    l := later()
+    println(
+        "${first(callback)} ${first(g)} ${g().items[1]} ${first(identity(fn(): value))} ${h().items[0]} ${l.items[0]}"
+    )

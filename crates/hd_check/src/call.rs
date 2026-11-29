@@ -1892,19 +1892,16 @@ impl Ck<'_, '_> {
     /// the closure of its sub-body at the arguments of the instance that
     /// makes it ([`Self::closure_args`]), with its captures' types and
     /// whether it changes one (`fn.trait.read-only`), in every body kind and
-    /// in generic local functions. `None` keeps `sig` for a closure the
-    /// bound's signature had to adapt (a `Coerce`), and one that changes a
-    /// capture where `read_only` asks `Fn`, which `not-writable` reports.
+    /// in generic local functions, whatever its result borrows. `None` keeps
+    /// `sig` for a closure the bound's signature had to adapt (a `Coerce`),
+    /// a suspending one, and one that changes a capture where `read_only`
+    /// asks `Fn`, which `not-writable` reports.
     /// Cost: one pass over its captures and the item's generics.
     pub(crate) fn closure_type(&mut self, r: Ref, sig: Ty, read_only: bool) -> Option<Ty> {
-        // A suspending closure's frame, and a result that borrows from the
-        // captures, would outlive the value a call passes by its image.
+        // A suspending closure's frame would outlive the value a call passes
+        // by its image.
         let pool = self.pool();
-        if let TyData::Fn {
-            suspends, result, ..
-        } = pool.get(sig)
-            && (suspends || pool.has_ref(result))
-        {
+        if let TyData::Fn { suspends: true, .. } = pool.get(sig) {
             return None;
         }
         let i = r.as_inst()?.0 as usize;
