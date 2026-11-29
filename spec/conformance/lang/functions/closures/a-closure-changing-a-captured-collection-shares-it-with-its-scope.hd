@@ -2,7 +2,7 @@
 # Spec 07 Captures: fn.capture.cell, fn.capture.cell.writes.
 fn pushes() -> List[i64]:
     let mut seen: List[i64] = []
-    add := fn(n: i64) -> void: seen.push(n)
+    let mut add = fn(n: i64) -> void: seen.push(n)
     let n: i64 = 0
     while n < 30:
         add(n)
@@ -19,7 +19,7 @@ fn outer_push_is_seen() -> usize:
 fn element_and_key_stores() -> (i64, i64):
     let mut slots: List[i64] = [0, 0]
     let mut names: Map[string, i64] = {}
-    set := fn(n: i64) -> void:
+    let mut set = fn(n: i64) -> void:
         slots[1] = n
         names["last"] = n
     set(7)

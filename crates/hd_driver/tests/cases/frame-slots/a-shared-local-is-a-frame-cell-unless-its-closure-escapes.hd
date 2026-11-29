@@ -21,7 +21,7 @@ fn returned() -> fn() -> void:
 
 fn listed() -> usize:
     let n: usize = 0
-    fs := [fn() -> void: n += 1]
+    let fs: List[fn() -> void] = [fn() -> void: n += 1]
     fs[0]()
     n
 
@@ -31,8 +31,8 @@ fn pushed(fs: &mut List[fn() -> void]) -> void:
 
 fn captured() -> usize:
     let n: usize = 0
-    inc := fn() -> void: n += 1
-    twice := fn() -> void:
+    let mut inc = fn() -> void: n += 1
+    let mut twice = fn() -> void:
         inc()
         inc()
     twice()

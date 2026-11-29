@@ -14,7 +14,7 @@ fn read!(xs: List[string]) -> usize $ Clock:
     xs.len()
 
 fn shared!(mut s: string) -> usize $ Clock:
-    grow := fn() -> void: s = "${s}!"
+    let mut grow = fn() -> void: s = "${s}!"
     sleep!(ms(500))
     grow()
     s.len()

@@ -190,7 +190,7 @@ fn early(n: i32) -> string:
 >     uses $0: entry -> %0 lend last
 >   local $1 s: string [read assigned captured captured-assigned] place
 >     frame cell [$1]
->   local $2 add: fn() -> () [:= read assigned] value
+>   local $2 add: closure fn() -> () [read assigned] value
 >     uses $2: %77 -> %78 lend last
 >   local $3 t: string [read assigned captured captured-assigned] place
 >   local $4 result: string [read] value
@@ -242,7 +242,7 @@ fn early(n: i32) -> string:
 >   %4 = Block - : never
     let mut s = "a"
 >   %7 = Store [$1] "a" : ()
-    add := fn() -> void: s = "${s}+"
+    let mut add = fn() -> void: s = "${s}+"
 >   %8 = Retain %74 Entry captures #0 : ()
 >   %9 = Read copy [$1] : string
 >   %10 = Retain %9 Value #0 : ()
@@ -310,11 +310,11 @@ fn early(n: i32) -> string:
 >   %72 = Drop [$1] : ()
 >   %73 = Drop [$1] : ()
 >   %74 = Block - : ()
->   %75 = Closure #1 : fn() -> ()
+>   %75 = Closure #1 : closure fn() -> ()
 >   %76 = Retain %75 Operation captures #0 : ()
 >   %77 = Store [$2] %75 : ()
     add()
->   %78 = Read move [$2] : fn() -> ()
+>   %78 = Read move [$2] : closure fn() -> ()
 >   %79 = Intrinsic Empty [] : ()
 >   %80 = CallValue %78 [] : ()
 >   %81 = Drop [%78] : ()
@@ -409,8 +409,8 @@ fn maker(n: i32) -> fn() -> string:
 >   local $0 n: i32 [param read] value
 >     uses $0: entry -> %0 lend last
 >   local $1 s: string [read assigned captured captured-assigned] place
->   local $2 bump: fn() -> string [:= read assigned] value
->     uses $2: %82 -> %83 consume last
+>   local $2 bump: closure fn() -> string [:= read assigned] value
+>     uses $2: %82 -> %83 lend last
 >   local $3 result: string [read] value
 >     uses $3: %52 -> %55 lend last
 >   local $4 offset: usize [read] value
@@ -431,8 +431,8 @@ fn maker(n: i32) -> fn() -> string:
 >   %1 = Prim Gt [%0 1:i32] : bool
 >   %7 = If %1 [%6 -] : ()
 >   %8 = Box #1 #1 : ()
->   %85 = Drop [$1] : ()
->   %86 = Block %83 : fn() -> string
+>   %87 = Drop [$1] : ()
+>   %88 = Block %85 : fn() -> string
         return fn() -> string: "early"
 >   %2 = Block "early" : string
 >   %3 = Closure #1 : fn() -> string
@@ -445,7 +445,7 @@ fn maker(n: i32) -> fn() -> string:
 >   %10 = Retain %78 Entry captures #0 : ()
 >   %77 = Drop [$1] : ()
 >   %78 = Block %74 : string
->   %79 = Closure #2 : fn() -> string
+>   %79 = Closure #2 : closure fn() -> string
 >   %80 = Retain %79 Operation captures #0 : ()
 >   %81 = Drop [$1] : ()
 >   %82 = Store [$2] %79 : ()
@@ -518,8 +518,10 @@ fn maker(n: i32) -> fn() -> string:
 >   %75 = Retain %74 Value #0 : ()
 >   %76 = Drop [$1] : ()
     bump
->   %83 = Read move [$2] : fn() -> string
+>   %83 = Read move [$2] : closure fn() -> string
 >   %84 = Intrinsic Empty [] : ()
+>   %85 = Coerce %83 [ClosureToFn -] : fn() -> string
+>   %86 = Drop [%83] : ()
 >   exit sub 0 drops [$1]
 >   exit sub 2 drops [$1]
 >   storage sub 0: $1 cell
@@ -541,7 +543,7 @@ fn rounds(n: i32) -> string:
 >     uses $5: %13 -> %17 lend last
 >   local $6 s: string [read assigned captured captured-assigned] place
 >     frame cell [$6]
->   local $7 add: fn() -> () [:= read assigned] value
+>   local $7 add: closure fn() -> () [read assigned] value
 >     uses $7: %95 -> %96 lend last
 >   local $8 result: string [read] value
 >     uses $8: %148 -> %153 lend last
@@ -615,7 +617,7 @@ fn rounds(n: i32) -> string:
         let mut s = "r"
 >   %24 = Store [$6] "r" : ()
 >   %25 = Release %24 Operation #3 : ()
-        add := fn() -> void: s = "${s}+"
+        let mut add = fn() -> void: s = "${s}+"
 >   %26 = Retain %92 Entry captures #0 : ()
 >   %27 = Read copy [$6] : string
 >   %28 = Retain %27 Value #0 : ()
@@ -683,11 +685,11 @@ fn rounds(n: i32) -> string:
 >   %90 = Drop [$6] : ()
 >   %91 = Drop [$6] : ()
 >   %92 = Block - : ()
->   %93 = Closure #1 : fn() -> ()
+>   %93 = Closure #1 : closure fn() -> ()
 >   %94 = Retain %93 Operation captures #0 : ()
 >   %95 = Store [$7] %93 : ()
         add()
->   %96 = Read move [$7] : fn() -> ()
+>   %96 = Read move [$7] : closure fn() -> ()
 >   %97 = Intrinsic Empty [] : ()
 >   %98 = CallValue %96 [] : ()
 >   %99 = Drop [%96] : ()
@@ -812,7 +814,7 @@ fn param(p: string) -> string:
 >   local $0 p: string [param read captured] value
 >     uses $0: entry -> %1 consume, %11 lend, %89 consume last
 >   local $1 q: string [read assigned captured captured-assigned] place
->   local $2 add: fn() -> string [:= read assigned] value
+>   local $2 add: closure fn() -> string [:= read assigned] value
 >     uses $2: %92 -> %93 lend last
 >   local $3 result: string [read] value
 >     uses $3: %64 -> %69 lend last
@@ -927,12 +929,12 @@ fn param(p: string) -> string:
 >   %86 = Drop [$0] : ()
 >   %87 = Drop [$1] : ()
 >   %88 = Block %83 : string
->   %89 = Closure #1 : fn() -> string
+>   %89 = Closure #1 : closure fn() -> string
 >   %90 = Retain %89 Operation captures #0 : ()
 >   %91 = Drop [$1] : ()
 >   %92 = Store [$2] %89 : ()
     add()
->   %93 = Read move [$2] : fn() -> string
+>   %93 = Read move [$2] : closure fn() -> string
 >   %94 = Intrinsic Empty [] : ()
 >   %95 = CallValue %93 [] : string
 >   %96 = Drop [%93] : ()

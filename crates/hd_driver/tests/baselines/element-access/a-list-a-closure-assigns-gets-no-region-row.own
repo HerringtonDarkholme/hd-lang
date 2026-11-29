@@ -65,7 +65,7 @@ pub fn main() -> void $ Console:
 >   %5 = Store [$0] %3 : ()
 >   %174 = Drop [$0] : ()
 >   %175 = Block - : ()
-    reset := fn() -> void:
+    let mut reset = fn() -> void:
 >   %6 = Unreachable  : never
 >   %7 = Block %6 : never
         xs = [9i64]

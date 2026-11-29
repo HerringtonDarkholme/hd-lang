@@ -6,13 +6,11 @@
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:new/class-2" (func $rt:new/class-2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     block
@@ -25,19 +23,19 @@
     end
     local.get $x.0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32) (local $t6 i32)
     ;; 42 |     println(read(&S {}))
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -191,43 +189,60 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
-      i32.const 16
-      i32.const -2147483647
-      call $rt:new/class-2
-      local.set $t2
-      local.get $t2
-      i32.const 8
-      i32.store $heap
-      local.get $t2
+      i32.const 4
       local.get $boxed.0
-      i32.store $heap offset=4
-      local.get $t2
       local.get $t3
-      i32.store $heap offset=8
-      local.get $t2
       local.get $t1
-      i32.store $heap offset=12
-      local.get $t2
-      call $rt:retain_fields
       i32.const 0
       local.set $boxed.0
       i32.const 0
       local.set $t3
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      local.set $t4
     ;; 50 |     println(callback())
+      local.get $t3
       local.get $t2
-      local.set $t1
+      local.get $t1
+      local.set $mutable.0
+      local.set $t5
+      local.set $t6
+      i32.const 0
+      local.set $t4
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t1
-      i32.const 0
-      local.get $t1
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref'2
       i32.const 0
       local.set $t1
+      local.get $t0
+      i32.const 32
+      i32.add
+      local.set $t4
+      local.get $t4
+      local.get $t6
+      i32.store $heap offset=4
+      local.get $t4
+      local.get $t5
+      i32.store $heap offset=8
+      local.get $t4
+      local.get $mutable.0
+      i32.store $heap offset=12
+      local.get $t4
+      i32.const 0
+      call $main#1
+      local.set $t2
+      local.get $t6
+      call $rt:release_ref'1
+      i32.const 0
+      local.set $t4
+      i32.const 0
+      local.set $t6
+      i32.const 0
+      local.set $t5
+      i32.const 0
+      local.set $mutable.0
       i32.const 0
       local.set $t1
       local.get $t2
@@ -239,7 +254,7 @@
       call $rt:release_ref'1
     end
     local.get $t0
-    i32.const 24
+    i32.const 48
     i32.add
     global.set $stack
   )
@@ -419,12 +434,11 @@
   (import "fixture" "rt:new" (func $rt:new (param i32 i32) (result i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 13 funcref))
+  (import "fixture" "table0" (table $table0 7 funcref))
   (func $left (param $x.0 i32) (param $x.1 i32) (result i32)
     ;; 33 |     x.d()
     block
@@ -437,19 +451,19 @@
     end
     local.get $x.0
   )
-  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32)
+  (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $boxed.0 i32) (local $t3 i32) (local $t4 i32) (local $mutable.0 i32) (local $t5 i32) (local $t6 i32)
     ;; 42 |     println(read(&S {}))
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 24
+    i32.const 48
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 24
+    i32.const 48
     i32.sub
     local.tee $t0
     global.set $stack
@@ -603,43 +617,60 @@
       local.get $provider0.vtable
       call $"println[i32]"
     ;; 49 |     callback := fn() -> i32: read(boxed)
-      i32.const 16
-      i32.const -2147483647
-      call $rt:new
-      local.set $t2
-      local.get $t2
-      i32.const 8
-      i32.store $heap
-      local.get $t2
+      i32.const 4
       local.get $boxed.0
-      i32.store $heap offset=4
-      local.get $t2
       local.get $t3
-      i32.store $heap offset=8
-      local.get $t2
       local.get $t1
-      i32.store $heap offset=12
-      local.get $t2
-      call $rt:retain_fields
       i32.const 0
       local.set $boxed.0
       i32.const 0
       local.set $t3
+      local.set $t1
+      local.set $t2
+      local.set $t3
+      local.set $t4
     ;; 50 |     println(callback())
+      local.get $t3
       local.get $t2
-      local.set $t1
+      local.get $t1
+      local.set $mutable.0
+      local.set $t5
+      local.set $t6
+      i32.const 0
+      local.set $t4
+      i32.const 0
+      local.set $t3
       i32.const 0
       local.set $t2
-      local.get $t1
-      i32.const 0
-      local.get $t1
-      i32.load $heap
-      call_indirect $table0 (param i32 i32) (result i32)
-      local.set $t2
-      local.get $t1
-      call $rt:release_ref'2
       i32.const 0
       local.set $t1
+      local.get $t0
+      i32.const 32
+      i32.add
+      local.set $t4
+      local.get $t4
+      local.get $t6
+      i32.store $heap offset=4
+      local.get $t4
+      local.get $t5
+      i32.store $heap offset=8
+      local.get $t4
+      local.get $mutable.0
+      i32.store $heap offset=12
+      local.get $t4
+      i32.const 0
+      call $main#1
+      local.set $t2
+      local.get $t6
+      call $rt:release_ref'1
+      i32.const 0
+      local.set $t4
+      i32.const 0
+      local.set $t6
+      i32.const 0
+      local.set $t5
+      i32.const 0
+      local.set $mutable.0
       i32.const 0
       local.set $t1
       local.get $t2
@@ -651,7 +682,7 @@
       call $rt:release_ref'1
     end
     local.get $t0
-    i32.const 24
+    i32.const 48
     i32.add
     global.set $stack
   )

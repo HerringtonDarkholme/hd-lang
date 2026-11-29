@@ -1,0 +1,12 @@
+# @dump: wat
+# A closure that changes a capture, bound by `:=`, has its own type; passed
+# for a `fn() -> void` parameter it becomes a closure object whose payload
+# is the value (`fn.closure.coerce`), and the shared cell of `n` with it.
+fn run(step: fn() -> void) -> void:
+    step()
+
+pub fn main() -> void $ Console:
+    let mut n = 0
+    bump := fn() -> void: n += 1
+    run(bump)
+    println("$n")

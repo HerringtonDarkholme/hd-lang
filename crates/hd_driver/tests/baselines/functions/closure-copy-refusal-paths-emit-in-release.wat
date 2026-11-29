@@ -10,14 +10,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -30,19 +30,20 @@
     local.tee $counter
     local.get $seed
     i32.store $heap
-    ;; 63 |     local := fn(value: &mut Counter) -> void: value.value += 1
-    i32.const 432 ;; &vtable[written#1]
     ;; 64 |     local(&mut counter)
+    local.get $t0
+    i32.const 24
+    i32.add
     local.get $counter
     i32.const 0
-    i32.const 2
+    i32.const 5
     call_indirect $table0 (param i32 i32 i32)
     ;; 65 |     counter.value
     local.get $counter
     i32.load $heap
     ;; 62 |     let mut counter = Counter { value: seed }
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )

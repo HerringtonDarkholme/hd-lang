@@ -27,7 +27,7 @@ tests:
     it("an index call copying the outer list cannot capture the exposed path"):
         let mut a = [[[+1]]]
         let mut saved: List[List[List[i32]]] = []
-        snapshot := fn() -> usize:
+        let mut snapshot = fn() -> usize:
             saved = a
             0
         set(&mut a[0][snapshot()][0], 9)

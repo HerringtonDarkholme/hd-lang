@@ -90,7 +90,7 @@ fn adapter(us: List[User]) -> usize:
 > app/main/adapter
 >   local $0 us: List[User] [param read]
 >   local $1 u: User [param read]
->   local $2 g: fn(User) -> usize [:= read assigned]
+>   local $2 g: closure fn(User) -> usize [:= read assigned]
 >   local $3 n: usize [read assigned mutated]
 >   local $4 $coll: List[User] [assigned]
 >   local $5 $len: usize [assigned]
@@ -100,7 +100,7 @@ fn adapter(us: List[User]) -> usize:
 >   %0 = Read [$1] : User
 >   %1 = Call app/main/impl User.name_len[] (%0) : usize
 >   %2 = Block %1 : usize
->   %3 = Closure #1 : fn(User) -> usize
+>   %3 = Closure #1 : closure fn(User) -> usize
 >   %4 = Store [$2] %3 : ()
 >   %40 = Block %39 : usize
     let n: usize = 0
@@ -134,7 +134,7 @@ fn adapter(us: List[User]) -> usize:
 >   %38 = Loop %37 - : ()
         n += g(u)
 >   %22 = Read [$3] : usize
->   %23 = Read [$2] : fn(User) -> usize
+>   %23 = Read [$2] : closure fn(User) -> usize
 >   %24 = Read [$8] : User
 >   %25 = CallValue %23 [%24] : usize
 >   %26 = Prim Add [%22 %25] : usize

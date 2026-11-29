@@ -258,7 +258,9 @@ fn needed_row(cx: &BodyCx<'_>, b: &Body, i: usize) -> RowId {
                 || b.consts[(value.0 & !Ref::CONST_BIT) as usize].0,
                 |v| b.ty[v.0 as usize],
             );
-            match pool.get(ty) {
+            // A closure's own type is called as its signature
+            // (`fn.closure.type.call`), row included.
+            match pool.get(pool.fn_view(ty)) {
                 TyData::Fn { row, .. } => row,
                 _ => RowId::EMPTY,
             }

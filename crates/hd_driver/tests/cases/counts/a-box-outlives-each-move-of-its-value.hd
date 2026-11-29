@@ -20,7 +20,7 @@ fn count(xs: List[string]) -> usize:
 fn captured(n: usize) -> usize:
     let mut x = "start"
     let mut total = 0
-    add := fn() -> void: x = "$x!"
+    let mut add = fn() -> void: x = "$x!"
     for i in 0..n:
         add()
         total = total + eat(x)
@@ -61,7 +61,7 @@ fn keep!(value: string) -> string $ Clock:
 fn captured_waiting!(n: usize) -> usize $ Clock:
     let mut x = "start"
     let mut total = 0
-    add := fn() -> void: x = "$x!"
+    let mut add = fn() -> void: x = "$x!"
     for i in 0..n:
         add()
         nap!(1)

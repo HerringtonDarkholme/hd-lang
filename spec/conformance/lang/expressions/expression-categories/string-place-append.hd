@@ -36,12 +36,12 @@ tests:
 
     it("captured cells reuse their current value across calls"):
         let mut text = "start"
-        add := fn(suffix: string) -> void: text += suffix
+        let mut add = fn(suffix: string) -> void: text += suffix
         for _ in 0..64:
             add("x")
         assert_equal(text.len(), 69, reason="repeated closure append")
         snapshot := text
-        double := fn() -> void: text += text
+        let mut double = fn() -> void: text += text
         double()
         assert_equal(text, snapshot + snapshot, reason="aliased suffix")
         assert_equal(snapshot.len(), 69, reason="captured snapshot")

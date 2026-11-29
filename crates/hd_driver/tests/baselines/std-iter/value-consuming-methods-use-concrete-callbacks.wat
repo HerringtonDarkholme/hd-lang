@@ -86,7 +86,7 @@
   (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
     ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.tee $env
     local.get $env
     i32.load $heap
@@ -254,7 +254,7 @@
   (func $sum_positive#2 (param $env i32) (param $value i32) (param $ctx i32)
     ;; 14 |         .for_each(fn(value: i32) -> void: total += value)
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.tee $env
     local.get $env
     i32.load $heap

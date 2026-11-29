@@ -1,0 +1,11 @@
+# test: a closure literal bound by `let` has its own type, is called directly, and still goes where its signature's fn type is expected
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: 3 7 8
+fn call(f: fn(i32) -> i32) -> i32:
+    f(4)
+
+pub fn main() -> void $ Console:
+    k := +3
+    f := fn(x: i32): x + 1
+    g := fn(x: i32): x + k
+    println("${f(2)} ${g(4)} ${call(f) + 3}")

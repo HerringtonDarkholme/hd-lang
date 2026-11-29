@@ -7,7 +7,7 @@ struct Holder:
     f: fn(&Point) -> i32
 
 fn keep(f: fn(&Point) -> i32) -> Holder:
-    let mut k = fn(q: &Point) -> i32: q.x
+    let mut k: fn(&Point) -> i32 = fn(q: &Point) -> i32: q.x
     r := &mut k
     *r = f
     Holder { f: k }

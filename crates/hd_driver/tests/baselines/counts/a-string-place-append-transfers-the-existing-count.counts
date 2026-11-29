@@ -13,7 +13,7 @@ fn through_cell(text: string) -> string:
     let mut current = text
 > app/main/through_cell
 >   release string (last use)
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append("!")
 >   retain string (conservative: copy read)
 >   release string (last use)

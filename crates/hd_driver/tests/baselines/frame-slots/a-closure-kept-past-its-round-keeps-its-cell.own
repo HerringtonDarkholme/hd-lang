@@ -6,7 +6,7 @@
 # `rt:new` per round. `fresh`'s `total` stays in a slot: its closure ends with
 # the round.
 fn kept(n: i32) -> i32:
-    let mut f = fn() -> i32: +0
+    let mut f: fn() -> i32 = fn() -> i32: +0
 > app/main/kept
 >   local $0 n: i32 [param read] value
 >     uses $0: entry -> %3 consume last
@@ -19,13 +19,13 @@ fn kept(n: i32) -> i32:
 >   local $5 i: i32 [read assigned] value
 >     uses $5: %15 -> %19 consume, %36 lend last
 >   local $6 total: i32 [read assigned captured captured-assigned] place
->   local $7 step: fn() -> i32 [:= read assigned] value
->     uses $7: %35 -> %38 consume last
+>   local $7 step: closure fn() -> i32 [:= read assigned] value
+>     uses $7: %35 -> %38 lend last
 >   %0 = Block 0:i32 : i32
 >   %1 = Closure #1 : fn() -> i32
 >   %2 = Store [$1] %1 : ()
->   %55 = Drop [$6] : ()
->   %56 = Block %53 : i32
+>   %57 = Drop [$6] : ()
+>   %58 = Block %55 : i32
     for i in +0..n:
 >   %3 = Read copy [$0] : i32
 >   %4 = NewStruct [0:i32 %3 0:bool] : Range[i32]
@@ -44,12 +44,12 @@ fn kept(n: i32) -> i32:
 >   %17 = Prim Add [%16 1:i32] : i32
 >   %18 = Store [$2] %17 : ()
 >   %20 = Box #6 #1 : ()
->   %45 = Block - : ()
->   %46 = Break L0 - : never
 >   %47 = Block - : ()
->   %48 = If %13 [%45 %47] : ()
+>   %48 = Break L0 - : never
 >   %49 = Block - : ()
->   %50 = Loop %49 - : ()
+>   %50 = If %13 [%47 %49] : ()
+>   %51 = Block - : ()
+>   %52 = Loop %51 - : ()
         let total = i
 >   %19 = Read copy [$5] : i32
 >   %21 = Store [$6] %19 : ()
@@ -58,7 +58,7 @@ fn kept(n: i32) -> i32:
 >   %23 = Retain %31 Entry captures #0 : ()
 >   %30 = Drop [$6] : ()
 >   %31 = Block %28 : i32
->   %32 = Closure #2 : fn() -> i32
+>   %32 = Closure #2 : closure fn() -> i32
 >   %33 = Retain %32 Operation captures #0 : ()
 >   %34 = Drop [$6] : ()
 >   %35 = Store [$7] %32 : ()
@@ -73,19 +73,21 @@ fn kept(n: i32) -> i32:
         if i == 0:
 >   %36 = Read copy [$5] : i32
 >   %37 = Prim Eq [%36 0:i32] : bool
->   %43 = If %37 [%42 -] : ()
->   %44 = Drop [$7] : ()
+>   %45 = If %37 [%44 -] : ()
+>   %46 = Drop [$7] : ()
             f = step
->   %38 = Read move [$7] : fn() -> i32
+>   %38 = Read move [$7] : closure fn() -> i32
 >   %39 = Intrinsic Empty [] : ()
->   %40 = Store [$1] %38 : ()
->   %41 = Release %40 Operation #3 : ()
->   %42 = Block - : ()
+>   %40 = Coerce %38 [ClosureToFn -] : fn() -> i32
+>   %41 = Drop [%38] : ()
+>   %42 = Store [$1] %40 : ()
+>   %43 = Release %42 Operation #3 : ()
+>   %44 = Block - : ()
     f()
->   %51 = Read move [$1] : fn() -> i32
->   %52 = Intrinsic Empty [] : ()
->   %53 = CallValue %51 [] : i32
->   %54 = Drop [%51] : ()
+>   %53 = Read move [$1] : fn() -> i32
+>   %54 = Intrinsic Empty [] : ()
+>   %55 = CallValue %53 [] : i32
+>   %56 = Drop [%53] : ()
 >   exit sub 0 drops [$6]
 >   exit sub 2 drops [$6]
 >   storage sub 0: $6 cell
@@ -139,7 +141,7 @@ fn fresh(n: i32) -> i32:
 >   %17 = Read copy [$5] : i32
 >   %19 = Store [$6] %17 : ()
 >   %20 = Release %19 Operation #3 : ()
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         out += step()

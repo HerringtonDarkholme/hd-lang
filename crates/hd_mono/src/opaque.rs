@@ -71,9 +71,10 @@ pub fn facts(pool: &InternPool, body: &Body, declared: Option<Ty>) -> Vec<Fact> 
         if *tag != Tag::Closure || body.is_instantiation(i) {
             continue;
         }
+        // A closure's own type declares its signature's result.
         let TyData::Fn {
             result: declared, ..
-        } = pool.get(body.ty[i])
+        } = pool.get(pool.fn_view(body.ty[i]))
         else {
             continue;
         };
@@ -362,6 +363,23 @@ impl Reveal<'_> {
                 trait_,
                 self_ty: self.ty(self_ty)?,
                 args: self.list(args)?,
+            },
+            // A closure's own type holds its body's arguments, signature
+            // and captures, any of which may name an opaque result.
+            TyData::Closure {
+                item,
+                sub,
+                args,
+                sig,
+                captures,
+                writes,
+            } => TyData::Closure {
+                item,
+                sub,
+                args: self.list(args)?,
+                sig: self.ty(sig)?,
+                captures: self.list(captures)?,
+                writes,
             },
             TyData::Row(r) => TyData::Row(self.row(r)?),
             TyData::Context(r) => TyData::Context(self.row(r)?),

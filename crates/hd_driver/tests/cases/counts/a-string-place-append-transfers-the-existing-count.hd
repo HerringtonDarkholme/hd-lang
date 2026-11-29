@@ -8,7 +8,7 @@ fn through_reference(text: &mut string, suffix: string) -> void:
 
 fn through_cell(text: string) -> string:
     let mut current = text
-    append := fn(suffix: string) -> void: current += suffix
+    let mut append = fn(suffix: string) -> void: current += suffix
     append("!")
     current
 

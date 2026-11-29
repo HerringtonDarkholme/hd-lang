@@ -70,7 +70,7 @@
     i32.add
     local.tee $t0
     local.get $callback.1
-    i32.store $heap
+    i32.store $heap offset=4
     local.get $t0
     i32.const 0
     call $read#1
@@ -82,7 +82,7 @@
   (func $read#1 (param $env i32) (param $ctx i32) (result i32)
     ;; 18 |     invoke(fn(): reference.x)
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     i32.load $heap
   )
 )

@@ -10,11 +10,11 @@ struct Holder:
     f: fn() -> i32
 
 fn in_a_local() -> void $ Console:
-    let mut kept = fn() -> i32: +0
+    let mut kept: fn() -> i32 = fn() -> i32: +0
     let mut seen = +0
     for i in +1..3:
         let total = i * 100
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         if i == 1:
@@ -23,11 +23,11 @@ fn in_a_local() -> void $ Console:
     println("$seen ${kept()} ${kept()}")
 
 fn in_a_copy_of_a_local() -> void $ Console:
-    let mut kept = fn() -> i32: +0
+    let mut kept: fn() -> i32 = fn() -> i32: +0
     let mut seen = +0
     for i in +1..3:
         let total = i * 100
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         again := step
@@ -41,7 +41,7 @@ fn in_a_field() -> void $ Console:
     let mut seen = +0
     for i in +1..3:
         let total = i * 100
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         if i == 1:
@@ -54,7 +54,7 @@ fn in_a_new_list() -> void $ Console:
     let mut seen = +0
     for i in +1..3:
         let total = i * 100
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         if i == 1:
@@ -67,7 +67,7 @@ fn in_a_list_slot() -> void $ Console:
     let mut seen = +0
     for i in +1..3:
         let total = i * 100
-        step := fn() -> i32:
+        let mut step = fn() -> i32:
             total = total + 1
             total
         if i == 1:

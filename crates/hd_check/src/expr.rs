@@ -2410,6 +2410,10 @@ impl Ck<'_, '_> {
     ) -> StageResult<Option<Ref>> {
         let pool = self.pool();
         let operand = self.infer.resolve(pool, self.resolved(at));
+        // A closure's own type selects by that type too: an impl for its
+        // signature, its own row included, takes it once bound with the
+        // signature (`fn.closure.coerce`).
+        let closure = matches!(pool.get(operand), TyData::Closure { .. });
         let TyData::Fn {
             params,
             result,
@@ -2417,10 +2421,11 @@ impl Ck<'_, '_> {
             suspends,
             inputs,
             deps,
-        } = pool.get(operand)
+        } = pool.get(pool.fn_view(operand))
         else {
             return Ok(None);
         };
+        let operand = pool.fn_view(operand);
         let mut reads = hd_types::lookup::UniverseReads::default();
         let rows: Vec<hd_types::RowId> = hd_types::solver::Impls::Owned(self.cx.impls)
             .candidates(pool, tr, operand, &[], true, &mut reads)
@@ -2436,7 +2441,9 @@ impl Ck<'_, '_> {
             )
             .collect();
         let mut tried: hd_base::HashSet<hd_types::RowId> = hd_base::HashSet::default();
-        tried.insert(own);
+        if !closure {
+            tried.insert(own);
+        }
         for row in rows {
             if !tried.insert(row) || pool.has_param(pool.intern_ty(&TyData::Row(row))) {
                 continue;
@@ -3801,25 +3808,6 @@ impl Ck<'_, '_> {
                     "an AutoClosing value cannot be stored in this field".to_owned()
                 })?;
             }
-            // `fn.closure.type`: a closure literal for a field whose type
-            // is a bare parameter bounded by `Fn` or `FnMut` has its own type.
-            let bound = match pool.get(fields[i].ty) {
-                TyData::Param(p) if p.owner == def => generics
-                    .get(p.index as usize)
-                    .and_then(|g| self.fn_bound_read_only(&g.bounds)),
-                _ => None,
-            };
-            let t = match bound {
-                Some(read_only)
-                    if self.open_param(ft)
-                        && a.children()
-                            .next()
-                            .is_some_and(|v| v.kind() == SyntaxKind::ClosureExpr) =>
-                {
-                    self.closure_type(r, t, read_only).unwrap_or(t)
-                }
-                _ => t,
-            };
             vals[i] = self.coerce(r, t, ft, *a, "field", ExpectPosition::General);
             // `fn.trait.read-only`: a field of a type parameter bounded by
             // `Fn` holds a value that changes no capture.
@@ -5043,10 +5031,34 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
-    /// `fn(params) -> R: body`: a sub-body with its captures.
+    /// `fn(params) -> R: body`: a sub-body with its captures. It has a type
+    /// of its own unless a type is expected (`fn.closure.own-type`): nothing,
+    /// or a variable nothing has solved yet, as a `let` without an
+    /// annotation, a generic result or a generic struct's field leave it.
+    /// An expected `fn(..)` type keeps that type (`fn.closure.coerce`), and
+    /// a bound's signature, which a call argument for a bare `F` expects,
+    /// gets its own type at the call ([`Self::bounded_closure`]).
+    /// Cost: one shallow resolve, plus [`Self::closure_type`].
     fn closure(&mut self, n: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {
         let parts = self.closure_parts(n);
-        self.closure_of(n, &parts, want)
+        let (r, t) = self.closure_of(n, &parts, want)?;
+        Ok((r, self.own_closure_type(r, t, want)))
+    }
+
+    /// The type of closure literal `r` of signature `t` where `want` is
+    /// expected: its own where nothing fixes one, or where another
+    /// closure's type is expected, which then reports the two
+    /// (`fn.closure.own-type`, `fn.closure.type.distinct`).
+    pub(crate) fn own_closure_type(&mut self, r: Ref, t: Ty, want: Option<Ty>) -> Ty {
+        let pool = self.pool();
+        if want.is_none_or(|w| {
+            let w = self.infer.shallow(pool, w);
+            matches!(pool.get(w), TyData::Infer(_) | TyData::Closure { .. })
+        }) {
+            self.closure_type(r, t, false).unwrap_or(t)
+        } else {
+            t
+        }
     }
 
     /// The source parts of the `fn(params) -> R: body` expression `n`.

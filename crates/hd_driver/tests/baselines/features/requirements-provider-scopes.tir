@@ -130,13 +130,13 @@ fn unrelated_provider(s: string) -> usize:
     f := fn() -> usize: s.len()
 > app/main/unrelated_provider
 >   local $0 s: string [param read captured]
->   local $1 f: fn() -> usize [:= read assigned]
+>   local $1 f: closure fn() -> usize [:= read assigned]
 >   %0 = Ref local [$0] : &string
 >   %1 = LoanBegin %0 #0 : ()
 >   %2 = Call std/text/impl string.len[] (%0) : usize
 >   %3 = LoanClose %1 : ()
 >   %4 = Block %2 : usize
->   %5 = Closure #1 : fn() -> usize
+>   %5 = Closure #1 : closure fn() -> usize
 >   %6 = Store [$1] %5 : ()
 >   %20 = Block %19 : usize
     $.with(Tag=Named { label: s }):
@@ -150,7 +150,7 @@ fn unrelated_provider(s: string) -> usize:
 >   %19 = With [Tag %13] %18 : usize
         read_tag() + f()
 >   %14 = Call app/main/read_tag[] () : usize
->   %15 = Read [$1] : fn() -> usize
+>   %15 = Read [$1] : closure fn() -> usize
 >   %16 = CallValue %15 [] : usize
 >   %17 = Prim Add [%14 %16] : usize
 >   %18 = Block %17 : usize

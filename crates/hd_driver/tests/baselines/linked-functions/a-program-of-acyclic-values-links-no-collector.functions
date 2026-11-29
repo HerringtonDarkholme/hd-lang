@@ -32,7 +32,6 @@ std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/rt.alloc/init.init#0
 std/rt.alloc/publish#0
-std/rt.alloc/release_known_acyclic#0
 std/rt.bytes/signed_magnitude#0
 std/time/init.init#0
 app/main/main#1
@@ -50,14 +49,14 @@ rt:panic#2
 rt:panic#3
 rt:panic#4
 rt:panic#5
+rt:panic#6
 rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref#0
+rt:release_ref
 rt:release_drain
-rt:release_ref#1
 rt:release_fresh
 rt:list_buf
 rt:drop_elems

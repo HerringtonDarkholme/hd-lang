@@ -116,7 +116,7 @@ fn in_a_loop() -> void $ Console:
 fn in_a_cell() -> void $ Console:
     p := make("a", 1)
     let mut q = make("b", 2)
-    set := fn() -> void: q = make("d", 4)
+    let mut set = fn() -> void: q = make("d", 4)
     set()
     let mut ps = [&p]
     ps[0] = &q

@@ -40,7 +40,7 @@ pub fn main!() -> void:
     handler := Handler { route: owned }
     assert_equal((handler.route)(+9), +10)
     let total = +0
-    closure := fn(value: i32) -> i32:
+    let closure: fn(i32) -> i32 = fn(value: i32) -> i32:
         total += value
         total
     assert_equal(shared(&closure, +2), +2)

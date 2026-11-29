@@ -19,8 +19,6 @@ fn name_of(p: &P) -> &string:
 
 fn repeat[F < FnMut() -> void](n: usize, mut f: F) -> void:
     for _ in 0..n:
-> app/main/repeat
->   release fn() -> () (last use)
         f()
 
 fn element() -> string:
@@ -32,7 +30,6 @@ fn element() -> string:
 > app/main/element
 >   unique List[*mut app.main.P] (may be shared)
 >   release *mut app.main.P (overwritten)
->   retain counted reference (stored)
     d := name_of(ps[0])
 >   unique List[*mut app.main.P] (may be shared)
     repeat(0, change)
@@ -47,7 +44,6 @@ fn field() -> string:
     change := fn() -> void: h.p = box(P { name: "f" })
 > app/main/field
 >   release *app.main.P (overwritten)
->   retain counted reference (stored)
     d := name_of(h.p)
     repeat(0, change)
     *d

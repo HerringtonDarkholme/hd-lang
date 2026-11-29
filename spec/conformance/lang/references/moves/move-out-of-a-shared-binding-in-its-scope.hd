@@ -10,12 +10,12 @@ fn name_len(p: Photo) -> usize:
 
 fn moved_shared() -> usize:
     let photo = Photo { name: "a" }
-    rename := fn() -> void: photo = Photo { name: "b" }
+    let mut rename = fn() -> void: photo = Photo { name: "b" }
     rename()
     name_len(photo) # diagnostic: move-out-of-place
 
 fn borrowed_shared() -> usize:
     let photo = Photo { name: "a" }
-    rename := fn() -> void: photo = Photo { name: "b" }
+    let mut rename = fn() -> void: photo = Photo { name: "b" }
     rename()
     photo.name.len()

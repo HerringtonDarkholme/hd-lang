@@ -53,7 +53,7 @@ fn group_body_forms(n: i32) -> Map[i32, List[i32]]:
     let mut m: Map[i32, List[i32]] = {}
     add(&mut m, 1, 2)
     add(&mut m, 3, 4)
-    note := fn(key: i32): add(&mut m, key, 0)
+    let mut note = fn(key: i32): add(&mut m, key, 0)
     note(5)
     if n > 0:
         m.get_or_insert(n, []).push(1)

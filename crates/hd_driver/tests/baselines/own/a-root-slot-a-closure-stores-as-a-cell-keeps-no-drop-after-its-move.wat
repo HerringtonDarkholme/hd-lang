@@ -5,7 +5,7 @@
   (import "fixture" "println[usize]" (func $"println[usize]" (param i32 i32 i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "rt:new/class-1'1" (func $rt:new/class-1'1 (param i32 i32) (result i32)))
+  (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "room" (func $room (param i32 i32) (result i32)))
   (import "fixture" "rt:new/class-3" (func $rt:new/class-3 (param i32 i32) (result i32)))
   (import "fixture" "impl[T < ?Copy & Display] Display for &T.write[string]" (func $"impl[T < ?Copy & Display] Display for &T.write[string]" (param i32 i32)))
@@ -18,13 +18,11 @@
   (import "fixture" "unsigned_width" (func $unsigned_width (param i64) (result i32)))
   (import "fixture" "write_unsigned_sized" (func $write_unsigned_sized (param i64 i32 i32)))
   (import "fixture" "impl[T] List[T].map[string, string, rounds#closure1]" (func $"impl[T] List[T].map[string, string, rounds#closure1]" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "rt:new/class-1'2" (func $rt:new/class-1'2 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:retain_coll" (func $rt:retain_coll (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 15 funcref))
+  (import "fixture" "table0" (table $table0 9 funcref))
   (func $eat (param $s.0 i32) (param $s.1 i32) (result i32)
     ;; 8 |     s.len()
     block
@@ -72,7 +70,7 @@
     call $"println[usize]"
   )
   (func $rounds_cell#1 (param $env i32) (param $ctx i32) (local $t0 i32)
-    ;; 22 |     add := fn() -> void: xs.push("b")
+    ;; 22 |     let mut add = fn() -> void: xs.push("b")
     local.get $env
     i32.load $heap offset=4
     local.set $env
@@ -98,7 +96,7 @@
       i32.eq
       if
         local.get $ctx
-        i32.const 6
+        i32.const 2
         call_indirect $table0 (param i32) (result i32)
         local.set $ctx
         local.get $env
@@ -127,10 +125,10 @@
   (func $rounds#1 (param $env i32) (param $x i32) (param $ctx i32) (result i32 i32) (local $value.1 i32) (local $capacity i32) (local $text.0 i32) (local $text.1 i32) (local $t0 i32) (local $offset i32) (local $t1 i64) (local $t2 i64)
     ;; 14 |         xs = xs.map(fn(x): "$x$tag")
     local.get $env
-    i32.load $heap
+    i32.load $heap offset=4
     local.set $ctx
     local.get $env
-    i32.load $heap offset=4
+    i32.load $heap offset=8
     local.set $env
     local.get $ctx
     call $retain
@@ -141,7 +139,7 @@
       local.set $x
       i32.const 4
       i32.const 0
-      call $rt:new/class-1'1
+      call $rt:new/class-1
       local.set $x
       local.get $x
       local.get $value.1
@@ -584,7 +582,7 @@
     ;; 14 |         xs = xs.map(fn(x): "$x$tag")
             local.get $xs
             local.set $n
-            i32.const 9
+            i32.const 5
             local.get $tag.0
             local.get $size
             i32.const 0
@@ -718,19 +716,19 @@
     i32.add
     global.set $stack
   )
-  (func $rounds_cell (param $n i32) (result i32) (local $xs i32) (local $add i32) (local $t0 i32) (local $t2 i32) (local $t1 i32) (local $x.1 i32) (local $x.0 i32) (local $t3 i64) (local $t4 i64)
+  (func $rounds_cell (param $n i32) (result i32) (local $xs i32) (local $add.0 i32) (local $t0 i32) (local $add.1 i32) (local $t2 i32) (local $t1 i32) (local $x.0 i32) (local $t3 i64) (local $t4 i64)
     ;; 21 |     let mut xs: List[string] = ["a"]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'2
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -739,11 +737,11 @@
       local.set $xs
       local.get $xs
       call $rt:list_buf
-      local.set $add
-      local.get $add
+      local.set $add.0
+      local.get $add.0
       local.get $xs
       i32.store $heap offset=4
-      local.get $add
+      local.get $add.0
       local.set $xs
       local.get $xs
       i32.const 176 ;; &"a"
@@ -763,21 +761,13 @@
       i32.add
       local.set $xs
       local.get $xs
-      local.get $add
+      local.get $add.0
       i32.store $heap
-    ;; 22 |     add := fn() -> void: xs.push("b")
-      i32.const 8
-      i32.const -2147483646
-      call $rt:new/class-1'2
-      local.set $add
-      local.get $add
-      i32.const 10
-      i32.store $heap
-      local.get $add
+    ;; 22 |     let mut add = fn() -> void: xs.push("b")
+      i32.const 6
+      local.set $add.0
       local.get $xs
-      i32.store $heap offset=4
-      local.get $add
-      call $rt:retain_fields
+      local.set $add.1
     ;; 23 |     for _ in 0..n:
       i32.const 0
       local.get $n
@@ -805,11 +795,16 @@
             i32.add
             local.set $t2
     ;; 24 |         add()
-            local.get $add
+            local.get $t0
+            i32.const 24
+            i32.add
+            local.set $n
+            local.get $n
+            local.get $add.1
+            i32.store $heap offset=4
+            local.get $n
             i32.const 0
-            local.get $add
-            i32.load $heap
-            call_indirect $table0 (param i32 i32)
+            call $rounds_cell#1
     ;; 23 |     for _ in 0..n:
           else
             br 2
@@ -817,18 +812,18 @@
           br 0
         end
       end
-      local.get $add
-      call $rt:release_ref'2
       i32.const 0
-      local.set $add
+      local.set $add.0
+      i32.const 0
+      local.set $add.1
     ;; 25 |     let mut total = 0
       i32.const 0
       local.set $n
     ;; 26 |     for x in xs:
       local.get $xs
       i32.load $heap
-      local.set $add
-      local.get $add
+      local.set $add.0
+      local.get $add.0
       call $rt:retain_coll
       local.get $xs
       if
@@ -840,42 +835,42 @@
       end
       i32.const 0
       local.set $xs
-      local.get $add
+      local.get $add.0
       i32.load $heap offset=4
-      local.set $t1
+      local.set $add.1
       i32.const 0
-      local.set $t2
+      local.set $t1
       block
         loop
-          local.get $t2
           local.get $t1
+          local.get $add.1
           i32.lt_u
-          local.set $x.1
-          local.get $x.1
+          local.set $t2
+          local.get $t2
           if
-            local.get $add
-            local.get $t2
+            local.get $add.0
+            local.get $t1
             i32.const 8
             i32.mul
             i32.add
-            local.set $x.1
-            local.get $x.1
-            i32.load $heap offset=16
-            local.get $x.1
-            i32.load $heap offset=20
-            local.set $x.1
-            local.set $x.0
+            local.set $t2
             local.get $t2
+            i32.load $heap offset=16
+            local.get $t2
+            i32.load $heap offset=20
+            local.set $t2
+            local.set $x.0
+            local.get $t1
             i32.const -2
             i32.gt_u
             if
               call $rt:panic'1
               unreachable
             end
-            local.get $t2
+            local.get $t1
             i32.const 1
             i32.add
-            local.set $t2
+            local.set $t1
             block
               block
                 br 0
@@ -885,13 +880,13 @@
               local.get $x.0
               call $retain
               local.get $x.0
-              local.get $x.1
+              local.get $t2
               call $eat
-              local.set $x.1
+              local.set $t2
               local.get $n
               i64.extend_i32_u
               local.set $t3
-              local.get $x.1
+              local.get $t2
               i64.extend_i32_u
               local.set $t4
               local.get $t3
@@ -917,10 +912,10 @@
           br 0
         end
       end
-      local.get $add
+      local.get $add.0
       call $rt:release_ref'2
       i32.const 0
-      local.set $add
+      local.set $add.0
     ;; 21 |     let mut xs: List[string] = ["a"]
       local.get $xs
       if
@@ -933,7 +928,7 @@
     end
     local.get $n
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )

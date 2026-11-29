@@ -3676,7 +3676,7 @@ impl<'s, 'n> Shower<'s, 'n> {
                 self.close(")");
             }
             // A closure's own type has no spelling: its signature, marked
-            // as a closure's (`fn.closure.type`).
+            // as a closure's (`fn.closure.own-type`).
             TyData::Closure { sig, .. } => {
                 self.put("closure ");
                 self.ty(sig, d, None);

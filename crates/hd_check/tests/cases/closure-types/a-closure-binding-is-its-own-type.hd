@@ -1,0 +1,27 @@
+# @dump: diagnostics
+# expected: a closure bound by `:=` keeps its own type through a generic result, so it passes an `Fn` bound (fn.closure.own-type); one that changes a capture does not, and calling it needs `let mut` (fn.closure.type.call.writable); a second closure or a `fn` value for a closure's binding is a type mismatch whose fix annotates the binding (fn.closure.type.distinct.fix); two closures in a list name their shared signature
+use std.ops.{Fn, FnMut}
+
+fn identity[F < Fn(i32) -> i32](value: F) -> F:
+    value
+
+fn apply[F < Fn(i32) -> i32](value: F) -> i32:
+    value(+1)
+
+fn keep[F < FnMut() -> void](value: F) -> F:
+    value
+
+fn read[F < Fn() -> void](f: F) -> void:
+    f()
+
+fn demo(h: fn(i32) -> i32) -> i32:
+    callback := identity(fn(value: i32) -> i32: value + 1)
+    let mut n = 0
+    bump := keep(fn(): n += 1)
+    read(bump)
+    bump()
+    let mut g = fn(x: i32): x
+    g = fn(x: i32): x + 1
+    g = h
+    _ := [fn(x: i32): x, fn(x: i32): x * 2]
+    apply(callback) + apply(value=callback)

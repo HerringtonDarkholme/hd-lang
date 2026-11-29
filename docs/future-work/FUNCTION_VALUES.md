@@ -15,7 +15,7 @@ approval with the census and the plan.
    one goes only to `F < Fn/FnMut(..)` or `impl Fn/FnMut(..)`. A `fn(..)`
    value is the address of a closure object `[count][descriptor][code][captures…]`.
    A capture-free function is one static object, count 0.
-2. **A type per closure** through `F < Fn/FnMut(..)` (no new syntax).
+2. **A type per closure**, wherever the closure goes (no new syntax; #2471).
 3. **#1449**: a closure type's `let` cells become frame slots.
 
 ```hd
@@ -189,8 +189,7 @@ deleted, net −85 to −265 (component table in Appendix E).
 10. **A `&mut` capture with the copy fix-it:** the copy would lose the
     writes, so rule `fix-copy` withholds it.
 11. **A local closure value** (`f := fn() -> i32: p.x; f()`): an error today
-    (the old rule's own example) and still one. The copy fix-it applies;
-    step 2 does not change it, since a binding stays `fn(..)`.
+    (the old rule's own example) and still one. The copy fix-it applies.
 
 ## B. Prior art, with code
 
@@ -364,7 +363,7 @@ lookup per function value, linear in the values a module names.
      for a field call, a local call, a named value, `fn(..)?`);
   4. the A/B gate report: A, B and today on the four programs.
 - **Steps 2 and 3** keep the previous revision's design: a closure literal
-  at a bare `F` gets its own type, implementing `Fn` or `FnMut` by
+  gets its own type (wherever it goes since #2471), implementing `Fn` or `FnMut` by
   `fn.trait.read-only.*`, `Copy` when its captures are; #1449 then turns its
   `let` cells into frame slots when its holder never leaves the frame. Both
   are priced when step 1 lands.

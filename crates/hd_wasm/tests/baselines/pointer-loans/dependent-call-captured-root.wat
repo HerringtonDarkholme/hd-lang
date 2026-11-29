@@ -3,37 +3,35 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
   (import "fixture" "rt:list_buf" (func $rt:list_buf (param i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "retain" (func $retain (param i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 12 funcref))
   (func $name_of (param $p i32) (result i32)
     ;; 7 |     &p.name
     block
     end
     local.get $p
   )
-  (func $borrow_then_change (result i32 i32) (local $t6 i32) (local $t5 i32) (local $change i32) (local $ps i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32)
+  (func $borrow_then_change (result i32 i32) (local $t6 i32) (local $t5 i32) (local $change.0 i32) (local $ps i32) (local $t1 i32) (local $t0 i32) (local $d i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t7 i32)
     ;; 10 |     let mut ps = [box(P { name: "a" })]
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 32
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 32
     i32.sub
     local.tee $t0
     global.set $stack
@@ -41,13 +39,13 @@
       i32.const 65 ;; &"a"
       i32.const 1
       local.set $ps
-      local.set $change
+      local.set $change.0
       i32.const 8
       i32.const 1
       call $rt:new/class-1
       local.set $t1
       local.get $t1
-      local.get $change
+      local.get $change.0
       i32.store $heap
       local.get $t1
       local.get $ps
@@ -57,22 +55,22 @@
       i32.const 0
       local.set $t1
       i32.const 1
-      local.set $change
-      local.get $change
+      local.set $change.0
+      local.get $change.0
       call $rt:list_buf
       local.set $t1
       local.get $t1
-      local.get $change
+      local.get $change.0
       i32.store $heap offset=4
       local.get $t1
-      local.set $change
-      local.get $change
+      local.set $change.0
+      local.get $change.0
       local.get $ps
       i32.store $heap offset=16
-      local.get $change
+      local.get $change.0
       i32.const 4
       i32.add
-      local.set $change
+      local.set $change.0
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -83,25 +81,17 @@
       local.get $ps
       local.get $t1
       i32.store $heap
-    ;; 11 |     change := fn() -> void:
-      i32.const 8
-      i32.const -2147483646
-      call $rt:new/class-1
-      local.set $change
-      local.get $change
-      i32.const 7
-      i32.store $heap
-      local.get $change
+    ;; 11 |     let mut change = fn() -> void:
+      i32.const 6
+      local.set $change.0
       local.get $ps
-      i32.store $heap offset=4
-      local.get $change
-      call $rt:retain_fields
+      local.set $t1
     ;; 13 |     d := name_of(ps[0])
       local.get $ps
       i32.const 4
       i32.sub
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       i32.load $heap
       i32.const 4128768
       i32.and
@@ -113,17 +103,17 @@
       end
       local.get $ps
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       call $rt:list_unique
-      local.set $t1
+      local.set $d
       local.get $ps
-      local.get $t1
+      local.get $d
       i32.store $heap
       local.get $ps
       i32.const 4
       i32.sub
-      local.set $t1
+      local.set $d
       local.get $ps
       i32.load $heap
       local.set $t3
@@ -171,12 +161,12 @@
         i32.sub
         local.set $t2
       end
-      local.get $t1
+      local.get $d
       local.set $t5
       local.get $t5
       i32.load $heap
-      local.set $t1
-      local.get $t1
+      local.set $d
+      local.get $d
       i32.const 2031616
       i32.and
       i32.const 2031616
@@ -186,7 +176,7 @@
         call $rt:loan_share
       else
         local.get $t5
-        local.get $t1
+        local.get $d
         i32.const 65536
         i32.add
         i32.store $heap
@@ -197,38 +187,45 @@
       local.set $t2
       local.get $t3
       call $name_of
-      local.set $t1
+      local.set $d
       i32.const 0
       local.set $t3
     ;; 14 |     change()
-      local.get $change
+      local.get $t1
       local.set $t3
       i32.const 0
-      local.set $change
-      local.get $t3
+      local.set $change.0
       i32.const 0
+      local.set $t1
+      local.get $t0
+      i32.const 24
+      i32.add
+      local.set $change.0
+      local.get $change.0
       local.get $t3
-      i32.load $heap
-      call_indirect $table0 (param i32 i32)
-      local.get $t3
-      call $rt:release_ref
+      i32.store $heap offset=4
+      local.get $change.0
+      i32.const 0
+      call $borrow_then_change#1
+      i32.const 0
+      local.set $change.0
       i32.const 0
       local.set $t3
     ;; 15 |     *d
-      local.get $t1
+      local.get $d
       i32.load $heap
-      local.set $change
-      local.get $t1
+      local.set $change.0
+      local.get $d
       i32.load $heap offset=4
-      local.set $t3
-      local.get $change
+      local.set $t1
+      local.get $change.0
       call $retain
       local.get $t6
       if
         local.get $t6
         i32.load $heap
-        local.set $t1
-        local.get $t1
+        local.set $d
+        local.get $d
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -238,7 +235,7 @@
           call $rt:loan_unshare
         else
           local.get $t6
-          local.get $t1
+          local.get $d
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -254,8 +251,8 @@
       if
         local.get $t5
         i32.load $heap
-        local.set $t1
-        local.get $t1
+        local.set $d
+        local.get $d
         i32.const 2031616
         i32.and
         i32.const 2031616
@@ -265,7 +262,7 @@
           call $rt:loan_unshare
         else
           local.get $t5
-          local.get $t1
+          local.get $d
           i32.const 65536
           i32.sub
           i32.store $heap
@@ -279,7 +276,7 @@
       end
     ;; 10 |     let mut ps = [box(P { name: "a" })]
       i32.const 0
-      local.set $t1
+      local.set $d
       local.get $ps
       if
         local.get $ps
@@ -299,15 +296,15 @@
         call $rt:release_ref
       end
     end
-    local.get $change
-    local.get $t3
+    local.get $change.0
+    local.get $t1
     local.get $t0
-    i32.const 16
+    i32.const 32
     i32.add
     global.set $stack
   )
   (func $borrow_then_change#1 (param $env i32) (param $ctx i32) (local $t0 i32) (local $t1 i32)
-    ;; 11 |     change := fn() -> void:
+    ;; 11 |     let mut change = fn() -> void:
     local.get $env
     i32.load $heap offset=4
     local.set $env
@@ -317,7 +314,7 @@
       i32.const 1
       local.set $ctx
       local.set $t0
-    ;; 11 |     change := fn() -> void:
+    ;; 11 |     let mut change = fn() -> void:
       i32.const 8
       i32.const 1
       call $rt:new/class-1
@@ -388,7 +385,7 @@
       local.get $env
       local.get $ctx
       i32.store $heap offset=16
-    ;; 11 |     change := fn() -> void:
+    ;; 11 |     let mut change = fn() -> void:
     end
   )
 )

@@ -9,7 +9,7 @@ fn name_of(p: &P) -> &string:
 
 fn borrow_then_change() -> string:
     let mut ps = [box(P { name: "a" })]
-    change := fn() -> void: ps[0] = box(P { name: "b" }) # panic: borrow-conflict
+    let mut change = fn() -> void: ps[0] = box(P { name: "b" }) # panic: borrow-conflict
     d := name_of(ps[0])
     change()
     *d

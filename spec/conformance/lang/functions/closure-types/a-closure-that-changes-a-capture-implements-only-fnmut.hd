@@ -1,0 +1,15 @@
+# test: a bound closure that changes a capture implements FnMut, and is called from a writable binding
+# Spec 07 Closure Types: fn.closure.type.call.
+# expect-stdout: 3
+use std.ops.FnMut
+
+fn twice[F < FnMut() -> void](mut f: F) -> void:
+    f()
+    f()
+
+pub fn main() -> void $ Console:
+    let mut n = 0
+    let mut bump = fn(): n += 1
+    twice(bump)
+    bump()
+    println("$n")

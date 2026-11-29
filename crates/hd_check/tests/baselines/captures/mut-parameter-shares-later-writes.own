@@ -6,9 +6,9 @@ fn changed(mut value: usize) -> usize:
 > app/main/changed
 >   local $0 value: usize [param read assigned mutated captured] place
 >     frame cell [$0]
->   local $1 first: fn() -> usize [:= read assigned] value
+>   local $1 first: closure fn() -> usize [:= read assigned] value
 >     uses $1: %8 -> %19 lend last
->   local $2 second: fn() -> usize [:= read assigned] value
+>   local $2 second: closure fn() -> usize [:= read assigned] value
 >     uses $2: %16 -> %23 lend last
 >   %0 = Box #0 #0 : ()
 >   %1 = Retain %5 Entry captures #0 : ()
@@ -16,7 +16,7 @@ fn changed(mut value: usize) -> usize:
 >   %3 = Drop [$0] : ()
 >   %4 = Drop [$0] : ()
 >   %5 = Block %2 : usize
->   %6 = Closure #1 : fn() -> usize
+>   %6 = Closure #1 : closure fn() -> usize
 >   %7 = Retain %6 Operation captures #0 : ()
 >   %8 = Store [$1] %6 : ()
 >   %29 = Drop [$0] : ()
@@ -27,18 +27,18 @@ fn changed(mut value: usize) -> usize:
 >   %11 = Drop [$0] : ()
 >   %12 = Drop [$0] : ()
 >   %13 = Block %10 : usize
->   %14 = Closure #2 : fn() -> usize
+>   %14 = Closure #2 : closure fn() -> usize
 >   %15 = Retain %14 Operation captures #0 : ()
 >   %16 = Store [$2] %14 : ()
     value = 91
 >   %17 = Store [$0] 91:usize : ()
 >   %18 = Release %17 Operation #3 : ()
     first() + second()
->   %19 = Read move [$1] : fn() -> usize
+>   %19 = Read move [$1] : closure fn() -> usize
 >   %20 = Intrinsic Empty [] : ()
 >   %21 = CallValue %19 [] : usize
 >   %22 = Drop [%19] : ()
->   %23 = Read move [$2] : fn() -> usize
+>   %23 = Read move [$2] : closure fn() -> usize
 >   %24 = Intrinsic Empty [] : ()
 >   %25 = CallValue %23 [] : usize
 >   %26 = Drop [%23] : ()
@@ -65,14 +65,14 @@ fn closure_parameter() -> usize:
     change := fn(mut value: usize) -> usize:
 > app/main/closure_parameter
 >   local $0 value: usize [param read assigned mutated captured] place
->   local $1 change: fn(usize) -> usize [:= read assigned] value
+>   local $1 change: closure fn(usize) -> usize [:= read assigned] value
 >     uses $1: %19 -> %20 lend last
->   local $2 read: fn() -> usize [:= read assigned] value
+>   local $2 read: closure fn() -> usize [:= read assigned] value
 >     uses $2: %8 -> %12 lend last
 >   %0 = Box #0 #1 : ()
 >   %16 = Drop [$0] : ()
 >   %17 = Block %14 : usize
->   %18 = Closure #1 : fn(usize) -> usize
+>   %18 = Closure #1 : closure fn(usize) -> usize
 >   %19 = Store [$1] %18 : ()
 >   %24 = Block %22 : usize
         read := fn() -> usize: value
@@ -81,7 +81,7 @@ fn closure_parameter() -> usize:
 >   %3 = Drop [$0] : ()
 >   %4 = Drop [$0] : ()
 >   %5 = Block %2 : usize
->   %6 = Closure #2 : fn() -> usize
+>   %6 = Closure #2 : closure fn() -> usize
 >   %7 = Retain %6 Operation captures #0 : ()
 >   %8 = Store [$2] %6 : ()
         value = 91
@@ -89,12 +89,12 @@ fn closure_parameter() -> usize:
 >   %10 = Release %9 Operation #3 : ()
 >   %11 = Drop [$0] : ()
         read()
->   %12 = Read move [$2] : fn() -> usize
+>   %12 = Read move [$2] : closure fn() -> usize
 >   %13 = Intrinsic Empty [] : ()
 >   %14 = CallValue %12 [] : usize
 >   %15 = Drop [%12] : ()
     change(3)
->   %20 = Read move [$1] : fn(usize) -> usize
+>   %20 = Read move [$1] : closure fn(usize) -> usize
 >   %21 = Intrinsic Empty [] : ()
 >   %22 = CallValue %20 [3:usize] : usize
 >   %23 = Drop [%20] : ()

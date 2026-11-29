@@ -1,0 +1,17 @@
+# test: a closure that changes no capture keeps its own type through a generic result and a binding, so it implements Fn, passed positionally or by name
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: 2 2 4
+use std.ops.Fn
+
+fn identity[F < Fn(i32) -> i32](value: F) -> F:
+    value
+
+fn apply[F < Fn(i32) -> i32](value: F) -> i32:
+    value(+1)
+
+pub fn main() -> void $ Console:
+    callback := identity(fn(value: i32) -> i32: value + 1)
+    direct := apply(callback)
+    named := apply(value=callback)
+    nested := apply(identity(value=fn(v: i32): v * 4))
+    println("$direct $named $nested")

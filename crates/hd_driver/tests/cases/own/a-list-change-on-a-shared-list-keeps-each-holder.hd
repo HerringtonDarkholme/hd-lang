@@ -11,7 +11,7 @@ use std.meta.inline
 @inline(.Never)
 fn captured(count: usize) -> usize:
     let mut xs: List[usize] = [count]
-    add := fn(value: usize) -> void: xs.push(value)
+    let mut add = fn(value: usize) -> void: xs.push(value)
     xs.reserve(count)
     add(count + 1)
     xs.extend([count + 2])

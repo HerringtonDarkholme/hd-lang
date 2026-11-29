@@ -10,7 +10,7 @@ fn swap['a, T](f: fn(&'a Point) -> T, g: fn(&'a Point) -> T, p: &'a Point) -> T:
     k(p)
 
 fn pick(f: fn(&Point) -> i32, g: fn(&Point) -> i32) -> i32:
-    let mut k = fn(q: &Point) -> i32: q.x
+    let mut k: fn(&Point) -> i32 = fn(q: &Point) -> i32: q.x
     r := &mut k
     *r = f
     k = g

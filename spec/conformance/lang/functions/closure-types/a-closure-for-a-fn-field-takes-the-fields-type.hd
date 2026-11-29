@@ -1,0 +1,11 @@
+# test: a closure literal for a field of fn type takes that type, so another closure may replace it
+# Spec 07 Closure Types: fn.closure.coerce.
+# expect-stdout: 1 2
+struct Handler:
+    run: fn() -> i32
+
+pub fn main() -> void $ Console:
+    let mut h = Handler { run: fn(): 1 }
+    first := (h.run)()
+    h.run = fn(): 2
+    println("$first ${(h.run)()}")

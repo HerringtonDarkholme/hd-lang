@@ -1,5 +1,5 @@
 # test: closures passed for bare Fn and FnMut parameters each take their own type and run: copied and shared captures, a method chain, a nested closure and a struct field
-# Spec 07 Closure Types: fn.closure.type.
+# Spec 07 Closure Types: fn.closure.own-type.
 # expect-stdout: 14 3 2 8 7 true false
 use std.ops.{Fn, FnMut}
 

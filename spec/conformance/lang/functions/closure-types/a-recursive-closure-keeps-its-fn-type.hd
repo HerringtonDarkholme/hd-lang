@@ -1,0 +1,10 @@
+# test: a closure that calls its own name keeps its signature's fn type, so another closure may replace a copy of it
+# Spec 07 Closure Types: fn.closure.type.recursive.
+# expect-stdout: 120 5
+pub fn main() -> void $ Console:
+    fact := fn(n: i32) -> i32:
+        if n <= 1: 1 else: n * fact(n - 1)
+    let mut g = fact
+    first := g(5)
+    g = fn(n: i32) -> i32: n
+    println("$first ${g(5)}")

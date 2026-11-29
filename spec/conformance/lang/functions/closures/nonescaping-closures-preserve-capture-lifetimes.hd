@@ -32,8 +32,8 @@ fn nested_window() -> bool:
 
 fn aliases() -> usize:
     let n: usize = 0
-    f := fn() -> void: n += 1
-    alias := f
+    let mut f = fn() -> void: n += 1
+    let mut alias = f
     f()
     alias()
     n

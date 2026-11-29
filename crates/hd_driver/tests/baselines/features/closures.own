@@ -103,7 +103,7 @@ fn shared(s: string) -> string:
 >   %21 = Drop [$0] : ()
 >   %22 = Drop [$1] : ()
 >   %23 = Block %18 : string
-    add := fn() -> void: t += "x"
+    let mut add = fn() -> void: t += "x"
     add()
 >   %5 = Read copy [$1] : string
 >   %6 = Retain %5 Value #0 : ()

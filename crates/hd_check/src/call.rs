@@ -1835,7 +1835,7 @@ impl Ck<'_, '_> {
     /// the bound and any method chained on the result report nothing more.
     /// A caller's own type parameter is left to the bound check.
     /// `open`: the parameter's type is still unsolved, so the closure
-    /// solves it with its own type (`fn.closure.type`); a type an earlier
+    /// solves it with its own type (`fn.closure.own-type`); a type an earlier
     /// argument or the expected result solved it to is checked as before.
     fn bounded_closure(
         &mut self,
@@ -1879,7 +1879,7 @@ impl Ck<'_, '_> {
     }
 
     /// The own type of closure literal `r`, written for a bare type
-    /// parameter whose bound gives it signature `sig` (`fn.closure.type`):
+    /// parameter whose bound gives it signature `sig` (`fn.closure.own-type`):
     /// the closure of its sub-body at the body's own arguments, with its
     /// captures' types and whether it changes one (`fn.trait.read-only`).
     /// `None` keeps `sig` for a closure the bound's signature had to adapt
@@ -1998,10 +1998,19 @@ impl Ck<'_, '_> {
     /// where a type parameter bounded by `Fn` is expected. A function
     /// item and a closure written there that changes no capture implement
     /// `Fn`; a closure that changes one, and any other `fn(...)` value,
-    /// implement only `FnMut`.
+    /// implement only `FnMut`. A value of a closure's own type, written
+    /// anywhere, implements what its closure does (`fn.closure.type.call`).
     pub(crate) fn check_read_only_fn(&mut self, r: Ref, t: Ty, e: NodeRef<'_>) {
         let pool = self.pool();
-        let t = self.fn_view(self.resolved(self.infer.resolve(pool, t)));
+        let t = self.resolved(self.infer.resolve(pool, t));
+        let own_writes = match pool.get(t) {
+            TyData::Closure { writes, .. } => Some(writes),
+            _ => None,
+        };
+        if own_writes == Some(false) {
+            return;
+        }
+        let t = self.fn_view(t);
         if !matches!(
             pool.get(t),
             TyData::Fn {
@@ -2040,6 +2049,13 @@ impl Ck<'_, '_> {
                     self.err(Code::NotWritable, e, &msg);
                 }
             }
+            _ if own_writes.is_some() => {
+                self.err(
+                    Code::UnsatisfiedTraitBound,
+                    e,
+                    "this value's closure changes a capture, so its type implements only `FnMut`, but this parameter's bound is `Fn`; the bound must be `FnMut` to allow it",
+                );
+            }
             _ => {
                 let msg = format!(
                     "a {} value implements only `FnMut`, since it may change its captures, but this parameter's bound is `Fn`; pass a function by name or write the closure here",
@@ -2062,11 +2078,48 @@ impl Ck<'_, '_> {
             }
             return;
         }
-        self.err(
-            Code::NotWritable,
-            n,
-            "calling an `FnMut` value may change it, so the callee must be writable: a `let mut` binding, a `mut` parameter, or a field reached through `&mut`",
+        // A binding read whole, as a closure's own type held by `:=`
+        // (`fn.closure.type.call`), is named, with the fix that makes it
+        // writable.
+        let direct = f
+            .as_inst()
+            .and_then(|i| self.b.body_mut().local_read(i.0 as usize))
+            .filter(|l| !self.using_locals.contains(l));
+        let Some(l) = direct else {
+            self.err(
+                Code::NotWritable,
+                n,
+                "calling an `FnMut` value may change it, so the callee must be writable: a `let mut` binding, a `mut` parameter, or a field reached through `&mut`",
+            );
+            return;
+        };
+        let body = self.b.body_mut();
+        let (sym, flags, syn) = (
+            body.local_name[l.idx()],
+            body.local_flags[l.idx()],
+            body.local_syn[l.idx()],
         );
+        let binding = self.cx.names.text(sym).to_owned();
+        let param = flags & local_flags::PARAM != 0;
+        let fix = if param {
+            "write `mut"
+        } else {
+            "bind it with `let mut"
+        };
+        let msg = format!(
+            "calling `{binding}` may change it, since its value may change a capture, but `{binding}` is not writable; {fix} {binding}`"
+        );
+        self.err(Code::NotWritable, n, &msg);
+        // A closure initializer's own name is declared at the closure
+        // (`names.scope.recursive-closure`); its pattern is the binding's.
+        let tree = &self.cx.src.parse.tree;
+        let syn = match tree.node(syn).kind() {
+            SyntaxKind::ClosureExpr => tree
+                .parent(syn)
+                .map_or(syn, |at| crate::pat::binding_parts(tree.node(at)).0.index()),
+            _ => syn,
+        };
+        self.writable_binding_fix(&binding, flags & local_flags::SHORT != 0, param, syn);
     }
 
     /// The concrete function type exposed by a value's `Fn[I, O, $R]` or
@@ -2178,7 +2231,7 @@ impl Ck<'_, '_> {
             return Ok((self.b.emit(Tag::AwaitValue, f.0, empty, t, n.index()), t));
         }
         // A value of a closure's own type is called as its signature
-        // (`fn.closure.type`), through `&mut` when it changes a capture.
+        // (`fn.closure.own-type`), through `&mut` when it changes a capture.
         if let TyData::Closure { sig, writes, .. } = pool.get(ft) {
             if writes {
                 self.fn_mut_callee(f, n);
@@ -6419,7 +6472,7 @@ impl Ck<'_, '_> {
         let closure_wants = fn_bound_formals(self, method, &sig, &params, &inst);
         // The result first, as for an inherent method: an expected adapter
         // type fixes a bare `F` before its closure is checked, which then
-        // takes that type, not its own (`fn.closure.type`).
+        // takes that type, not its own (`fn.closure.own-type`).
         if let Some(w) = want
             && w != Ty::VOID
             && closure_wants.iter().any(Option::is_some)

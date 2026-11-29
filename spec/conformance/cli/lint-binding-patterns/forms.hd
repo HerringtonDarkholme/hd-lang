@@ -12,7 +12,7 @@ fn shadowed() -> i32:
 # a tuple, are quiet.
 fn captured_and_nonprimitive() -> void:
     let mut count = +0
-    bump := fn() -> void:
+    let mut bump = fn() -> void:
         pointer := &mut count
         *pointer += +1
     bump()

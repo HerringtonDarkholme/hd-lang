@@ -7,7 +7,7 @@ fn child!(value: i32) -> i32:
 
 fn make!() -> fn!() -> i32:
     let count: i32 = 40
-    make_inner := fn() -> fn!() -> i32:
+    let mut make_inner = fn() -> fn!() -> i32:
         fn!() -> i32:
             count = count + 1
             child!(count)

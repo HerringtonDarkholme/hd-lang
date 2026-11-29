@@ -1,5 +1,5 @@
 # test: a closure type's shared let captures keep their values whether the closure stays in its call or leaves it in a result, a list or a struct
-# Spec 07 Closure Types: fn.closure.type.
+# Spec 07 Closure Types: fn.closure.own-type.
 # expect-stdout: 6 6 2 5 5 6
 use std.ops.{Fn, FnMut}
 

@@ -1941,7 +1941,7 @@ impl Ck<'_, '_> {
 
     /// A nominal closure's literal is already indexed by its sub-body root.
     /// Diagnostic-only lookup: no instruction scan or new source table.
-    fn closure_literal_span(&self, ty: Ty) -> Option<Span> {
+    fn closure_literal(&self, ty: Ty) -> Option<NodeRef<'_>> {
         let pool = self.pool();
         let TyData::Closure { item, sub, .. } = pool.get(self.infer.shallow(pool, ty)) else {
             return None;
@@ -1952,7 +1952,32 @@ impl Ck<'_, '_> {
         }
         let root = Ref(*body.sub_root.get(sub as usize)?).as_inst()?;
         let node = self.cx.src.parse.tree.node(*body.syn.get(root.0 as usize)?);
-        (node.kind() == SyntaxKind::ClosureExpr).then(|| self.cx.src.span(node))
+        (node.kind() == SyntaxKind::ClosureExpr).then_some(node)
+    }
+
+    fn closure_literal_span(&self, ty: Ty) -> Option<Span> {
+        self.closure_literal(ty).map(|n| self.cx.src.span(n))
+    }
+
+    /// The name closure literal `n` initializes, as in `g := fn(..): ..`
+    /// or `let mut g = fn(..): ..`.
+    fn closure_binding_name(&self, n: NodeRef<'_>) -> Option<String> {
+        let tree = &self.cx.src.parse.tree;
+        let at = tree.node(tree.parent(n.index())?);
+        if !matches!(at.kind(), SyntaxKind::LetStmt | SyntaxKind::BindingExpr) {
+            return None;
+        }
+        let (pat, annot, rhs) = crate::pat::binding_parts(at);
+        if rhs.index() != n.index() || annot.is_some() || pat.kind() != SyntaxKind::BindingPattern {
+            return None;
+        }
+        let name = pat.direct_tokens().find(|t| {
+            matches!(
+                self.cx.src.tkind(*t),
+                Some(TokenKind::Ident | TokenKind::RawIdent)
+            )
+        })?;
+        Some(self.cx.src.text(name).to_owned())
     }
 
     pub(crate) fn closure_mismatch_error(
@@ -1974,7 +1999,7 @@ impl Ck<'_, '_> {
         generic: Option<Symbol>,
     ) -> Option<()> {
         let expected = self.closure_literal_span(want)?;
-        let found = self.closure_literal_span(got).or_else(|| {
+        let literal = self.closure_literal_span(got).or_else(|| {
             let mut value = at;
             loop {
                 match value.kind() {
@@ -1986,7 +2011,10 @@ impl Ck<'_, '_> {
                     _ => return None,
                 }
             }
-        })?;
+        });
+        let Some(found) = literal else {
+            return self.report_closure_binding_mismatch(want, got, at, generic);
+        };
         if expected == found {
             return None;
         }
@@ -2000,11 +2028,55 @@ impl Ck<'_, '_> {
         let message =
             format!("{cause} (the first at {file}:{wl}:{wc}, this one at {file}:{gl}:{gc})");
         let signature = self.show(self.fn_view(self.resolved(want)));
+        // `fn.closure.type.distinct.fix`: a binding the first closure
+        // initializes takes the signature both closures coerce to.
+        let binding = generic
+            .is_none()
+            .then(|| {
+                self.closure_literal(want)
+                    .and_then(|n| self.closure_binding_name(n))
+            })
+            .flatten();
         self.err(Code::TypeMismatch, at, &message);
         // Sharing F requires multiple parameter occurrences: choosing which
         // to retype (or splitting F) is a declaration change, not one exact edit.
+        let fix = match binding {
+            Some(name) => format!(
+                "annotate `{name}` with the function type both closures coerce to: `{name}: {signature}`"
+            ),
+            None => format!(
+                "declare the parameter as `{signature}`, or give the second closure its own type parameter"
+            ),
+        };
+        self.diags
+            .add_fix(&fix, hd_diag::FixSafety::Suggestion, &[]);
+        Some(())
+    }
+
+    /// `fn.closure.type.distinct`: a value that is not a closure literal
+    /// where a binding's closure type is expected, as `k = f` after
+    /// `let mut k = fn(..): ..`, with the fix that annotates the binding.
+    fn report_closure_binding_mismatch(
+        &mut self,
+        want: Ty,
+        got: Ty,
+        at: NodeRef<'_>,
+        generic: Option<Symbol>,
+    ) -> Option<()> {
+        if generic.is_some() {
+            return None;
+        }
+        let name = self
+            .closure_literal(want)
+            .and_then(|n| self.closure_binding_name(n))?;
+        let signature = self.show(self.fn_view(self.resolved(want)));
+        let got_s = self.show(got);
+        let message = format!(
+            "`{name}` holds a closure, whose type is its own, so it cannot take this {got_s} value"
+        );
+        self.err(Code::TypeMismatch, at, &message);
         self.diags.add_fix(
-            &format!("declare the parameter as `{signature}`, or give the second closure its own type parameter"),
+            &format!("annotate `{name}` with the function type both values coerce to: `{name}: {signature}`"),
             hd_diag::FixSafety::Suggestion,
             &[],
         );
@@ -2850,7 +2922,7 @@ impl Ck<'_, '_> {
     /// function value. A suspending function exposes the same lowered
     /// constructor that an expected concrete `fn` type gives it
     /// (`fn.type.suspend.weaken`, `fn.trait.suspend-weaken`).
-    /// `t`, or a closure type's signature (`fn.closure.type`): the
+    /// `t`, or a closure type's signature (`fn.closure.own-type`): the
     /// function type a call of the value checks against.
     pub(crate) fn fn_view(&self, t: Ty) -> Ty {
         match self.pool().get(t) {
@@ -4913,6 +4985,7 @@ impl Ck<'_, '_> {
                     return Ok(());
                 };
                 let flags = self.b.body_mut().local_flags[l.idx()];
+                let refused = self.diags.len();
                 if self.using_locals.contains(&l) {
                     let msg = format!(
                         "`{}` is bound with `using`, so it cannot be reassigned",
@@ -4938,8 +5011,12 @@ impl Ck<'_, '_> {
                     self.writable_binding_fix(&text, false, true, syn);
                     self.diags.exact_last_fix();
                 }
+                let refused = self.diags.len() > refused;
                 let lt = self.b.local_ty(l);
                 let v = match compound {
+                    // A refused assignment reports no second error for its
+                    // value, as another closure's type would.
+                    None if refused => self.stored_expr(rhs, Some(lt), "in this binding")?.0,
                     None => {
                         let (r, t) = self.stored_expr(rhs, Some(lt), "in this binding")?;
                         self.coerce(r, t, lt, rhs, "assignment", ExpectPosition::General)
@@ -4949,7 +5026,16 @@ impl Ck<'_, '_> {
                         self.compound(k, cur, lt, rhs, s)?
                     }
                 };
+                // A refused assignment changes nothing: the closures
+                // around it stay `Fn` (`fn.trait.read-only.changes`), so
+                // calling one reports nothing more.
+                let writes: Vec<_> = self.subs.iter().map(|s| s.writes).collect();
                 self.note_write(l, depth);
+                if refused {
+                    for (s, w) in self.subs.iter_mut().zip(writes) {
+                        s.writes = w;
+                    }
+                }
                 self.note_param_write(l, s.index());
                 self.set_local(l, v, s.index());
             }

@@ -92,7 +92,7 @@ fn each_round!(mut s: string) -> usize $ Tick:
     n
 
 fn shared!(mut n: i32) -> i32 $ Tick:
-    bump := fn() -> void: n += 1
+    let mut bump = fn() -> void: n += 1
     bump()
     host_wait!()
     bump()

@@ -368,7 +368,7 @@ pub enum TyData {
         args: TyList,
         bound: Ty,
     },
-    /// A closure literal's own type (`fn.closure.type`): the closure of
+    /// A closure literal's own type (`fn.closure.own-type`): the closure of
     /// sub-body `sub` of item `item`'s body, at `item`'s generic arguments
     /// `args`. It is called as `sig`, a plain `fn(...)` type; `captures`
     /// are the types of the locals it captures, in order, and `writes`
@@ -1140,7 +1140,7 @@ impl InternPool {
         self.types().has_param(t)
     }
     /// `t`, or a closure type's signature: the function type a value of
-    /// `t` is called as (`fn.closure.type`).
+    /// `t` is called as (`fn.closure.own-type`).
     #[must_use]
     pub fn fn_view(&self, t: Ty) -> Ty {
         self.types().fn_view(t)

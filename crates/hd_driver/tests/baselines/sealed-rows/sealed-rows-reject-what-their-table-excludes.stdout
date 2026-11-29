@@ -2,4 +2,4 @@
 build failed
 error: main.hd:17:10: unsatisfied-trait-bound: *User does not implement AnyVal
 error: main.hd:18:10: unsatisfied-trait-bound: Owner does not implement AnyVal
-error: main.hd:19:10: unsatisfied-trait-bound: fn() -> i32 does not implement Inspectable
+error: main.hd:19:10: unsatisfied-trait-bound: closure fn() -> i32 does not implement Inspectable

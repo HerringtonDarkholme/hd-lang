@@ -2,7 +2,7 @@
 (module
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:new/class-1" (func $rt:new/class-1 (param i32 i32) (result i32)))
-  (import "fixture" "rt:retain_fields" (func $rt:retain_fields (param i32)))
+  (import "fixture" "rt:retain_known" (func $rt:retain_known (param i32)))
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "heap" (memory $heap 1))
@@ -24,34 +24,28 @@
     local.get $ctx
     local.get $env
   )
-  (func $shared (param $seed i32) (result i32) (local $t0 i32) (local $value i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+  (func $shared (param $seed i32) (result i32) (local $read.1 i32) (local $value i32) (local $t1 i32) (local $t0 i32) (local $t2 i32) (local $t3 i32)
     ;; 9 |     let value: Choice = ._0(seed)
     block
       i32.const 0
-      local.set $t0
+      local.set $read.1
       i32.const 8
       i32.const 1
       call $rt:new/class-1
       local.set $value
       local.get $value
-      local.get $t0
+      local.get $read.1
       i32.store $heap
       local.get $value
       local.get $seed
       i32.store $heap offset=4
     ;; 10 |     read := fn() -> Choice: value
-      i32.const 8
-      i32.const -2147483646
-      call $rt:new/class-1
-      local.set $seed
-      local.get $seed
-      i32.const 6
-      i32.store $heap
-      local.get $seed
       local.get $value
-      i32.store $heap offset=4
-      local.get $seed
-      call $rt:retain_fields
+      call $rt:retain_known
+      i32.const 6
+      local.set $seed
+      local.get $value
+      local.set $read.1
     ;; 11 |     value = ._1("changed")
       i32.const 65 ;; &"changed"
       i32.const 7
@@ -77,13 +71,35 @@
       local.set $value
     ;; 12 |     read
       local.get $seed
+      local.get $read.1
       local.set $t0
-    ;; 9 |     let value: Choice = ._0(seed)
+      local.set $t1
       i32.const 0
       local.set $seed
+      i32.const 0
+      local.set $read.1
+      i32.const 8
+      i32.const -2147483646
+      call $rt:new/class-1
+      local.set $seed
+      local.get $t0
+      call $rt:retain_known
+      local.get $seed
+      local.get $t1
+      i32.store $heap
+      local.get $seed
+      local.get $t0
+      i32.store $heap offset=4
+    ;; 9 |     let value: Choice = ._0(seed)
+      local.get $t0
+      call $rt:release_ref'2
+      i32.const 0
+      local.set $t1
+      i32.const 0
+      local.set $t0
       local.get $value
       call $rt:release_ref'2
     end
-    local.get $t0
+    local.get $seed
   )
 )

@@ -153,7 +153,7 @@ pub trait LayoutEnv {
     fn newtype_base(&self, def: DefId) -> Option<Ty>;
     /// The prelude enum `Option`, which `T?` names (`types.option.sugar`).
     fn option(&self) -> DefId;
-    /// The value a closure's own type `t` (`fn.closure.type`) is at run
+    /// The value a closure's own type `t` (`fn.closure.own-type`) is at run
     /// time: the tuple of its code's table slot and its captures, a
     /// shared one as its cell's `*mut T`, laid out as the closure's code
     /// reads its environment. `None` keeps the signature's function value,

@@ -90,17 +90,17 @@ fn framed() -> usize:
 > app/main/framed
 >   local $0 count: usize [read assigned captured captured-assigned] place
 >     frame cell [$0]
->   local $1 next: fn() -> usize [:= read assigned] value
+>   local $1 next: closure fn() -> usize [read assigned] value
 >     uses $1: %13 -> %14 lend last
 >   %0 = Box #0 #0 : ()
 >   %1 = Store [$0] 0:usize : ()
 >   %19 = Drop [$0] : ()
 >   %20 = Block %16 : usize
-    next := fn() -> usize:
+    let mut next = fn() -> usize:
 >   %2 = Retain %10 Entry captures #0 : ()
 >   %9 = Drop [$0] : ()
 >   %10 = Block %7 : usize
->   %11 = Closure #1 : fn() -> usize
+>   %11 = Closure #1 : closure fn() -> usize
 >   %12 = Retain %11 Operation captures #0 : ()
 >   %13 = Store [$1] %11 : ()
         count += 1
@@ -112,7 +112,7 @@ fn framed() -> usize:
 >   %7 = Read copy [$0] : usize
 >   %8 = Drop [$0] : ()
     next()
->   %14 = Read move [$1] : fn() -> usize
+>   %14 = Read move [$1] : closure fn() -> usize
 >   %15 = Intrinsic Empty [] : ()
 >   %16 = CallValue %14 [] : usize
 >   %17 = Drop [%14] : ()
