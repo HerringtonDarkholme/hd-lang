@@ -152,7 +152,9 @@ test("the highlighter's keywords are the Rust lexer's reserved words", async () 
   // `fn keyword(text: &str) -> Option<TokenKind>` maps each reserved word
   // to its token, one `"word" => TokenKind::Kw...` arm per word.
   const lexer = await readFile(resolve(root, "crates/hd_syntax/src/lexer.rs"), "utf8");
-  const body = /\n(?:pub )?fn keyword\(text: &str\) -> Option<TokenKind> \{\n([^]*?)\n\}\n/.exec(lexer);
+  const body = /\n(?:pub )?fn keyword\(text: &str\) -> Option<TokenKind> \{\n([^]*?)\n\}\n/.exec(
+    lexer,
+  );
   assert.ok(body, "crates/hd_syntax/src/lexer.rs defines fn keyword");
   const words = [...body[1]!.matchAll(/"([^"]+)" => TokenKind::Kw\w+/g)].map((match) => match[1]!);
   assert.ok(words.length > 20, `fn keyword lists the reserved words (found ${words.length})`);
