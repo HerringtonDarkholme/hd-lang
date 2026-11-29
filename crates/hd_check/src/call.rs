@@ -1889,13 +1889,13 @@ impl Ck<'_, '_> {
 
     /// The own type of closure literal `r`, written for a bare type
     /// parameter whose bound gives it signature `sig` (`fn.closure.own-type`):
-    /// the closure of its sub-body at the body's own arguments, with its
-    /// captures' types and whether it changes one (`fn.trait.read-only`).
+    /// the closure of its sub-body at the arguments of the instance that
+    /// makes it ([`Self::closure_args`]), with its captures' types and
+    /// whether it changes one (`fn.trait.read-only`), in every body kind.
     /// `None` keeps `sig` for a closure the bound's signature had to adapt
     /// (a `Coerce`), one in a generic local function, whose code is the
-    /// lifted function's, one in a body that is not a function's, and one
-    /// that changes a capture where `read_only` asks `Fn`, which
-    /// `not-writable` reports.
+    /// lifted function's, and one that changes a capture where `read_only`
+    /// asks `Fn`, which `not-writable` reports.
     /// Cost: one pass over its captures and the item's generics.
     pub(crate) fn closure_type(&mut self, r: Ref, sig: Ty, read_only: bool) -> Option<Ty> {
         if self.generic_local_depth > 0 {
@@ -1913,12 +1913,7 @@ impl Ck<'_, '_> {
         }
         let i = r.as_inst()?.0 as usize;
         let body = self.b.body_mut();
-        if !matches!(
-            body.kind,
-            hd_tir::BodyKind::Fn | hd_tir::BodyKind::Init | hd_tir::BodyKind::TestCase
-        ) || body.tags[i] != Tag::Closure
-            || body.is_instantiation(i)
-        {
+        if body.tags[i] != Tag::Closure || body.is_instantiation(i) {
             return None;
         }
         let (item, sub, syn) = (body.item, body.data[i][0], body.syn[i]);
@@ -1935,7 +1930,7 @@ impl Ck<'_, '_> {
         let own = pool.intern_ty(&TyData::Closure {
             item,
             sub,
-            args: self.identity_args(item),
+            args: self.closure_args(),
             sig,
             captures: pool.list(&captures),
             writes,
@@ -1944,38 +1939,33 @@ impl Ck<'_, '_> {
         Some(own)
     }
 
-    /// `item`'s parameters as the arguments of its own instance: its
-    /// owner's first (a trait's `Self` before its declared ones), then its
-    /// own, as monomorphization substitutes them (`hd_mono::subst`).
-    fn identity_args(&self, item: DefId) -> TyList {
-        let (pool, lookup) = (self.pool(), self.cx.lookup);
-        // A row parameter stands as a plain parameter too: the closure's
-        // identity takes its instance's argument for it, whatever its form.
-        let param = |owner: DefId, index: usize, _row: bool| {
+    /// The arguments of the instance whose code a closure literal checked
+    /// here is, as collection keys it: the generics owner's parameters as
+    /// its own instance's arguments (a default's owner, as
+    /// `hd_mono::ProgramEnv::generics_owner` says).
+    /// Cost: O(the owner's generics).
+    fn closure_args(&self) -> TyList {
+        let (pool, lookup, owner) = (self.pool(), self.cx.lookup, self.gen_owner);
+        let param = |owner: DefId, index: usize| {
             let index = u16::try_from(index).unwrap_or(u16::MAX);
             pool.intern_ty(&TyData::Param(ParamRef { owner, index }))
         };
         let mut out = Vec::new();
-        let it = lookup.item(item);
-        if let Some(ItemData::Method { owner, .. }) = it.map(|it| &it.data)
-            && let Some(o) = lookup.item(*owner)
+        let it = lookup.item(owner);
+        if let Some(ItemData::Method { owner: parent, .. }) = it.map(|it| &it.data)
+            && let Some(o) = lookup.item(*parent)
         {
             // Match Names::record_params: a trait's Self precedes its
             // declared generics; every other owner's generics start at zero.
             let shift = usize::from(matches!(&o.data, ItemData::Trait(_)));
-            if shift != 0 {
-                out.push(param(*owner, 0, false));
-            }
-            for (i, g) in o.generics.iter().enumerate() {
-                out.push(param(*owner, i + shift, g.row));
-            }
+            out.extend((0..o.generics.len() + shift).map(|i| param(*parent, i)));
         }
-        // ruled out: a named closure body is a function or method. Init
-        // and TestCase bodies have no declared item with other generics.
-        let own = it.and_then(|it| it.sig()).map(|sig| &sig.generics);
-        for (i, g) in own.into_iter().flatten().enumerate() {
-            out.push(param(item, i, g.row));
-        }
+        // A function's parameters are its signature's; a struct's, whose
+        // field default makes the closure, its declaration's.
+        let declared = it.map_or(0, |it| {
+            it.sig().map_or(it.generics.len(), |s| s.generics.len())
+        });
+        out.extend((0..declared).map(|i| param(owner, i)));
         pool.list(&out)
     }
 
