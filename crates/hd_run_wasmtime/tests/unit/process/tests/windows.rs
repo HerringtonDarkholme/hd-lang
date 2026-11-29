@@ -58,7 +58,7 @@ fn bounded(test: impl FnOnce() + Send + 'static) {
 fn no_limit_process_preserves_binary_output_input_and_exit_status() {
     bounded(|| {
         let input = vec![b'x'; 262_144];
-        let (out, err, status) = run(request(
+        let (out, err, status, signal) = run(request(
             std::env::current_exe().unwrap().to_str().unwrap(),
             &fixture_args("child_echo", None),
             &input,
@@ -70,14 +70,14 @@ fn no_limit_process_preserves_binary_output_input_and_exit_status() {
         assert!(payload[..262_144].iter().all(|byte| *byte == 0xff));
         assert_eq!(&payload[262_144..], input);
         assert_eq!(err, vec![0; 262_144]);
-        assert_eq!(status, 23);
+        assert_eq!((status, signal), (23, None));
     });
 }
 
 #[test]
 fn no_limit_process_preserves_output_when_the_child_closes_stdin() {
     bounded(|| {
-        let (out, err, status) = run(request(
+        let (out, err, status, signal) = run(request(
             std::env::current_exe().unwrap().to_str().unwrap(),
             &fixture_args("child_exit", None),
             &vec![0; 262_144],
@@ -85,7 +85,7 @@ fn no_limit_process_preserves_output_when_the_child_closes_stdin() {
         .unwrap();
         assert!(out.ends_with(b"early stdout"));
         assert_eq!(err, b"early stderr");
-        assert_eq!(status, 17);
+        assert_eq!((status, signal), (17, None));
     });
 }
 

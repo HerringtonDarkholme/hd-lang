@@ -114,9 +114,10 @@ pub(crate) fn modified(e: &mut Enc, path: impl AsRef<std::path::Path>) {
 /// itself (`std-fs.entry.mode`).
 pub(crate) fn mode(e: &mut Enc, path: impl AsRef<std::path::Path>) {
     #[cfg(unix)]
-    let bits = std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
+    let bits: u32 =
+        std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
     #[cfg(not(unix))]
-    let bits = {
+    let bits: u32 = {
         let st = fs::symlink_metadata(path).unwrap();
         (if st.permissions().readonly() {
             0o444
