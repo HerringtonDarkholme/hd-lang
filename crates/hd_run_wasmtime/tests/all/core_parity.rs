@@ -940,7 +940,7 @@ fn process_child_sees_its_environment_and_directory() {
 }
 
 // A SIGTERM-ended child reports 143, 128 plus the signal
-// (`std-process.child.signal`), on both hosts.
+// (`std-process.child.signal`), and the signal itself, on both hosts.
 #[cfg(unix)]
 #[test]
 fn process_signal_status_and_permission_denied() {
@@ -954,7 +954,14 @@ fn process_signal_status_and_permission_denied() {
         "hd:Process",
         "run",
         process_args("node", &["-e", "process.kill(process.pid,'SIGTERM')"], b""),
-        process_wire::output("node", "", "", 143),
+        process_wire::signaled("node", 143, Some(15)),
+    );
+    // An exit of 143 is the same status with no signal (`std-process.output.signal`).
+    p.call_waiting(
+        "hd:Process",
+        "run",
+        process_args("node", &["-e", "process.exit(143)"], b""),
+        process_wire::signaled("node", 143, None),
     );
     p.call_waiting(
         "hd:Process",

@@ -147,6 +147,7 @@ export const ProcessOutput = data({
   stdout: str,
   stderr: str,
   status: signed,
+  signal: option(signed),
   program: str,
 });
 export const ProcessError = variants({

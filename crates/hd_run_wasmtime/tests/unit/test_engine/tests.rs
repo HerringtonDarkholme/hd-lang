@@ -348,7 +348,7 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
     else {
         panic!("the process has a result")
     };
-    let (stdout, stderr, status) = ran.into_result().unwrap();
+    let (stdout, stderr, status, _) = ran.into_result().unwrap();
     assert_eq!(stdout, b"argument:override:input");
     assert_eq!(
         std::fs::canonicalize(String::from_utf8(stderr).unwrap()).unwrap(),

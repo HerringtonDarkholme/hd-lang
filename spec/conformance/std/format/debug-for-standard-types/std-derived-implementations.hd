@@ -90,7 +90,7 @@ tests:
         )
         assert_equal(
             debug(ProcessError.Exited(ProcessOutput { status: 2, stderr: "bad", program: "tool" })),
-            "ProcessError.Exited(output=ProcessOutput { stdout: \"\", stderr: \"bad\", status: 2, program: \"tool\" })",
+            "ProcessError.Exited(output=ProcessOutput { stdout: \"\", stderr: \"bad\", status: 2, signal: Option.None, program: \"tool\" })",
             reason="exit status is a field",
         )
         assert_equal(

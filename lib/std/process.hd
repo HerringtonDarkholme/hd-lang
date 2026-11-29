@@ -44,9 +44,12 @@ pub struct ProcessOutput:
     ## The text captured from the program's standard error.
     ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
     pub stderr: string = ""
-    ## The status the program exited with; non-zero is still an ordinary `.Ok`.
+    ## The status the program exited with; non-zero is still an ordinary `.Ok`; 128 plus the signal when a signal ended it.
     ## See [module.process.nonzero-ok](../../spec/lang/10-modules.md#r-module.process.nonzero-ok).
     pub status: i32 = 0
+    ## The signal that ended the program, or `.None` when it exited by itself.
+    ## See [std-process.output.signal](../../spec/std/process.md#r-std-process.output.signal).
+    pub signal: i32? = .None
     ## The program named by the command, or empty for a literal without one.
     ## See [module.process.output-program](../../spec/lang/10-modules.md#r-module.process.output-program).
     pub program: string = ""

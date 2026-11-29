@@ -929,7 +929,11 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
         }
         return Err({ tag: "Other", message });
       }
-      return Ok(inherit ? result.ok.status : { ...result.ok, program: name });
+      return Ok(
+        inherit
+          ? result.ok.status
+          : { ...result.ok, signal: result.ok.signal ?? null, program: name },
+      );
     };
     if (poll()) {
       finish();

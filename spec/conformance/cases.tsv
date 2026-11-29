@@ -3281,6 +3281,7 @@ lang/requirements/provider-scopes/row-slot-bare-context.hd	type	reject:generic-k
 lang/functions/function-types-and-values/function-type-constructors/row-slot-bare-function-type.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.type.ctor.row.dollar
 lang/functions/generic-functions/row-slot-bare-explicit-argument.hd	type	reject:generic-kind-mismatch	lang/07-functions.md#r-fn.generic.explicit.row-dollar
 std/process/checking-output/process-output-ok.hd	runtime	accept	std/process.md#r-std-process.output.ok
+std/process/child-processes/output-signal.hd	runtime	accept	std/process.md#r-std-process.output.signal
 lang/modules/prelude/process-scripted-provider.hd	runtime	accept	lang/10-modules.md#r-module.process.not-found-program
 lang/modules/prelude/process-error-results.hd	runtime	accept	lang/10-modules.md#r-module.process.nonzero-ok
 lang/modules/prelude/process-command-defaults.hd	runtime	accept	lang/10-modules.md#r-module.process.named-output-defaults

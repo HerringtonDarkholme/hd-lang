@@ -50,6 +50,7 @@ fn main() {
             stdout: String::new(),
             stderr: String::new(),
             status: 0,
+            signal: None,
             program: "true".into(),
         });
     let expected_result = codec::encode(&success);

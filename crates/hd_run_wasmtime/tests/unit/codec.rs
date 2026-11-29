@@ -123,10 +123,11 @@ mod tests {
                     stdout: "o".into(),
                     stderr: "e".into(),
                     status: 7,
+                    signal: Some(9),
                     program: "tool".into(),
                 },
             },
-            &[4, 1, b'o', 1, b'e', 14, 4, b't', b'o', b'o', b'l'],
+            &[4, 1, b'o', 1, b'e', 14, 1, 18, 4, b't', b'o', b'o', b'l'],
         );
         round_trip(
             &HostError::InvalidValue {

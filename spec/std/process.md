@@ -211,14 +211,18 @@ use std.process.{Command, Process, ProcessError}
 
 fn killed!(tool: string) -> Result[bool, ProcessError] $ Process:
     output := Command::new(tool).run!()?
-    .Ok(output.status == 128 + 9)   # SIGKILL, signal 9, ended the tool
+    .Ok(output.signal == .Some(9))   # SIGKILL ended the tool; status is 137
 ```
 
 1. r[std-process.child.signal] When a signal ends a child, its `status` is 128 plus the signal number.
-2. r[std-process.cancel] Cancelling the suspension of `run!` kills the child and its process group.
+2. r[std-process.output.signal] `ProcessOutput.signal` is `.Some(n)` when signal `n` ended the child, and `.None` when it exited by itself, so an exit of 137 is told from SIGKILL.
+3. r[std-process.output.signal.windows] On Windows, `signal` is `.Some(9)` only for a child that hd itself killed; any other end is `.None`.
+4. r[std-process.cancel] Cancelling the suspension of `run!` kills the child and its process group.
 
 > **Why.** 128 plus the signal number is the shell's convention, so a
-> status reads the same in hd and in a shell script.
+> status reads the same in hd and in a shell script. `signal` is Rust's
+> `ExitStatusExt::signal` and Deno's `signal`, for the one case the
+> status cannot tell apart.
 
 See also: [Processes](../lang/10-modules.md#processes),
 [Running Executables](testing.md#running-executables).

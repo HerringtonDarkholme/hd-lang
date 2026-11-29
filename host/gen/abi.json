@@ -238,7 +238,7 @@
       { "name": "Exited", "fields": [{ "name": "output", "type": "ProcessOutput" }] },
       { "name": "OutputNotGranted", "fields": [{ "name": "path", "type": "string" }] }
     ] },
-    "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "program", "type": "string" }] },
+    "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
     "PropertyCase": { "kind": "data", "module": "lib/std/testing.hd", "generics": [], "fields": [{ "name": "example", "type": "usize?" }, { "name": "seed", "type": "i64" }, { "name": "size", "type": "i32" }, { "name": "replay", "type": "List[i64]" }] },
     "Signal": { "kind": "enum", "module": "lib/std/host.hd", "generics": [], "variants": [
       { "name": "Interrupt", "fields": [] },

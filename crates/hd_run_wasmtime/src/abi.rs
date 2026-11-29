@@ -830,6 +830,7 @@ pub struct ProcessOutput {
     pub stdout: String,
     pub stderr: String,
     pub status: i32,
+    pub signal: Option<i32>,
     pub program: String,
 }
 
@@ -838,6 +839,7 @@ impl Wire for ProcessOutput {
         self.stdout.enc(e);
         self.stderr.enc(e);
         self.status.enc(e);
+        self.signal.enc(e);
         self.program.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
@@ -845,6 +847,7 @@ impl Wire for ProcessOutput {
             stdout: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
             status: Wire::dec(d)?,
+            signal: Wire::dec(d)?,
             program: Wire::dec(d)?,
         })
     }

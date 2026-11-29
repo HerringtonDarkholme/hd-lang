@@ -20,6 +20,9 @@ interface ProcessOutput {
   stdout: string;
   stderr: string;
   status: number;
+  // The signal that ended the child (std-process.output.signal); a
+  // Windows launcher's result has none.
+  signal?: number | null;
 }
 
 type ProcessResult =
@@ -248,6 +251,7 @@ function begin(request: ProcessStartRequest): ProcessState {
             stdout: Buffer.concat(stdout).toString("utf8"),
             stderr: Buffer.concat(stderr).toString("utf8"),
             status: status ?? 128 + (constants.signals[signal as NodeJS.Signals] ?? 0),
+            signal: signal === null ? null : (constants.signals[signal as NodeJS.Signals] ?? null),
           },
         };
       }

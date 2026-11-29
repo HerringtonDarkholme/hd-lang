@@ -1188,6 +1188,7 @@ pub struct ProcessOutput:
     pub stdout: string = ""
     pub stderr: string = ""
     pub status: i32 = 0
+    pub signal: i32? = .None
     pub program: string = ""
 
 pub enum ProcessError:

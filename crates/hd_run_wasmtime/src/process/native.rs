@@ -63,8 +63,9 @@ pub struct Request {
     pub stderr: Option<Destination>,
 }
 
-/// A child's standard output, standard error and status.
-pub type Output = (Vec<u8>, Vec<u8>, i32);
+/// A child's standard output, standard error, status, and the signal
+/// that ended it.
+pub type Output = (Vec<u8>, Vec<u8>, i32, Option<i32>);
 
 /// What the task delivers: the program, for the error text, and how its
 /// run ended.
@@ -196,11 +197,12 @@ impl Request {
 #[must_use]
 pub fn finish(ran: Ran) -> Enc {
     match ran.result {
-        Ok((_, _, status)) if ran.inherit => encode(&Ok::<_, ProcessError>(status)),
-        Ok((out, err, status)) => encode(&Ok::<_, ProcessError>(ProcessOutput {
+        Ok((_, _, status, _)) if ran.inherit => encode(&Ok::<_, ProcessError>(status)),
+        Ok((out, err, status, signal)) => encode(&Ok::<_, ProcessError>(ProcessOutput {
             stdout: String::from_utf8_lossy(&out).into_owned(),
             stderr: String::from_utf8_lossy(&err).into_owned(),
             status,
+            signal,
             program: ran.name,
         })),
         Err(err) => failed(match crate::runtime::native_io::error_kind(&err) {
@@ -320,7 +322,7 @@ async fn run_child(request: &Request) -> io::Result<Output> {
     let piped = pipes(feed(stdin, &request.input), drain(stdout), drain(stderr)).await;
     match piped {
         Ok((written, out, err)) => {
-            let status = group.reap().await?;
+            let (status, signal) = group.reap().await?;
             // A child may close its input without reading all of it; that
             // does not void its output or status.
             if let Err(error) = written
@@ -328,7 +330,7 @@ async fn run_child(request: &Request) -> io::Result<Output> {
             {
                 return Err(error);
             }
-            Ok((out, err, status))
+            Ok((out, err, status, signal))
         }
         Err(error) => {
             // A descendant may hold the pipes open: end the whole group.
@@ -430,9 +432,9 @@ impl Group {
     }
 
     /// Waits for the child to exit and reaps it: its status, 128 plus the
-    /// signal number for a child a signal ended. Descendants still running
-    /// are left running.
-    async fn reap(&mut self) -> io::Result<i32> {
+    /// signal number for a child a signal ended, and that signal.
+    /// Descendants still running are left running.
+    async fn reap(&mut self) -> io::Result<(i32, Option<i32>)> {
         let Some(child) = &mut self.child else {
             return Err(io::Error::other("the child was already reaped"));
         };
@@ -453,13 +455,14 @@ async fn wait_child(child: &mut ProcessChild) -> io::Result<ExitStatus> {
 }
 
 /// The status a program sees: the exit code, or on Unix 128 plus the number
-/// of the signal that ended the child (`std-process.child.signal`).
-fn status_value(status: ExitStatus) -> i32 {
+/// of the signal that ended the child (`std-process.child.signal`), with
+/// that signal (`std-process.output.signal`).
+fn status_value(status: ExitStatus) -> (i32, Option<i32>) {
     #[cfg(unix)]
     if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-        return 128 + signal;
+        return (128 + signal, Some(signal));
     }
-    status.code().unwrap_or(128)
+    (status.code().unwrap_or(128), None)
 }
 
 impl Drop for Group {
