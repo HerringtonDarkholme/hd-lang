@@ -1,0 +1,9 @@
+# @dump: tree
+# expected: one indentation error for the stray nested arm; recover to the following arm and function
+fn pick(value: i32) -> i32:
+    match value:
+        0 => 0
+            1 => 1
+        _ => 2
+
+fn after() -> i32: 3

@@ -1,0 +1,5 @@
+# @dump: tree
+# expected: a wrong closer reports unmatched-delimiter without a comma edit; retain the following function
+fn broken(value: (i32...]) -> void: pass
+
+fn after() -> i32: 4
