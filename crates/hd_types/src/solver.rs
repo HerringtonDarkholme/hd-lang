@@ -4405,6 +4405,9 @@ fn project_concrete(
         {
             continue;
         }
+        // A parameter only a binding or a callable bound fixes.
+        binds.resize(usize::from(t.n_params[r]).max(binds.len()), None);
+        apply_binds_in(pool, impls, t, r, &mut binds, reads);
         return Some(pool.subst(*b, &|p: ParamRef| {
             (p.owner == owner)
                 .then(|| binds.get(p.index as usize).copied().flatten())

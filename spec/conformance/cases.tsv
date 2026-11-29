@@ -3259,6 +3259,7 @@ lang/types/result-types/result-ok-unit.hd	runtime	accept	lang/04-type-system.md#
 std/ops/derived-default/derived-default-declared.hd	runtime	accept	std/ops.md#r-std-ops.default.derive.data.declared
 lang/traits/trait-implementations/overlap/impl-parameter-fixed-by-binding.hd	type	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
 lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound.hd	type	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
+lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound-project.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
 lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound-run.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
 std/collections/list-methods/list-slice-mutable.hd	runtime	accept	std/collections.md#r-std-collections.list.slice
 lang/requirements/requirement-rows/row-parameters/row-parameter-marked.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.param.marked

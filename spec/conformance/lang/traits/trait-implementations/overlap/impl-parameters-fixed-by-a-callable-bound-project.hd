@@ -1,0 +1,38 @@
+# test: an associated type naming a parameter a callable bound fixes projects through a composite impl
+# Spec 09 Overlap: trait.overlap.constrained-binding (callable bounds).
+# expect-stdout: in
+# expect-stdout: in
+# expect-stdout: 3
+use std.ops.Fn
+
+trait Apply[W]:
+    type Out
+    fn apply(self, w: W) -> Self::Out
+
+struct Pending[F]:
+    f: F
+
+struct Twice: pass
+
+impl[T, $ R, $ S, F < Fn() -> Suspend[T] $ S & 'static] Apply[fn!() -> T $ R] for Pending[F]:
+    type Out = fn!() -> T $ R + S
+    fn apply(self, w: fn!() -> T $ R) -> (fn!() -> T $ R + S):
+        fn!() -> T $ R + S:
+            w!()
+            pending := (self.f)()
+            pending!()
+
+impl[W, I < Apply[W], O < Apply[I::Out]] Apply[W] for (I, O):
+    type Out = O::Out
+    fn apply(self, w: W) -> O::Out:
+        self._1.apply(self._0.apply(w))
+
+fn noisy!() -> i32 $ Console:
+    println("in")
+    3
+
+pub fn main!() -> void $ Console:
+    let w: fn!() -> i32 = fn!(): 1
+    pair := (Pending { f: noisy }, Pending { f: noisy })
+    run := pair.apply(w)
+    println("${run!()}")
