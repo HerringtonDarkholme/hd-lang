@@ -1,0 +1,29 @@
+# @dump: wat
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: flag recursion through known closure calls keeps the coinductive true result and short-circuit false result
+trait Ready:
+    fn ready() -> bool
+
+struct First: pass
+struct Second: pass
+struct Stopped: pass
+
+impl Ready for First:
+    fn ready() -> bool:
+        callback := fn() -> bool: Second::ready()
+        callback()
+
+impl Ready for Second:
+    fn ready() -> bool:
+        callback := fn() -> bool: First::ready()
+        callback()
+
+impl Ready for Stopped:
+    fn ready() -> bool:
+        callback := fn() -> bool: Stopped::ready()
+        false && callback()
+
+# subject
+pub fn main() -> void $ Console:
+    println(First::ready())
+    println(Stopped::ready())
