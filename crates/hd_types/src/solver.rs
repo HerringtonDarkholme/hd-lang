@@ -621,6 +621,15 @@ pub enum PlanStep {
         assoc: DefId,
         target: u8,
     },
+    /// `P < Fn[I, O, $R]` or `FnMut`: a concrete `P`'s one callable
+    /// instantiation fixes the impl parameters `I`, `O` and `R` name
+    /// (`trait.overlap.constrained-binding`). `suspend` is `Suspend`, a
+    /// suspending callable's constructor output.
+    Call {
+        param: u8,
+        args: TyList,
+        suspend: DefId,
+    },
 }
 
 /// The member placeholder of a tuple template's member steps: the
@@ -812,6 +821,28 @@ fn apply_binds_in(
     for _ in 0..t.plan[row].len() {
         let mut changed = false;
         for step in &t.plan[row] {
+            if let PlanStep::Call {
+                param,
+                args: targs,
+                suspend,
+            } = step
+            {
+                // Each parameter it names and nothing fixed yet takes its
+                // part of the instantiation; a fixed one must agree.
+                let Some(Some(base)) = args.get(*param as usize) else {
+                    continue;
+                };
+                let mut binds = args.to_vec();
+                if let Some(inst) = callable_args(pool, *base, *suspend)
+                    && match_list(pool, owner, *targs, inst, &mut binds) == M::Yes
+                {
+                    for (a, b) in args.iter_mut().zip(binds) {
+                        changed |= a.is_none() && b.is_some();
+                        *a = a.or(b);
+                    }
+                }
+                continue;
+            }
             let PlanStep::Bind {
                 param,
                 trait_,
@@ -2375,6 +2406,35 @@ fn match_ty(pool: Types<'_>, owner: DefId, pat: Ty, t: Ty, binds: &mut Vec<Optio
     match_nodes(pool, owner, MatchNode::Ty(pat, t), binds)
 }
 
+/// The arguments `[I, O, $R]` of the one `Fn` instantiation of the
+/// callable type `t`: a function type's, or a closure's signature's. A
+/// suspending one's output is its constructor's, `suspend[O]`
+/// (`fn.trait.suspend-weaken`). `None` for any other type.
+fn callable_args(pool: Types<'_>, t: Ty, suspend: DefId) -> Option<TyList> {
+    let t = match pool.get(t) {
+        TyData::Closure { sig, .. } => sig,
+        _ => t,
+    };
+    let TyData::Fn {
+        params,
+        result,
+        row,
+        suspends,
+        inputs,
+        ..
+    } = pool.get(t)
+    else {
+        return None;
+    };
+    let output = if suspends {
+        pool.intern_ty(&TyData::Adt(AdtId::Declared(suspend), pool.list(&[result])))
+    } else {
+        result
+    };
+    let row = pool.intern_ty(&TyData::Row(row));
+    Some(pool.list(&[pool.inputs_tuple(params, inputs), output, row]))
+}
+
 /// Matches an impl head pattern (its parameters owned by `owner`) against
 /// a goal type, binding the parameters. A variable in the goal where the
 /// pattern has structure is a "maybe": the goal stalls on it.
@@ -2644,7 +2704,7 @@ pub fn plan_goals(pool: Types<'_>, t: &ImplTable, row: usize, args: &[Ty]) -> Ve
                     ),
                 },
             )),
-            PlanStep::Bind { .. } => None,
+            PlanStep::Bind { .. } | PlanStep::Call { .. } => None,
         })
         .collect()
 }
@@ -3345,26 +3405,9 @@ impl<'s, 'a> Search<'s, 'a> {
         };
         let answer = match pool.get(self_ty) {
             TyData::Infer(v) => Answer::Stalled { on: vec![v] },
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                ..
-            } => {
-                let input = pool.inputs_tuple(params, inputs);
-                let row = pool.intern_ty(&TyData::Row(row));
-                // A suspending function implements `Fn` through its lowered
-                // constructor, `Fn[I, Suspend[O], $R]`, as a call's bound
-                // sees it (`fn.trait.suspend-weaken`).
-                let output = if suspends {
-                    let suspend = AdtId::Declared(self.cx.decls.sealed().suspend);
-                    pool.intern_ty(&TyData::Adt(suspend, pool.list(&[result])))
-                } else {
-                    result
-                };
-                let expected = pool.list(&[input, output, row]);
+            TyData::Fn { .. } => {
+                let suspend = self.cx.decls.sealed().suspend;
+                let expected = callable_args(pool, self_ty, suspend).unwrap_or(TyList::EMPTY);
                 match match_list(pool, DefId::NONE, expected, tref.args, &mut Vec::new()) {
                     M::Yes => Answer::Holds {
                         obligations: RegionObligations::default(),

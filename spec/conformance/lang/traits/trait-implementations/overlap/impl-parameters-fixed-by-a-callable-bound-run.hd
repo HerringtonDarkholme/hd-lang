@@ -1,0 +1,64 @@
+# test: a callable bound's inputs, output and row fix impl parameters for a closure, a function and a function value
+# Spec 09 Overlap: trait.overlap.constrained-binding (callable bounds).
+# expect-stdout: 6 7 8 5 6
+# expect-stdout: in
+# expect-stdout: 3
+use std.ops.{Fn, FnMut}
+
+trait Apply:
+    type Out
+    fn apply(self) -> Self::Out
+
+trait Zero:
+    fn zero() -> Self
+
+impl Zero for i32:
+    fn zero() -> i32:
+        0
+
+struct Later[F]:
+    f: F
+
+struct Step[F]:
+    f: F
+
+struct Pending[F]:
+    f: F
+
+impl[T, F < Fn() -> T] Apply for Later[F]:
+    type Out = T
+    fn apply(self) -> T:
+        (self.f)()
+
+impl[A < Zero, O, F < FnMut(A) -> O] Apply for Step[F]:
+    type Out = O
+    fn apply(self) -> O:
+        let mut f = self.f
+        f(A::zero())
+
+impl[T, $ S, F < Fn() -> Suspend[T] $ S & 'static] Apply for Pending[F]:
+    type Out = fn!() -> T $ S
+    fn apply(self) -> (fn!() -> T $ S):
+        fn!() -> T $ S:
+            pending := (self.f)()
+            pending!()
+
+fn seven() -> i32:
+    7
+
+fn five(x: i32) -> i32:
+    x + 5
+
+fn noisy!() -> i32 $ Console:
+    println("in")
+    3
+
+pub fn main!() -> void $ Console:
+    let k: i32 = 5
+    let eight: fn() -> i32 = fn(): k + 3
+    a := Later { f: fn(): k + 1 }.apply()
+    b := Later { f: seven }.apply()
+    c := Later { f: eight }.apply()
+    println("${a} ${b} ${c} ${Step { f: five }.apply()} ${Step { f: fn(x: i32): x + k + 1 }.apply()}")
+    run := Pending { f: noisy }.apply()
+    println("${run!()}")
