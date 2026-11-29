@@ -22,6 +22,7 @@ const CONTAINS_SUITE: u8 = 1 << 1;
 const IN_PIPE: u8 = 1 << 2;
 const FORCE_FLAT: u8 = 1 << 3;
 const UNDELIMITED_SUITE: u8 = 1 << 4;
+const IN_SUITE_HEADER: u8 = 1 << 5;
 
 pub(crate) fn format(source: &str, parsed: &Parse) -> (String, PrintStats) {
     let analysis = Analysis::new(source, parsed);
@@ -59,6 +60,30 @@ impl<'s, 'p> Analysis<'s, 'p> {
         let token_owners = token_owners(parsed, &nodes);
         for node in &nodes {
             let index = node.index().idx();
+            // A child cannot straddle its parent's direct suite delimiter.
+            // Propagate header context once, rather than walking ancestors
+            // for every binary expression and chain in a header.
+            let delimiter = match node.kind() {
+                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr => {
+                    Some(T::Colon)
+                }
+                S::MatchArm => Some(T::FatArrow),
+                _ => None,
+            };
+            let end = delimiter.and_then(|kind| {
+                node.direct_tokens()
+                    .find(|&token| parsed.tokens.kind(token) == kind)
+            });
+            let inherited_header = node_flags[index] & IN_SUITE_HEADER != 0;
+            if inherited_header || end.is_some() {
+                for child in node.children() {
+                    if inherited_header
+                        || end.is_some_and(|end| child.last_token().idx() < end.idx())
+                    {
+                        node_flags[child.index().idx()] |= IN_SUITE_HEADER;
+                    }
+                }
+            }
             if node.kind() == S::IfExpr
                 && node
                     .children()
@@ -1042,16 +1067,7 @@ impl<'s, 'p> Analysis<'s, 'p> {
     }
 
     fn is_suite_header(&self, node: NodeRef<'_>) -> bool {
-        let last = node.last_token().idx();
-        self.ancestors(node).any(|ancestor| {
-            matches!(
-                ancestor.kind(),
-                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr
-            ) && ancestor
-                .direct_tokens()
-                .find(|&token| self.parsed.tokens.kind(token) == T::Colon)
-                .is_some_and(|colon| last < colon.idx())
-        })
+        self.node_flags[node.index().idx()] & IN_SUITE_HEADER != 0
     }
 
     /// `cli.fmt.chain.header`: a broken chain in a suite header gets the
@@ -1071,7 +1087,12 @@ impl<'s, 'p> Analysis<'s, 'p> {
         }
         for ancestor in self.ancestors(node) {
             match ancestor.kind() {
-                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr => {
+                S::IfExpr
+                | S::ElseIfClause
+                | S::ForExpr
+                | S::WhileExpr
+                | S::MatchExpr
+                | S::MatchArm => {
                     return true;
                 }
                 S::ParenExpr if self.removable_paren(ancestor).is_none() => return false,
@@ -1870,6 +1891,7 @@ mod tests {
                 | S::ForExpr
                 | S::WhileExpr
                 | S::MatchExpr
+                | S::MatchGuard
         ) {
             return None;
         }

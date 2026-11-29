@@ -1,0 +1,17 @@
+fn pick(value: string) -> bool:
+    let item: string? = .Some(value)
+    match item:
+        .Some(name) if name.starts_with("source") && !name.replace("prefix", "replacement").ends_with(".md") =>
+            accepted := true
+            accepted
+        .None => false
+        .Some(_) => false
+
+fn chain_pick(value: string) -> bool:
+    let item: string? = .Some(value)
+    match item:
+        .Some(name) if name.replace("prefix", "replacement").replace("another-prefix", "another-replacement").ends_with(".md") => 
+            accepted := true
+            accepted
+        .None => false
+        .Some(_) => false
