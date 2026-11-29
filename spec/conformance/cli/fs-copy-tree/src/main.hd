@@ -1,0 +1,21 @@
+use std.fs.{CopyTreeError, FsError, FsRead, FsWrite, copy_dir_all, read_text}
+use std.path.Path
+use std.testing.assert_equal
+
+pub fn main!() -> Result[void, CopyTreeError] $ Console + FsRead + FsWrite:
+    source := Path("in/source")
+    copy_dir_all!(source, Path("out/copied"))?
+    assert_equal(read_text!(Path("out/copied/data.txt"))?, "tree data\n", reason="copied bytes")
+    for (from, to, denied) in [
+        (Path("secret/source.txt"), Path("out/refused"), Path("secret/source.txt")),
+        (source, Path("blind/copied"), Path("blind/copied")),
+        (source, Path("read-only/copied"), Path("read-only/copied")),
+        (source, Path("deep/missing/copy"), Path("deep")),
+    ]:
+        assert_equal(
+            copy_dir_all!(from, to),
+            .Err(CopyTreeError.Fs(FsError.NotGranted(denied))),
+            reason="each operation keeps its own grant",
+        )
+    println("copied tree with scoped grants")
+    .Ok(())

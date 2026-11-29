@@ -1,0 +1,7 @@
+run: hd run
+stdout: copied tree with scoped grants
+file: out/copied/data.txt
+no-file: out/refused
+no-file: blind/copied
+no-file: read-only/copied
+no-file: deep/missing

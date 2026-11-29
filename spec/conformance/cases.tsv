@@ -7572,6 +7572,7 @@ std/path/path-operations/absolute-without-sys.hd	type	reject:missing-requirement
 lang/types/anonymous-parameter-types/an-anonymous-bound-keeps-written-reference-arguments.hd	type	accept	lang/04-type-system.md#r-types.impl-parameter.anonymous
 lang/types/anonymous-parameter-types/an-anonymous-bound-rejects-an-unnamed-reference-argument.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.trait.bound-unnamed
 lang/functions/function-types-and-values/function-type-constructors/callable-bounds-retain-dependent-result-hints.hd	type	accept	lang/07-functions.md#r-fn.trait.bound-closure
+std/fs/copying-trees/copy-tree.hd	runtime	accept	std/fs.md#r-std-fs.copy-tree.decl
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

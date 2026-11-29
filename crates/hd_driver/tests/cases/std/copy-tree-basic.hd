@@ -1,0 +1,20 @@
+# @dump: stdout wat
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: copy files, empty directories and symbolic links with the shared helper, without traversing links
+use std.fs.{FsRead, FsWrite, MemoryFs, copy_dir_all}
+use std.path.Path
+
+pub fn main!() -> void $ Console:
+    files := MemoryFs::with_dialect(.Windows)
+    files.create_dir_all!(Path("source/empty")).expect("source directory")
+    files.write_text!(Path("source/message.txt"), "hello").expect("source file")
+    files.symlink!(Path("missing"), Path("source/dangling")).expect("source link")
+    $.with(FsRead=files, FsWrite=files):
+        # subject
+        copy_dir_all!(Path("source"), Path("destination")).expect("copy tree")
+    println(files.read_text!(Path("destination/message.txt")).expect("copied file"))
+    println(files.lstat!(Path("destination/empty")).expect("empty directory").is_some())
+    println(
+        files.read_link!(Path("destination/dangling")).expect("copied link")
+        == .Some(Path("missing")),
+    )
