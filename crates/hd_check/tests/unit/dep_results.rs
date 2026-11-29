@@ -330,3 +330,82 @@ mod implementation_slot_tests {
         );
     }
 }
+
+mod call_proof_cache_tests {
+    use hd_base::DefId;
+    use hd_check::testing::{Layouts, StaticProofQueries, with_checker};
+
+    #[test]
+    fn repeated_static_proof_queries_do_no_proof_work_as_the_cache_grows() {
+        for repeats in [1, 20] {
+            let mut small = 0;
+            for width in [100, 1000] {
+                with_checker(|checker| {
+                    let no_lifetimes = |_: DefId| false;
+                    let layouts = Layouts::new(
+                        checker.pool(),
+                        checker.cx().names.known.suspend,
+                        &no_lifetimes,
+                    );
+                    let mut queries = StaticProofQueries::default();
+                    let mut run = || {
+                        for life in 0..width {
+                            let result = checker
+                                .static_proof_query(&layouts, life, &mut queries)
+                                .expect("trivial proofs have no static obligations");
+                            assert!(result.is_empty());
+                        }
+                    };
+                    let ((), cold) = hd_check::work::count_scan_work(&mut run);
+                    let ((), warm) = hd_check::work::count_scan_work(|| {
+                        for _ in 0..repeats {
+                            run();
+                        }
+                    });
+                    let entries = queries.entries();
+                    assert!(cold > 0);
+                    assert_eq!(warm, 0, "memo hits do not rewalk a proof");
+                    assert_eq!(
+                        entries, width as usize,
+                        "caller variables remain distinct memo keys"
+                    );
+                    if width == 100 {
+                        small = cold;
+                    } else {
+                        assert!(cold <= 10 * small);
+                    }
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn missing_generic_metadata_has_no_written_callable_inputs() {
+        use hd_resolve::{FnSig, Generic};
+        use hd_types::{RowId, Ty, TyData};
+        with_checker(|checker| {
+            let pool = checker.pool();
+            let reference = pool.intern_ty(&TyData::Ref {
+                inner: Ty::I32,
+                mutable: false,
+                counted: false,
+            });
+            let inputs = pool.product(pool.list(&[reference]), None);
+            let row = pool.intern_ty(&TyData::Row(RowId::EMPTY));
+            let bound = pool.intern_ty(&TyData::TraitValue {
+                def: checker.cx().names.known.fn_trait,
+                args: pool.list(&[inputs, Ty::I32, row]),
+                bindings: Vec::new(),
+            });
+            let mut generic = Generic::plain(checker.cx().names.syms.intern("F"));
+            generic.bounds.push(bound);
+            generic.bound_lifetimes.push(vec![7]);
+            let signature = FnSig::simple(vec![generic], Vec::new(), Ty::VOID);
+            assert_eq!(checker.bound_inputs(&signature, 0), &[7]);
+            assert_eq!(checker.bound_inputs(&signature, 1), &[]);
+            assert_eq!(checker.bound_inputs(&signature, u16::MAX), &[]);
+            let empty = FnSig::simple(Vec::new(), Vec::new(), Ty::VOID);
+            assert_eq!(checker.bound_inputs(&empty, 0), &[]);
+        });
+    }
+}
