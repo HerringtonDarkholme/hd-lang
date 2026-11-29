@@ -591,8 +591,8 @@ pub fn read!() -> Result[string, string]:
 The unit inner policy makes fallback the only wrapper.
 
 1. r[std-task.policy.fallback.decl] `std.task` declares public `Fallback[F]` with a private field `other: F`.
-2. r[std-task.policy.fallback.builder] `fallback[T, E, $ S, I](other: fn!() -> Result[T, E] $ S, inner: I) -> (I, Fallback[fn!() -> Result[T, E] $ S])` returns `(inner, Fallback { other: other })`. A closure for `other` takes that function type ([`fn.closure.coerce`](../lang/07-functions.md#r-fn.closure.coerce)).
-3. r[std-task.policy.fallback.layer] `Fallback[fn!() -> Result[T, E] $ S]` implements `Layer[fn!() -> Result[T, E] $ R]`, with `Wrapped = fn!() -> Result[T, E] $ R + S`.
+2. r[std-task.policy.fallback.builder] `fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](other: F, inner: I) -> (I, Fallback[F])` returns `(inner, Fallback { other: other })`. A closure for `other` keeps its own type ([`fn.closure.own-type`](../lang/07-functions.md#r-fn.closure.own-type)), and a suspending function meets the bound through its constructor ([`fn.trait.suspend-weaken`](../lang/07-functions.md#r-fn.trait.suspend-weaken)).
+3. r[std-task.policy.fallback.layer] `Fallback[F]` with `F < Fn() -> Suspend[Result[T, E]] $ S & 'static` implements `Layer[fn!() -> Result[T, E] $ R]`, with `Wrapped = fn!() -> Result[T, E] $ R + S`. The bound fixes `T`, `E` and `S` ([`trait.overlap.constrained-binding`](../lang/09-traits.md#r-trait.overlap.constrained-binding)), and the backup is called directly, with no function object.
 4. r[std-task.policy.fallback.completed] A fallback application invokes work once, returning any `.Ok` unchanged without invoking the backup.
 5. r[std-task.policy.fallback.backup] After work returns `.Err`, a fallback application invokes its backup once and returns that Result unchanged.
 6. r[std-task.policy.fallback.cancel] Cancelling a fallback application cancels its active child; cancellation of work does not invoke the backup.
