@@ -1,5 +1,6 @@
+use crate::process_wire;
 use hd_run::{Grants, Limit};
-use hd_run_wasmtime::internals::abi::Command;
+use hd_run_wasmtime::internals::abi::{Command, ProcessError};
 use hd_run_wasmtime::internals::codec::{Enc, Wire};
 use hd_run_wasmtime::internals::process::native::{Output, Request, Start, finish, start};
 use hd_run_wasmtime::internals::runtime::reactor::{Done, Reactor, Work};
@@ -92,13 +93,16 @@ fn process(bytes: &[u8], grants: &Grants) -> Vec<u8> {
 fn process_grant_precedes_spawn_and_missing_program_is_not_found() {
     let args = call("hd-no-such-program-for-process-test", &[]);
     let grants = Grants::with_limits(vec![("Process".into(), Limit::Entries(vec![]))]);
-    assert_eq!(process(&args, &grants), [1, 2]);
-    let mut missing = Enc::default();
-    missing
-        .leb(1)
-        .leb(0)
-        .str("hd-no-such-program-for-process-test");
-    assert_eq!(process(&args, &Grants::default()), missing.done().to_vec());
+    assert_eq!(
+        process(&args, &grants),
+        process_wire::error(ProcessError::NotGranted)
+    );
+    assert_eq!(
+        process(&args, &Grants::default()),
+        process_wire::error(ProcessError::NotFound {
+            program: "hd-no-such-program-for-process-test".into()
+        })
+    );
 }
 
 #[test]
@@ -112,13 +116,24 @@ fn process_invalid_names_and_arguments_are_typed_errors() {
         ),
     ] {
         let args = call(name, &argv);
-        let mut error = Enc::default();
-        error.leb(1).leb(3).str(expected);
-        assert_eq!(process(&args, &Grants::default()), error.done().to_vec());
+        assert_eq!(
+            process(&args, &Grants::default()),
+            process_wire::error(ProcessError::Other {
+                message: expected.into()
+            })
+        );
         let denied = Grants::with_limits(vec![("Process".into(), Limit::Deny)]);
-        assert_eq!(process(&args, &denied), [1, 2]);
+        assert_eq!(
+            process(&args, &denied),
+            process_wire::error(ProcessError::NotGranted)
+        );
     }
-    assert_eq!(process(&call("", &[]), &Grants::default()), [1, 0, 0]);
+    assert_eq!(
+        process(&call("", &[]), &Grants::default()),
+        process_wire::error(ProcessError::NotFound {
+            program: String::new()
+        })
+    );
 }
 
 /// A command with an environment name or value, or a directory, that a
@@ -127,9 +142,9 @@ fn process_invalid_names_and_arguments_are_typed_errors() {
 #[test]
 fn process_invalid_environment_and_directory_are_typed_errors() {
     let other = |message: &str| {
-        let mut error = Enc::default();
-        error.leb(1).leb(3).str(message);
-        error.done().to_vec()
+        process_wire::error(ProcessError::Other {
+            message: message.into(),
+        })
     };
     let with = |env: &[(&str, &str)], dir: Option<&str>| {
         let command = Command {
@@ -175,7 +190,8 @@ fn output_destinations_check_both_grants_before_starting() {
     use hd_run_wasmtime::internals::abi::{Path as HostPath, ProcessError, ProcessOutput, Stdio};
     use hd_run_wasmtime::internals::codec::Dec;
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap();
+    // Grants and resolved destinations both use paths without Windows verbatim prefixes.
+    let root = hd_run::canonicalize(dir.path()).unwrap();
     let allowed = root.join("allowed");
     let grants = Grants::with_limits([(
         "FsWrite".into(),

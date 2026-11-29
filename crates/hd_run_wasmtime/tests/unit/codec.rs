@@ -33,6 +33,13 @@ mod tests {
     }
 
     #[test]
+    fn strings_decode_invalid_utf8_lossily_without_losing_nuls() {
+        let mut encoded = Enc::default();
+        encoded.bytes(&[0, 255, 195, 169]);
+        assert_eq!(String::dec(&mut Dec::new(encoded.done())).unwrap(), "\0�é");
+    }
+
+    #[test]
     fn encodes_as_the_node_host_does() {
         let mut e = Enc::default();
         e.leb(0).leb(300).str("hé");

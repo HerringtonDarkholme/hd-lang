@@ -24,6 +24,7 @@ fn main() {
     use std::time::Duration;
 
     use hd_run::{Grants, HostSetup, Limit, Limits};
+    use hd_run_wasmtime::internals::{abi::ProcessOutput, codec};
     use hd_run_wasmtime::{EngineConfig, WasmtimeEngine, run_captured};
     use nix::sys::signal::{SigSet, Signal};
 
@@ -43,20 +44,22 @@ fn main() {
     std::thread::sleep(Duration::from_millis(50));
 
     let mut p = support::Program::new();
-    let run_true = support::Enc::default()
-        .str("true")
-        .leb(0)
-        .leb(0)
-        .leb(0)
-        .bytes(b"")
-        .0;
+    let run_true = codec::encode(&support::process_wire::command("true"));
+    let success: Result<ProcessOutput, hd_run_wasmtime::internals::abi::ProcessError> =
+        Ok(ProcessOutput {
+            stdout: String::new(),
+            stderr: String::new(),
+            status: 0,
+            program: "true".into(),
+        });
+    let expected_result = codec::encode(&success);
     for _ in 0..CHILDREN {
         // Ok, empty stdout and stderr, status 0, program "true".
         p.call_waiting(
             "hd:Process",
             "run",
-            &run_true,
-            vec![0, 0, 0, 0, 4, b't', b'r', b'u', b'e'],
+            run_true.done(),
+            expected_result.done().to_vec(),
         );
     }
     let (wasm, expected) = p.finish(7);

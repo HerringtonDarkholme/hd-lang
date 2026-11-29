@@ -6,6 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use hd_run::Limit;
+use hd_run_wasmtime::internals::abi::ProcessError;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 use crate::support::*;
@@ -679,50 +680,17 @@ fn process_command(
     dir: Option<&str>,
     input: &[u8],
 ) -> Vec<u8> {
-    let mut e = Enc::default().str(name).leb(argv.len() as u64);
-    for arg in argv {
-        e = e.str(arg);
-    }
-    e = e.leb(env.len() as u64);
-    for (key, value) in env {
-        e = e.str(key).str(value);
-    }
-    e = match dir {
-        Some(dir) => e.leb(1).str(dir),
-        None => e.leb(0),
-    };
-    e.bytes(input).leb(0).leb(0).0
-}
-
-#[test]
-fn process_command_fixture_matches_the_generated_default_destination_abi() {
-    use hd_run_wasmtime::internals::abi::{Command, Path};
-    use hd_run_wasmtime::internals::codec::{Enc as AbiEnc, Wire};
-    for dir in [None, Some("child-dir")] {
-        for input in ["", "line\nλ\0"] {
-            let command = Command {
-                program: "tool".into(),
-                args: vec!["one two".into(), "λ".into()],
-                env: vec![("KEY".into(), "value".into())],
-                current_dir: dir.map(|dir| Path(dir.into())),
-                stdin: input.into(),
-                stdout: None,
-                stderr: None,
-            };
-            let mut encoded = AbiEnc::default();
-            command.enc(&mut encoded);
-            assert_eq!(
-                process_command(
-                    "tool",
-                    &["one two", "λ"],
-                    &[("KEY", "value")],
-                    dir,
-                    input.as_bytes()
-                ),
-                encoded.done(),
-            );
-        }
-    }
+    use hd_run_wasmtime::internals::{abi::Path, codec};
+    let mut command = process_wire::command(name);
+    command.args = argv.iter().map(|arg| (*arg).into()).collect();
+    command.env = env
+        .iter()
+        .map(|(key, value)| ((*key).into(), (*value).into()))
+        .collect();
+    command.current_dir = dir.map(|dir| Path(dir.into()));
+    // The host's string decoder normalizes invalid UTF-8 the same way.
+    command.stdin = String::from_utf8_lossy(input).into_owned();
+    codec::encode(&command).done().to_vec()
 }
 
 #[test]
@@ -734,23 +702,15 @@ fn process_binary_input_lossy_outputs_status_and_missing_program() {
         "hd:Process",
         "run",
         process_args("node", &["-e", script], &[0, 255, 195, 169]),
-        Enc::default()
-            .leb(0)
-            .str("\0�é")
-            .str("�\0é")
-            .leb(46)
-            .str("node")
-            .0,
+        process_wire::output("node", "\0�é", "�\0é", 23),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_args("hd-missing-program-parity-778811", &[], b""),
-        Enc::default()
-            .leb(1)
-            .leb(0)
-            .str("hd-missing-program-parity-778811")
-            .0,
+        process_wire::error(ProcessError::NotFound {
+            program: "hd-missing-program-parity-778811".into(),
+        }),
     );
     assert_program(&scratch, p, vec![], || {});
 }
@@ -766,13 +726,7 @@ fn process_drains_both_pipes_while_child_waits_for_large_input() {
         "hd:Process",
         "run",
         process_args("node", &["-e", script], &input),
-        Enc::default()
-            .leb(0)
-            .str(&out)
-            .str(&"B".repeat(70_000))
-            .leb(0)
-            .str("node")
-            .0,
+        process_wire::output("node", &out, &"B".repeat(70_000), 0),
     );
     assert_program(&scratch, p, vec![], || {});
 }
@@ -789,13 +743,7 @@ fn process_child_closing_stdin_retains_output_and_status() {
             &["-c", "exec 0<&-; printf out; printf err >&2; exit 7"],
             &vec![42; 262_144],
         ),
-        Enc::default()
-            .leb(0)
-            .str("out")
-            .str("err")
-            .leb(14)
-            .str("/bin/sh")
-            .0,
+        process_wire::output("/bin/sh", "out", "err", 7),
     );
     assert_native_program(p);
 }
@@ -812,13 +760,7 @@ fn process_unread_stdin_is_dropped_and_returns_ok() {
         "hd:Process",
         "run",
         process_args("head", &["-n", "1"], "line\n".repeat(200_000).as_bytes()),
-        Enc::default()
-            .leb(0)
-            .str("line\n")
-            .str("")
-            .leb(0)
-            .str("head")
-            .0,
+        process_wire::output("head", "line\n", "", 0),
     );
     // The child closes its stdin, keeps running, and prints afterwards.
     p.call_waiting(
@@ -829,13 +771,7 @@ fn process_unread_stdin_is_dropped_and_returns_ok() {
             &["-c", "exec 0<&-; sleep 0.2; printf late; exit 3"],
             &vec![42; 1_000_000],
         ),
-        Enc::default()
-            .leb(0)
-            .str("late")
-            .str("")
-            .leb(6)
-            .str("/bin/sh")
-            .0,
+        process_wire::output("/bin/sh", "late", "", 3),
     );
     // A missing program is still NotFound, with input given.
     p.call_waiting(
@@ -846,11 +782,9 @@ fn process_unread_stdin_is_dropped_and_returns_ok() {
             &[],
             &vec![42; 1_000_000],
         ),
-        Enc::default()
-            .leb(1)
-            .leb(0)
-            .str("hd-missing-program-parity-778811")
-            .0,
+        process_wire::error(ProcessError::NotFound {
+            program: "hd-missing-program-parity-778811".into(),
+        }),
     );
     assert_program(&scratch, p, vec![], || {});
 }
@@ -890,19 +824,19 @@ fn process_scope_is_exact_and_refusal_precedes_lookup() {
         "hd:Process",
         "run",
         process_args("node", &["-e", "process.stdout.write('ok')"], b""),
-        Enc::default().leb(0).str("ok").str("").leb(0).str("node").0,
+        process_wire::output("node", "ok", "", 0),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_args("hd-missing-program-parity-778811", &[], b""),
-        vec![1, 2],
+        process_wire::error(ProcessError::NotGranted),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_args("node-other", &[], b""),
-        vec![1, 2],
+        process_wire::error(ProcessError::NotGranted),
     );
     assert_program(
         &scratch,
@@ -939,29 +873,21 @@ fn process_child_sees_its_environment_and_directory() {
             Some(path(&dir)),
             b"",
         ),
-        Enc::default()
-            .leb(0)
-            .str("second|kept|child-dir")
-            .str("")
-            .leb(0)
-            .str("node")
-            .0,
+        process_wire::output("node", "second|kept|child-dir", "", 0),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_command("node", &["-e", env_only], &[], None, b""),
-        Enc::default().leb(0).str("|").str("").leb(0).str("node").0,
+        process_wire::output("node", "|", "", 0),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_command("node", &["-e", script], &[], Some(path(&missing)), b""),
-        Enc::default()
-            .leb(1)
-            .leb(3)
-            .str(&format!("working directory not found: {}", path(&missing)))
-            .0,
+        process_wire::error(ProcessError::Other {
+            message: format!("working directory not found: {}", path(&missing)),
+        }),
     );
     assert_program(&scratch, p, vec![], || {});
 }
@@ -981,13 +907,15 @@ fn process_signal_status_and_permission_denied() {
         "hd:Process",
         "run",
         process_args("node", &["-e", "process.kill(process.pid,'SIGTERM')"], b""),
-        Enc::default().leb(0).str("").str("").leb(286).str("node").0,
+        process_wire::output("node", "", "", 143),
     );
     p.call_waiting(
         "hd:Process",
         "run",
         process_args(path(&script), &[], b""),
-        Enc::default().leb(1).leb(1).str(path(&script)).0,
+        process_wire::error(ProcessError::PermissionDenied {
+            program: path(&script).into(),
+        }),
     );
     assert_program(&scratch, p, vec![], || {});
 }
@@ -1011,22 +939,21 @@ fn process_executable_without_shebang_uses_rust_standard_spawning_behavior() {
         .arg("argument with spaces")
         .output();
     let encoded = match expected {
-        Ok(output) => Enc::default()
-            .leb(0)
-            .str(&String::from_utf8_lossy(&output.stdout))
-            .str(&String::from_utf8_lossy(&output.stderr))
-            .leb(u64::try_from(output.status.code().unwrap_or(128)).unwrap() * 2)
-            .str(path(&script)),
-        Err(error) => Enc::default()
-            .leb(1)
-            .leb(3)
-            .str(&format!("cannot run {:?}: {error}", path(&script))),
+        Ok(output) => process_wire::output(
+            path(&script),
+            &String::from_utf8_lossy(&output.stdout),
+            &String::from_utf8_lossy(&output.stderr),
+            output.status.code().unwrap_or(128),
+        ),
+        Err(error) => process_wire::error(ProcessError::Other {
+            message: format!("cannot run {:?}: {error}", path(&script)),
+        }),
     };
     p.call_waiting(
         "hd:Process",
         "run",
         process_args(path(&script), &["argument with spaces"], b""),
-        encoded.0,
+        encoded,
     );
     let (wasm, expected) = p.finish(7);
     let result = hd_run_wasmtime::run_captured(
@@ -1052,7 +979,9 @@ fn process_invalid_names_and_arguments_return_typed_errors() {
         "hd:Process",
         "run",
         process_args("", &[], b""),
-        Enc::default().leb(1).leb(0).str("").0,
+        process_wire::error(ProcessError::NotFound {
+            program: String::new(),
+        }),
     );
     for (name, args, message) in [
         ("a\0b", vec![], "program name contains a NUL byte"),
@@ -1066,7 +995,9 @@ fn process_invalid_names_and_arguments_return_typed_errors() {
             "hd:Process",
             "run",
             process_args(name, &args, b""),
-            Enc::default().leb(1).leb(3).str(message).0,
+            process_wire::error(ProcessError::Other {
+                message: message.into(),
+            }),
         );
     }
     assert_native_program(p);
@@ -1079,7 +1010,12 @@ fn process_grant_refusal_precedes_invalid_name_and_argument_validation() {
         let bytes = process_args(name, &args, b"");
         // Refusal takes precedence over native argument validation.
         let mut p = Program::new();
-        p.call("hd:Process", "run", bytes, vec![1, 2]);
+        p.call(
+            "hd:Process",
+            "run",
+            bytes,
+            process_wire::error(ProcessError::NotGranted),
+        );
         assert_program(
             &scratch,
             p,

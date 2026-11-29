@@ -18,6 +18,8 @@ pub(crate) mod native;
 pub(crate) mod net;
 pub(crate) mod prim;
 pub(crate) mod process;
+#[path = "../support/process_wire.rs"]
+pub(crate) mod process_wire;
 pub(crate) mod runtime;
 pub(crate) mod sampling;
 pub(crate) mod session_tests;

@@ -264,20 +264,17 @@ fn poll_locals(body: Body) -> Vec<(u32, ValType)> {
 
 #[cfg(unix)]
 fn process_arguments(body: Body) -> Vec<u8> {
-    use hd_run_wasmtime::internals::codec::Enc;
-    let mut arguments = Enc::default();
-    if matches!(body, Body::ProcessSleep) {
-        arguments
-            .str("/bin/sleep")
-            .leb(1)
-            .str("1")
-            .leb(0)
-            .leb(0)
-            .bytes(&[]);
+    let mut command = crate::process_wire::command(if matches!(body, Body::ProcessSleep) {
+        "/bin/sleep"
     } else {
-        arguments.str("/bin/pwd").leb(0).leb(0).leb(0).bytes(&[]);
+        "/bin/pwd"
+    });
+    if matches!(body, Body::ProcessSleep) {
+        command.args.push("1".into());
     }
-    arguments.done().to_vec()
+    hd_run_wasmtime::internals::codec::encode(&command)
+        .done()
+        .to_vec()
 }
 
 /// A test environment whose one child, `child`, runs `body`.
@@ -297,9 +294,7 @@ fn environment_with(body: Body, cwd: std::path::PathBuf) -> TestEnvironment {
 }
 
 fn child_arguments() -> hd_run_wasmtime::internals::codec::Enc {
-    let mut arguments = hd_run_wasmtime::internals::codec::Enc::default();
-    arguments.str("child").leb(0).leb(0).leb(0).bytes(&[]);
-    arguments
+    hd_run_wasmtime::internals::codec::encode(&crate::process_wire::command("child"))
 }
 
 #[test]

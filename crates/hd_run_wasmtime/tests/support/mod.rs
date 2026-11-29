@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod process_wire;
+
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::fs;
