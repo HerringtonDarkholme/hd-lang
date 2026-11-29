@@ -166,7 +166,7 @@
                 i32.load $heap offset=20
                 local.get $t1
                 i32.load $heap offset=12
-                i32.load $heap offset=52
+                i32.load $heap offset=60
                 call_indirect $table0 (param i32 i32 i32) (result i32 i32 i32 i32)
                 local.set $provider0.vtable
                 local.set $t6

@@ -283,6 +283,14 @@ pub fn start(
             &path, &link, key, grants, sandbox, cwd,
         )));
     }
+    if method == "canonicalize" {
+        return Ok(Start::Ready(canonicalize(&path, key, grants, cwd)));
+    }
+    let mode = if method == "set_permissions" {
+        Some(u32::dec(&mut d)?)
+    } else {
+        None
+    };
     let to = if matches!(method, "rename" | "copy") {
         let abi::Path(to) = Wire::dec(&mut d)?;
         Some(to)
@@ -342,6 +350,12 @@ pub fn start(
         },
         None => None,
     };
+    if let Some(mode) = mode {
+        return Ok(Start::Ready(match place.set_permissions(mode) {
+            Ok(()) => ok(()),
+            Err(err) => failure(&path, method, &path, &Failure::new("chmod", err)),
+        }));
+    }
     if method == "remove_dir_all" {
         sandbox.forget(&place);
         let result = place.remove_dir_all();
@@ -407,6 +421,47 @@ fn symlink(
         Ok(()) => ok(()),
         Err(err) => failure(link, "symlink", link, &Failure::new("symlink", err)),
     }
+}
+
+/// `canonicalize(path)` (std-fs.read.canonicalize): the OS's realpath of
+/// the grant-checked path, which the grant must cover too, so a link that
+/// moved out of the grant after the check is `NotGranted` all the same.
+/// Windows returns a plain `C:\...` path unless only the verbatim form
+/// can name it.
+fn canonicalize(path: &str, key: &str, grants: &Grants, cwd: &Path) -> Enc {
+    if path.contains('\0') {
+        return error_text("path contains a NUL byte");
+    }
+    match std::fs::canonicalize(at(cwd, path)) {
+        Ok(real) => {
+            let real = plain(real);
+            if grants.covers_path(key, &real, cwd) {
+                ok(abi::Path(real.to_string_lossy().into_owned()))
+            } else {
+                not_granted_at(path, cwd, true)
+            }
+        }
+        Err(err) => failure(path, "realpath", path, &Failure::new("realpath", err)),
+    }
+}
+
+/// A Windows verbatim path without its `\\?\` prefix when the plain form
+/// names the same file: a drive path under `MAX_PATH`, or a UNC share.
+fn plain(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let text = path.to_string_lossy();
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\")
+            && rest.len() < 260
+            && rest.as_bytes().get(1) == Some(&b':')
+        {
+            return PathBuf::from(rest);
+        }
+    }
+    path
 }
 
 /// `start` for a test that waits for a special file on its own thread.
@@ -562,6 +617,7 @@ pub(crate) fn entry(path: &str, st: &Stat) -> Entry {
         },
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
+        mode: Some(st.mode),
     }
 }
 

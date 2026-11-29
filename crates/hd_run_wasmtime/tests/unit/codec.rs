@@ -91,8 +91,9 @@ mod tests {
                 kind: EntryKind::Symlink,
                 size: 300,
                 modified: None,
+                mode: None,
             },
-            &[1, b'p', 2, 0xac, 0x02, 0],
+            &[1, b'p', 2, 0xac, 0x02, 0, 0],
         );
         round_trip(
             &FsError::InvalidUtf8 {
@@ -112,8 +113,9 @@ mod tests {
                 kind: EntryKind::File,
                 size: 3,
                 modified: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -1 }),
+                mode: Some(0o755),
             },
-            &[1, b't', 0, 3, 1, 1],
+            &[1, b't', 0, 3, 1, 1, 1, 0xed, 0x03],
         );
         round_trip(
             &hd_run_wasmtime::internals::abi::ProcessError::Exited {

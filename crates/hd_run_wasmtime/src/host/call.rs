@@ -67,6 +67,7 @@ fn host(
         | Id::FsReadStat
         | Id::FsReadLstat
         | Id::FsReadReadLink
+        | Id::FsReadCanonicalize
         | Id::FsReadOpen
         | Id::FsReadFileRead
         | Id::FsReadFileDispose
@@ -82,6 +83,7 @@ fn host(
         | Id::FsWriteCopy
         | Id::FsWriteCreate
         | Id::FsWriteSymlink
+        | Id::FsWriteSetPermissions
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush
         | Id::FsWriteFileWriterDispose => fs::call(method, finish, caller, params),

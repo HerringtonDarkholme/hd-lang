@@ -64,6 +64,7 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(0)
             .leb(11)
             .modified(&file)
+            .mode(&file)
             .0,
     );
     p.call(
@@ -77,6 +78,7 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(1)
             .leb(0)
             .modified(&sub)
+            .mode(&sub)
             .0,
     );
     p.call("hd:FsRead", "stat", one(&missing), vec![0, 0]);
@@ -92,10 +94,12 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
             .leb(0)
             .leb(11)
             .modified(&file)
+            .mode(&file)
             .str(&listed_path(&dir, "z"))
             .leb(1)
             .leb(0)
             .modified(&sub)
+            .mode(&sub)
             .0,
     );
     p.call(
@@ -347,6 +351,7 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(2)
             .leb(path(&file).len() as u64)
             .modified(&good)
+            .mode(&good)
             .0,
     );
     p.call(
@@ -360,6 +365,7 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(0)
             .leb(5)
             .modified(&file)
+            .mode(&file)
             .0,
     );
     p.call(
@@ -367,6 +373,23 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
         "read_link",
         one(&good),
         Enc::default().leb(0).leb(1).str(path(&file)).0,
+    );
+    // std-fs.canonicalize.grant: the real path, which the grant covers; a
+    // link out of the grant is `NotGranted`.
+    p.call(
+        "hd:FsRead",
+        "canonicalize",
+        one(&good),
+        Enc::default()
+            .leb(0)
+            .str(path(&fs::canonicalize(&file).unwrap()))
+            .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "canonicalize",
+        one(&bad),
+        fs_error(&outside, 2),
     );
     p.call(
         "hd:FsRead",
@@ -379,14 +402,17 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(2)
             .leb(path(&outside).len() as u64)
             .modified(&bad)
+            .mode(&bad)
             .str(&listed_path(&allowed, "file"))
             .leb(0)
             .leb(5)
             .modified(&file)
+            .mode(&file)
             .str(&listed_path(&allowed, "good"))
             .leb(2)
             .leb(path(&file).len() as u64)
             .modified(&good)
+            .mode(&good)
             .0,
     );
     p.call(
@@ -1333,7 +1359,8 @@ fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
             .str(&listed_path(&dir, name))
             .leb(0)
             .leb(1)
-            .modified(&dir.join(name));
+            .modified(&dir.join(name))
+            .mode(&dir.join(name));
     }
     let mut p = Program::new();
     p.call(

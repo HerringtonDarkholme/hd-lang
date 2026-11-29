@@ -109,3 +109,20 @@ pub(crate) fn modified(e: &mut Enc, path: impl AsRef<std::path::Path>) {
     e.leb(1);
     millis.enc(e);
 }
+
+/// Appends an `Entry`'s `mode`: the permission bits of the entry at `path`
+/// itself (`std-fs.entry.mode`).
+pub(crate) fn mode(e: &mut Enc, path: impl AsRef<std::path::Path>) {
+    #[cfg(unix)]
+    let bits = std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
+    #[cfg(not(unix))]
+    let bits = {
+        let st = fs::symlink_metadata(path).unwrap();
+        (if st.permissions().readonly() {
+            0o444
+        } else {
+            0o666
+        }) | if st.is_dir() { 0o111 } else { 0 }
+    };
+    e.leb(1).leb(u64::from(bits));
+}

@@ -23,6 +23,7 @@
       { "name": "stat", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Entry?, FsError]" },
       { "name": "lstat", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Entry?, FsError]" },
       { "name": "read_link", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Path?, FsError]" },
+      { "name": "canonicalize", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Path, FsError]" },
       { "name": "open", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[File, FsError]" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FsWrite", "methods": [
@@ -37,6 +38,7 @@
       { "name": "rename", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "copy", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
+      { "name": "set_permissions", "wait": "may", "resource": "path", "params": ["Path", "u32"], "result": "Result[void, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
     ]},
     { "key": "Random", "std": "std.random.Random", "methods": [
@@ -159,7 +161,7 @@
     ] },
     "Datagram": { "kind": "data", "module": "lib/std/net.hd", "generics": [], "fields": [{ "name": "bytes", "type": "List[u8]" }, { "name": "host", "type": "string" }, { "name": "port", "type": "u16" }] },
     "Duration": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },

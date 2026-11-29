@@ -1,0 +1,59 @@
+# test: MemoryFs reports default modes, keeps a mode across a rename, and canonicalizes a relative path relatively
+# Spec std/fs Permissions And Real Paths: std-fs.memory.modes, std-fs.memory.canonicalize, std-fs.entry.mode.
+use std.fs.{Entry, FsError, FsRead, FsWrite, MemoryFs}
+use std.path.Path
+
+fn mode_of!(files: *mut MemoryFs, path: Path) -> u32?:
+    match files.stat!(path):
+        .Ok(.Some(entry)) => entry.mode
+        _ => .None
+
+tests:
+    use std.testing.assert_equal
+
+    it("files are 0o644 and directories 0o755 until set"):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("bin")).expect("dir")
+        files.write_bytes!(Path("bin/tool"), [1]).expect("file")
+        assert_equal(mode_of!(files, Path("bin")), .Some(0o755), reason="a directory")
+        assert_equal(mode_of!(files, Path("bin/tool")), .Some(0o644), reason="a file")
+        files.set_permissions!(Path("bin/tool"), 0o755).expect("chmod +x")
+        assert_equal(mode_of!(files, Path("bin/tool")), .Some(0o755), reason="the bits as set")
+        files.write_bytes!(Path("bin/tool"), [2]).expect("rewrite")
+        assert_equal(
+            mode_of!(files, Path("bin/tool")),
+            .Some(0o755),
+            reason="a rewrite keeps the mode",
+        )
+
+    it("a mode moves with its file and leaves with it"):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("a")).expect("dir")
+        files.write_bytes!(Path("a/f"), []).expect("file")
+        files.set_permissions!(Path("a/f"), 0o600).expect("chmod")
+        files.rename!(Path("a"), Path("b")).expect("rename the directory")
+        assert_equal(mode_of!(files, Path("b/f")), .Some(0o600), reason="moved with the tree")
+        files.remove!(Path("b/f")).expect("remove")
+        files.write_bytes!(Path("b/f"), []).expect("a new file")
+        assert_equal(
+            mode_of!(files, Path("b/f")),
+            .Some(0o644),
+            reason="a new file has the default",
+        )
+
+    it("canonicalize! keeps a relative path relative and resolves links and .."):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("x/y")).expect("dirs")
+        files.symlink!(Path("x/y"), Path("short")).expect("link")
+        assert_equal(
+            files.canonicalize!(Path("./x/y/../y")),
+            .Ok(Path("x/y")),
+            reason="dots and ..",
+        )
+        assert_equal(files.canonicalize!(Path("short")), .Ok(Path("x/y")), reason="a link")
+        assert_equal(files.canonicalize!(Path("/")), .Ok(Path("/")), reason="the root")
+        assert_equal(
+            files.canonicalize!(Path("nope")),
+            .Err(FsError.NotFound(path=Path("nope"))),
+            reason="a missing path",
+        )

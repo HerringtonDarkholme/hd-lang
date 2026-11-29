@@ -218,6 +218,14 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
     },
     "hd:FsRead": {
       ...reads,
+      // std-fs.read.canonicalize: the grant covers the real path too, so a
+      // link that moved out after the check is `NotGranted`.
+      canonicalize: (path: string) => {
+        const real = reads.canonicalize(path);
+        return real.ok === true && !grant.coversPath("FsRead", real.value)
+          ? fsErr(refusedPath(path), "NotGranted")
+          : real;
+      },
       // A regular file opens inline; a special file's open is pending in
       // the file worker, and `openedSpecial` issues its handle.
       open: (path: string) => {

@@ -236,6 +236,7 @@ pub struct Entry {
     pub kind: EntryKind,
     pub size: u64,
     pub modified: Option<Timestamp>,
+    pub mode: Option<u32>,
 }
 
 impl Wire for Entry {
@@ -244,6 +245,7 @@ impl Wire for Entry {
         self.kind.enc(e);
         self.size.enc(e);
         self.modified.enc(e);
+        self.mode.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -251,6 +253,7 @@ impl Wire for Entry {
             kind: Wire::dec(d)?,
             size: Wire::dec(d)?,
             modified: Wire::dec(d)?,
+            mode: Wire::dec(d)?,
         })
     }
 }
@@ -1220,6 +1223,7 @@ pub enum Id {
     FsReadStat,
     FsReadLstat,
     FsReadReadLink,
+    FsReadCanonicalize,
     FsReadOpen,
     FsWriteCreateTempDir,
     FsWriteRemoveDirAll,
@@ -1232,6 +1236,7 @@ pub enum Id {
     FsWriteRename,
     FsWriteCopy,
     FsWriteSymlink,
+    FsWriteSetPermissions,
     FsWriteCreate,
     RandomNextU64,
     RandomFill,
@@ -1452,6 +1457,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[Path?, FsError]"),
     },
     HostMethod {
+        id: Id::FsReadCanonicalize,
+        module: "hd:FsRead",
+        name: "canonicalize",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[Path, FsError]"),
+    },
+    HostMethod {
         id: Id::FsReadOpen,
         module: "hd:FsRead",
         name: "open",
@@ -1557,6 +1571,15 @@ pub static METHODS: &[HostMethod] = &[
         wait: Wait::May,
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteSetPermissions,
+        module: "hd:FsWrite",
+        name: "set_permissions",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("u32")],
         result: Codec::Buffer("Result[void, FsError]"),
     },
     HostMethod {

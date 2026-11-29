@@ -97,6 +97,7 @@ export const Entry = data({
   kind: EntryKind,
   size: unsigned64,
   modified: option(Timestamp),
+  mode: option(unsigned),
 });
 export const File = handle;
 export const FileWriter = handle;
@@ -331,6 +332,12 @@ export const METHODS = {
       params: [Path],
       result: result(option(Path), FsError),
     },
+    canonicalize: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(Path, FsError),
+    },
     open: {
       wait: "may",
       resource: "path",
@@ -415,6 +422,12 @@ export const METHODS = {
       wait: "may",
       resource: "path",
       params: [Path, Path],
+      result: result(unit, FsError),
+    },
+    set_permissions: {
+      wait: "may",
+      resource: "path",
+      params: [Path, unsigned],
       result: result(unit, FsError),
     },
     create: {

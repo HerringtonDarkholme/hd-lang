@@ -65,20 +65,38 @@ pub(crate) struct Stat {
     pub(crate) link: bool,
     pub(crate) len: u64,
     pub(crate) modified: Option<i64>,
+    /// The permission bits (`std-fs.entry.mode`).
+    pub(crate) mode: u32,
     /// A FIFO, a device or a socket: opening it can wait on another
     /// process. Never set on Windows, where a named pipe goes by its name
     /// (`Place::is_special`).
     pub(crate) special: bool,
 }
 
+/// The permission bits of a Unix mode, or on Windows the bits Go and Node
+/// synthesize from the read-only attribute: `0o444` or `0o666`, plus
+/// `0o111` on a directory (`std-fs.entry.mode.windows`).
+fn mode_bits(unix: u32, readonly: bool, dir: bool) -> u32 {
+    if cfg!(windows) {
+        (if readonly { 0o444 } else { 0o666 }) | if dir { 0o111 } else { 0 }
+    } else {
+        unix & 0o7777
+    }
+}
+
 impl From<std::fs::Metadata> for Stat {
     fn from(st: std::fs::Metadata) -> Self {
         let link = st.file_type().is_symlink();
+        #[cfg(unix)]
+        let unix = std::os::unix::fs::MetadataExt::mode(&st);
+        #[cfg(not(unix))]
+        let unix = 0;
         Stat {
             dir: st.is_dir(),
             link,
             len: st.len(),
             modified: modified_millis(st.modified()),
+            mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
         }
     }
@@ -87,11 +105,16 @@ impl From<std::fs::Metadata> for Stat {
 impl From<cap_std::fs::Metadata> for Stat {
     fn from(st: cap_std::fs::Metadata) -> Self {
         let link = st.file_type().is_symlink();
+        #[cfg(unix)]
+        let unix = cap_std::fs::MetadataExt::mode(&st);
+        #[cfg(not(unix))]
+        let unix = 0;
         Stat {
             dir: st.is_dir(),
             link,
             len: st.len(),
             modified: modified_millis(st.modified().map(cap_std::time::SystemTime::into_std)),
+            mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
         }
     }
@@ -487,6 +510,39 @@ impl Place {
                     builder.mode(0o700);
                 }
                 dir.create_dir_with(rel, builder)
+            }
+            Place::Unreachable(error) => Err(again(error)),
+        }
+    }
+
+    /// Sets the place's permission bits, following a final link, as
+    /// `chmod` does. Windows has only the read-only attribute: `0o200`
+    /// clears it, its absence sets it (`std-fs.write.set-permissions.windows`).
+    pub(crate) fn set_permissions(&self, mode: u32) -> io::Result<()> {
+        match self {
+            Place::Ambient(path) => {
+                #[cfg(unix)]
+                let permissions =
+                    <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(mode);
+                #[cfg(not(unix))]
+                let permissions = {
+                    let mut current = std::fs::metadata(path)?.permissions();
+                    current.set_readonly(mode & 0o200 == 0);
+                    current
+                };
+                std::fs::set_permissions(path, permissions)
+            }
+            Place::Under { dir, rel, .. } => {
+                #[cfg(unix)]
+                let permissions =
+                    <cap_std::fs::Permissions as cap_std::fs::PermissionsExt>::from_mode(mode);
+                #[cfg(not(unix))]
+                let permissions = {
+                    let mut current = dir.metadata(rel)?.permissions();
+                    current.set_readonly(mode & 0o200 == 0);
+                    current
+                };
+                dir.set_permissions(rel, permissions)
             }
             Place::Unreachable(error) => Err(again(error)),
         }

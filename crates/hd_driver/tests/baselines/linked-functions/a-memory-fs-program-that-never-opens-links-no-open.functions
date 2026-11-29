@@ -169,9 +169,11 @@ rt:map_seed
 rt:map_table#0
 rt:map_table#1
 rt:map_table#2
+rt:map_table#3
 rt:drop_entries#0
 rt:drop_entries#1
 rt:drop_entries#2
+rt:drop_entries#3
 rt:map_hash
 rt:map_find
 rt:map_lookup#0

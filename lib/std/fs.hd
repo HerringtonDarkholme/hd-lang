@@ -2,6 +2,7 @@
 # `Entry`, `File`, and the deterministic provider `MemoryFs`
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
+use std.contract.require
 use std.io.{IoError, Read, Write}
 use std.ops.AsyncDisposable
 use std.path.Path
@@ -53,14 +54,18 @@ pub struct Entry:
     ## The modification time, when the provider can report it.
     ## See [std-fs.entry.modified](../../spec/std/fs.md#r-std-fs.entry.modified).
     pub modified: Timestamp? = .None
+    ## The permission bits, `0o7777` at most, when the provider can report them; Windows synthesizes them, as Go does.
+    ## See [std-fs.entry.mode](../../spec/std/fs.md#r-std-fs.entry.mode).
+    pub mode: u32? = .None
 
-## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, and `open!`.
+## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).
 pub trait FsRead:
     fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]
     fn read_text!(self, path: Path) -> Result[string, FsError]
     fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]
     fn stat!(self, path: Path) -> Result[Entry?, FsError]
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]
 
     # A provider with no symlinks answers `lstat!` as `stat!` and
     # `read_link!` with `.None` (r-std-fs.read.link-defaults).
@@ -112,7 +117,7 @@ impl File for MemoryFile
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
 
-## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, and `create!`.
+## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `set_permissions!`, and `create!`.
 ## See [std-fs.write.temporary-decl](../../spec/std/fs.md#r-std-fs.write.temporary-decl).
 pub trait FsWrite:
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
@@ -126,6 +131,7 @@ pub trait FsWrite:
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
 
     # A provider with no handles of its own, `MemoryFs` among them, empties
     # the file and answers `.None`, and `create!` then writes each chunk
@@ -293,6 +299,19 @@ pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite:
 pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.symlink!(target, link)
+
+## Sets the permission bits of the entry at `path`, following symlinks, as `chmod` does; `mode` holds permission bits only.
+## See [std-fs.write.set-permissions](../../spec/std/fs.md#r-std-fs.write.set-permissions).
+pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite:
+    require("a mode holds permission bits only"):
+        mode <= 0o7777
+    files := $.use(FsWrite)
+    files.set_permissions!(path, mode)
+
+## Returns the absolute path of `path` with every symlink, `.` and `..` resolved, as `realpath` does.
+## See [std-fs.read.canonicalize](../../spec/std/fs.md#r-std-fs.read.canonicalize).
+pub fn canonicalize!(path: Path) -> Result[Path, FsError] $ FsRead:
+    $.use(FsRead).canonicalize!(path)
 
 # Walking and globbing, plain hd over the covering `FsRead` provider
 # (spec/std/fs.md#walking-and-globbing).
@@ -512,6 +531,9 @@ pub struct MemoryFs:
     modified: Map[string, Timestamp]
     dirs: List[string]
     links: Map[string, string]
+    # Permission bits that `set_permissions!` set; an absent key reads as
+    # the default (r-std-fs.memory.modes).
+    modes: Map[string, u32]
 
 # Lexical keys only: no host access, symlinks or parent-component resolution.
 fn memory_key(path: Path) -> string:
@@ -563,7 +585,7 @@ impl MemoryFs:
     ## See [std-fs.memory.new-ref](../../spec/std/fs.md#r-std-fs.memory.new-ref).
     pub fn new() -> *mut MemoryFs:
         # Boxed because providers and the test retain the returned file system after this call.
-        box(MemoryFs { files: {}, dirs: [], modified: {}, links: {} })
+        box(MemoryFs { files: {}, dirs: [], modified: {}, links: {}, modes: {} })
 
     ## Scripts an existing entry's modification time without a clock.
     ## See [std-fs.memory.set-modified](../../spec/std/fs.md#r-std-fs.memory.set-modified).
@@ -625,6 +647,7 @@ impl MemoryFs:
                         kind: EntryKind.File,
                         size: u64(bytes.len()),
                         modified: self.modified.get(key),
+                        mode: .Some(self.modes.get(key).unwrap_or(0o644)),
                     },
                 )
             .None =>
@@ -635,10 +658,19 @@ impl MemoryFs:
                             kind: EntryKind.Directory,
                             size: 0,
                             modified: self.modified.get(key),
+                            mode: .Some(self.modes.get(key).unwrap_or(0o755)),
                         },
                     )
                 else:
                     .None
+
+    # A mode follows its entry: a move carries it and a removal drops it.
+    fn move_mode(&mut self, source: string, target: string) -> void:
+        mode := self.modes.remove(source)
+        _ := self.modes.remove(target)
+        match mode:
+            .Some(found) => self.modes[target] = found
+            .None => pass
 
     fn move_modified(&mut self, source: string, target: string) -> void:
         time := self.modified.remove(source)
@@ -761,6 +793,7 @@ impl FsRead for MemoryFs:
                             path: path,
                             kind: EntryKind.Symlink,
                             size: u64(target.to_utf8().len()),
+                            mode: .Some(0o777),
                         },
                     ),
                 )
@@ -771,6 +804,15 @@ impl FsRead for MemoryFs:
         match self.links.get(key):
             .Some(target) => .Ok(.Some(Path(target)))
             .None => .Ok(.None)
+
+    # The fake has no working directory, so a relative path stays relative
+    # (owner decision 9): its links followed, then its `..` taken off
+    # (r-std-fs.memory.canonicalize).
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        key := memory_link_target(".", self.resolve(path, true)?)
+        if self.file_at(key).is_none() && !self.dir_at(key):
+            return .Err(FsError.NotFound(path=path))
+        .Ok(Path(key))
 
 fn memory_in_tree(name: &string, root: &string, prefix: &string) -> bool:
     if *root == ".": !name.starts_with("/") else: *name == *root || name.starts_with(*prefix)
@@ -835,6 +877,12 @@ impl FsWrite for MemoryFs:
                 if !memory_in_tree(name, &key, &prefix):
                     links[*name] = *target
             self.links = links
+        if !self.modes.is_empty():
+            let mut modes: Map[string, u32] = {}
+            for (name, mode) in self.modes:
+                if !memory_in_tree(name, &key, &prefix):
+                    modes[*name] = *mode
+            self.modes = modes
         .Ok(())
 
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
@@ -885,6 +933,15 @@ impl FsWrite for MemoryFs:
         self.links[key] = "${target}"
         .Ok(())
 
+    # Follows symlinks, as `chmod` does; the bits are kept as given
+    # (r-std-fs.memory.modes).
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        key := self.resolve(path, true)?
+        if self.file_at(key).is_none() && !self.dir_at(key):
+            return .Err(FsError.NotFound(path=path))
+        self.modes[key] = mode
+        .Ok(())
+
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         key := self.resolve(path, true)?
         match self.file_at(key):
@@ -914,6 +971,7 @@ impl FsWrite for MemoryFs:
             .Some(_) =>
                 _ := self.files.remove(key)
                 _ := self.modified.remove(key)
+                _ := self.modes.remove(key)
                 return .Ok(())
             .None => pass
         if !self.dir_at(key):
@@ -926,6 +984,7 @@ impl FsWrite for MemoryFs:
                 kept.push(made)
         self.dirs = kept
         _ := self.modified.remove(key)
+        _ := self.modes.remove(key)
         .Ok(())
 
     # Moves the file, link or directory at `from`, with every key under it
@@ -953,6 +1012,7 @@ impl FsWrite for MemoryFs:
                     _ := self.links.remove(target)
                     self.files[target] = bytes
                     self.move_modified(source, target)
+                    self.move_mode(source, target)
                     return .Ok(())
                 .None => return .Err(FsError.NotFound(path=from))
         match self.file_at(target):
@@ -980,6 +1040,15 @@ impl FsWrite for MemoryFs:
             destination := "${target}${stored.slice(source.len(), stored.len())}"
             self.files[destination] = bytes
             _ := self.modified.remove(destination)
+        if !self.modes.is_empty():
+            let mut moved_modes: List[(string, u32)] = []
+            for (stored, mode) in self.modes:
+                if stored == source || stored.starts_with(under):
+                    moved_modes.push((*stored, *mode))
+            for (stored, _) in moved_modes:
+                _ := self.modes.remove(stored)
+            for (stored, mode) in moved_modes:
+                self.modes["${target}${stored.slice(source.len(), stored.len())}"] = mode
         if !self.links.is_empty():
             let mut relinked: List[(string, string)] = []
             for (stored, points) in self.links:

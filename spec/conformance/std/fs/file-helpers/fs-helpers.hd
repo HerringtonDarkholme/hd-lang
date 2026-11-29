@@ -27,6 +27,9 @@ impl FsRead for MapFs:
     fn stat!(self, path: Path) -> Result[Entry?, FsError]:
         .Ok(.None)
 
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        .Ok(path)
+
 impl FsWrite for MapFs:
     # This deliberately partial error provider models only text files.
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
@@ -53,6 +56,9 @@ impl FsWrite for MapFs:
 
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
         .Err(FsError.Other(message="links"))
+
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        .Err(FsError.Other(message="modes"))
 
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         .Ok(())

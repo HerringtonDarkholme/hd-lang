@@ -1119,8 +1119,9 @@ std/fs.md	9	type-fragment	-
 std/fs.md	10	complete	std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd
 std/fs.md	11	type-fragment	-
 std/fs.md	12	complete	std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd
-std/fs.md	13	complete	std/fs/walking-and-globbing/fs-walk.hd|std/fs/walking-and-globbing/fs-glob.hd
-std/fs.md	14	complete	std/fs/memory-file-system/memory-fs.hd
+std/fs.md	13	complete	std/fs/permissions-and-real-paths/modes-and-canonicalize.hd
+std/fs.md	14	complete	std/fs/walking-and-globbing/fs-walk.hd|std/fs/walking-and-globbing/fs-glob.hd
+std/fs.md	15	complete	std/fs/memory-file-system/memory-fs.hd
 std/hash.md	1	complete	std/hash/derived-hashing/derived-hash.hd
 std/hash.md	2	complete	lang/traits/trait-implementations/implementation-targets/tuple-derived-traits.hd
 std/hash.md	3	complete	lang/types/map-key-types/list-map-key.hd

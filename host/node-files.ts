@@ -8,6 +8,7 @@ import type { BigIntStats } from "node:fs";
 
 const {
   appendFileSync,
+  chmodSync,
   closeSync,
   copyFileSync,
   existsSync,
@@ -261,7 +262,23 @@ const entry = (path: string, st: BigIntStats) => {
     millis === null || millis < -9_223_372_036_854_775_808n || millis > 9_223_372_036_854_775_807n
       ? null
       : { millis };
-  return { path, kind: { tag: kind }, size: kind === "Directory" ? 0n : st.size, modified };
+  return {
+    path,
+    kind: { tag: kind },
+    size: kind === "Directory" ? 0n : st.size,
+    modified,
+    mode: modeBits(st, kind === "Directory"),
+  };
+};
+
+// The permission bits (std-fs.entry.mode); on Windows the bits Go
+// synthesizes from the read-only attribute, as the Rust host does:
+// `0o444` or `0o666`, plus `0o111` on a directory.
+const modeBits = (st: BigIntStats, directory: boolean): number => {
+  if (process.platform === "win32") {
+    return ((st.mode & 0o200n) === 0n ? 0o444 : 0o666) | (directory ? 0o111 : 0);
+  }
+  return Number(st.mode & 0o7777n);
 };
 
 // `stat` or `lstat` of `path` by `how`: its `Entry`, or `null` when
@@ -412,6 +429,9 @@ export const fileOperations = {
     // a dangling link is `.None` to `stat`, as nothing is there.
     stat: (path: string) => statOf(path, statSync),
     lstat: (path: string) => statOf(path, lstatSync),
+    // std-fs.read.canonicalize: the OS's realpath, as the Rust host's
+    // `fs::canonicalize`; `.native` returns a plain `C:\...` on Windows.
+    canonicalize: (path: string) => Ok(opening(path, () => realpathSync.native(path))),
     // A path that is not a link, or where nothing is, is `.None`
     // (std-fs.read.read-link).
     read_link: (path: string) => {
@@ -493,6 +513,9 @@ export const fileOperations = {
     // std-fs.write.symlink: the target is stored as it is and need not
     // exist; on Windows Node picks a directory link for a directory.
     symlink: (target: string, link: string) => Ok(opening(link, () => symlinkSync(target, link))),
+    // std-fs.write.set-permissions: `chmod`, which follows a link; Node
+    // on Windows changes only the read-only attribute, by `0o200`.
+    set_permissions: (path: string, mode: number) => Ok(opening(path, () => chmodSync(path, mode))),
     // cli.cap.scope.rename: the grant covers both paths.
     rename: (from: string, to: string) => Ok(renameSync(from, to)),
     copy: (from: string, to: string) => {
