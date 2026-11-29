@@ -7565,6 +7565,9 @@ lang/functions/closure-types/closures-in-generic-local-functions-have-their-own-
 lang/functions/closure-types/closures-in-generic-local-functions-of-a-trait-method-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/a-call-through-a-closure-value-keeps-its-arguments-lifetime.hd	type	reject:local-reference-outlives-local	lang/07-functions.md#r-fn.type.lifetime.call
 lang/functions/closure-types/a-closure-returning-a-reference-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-suspending-closure-has-its-own-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/a-suspending-closure-value-starts-several-calls.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
+lang/functions/closure-types/suspending-closures-in-a-generic-local-function-and-a-writing-one-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 std/process/scripted-process/scripted-which.hd	runtime	accept	std/process.md#executable-lookup
 std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.md#executable-lookup
 std/process/executable-lookup/missing-process.hd	type	reject:missing-requirement	std/process.md#executable-lookup

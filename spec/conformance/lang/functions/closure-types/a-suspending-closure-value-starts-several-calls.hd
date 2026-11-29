@@ -1,0 +1,21 @@
+# test: one suspending closure value starts several pending calls that each keep its captures
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: 8 9 15
+use std.ops.Fn
+
+fn delayed!(value: i32) -> i32:
+    value
+
+fn start[F < Fn(i32) -> Suspend[i32]](f: F) -> Suspend[i32]:
+    f(5)
+
+fn both[F < Fn(i32) -> Suspend[i32]](f: F) -> (Suspend[i32], Suspend[i32]):
+    (f(5), f(6))
+
+pub fn main!() -> void $ Console:
+    k := i32("abc".len())
+    name := "x" + "y"
+    loader := fn!(offset: i32) -> i32: delayed!(k + offset + i32(name.len()) - 2)
+    s := start(loader)
+    let (a, b) = both(loader)
+    println("${s!()} ${b!()} ${a!() + 7}")

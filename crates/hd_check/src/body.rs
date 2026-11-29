@@ -2884,7 +2884,7 @@ impl Ck<'_, '_> {
     /// `fn(A) -> Suspend[T] $ R` for `fn!(A) -> T $ R`, when `want` is
     /// an ordinary function type (`fn.type.suspend.weaken`,
     /// `fn.type.suspend.ctor`).
-    fn suspend_ctor(&self, got: Ty, want: Ty) -> Option<Ty> {
+    pub(crate) fn suspend_ctor(&self, got: Ty, want: Ty) -> Option<Ty> {
         let pool = self.pool();
         let TyData::Fn {
             params,

@@ -22,7 +22,7 @@ fn local!() -> i64:
 
 fn shared!() -> i64:
     let mut tally = Tally { n: 0 }
-    run := fn!() -> void: bump!(&mut tally)
+    let mut run = fn!() -> void: bump!(&mut tally)
     run!()
     tally.n
 

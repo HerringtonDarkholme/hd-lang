@@ -59,12 +59,12 @@ fn drop_now(key: string) -> void:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: fn!() -> () [:= read assigned]
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Block - : ()
->   %1 = Closure #1 : fn!() -> ()
+>   %1 = Closure #1 : closure fn!() -> ()
 >   %2 = Store [$0] %1 : ()
 >   %6 = Block - : ()
     step!()
->   %3 = Read [$0] : fn!() -> ()
+>   %3 = Read [$0] : closure fn!() -> ()
 >   %4 = CallValue %3 [] : Suspend[()]
 >   %5 = AwaitValue %4 : ()

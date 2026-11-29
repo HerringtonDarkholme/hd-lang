@@ -64,16 +64,16 @@ fn stored!(key: string) -> usize:
 > app/main/stored
 >   local $0 key: string [param read]
 >   local $1 k: string [param read]
->   local $2 loader: fn!(string) -> string [:= read assigned]
+>   local $2 loader: closure fn!(string) -> string [:= read assigned]
 >   local $3 $ref: string [read assigned captured captured-assigned]
 >   %0 = Read [$1] : string
 >   %1 = Await app/main/fetch[] (%0) : string
 >   %2 = Block %1 : string
->   %3 = Closure #1 : fn!(string) -> string
+>   %3 = Closure #1 : closure fn!(string) -> string
 >   %4 = Store [$2] %3 : ()
 >   %12 = Block %11 : usize
     loader!(key).len()
->   %5 = Read [$2] : fn!(string) -> string
+>   %5 = Read [$2] : closure fn!(string) -> string
 >   %6 = Read [$0] : string
 >   %7 = CallValue %5 [%6] : Suspend[string]
 >   %8 = AwaitValue %7 : string
@@ -86,12 +86,12 @@ fn stored!(key: string) -> usize:
 fn pause!() -> void:
     step := fn!() -> void: pass
 > app/main/pause
->   local $0 step: fn!() -> () [:= read assigned]
+>   local $0 step: closure fn!() -> () [:= read assigned]
 >   %0 = Block - : ()
->   %1 = Closure #1 : fn!() -> ()
+>   %1 = Closure #1 : closure fn!() -> ()
 >   %2 = Store [$0] %1 : ()
 >   %6 = Block - : ()
     step!()
->   %3 = Read [$0] : fn!() -> ()
+>   %3 = Read [$0] : closure fn!() -> ()
 >   %4 = CallValue %3 [] : Suspend[()]
 >   %5 = AwaitValue %4 : ()

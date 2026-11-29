@@ -43,7 +43,6 @@ fn local!() -> i64:
 >   retain counted reference (stored)
 > app/main/local
 >   release Suspend[i64] (last use)
->   release fn!() -> i64 (last use)
 > app/main/local
 >   release counted reference (last use)
 > app/main/local
@@ -58,7 +57,6 @@ fn local!() -> i64:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i64 (cancelled)
 >   release Suspend[i64] (cancelled)
 
 fn shared!() -> i64:
@@ -69,7 +67,7 @@ fn shared!() -> i64:
 > app/main/shared
 >   release counted reference (cancelled)
 >   release counted reference (last use)
-    run := fn!() -> void: bump!(&mut tally)
+    let mut run = fn!() -> void: bump!(&mut tally)
 > app/main/shared
 >   retain counted reference (stored)
 >   release counted reference (last use)
@@ -84,25 +82,24 @@ fn shared!() -> i64:
 > app/main/shared
 >   retain counted reference (stored)
 >   retain counted reference (stored)
->   retain counted reference (stored)
+>   retain *mut app.main.Tally (stored)
 > app/main/shared
 >   retain counted reference (stored)
     run!()
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> () (cancelled)
+>   release app.main.shared#closure1 [1] (cancelled)
 >   release Suspend[()] (cancelled)
 >   release counted reference (last use)
 >   release Suspend[()] (last use)
->   release fn!() -> () (last use)
+>   release app.main.shared#closure1 [1] (last use)
     tally.n
 
 fn copied!() -> i64:
     tally := Tally { n: 0 }
 > app/main/copied
 >   release Suspend[i64] (last use)
->   release fn!() -> i64 (last use)
 > app/main/copied
 >   release counted reference (last use)
     run := fn!() -> i64: read!(&tally)
@@ -122,7 +119,6 @@ fn copied!() -> i64:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> i64 (cancelled)
 >   release Suspend[i64] (cancelled)
 
 # A suspension point: awaiting a suspending closure, so a caller of
@@ -135,12 +131,10 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
->   release fn!() -> () (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> () (cancelled)
 >   release Suspend[()] (cancelled)

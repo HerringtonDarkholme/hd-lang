@@ -1,0 +1,30 @@
+# test: a suspending closure has its own type: it passes through a generic result, meets `Fn` and `FnMut` bounds on its lowered signature, and is called directly
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: log x
+# expect-stdout: 33 3 6
+use std.ops.{Fn, FnMut}
+
+fn delayed!(value: i32) -> i32:
+    value
+
+fn identity[F < Fn(i32) -> Suspend[i32]](value: F) -> F:
+    value
+
+fn run![F < Fn(i32) -> Suspend[i32]](f: F) -> i32:
+    pending := f(5)
+    pending!() + f(6)!()
+
+fn twice![F < FnMut() -> Suspend[void]](mut f: F) -> void:
+    f()!()
+    f()!()
+
+fn logged![F < Fn(string) -> Suspend[void] $ Console](f: F) -> void $ Console:
+    f("x")!()
+
+pub fn main!() -> void $ Console:
+    k := +3
+    kept := identity(fn!(v: i32) -> i32: delayed!(v * k))
+    let mut n = 0
+    twice!(fn!() -> void: n += delayed!(k))
+    logged!(fn!(s: string) -> void: println("log $s"))
+    println("${run!(kept)} ${kept!(1)} $n")

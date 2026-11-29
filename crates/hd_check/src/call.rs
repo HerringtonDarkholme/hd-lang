@@ -1870,6 +1870,21 @@ impl Ck<'_, '_> {
         if e.kind() != SyntaxKind::ClosureExpr && !concrete {
             return (r, t);
         }
+        // A suspending closure keeps its own suspending type: its lowered
+        // constructor meets the bound (`fn.trait.suspend-weaken`), as a
+        // suspending function's does, so no `Coerce` adapts it.
+        if open
+            && e.kind() == SyntaxKind::ClosureExpr
+            && let Some(lowered) = self.suspend_ctor(t, want)
+            && self.can_unify(lowered, want)
+        {
+            let (a, b) = (self.norm_ty(lowered), self.norm_ty(want));
+            let _ = self.infer.unify(pool, a, b);
+            let sig = self.resolved(self.infer.resolve(pool, t));
+            if let Some(own) = self.closure_type(r, sig, read_only) {
+                return (r, own);
+            }
+        }
         let before = self.diags.len();
         let r = self.coerce(r, t, want, e, "argument", ExpectPosition::General);
         if self.diags.len() > before {
@@ -1891,19 +1906,13 @@ impl Ck<'_, '_> {
     /// parameter whose bound gives it signature `sig` (`fn.closure.own-type`):
     /// the closure of its sub-body at the arguments of the instance that
     /// makes it ([`Self::closure_args`]), with its captures' types and
-    /// whether it changes one (`fn.trait.read-only`), in every body kind and
-    /// in generic local functions, whatever its result borrows. `None` keeps
-    /// `sig` for a closure the bound's signature had to adapt (a `Coerce`),
-    /// a suspending one, and one that changes a capture where `read_only`
-    /// asks `Fn`, which `not-writable` reports.
+    /// whether it changes one (`fn.trait.read-only`). Every closure literal
+    /// has one, in every body kind and through every signature. `None`
+    /// keeps `sig` for a closure the bound's signature had to adapt (a
+    /// `Coerce`), and one that changes a capture where `read_only` asks
+    /// `Fn`, which `not-writable` reports.
     /// Cost: one pass over its captures and the item's generics.
     pub(crate) fn closure_type(&mut self, r: Ref, sig: Ty, read_only: bool) -> Option<Ty> {
-        // A suspending closure's frame would outlive the value a call passes
-        // by its image.
-        let pool = self.pool();
-        if let TyData::Fn { suspends: true, .. } = pool.get(sig) {
-            return None;
-        }
         let i = r.as_inst()?.0 as usize;
         let body = self.b.body_mut();
         if body.tags[i] != Tag::Closure || body.is_instantiation(i) {
@@ -1920,6 +1929,7 @@ impl Ck<'_, '_> {
             .iter()
             .map(|l| body.local_ty[l.idx()])
             .collect();
+        let pool = self.pool();
         let own = pool.intern_ty(&TyData::Closure {
             item,
             sub,

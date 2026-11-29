@@ -18,7 +18,7 @@ fn lend(value: string) -> fn() -> usize:
 
 fn shared!() -> i32:
     let value = +0
-    bump := fn!() -> i32:
+    let mut bump = fn!() -> i32:
         value += 1
         value
     first := bump!()

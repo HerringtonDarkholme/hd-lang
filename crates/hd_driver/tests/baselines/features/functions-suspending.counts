@@ -109,13 +109,11 @@ fn stored!(key: string) -> usize:
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!(string) -> string (cancelled)
 >   release string (cancelled)
 >   release Suspend[string] (cancelled)
 >   release string (last use)
 >   release Suspend[string] (last use)
 >   release string (last use)
->   release fn!(string) -> string (last use)
 
 # A suspension point: awaiting a suspending closure, so a caller of
 # `pause!` keeps its frame and child (#2419).
@@ -127,12 +125,10 @@ fn pause!() -> void:
 >   retain counted reference (stored)
 > app/main/pause
 >   release Suspend[()] (last use)
->   release fn!() -> () (last use)
 > app/main/pause
 >   release counted reference (last use)
     step!()
 >   retain counted reference (stored)
 >   release counted reference (last use)
 >   release counted reference (last use)
->   release fn!() -> () (cancelled)
 >   release Suspend[()] (cancelled)
