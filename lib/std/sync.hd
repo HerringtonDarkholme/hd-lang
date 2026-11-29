@@ -595,3 +595,125 @@ fn unlock(at: usize) -> void:
 @intrinsic("panic")
 fn panic_with(category: string, message: string) -> never:
     panic("intrinsic")
+
+## A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
+## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
+pub struct OnceLock[T < ?Copy]:
+    # 0 EMPTY, 1 RUNNING while a `set` or an `init` fills the value, 2
+    # WAITED when a thread waits for that, 3 DONE. Only the atomic calls
+    # below touch it, and `value` is written once, before DONE, through
+    # a raw address (`module.rt.memory.store.shared`).
+    state: u32
+    value: T?
+
+impl[T < ?Copy] !Copy for OnceLock[T]
+
+## Threads may share a `OnceLock` when its value holds no counted buffer: they read it at once.
+## See [std-sync.once.send](../../spec/std/sync.md#r-std-sync.once.send).
+impl[T < ?Copy & Send & Sync] Send for OnceLock[T]
+
+impl[T < ?Copy & Send & Sync] Sync for OnceLock[T]
+
+impl[T < ?Copy] OnceLock[T]:
+    ## An empty cell.
+    ## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
+    pub fn new() -> OnceLock[T]:
+        OnceLock::[T] { state: u32(0), value: .None }
+
+    ## The value, once a `set` or `get_or_init` stored one; it never changes after.
+    ## See [std-sync.once.get](../../spec/std/sync.md#r-std-sync.once.get).
+    pub fn get(&self) -> (&T)?:
+        if word(address_of(&self.state)) != u32(3):
+            return .None
+        self.stored()
+
+    ## Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+    ## See [std-sync.once.set](../../spec/std/sync.md#r-std-sync.once.set).
+    pub fn set(&self, value: T) -> Result[void, T]:
+        at := address_of(&self.state)
+        if !begin(at):
+            return .Err(value)
+        self.fill(value)
+        finish(at)
+        .Ok(())
+
+    ## The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+    ## See [std-sync.once.get-or-init](../../spec/std/sync.md#r-std-sync.once.get-or-init).
+    pub fn get_or_init(&self, init: fn() -> T) -> &T:
+        at := address_of(&self.state)
+        if word(at) != u32(3) && begin(at):
+            self.fill(init())
+            finish(at)
+        match self.stored():
+            .Some(value) => value
+            .None => panic_with("borrow-conflict", "a OnceLock is empty after its init")
+
+    ## The value, if one was stored.
+    ## See [std-sync.once.into-inner](../../spec/std/sync.md#r-std-sync.once.into-inner).
+    pub fn into_inner(self) -> T?:
+        self.value
+
+    # A reference to the stored value, which never moves or changes.
+    fn stored(&self) -> (&T)?:
+        match Ptr::[T?] { address: address_of(&self.value) }.as_ref():
+            .Some(value) => .Some(value)
+            .None => .None
+
+    # Writes the value once, while this thread holds the state RUNNING.
+    fn fill(&self, value: T) -> void:
+        Ptr::[T?] { address: address_of(&self.value) }.write(.Some(value))
+
+# The state word, read as one step.
+@inline(.Always)
+fn word(at: usize) -> u32:
+    if threaded(): atomic_load_u32(at) else: load_u32(at)
+
+# Takes an EMPTY state to RUNNING, and true; else waits until the state is
+# DONE, and false. The taker holds it as a lock (module.rt.thread.held),
+# so a stop before `finish` stops the program and no waiter hangs.
+fn begin(at: usize) -> bool:
+    if !threaded():
+        state := load_u32(at)
+        if state == u32(1):
+            panic_with("borrow-conflict", "a OnceLock's init uses the same OnceLock")
+        if state == u32(0):
+            store_u32(at, u32(1))
+            return true
+        return false
+    let state = atomic_compare_exchange_u32(at, u32(0), u32(1))
+    if state == u32(0):
+        held_locks_add(1)
+        return true
+    while state != u32(3):
+        if state == u32(2) || atomic_compare_exchange_u32(at, u32(1), u32(2)) != u32(3):
+            _ := atomic_wait_u32(at, u32(2), -1)
+        state = atomic_load_u32(at)
+    false
+
+# Marks the value DONE, and wakes every thread that waits for it.
+fn finish(at: usize) -> void:
+    if !threaded():
+        store_u32(at, u32(3))
+    else:
+        held_locks_add(-1)
+        if atomic_swap_u32(at, u32(3)) == u32(2):
+            _ := atomic_notify(at, u32(0xffffffff))
+
+## A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
+## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
+pub struct LazyLock[T < ?Copy]:
+    cell: OnceLock[T]
+    init: fn() -> T
+
+impl[T < ?Copy] !Copy for LazyLock[T]
+
+impl[T < ?Copy] LazyLock[T]:
+    ## A cell whose first `get` calls `init`.
+    ## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
+    pub fn new(init: fn() -> T) -> LazyLock[T]:
+        LazyLock::[T] { cell: OnceLock::[T]::new(), init: init }
+
+    ## The value, made by `init` on the first call.
+    ## See [std-sync.lazy.get](../../spec/std/sync.md#r-std-sync.lazy.get).
+    pub fn get(&self) -> &T:
+        self.cell.get_or_init(self.init)

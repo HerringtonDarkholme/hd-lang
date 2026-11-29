@@ -513,6 +513,9 @@ no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thr
 `UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
 `try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field. A
 thread that panics inside a lock body stops the whole program, so no other thread waits on that lock forever.
+`OnceLock[T]` is set once and read in place: `CELL := OnceLock::[u64]::new()`, `*CELL.get_or_init(fn() -> u64: 7)`,
+`CELL.set(v)` gives `.Err(v)` back once it is set, `CELL.get()` is `(&T)?`; threads share one only of a value with no
+`List`, `Map` or `string`. `LazyLock::new(fn() -> T: ...)` makes its value on the first `get()`, on one thread only.
 
 ```hd
 use std.sync.Arc

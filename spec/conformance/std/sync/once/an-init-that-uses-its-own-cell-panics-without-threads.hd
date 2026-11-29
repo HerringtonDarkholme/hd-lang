@@ -1,0 +1,11 @@
+# test: in a program that starts no thread, an init that calls get_or_init on its own cell panics
+# Spec std/sync: std-sync.once.reentry.
+use std.sync.OnceLock
+
+CELL := OnceLock::[u32]::new()
+
+fn value() -> u32:
+    *CELL.get_or_init(fn() -> u32: value() + 1) # panic: borrow-conflict
+
+pub fn main() -> void $ Console:
+    println("${value()}")

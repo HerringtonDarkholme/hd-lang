@@ -180,3 +180,55 @@ fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
 > states, as Rust's `futex` mutex on Linux and `wasm32`: one
 > compare-exchange to lock and one swap to unlock, uncontended; a waiter
 > reads the word 100 times, then waits on it.
+
+## OnceLock
+
+A `OnceLock[T]` holds a value that is set at most once, then read in
+place:
+
+```hd
+use std.sync.OnceLock
+
+LIMIT := OnceLock::[u64]::new()
+
+fn limit() -> u64:
+    *LIMIT.get_or_init(fn() -> u64: 4096)
+
+fn configure(value: u64) -> bool:
+    LIMIT.set(value).is_ok()
+```
+
+1. r[std-sync.once.new] `OnceLock::new()` returns an empty `OnceLock[T]`.
+2. r[std-sync.once.get] `cell.get()` returns `.Some` of a `&T` to the value once one was stored, and `.None` before. A stored value never changes.
+3. r[std-sync.once.set] `cell.set(value)` stores `value` and returns `.Ok(())` when the cell is empty. Otherwise it returns `.Err(value)`, after any `get_or_init` that another thread runs has stored its value.
+4. r[std-sync.once.get-or-init] `cell.get_or_init(init)` returns a `&T` to the value, and calls `init` first to make it when the cell is empty. When several threads call it on an empty cell, one calls `init`, and the others wait until it stored its value.
+5. r[std-sync.once.reentry] An `init` that calls `get_or_init` or `set` on its own cell never returns. In a program that may start no thread ([`module.rt.thread.reachable`](../lang/10-modules.md#r-module.rt.thread.reachable)), it panics instead. Panic: `borrow-conflict`.
+6. r[std-sync.once.stop] A thread that stops while its `init` runs, or while its `set` stores, stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held), so no waiter waits forever.
+7. r[std-sync.once.into-inner] `cell.into_inner()` returns `.Some` of the value, or `.None` when none was stored.
+8. r[std-sync.once.send] `OnceLock[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share a `OnceLock` only of a value with no counted buffer; on one thread, it holds any value.
+
+> **Why.** This is Rust's `std::sync::OnceLock`, with its contract that a
+> lost `set` gives the value back. Threads read a stored value at once,
+> so it must hold no non-atomic count ([`module.marker.sync.meaning`](../lang/10-modules.md#r-module.marker.sync.meaning)).
+> The state word has Rust's `Once` states: empty, running, running with
+> waiters, done. `get` is one atomic load.
+
+## LazyLock
+
+A `LazyLock[T]` makes its value on the first `get`:
+
+```hd
+use std.sync.LazyLock
+
+PRIMES := LazyLock::new(fn() -> List[u32]: [2, 3, 5, 7, 11])
+
+fn prime(index: usize) -> u32:
+    PRIMES.get()[index]
+```
+
+1. r[std-sync.lazy.new] `LazyLock::new(init)` returns a `LazyLock[T]` that holds no value yet.
+2. r[std-sync.lazy.get] `lazy.get()` returns a `&T` to the value, and calls `init` first to make it on the first call, as `get_or_init` does.
+3. r[std-sync.lazy.one-thread] `LazyLock[T]` is neither `Send` nor `Sync`, since it keeps a function value ([`fn.crossing.fn-value`](../lang/07-functions.md#r-fn.crossing.fn-value)). So no other thread may reach one: threads use `OnceLock.get_or_init`.
+
+> **Why.** Rust's `LazyLock` is `Sync`; hd's keeps `init` as a function
+> value, which no thread may take, so it is one thread's.

@@ -1,0 +1,15 @@
+# test: a crossing closure may not reach a top-level LazyLock, which keeps a function value
+# Spec std/sync: std-sync.lazy.one-thread. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+use std.sync.LazyLock
+use std.thread.{Scope, scope}
+
+COUNT := LazyLock::new(fn() -> u32: 3)
+
+fn read() -> u32:
+    *COUNT.get()
+
+fn count() -> u32:
+    scope(fn(s: &mut Scope) -> u32:
+        reader := s.spawn(fn() -> u32: read()) # diagnostic: crossing-top-level-binding
+        reader.join()
+    )

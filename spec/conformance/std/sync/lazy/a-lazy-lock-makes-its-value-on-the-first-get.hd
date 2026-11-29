@@ -1,0 +1,17 @@
+# test: a top-level LazyLock calls its init once, on the first get, and each get reads the same value
+# Spec std/sync: std-sync.lazy.new, std-sync.lazy.get.
+# expect-stdout: made 0
+# expect-stdout: get 3 11 made 1
+# expect-stdout: again 5 made 1
+use std.sync.{Atomic, LazyLock}
+
+MADE := Atomic::[u32]::new(0)
+PRIMES := LazyLock::new(fn() -> List[u32]:
+    _ := MADE.fetch_add(1, .Relaxed)
+    [2, 3, 5, 7, 11]
+)
+
+pub fn main() -> void $ Console:
+    println("made ${MADE.load(.Relaxed)}")
+    println("get ${PRIMES.get()[1]} ${PRIMES.get()[4]} made ${MADE.load(.Relaxed)}")
+    println("again ${PRIMES.get().len()} made ${MADE.load(.Relaxed)}")

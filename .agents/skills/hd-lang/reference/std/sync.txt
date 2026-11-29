@@ -41,3 +41,12 @@ std.sync.Mutex.lock  pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  
 std.sync.Mutex.try_lock  pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?  -- Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
 std.sync.Mutex.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
 std.sync.Mutex.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.
+std.sync.OnceLock  pub struct OnceLock[T < ?Copy]  -- A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
+std.sync.OnceLock.new  pub fn new() -> OnceLock[T]  -- An empty cell.
+std.sync.OnceLock.get  pub fn get(&self) -> (&T)?  -- The value, once a `set` or `get_or_init` stored one; it never changes after.
+std.sync.OnceLock.set  pub fn set(&self, value: T) -> Result[void, T]  -- Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+std.sync.OnceLock.get_or_init  pub fn get_or_init(&self, init: fn() -> T) -> &T  -- The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+std.sync.OnceLock.into_inner  pub fn into_inner(self) -> T?  -- The value, if one was stored.
+std.sync.LazyLock  pub struct LazyLock[T < ?Copy]  -- A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
+std.sync.LazyLock.new  pub fn new(init: fn() -> T) -> LazyLock[T]  -- A cell whose first `get` calls `init`.
+std.sync.LazyLock.get  pub fn get(&self) -> &T  -- The value, made by `init` on the first call.

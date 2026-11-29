@@ -11,3 +11,9 @@ stderr: panic: explicit-panic: stopped while holding the lock
 run: hd free.hd
 exit: 3
 stdout: start
+# std-sync.once.stop: a thread that panics inside get_or_init's init
+# stops the program, so the thread waiting for the value does not hang.
+run: hd once.hd
+exit: 3
+stdout: start
+stderr: panic: explicit-panic: stopped inside init
