@@ -298,3 +298,32 @@ pub trait Signals:
 > **Why.** Signal ownership follows [Go's `os/signal`](https://pkg.go.dev/os/signal):
 > notification handling is scoped to interested consumers, and releasing the
 > final consumer restores ordinary handling.
+
+## User Directories
+
+```hd
+use std.host.{Env, Sys, HostError, config_dir}
+use std.path.Path
+
+fn settings_root() -> Result[Path?, HostError] $ Env + Sys:
+    config_dir()
+```
+
+1. r[std-host.user-dir.home] `home_dir() -> Result[Path?, HostError] $ Env + Sys` returns the user home directory selected from the covering providers.
+2. r[std-host.user-dir.config] `config_dir() -> Result[Path?, HostError] $ Env + Sys` returns the user configuration root selected from the covering providers.
+3. r[std-host.user-dir.cache] `cache_dir() -> Result[Path?, HostError] $ Env + Sys` returns the user cache root selected from the covering providers.
+4. r[std-host.user-dir.os] Each call first reads `Sys.os()`, propagating its error unchanged.
+5. r[std-host.user-dir.home-variable] Home selection reads `USERPROFILE` on `windows` and `HOME` otherwise.
+6. r[std-host.user-dir.windows] On `windows`, configuration reads `APPDATA` and cache reads `LOCALAPPDATA`, without home fallbacks.
+7. r[std-host.user-dir.macos] On `macos`, configuration appends `Library/Application Support` to HOME, and cache appends `Library/Caches`.
+8. r[std-host.user-dir.unix-config] On other operating systems, configuration uses nonempty `XDG_CONFIG_HOME`, falling back to HOME with `.config` appended.
+9. r[std-host.user-dir.unix-cache] On other operating systems, cache uses nonempty `XDG_CACHE_HOME`, falling back to HOME with `.cache` appended.
+10. r[std-host.user-dir.unavailable] Missing or empty roots return `Ok(None)` when the corresponding fallback is also unavailable.
+11. r[std-host.user-dir.env-contract] Ungranted environment reads retain the existing Env contract: they count as unavailable and preserve the host notice.
+12. r[std-host.user-dir.relative] A selected nonempty root that is relative in its selected OS dialect returns `HostError.InvalidValue(variable, reason)`.
+13. r[std-host.user-dir.no-fallback-invalid] An invalid selected root returns its error without trying another variable.
+14. r[std-host.user-dir.text] A selected absolute root is preserved as text; appended fallback components use the selected dialect's lexical join.
+15. r[std-host.user-dir.no-fs] These helpers neither create directories nor check existence, append application names, enumerate variables, or cache environment values globally.
+16. r[std-host.user-dir.cost] Each helper reads only its needed variables and costs time linear in the selected text, doing no work when unused.
+
+> **Why.** Directory policy composes ordinary Env and Sys providers, so deterministic tests can exercise every OS policy without inspecting the test machine.

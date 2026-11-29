@@ -4446,6 +4446,13 @@ std/http/status-and-json/http-status-as-error.hd	runtime	accept	std/http.md#r-st
 std/http/status-and-json/http-json.hd	runtime	accept	std/http.md#r-std-http.response.json-read-once
 std/host/map-sys/map-sys.hd	runtime	accept	std/host.md#map-sys
 std/host/system-reads/instance-locations.hd	runtime	accept	std/host.md#system-reads
+std/host/user-directories/user-directory-policy.hd	runtime	accept	std/host.md#user-directories
+std/host/user-directories/without-env.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.home
+std/host/user-directories/without-sys-cache.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.cache
+std/host/user-directories/without-sys-config.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.config
+std/host/user-directories/without-env-cache.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.cache
+std/host/user-directories/without-env-config.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.config
+std/host/user-directories/without-sys.hd	type	reject:missing-requirement	std/host.md#r-std-host.user-dir.home
 std/host/system-reads/location-without-sys.hd	type	reject:missing-requirement	std/host.md#r-std-host.locations.current-dir
 std/net/net-providers/net-own-provider.hd	runtime	accept	std/net.md#net-providers
 std/net/scripted-net/net-scripted-stream.hd	runtime	accept	std/net.md#scripted-net

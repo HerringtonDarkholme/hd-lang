@@ -1,0 +1,130 @@
+# Rules: std-host.user-dir.home, std-host.user-dir.config, std-host.user-dir.cache, std-host.user-dir.os, std-host.user-dir.home-variable, std-host.user-dir.windows, std-host.user-dir.macos, std-host.user-dir.unix-config, std-host.user-dir.unix-cache, std-host.user-dir.unavailable, std-host.user-dir.env-contract, std-host.user-dir.relative, std-host.user-dir.no-fallback-invalid, std-host.user-dir.text, std-host.user-dir.no-fs, std-host.user-dir.cost.
+# test: user directories follow the covering providers, independent of the test host.
+use std.host.{Env, Sys, ScriptedEnv, ScriptedSys, HostError, home_dir, config_dir, cache_dir}
+use std.path.Path
+
+fn directories(os: string, values: Map[string, string]) -> Result[List[Path?], HostError]:
+    $.with(Env=box(ScriptedEnv::new(values)), Sys=box(ScriptedSys::new({ "os": os }))):
+        .Ok([home_dir()?, config_dir()?, cache_dir()?])
+
+struct StrictEnv:
+    values: Map[string, string]
+    allowed: List[string]
+
+impl Env for StrictEnv:
+    fn get(self, name: string) -> string?:
+        if !self.allowed.contains(&name):
+            panic("unexpected directory variable $name")
+        self.values.get(name)
+
+    fn names(self) -> List[string]:
+        panic("directory policy must not enumerate variables")
+
+tests:
+    it("Unix roots and XDG overrides are provider facts"):
+        assert_equal(
+            directories("linux", { "HOME": "/home/alice" }),
+            .Ok(
+                [
+                    .Some(Path("/home/alice")),
+                    .Some(Path("/home/alice/.config")),
+                    .Some(Path("/home/alice/.cache")),
+                ],
+            ),
+        )
+        assert_equal(
+            directories(
+                "linux",
+                {
+                    "HOME": "/home/alice",
+                    "XDG_CONFIG_HOME": "/settings",
+                    "XDG_CACHE_HOME": "/cache",
+                },
+            ),
+            .Ok([.Some(Path("/home/alice")), .Some(Path("/settings")), .Some(Path("/cache"))]),
+        )
+        assert_equal(directories("linux", {}), .Ok([.None, .None, .None]))
+        assert_equal(
+            directories("linux", { "HOME": "", "XDG_CONFIG_HOME": "", "XDG_CACHE_HOME": "" }),
+            .Ok([.None, .None, .None]),
+        )
+    it("macOS uses Library roots and Windows uses its own variables"):
+        assert_equal(
+            directories(
+                "macos",
+                { "HOME": "/Users/雪", "XDG_CONFIG_HOME": "ignored", "XDG_CACHE_HOME": "ignored" },
+            ),
+            .Ok(
+                [
+                    .Some(Path("/Users/雪")),
+                    .Some(Path("/Users/雪/Library/Application Support")),
+                    .Some(Path("/Users/雪/Library/Caches")),
+                ],
+            ),
+        )
+        assert_equal(
+            directories(
+                "windows",
+                {
+                    "USERPROFILE": "C:\\Users\\Alice",
+                    "APPDATA": "D:\\Config",
+                    "LOCALAPPDATA": "D:\\Cache",
+                    "HOME": "/ignored",
+                },
+            ),
+            .Ok(
+                [
+                    .Some(Path("C:\\Users\\Alice")),
+                    .Some(Path("D:\\Config")),
+                    .Some(Path("D:\\Cache")),
+                ],
+            ),
+        )
+        assert_equal(directories("windows", { "HOME": "/ignored" }), .Ok([.None, .None, .None]))
+    it("relative configured roots report typed errors instead of falling back"):
+        for (os, name, value) in [
+            ("linux", "HOME", "relative"),
+            ("linux", "XDG_CONFIG_HOME", "relative"),
+            ("linux", "XDG_CACHE_HOME", "relative"),
+            ("windows", "USERPROFILE", "C:relative"),
+            ("windows", "APPDATA", "\\rooted"),
+            ("windows", "LOCALAPPDATA", "relative"),
+            ("macos", "HOME", "relative"),
+        ]:
+            assert_equal(
+                directories(os, { name: value }),
+                .Err(HostError.InvalidValue(name, "expected an absolute directory")),
+            )
+    it("Sys errors pass through before environment policy"):
+        $.with(Env=box(ScriptedEnv::new({ "HOME": "/home/alice" })), Sys=box(ScriptedSys::new({}))):
+            assert_equal(home_dir(), .Err(HostError.Unsupported("os")))
+            assert_equal(config_dir(), .Err(HostError.Unsupported("os")))
+            assert_equal(cache_dir(), .Err(HostError.Unsupported("os")))
+    it("only selected roots are read, without enumeration or global caches"):
+        $.with(
+            Env=box(
+                StrictEnv { values: { "XDG_CONFIG_HOME": "/first" }, allowed: ["XDG_CONFIG_HOME"] },
+            ),
+            Sys=box(ScriptedSys::new({ "os": "linux" })),
+        ):
+            assert_equal(config_dir(), .Ok(.Some(Path("/first"))))
+        $.with(
+            Env=box(
+                StrictEnv {
+                    values: { "XDG_CONFIG_HOME": "/second" },
+                    allowed: ["XDG_CONFIG_HOME"],
+                },
+            ),
+            Sys=box(ScriptedSys::new({ "os": "linux" })),
+        ):
+            assert_equal(config_dir(), .Ok(.Some(Path("/second"))))
+        $.with(
+            Env=box(StrictEnv { values: { "APPDATA": "C:/Settings" }, allowed: ["APPDATA"] }),
+            Sys=box(ScriptedSys::new({ "os": "windows" })),
+        ):
+            assert_equal(config_dir(), .Ok(.Some(Path("C:/Settings"))))
+        $.with(
+            Env=box(StrictEnv { values: { "HOME": "/Users/alice" }, allowed: ["HOME"] }),
+            Sys=box(ScriptedSys::new({ "os": "macos" })),
+        ):
+            assert_equal(cache_dir(), .Ok(.Some(Path("/Users/alice/Library/Caches"))))

@@ -1,0 +1,11 @@
+# @dump: functions wat stdout
+# @helper: std/host/user_directory
+# @helper: std/host/user_directory_root
+# @build: checked program | release checked program
+use std.host.{Env, Sys, ScriptedEnv, ScriptedSys, home_dir, config_dir, cache_dir}
+
+pub fn main() -> void $ Console:
+    $.with(Env=box(ScriptedEnv::new({"HOME": "/home/alice"})), Sys=box(ScriptedSys::new({"os": "linux"}))):
+        println(home_dir().expect("home").expect("available home"))
+        println(config_dir().expect("config").expect("available config"))
+        println(cache_dir().expect("cache").expect("available cache"))

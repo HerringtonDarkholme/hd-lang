@@ -1,0 +1,5 @@
+use std.host.{Env, HostError, config_dir}
+use std.path.Path
+
+fn read() -> Result[Path?, HostError] $ Env:
+    config_dir() # diagnostic: missing-requirement

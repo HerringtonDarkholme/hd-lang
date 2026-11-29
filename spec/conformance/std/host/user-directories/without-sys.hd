@@ -1,0 +1,5 @@
+use std.host.{Env, HostError, home_dir}
+use std.path.Path
+
+fn read() -> Result[Path?, HostError] $ Env:
+    home_dir() # diagnostic: missing-requirement

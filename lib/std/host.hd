@@ -10,6 +10,8 @@ use std.meta.{Facts, Member, VariantInfo}
 use std.rt.{WaitCell, wait_cell}
 use std.text.Parse
 use std.path.Path
+use std.path.posix
+use std.path.windows
 
 ## A portable operating-system notification.
 ## See [std-host.signal.decl](../../spec/std/host.md#r-std-host.signal.decl).
@@ -291,6 +293,61 @@ pub fn current_dir() -> Result[Path, HostError] $ Sys:
 ## See [std-host.locations.current-exe](../../spec/std/host.md#r-std-host.locations.current-exe).
 pub fn current_exe() -> Result[Path, HostError] $ Sys:
     $.use(Sys).current_exe()
+
+## Returns the user home directory selected by the covering Env and Sys providers.
+## See [std-host.user-dir.home](../../spec/std/host.md#r-std-host.user-dir.home).
+pub fn home_dir() -> Result[Path?, HostError] $ Env + Sys:
+    user_directory(.Home)
+
+## Returns the user configuration root without creating it.
+## See [std-host.user-dir.config](../../spec/std/host.md#r-std-host.user-dir.config).
+pub fn config_dir() -> Result[Path?, HostError] $ Env + Sys:
+    user_directory(.Config)
+
+## Returns the user cache root without creating it.
+## See [std-host.user-dir.cache](../../spec/std/host.md#r-std-host.user-dir.cache).
+pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys:
+    user_directory(.Cache)
+
+enum UserDirectory:
+    Home
+    Config
+    Cache
+
+fn user_directory(kind: UserDirectory) -> Result[Path?, HostError] $ Env + Sys:
+    os := $.use(Sys).os()?
+    windows_os := os == "windows"
+    home_name := if windows_os: "USERPROFILE" else: "HOME"
+    match kind:
+        .Home => user_directory_root(home_name, windows_os)
+        .Config =>
+            if windows_os:
+                return user_directory_root("APPDATA", true)
+            if os != "macos":
+                configured := user_directory_root("XDG_CONFIG_HOME", false)?
+                if configured.is_some():
+                    return .Ok(configured)
+            suffix := if os == "macos": "Library/Application Support" else: ".config"
+            .Ok(user_directory_root(home_name, false)?.map(fn(root): posix.join(root, suffix)))
+        .Cache =>
+            if windows_os:
+                return user_directory_root("LOCALAPPDATA", true)
+            if os != "macos":
+                configured := user_directory_root("XDG_CACHE_HOME", false)?
+                if configured.is_some():
+                    return .Ok(configured)
+            suffix := if os == "macos": "Library/Caches" else: ".cache"
+            .Ok(user_directory_root(home_name, false)?.map(fn(root): posix.join(root, suffix)))
+
+fn user_directory_root(name: string, windows_os: bool) -> Result[Path?, HostError] $ Env:
+    match $.use(Env).get(name):
+        .Some(text) if !text.is_empty() =>
+            path := Path(text)
+            absolute := if windows_os: windows.is_absolute(path) else: posix.is_absolute(path)
+            if !absolute:
+                return .Err(.InvalidValue(name, "expected an absolute directory"))
+            .Ok(.Some(path))
+        _ => .Ok(.None)
 
 ## The deterministic Sys provider: every read answers from a map.
 ## See [std-host.sys.map.decl](../../spec/std/host.md#r-std-host.sys.map.decl).
