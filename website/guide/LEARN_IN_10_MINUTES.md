@@ -12,10 +12,10 @@ them in a real program. Each topic links to its page of the
 [tour](../tour/01-hello.md), where you run and change the code; the
 [specification](../../spec/README.md) is the normative reference.
 
-To run the examples on your machine, install `hd` from
-[crates.io](https://crates.io/crates/hd-lang) with `cargo install hd-lang`,
-or press **Run** in the [tour](../tour/01-hello.md) to run them in your
-browser.
+To run the examples on your machine, download a prebuilt `hd` from the
+[latest release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
+(macOS, Linux and Windows), or build it with `cargo install hd-lang`. Or press
+**Run** in the [tour](../tour/01-hello.md) to run them in your browser.
 
 ## Hello
 

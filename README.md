@@ -143,19 +143,41 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 
 ## Install
 
+Every [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
+has a prebuilt `hd` for macOS (Apple silicon and Intel), Linux (arm64 and x86-64)
+and Windows (x86-64), with a `SHA256SUMS` file. Download the archive for your
+machine and put `hd` on your `PATH`:
+
 ```sh
-cargo install hd-lang
+# macOS on Apple silicon; the others are hd-x86_64-apple-darwin.tar.gz,
+# hd-aarch64-unknown-linux-gnu.tar.gz, hd-x86_64-unknown-linux-gnu.tar.gz
+# and hd-x86_64-pc-windows-msvc.zip.
+curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
+tar -xzf hd-aarch64-apple-darwin.tar.gz hd
+mkdir -p ~/.local/bin && mv hd ~/.local/bin/
+hd --version
 ```
 
-This builds the `hd` command from [crates.io](https://crates.io/crates/hd-lang)
-and puts it in `~/.cargo/bin`. You need Rust 1.97 or newer
-([rustup](https://rustup.rs)), and git, which `hd` uses to fetch
-dependencies. The installed `hd` runs programs on Wasmtime in process, so
-it needs no Node; `--engine node` selects Node, and packages with their own
-host traits select it before startup.
+The binary runs programs on Wasmtime in process, so it needs no Node;
+`--engine node` selects Node, and packages with their own host traits select
+it before startup. `hd` uses git to fetch dependencies.
 
-To install from a checkout instead, you also need Node.js 26.13.1 (pinned in
-`.node-version`), which embeds the Node host during the build:
+**On GitHub Actions,** [setup-hd](https://github.com/HerringtonDarkholme/setup-hd)
+downloads a release, checks it against `SHA256SUMS` and puts `hd` on `PATH`:
+
+```yaml
+- uses: HerringtonDarkholme/setup-hd@v1
+  with:
+    version: latest   # or an exact release, such as v0.0.6
+- run: hd test
+```
+
+**With Cargo,** `cargo install hd-lang` builds the same `hd` from
+[crates.io](https://crates.io/crates/hd-lang) into `~/.cargo/bin`. It needs Rust
+1.97 or newer ([rustup](https://rustup.rs)).
+
+**From a checkout,** you also need Node.js 26.13.1 (pinned in `.node-version`),
+which embeds the Node host during the build:
 
 ```sh
 git clone https://github.com/HerringtonDarkholme/hd-lang
@@ -163,7 +185,6 @@ cd hd-lang
 cargo install --path crates/hd-lang --profile dist
 ```
 
-The `dist` profile's macOS arm64 binary is 25.0 MiB (26,193,872 bytes).
 Developer builds (`cargo build -p hd_command`) keep Node as their default.
 
 ## Start

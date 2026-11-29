@@ -6,14 +6,21 @@ each job the way you would do it, with real output.
 
 ## Install
 
-`hd` is published on [crates.io](https://crates.io/crates/hd-lang) as
-`hd-lang`. With Rust 1.97 or newer:
+Each [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
+has a prebuilt `hd` for macOS, Linux and Windows. Download your platform's
+archive, check it against `SHA256SUMS`, and put `hd` on your `PATH`:
 
 ```sh
-$ cargo install hd-lang
+$ curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
+$ tar -xzf hd-aarch64-apple-darwin.tar.gz hd
+$ mv hd ~/.local/bin/
 ```
 
-This puts `hd` in `~/.cargo/bin`. `hd help` lists every command. `hd --version` prints the installed compiler release version.
+On GitHub Actions, `HerringtonDarkholme/setup-hd@v1` does the same. With
+Rust 1.97 or newer, `cargo install hd-lang` builds it from
+[crates.io](https://crates.io/crates/hd-lang) instead.
+
+`hd help` lists every command. `hd --version` prints the installed compiler release version.
 
 ## Start A Project
 
