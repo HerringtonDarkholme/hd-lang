@@ -59,6 +59,8 @@ pub fn main!() -> void $ Console:
     a := Later { f: fn(): k + 1 }.apply()
     b := Later { f: seven }.apply()
     c := Later { f: eight }.apply()
-    println("${a} ${b} ${c} ${Step { f: five }.apply()} ${Step { f: fn(x: i32): x + k + 1 }.apply()}")
+    println(
+        "${a} ${b} ${c} ${Step { f: five }.apply()} ${Step { f: fn(x: i32): x + k + 1 }.apply()}"
+    )
     run := Pending { f: noisy }.apply()
     println("${run!()}")
