@@ -3440,7 +3440,9 @@ impl Cx<'_> {
                         .clone();
                     let at = match scopes.get(usize::from(k)) {
                         Some(around) if !around.is_empty() => {
-                            let Some(at) = lifted_args(pool, env, owner, at, around, 0, &[]) else {
+                            let Some(at) =
+                                lifted_args(pool, env, owner, at, around, (0, &[], TyList::EMPTY))
+                            else {
                                 return err("a closure type's argument outside its owner's");
                             };
                             at
