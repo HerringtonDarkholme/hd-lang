@@ -50,6 +50,10 @@ pub enum Want {
 /// What an offloaded operation delivers, for its `.finish` to encode.
 /// Each capability that moves onto the `hd-io` runtime adds its variant.
 pub enum Done {
+    /// Executable lookup's encoded optional path or error.
+    ProcessLookup(crate::codec::Enc),
+    /// A spawn's resolved request, before it owns any child.
+    ProcessPrepared(crate::process::spawned::Prepared),
     /// `Process.run!`: how the child's run ended.
     Process(crate::process::native::Ran),
     /// `Process.run!` of a test case's named child, run on a thread of its

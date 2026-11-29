@@ -644,6 +644,12 @@ export const METHODS = {
       params: [Command],
       result: result(ChildProcess, ProcessError),
     },
+    which: {
+      wait: "may",
+      resource: "program",
+      params: [str],
+      result: result(option(Path), ProcessError),
+    },
     "ChildProcess.id": {
       wait: "never",
       resource: null,

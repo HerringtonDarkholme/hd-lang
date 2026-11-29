@@ -436,6 +436,13 @@ pub static TABLE: &[HostTrait] = &[
                 Wait::May,
                 Some(ResourceArg::Program),
             ),
+            m(
+                "which",
+                &[B("string")],
+                B("Result[Path?, ProcessError]"),
+                Wait::May,
+                Some(ResourceArg::Program),
+            ),
         ],
     },
     HostTrait {

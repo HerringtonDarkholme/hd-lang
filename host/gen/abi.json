@@ -60,7 +60,8 @@
     { "key": "Process", "std": "std.process.Process", "methods": [
       { "name": "run", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ProcessOutput, ProcessError]" },
       { "name": "status", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[i32, ProcessError]" },
-      { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" }
+      { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" },
+      { "name": "which", "wait": "may", "resource": "program", "params": ["string"], "result": "Result[Path?, ProcessError]" }
     ]},
     { "key": "Sys", "std": "std.host.Sys", "methods": [
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },

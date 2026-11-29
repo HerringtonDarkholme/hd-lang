@@ -17,7 +17,7 @@ fn request(name: &str, argv: &[String], input: &[u8]) -> Request {
         stdout: None,
         stderr: None,
         inherit: false,
-        program: name.to_owned(),
+        program: name.into(),
         name: name.into(),
         argv: argv.to_vec(),
         input: input.to_vec(),

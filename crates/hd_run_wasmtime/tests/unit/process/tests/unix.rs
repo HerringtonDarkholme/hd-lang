@@ -304,3 +304,22 @@ fn output_destinations_preserve_each_unredirected_capture() {
     child.stderr = Some(Destination::Null);
     assert_eq!(run(child).unwrap(), (vec![], vec![], 7, None));
 }
+
+// This byte-name fixture needs a filesystem that accepts non-UTF-8 names;
+// the macOS runner rejects its creation with EPERM. Linux exercises it in CI.
+#[cfg(target_os = "linux")]
+#[test]
+fn native_executable_paths_preserve_non_utf8_bytes() {
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt as _;
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(OsString::from_vec(vec![b'p', 255]));
+    let executable = std::env::current_exe().unwrap();
+    if std::fs::hard_link(&executable, &path).is_err() {
+        std::fs::copy(executable, &path).unwrap();
+    }
+    let mut req = request("logical-name", &["--help".into()], &[]);
+    req.program = path.into_os_string();
+    let (_, _, status, _) = run(req).unwrap();
+    assert_eq!(status, 0);
+}

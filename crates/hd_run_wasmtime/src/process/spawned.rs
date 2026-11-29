@@ -62,8 +62,25 @@ struct Input(Arc<Mutex<Option<tokio::process::ChildStdin>>>);
 /// A taken output pipe, shared with a pending read.
 struct Output(Arc<Mutex<Box<dyn tokio::io::AsyncRead + Unpin + Send>>>);
 
+/// A resolved request owns no child; cancellation can drop it freely.
+pub struct Prepared {
+    request: native::Request,
+    modes: [native::Mode; 3],
+    path: std::io::Result<Option<std::path::PathBuf>>,
+}
+
 /// `spawn`'s `.start`: the child's handle, or why it did not start.
-pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::Result<Ret> {
+pub(crate) fn start(
+    finish: bool,
+    caller: &mut Caller<'_, Host>,
+    params: &[Val],
+) -> wasmtime::Result<Ret> {
+    if finish {
+        return match finished(caller, params)? {
+            Done::ProcessPrepared(prepared) => register(caller.data_mut(), prepared),
+            _ => Err(not_completed()),
+        };
+    }
     let b = bytes(caller, int_arg(params, 0)?)?;
     let host = caller.data_mut();
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
@@ -85,6 +102,37 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
         native::mode(call.stdout.as_ref()),
         native::mode(call.stderr.as_ref()),
     ];
+    let name = request.name.clone();
+    pending(
+        host.reactor.offload(async move {
+            let path = super::lookup::resolve(
+                request.program.clone(),
+                request.cwd.clone(),
+                request.env.clone(),
+            )
+            .await;
+            Done::ProcessPrepared(Prepared {
+                request,
+                modes,
+                path,
+            })
+        }),
+        |error| native::not_run(&name, error),
+    )
+}
+
+fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
+    let Prepared {
+        mut request,
+        modes,
+        path,
+    } = prepared;
+    request.program = match path.and_then(|path| {
+        path.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "program not found"))
+    }) {
+        Ok(path) => path.into_os_string(),
+        Err(error) => return Ok(Ret::encoded(native::finish_error(request.name, error))),
+    };
     let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
     // cost: one process per call, started on the program thread at once.
     let started = {
@@ -100,7 +148,7 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
     } = match started {
         Ok(started) => started,
         Err(error) => {
-            return Ret::ready(native::finish_error(request.name, error));
+            return Ok(Ret::encoded(native::finish_error(request.name, error)));
         }
     };
     let child = Child {
@@ -113,10 +161,12 @@ pub(crate) fn start(caller: &mut Caller<'_, Host>, params: &[Val]) -> wasmtime::
         taken_stdin: None,
     };
     match host.handles.insert_host(CHILD, Box::new(child)) {
-        Ok(number) => Ret::ready(encode(&Ok::<Handle, ProcessError>(Handle(u64::from(
-            number,
+        Ok(number) => Ok(Ret::encoded(encode(&Ok::<Handle, ProcessError>(Handle(
+            u64::from(number),
         ))))),
-        Err(error) => refused(ProcessError::Other { message: error.0 }),
+        Err(error) => Ok(Ret::encoded(native::failed(ProcessError::Other {
+            message: error.0,
+        }))),
     }
 }
 

@@ -7559,6 +7559,9 @@ lang/functions/closure-types/a-closure-that-changes-a-capture-implements-only-fn
 lang/functions/closure-types/a-closure-that-changes-a-capture-is-not-fn.hd	type	reject:unsatisfied-trait-bound	lang/07-functions.md#r-fn.closure.type.call
 lang/functions/closure-types/calling-a-closure-that-changes-a-capture-needs-a-writable-binding.hd	type	reject:not-writable	lang/07-functions.md#r-fn.closure.type.call.writable
 lang/functions/closure-types/a-recursive-closure-keeps-its-fn-type.hd	runtime	accept	lang/07-functions.md#r-fn.closure.type.recursive
+std/process/scripted-process/scripted-which.hd	runtime	accept	std/process.md#executable-lookup
+std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.md#executable-lookup
+std/process/executable-lookup/missing-process.hd	type	reject:missing-requirement	std/process.md#executable-lookup
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

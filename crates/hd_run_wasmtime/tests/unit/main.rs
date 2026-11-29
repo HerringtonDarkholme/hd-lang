@@ -32,3 +32,5 @@ pub(crate) mod tests;
 pub(crate) mod workers;
 
 mod path_dialect;
+
+mod process_lookup;

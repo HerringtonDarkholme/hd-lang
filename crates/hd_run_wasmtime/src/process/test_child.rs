@@ -130,7 +130,7 @@ pub fn start(
                 stderr,
                 inherit,
                 name,
-                program: program.clone(),
+                program: program.clone().into(),
                 argv: arguments,
                 input,
                 env: overlay,

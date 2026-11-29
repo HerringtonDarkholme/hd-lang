@@ -1,0 +1,7 @@
+# @dump: wat
+# @build: checked program | release checked program
+# @helper: hd:Process/which.poll
+use std.process.{Process, which}
+
+pub fn main!() -> void $ Process:
+    _ := which!("hd")

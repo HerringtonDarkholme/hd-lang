@@ -1,0 +1,9 @@
+use std.process.{Process, which, ProcessError}
+use std.host.{Sys, current_exe}
+use std.testing.assert_equal
+
+pub fn main!() -> void $ Sys + Process:
+    path := current_exe().expect("current executable")
+    assert_equal(which!(string(path)), .Ok(.Some(path)))
+    assert_equal(which!(""), .Ok(.None))
+    assert_equal(which!("bad\0name"), .Err(ProcessError.Other("program name contains a NUL byte")))

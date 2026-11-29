@@ -293,3 +293,42 @@ pub trait ChildOutput < Read
 
 > **Why.** Editors and pagers need the user's streams rather than captured
 > output; Rust's `Command::status` provides the same inherited-stream operation.
+
+## Executable lookup
+
+```hd
+use std.process.{Process, ScriptedProcess, which}
+use std.path.Path
+
+tests:
+    it("looks up without running"):
+        script := ScriptedProcess::new()
+        script.reply_which("hd", .Ok(.Some(Path("bin/hd"))))
+        $.with(Process=script):
+            assert_equal(which!("hd"), .Ok(.Some(Path("bin/hd"))))
+        assert_equal(script.received(), [])
+```
+
+1. r[std-process.which.helper] `which!(name: string) -> Result[Path?, ProcessError] $ Process` calls the covering provider's `which!(&mut self, name: string) -> Result[Path?, ProcessError]` without starting a program.
+2. r[std-process.which.absent] A missing or empty name returns `.Ok(.None)`; a found executable returns `.Ok(.Some(path))`.
+3. r[std-process.which.grant] The host checks the supplied name's `Process` grant before lookup and returns `NotGranted` when refused.
+4. r[std-process.which.errors] A NUL-containing name or another lookup failure returns `Other`; exhausted permission-denied candidates return `PermissionDenied(name)`.
+5. r[std-process.which.default] The default trait method returns `.Ok(.None)` for providers that do not implement lookup.
+6. r[std-process.which.search] Default OS providers share executable selection across lookup, `Command.run!`, `status!` and `spawn!`.
+7. r[std-process.which.direct] A name containing a directory is checked directly, relative to the command's working directory or the caller's directory for `which!`.
+8. r[std-process.which.path-order] Other names search `PATH` directories in order and stop at the first executable, skipping missing and permission-denied candidates.
+9. r[std-process.which.path-empty] An unset or empty `PATH` supplies no candidates; an empty entry within a nonempty `PATH` names the working directory.
+10. r[std-process.which.no-implicit-search] Selection adds no application, system, current-directory or platform-default search locations and no `ErrDot` restriction.
+11. r[std-process.which.windows] Windows selection checks an already-extended name directly first, then tries the supplied `PATHEXT` extensions in order; empty extensions check the bare name.
+12. r[std-process.which.command-env] Selection uses the environment passed to the child, including the command's ordered `PATH` and `PATHEXT` overrides.
+13. r[std-process.which.named-tests] A package-test provider recognizes its named test programs without searching host programs and returns their names as paths.
+14. r[std-process.scripted.which] `reply_which(&mut self, name: string, result: Result[Path?, ProcessError])` queues lookup answers independently of run, status and spawn answers.
+15. r[std-process.scripted.which-repeat] Lookup consumes queued answers in order, repeats the last, and consumes newly appended answers after repeated reads; an unconfigured name is absent.
+16. r[std-process.scripted.which-received] `received_which(&self) -> List[string]` returns every requested name in order, including missing and refused answers.
+
+17. r[std-process.which.windows-env] Windows selection matches environment variable names without ASCII case distinctions.
+18. r[std-process.which.path-components] `PATH` uses colon separators on POSIX and semicolons on Windows; Windows double quotes protect semicolons and are removed from entries.
+
+> **Why.** Explicit ordered search makes lookup and execution agree across hosts.
+> The algorithm follows Go's ordered candidate probes, while the owner excludes
+> Go's `ErrDot` check and Windows' implicit search locations.

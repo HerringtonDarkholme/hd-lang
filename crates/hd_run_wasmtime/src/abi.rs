@@ -1269,6 +1269,7 @@ pub enum Id {
     ProcessRun,
     ProcessStatus,
     ProcessSpawn,
+    ProcessWhich,
     SysOs,
     SysArch,
     SysHostname,
@@ -1721,6 +1722,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Program),
         params: &[Codec::Buffer("Command")],
         result: Codec::Buffer("Result[ChildProcess, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessWhich,
+        module: "hd:Process",
+        name: "which",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Program),
+        params: &[Codec::Buffer("string")],
+        result: Codec::Buffer("Result[Path?, ProcessError]"),
     },
     HostMethod {
         id: Id::SysOs,

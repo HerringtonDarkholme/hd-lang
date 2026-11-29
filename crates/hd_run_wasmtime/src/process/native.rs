@@ -54,7 +54,8 @@ pub enum Start {
 pub struct Request {
     pub inherit: bool,
     pub name: String,
-    pub program: String,
+    // Resolution retains native path bytes; `name` stays the caller's HD text.
+    pub program: std::ffi::OsString,
     pub argv: Vec<String>,
     pub input: Vec<u8>,
     pub env: Vec<(String, String)>,
@@ -103,7 +104,7 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         stdout,
         stderr,
         inherit: false,
-        program: call.program.clone(),
+        program: call.program.clone().into(),
         name: call.program,
         argv: call.args,
         input: call.stdin.into_bytes(),
@@ -185,8 +186,14 @@ pub(crate) fn failed(error: ProcessError) -> Enc {
 
 impl Request {
     /// The task: runs the child to its end.
-    pub async fn run(self) -> Done {
-        let result = run_child(&self).await;
+    pub async fn run(mut self) -> Done {
+        let result = async {
+            self.program =
+                super::lookup::required(self.program.clone(), self.cwd.clone(), self.env.clone())
+                    .await?;
+            run_child(&self).await
+        }
+        .await;
         Done::Process(Ran {
             inherit: self.inherit,
             name: self.name,
