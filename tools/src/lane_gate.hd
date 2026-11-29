@@ -1,0 +1,197 @@
+use pkg.doc_files.ToolError
+use pkg.lane_plan.{Change, Plan, Step, build}
+use pkg.lane_workspace
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, stat, write_text}
+use std.path.Path
+use std.process.{Command, Process, Stdio}
+use std.console.print
+use std.time.{Clock, Instant, elapsed, monotonic}
+
+fn output!(
+    root: Path,
+    program: string,
+    arguments: List[string],
+    label: string,
+) -> Result[string, ToolError] $ Process:
+    # cost: one requested Git query or one offline workspace metadata query.
+    child := Command::new(program)
+        .args(arguments)
+        .current_dir(root)
+        .run!()
+        .map_err(fn(error): ToolError.Host("$label: $error"))?
+    if child.status != 0:
+        return .Err(.Host("$label: ${child.stderr}"))
+    .Ok(child.stdout)
+
+fn git!(root: Path, arguments: List[string]) -> Result[string, ToolError] $ Process:
+    output!(root, "git", arguments, "git ${arguments.join(" ")}")
+
+fn find_bin!(root: Path, name: string) -> Result[string, ToolError] $ Process + FsRead:
+    local := root.join("node_modules/.bin/$name")
+    if stat!(local).map(fn(entry): entry.is_some()).unwrap_or(false):
+        return .Ok("$local")
+    common := git!(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"])?.trim()
+    parent := Path(common).parent().ok_or(ToolError.Host("Git common directory has no parent"))?
+    shared := parent.join("node_modules/.bin/$name")
+    .Ok(if stat!(shared).map(fn(entry): entry.is_some()).unwrap_or(false): "$shared" else: name)
+
+pub fn plan!(
+    directory: Path,
+    range: string,
+    named: string,
+    stages_done: bool,
+) -> Result[(Path, usize, Plan), ToolError] $ Process + FsRead:
+    root := Path(git!(directory, ["rev-parse", "--show-toplevel"])?.trim())
+    text := git!(root, ["diff", "--name-status", "--no-renames", range])?
+    let mut changes: List[Change] = []
+    for line in text.split("\n"):
+        if line.is_empty():
+            continue
+        fields := line.split("\t")
+        changes.push(Change { status: fields[0], path: fields.slice(1, fields.len()).join("\t") })
+    metadata := output!(
+        root,
+        "cargo",
+        ["metadata", "--no-deps", "--format-version", "1", "--offline"],
+        "cargo metadata",
+    )?
+    workspace := lane_workspace.read(root, metadata)?
+    scripts := changes.any(
+        fn(change):
+            change.status != "D" && (change.path.ends_with(".ts") || change.path.ends_with(".js"))
+    )
+    oxlint := if scripts: find_bin!(root, "oxlint")? else: "oxlint"
+    oxfmt := if scripts: find_bin!(root, "oxfmt")? else: "oxfmt"
+    selected := build(changes, named, workspace, stages_done, oxlint, oxfmt)?
+    .Ok((root, changes.len(), selected))
+
+# Match Math.round for a nonnegative elapsed duration without overflowing an addition.
+fn seconds(since: Instant) -> i64 $ Clock:
+    millis := elapsed(since).as_milliseconds()
+    millis / 1000 + (if millis % 1000 >= 500: 1 else: 0)
+
+fn succeeded(status: i32?, text: string) -> bool:
+    status == .Some(0) && !text.contains("FAILED") && !text.contains("panicked")
+
+fn tail(text: string) -> string:
+    lines := text.split("\n")
+    start := if lines.len() > 21: lines.len() - 21 else: 0
+    lines.slice(start, lines.len()).join("\n")
+
+fn step!(
+    root: Path,
+    entry: Step,
+    logs: Path,
+) -> Result[bool, ToolError] $ Process + FsRead + FsWrite + Clock + Console:
+    print(entry.name + " ".repeat(if entry.name.len() < 16: 16 - entry.name.len() else: 0))
+    started := monotonic()
+    log := logs.join("${entry.name}.log")
+    write_text!(log, "").map_err(fn(error): ToolError.Host("$log: $error"))?
+    program := entry.argv.get(0).ok_or(ToolError.Host("gate step has no program"))?
+    command := Command::new(program)
+        .args(entry.argv.slice(1, entry.argv.len()))
+        .current_dir(root)
+        .input(.Null)
+        .stdout(.Append(log))
+        .stderr(.Append(log))
+        .env("RUST_TEST_THREADS", "2")
+        .env("CARGO_BUILD_JOBS", "2")
+        .env("HD_TEST_JOBS", "2")
+    for (key, value) in entry.env:
+        _ := command.env(key, value)
+    # One process per planned step; stdio goes directly to its log, as the TS gate did.
+    status := command.status!().ok()
+    text := read_text!(log).map_err(fn(error): ToolError.Host("$log: $error"))?
+    duration := seconds(started)
+    if succeeded(status, text):
+        println("ok   ${duration}s")
+        return .Ok(true)
+    println("FAIL ${duration}s  $log")
+    println(tail(text))
+    .Ok(false)
+
+pub fn execute!(
+    root: Path,
+    name: string,
+    plan: Plan,
+) -> Result[bool, ToolError] $ Process + FsRead + FsWrite + Clock + Console:
+    # Concatenation plus cleanup preserves Node join's treatment of absolute later parts.
+    logs := Path("$root/target/lane-gate/$name").normalize()
+    create_dir_all!(logs).map_err(fn(error): ToolError.Host("$logs: $error"))?
+    started := monotonic()
+    for entry in plan.steps:
+        if !step!(root, entry, logs)?:
+            return .Ok(false)
+    println("PASS ${seconds(started)}s")
+    .Ok(true)
+
+tests:
+    use std.console.MemoryConsole
+    use std.fs.MemoryFs
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("lane gate zero exit still fails on the same literal failure markers"):
+        assert(succeeded(.Some(0), "all passed"))
+        assert(!succeeded(.Some(0), "test FAILED"))
+        assert(!succeeded(.Some(0), "thread panicked"))
+        assert(!succeeded(.Some(1), ""))
+        assert(!succeeded(.None, ""))
+        assert(succeeded(.Some(0), "failed and PANICKED are case-sensitive"))
+
+    it("lane gate failure tails keep the final 21 split segments, including an empty last one"):
+        assert_equal(tail(""), "")
+        assert_equal(tail("a\nb\n"), "a\nb\n")
+        text := [for index in 0..25 => "$index"].join("\n")
+        assert_equal(tail(text), [for index in 4..25 => "$index"].join("\n"))
+
+    it("lane gate stops at the first failure and directs both streams into truncated logs"):
+        files := MemoryFs::new()
+        console := MemoryConsole::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        process.reply_status("pass", .Ok(0))
+        process.reply_status("fail", .Ok(7))
+        process.reply_status("never", .Ok(0))
+        log := Path("target/lane-gate/probe/first.log")
+        files.create_dir_all!(Path("target/lane-gate/probe")).unwrap()
+        files.write_text!(log, "FAILED stale content").unwrap()
+        plan := Plan {
+            touched: [],
+            selected: [],
+            steps: [
+                Step {
+                    name: "first",
+                    why: "fixture",
+                    argv: ["pass"],
+                    env: [("HD_TEST_JOBS", "1")],
+                },
+                Step { name: "bad", why: "fixture", argv: ["fail"] },
+                Step { name: "unreached", why: "fixture", argv: ["never"] },
+            ],
+        }
+        $.with(Process=process, FsRead=files, FsWrite=files, Console=console, Clock=clock):
+            assert_equal(
+                execute!(Path("."), "probe", plan).expect("the scripted gate completes"),
+                false,
+            )
+        calls := process.received_status()
+        assert_equal(calls.len(), 2)
+        assert_equal(calls[0].program, "pass")
+        assert_equal(calls[0].input, .Some(Stdio.Null))
+        assert_equal(calls[0].stdout, .Some(Stdio.Append(log)))
+        assert_equal(calls[0].stderr, .Some(Stdio.Append(log)))
+        assert_equal(
+            calls[0].env,
+            [
+                ("RUST_TEST_THREADS", "2"),
+                ("CARGO_BUILD_JOBS", "2"),
+                ("HD_TEST_JOBS", "2"),
+                ("HD_TEST_JOBS", "1"),
+            ],
+        )
+        assert_equal(files.read_text!(log).unwrap(), "")
+        assert_equal(
+            console.output().join(""),
+            "first           ok   0s\nbad             FAIL 0s  target/lane-gate/probe/bad.log\n\n",
+        )

@@ -2,11 +2,12 @@
 
 The existing `tools/` directory is one hd package. Named tasks live in
 `tasks/`; shared document, inventory and reporting code lives in `src/`.
-The tasks require released hd v0.0.5, which includes the URL and temporary-directory APIs of #2461 and #2462.
+The tasks require released hd v0.0.6. The lane gate uses its process stdio and path APIs.
 
 From the repository root:
 
 ```sh
+bash scripts/lane-gate.sh --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
@@ -26,7 +27,7 @@ code, with two jobs and a ten-minute command limit. It neither installs
 nor builds a compiler. `HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
-CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.5,
+CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.6,
 and sets `HD=hd` so the tasks use stage0 independently of main's build
 artifacts.
 
@@ -62,3 +63,10 @@ those with `expected.out`, preserving the existing smoke target and limits.
 Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
 Equal totals sort by function, file, line and reason using hd byte order.
 Both behaviors follow the owner decisions on #2467 and #2466.
+
+Lane-gate keeps the existing `scripts/lane-gate.sh STEP [CASES]` entry point.
+`--plan [A..B] [CASES]` prints the selected commands without executing them.
+The planner reads Git changes and Cargo metadata once, then follows reverse
+workspace dependencies with an explicit stack. Execution stops at the first
+failed status or literal failure marker and records both streams in each step's
+log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.

@@ -18,7 +18,9 @@ pub enum ToolError:
 
 ## Find the enclosing repository without depending on the caller's directory.
 pub fn repository_root!() -> Result[Path, ToolError] $ Process:
-    output := Command::new("git").args(["rev-parse", "--show-toplevel"]).run!()
+    output := Command::new("git")
+        .args(["rev-parse", "--show-toplevel"])
+        .run!()
         .map_err(fn(error): ToolError.Host("$error"))?
     checked := output.ok().map_err(fn(error): ToolError.Host("$error"))?
     .Ok(Path(checked.stdout.trim()))

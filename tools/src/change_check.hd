@@ -153,7 +153,7 @@ fn comment(text: string) -> bool:
     trimmed.starts_with("//") || trimmed.starts_with("#") || trimmed.starts_with("*")
 
 # Console's UTF-8 replacement of a truncated JS surrogate is part of this display rule.
-fn prefix(text: string, limit: usize) -> string:
+pub fn prefix(text: string, limit: usize) -> string:
     let used: usize = 0
     for (offset, character) in text.char_indices():
         width := if character.to_u32() > 65535: 2 else: 1

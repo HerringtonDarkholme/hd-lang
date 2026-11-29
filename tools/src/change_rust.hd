@@ -96,10 +96,10 @@ impl RustRules:
                 if whole.end > literal.start:
                     break
                 match current:
-                    .Some(header) if whole.start > header.start && group(
-                        close,
-                        1,
-                    ) == header.indent =>
+                    .Some(header) if (
+                        whole.start > header.start
+                        && group(close, 1) == header.indent
+                    ) =>
                         closed = true
                     _ => pass
                 close_cursor += 1

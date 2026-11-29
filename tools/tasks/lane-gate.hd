@@ -1,0 +1,47 @@
+use pkg.doc_files.{invocation_directory, ToolError}
+use pkg.lane_gate
+use pkg.lane_plan.display
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, env}
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+fn run!(
+    arguments: List[string],
+) -> Result[ExitCode, ToolError] $ Process + FsRead + FsWrite + Env + Clock + Console:
+    plan_only := arguments.get(0) == .Some("--plan")
+    let rest = if plan_only: arguments.slice(1, arguments.len()) else: arguments
+    let range = env("GATE_RANGE").unwrap_or("origin/main...HEAD")
+    if plan_only && rest.get(0).map(fn(value): value.contains("..")).unwrap_or(false):
+        range = rest[0]
+        rest = rest.slice(1, rest.len())
+    if !plan_only && rest.is_empty():
+        eprintln("usage: scripts/lane-gate.sh STEP [CASES] | --plan [A..B] [CASES]")
+        return .Ok(ExitCode(2))
+    name := if plan_only: "STEP" else: rest[0]
+    named := rest.get(if plan_only: 0 else: 1).unwrap_or("none")
+    stages_done := !env("GATE_STAGES_DONE").unwrap_or("").is_empty()
+    let (root, count, selected) = lane_gate.plan!(
+        invocation_directory(),
+        range,
+        named,
+        stages_done,
+    )?
+    if plan_only:
+        print(display(range, count, selected))
+        return .Ok(ExitCode(0))
+    match lane_gate.execute!(root, name, selected):
+        .Ok(passed) =>
+            .Ok(ExitCode(if passed: 0 else: 1))
+        .Err(error) =>
+            eprintln("$error")
+            .Ok(ExitCode(1))
+
+pub fn main!() -> ExitCode $ Args + Process + FsRead + FsWrite + Env + Clock + Console:
+    match run!(args()):
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(2)

@@ -160,9 +160,8 @@ tests:
                     Path("repo"),
                     "[${hit("cost-ts-readdir", 0)},${hit("cost-ts-readdir", 1)},${hit("cost-ts-readdir", 2)}]",
                     allow,
-                ).expect("audit")[
-                    0
-                ],
+                )
+                    .expect("audit")[0],
                 "scripts/a.ts:3: cost-ts-readdir: state cost\n    call()",
             )
 

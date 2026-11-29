@@ -1,0 +1,60 @@
+use pkg.lane_gate.execute
+use pkg.lane_plan.{Plan, Step}
+use std.cli.{Args, args}
+use std.console.MemoryConsole
+use std.fs.{FsRead, FsWrite, read_text, temp_dir, write_text}
+use std.process.Process
+use std.testing.{assert, assert_equal}
+use std.time.{Clock, ManualClock, Timestamp}
+
+pub fn main!() -> void $ Args + FsRead + FsWrite + Process + Clock + Console:
+    compiler := args().get(0).expect("pass the native hd executable as the first argument")
+    using! directory = temp_dir!("lane-gate-fixtures-").expect("fixture directory")
+    for (status, marker, expected) in [(0, "out", true), (7, "out", false), (0, "FAILED", false)]:
+        source := directory.path.join("child.hd")
+        write_text!(
+            source,
+            """use std.console.eprintln
+use std.process.ExitCode
+pub fn main() -> ExitCode $ Console:
+    println("$marker")
+    eprintln("error")
+    ExitCode($status)
+""",
+        )
+            .expect("child program")
+        console := MemoryConsole::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        plan := Plan {
+            touched: [],
+            selected: [],
+            steps: [
+                Step {
+                    name: "child",
+                    why: "real stdio fixture",
+                    argv: [
+                        compiler,
+                        "$source",
+                        "--engine",
+                        "wasmtime",
+                        "--time-limit",
+                        "5s",
+                        "--cap",
+                        "Env=false",
+                        "--cap",
+                        "Sys=false",
+                    ],
+                },
+            ],
+        }
+        $.with(Console=console, Clock=clock):
+            assert_equal(
+                execute!(directory.path, "fixture", plan).expect("gate completes"),
+                expected,
+            )
+        log := directory.path.join("target/lane-gate/fixture/child.log")
+        assert_equal(read_text!(log).expect("combined log"), "$marker\nerror\n")
+        output := console.output().join("")
+        assert_equal(output.contains("PASS 0s"), expected)
+        assert_equal(output.contains("FAIL 0s"), !expected)
+    println("lane-gate: 3 real child cases passed")

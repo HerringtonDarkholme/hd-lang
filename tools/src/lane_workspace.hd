@@ -1,0 +1,144 @@
+use pkg.doc_files.ToolError
+use std.encoding.Deserialize
+use std.encoding.json.decode
+use std.path.Path
+
+@derive(Deserialize)
+struct Dependency:
+    name: string
+    kind: string?
+
+@derive(Deserialize)
+struct Target:
+    name: string
+    kind: List[string]
+    test: bool
+
+@derive(Deserialize)
+struct Package:
+    id: string
+    name: string
+    manifest_path: string
+    dependencies: List[Dependency]
+    targets: List[Target]
+
+@derive(Deserialize)
+struct Metadata:
+    packages: List[Package]
+    workspace_default_members: List[string]
+
+pub struct Workspace:
+    pub by_dir: Map[string, string]
+    pub defaults: Map[string, bool]
+    pub unit: Map[string, List[string]]
+    normal_rev: Map[string, List[string]]
+    dev_rev: Map[string, List[string]]
+
+pub fn read(root: Path, text: string) -> Result[Workspace, ToolError]:
+    metadata := decode::[Metadata](text)
+        .map_err(fn(error): ToolError.Host("cargo metadata: $error"))?
+    let mut names: Map[string, bool] = {}
+    let mut id_name: Map[string, string] = {}
+    for package in metadata.packages:
+        names[package.name] = true
+        id_name[package.id] = package.name
+    let mut workspace = Workspace {
+        by_dir: {},
+        defaults: {},
+        unit: {},
+        normal_rev: {},
+        dev_rev: {},
+    }
+    for package in metadata.packages:
+        directory := Path(package.manifest_path)
+            .parent()
+            .ok_or(ToolError.Host("cargo metadata: manifest has no parent"))?
+        relative := directory.relative_to(root).unwrap_or(directory)
+        workspace.by_dir[string(relative).replace("\\", "/")] = package.name
+        let moved = false
+        let lib_tests = true
+        for target in package.targets:
+            if target.kind.contains(&"lib"):
+                lib_tests = target.test
+            if target.name == "unit":
+                moved = true
+        workspace.unit[package.name] = if !lib_tests && moved: ["--test", "unit"] else: ["--lib"]
+        let mut seen: Map[(string, bool), bool] = {}
+        for dependency in package.dependencies:
+            dev := dependency.kind == .Some("dev")
+            key := (dependency.name, dev)
+            if !names.contains_key(dependency.name) || seen.contains_key(key):
+                continue
+            seen[key] = true
+            if dev:
+                workspace.dev_rev.get_or_insert(dependency.name, []).push(package.name)
+            else:
+                workspace.normal_rev.get_or_insert(dependency.name, []).push(package.name)
+    for id in metadata.workspace_default_members:
+        name := id_name.get(id).ok_or(ToolError.Host("cargo metadata: unknown default member $id"))?
+        workspace.defaults[name] = true
+    .Ok(workspace)
+
+impl Workspace:
+    # cost: a worklist visits each newly selected normal edge once; direct dev
+    # dependents and the std observer retain the original gate's selection policy.
+    pub fn select(&self, touched: Map[string, bool], extra: List[string]) -> Map[string, bool]:
+        self.selection(touched, extra)._0
+
+    # At most one pop per selected vertex, and one probe per visited edge.
+    fn selection(
+        &self,
+        touched: Map[string, bool],
+        extra: List[string],
+    ) -> (Map[string, bool], usize, usize):
+        let mut selected = touched
+        let pops: usize = 0
+        let probes: usize = 0
+        for name in extra:
+            selected[name] = true
+        for name in touched.keys():
+            dev := self.dev_rev.get(name).unwrap_or([])
+            probes += dev.len()
+            for dependent in dev:
+                selected[dependent] = true
+        let mut queue: List[string] = touched.keys().collect()
+        while !queue.is_empty():
+            # ruled out: the loop checks nonempty before removing the last item.
+            name := queue.pop().expect("nonempty worklist")
+            pops += 1
+            normal := self.normal_rev.get(name).unwrap_or([])
+            probes += normal.len()
+            for dependent in normal:
+                if !selected.contains_key(dependent):
+                    selected[dependent] = true
+                    queue.push(dependent)
+        let mut defaults: Map[string, bool] = {}
+        for name in selected.keys():
+            if self.defaults.contains_key(name):
+                defaults[name] = true
+        (defaults, pops, probes)
+
+tests:
+    it("lane workspace work is linear across wide deep shared dependency graphs"):
+        for width in [100, 1000]:
+            for depth in [1, 20]:
+                let mut graph = Workspace {
+                    by_dir: {},
+                    defaults: { "root": true },
+                    unit: {},
+                    normal_rev: {},
+                    dev_rev: {},
+                }
+                graph.normal_rev["root"] = [for index in 0..width => "0/$index"]
+                for level in 0..depth:
+                    for index in 0..width:
+                        name := "$level/$index"
+                        graph.defaults[name] = true
+                        graph.normal_rev[name] = if level + 1 < depth:
+                            ["${level + 1}/$index", "${level + 1}/0", "root"]
+                        else:
+                            ["root"]
+                let (selected, pops, probes) = graph.selection({ "root": true }, [])
+                assert_equal(selected.len(), 1 + width * depth)
+                assert_equal(pops, selected.len())
+                assert_equal(probes, width * (3 * depth - 1))

@@ -1,0 +1,361 @@
+use pkg.doc_files.ToolError
+use pkg.lane_workspace.Workspace
+use pkg.spec_rules.{pattern, group}
+use pkg.change_check.prefix
+use std.encoding.Deserialize
+use std.text.r
+
+STAGES := ["hd_driver", "hd_check", "hd_wasm"]
+COMPILERS := ["hd_check", "hd_tir", "hd_mono", "hd_opt", "hd_wasm"]
+CONFORMANCE := "specification_conformance_passes_except_known_failures"
+
+@derive(Deserialize)
+pub struct Change:
+    pub status: string
+    pub path: string
+
+@derive(Debug, Eq)
+pub struct Step:
+    pub name: string
+    pub why: string
+    pub argv: List[string]
+    pub env: List[(string, string)] = []
+
+pub struct Plan:
+    pub touched: List[string]
+    pub selected: List[string]
+    pub steps: List[Step]
+
+struct Context:
+    paths: List[string]
+    live: List[string]
+    touched: Map[string, bool]
+    selected: Map[string, bool]
+    std: bool
+    cargo_root: bool
+    named: string
+    stages_done: bool
+    unit: Map[string, List[string]]
+
+fn names(values: Map[string, bool]) -> List[string]:
+    [for name in values.keys() => name].sorted()
+
+fn has(context: Context, expression: string) -> Result[bool, ToolError]:
+    regex := pattern(expression)?
+    .Ok(context.paths.any(fn(path): regex.is_match(*path)))
+
+fn captures(context: Context, expression: string) -> Result[List[string], ToolError]:
+    regex := pattern(expression)?
+    let mut values: Map[string, bool] = {}
+    for path in context.live:
+        match regex.captures(path):
+            .Some(found) => values[group(found, 1)] = true
+            .None => pass
+    .Ok(names(values))
+
+fn any_of(values: Map[string, bool], wanted: List[string]) -> bool:
+    wanted.any(fn(name): values.contains_key(*name))
+
+fn cargo(args: List[string]) -> List[string]:
+    ["cargo", "test", "-q", args...]
+
+fn add(
+    steps: &mut List[Step],
+    name: string,
+    why: string,
+    argv: List[string],
+    environment: List[(string, string)] = [],
+) -> void:
+    steps.push(Step { name, why, argv, env: environment })
+
+fn context(
+    changes: List[Change],
+    named: string,
+    workspace: Workspace,
+    stages_done: bool,
+) -> Result[Context, ToolError]:
+    paths := [for change in changes => change.path]
+    crate_path := pattern(r"^(crates/[^/]+)/(.+)$")?
+    cargo_path := pattern(r"^(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|\.cargo/)")?
+    let mut touched: Map[string, bool] = {}
+    for path in paths:
+        match crate_path.captures(path):
+            .Some(found) =>
+                match workspace.by_dir.get(group(found, 1)):
+                    .Some(name) =>
+                        if (
+                            workspace.defaults.contains_key(name)
+                            && !group(found, 2).ends_with(".md")
+                        ):
+                            touched[name] = true
+                    _ => pass
+            .None => pass
+    cargo_root := paths.any(fn(path): cargo_path.is_match(*path))
+    if cargo_root:
+        for name in workspace.defaults.keys():
+            touched[name] = true
+    std := paths.any(fn(path): path.starts_with("lib/std/"))
+    .Ok(
+        Context {
+            paths,
+            live: [for change in changes if change.status != "D" => change.path],
+            touched,
+            selected: workspace.select(touched, if std: ["hd_driver"] else: []),
+            std,
+            cargo_root,
+            named,
+            stages_done,
+            unit: workspace.unit,
+        }
+    )
+
+pub fn build(
+    changes: List[Change],
+    named: string,
+    workspace: Workspace,
+    stages_done: bool,
+    oxlint: string,
+    oxfmt: string,
+) -> Result[Plan, ToolError]:
+    ctx := context(changes, named, workspace, stages_done)?
+    let mut steps: List[Step] = []
+    crate_source := pattern(r"^crates/[^/]+/(src|tests)/")?
+    if ctx.paths.any(fn(path): !crate_source.is_match(*path)):
+        add(
+            &mut steps,
+            "spec_sync",
+            "a file outside crate sources changed",
+            [
+                "sh",
+                "-c",
+                "bash scripts/hd-tools.sh check-rule-citations && bash scripts/hd-tools.sh check-removed-forms",
+            ],
+        )
+    if has(ctx, r"\.(rs|ts)$|^scripts/cost-allowlist\.tsv$|^\.ast-grep/")?:
+        add(
+            &mut steps,
+            "cost",
+            ".rs, .ts, allowlist or ast-grep rules changed",
+            ["bash", "scripts/hd-tools.sh", "check-cost"],
+        )
+    files := ctx.live.filter(fn(path): path.ends_with(".ts") || path.ends_with(".js"))
+    if !files.is_empty():
+        why := "${files.len()} .ts/.js file(s) changed"
+        add(&mut steps, "oxlint", why, [oxlint, files...])
+        add(&mut steps, "oxfmt", why, [oxfmt, "--check", files...])
+    if has(ctx, r"\.rs$")? || ctx.cargo_root:
+        add(&mut steps, "fmt", ".rs files changed", ["cargo", "fmt", "--check"])
+        crates := names(ctx.selected)
+        if !crates.is_empty():
+            let mut arguments = ["cargo", "clippy", "-q"]
+            for name in crates:
+                arguments.extend(["-p", name])
+            arguments.extend(["--all-targets", "--", "-D", "warnings"])
+            add(
+                &mut steps,
+                "clippy",
+                "touched and their dependents: ${crates.join(" ")}",
+                arguments,
+            )
+    touched := names(ctx.selected)
+        .filter(
+            fn(name):
+                !STAGES.contains(name) && *name != "hd_command" && ctx.touched.contains_key(*name)
+        )
+    if !touched.is_empty():
+        let mut arguments: List[string] = []
+        for name in touched:
+            arguments.extend(["-p", name])
+        add(&mut steps, "crates", "touched: ${touched.join(" ")}", cargo(arguments))
+    if ctx.touched.contains_key("hd_cache"):
+        add(
+            &mut steps,
+            "hd_cache_disk",
+            "hd_cache touched: its disk tests need the disk feature",
+            cargo(["-p", "hd_cache", "--features", "disk", "--lib"]),
+        )
+    if ctx.selected.contains_key("hd_lint") && !ctx.touched.contains_key("hd_lint"):
+        add(
+            &mut steps,
+            "hd_lint",
+            "dependent whose tests observe checker output",
+            cargo(["-p", "hd_lint", "--test", "all"]),
+        )
+    if !ctx.stages_done:
+        for name in ["hd_check", "hd_wasm"]:
+            selected := ctx.selected.contains_key(name)
+            observer := if name == "hd_check":
+                any_of(ctx.selected, COMPILERS)
+            else:
+                ctx.selected.contains_key("hd_check")
+            if selected || observer:
+                label := if name == "hd_check": "check_stages" else: "wasm_stages"
+                why := if selected:
+                    "$name selected"
+                else:
+                    (if name == "hd_check":
+                        "a compiler stage selected: hd_check's baselines dump it"
+                    else:
+                        "hd_check selected: hd_wasm's baselines dump checked bodies")
+                add(
+                    &mut steps,
+                    label,
+                    why,
+                    cargo(
+                        [
+                            "-p",
+                            name,
+                            ctx.unit.get(name).unwrap_or(["--lib"])...,
+                            "--test",
+                            "stages",
+                        ],
+                    ),
+                )
+    if ctx.selected.contains_key("hd_driver"):
+        targets := captures(ctx, r"^crates/hd_driver/tests/(count_reasons)\.rs$")?
+        let mut arguments = ["-p", "hd_driver", ctx.unit.get("hd_driver").unwrap_or(["--lib"])...]
+        if !ctx.stages_done:
+            arguments.extend(["--test", "stages"])
+        for name in targets:
+            arguments.extend(["--test", name])
+        why := if ctx.stages_done:
+            "hd_driver selected (stages done by the caller)"
+        else:
+            "hd_driver selected"
+        add(&mut steps, "hd_driver", why, cargo(arguments))
+        if has(ctx, r"^crates/hd_driver/(tests|src)/analysis\.rs$")?:
+            add(
+                &mut steps,
+                "driver_analysis",
+                "hd_driver's analysis consumer or its tests changed",
+                cargo(["-p", "hd_driver", "--features", "analysis", "--test", "analysis"]),
+            )
+        modules := captures(ctx, r"^crates/hd_driver/tests/all/([^/.]+)(?:\.rs|/)")?
+        if !modules.is_empty():
+            add(
+                &mut steps,
+                "driver_all",
+                "changed test modules: ${modules.join(" ")}",
+                cargo(
+                    [
+                        "-p",
+                        "hd_driver",
+                        "--test",
+                        "all",
+                        "--",
+                        [for name in modules => "$name::"]...,
+                    ],
+                ),
+            )
+    if ctx.touched.contains_key("hd_command"):
+        add(&mut steps, "cli_lib", "hd_command touched", cargo(["-p", "hd_command", "--lib"]))
+    let mut filters = captures(ctx, r"^crates/hd_command/tests/all/([^/.]+)(?:\.rs|/)")?
+        .map(fn(name): "$name::")
+    metrics := has(ctx, r"^bench/metrics/(fixtures/|check-fixtures\.ts)")?
+    if metrics:
+        filters.push("metrics_fixtures")
+    if !filters.is_empty():
+        why := if metrics: "metrics fixtures changed" else: "changed test modules"
+        add(
+            &mut steps,
+            "cli_all",
+            why,
+            cargo(["-p", "hd_command", "--test", "all", "--", filters...]),
+        )
+    cli_cases := captures(ctx, r"^spec/conformance/cli/([^/]+)/")?
+    if !cli_cases.is_empty():
+        add(
+            &mut steps,
+            "cli_conf",
+            "${cli_cases.len()} changed cli case(s)",
+            cargo(["-p", "hd_command", "--test", "cli_conformance"]),
+            [("HD_CONFORMANCE_ONLY", cli_cases.join(","))],
+        )
+    if ctx.std && !ctx.touched.contains_key("hd_fmt"):
+        add(
+            &mut steps,
+            "std_fmt",
+            "lib/std changed",
+            cargo(["-p", "hd_fmt", "--test", "all", "--", "std_projection::"]),
+        )
+    let mut fixtures: Map[string, bool] = {}
+    fixture_name := pattern(r"([^/]+)\.hd$")?
+    for path in ctx.live:
+        if !path.starts_with("spec/conformance/") || !path.ends_with(".hd"):
+            continue
+        if path.starts_with("spec/conformance/cli/"):
+            continue
+        if ["lang", "std"].any(
+            fn(tier):
+                (
+                    path.starts_with("spec/conformance/$tier/trees/")
+                    || path.starts_with("spec/conformance/$tier/packages/")
+                )
+        ):
+            continue
+        match fixture_name.captures(path):
+            .Some(found) => fixtures[group(found, 1)] = true
+            .None => pass
+    cases := [ctx.named, names(fixtures)...].join(",")
+        .split(",")
+        .filter(fn(part): !part.is_empty() && *part != "none")
+        .join(",")
+    if !cases.is_empty():
+        arguments := cargo(
+            ["-p", "hd_driver", "--test", "conformance", CONFORMANCE, "--", "--exact"],
+        )
+        why := "${cases.split(",").len()} case(s): named plus changed fixtures"
+        only := [("HD_CONFORMANCE_ONLY", cases)]
+        add(&mut steps, "conf_dev", why, arguments, only)
+        add(&mut steps, "conf_checked", why, arguments, [only..., ("HD_CONFORMANCE_CHECKED", "1")])
+        add(
+            &mut steps,
+            "conf_opt",
+            why,
+            arguments,
+            [only..., ("HD_CONFORMANCE_PIPELINE", "optimized")],
+        )
+    if any_of(ctx.selected, COMPILERS) || ctx.std:
+        add(
+            &mut steps,
+            "std_rt",
+            "a compiler crate is selected or lib/std changed",
+            cargo(
+                [
+                    "-p",
+                    "hd_driver",
+                    "--test",
+                    "conformance",
+                    "--",
+                    "--exact",
+                    "std_runtime_modules_pass_their_hd_tests_on_the_linear_backend",
+                ],
+            ),
+            [("HD_CONFORMANCE_ONLY", "std")],
+        )
+    .Ok(Plan { touched: names(ctx.touched), selected: names(ctx.selected), steps })
+
+# Match the old plan's fixed-width display, which counts JS UTF-16 units.
+fn clip(text: string, maximum: usize) -> string:
+    let units: usize = 0
+    for character in text.chars():
+        units += if character.to_u32() > 65535: 2 else: 1
+        if units > maximum:
+            return prefix(text, maximum - 3) + "..."
+    text
+
+pub fn display(range: string, count: usize, plan: Plan) -> string:
+    touched := if plan.touched.is_empty(): "none" else: plan.touched.join(" ")
+    selected := if plan.selected.is_empty(): "none" else: plan.selected.join(" ")
+    let mut lines = [
+        """plan for $range: $count changed file(s)
+touched:  $touched
+selected: $selected""",
+    ]
+    for entry in plan.steps:
+        padding := " ".repeat(if entry.name.len() < 14: 14 - entry.name.len() else: 0)
+        environment := [for (key, value) in entry.env => "$key=${clip(value, 60)}"]
+        arguments := [for argument in entry.argv => clip(argument, 120)]
+        lines.push("${entry.name}$padding ${entry.why}")
+        lines.push("               ${[environment..., arguments...].join(" ")}")
+    lines.join("\n") + "\n"
