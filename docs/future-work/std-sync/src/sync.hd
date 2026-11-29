@@ -1,0 +1,199 @@
+# Proposed `std.sync` additions (docs/future-work/STD_SYNC.md): a cell set
+# once, a lazy cell, two locks and atomics. Bodies are stubs. In std each
+# type keeps its state in `std.rt.UnsafeCell` fields (question 2), which
+# give it no marker by structure, so std writes these, which a package
+# cannot (sealed markers):
+#
+#     impl[T < ?Copy & Send & Sync] Send for OnceLock[T]
+#     impl[T < ?Copy & Send & Sync] Sync for OnceLock[T]
+#     impl[T < ?Copy & Send] Send for Mutex[T]
+#     impl[T < ?Copy & Send] Sync for Mutex[T]
+#     impl[T < ?Copy & Send & Sync] Send for RwLock[T]
+#     impl[T < ?Copy & Send & Sync] Sync for RwLock[T]
+#     impl[T < AtomicValue] Send for Atomic[T]
+#     impl[T < AtomicValue] Sync for Atomic[T]
+#
+# `LazyLock[T]` gets none: it keeps a function value, which is never
+# `Send` (fn.crossing.fn-value). The placeholder `usize` fields below make
+# the package's own types `Send` and `Sync` by structure instead.
+use std.meta.Send
+
+## A value set at most once, then read in place. `get_or_init` runs its closure once, however many threads call it.
+pub struct OnceLock[T < ?Copy]:
+    cell: usize
+
+impl[T < ?Copy] !Copy for OnceLock[T]
+
+impl[T < ?Copy & Send] OnceLock[T]:
+    ## An empty cell.
+    pub fn new() -> OnceLock[T]:
+        panic("todo")
+
+    ## The value, once a `set` or `get_or_init` stored one; it never changes after.
+    pub fn get(&self) -> (&T)?:
+        panic("todo")
+
+    ## Stores `value` when the cell is empty; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+    pub fn set(&self, value: T) -> Result[void, T]:
+        panic("todo")
+
+    ## The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+    pub fn get_or_init(&self, init: fn() -> T + Send) -> &T:
+        panic("todo")
+
+    ## The value, if one was stored.
+    pub fn into_inner(self) -> T?:
+        panic("todo")
+
+## A value that `init` makes on the first `get`. One thread only: its function value is not `Send`.
+pub struct LazyLock[T < ?Copy]:
+    cell: usize
+
+impl[T < ?Copy] !Copy for LazyLock[T]
+
+impl[T < ?Copy] LazyLock[T]:
+    ## A cell whose first `get` calls `init`.
+    pub fn new(init: fn() -> T) -> LazyLock[T]:
+        panic("todo")
+
+    ## The value, made by `init` on the first call.
+    pub fn get(&self) -> &T:
+        panic("todo")
+
+## A `T` that one thread at a time reads and writes, inside `lock`.
+pub struct Mutex[T < ?Copy]:
+    cell: usize
+
+impl[T < ?Copy] !Copy for Mutex[T]
+
+impl[T < ?Copy & Send] Mutex[T]:
+    ## A mutex that owns `value`; a buffer `value` shares is copied first, so only the mutex holds it.
+    pub fn new(value: T) -> Mutex[T]:
+        panic("todo")
+
+    ## Waits until no other thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+    pub fn lock[R < ?Copy & Send](&self, body: fn(&mut T) -> R + Send) -> R:
+        panic("todo")
+
+    ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+    pub fn try_lock[R < ?Copy & Send](&self, body: fn(&mut T) -> R + Send) -> R?:
+        panic("todo")
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    pub fn get_mut(&mut self) -> &mut T:
+        panic("todo")
+
+    ## The value, with no lock.
+    pub fn into_inner(self) -> T:
+        panic("todo")
+
+## A `T` that many threads read at once, or one thread writes.
+pub struct RwLock[T < ?Copy]:
+    cell: usize
+
+impl[T < ?Copy] !Copy for RwLock[T]
+
+impl[T < ?Copy & Send] RwLock[T]:
+    ## A lock that owns `value`.
+    pub fn new(value: T) -> RwLock[T]:
+        panic("todo")
+
+    ## Waits until no thread writes, then calls `body` with the value; other readers run at the same time.
+    pub fn read[R < ?Copy & Send](&self, body: fn(&T) -> R + Send) -> R:
+        panic("todo")
+
+    ## Waits until no thread reads or writes, then calls `body` with the value.
+    pub fn write[R < ?Copy & Send](&self, body: fn(&mut T) -> R + Send) -> R:
+        panic("todo")
+
+    ## The value, with no lock.
+    pub fn into_inner(self) -> T:
+        panic("todo")
+
+## A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: std implements it.
+pub trait AtomicValue < Copy
+
+impl AtomicValue for bool
+
+impl AtomicValue for i32
+
+impl AtomicValue for u32
+
+impl AtomicValue for i64
+
+impl AtomicValue for u64
+
+impl AtomicValue for usize
+
+## An `AtomicValue` that is an integer.
+pub trait AtomicInt < AtomicValue
+
+impl AtomicInt for i32
+
+impl AtomicInt for u32
+
+impl AtomicInt for i64
+
+impl AtomicInt for u64
+
+impl AtomicInt for usize
+
+## A `T` that threads read and change in one step each. Every operation is sequentially consistent.
+pub struct Atomic[T < AtomicValue]:
+    cell: usize
+
+impl[T < AtomicValue] !Copy for Atomic[T]
+
+impl[T < AtomicValue] Atomic[T]:
+    ## An atomic that holds `value`.
+    pub fn new(value: T) -> Atomic[T]:
+        panic("todo")
+
+    ## The value now.
+    pub fn load(&self) -> T:
+        panic("todo")
+
+    ## Writes `value`.
+    pub fn store(&self, value: T) -> void:
+        panic("todo")
+
+    ## Writes `value` and returns the value before.
+    pub fn swap(&self, value: T) -> T:
+        panic("todo")
+
+    ## Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+    pub fn compare_exchange(&self, current: T, new: T) -> Result[T, T]:
+        panic("todo")
+
+    ## Bitwise `&` with `value` (logical for `bool`); returns the value before.
+    pub fn fetch_and(&self, value: T) -> T:
+        panic("todo")
+
+    ## Bitwise `|` with `value` (logical for `bool`); returns the value before.
+    pub fn fetch_or(&self, value: T) -> T:
+        panic("todo")
+
+    ## Bitwise `^` with `value` (logical for `bool`); returns the value before.
+    pub fn fetch_xor(&self, value: T) -> T:
+        panic("todo")
+
+    ## The value, with no other holder left.
+    pub fn into_inner(self) -> T:
+        panic("todo")
+
+impl[T < AtomicInt] Atomic[T]:
+    ## Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+    pub fn fetch_add(&self, value: T) -> T:
+        panic("todo")
+
+    ## Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+    pub fn fetch_sub(&self, value: T) -> T:
+        panic("todo")
+
+    ## Stores the larger of the value and `value`; returns the value before.
+    pub fn fetch_max(&self, value: T) -> T:
+        panic("todo")
+
+    ## Stores the smaller of the value and `value`; returns the value before.
+    pub fn fetch_min(&self, value: T) -> T:
+        panic("todo")

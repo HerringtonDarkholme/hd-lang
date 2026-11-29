@@ -1,0 +1,229 @@
+# Usage of every proposed item, each a realistic task. `hd check --tests`
+# checks them; running needs the real std, since the types here are stubs.
+use std.host.{Env, env}
+use std.num.Integer
+use std.regex.Regex
+use std.thread.{Scope, scope}
+use pkg.sync.{Atomic, LazyLock, Mutex, OnceLock, RwLock}
+
+# ---- Global state: a top-level `:=` binding, made before `main` ----
+
+## Limits every worker reads. Numbers only, so it is `Sync` and a thread may read it in place.
+pub struct Limits:
+    pub max_jobs: u32
+    pub max_line: usize
+
+# Set once by `main` from the environment, then read by every thread.
+LIMITS := OnceLock::[Limits]::new()
+
+# Requests served, by every thread of the program.
+SERVED := Atomic::[u64]::new(0)
+
+# Pages seen, by name. A `Mutex` may hold counted data: `lock` makes what crosses in or out unique.
+SEEN := Mutex::[Map[string, u32]]::new({})
+
+# A single-threaded tool's pattern, compiled on first use. A thread that reached it would be an error: `crossing-top-level-binding`.
+NUMBER := LazyLock::new(fn() -> Regex: Regex::new("[0-9]+").expect("valid pattern"))
+
+## Reads the limits once; a second call keeps the first value.
+pub fn configure() -> Limits $ Env:
+    jobs := env("JOBS").and_then(fn(text: string) -> u32?: text.parse::[u32]().ok()).unwrap_or(4)
+    _ := LIMITS.set(Limits { max_jobs: jobs, max_line: 4096 })
+    limits()
+
+## The limits, or the defaults when `configure` never ran (a library, a test).
+pub fn limits() -> Limits:
+    *LIMITS.get_or_init(fn() -> Limits: Limits { max_jobs: 4, max_line: 4096 })
+
+## Whether `configure` ran: `get` reads without waiting.
+pub fn configured() -> bool:
+    LIMITS.get().is_some()
+
+## Counts a request and a visit to `page`; the lock body returns the visit count.
+pub fn visit(page: string) -> u32:
+    _ := SERVED.fetch_add(1)
+    SEEN.lock(fn(pages: &mut Map[string, u32]) -> u32:
+        count := pages.get_or_insert(page, 0)
+        *count += 1
+        *count
+    )
+
+## The numbers in `line`, with the shared pattern.
+pub fn numbers(line: string) -> usize:
+    NUMBER.get().find_all(line).len()
+
+# ---- Scoped threads: count words in parallel ----
+
+## Word counts of `chunks`, one thread per chunk, merged under one lock.
+pub fn word_counts(chunks: List[List[string]]) -> Map[string, usize]:
+    let mut totals = Mutex::[Map[string, usize]]::new({})
+    words := Atomic::[usize]::new(0)
+    shared := &totals
+    seen := &words
+    scope(fn(s: &mut Scope) -> void:
+        for chunk in chunks:
+            _ := s.spawn(fn() -> void:
+                let mut local: Map[string, usize] = {}
+                for line in chunk:
+                    for word in line.split_whitespace():
+                        *local.get_or_insert(word, 0) += 1
+                        _ := seen.fetch_add(1)
+                # One lock per thread, not per word: `local` moves in.
+                shared.lock(
+                    fn(all: &mut Map[string, usize]) -> void:
+                        for (word, n) in local.entries():
+                            *all.get_or_insert(word, 0) += n
+                )
+            )
+    )
+    if words.into_inner() < totals.get_mut().len():
+        panic("a word was counted twice")
+    totals.into_inner()
+
+# ---- A flag and a winner: stop every thread once one finds a match ----
+
+## The first chunk index that holds `needle`, searched in parallel; the others stop early.
+pub fn find_first(chunks: List[List[string]], needle: string) -> usize?:
+    found := Atomic::[bool]::new(false)
+    winner := Atomic::[usize]::new(usize::max_value())
+    longest := Atomic::[usize]::new(0)
+    flag := &found
+    first := &winner
+    width := &longest
+    scope(fn(s: &mut Scope) -> void:
+        for (index, chunk) in chunks.enumerate():
+            _ := s.spawn(fn() -> void:
+                for line in chunk:
+                    if flag.load():
+                        return
+                    _ := width.fetch_max(line.len())
+                    if line.contains(needle):
+                        # The lowest index wins, whichever thread gets here first.
+                        _ := first.fetch_min(index)
+                        flag.store(true)
+                        return
+            )
+    )
+    if longest.load() > limits().max_line:
+        return .None
+    at := winner.load()
+    if at == usize::max_value(): .None else: .Some(at)
+
+# ---- Atomics as a small state machine and a bit set ----
+
+# A job's states, as one `u32`.
+IDLE := u32(0)
+RUNNING := u32(1)
+
+# Flags for a log shipper, one bit each.
+DIRTY := u32(1)
+FLUSHING := u32(2)
+
+## Claims the job: only the caller that sees `IDLE` starts it.
+pub fn try_start(state: &Atomic[u32]) -> bool:
+    state.compare_exchange(IDLE, RUNNING).is_ok()
+
+## Marks the buffer dirty, starts a flush when none runs, and returns whether this caller flushes.
+pub fn mark_dirty(flags: &Atomic[u32]) -> bool:
+    before := flags.fetch_or(DIRTY | FLUSHING)
+    (before & FLUSHING) == 0
+
+## Ends a flush: clears both bits, and says whether a write came in meanwhile.
+pub fn flushed(flags: &Atomic[u32]) -> bool:
+    before := flags.fetch_and(~(DIRTY | FLUSHING))
+    _ := flags.fetch_xor(0)
+    (before & DIRTY) != 0
+
+## Takes the requests counted since the last report, and starts again from zero.
+pub fn take_served() -> u64:
+    SERVED.swap(0)
+
+## Gives back `n` reserved slots of a pool.
+pub fn release(slots: &Atomic[i64], n: i64) -> i64:
+    slots.fetch_sub(n) - n
+
+# ---- A lock others skip when busy, and a read-mostly table ----
+
+## Flushes the buffered lines unless another thread is flushing; returns how many it wrote.
+pub fn flush_if_idle(buffer: &Mutex[List[string]]) -> usize?:
+    buffer.try_lock(fn(lines: &mut List[string]) -> usize:
+        n := lines.len()
+        lines.clear()
+        n
+    )
+
+## Alert thresholds: read by every request, replaced by a reload.
+pub struct Thresholds:
+    pub warn_ms: u64
+    pub fail_ms: u64
+
+## The level of a request that took `ms`, read under a shared lock.
+pub fn level(table: &RwLock[Thresholds], ms: u64) -> string:
+    table.read(fn(t: &Thresholds) -> string:
+        if ms >= t.fail_ms: "fail" else if ms >= t.warn_ms: "warn" else: "ok"
+    )
+
+## Replaces the thresholds; readers see the old or the new pair, never a mix.
+pub fn reload(table: &RwLock[Thresholds], next: Thresholds) -> Thresholds:
+    table.write(fn(t: &mut Thresholds) -> Thresholds:
+        before := *t
+        *t = next
+        before
+    )
+
+## A reload test's last step: no other holder is left.
+pub fn final_thresholds(table: RwLock[Thresholds]) -> Thresholds:
+    table.into_inner()
+
+## The value a cell ended with, when the cell is a local.
+pub fn settled(cell: OnceLock[Limits]) -> u32:
+    cell.into_inner().map(fn(l: Limits) -> u32: l.max_jobs).unwrap_or(0)
+
+tests:
+    use std.testing.{assert, assert_equal, it}
+
+    it("each case starts with fresh globals"):
+        assert_equal(take_served(), 0)
+        _ := visit("/a")
+        assert_equal(visit("/a"), 2)
+        assert_equal(take_served(), 2)
+
+    it("the first chunk with a match wins"):
+        chunks := [["a b", "c"], ["needle here"], ["x needle"]]
+        assert_equal(find_first(chunks, "needle"), .Some(1))
+
+    it("words are counted across threads"):
+        counts := word_counts([["a b a"], ["b c"]])
+        assert_equal(counts.get("a"), .Some(2))
+
+    it("one caller claims a job"):
+        state := Atomic::new(IDLE)
+        assert(try_start(&state))
+        assert(!try_start(&state))
+
+    it("a flush is started once"):
+        flags := Atomic::new(u32(0))
+        assert(mark_dirty(&flags))
+        assert(!mark_dirty(&flags))
+        assert(flushed(&flags))
+
+    it("slots come back"):
+        slots := Atomic::new(+10)
+        assert_equal(release(&slots, 3), 7)
+
+    it("a busy buffer is skipped"):
+        buffer := Mutex::new(["x", "y"])
+        assert_equal(flush_if_idle(&buffer), .Some(2))
+
+    it("a reload swaps the pair"):
+        table := RwLock::new(Thresholds { warn_ms: 100, fail_ms: 1000 })
+        assert_equal(level(&table, 150), "warn")
+        old := reload(&table, Thresholds { warn_ms: 200, fail_ms: 2000 })
+        assert_equal(old.warn_ms, 100)
+        assert_equal(final_thresholds(table).fail_ms, 2000)
+
+    it("limits fall back to the defaults"):
+        assert(!configured())
+        assert_equal(limits().max_jobs, 4)
+        assert_equal(settled(OnceLock::new()), 0)
+        assert_equal(numbers("a1 b22"), 2)
