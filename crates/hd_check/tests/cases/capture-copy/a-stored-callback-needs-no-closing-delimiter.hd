@@ -1,0 +1,6 @@
+# @dump: diagnostics fixed
+# expected: a typed stored callback copies the referent and reborrows it without changing later uses
+fn read(point: &i32) -> void:
+    let callback: fn() -> i32 = fn() -> i32: *point
+    _ := callback()
+    _ := *point

@@ -65,6 +65,11 @@ impl CaptureFixQueries {
     }
 
     #[must_use]
+    pub fn copy_name(&self, site: hd_base::NodeIdx, local: hd_base::LocalId) -> String {
+        self.0.copy_name(site, local)
+    }
+
+    #[must_use]
     pub fn parameter_name(
         &self,
         function: hd_base::Symbol,

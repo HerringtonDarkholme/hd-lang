@@ -1,0 +1,6 @@
+# @dump: diagnostics fixed
+# expected: a keyword-shaped captured name is borrowed inside the closure with its raw spelling
+fn enqueue(callback: fn() -> i32) -> void:
+    pass
+fn read(`type`: &i32) -> void:
+    enqueue(fn() -> i32: *`type`)

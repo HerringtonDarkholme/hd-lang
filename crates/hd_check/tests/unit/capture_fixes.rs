@@ -102,3 +102,49 @@ fn non_declarations_and_missing_parameters_do_not_direct_an_edit() {
         );
     });
 }
+
+#[test]
+fn copy_names_skip_body_identifiers_with_linear_width_and_collision_depth() {
+    with_checker(|checker| {
+        let names = checker.cx().names;
+        for depth in [1, 20] {
+            let mut cold_counts = Vec::new();
+            for width in [100, 1000] {
+                let mut text = String::new();
+                let mut collision_bytes = 0;
+                for site in 0..width {
+                    for level in 0..depth {
+                        let word = format!("captured{site}_0{}", "_".repeat(level));
+                        collision_bytes += word.len() as u64;
+                        writeln!(text, "{word} := +0").unwrap();
+                    }
+                }
+                let parsed = hd_syntax::parse(text.as_bytes());
+                assert!(parsed.diagnostics.is_empty());
+                let source = Src {
+                    parse: &parsed,
+                    text: &text,
+                    file: hd_base::FileId::from_raw(0),
+                };
+                let (queries, cold) = hd_check::work::count_scan_work(|| {
+                    CaptureFixQueries::new(source, &ModuleScope::default(), names)
+                });
+                let ((), binding_work) = hd_check::work::count_scan_work(|| {
+                    for site in 0..width {
+                        let got = queries.copy_name(
+                            hd_base::NodeIdx::from_raw(site),
+                            hd_base::LocalId::from_raw(0),
+                        );
+                        assert_eq!(got, format!("captured{site}_0{}", "_".repeat(depth)));
+                    }
+                });
+                assert_eq!(
+                    binding_work, collision_bytes,
+                    "each occupied candidate is visited once"
+                );
+                cold_counts.push(cold);
+            }
+            assert!(cold_counts[1] <= 10 * cold_counts[0], "{cold_counts:?}");
+        }
+    });
+}

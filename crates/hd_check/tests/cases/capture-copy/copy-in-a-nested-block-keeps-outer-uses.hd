@@ -1,0 +1,9 @@
+# @dump: diagnostics fixed
+# expected: copying the referent repairs resolved uses without changing shadowed bindings
+fn enqueue(callback: fn() -> i32) -> void:
+    pass
+fn read(point: &i32) -> void:
+    if true:
+        enqueue(fn() -> i32: *point)
+        _ := *point
+    _ := *point

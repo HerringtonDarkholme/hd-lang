@@ -1,0 +1,15 @@
+# @dump: stdout wat
+# @build: wasmtime dev | wasmtime checked | wasmtime release
+# expected: 7 in every build; a body-local reference reads the owned capture
+fn enqueue(callback: fn() -> i32) -> i32:
+    callback()
+fn read(point: &i32) -> i32:
+    # subject
+    captured0 := *point
+    enqueue(fn() -> i32:
+        point := &captured0
+        *point + (*point + 1)
+    )
+pub fn main() -> void $ Console:
+    value := +3
+    println(read(&value))

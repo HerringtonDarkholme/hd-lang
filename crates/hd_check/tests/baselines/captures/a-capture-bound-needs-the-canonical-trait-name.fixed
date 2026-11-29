@@ -6,7 +6,10 @@ main.hd:9: fn with_value(callback: impl Fn() -> i32) -> i32:
 -- check
 no diagnostics
 -- fix 2
-main.hd:12:     point := *point
-main.hd:13:     with_value(fn() -> i32: point.x)
+main.hd:12:     captured29_0 := *point
+main.hd:13:     with_value(fn() -> i32:
+main.hd:14:         point := &captured29_0
+main.hd:15:         point.x
+main.hd:16:     )
 -- check
 no diagnostics

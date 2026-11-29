@@ -1,0 +1,10 @@
+# @dump: diagnostics fixed
+# expected: a fresh owned capture with a body-local reference preserves names and source suites
+fn enqueue(callback: fn() -> i32) -> void:
+    pass
+fn read(point: &i32) -> void:
+    enqueue(fn() -> i32: *point + (*point + 1))
+    _ := *point
+fn later() -> i32:
+    captured22_0 := +9
+    captured22_0

@@ -4,4 +4,6 @@ error: main.hd:15:16: local-reference-escapes: a local reference never escapes t
     edit main.hd:8:25 199..210: "impl CaptureFn0[(), i32, $()]"
     edit main.hd:3:18 147..147: "\nuse std.ops.Fn as CaptureFn0"
   fix (suggestion): capture a copy of `*point`
-    edit main.hd:15:5 349..349: "point := *point\n    "
+    edit main.hd:15:5 349..349: "captured44_0 := *point\n    "
+    edit main.hd:15:28 372..373: "\n        point := &captured44_0\n        "
+    edit main.hd:15:36 380..380: "\n    "

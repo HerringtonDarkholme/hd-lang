@@ -4,7 +4,10 @@ main.hd:11: fn `type`(callback: impl `if`[(), i32, $()]) -> i32:
 -- check
 no diagnostics
 -- fix 2
-main.hd:15:     point := *point
-main.hd:16:     `type`(fn() -> i32: point.x)
+main.hd:15:     captured33_0 := *point
+main.hd:16:     `type`(fn() -> i32:
+main.hd:17:         point := &captured33_0
+main.hd:18:         point.x
+main.hd:19:     )
 -- check
 no diagnostics

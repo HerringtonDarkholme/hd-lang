@@ -6,7 +6,10 @@ main.hd:11: fn enqueue(callback: impl CaptureFn0[(i32,), i32, $()]) -> void:
 -- check
 no diagnostics
 -- fix 2
-main.hd:13:     point := *point
-main.hd:14:     enqueue(fn(value) -> i32: point.x + value)
+main.hd:13:     captured31_0 := *point
+main.hd:14:     enqueue(fn(value) -> i32:
+main.hd:15:         point := &captured31_0
+main.hd:16:         point.x + value
+main.hd:17:     )
 -- check
 no diagnostics
