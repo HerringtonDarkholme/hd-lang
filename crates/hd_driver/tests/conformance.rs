@@ -2437,6 +2437,31 @@ fn scenarios_that_replace_execution_drive_or_stay_unsupported() {
     );
 }
 
+/// A checked dev link stores each unit and, taking it again, emits it
+/// again and compares (`hd_wasm::UnitStore::verify`): the unit must be a
+/// fixed function of its key. Both cases hold the same `depth`, whose
+/// lifted `walk` instance keeps the sibling `down`'s parameter, so the
+/// second case takes the first one's units. The checked report names that
+/// parameter by its owner's path, not its program-local id, which the two
+/// programs number apart (`--all-features`, as CI builds it).
+#[test]
+fn a_lifted_instance_unit_stored_by_one_program_is_emitted_again_alike() {
+    let store = new_store();
+    let paths = [
+        "lang/functions/closure-types/closures-in-generic-local-functions-beside-a-sibling-have-their-own-types.hd",
+        "lang/functions/declarations/generic-local-recursion-through-closure.hd",
+    ];
+    for (i, path) in paths.into_iter().enumerate() {
+        let case = suite_case(path, 960 + i);
+        let fixture = Fixture {
+            checked: true,
+            ..fixture(&case).expect("suite fixture")
+        };
+        let verdict = runtime_case(&case, &fixture, &store, (1 << 40) + 960 + i);
+        assert_eq!(verdict, Verdict::Pass, "{path}");
+    }
+}
+
 /// A case of the suite's own fixture `path`, for the runner's own tests.
 fn suite_case(path: &str, serial: usize) -> Case {
     Case {

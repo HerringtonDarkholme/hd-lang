@@ -1061,8 +1061,11 @@ fn name_into(
         // `types.generic.const.display`.
         TyData::Const(v) => out.push_str(&v.literal(|p| env.const_text(p))),
         TyData::Poison => out.push_str("{poison}"),
+        // By its owner's path, not its program-local id: a lifted local
+        // function's instance keeps a sibling's parameter
+        // ([`lifted_args`]), and a stored unit names it (#2423).
         TyData::Param(p) => {
-            let _ = write!(out, "T{}@{}", p.index, p.owner.raw());
+            let _ = write!(out, "T{}@{}", p.index, def_name(env, printed, p.owner));
         }
         TyData::Infer(v) => {
             let _ = write!(out, "?{}", v.raw());
