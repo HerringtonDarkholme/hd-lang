@@ -5084,10 +5084,11 @@ impl Ck<'_, '_> {
 
     /// The bounds of the impl that supplies a selected inherent method,
     /// at the call `n` (`names.method-lookup.inherent.bounds`). Lookup
-    /// proved each bound whose type it knew, so only a bound on a type
-    /// that still holds inference variables is required here, and it waits
-    /// for the end of the body: in `[1.5, 0.5].sorted()` the element class
-    /// settles to `f64` only then, and fails `impl[T < Ord] List[T]`.
+    /// may leave a bound open before the call's arguments settle its type.
+    /// Require every selected impl bound after argument inference: a type
+    /// resolved by those arguments was not necessarily proved by lookup.
+    /// Goals still open wait for the end of the body, as in
+    /// `[1.5, 0.5].sorted()` settling to `f64` against `impl[T < Ord] List[T]`.
     pub(crate) fn impl_bounds_of(
         &mut self,
         impl_def: DefId,
@@ -5105,9 +5106,6 @@ impl Ck<'_, '_> {
                 continue;
             }
             let arg = self.infer.resolve(pool, arg);
-            if !pool.has_infer(arg) {
-                continue;
-            }
             let traits = g
                 .bounds
                 .iter()

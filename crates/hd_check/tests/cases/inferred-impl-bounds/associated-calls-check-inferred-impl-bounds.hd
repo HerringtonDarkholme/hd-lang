@@ -1,0 +1,53 @@
+# @dump: diagnostics
+# @build: dev | checked | release
+# The selected impl's bounds remain obligations after call arguments settle.
+use std.num.Integer
+
+struct B[T < Integer]:
+    v: T
+
+impl[T < Integer] B[T]:
+    fn new(v: T) -> B[T]:
+        B::[T] { v: v }
+
+fn unused() -> void:
+    _ := B::new("x")
+
+fn used() -> string:
+    value := B::new("x")
+    value.v
+
+fn generic[T](value: T) -> void:
+    _ := B::new(value)
+
+fn written() -> void:
+    _ := B::[string]::new("x")
+
+fn valid[T < Integer](value: T) -> B[T]:
+    B::new(value)
+
+fn concrete() -> B[i32]:
+    B::new(1i32)
+
+trait For[A]:
+    pass
+
+struct Key:
+    pass
+
+impl For[i32] for Key:
+    pass
+
+struct Pair[T, U]:
+    key: T
+    value: U
+
+impl[T < For[U], U] Pair[T, U]:
+    fn new(key: T, value: U) -> Pair[T, U]:
+        Pair::[T, U] { key, value }
+
+fn dependent_bad() -> void:
+    _ := Pair::new(Key {}, "x")
+
+fn dependent_good() -> Pair[Key, i32]:
+    Pair::new(Key {}, 1i32)
