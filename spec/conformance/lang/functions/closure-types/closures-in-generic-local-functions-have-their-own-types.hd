@@ -1,0 +1,37 @@
+# test: closures in generic local functions, nested ones and ones inside a generic method, have their own types and pass `Fn` bounds
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: a:2 1:2 [q 7 e](q)<9 q>[2.5 7 e](2.5)<9 2.5>
+use std.ops.{Fn, FnMut}
+
+fn identity[F < Fn() -> string](value: F) -> F:
+    value
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+struct Shelf[T]:
+    item: T
+
+impl[T < Display & 'static] Shelf[T]:
+    fn show[U < Display & 'static](self, extra: U) -> string:
+        fn both[V < Display & 'static](v: V, t: T, u: U) -> string:
+            fn deep[W < Display & 'static](w: W, v: V) -> string:
+                c := identity(fn(): "<$w $v>")
+                apply(c)
+            c := identity(fn(): "[$v $t $u]")
+            g := fn(): "($v)"
+            apply(c) + apply(g) + deep(+9, v)
+        both("q", self.item, extra) + both(2.5, self.item, extra)
+
+pub fn main() -> void $ Console:
+    fn local[T < Display & 'static](x: T) -> string:
+        let mut count = 0
+        bump := fn(): count += 1
+        fn run[F < FnMut() -> void](mut f: F) -> void:
+            f()
+        run(bump)
+        run(bump)
+        kept := identity(fn(): "$x:$count")
+        apply(kept)
+    s := Shelf { item: +7 }
+    println("${local("a")} ${local(+1)} ${s.show("e")}")

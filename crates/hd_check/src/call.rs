@@ -1891,16 +1891,12 @@ impl Ck<'_, '_> {
     /// parameter whose bound gives it signature `sig` (`fn.closure.own-type`):
     /// the closure of its sub-body at the arguments of the instance that
     /// makes it ([`Self::closure_args`]), with its captures' types and
-    /// whether it changes one (`fn.trait.read-only`), in every body kind.
-    /// `None` keeps `sig` for a closure the bound's signature had to adapt
-    /// (a `Coerce`), one in a generic local function, whose code is the
-    /// lifted function's, and one that changes a capture where `read_only`
-    /// asks `Fn`, which `not-writable` reports.
+    /// whether it changes one (`fn.trait.read-only`), in every body kind and
+    /// in generic local functions. `None` keeps `sig` for a closure the
+    /// bound's signature had to adapt (a `Coerce`), and one that changes a
+    /// capture where `read_only` asks `Fn`, which `not-writable` reports.
     /// Cost: one pass over its captures and the item's generics.
     pub(crate) fn closure_type(&mut self, r: Ref, sig: Ty, read_only: bool) -> Option<Ty> {
-        if self.generic_local_depth > 0 {
-            return None;
-        }
         // A suspending closure's frame, and a result that borrows from the
         // captures, would outlive the value a call passes by its image.
         let pool = self.pool();
@@ -1942,8 +1938,12 @@ impl Ck<'_, '_> {
     /// The arguments of the instance whose code a closure literal checked
     /// here is, as collection keys it: the generics owner's parameters as
     /// its own instance's arguments (a default's owner, as
-    /// `hd_mono::ProgramEnv::generics_owner` says).
-    /// Cost: O(the owner's generics).
+    /// `hd_mono::ProgramEnv::generics_owner` says), then, inside a generic
+    /// local function, the owner's parameters through the innermost such
+    /// function's own, as `hd_mono::lifted_args` keys the lifted function's
+    /// instance. Inner functions number their parameters after the outer
+    /// ones', so the innermost one's last parameter ends the list.
+    /// Cost: O(the owner's generics and the local functions' parameters).
     fn closure_args(&self) -> TyList {
         let (pool, lookup, owner) = (self.pool(), self.cx.lookup, self.gen_owner);
         let param = |owner: DefId, index: usize| {
@@ -1965,7 +1965,11 @@ impl Ck<'_, '_> {
         let declared = it.map_or(0, |it| {
             it.sig().map_or(it.generics.len(), |s| s.generics.len())
         });
-        out.extend((0..declared).map(|i| param(owner, i)));
+        let local = self
+            .generic_sources
+            .last()
+            .map_or(0, |g| usize::from(g.first) + g.params.len());
+        out.extend((0..declared.max(local)).map(|i| param(owner, i)));
         pool.list(&out)
     }
 

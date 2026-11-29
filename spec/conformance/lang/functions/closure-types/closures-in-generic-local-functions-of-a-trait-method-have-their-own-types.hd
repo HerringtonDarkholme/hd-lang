@@ -1,0 +1,32 @@
+# test: closures in a generic local function of a trait default method, one with an `impl Trait` parameter, and in a generic local function's parameter default have their own types
+# Spec 07 Closure Types: fn.closure.own-type.
+# expect-stdout: {4 1.5 rex}{w 4 rex} 1d zd
+use std.ops.Fn
+
+fn identity[F < Fn() -> string](value: F) -> F:
+    value
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+trait Named:
+    fn name(self) -> string
+
+    fn shout[U < Display & 'static](self, u: U) -> string:
+        fn wrap[V < Display & 'static](v: V, x: impl Display & 'static, n: string) -> string:
+            c := identity(fn(): "{$v $x $n}")
+            apply(c)
+        wrap(u, 1.5, self.name()) + wrap("w", u, self.name())
+
+struct Dog:
+    tag: string
+
+impl Named for Dog:
+    fn name(self) -> string:
+        self.tag
+
+pub fn main() -> void $ Console:
+    fn dflt[T < Display & 'static](x: T, s: string = apply(identity(fn(): "d"))) -> string:
+        "$x$s"
+    d := Dog { tag: "rex" }
+    println("${d.shout(+4)} ${dflt(1)} ${dflt("z")}")
