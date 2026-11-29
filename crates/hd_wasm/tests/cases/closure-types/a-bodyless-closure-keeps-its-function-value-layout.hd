@@ -1,0 +1,8 @@
+# @dump: wat
+# @helper: app/main/erase
+# @build: v8 release | wasmtime release
+# Hand-built bodyless closure-to-fn fixture (#2441).
+# The unavailable capture image already uses the signature's Fn layout:
+# return its function reference unchanged, without allocating an image.
+fn erase(callback: fn(i32) -> i32) -> fn(i32) -> i32:
+    callback
