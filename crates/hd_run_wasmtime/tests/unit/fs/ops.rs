@@ -131,7 +131,7 @@ mod tests {
         let mut expected = Enc::default();
         expected.leb(0).leb(1).str(&link).leb(2).leb(2);
         crate::fs::test_support::modified(&mut expected, &link);
-        assert_eq!(invoke("stat", &link, None).done(), expected.done());
+        assert_eq!(invoke("lstat", &link, None).done(), expected.done());
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
         assert!(fs::metadata(dir.path("é")).is_ok());
         let dangling = dir.path("dangling");

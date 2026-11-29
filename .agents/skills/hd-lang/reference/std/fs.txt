@@ -8,10 +8,10 @@ std.fs.Entry.path  pub path: Path  -- The entry's path.
 std.fs.Entry.kind  pub kind: EntryKind  -- The entry's kind.
 std.fs.Entry.size  pub size: u64  -- The file's length in bytes.
 std.fs.Entry.modified  pub modified: Timestamp? = .None  -- The modification time, when the provider can report it.
-std.fs.FsRead  pub trait FsRead  -- The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, and `open!`.
+std.fs.FsRead  pub trait FsRead  -- The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, and `open!`.
 std.fs.File  pub trait File < Read & AsyncDisposable  -- A file opened for reading: a closable handle that a `using!` binding disposes.
 std.fs.open  pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead  -- Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
-std.fs.FsWrite  pub trait FsWrite  -- The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, and `create!`.
+std.fs.FsWrite  pub trait FsWrite  -- The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, and `create!`.
 std.fs.FileWriter  pub trait FileWriter < Write & AsyncDisposable  -- A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
 std.fs.create  pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite  -- Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 std.fs.TempDir  pub struct TempDir  -- A fresh temporary directory whose original tree is removed by `using!`.
@@ -22,12 +22,15 @@ std.fs.write_text  pub fn write_text!(path: Path, text: string) -> Result[void, 
 std.fs.copy  pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite  -- Copies a file through the covering provider without reading its bytes into the program.
 std.fs.read_bytes  pub fn read_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead  -- Returns the whole content of the file at `path` as bytes.
 std.fs.list_dir  pub fn list_dir!(path: Path) -> Result[List[Entry], FsError] $ FsRead  -- Returns one `Entry` for each entry of the directory at `path`.
-std.fs.stat  pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead  -- Returns the `Entry` for `path`, or `.None` when nothing is there.
+std.fs.stat  pub fn stat!(path: Path) -> Result[Entry?, FsError] $ FsRead  -- Returns the `Entry` for `path`, following symlinks, or `.None` when nothing is there.
+std.fs.lstat  pub fn lstat!(path: Path) -> Result[Entry?, FsError] $ FsRead  -- Returns the `Entry` for `path` itself, a symlink as a `Symlink` entry, or `.None` when nothing is there.
+std.fs.read_link  pub fn read_link!(path: Path) -> Result[Path?, FsError] $ FsRead  -- Returns the target the symlink at `path` names, or `.None` when `path` is not a symlink.
 std.fs.write_bytes  pub fn write_bytes!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite  -- Creates the file at `path` from `bytes`, or replaces its whole content.
 std.fs.append_text  pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite  -- Adds `text` at the end of the file at `path`, creating the file when there is none.
 std.fs.create_dir_all  pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite  -- Creates the directory at `path` and every missing directory above it.
 std.fs.remove  pub fn remove!(path: Path) -> Result[void, FsError] $ FsWrite  -- Removes the file or the empty directory at `path`.
 std.fs.rename  pub fn rename!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite  -- Moves the entry at `from` to `to`.
+std.fs.symlink  pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite  -- Creates the symlink `link`, which names `target`, as Rust's `unix::fs::symlink(target, link)`.
 std.fs.walk  pub fn walk!(root: Path) -> Result[List[Entry], FsError] $ FsRead  -- Returns every entry below `root`, depth first, each directory's entries ordered by path text and a directory before its contents.
 std.fs.glob  pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead  -- Returns the paths that match `pattern`, ordered by path text, with `*`, `?`, `[...]` inside a component and `**` for any number of directories.
 std.fs.MemoryFs  pub struct MemoryFs  -- The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.

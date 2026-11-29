@@ -21,6 +21,8 @@
       { "name": "read_text", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[string, FsError]" },
       { "name": "list_dir", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[List[Entry], FsError]" },
       { "name": "stat", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Entry?, FsError]" },
+      { "name": "lstat", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Entry?, FsError]" },
+      { "name": "read_link", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[Path?, FsError]" },
       { "name": "open", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[File, FsError]" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FsWrite", "methods": [
@@ -34,6 +36,7 @@
       { "name": "remove", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[void, FsError]" },
       { "name": "rename", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "copy", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
+      { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
     ]},
     { "key": "Random", "std": "std.random.Random", "methods": [

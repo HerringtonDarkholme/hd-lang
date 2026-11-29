@@ -221,6 +221,20 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "lstat",
+                &[B("Path")],
+                B("Result[Entry?, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "read_link",
+                &[B("Path")],
+                B("Result[Path?, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "open",
                 &[B("Path")],
                 B("Result[File, FsError]"),
@@ -298,6 +312,13 @@ pub static TABLE: &[HostTrait] = &[
             ),
             m(
                 "copy",
+                &[B("Path"), B("Path")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
+                "symlink",
                 &[B("Path"), B("Path")],
                 B("Result[void, FsError]"),
                 Wait::May,

@@ -51,6 +51,9 @@ impl FsWrite for MapFs:
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         .Err(FsError.Other(message="append"))
 
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        .Err(FsError.Other(message="links"))
+
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         .Ok(())
 

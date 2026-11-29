@@ -25,6 +25,7 @@ const {
   rmdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
   writeSync,
@@ -263,6 +264,22 @@ const entry = (path: string, st: BigIntStats) => {
   return { path, kind: { tag: kind }, size: kind === "Directory" ? 0n : st.size, modified };
 };
 
+// `stat` or `lstat` of `path` by `how`: its `Entry`, or `null` when
+// nothing is there.
+const statOf = (path: string, how: typeof statSync): Result<unknown, TaggedValue> => {
+  let stats: BigIntStats;
+  try {
+    stats = how(path, { bigint: true });
+  } catch (error) {
+    const detail = errorLike(error);
+    if (detail.code === "ENOENT" || detail.code === "ENOTDIR") {
+      return Ok(null);
+    }
+    throw error;
+  }
+  return Ok(entry(path, stats));
+};
+
 // `path`'s bytes. `size` is a regular file's size from the stat the
 // provider just made (#1901): the read then opens, reads and closes, and
 // makes no second stat, as readFileSync's fstat would. Like readFileSync it
@@ -391,18 +408,22 @@ export const fileOperations = {
       }
       return Ok(found);
     },
-    stat: (path: string) => {
-      let stats: BigIntStats;
+    // `stat` follows a final link and `lstat` reports it (std-fs.read.lstat);
+    // a dangling link is `.None` to `stat`, as nothing is there.
+    stat: (path: string) => statOf(path, statSync),
+    lstat: (path: string) => statOf(path, lstatSync),
+    // A path that is not a link, or where nothing is, is `.None`
+    // (std-fs.read.read-link).
+    read_link: (path: string) => {
       try {
-        stats = lstatSync(path, { bigint: true });
+        return Ok(readlinkSync(path));
       } catch (error) {
-        const detail = errorLike(error);
-        if (detail.code === "ENOENT" || detail.code === "ENOTDIR") {
+        const { code } = errorLike(error);
+        if (code === "EINVAL" || code === "ENOENT" || code === "ENOTDIR" || code === "UNKNOWN") {
           return Ok(null);
         }
         throw error;
       }
-      return Ok(entry(path, stats));
     },
   },
   "hd:FsWrite": {
@@ -469,6 +490,9 @@ export const fileOperations = {
       }
       return Ok(undefined);
     },
+    // std-fs.write.symlink: the target is stored as it is and need not
+    // exist; on Windows Node picks a directory link for a directory.
+    symlink: (target: string, link: string) => Ok(opening(link, () => symlinkSync(target, link))),
     // cli.cap.scope.rename: the grant covers both paths.
     rename: (from: string, to: string) => Ok(renameSync(from, to)),
     copy: (from: string, to: string) => {

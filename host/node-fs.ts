@@ -161,10 +161,16 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         const message = (METHODS as DynamicRecord)[module][name];
         const { create = false } = typeof op === "function" ? {} : (op as DynamicRecord);
         const provider = (...args: Dynamic[]) => {
-          const ps =
-            name === "create_temp_dir"
-              ? [temporaryRoot()]
-              : args.filter((_, i) => message.resource === "path" && message.params[i] === Path);
+          // A symlink's grant covers its link, never its target
+          // (std-fs.write.symlink).
+          let ps: Dynamic[];
+          if (name === "create_temp_dir") {
+            ps = [temporaryRoot()];
+          } else if (name === "symlink") {
+            ps = [args[1]];
+          } else {
+            ps = args.filter((_, i) => message.resource === "path" && message.params[i] === Path);
+          }
           const refused = ps.find(
             (item, i) =>
               !grant.coversPath(

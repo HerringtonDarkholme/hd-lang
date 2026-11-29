@@ -58,17 +58,47 @@ pub fn run(
                 Err(_) => error(FsError::InvalidUtf8 { path: path_of() }),
             }
         }
-        "stat" => match place.symlink_metadata() {
-            Ok(st) => ok(Some(entry(path, &st))),
+        // `stat` follows a final link, `lstat` reports it (std-fs.read.lstat);
+        // a dangling link is `.None` to `stat`, as nothing is there.
+        "stat" | "lstat" => {
+            let found = if method == "stat" {
+                place.metadata()
+            } else {
+                place.symlink_metadata()
+            };
+            match found {
+                Ok(st) => ok(Some(entry(path, &st))),
+                Err(err)
+                    if matches!(
+                        err.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    ok(None::<Entry>)
+                }
+                Err(err) => {
+                    return Err(Failure::new(
+                        if method == "stat" { "stat" } else { "lstat" },
+                        err,
+                    ));
+                }
+            }
+        }
+        // A path that is not a link, or where nothing is, is `.None`
+        // (std-fs.read.read-link), as `stat` answers a missing path.
+        "read_link" => match place.read_link() {
+            Ok(target) => ok(Some(abi::Path(target.to_string_lossy().into_owned()))),
             Err(err)
                 if matches!(
                     err.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                    io::ErrorKind::InvalidInput
+                        | io::ErrorKind::NotFound
+                        | io::ErrorKind::NotADirectory
                 ) =>
             {
-                ok(None::<Entry>)
+                ok(None::<abi::Path>)
             }
-            Err(err) => return Err(Failure::new("lstat", err)),
+            Err(err) => return Err(Failure::new("readlink", err)),
         },
         "list_dir" => {
             #[cfg(windows)]

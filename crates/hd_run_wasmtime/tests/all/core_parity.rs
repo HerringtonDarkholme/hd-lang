@@ -335,9 +335,10 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
         one(&good),
         Enc::default().leb(0).str("hello").0,
     );
+    // `lstat` reports the link, `stat` follows it (std-fs.read.lstat).
     p.call(
         "hd:FsRead",
-        "stat",
+        "lstat",
         one(&good),
         Enc::default()
             .leb(0)
@@ -347,6 +348,25 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
             .leb(path(&file).len() as u64)
             .modified(&good)
             .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "stat",
+        one(&good),
+        Enc::default()
+            .leb(0)
+            .leb(1)
+            .str(path(&good))
+            .leb(0)
+            .leb(5)
+            .modified(&file)
+            .0,
+    );
+    p.call(
+        "hd:FsRead",
+        "read_link",
+        one(&good),
+        Enc::default().leb(0).leb(1).str(path(&file)).0,
     );
     p.call(
         "hd:FsRead",
@@ -589,7 +609,8 @@ fn filesystem_long_paths_keep_native_errors_and_operation_context() {
     let mut p = Program::new();
     for (module, method, syscall) in [
         ("hd:FsRead", "read_bytes", "open"),
-        ("hd:FsRead", "stat", "lstat"),
+        ("hd:FsRead", "stat", "stat"),
+        ("hd:FsRead", "lstat", "lstat"),
         ("hd:FsRead", "list_dir", "scandir"),
         ("hd:FsWrite", "create_dir_all", "mkdir"),
     ] {

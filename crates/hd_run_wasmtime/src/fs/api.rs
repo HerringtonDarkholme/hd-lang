@@ -206,7 +206,10 @@ impl Job {
             Err(Failure::NotGranted) => Some(not_granted_at(
                 self.to.as_deref().unwrap_or(&self.path),
                 &self.cwd,
-                !matches!(self.method.as_str(), "stat" | "remove" | "rename"),
+                !matches!(
+                    self.method.as_str(),
+                    "lstat" | "read_link" | "remove" | "rename"
+                ),
             )),
             Err(err) => Some(failure(
                 self.to.as_deref().unwrap_or(&self.path),
@@ -274,6 +277,12 @@ pub fn start(
         return super::temp::create(prefix, grants, sandbox, deadline, cwd);
     }
     let abi::Path(path) = Wire::dec(&mut d)?;
+    if method == "symlink" {
+        let abi::Path(link) = Wire::dec(&mut d)?;
+        return Ok(Start::Ready(symlink(
+            &path, &link, key, grants, sandbox, cwd,
+        )));
+    }
     let to = if matches!(method, "rename" | "copy") {
         let abi::Path(to) = Wire::dec(&mut d)?;
         Some(to)
@@ -314,8 +323,12 @@ pub fn start(
             ))));
         }
     }
-    // `stat`, `remove` and `rename` act on a final symbolic link itself.
-    let follow = !matches!(method, "stat" | "remove" | "remove_dir_all" | "rename");
+    // `lstat`, `read_link`, `remove` and `rename` act on a final symbolic
+    // link itself; `stat` follows it (std-fs.read.stat).
+    let follow = !matches!(
+        method,
+        "lstat" | "read_link" | "remove" | "remove_dir_all" | "rename"
+    );
     let create = method == "create_dir_all";
     let place_of =
         |p: &str, resource: &str| sandbox.place(grants, resource, &at(cwd, p), follow, create);
@@ -366,6 +379,33 @@ pub fn start(
     match job.execute(deadline, Some(sandbox)) {
         Some(encoded) => Ok(Start::Ready(encoded)),
         None => Err(crate::host::Stop::TimeLimit.into()),
+    }
+}
+
+/// `symlink(target, link)` (std-fs.write.symlink): the grant covers the
+/// link, never the target, which need not exist; the link is made at its
+/// own place, its parent resolved and its name not followed, so a link
+/// already there is `AlreadyExists`.
+fn symlink(
+    target: &str,
+    link: &str,
+    key: &str,
+    grants: &Grants,
+    sandbox: &Sandbox,
+    cwd: &Path,
+) -> Enc {
+    if !grants.covers_path(key, Path::new(link), cwd) {
+        return not_granted_at(link, cwd, false);
+    }
+    if target.contains('\0') || link.contains('\0') {
+        return error_text("a symlink path contains a NUL byte");
+    }
+    let Some(place) = sandbox.place(grants, key, &at(cwd, link), false, false) else {
+        return not_granted_at(link, cwd, false);
+    };
+    match place.symlink(Path::new(target)) {
+        Ok(()) => ok(()),
+        Err(err) => failure(link, "symlink", link, &Failure::new("symlink", err)),
     }
 }
 

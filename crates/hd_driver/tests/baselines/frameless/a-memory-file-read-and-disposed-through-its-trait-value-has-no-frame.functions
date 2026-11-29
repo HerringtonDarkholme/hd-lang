@@ -28,6 +28,8 @@ std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/fs/memory_link_target#0
+std/collections.list/impl[T] List[T].slice#0 [string]
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
@@ -60,6 +62,8 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
+std/collections.list/impl[T] List[T].pop#0 [string]
+std/fs/memory_child#0
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/fs/FsRead.open#0.poll
 std/fs/FsRead.open#0.drop
@@ -94,6 +98,7 @@ std/text/scalar_end#0
 std/rt.cycle/mark#0
 std/time/init.init#0
 std/text/bytes_match#0
+std/fs/impl MemoryFs.resolve#0
 std/rt.hash/hash_bytes#0
 std/fs/impl MemoryFs.file_above#0
 std/format/Display.write#0 [std.path.Path]
@@ -147,7 +152,8 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-2
+rt:new/class-2#0
+rt:new/class-2#1
 rt:new/class-4
 rt:alloc_class/2
 rt:alloc_class/4
@@ -172,12 +178,15 @@ rt:list_grow#1
 rt:map_seed
 rt:map_table#0
 rt:map_table#1
+rt:map_table#2
 rt:drop_entries#0
 rt:drop_entries#1
+rt:drop_entries#2
 rt:map_hash
 rt:map_find
 rt:map_lookup#0
 rt:map_lookup#1
+rt:map_lookup#2
 rt:map_put
 rt:map_grow
 rt:map_unique#0
@@ -186,6 +195,7 @@ rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_read
+rt:list_truncate
 rt:list_reserve#0
 rt:list_reserve#1
 rt:dyn_trap#0
@@ -230,6 +240,8 @@ std/rt.alloc/alloc_class#0
 std/rt.cycle/takes_part#0
 std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/fs/memory_link_target#0
+std/collections.list/impl[T] List[T].slice#0 [string]
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
 app/main/main#0
@@ -253,6 +265,8 @@ std/fs/impl MemoryFs.write_error#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.memory/room#0
+std/collections.list/impl[T] List[T].pop#0 [string]
+std/fs/memory_child#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/fs/FsRead.open#0 [std.fs.MemoryFs]
 std/fs/FsRead.open#0.poll
@@ -283,6 +297,7 @@ std/text/search_from#0
 std/text/impl StringBuilder.build#0
 std/rt.cycle/mark#0
 std/text/bytes_match#0
+std/fs/impl MemoryFs.resolve#0
 std/rt.hash/hash_bytes#0
 std/fs/impl MemoryFs.file_above#0
 std/rt.cycle/visit#0
@@ -332,7 +347,8 @@ rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-2
+rt:new/class-2#0
+rt:new/class-2#1
 rt:new/class-4
 rt:alloc_class/2
 rt:alloc_class/4
@@ -358,12 +374,15 @@ rt:list_grow#1
 rt:map_seed
 rt:map_table#0
 rt:map_table#1
+rt:map_table#2
 rt:drop_entries#0
 rt:drop_entries#1
+rt:drop_entries#2
 rt:map_hash
 rt:map_find
 rt:map_lookup#0
 rt:map_lookup#1
+rt:map_lookup#2
 rt:map_put
 rt:map_grow
 rt:map_unique#0
@@ -372,6 +391,7 @@ rt:dyn_slot#0
 rt:dyn_slot#1
 rt:dyn_slot#2
 rt:dyn_read
+rt:list_truncate
 rt:list_reserve#0
 rt:list_reserve#1
 rt:dyn_trap#0

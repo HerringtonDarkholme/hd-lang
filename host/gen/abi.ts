@@ -319,6 +319,18 @@ export const METHODS = {
       params: [Path],
       result: result(option(Entry), FsError),
     },
+    lstat: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(Entry), FsError),
+    },
+    read_link: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(option(Path), FsError),
+    },
     open: {
       wait: "may",
       resource: "path",
@@ -394,6 +406,12 @@ export const METHODS = {
       result: result(unit, FsError),
     },
     copy: {
+      wait: "may",
+      resource: "path",
+      params: [Path, Path],
+      result: result(unit, FsError),
+    },
+    symlink: {
       wait: "may",
       resource: "path",
       params: [Path, Path],

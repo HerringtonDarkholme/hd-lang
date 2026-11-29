@@ -5577,6 +5577,8 @@ std/error/error-context/error-context-private-field.hd	type	reject:unknown-field
 std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#r-std-fs.memory.normalized-keys
 std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std/fs.md#r-std-fs.open.dispose
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
+std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd	runtime	accept	std/fs.md#r-std-fs.read.lstat
+std/fs/symbolic-links/memory-fs-links.hd	runtime	accept	std/fs.md#r-std-fs.memory.links
 std/io/buffered-reading/buf-reader-lines.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-line
 std/io/reading-in-chunks/cursor-reads-in-chunks.hd	runtime	accept	std/io.md#r-std-io.read.at-most
 std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd	runtime	accept	std/io.md#r-std-io.write.decl

@@ -492,6 +492,47 @@ impl Place {
         }
     }
 
+    /// The target text of the symbolic link at the place, which is never
+    /// followed; an absolute target is returned as it is.
+    pub(crate) fn read_link(&self) -> io::Result<PathBuf> {
+        match self {
+            Place::Ambient(path) => std::fs::read_link(path),
+            Place::Under { dir, rel, .. } => dir.read_link_contents(rel),
+            Place::Unreachable(error) => Err(again(error)),
+        }
+    }
+
+    /// Makes the place a symbolic link naming `target`, which is stored as
+    /// it is and need not exist. Windows needs the target's kind: a link to
+    /// a directory is a directory link, as Go's `os.Symlink` makes it.
+    pub(crate) fn symlink(&self, target: &Path) -> io::Result<()> {
+        match self {
+            #[cfg(not(windows))]
+            Place::Ambient(path) => std::os::unix::fs::symlink(target, path),
+            #[cfg(not(windows))]
+            Place::Under { dir, rel, .. } => dir.symlink_contents(target, rel),
+            #[cfg(windows)]
+            Place::Ambient(path) => {
+                let base = path.parent().unwrap_or(Path::new("."));
+                if base.join(target).is_dir() {
+                    std::os::windows::fs::symlink_dir(target, path)
+                } else {
+                    std::os::windows::fs::symlink_file(target, path)
+                }
+            }
+            #[cfg(windows)]
+            Place::Under { dir, rel, .. } => {
+                let base = rel.parent().unwrap_or(Path::new("."));
+                if dir.is_dir(base.join(target)) {
+                    dir.symlink_dir(target, rel)
+                } else {
+                    dir.symlink_file(target, rel)
+                }
+            }
+            Place::Unreachable(error) => Err(again(error)),
+        }
+    }
+
     pub(crate) fn remove_file(&self) -> io::Result<()> {
         match self {
             Place::Ambient(path) => std::fs::remove_file(path),
