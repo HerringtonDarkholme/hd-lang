@@ -1,0 +1,10 @@
+# @dump: diagnostics fixed
+# expected: a nested suspending input does not suppress a plain callback's valid Fn-bound fix
+struct Point:
+    x: i32
+
+fn enqueue(callback: fn(fn!() -> i32) -> i32) -> void:
+    pass
+
+fn read(point: &Point) -> void:
+    enqueue(fn(task) -> i32: point.x)

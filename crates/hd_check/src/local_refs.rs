@@ -1085,6 +1085,12 @@ impl Ck<'_, '_> {
         let ty = param
             .children()
             .find(|c| c.kind() == SyntaxKind::FunctionType)?;
+        // Callable-bound sugar describes a plain function: replacing only
+        // `fn` in `fn!(...)` would produce the invalid type `impl Fn!(...)`.
+        // Keep the independent referent-copy alternative for these captures.
+        if ty.direct_token(toks, TokenKind::Bang).is_some() {
+            return None;
+        }
         let kw = ty.direct_token(toks, TokenKind::KwFn)?;
         let known = &self.cx.names.known;
         let (tr, word) = if writes {

@@ -1,0 +1,10 @@
+# @dump: diagnostics fixed
+# expected: a suspending callback keeps the referent-copy fix without generating an invalid impl Fn! bound
+struct Point:
+    x: i32
+
+fn enqueue(callback: fn!() -> i32) -> void:
+    pass
+
+fn read(point: &Point) -> void:
+    enqueue(fn!() -> i32: point.x)

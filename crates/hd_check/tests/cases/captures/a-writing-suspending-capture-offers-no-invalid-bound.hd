@@ -1,0 +1,10 @@
+# @dump: diagnostics
+# expected: a writing suspending callback offers neither invalid impl FnMut! syntax nor an unsafe referent copy
+fn enqueue_mut(callback: fn!() -> i32) -> void:
+    pass
+
+fn write(point: &mut i32) -> void:
+    enqueue_mut(fn!() -> i32:
+        *point += 1
+        *point
+    )
