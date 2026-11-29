@@ -44,8 +44,8 @@ const PIPE_CHUNK: usize = 8192;
 pub enum Start {
     /// The encoded result of a refused start: no child runs.
     Refused(Enc),
-    /// A child to run.
-    Run(Request),
+    /// A child to run. Keep the wide native request out of the refusal enum.
+    Run(Box<Request>),
 }
 
 /// A child to run: the program, its arguments, its standard input, the
@@ -100,7 +100,7 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         Ok(streams) => streams,
         Err(error) => return Ok(Start::Refused(failed(error))),
     };
-    Ok(Start::Run(Request {
+    Ok(Start::Run(Box::new(Request {
         stdout,
         stderr,
         inherit: false,
@@ -110,7 +110,7 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         input: call.stdin.into_bytes(),
         env: call.env,
         cwd: dir,
-    }))
+    })))
 }
 
 /// Resolve and grant-check both destinations before opening either of them.

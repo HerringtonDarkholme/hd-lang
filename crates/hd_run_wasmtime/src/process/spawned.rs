@@ -64,7 +64,8 @@ struct Output(Arc<Mutex<Box<dyn tokio::io::AsyncRead + Unpin + Send>>>);
 
 /// A resolved request owns no child; cancellation can drop it freely.
 pub struct Prepared {
-    request: native::Request,
+    // Retain the start allocation so Done/Work do not embed a wide request.
+    request: Box<native::Request>,
     modes: [native::Mode; 3],
     path: std::io::Result<Option<std::path::PathBuf>>,
 }

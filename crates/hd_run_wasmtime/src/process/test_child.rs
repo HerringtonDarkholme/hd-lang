@@ -21,7 +21,7 @@ pub enum Start {
     /// The child runs on its own thread.
     Run(ChildRun),
     /// A named child whose selected engine runs in a separate process.
-    Process(super::native::Request),
+    Process(Box<super::native::Request>),
 }
 
 /// A child instance running on its own big-stack thread. A child needs the
@@ -125,7 +125,7 @@ pub fn start(
         } => {
             let mut arguments = prefix.clone();
             arguments.extend(args);
-            return Ok(Start::Process(super::native::Request {
+            return Ok(Start::Process(Box::new(super::native::Request {
                 stdout,
                 stderr,
                 inherit,
@@ -135,7 +135,7 @@ pub fn start(
                 input,
                 env: overlay,
                 cwd: Some(cwd),
-            }));
+            })));
         }
     };
     let stop = Arc::new(AtomicBool::new(false));

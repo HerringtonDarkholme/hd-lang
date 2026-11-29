@@ -314,12 +314,17 @@ fn native_executable_paths_preserve_non_utf8_bytes() {
     use std::os::unix::ffi::OsStringExt as _;
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(OsString::from_vec(vec![b'p', 255]));
-    let executable = std::env::current_exe().unwrap();
+    // libtest reads Unicode argv (including argv[0]) before handling --help;
+    // using the test harness itself tests libtest instead of native spawning.
+    // The system shell accepts the native byte name and provides a fixed oracle.
+    let executable = std::path::Path::new("/bin/sh");
     if std::fs::hard_link(&executable, &path).is_err() {
         std::fs::copy(executable, &path).unwrap();
     }
-    let mut req = request("logical-name", &["--help".into()], &[]);
+    let mut req = request("logical-name", &shell("printf native-byte-path"), &[]);
     req.program = path.into_os_string();
-    let (_, _, status, _) = run(req).unwrap();
-    assert_eq!(status, 0);
+    let (out, err, status, _) = run(req).unwrap();
+    assert_eq!(status, 0, "stderr: {}", String::from_utf8_lossy(&err));
+    assert_eq!(out, b"native-byte-path");
+    assert!(err.is_empty(), "stderr: {}", String::from_utf8_lossy(&err));
 }

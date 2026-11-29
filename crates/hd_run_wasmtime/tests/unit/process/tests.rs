@@ -84,7 +84,7 @@ fn process(bytes: &[u8], grants: &Grants) -> Vec<u8> {
         Start::Refused(e) => e.into_bytes(),
         Start::Run(request) => {
             let mut reactor = Reactor::new(None);
-            let h = offload(&mut reactor, request);
+            let h = offload(&mut reactor, *request);
             finish(ran(finished(&mut reactor, h))).into_bytes()
         }
     }
