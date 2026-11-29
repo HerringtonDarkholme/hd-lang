@@ -318,7 +318,7 @@ fn native_executable_paths_preserve_non_utf8_bytes() {
     // using the test harness itself tests libtest instead of native spawning.
     // The system shell accepts the native byte name and provides a fixed oracle.
     let executable = std::path::Path::new("/bin/sh");
-    if std::fs::hard_link(&executable, &path).is_err() {
+    if std::fs::hard_link(executable, &path).is_err() {
         std::fs::copy(executable, &path).unwrap();
     }
     let mut req = request("logical-name", &shell("printf native-byte-path"), &[]);
