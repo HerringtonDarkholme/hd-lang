@@ -282,7 +282,6 @@ pub mod native {
                 call,
                 abort,
                 abort_trampoline,
-                keep: None,
             };
             // SAFETY: the caller's contract, passed on.
             unsafe { token::start(slots, &trampoline, values, expect) }

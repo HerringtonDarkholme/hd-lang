@@ -10,11 +10,18 @@
 //! thread (`cli.host.c.thread`); a suspending method's slot takes a token,
 //! which the library completes from any thread ([`super::c_token`]).
 //!
+//! A library stays loaded until the process exits: its own threads may
+//! run its code after `destroy` returns, as a worker `destroy` does not
+//! join, or a call's thread that its abort slot woke and that has not yet
+//! returned (#2482). Unloading it then would fault them.
+//!
 //! Cost. Startup opens each library once and probes one symbol per
 //! trait; checking a table compares 16 bytes. A call converts each
-//! argument once and makes one indirect call.
+//! argument once and makes one indirect call. Each run's open of a
+//! library adds one to the loader's count of it, and no memory.
 
 use std::ffi::c_void;
+use std::mem::ManuallyDrop;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -48,16 +55,15 @@ struct Head {
     destroy: Option<unsafe extern "C" fn(*mut c_void)>,
 }
 
-/// A checked C table: its head and slots, and the library that holds it,
-/// kept open while the table is used. One per C-bound trait of an
-/// instance, root or returned handle (`cli.host.c.check`).
+/// A checked C table: its head and slots, in a library that is never
+/// unloaded. One per C-bound trait of an instance, root or returned
+/// handle (`cli.host.c.check`).
 pub(crate) struct CTable {
     head: *const Head,
-    _library: Arc<libloading::Library>,
 }
 
 // SAFETY: a table is read-only C data the library keeps for its life,
-// which the `Arc` holds; slots run only on the instance's thread
+// which is the process's; slots run only on the instance's thread
 // (`cli.host.c.thread`).
 #[allow(unsafe_code)]
 unsafe impl Send for CTable {}
@@ -138,13 +144,17 @@ impl Drop for Handle {
 }
 
 /// Opens the library of `library` once (`cli.host.c.file`); a library
-/// several traits share is one handle.
+/// several traits share is one handle. The handle is never closed, so the
+/// library stays loaded until the process exits.
 #[allow(unsafe_code)]
-pub(crate) fn load(library: &Library, label: &str) -> Result<Arc<libloading::Library>, String> {
+pub(crate) fn load(
+    library: &Library,
+    label: &str,
+) -> Result<ManuallyDrop<libloading::Library>, String> {
     // SAFETY: loading a library runs its initializers: a C provider has
     // the process's authority, which the app's root consent granted.
     unsafe { libloading::Library::new(&library.path) }
-        .map(Arc::new)
+        .map(ManuallyDrop::new)
         .map_err(|why| format!("{} cannot be loaded for {label}: {why}", at(library)))
 }
 
@@ -164,7 +174,7 @@ fn at(library: &Library) -> String {
 /// the triple and the trait `label`.
 #[allow(unsafe_code)]
 pub(crate) fn table(
-    lib: &Arc<libloading::Library>,
+    lib: &libloading::Library,
     library: &Library,
     label: &str,
     table: &Table,
@@ -202,10 +212,7 @@ pub(crate) fn table(
             hex(&expected)
         ));
     }
-    Ok(Arc::new(CTable {
-        head,
-        _library: Arc::clone(lib),
-    }))
+    Ok(Arc::new(CTable { head }))
 }
 
 /// Creates the provider of a root trait's checked `table` with its

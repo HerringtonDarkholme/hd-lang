@@ -164,6 +164,7 @@ Tokio uses one compare-and-swap word.
 | a completion of the wrong kind | accepted, so it returns true; it fails the call at `.finish` with `host-contract` |
 | completion widths | a narrow integer is cut to its width as C converts it; an `f32` is rounded from the `double` |
 | instance close | cancels every pending call; the reactor drops before the providers and handles, so each abort slot runs before `destroy` |
+| library lifetime | never unloaded before the process exits: a library thread may still run its code after `destroy`, as one its abort slot woke (#2482) |
 
 ## Engines
 
