@@ -3263,6 +3263,14 @@ pub fn impl_table(names: &Names<'_>, impls: &[&Item]) -> ImplTable {
                         args,
                         mut_: false,
                     });
+                    let known = &names.known;
+                    if tr == known.fn_trait || tr == known.fn_mut_trait {
+                        plan.push(PlanStep::Call {
+                            param,
+                            args,
+                            suspend: known.suspend,
+                        });
+                    }
                     // A binding to a bare impl parameter fixes it.
                     for (assoc, bt) in bindings {
                         if let TyData::Param(p) = names.pool.get(bt)

@@ -1,0 +1,20 @@
+# test: a callable bound's inputs, output and row fix the impl parameters they name
+# Spec 09 Overlap: trait.overlap.constrained-binding (callable bounds).
+use std.ops.{Fn, FnMut}
+
+trait Run:
+    fn run(self) -> string
+
+struct Later[F]:
+    f: F
+
+struct Step[F]:
+    f: F
+
+impl[T, $ S, F < Fn() -> T $ S] Run for Later[F]:
+    fn run(self) -> string:
+        "later"
+
+impl[A, O, F < FnMut(A) -> O] Run for Step[F]:
+    fn run(self) -> string:
+        "step"

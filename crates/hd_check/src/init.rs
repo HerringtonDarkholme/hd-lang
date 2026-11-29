@@ -1634,8 +1634,9 @@ impl Ck<'_, '_> {
         }
         self.fact_dispatch(trait_);
         for step in &table.plan[at] {
-            let (PlanStep::Bound { trait_, .. } | PlanStep::Bind { trait_, .. }) = step;
-            self.fact_dispatch(*trait_);
+            if let PlanStep::Bound { trait_, .. } | PlanStep::Bind { trait_, .. } = step {
+                self.fact_dispatch(*trait_);
+            }
         }
     }
 }

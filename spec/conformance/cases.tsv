@@ -3258,6 +3258,9 @@ lang/types/result-types/result-ok-without-unit.hd	type	reject:argument-count	lan
 lang/types/result-types/result-ok-unit.hd	runtime	accept	lang/04-type-system.md#r-types.result.unit-ok
 std/ops/derived-default/derived-default-declared.hd	runtime	accept	std/ops.md#r-std-ops.default.derive.data.declared
 lang/traits/trait-implementations/overlap/impl-parameter-fixed-by-binding.hd	type	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
+lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound.hd	type	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
+lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound-project.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
+lang/traits/trait-implementations/overlap/impl-parameters-fixed-by-a-callable-bound-run.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.constrained-binding
 std/collections/list-methods/list-slice-mutable.hd	runtime	accept	std/collections.md#r-std-collections.list.slice
 lang/requirements/requirement-rows/row-parameters/row-parameter-marked.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.row.param.marked
 lang/requirements/requirement-rows/row-parameters/row-parameter-unmarked.hd	type	reject:generic-kind-mismatch	lang/11-requirements-and-suspension.md#r-req.row.param.unmarked
@@ -4260,6 +4263,7 @@ lang/traits/trait-implementations/implementation-ownership/orphan-impl-alias-tar
 lang/traits/trait-implementations/implementation-ownership/impl-owned-target-and-trait-argument.hd	runtime	accept	lang/09-traits.md#r-trait.own.argument.example
 lang/traits/trait-implementations/implementation-declarations/impl-duplicate-exact-pair.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.impl.unique
 lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-unused.hd	type	reject:unconstrained-impl-parameter	lang/09-traits.md#r-trait.overlap.constrained-head
+lang/traits/trait-implementations/overlap/unconstrained-impl-parameter-beside-a-callable-bound.hd	type	reject:unconstrained-impl-parameter	lang/09-traits.md#r-trait.overlap.constrained-head
 lang/traits/method-resolution/method-call-never-selects-field.hd	runtime	accept	lang/09-traits.md#r-trait.resolve.no-field
 lang/traits/method-resolution/trait-availability-prelude-and-scope.hd	runtime	accept	lang/09-traits.md#r-trait.avail.concrete
 lang/traits/method-resolution/local-traits-of-one-method-name-nest.hd	runtime	accept	lang/09-traits.md#r-trait.avail.scope

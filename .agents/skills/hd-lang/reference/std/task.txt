@@ -21,7 +21,7 @@ std.task.Hedge  pub struct Hedge  -- A delay configuration for racing an immedia
 std.task.retry  pub fn retry(backoff: Backoff) -> Retry  -- Builds a retry configuration without acquiring a provider.
 std.task.timeout  pub fn timeout(limit: Duration, cleanup: Duration? = .None) -> TimeLimit  -- Builds a deadline configuration without starting work.
 std.task.with_timeout  pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) -> (I, TimeLimit)  -- Places a deadline outside an inner policy.
-std.task.fallback  pub fn fallback[T, E, $ S, I](  -- Places a backup outside an inner policy without starting work.
+std.task.fallback  pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](  -- Places a backup outside an inner policy without starting work.
 std.task.guarded  pub fn guarded(state: *mut Breaker) -> Guard  -- Builds a guard retaining the caller's shared mutable breaker state.
 std.task.hedged  pub fn hedged(delay: Duration) -> Hedge  -- Builds a hedge configuration without acquiring a clock or starting work.
 std.task.map_join  pub fn map_join![T < 'static, U < 'static, F < Fn(T) -> Suspend[U] $ R, $ R](  -- Runs `work` on every item, at most `limit` at a time, and returns the values in item order.

@@ -237,13 +237,17 @@ pub struct Fallback[F]:
     other: F
 
 ## See [std-task.policy.fallback.layer](../../spec/std/task.md#r-std-task.policy.fallback.layer).
-impl[T, E, $ R, $ S] Layer[fn!() -> Result[T, E] $ R] for Fallback[fn!() -> Result[T, E] $ S]:
+impl[T, E, $ R, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static] Layer[
+    fn!() -> Result[T, E] $ R,
+] for Fallback[F]:
     type Wrapped = fn!() -> Result[T, E] $ R + S
     fn wrap(self, work: fn!() -> Result[T, E] $ R) -> (fn!() -> Result[T, E] $ R + S):
         fn!() -> Result[T, E] $ R + S:
             match work!():
                 .Ok(value) => .Ok(value)
-                .Err(_) => (self.other)!()
+                .Err(_) =>
+                    backup := (self.other)()
+                    backup!()
 
 ## A marker converted into the work's error type when a guard refuses it.
 ## See [std-task.policy.circuit-open.decl](../../spec/std/task.md#r-std-task.policy.circuit-open.decl).
@@ -308,10 +312,10 @@ pub fn with_timeout[I](limit: Duration, inner: I, cleanup: Duration? = .None) ->
 
 ## Places a backup outside an inner policy without starting work.
 ## See [std-task.policy.fallback.builder](../../spec/std/task.md#r-std-task.policy.fallback.builder).
-pub fn fallback[T, E, $ S, I](
-    other: fn!() -> Result[T, E] $ S,
+pub fn fallback[T, E, $ S, F < Fn() -> Suspend[Result[T, E]] $ S & 'static, I](
+    other: F,
     inner: I,
-) -> (I, Fallback[fn!() -> Result[T, E] $ S]):
+) -> (I, Fallback[F]):
     (inner, Fallback { other: other })
 
 ## Builds a guard retaining the caller's shared mutable breaker state.
