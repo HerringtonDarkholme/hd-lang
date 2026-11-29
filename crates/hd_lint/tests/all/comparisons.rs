@@ -3,7 +3,7 @@ use hd_diag::Code;
 use hd_driver::{
     Executor, Goal, Host, NoClock, Output, Packages, build_packages, build_packages_with_analysis,
 };
-use hd_lint::{ANALYZER, Level, Policy, UNSIGNED_COMPARISON};
+use hd_lint::{ANALYZER, Level, Policy};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -34,9 +34,17 @@ fn checked(source: &str, store: &MemoryStore, collect: bool, executor: Executor)
 fn policy_rejects_unknown_names_and_conflicting_levels() {
     let mut policy = Policy::default();
     assert!(policy.set("not-a-lint", Level::Warn).is_err());
-    policy.set(UNSIGNED_COMPARISON, Level::Warn).unwrap();
-    policy.set(UNSIGNED_COMPARISON, Level::Warn).unwrap();
-    assert!(policy.set(UNSIGNED_COMPARISON, Level::Deny).is_err());
+    policy
+        .set(Code::UnsignedComparisonAlways.as_str(), Level::Warn)
+        .unwrap();
+    policy
+        .set(Code::UnsignedComparisonAlways.as_str(), Level::Warn)
+        .unwrap();
+    assert!(
+        policy
+            .set(Code::UnsignedComparisonAlways.as_str(), Level::Deny)
+            .is_err()
+    );
 }
 
 #[test]

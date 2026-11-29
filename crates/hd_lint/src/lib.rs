@@ -6,6 +6,8 @@ mod derivation;
 pub mod map_store;
 mod modules;
 mod syntax;
+#[cfg(test)]
+mod tests;
 mod walk;
 
 use checked::CheckedView;
@@ -19,11 +21,6 @@ use hd_resolve::{Src, literal};
 use hd_syntax::{CommentKind, NodeRef, SyntaxKind, TokenKind};
 use hd_types::Prim;
 pub use walk::{BindingEvent, Cx, Event, Events, binding_name, walk};
-
-pub const UNUSED_DERIVATION: &str = Code::UnusedDerivationFact.as_str();
-pub const UNSELECTED_MAIN: &str = Code::UnselectedMain.as_str();
-pub const UNUSED_BINDING: &str = Code::UnusedLocalBinding.as_str();
-pub const UNSIGNED_COMPARISON: &str = Code::UnsignedComparisonAlways.as_str();
 
 /// One stable lint entry: identity, default policy, requested events and check.
 #[derive(Clone, Copy, Debug)]
@@ -63,16 +60,6 @@ impl Rule {
     #[must_use]
     pub const fn name(self) -> &'static str {
         self.code.as_str()
-    }
-
-    #[must_use]
-    pub const fn default_level(self) -> Level {
-        self.default
-    }
-
-    #[must_use]
-    pub const fn events(self) -> Option<Events> {
-        self.events
     }
 }
 
