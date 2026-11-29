@@ -1,5 +1,5 @@
-# @dump: diagnostics
-# expected: the fix targets the second parameter and reuses the Fn already in scope (the duplicate import is gap #2473)
+# @dump: diagnostics fixed
+# expected: the fix targets the second parameter and reuses the Fn already in scope
 use std.ops.Fn
 
 struct Point:

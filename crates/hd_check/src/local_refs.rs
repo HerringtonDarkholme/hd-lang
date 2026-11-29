@@ -1097,7 +1097,11 @@ impl Ck<'_, '_> {
         if writes && param.direct_token(toks, TokenKind::KwMut).is_none() {
             edits.push((point(src.span(param).lo), "mut ".to_owned()));
         }
-        if !self.cx.scope.def.contains(&tr) {
+        // The frozen scope indexes bindings by their written name. An alias
+        // alone does not bind the bare name used by callable-bound sugar.
+        let binding = self.cx.scope.lookup(self.cx.names.syms.intern(word));
+        if !binding.is_some_and(|b| b.kind == hd_resolve::BindingKind::Item && b.value == tr.raw())
+        {
             let place = src.parse.use_insertion(src.text);
             let nl = place.newline;
             let line = if place.after_use {
