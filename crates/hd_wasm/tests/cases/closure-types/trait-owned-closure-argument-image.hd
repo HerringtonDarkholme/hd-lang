@@ -2,7 +2,7 @@
 # @build: v8 release
 # @helper: app/main/invoke
 # @helper: app/main/Source.echo
-# expected: the trait-owned callback uses its ordinary code/capture image and a direct call
+# expected: the trait-owned callback is its function value, as a program builds every closure of a generic item (#2479): `Source.echo` makes one 8-byte object and releases it after a direct call
 use std.meta.inline
 use std.ops.Fn
 
