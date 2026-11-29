@@ -1,0 +1,111 @@
+# test: a suspending function that takes its value by value, `self` or a parameter, calls a suspending method through a field, a field path, or a binding it changes, for a trait value field, a concrete counted reference and a struct held by value
+# Spec 11 Suspending Functions: req.suspend.bang.point. Spec 07 Method Receivers: fn.method.receiver.self. Spec 09 Trait Value References: trait.dyn.ref.counted.member.
+trait Control:
+    fn wait!(&mut self) -> i32
+    fn peek!(&self) -> i32
+
+struct Script:
+    code: i32
+    waits: i32
+
+impl Control for Script:
+    fn wait!(&mut self) -> i32:
+        self.waits += 1
+        self.code
+    fn peek!(&self) -> i32:
+        self.code
+
+impl Script:
+    fn bump!(&mut self) -> i32:
+        self.waits += 1
+        self.waits
+
+struct Child:
+    control: *mut dyn Control
+
+impl Child:
+    fn wait!(self) -> i32:
+        self.control.wait!()
+    fn peek!(self) -> i32:
+        self.control.peek!()
+
+struct Outer:
+    child: Child
+    tag: string
+
+impl Outer:
+    fn wait!(self) -> i32:
+        self.child.control.wait!()
+
+struct Direct:
+    script: *mut Script
+
+impl Direct:
+    fn bump!(self) -> i32:
+        self.script.bump!()
+
+struct Inline:
+    script: Script
+
+impl Inline:
+    fn bump!(self) -> i32:
+        let mut me = self
+        me.script.bump!()
+
+struct Guarded:
+    control: *mut dyn Control
+    waited: bool = false
+
+impl Guarded:
+    fn wait!(self) -> i32:
+        let mut me = self
+        me.waited = true
+        me.control.wait!()
+
+struct Holder[T < Control & 'static]:
+    control: *mut T
+
+impl[T < Control & 'static] Holder[T]:
+    fn wait!(self) -> i32:
+        self.control.wait!()
+
+fn wait_on!(child: Child) -> i32:
+    child.control.wait!()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a by-value self waits through a trait value field"):
+        script := box(Script { code: 7, waits: 0 })
+        assert_equal(Child { control: script }.wait!(), 7)
+        assert_equal(Child { control: script }.peek!(), 7)
+        assert_equal(script.waits, 1)
+
+    it("a by-value self waits through a field path"):
+        script := box(Script { code: 8, waits: 0 })
+        outer := Outer { child: Child { control: script }, tag: "outer" }
+        assert_equal(outer.wait!(), 8)
+        assert_equal(script.waits, 1)
+
+    it("a by-value parameter waits through its field"):
+        script := box(Script { code: 9, waits: 0 })
+        assert_equal(wait_on!(Child { control: script }), 9)
+        assert_equal(script.waits, 1)
+
+    it("a by-value self waits through a concrete counted reference"):
+        script := box(Script { code: 1, waits: 4 })
+        assert_equal(Direct { script: script }.bump!(), 5)
+        assert_equal(script.waits, 5)
+
+    it("a by-value self waits on a struct it holds by value"):
+        assert_equal(Inline { script: Script { code: 1, waits: 2 } }.bump!(), 3)
+
+    it("a by-value self waits through a binding it changes"):
+        script := box(Script { code: 6, waits: 0 })
+        assert_equal(Guarded { control: script }.wait!(), 6)
+        assert_equal(script.waits, 1)
+
+    it("a generic by-value self waits through its field"):
+        script := box(Script { code: 5, waits: 0 })
+        assert_equal(Holder { control: script }.wait!(), 5)
+        assert_equal(script.waits, 1)

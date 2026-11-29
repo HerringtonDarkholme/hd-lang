@@ -1566,7 +1566,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
         .map(|r| {
             b.tags[r] == Tag::Read
                 && own.trait_value(b.ty[r])
-                && matches!(&cx.places[r], Some(p) if p.proj == [Proj::Deref])
+                && matches!(&cx.places[r], Some(p) if words_place(p))
         })
         .collect();
     let mut capture_drops = crate::own::capture_env::ReferenceDrops::default();
@@ -1724,8 +1724,8 @@ struct Live<'a> {
     record: bool,
     cx: &'a Cx<'a>,
     /// Per borrow: a trait value read through a reference, which is that
-    /// reference's own words. Its object is held by the reference's count,
-    /// so no call can change it.
+    /// reference's own words ([`words_place`]). Its object is held by the
+    /// reference's count, so no call can change it.
     words: Vec<bool>,
     /// Each use of what may point into a frame local, as (instruction,
     /// local), by instruction.
@@ -1807,6 +1807,16 @@ fn reference_copies(cx: &Cx<'_>, own: &dyn OwnCx, frame: &[bool]) -> Vec<u32> {
         }
     }
     copies
+}
+
+/// Whether a trait value read at `p` reads the words of the reference that
+/// a local or a field path of it holds: `[$l *]` or `[$l .f .. *]`, as the
+/// borrow pass reads a handle (`own::derive`). The words are that
+/// reference place's, `p` without its last step.
+fn words_place(p: &Place) -> bool {
+    p.proj.split_last().is_some_and(|(last, path)| {
+        *last == Proj::Deref && path.iter().all(|s| matches!(s, Proj::Field(_)))
+    })
 }
 
 /// The frozen parameter a place at `root` may reach ([`reference_copies`]).
@@ -1927,7 +1937,7 @@ impl Backward for Live<'_> {
                     && if words[r as usize] {
                         let held = Place {
                             root: p.root,
-                            proj: Vec::new(),
+                            proj: p.proj[..p.proj.len() - 1].to_vec(),
                         };
                         self.cx.overlap(&held, q)
                     } else {

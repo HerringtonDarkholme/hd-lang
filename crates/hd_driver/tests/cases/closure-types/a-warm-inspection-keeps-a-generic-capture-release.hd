@@ -1,0 +1,43 @@
+# @dump: own wat stdout
+# @build: checked | release checked
+# expected: the program build after the own and wat views runs as a cold one (#2479): stdout 7, 8, 9, 10 and 11, exit 0, no count-audit leak. Every closure of a generic item, in a function or a generic impl's method, is the heap function value `invoke` releases; `fixed`'s closure is the tuple of its code and its scalar capture.
+use std.meta.inline
+use std.ops.Fn
+
+trait Number:
+    fn number(&self) -> i32
+
+impl Number for i32:
+    fn number(&self) -> i32:
+        *self
+
+impl Number for string:
+    fn number(&self) -> i32:
+        i32(self.len())
+
+struct Wrap[T]:
+    value: T
+
+impl[T < Number & 'static] Wrap[T]:
+    fn read(self) -> i32:
+        token := self.value
+        invoke(fn() -> i32: token.number())
+
+@inline(.Never)
+fn invoke[F < Fn() -> i32](callback: F) -> i32:
+    callback()
+
+fn read[T < Number & 'static](seed: T) -> i32:
+    token := seed
+    invoke(fn() -> i32: token.number())
+
+fn fixed(seed: i32) -> i32:
+    token := seed + 1
+    invoke(fn() -> i32: token.number())
+
+pub fn main() -> void $ Console:
+    println(read(+7))
+    println(read("eight..."))
+    println(fixed(8))
+    println(Wrap { value: +10 }.read())
+    println(Wrap { value: "eleven....." }.read())
