@@ -1089,10 +1089,27 @@ function processCommand({ env, name, argv, pairs, dir }: DynamicRecord): Dynamic
 // profile, cli.test.process): the test runner's provider starts the
 // package's executables and tasks by name, the default profile's a host
 // program.
+function invalidOutputPath(destinations: Dynamic[][]): Dynamic {
+  for (const [stream, destination] of destinations) {
+    if (destination?.tag === "Append" && destination.path.includes("\0")) {
+      return Err({ tag: "Other", message: `${stream} output path contains a NUL byte` });
+    }
+  }
+  return null;
+}
+
 function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {
   const run = (
     inherit: boolean,
-    { program: name, args: argv, env: pairs, current_dir: dir, stdin: text }: DynamicRecord,
+    {
+      program: name,
+      args: argv,
+      env: pairs,
+      current_dir: dir,
+      stdin: text,
+      stdout,
+      stderr,
+    }: DynamicRecord,
   ): Dynamic => {
     if (!grant.coversName("Process", name)) {
       return Err({ tag: "NotGranted" });
@@ -1106,8 +1123,22 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
       return command;
     }
     const { program, args, cwd } = command;
+    const destinations = [
+      ["stdout", stdout],
+      ["stderr", stderr],
+    ];
+    const invalid = invalidOutputPath(destinations);
+    if (invalid) {
+      return invalid;
+    }
     if (!isDirectory(cwd)) {
       return noDirectory(dir);
+    }
+    // Check both grants before the worker opens either destination.
+    for (const [, destination] of destinations) {
+      if (destination?.tag === "Append" && !grant.coversPath("FsWrite", destination.path)) {
+        return Err({ tag: "OutputNotGranted", path: destination.path });
+      }
     }
     const { ok: operation } = processClient.call({
       op: "wait_start",
@@ -1118,6 +1149,8 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
       env: childEnvironment(pairs),
       input: text,
       inherit,
+      stdout: stdout ?? null,
+      stderr: stderr ?? null,
       timeout: ms,
     });
     let result: Dynamic = null;

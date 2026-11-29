@@ -23,6 +23,24 @@ fn invalid(field: &str) -> io::Error {
     )
 }
 
+fn destination(value: &Value) -> io::Result<Option<hd_run::stdio::Destination>> {
+    use hd_run::stdio::Destination;
+    if value.is_null() {
+        return Ok(None);
+    }
+    Ok(Some(match value["tag"].as_str() {
+        Some("Inherit") => Destination::Inherit,
+        Some("Null") => Destination::Null,
+        Some("Append") => Destination::Append(
+            value["path"]
+                .as_str()
+                .ok_or_else(|| invalid("output path"))?
+                .into(),
+        ),
+        _ => return Err(invalid("output destination")),
+    }))
+}
+
 fn command(request: &Value) -> io::Result<Command> {
     let mut command = Command::new(
         request["program"]
@@ -50,6 +68,12 @@ fn command(request: &Value) -> io::Result<Command> {
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+    }
+    if let Some(output) = destination(&request["stdout"])? {
+        command.stdout(output.process()?);
+    }
+    if let Some(output) = destination(&request["stderr"])? {
+        command.stderr(output.process()?);
     }
     Ok(command)
 }

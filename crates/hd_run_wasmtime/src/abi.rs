@@ -58,6 +58,8 @@ pub struct Command {
     pub env: Vec<(String, String)>,
     pub current_dir: Option<Path>,
     pub stdin: String,
+    pub stdout: Option<Stdio>,
+    pub stderr: Option<Stdio>,
 }
 
 impl Wire for Command {
@@ -67,6 +69,8 @@ impl Wire for Command {
         self.env.enc(e);
         self.current_dir.enc(e);
         self.stdin.enc(e);
+        self.stdout.enc(e);
+        self.stderr.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -75,6 +79,8 @@ impl Wire for Command {
             env: Wire::dec(d)?,
             current_dir: Wire::dec(d)?,
             stdin: Wire::dec(d)?,
+            stdout: Wire::dec(d)?,
+            stderr: Wire::dec(d)?,
         })
     }
 }
@@ -759,6 +765,7 @@ pub enum ProcessError {
     NotGranted,
     Other { message: String },
     Exited { output: ProcessOutput },
+    OutputNotGranted { path: String },
 }
 
 impl Wire for ProcessError {
@@ -783,10 +790,14 @@ impl Wire for ProcessError {
                 e.leb(4);
                 output.enc(e);
             }
+            Self::OutputNotGranted { path } => {
+                e.leb(5);
+                path.enc(e);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(5)? {
+        Ok(match d.tag(6)? {
             0 => Self::NotFound {
                 program: Wire::dec(d)?,
             },
@@ -797,8 +808,11 @@ impl Wire for ProcessError {
             3 => Self::Other {
                 message: Wire::dec(d)?,
             },
-            _ => Self::Exited {
+            4 => Self::Exited {
                 output: Wire::dec(d)?,
+            },
+            _ => Self::OutputNotGranted {
+                path: Wire::dec(d)?,
             },
         })
     }
@@ -889,6 +903,40 @@ impl Wire for Signal {
 
 /// `StdinHandle`, a host handle: its handle number.
 pub type StdinHandle = Handle;
+
+/// `Stdio` of `lib/std/process.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stdio {
+    Inherit,
+    Null,
+    Append { path: Path },
+}
+
+impl Wire for Stdio {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Inherit => {
+                e.leb(0);
+            }
+            Self::Null => {
+                e.leb(1);
+            }
+            Self::Append { path } => {
+                e.leb(2);
+                path.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Inherit,
+            1 => Self::Null,
+            _ => Self::Append {
+                path: Wire::dec(d)?,
+            },
+        })
+    }
+}
 
 /// `TcpListener`, a host handle: its handle number.
 pub type TcpListener = Handle;

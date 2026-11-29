@@ -1249,8 +1249,9 @@ std/path.md	2	complete	std/path/path-operations/path-operations.hd
 std/process.md	1	complete	std/process/process-errors/process-error-display.hd
 std/process.md	2	complete	std/process/exit-data/process-exit-data-eq.hd
 std/process.md	3	type-fragment	-
-std/process.md	4	complete	std/process/scripted-process/scripted-process.hd|std/process/scripted-process/process-scripted-received.hd
-std/process.md	5	complete	-
+std/process.md	4	complete	-
+std/process.md	5	complete	std/process/scripted-process/scripted-process.hd|std/process/scripted-process/process-scripted-received.hd
+std/process.md	6	complete	-
 std/random.md	1	type-fragment	-
 std/random.md	2	complete	std/random/random-source/random-trait.hd
 std/random.md	3	complete	std/random/seeded-random/seeded-random.hd

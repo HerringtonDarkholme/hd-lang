@@ -1,0 +1,43 @@
+# test: Command stream destinations are values, replace in place, and survive scripted recording
+# Spec std/process: std-process.stdio.decl, std-process.command.stdio-fields, std-process.command.stdout-ref,
+# std-process.command.stderr-ref, std-process.command.eq-stdio, std-process.scripted.stdio-recording,
+# std-process.error.display.output-not-granted.
+# expect: test
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput, ScriptedProcess}
+
+tests:
+    it("stream defaults are unset and setters replace each stream independently"):
+        command := Command::new("tool")
+        assert_equal(command.stdout, .None)
+        assert_equal(command.stderr, .None)
+        _ := command.stdout(.Null).stdout(.Append(Path("out"))).stderr(.Inherit)
+        assert_equal(command.stdout, .Some(.Append(Path("out"))))
+        assert_equal(command.stderr, .Some(.Inherit))
+        other := Command::new("tool").stdout(.Append(Path("out"))).stderr(.Inherit)
+        assert_equal(*command, *other)
+        _ := other.stderr(.Null)
+        assert_equal(*command == *other, false)
+
+    it("the scripted provider records output and status destinations"):
+        process := ScriptedProcess::new()
+        process.reply("tool", .Ok(ProcessOutput {}))
+        process.reply_status("tool", .Ok(7))
+        $.with(Process=process):
+            _ := Command::new("tool")
+                .stdout(.Append(Path("both")))
+                .stderr(.Append(Path("both")))
+                .run!()
+                .expect("scripted output")
+            assert_equal(Command::new("tool").stdout(.Null).stderr(.Inherit).status!(), .Ok(7))
+        assert_equal(process.received()[0].stdout, .Some(.Append(Path("both"))))
+        assert_equal(process.received()[0].stderr, .Some(.Append(Path("both"))))
+        assert_equal(process.received_status()[0].stdout, .Some(.Null))
+        assert_equal(process.received_status()[0].stderr, .Some(.Inherit))
+
+    it("an output grant refusal is matchable and names its path"):
+        error := ProcessError.OutputNotGranted(path="logs/denied")
+        assert_equal("$error", "output path not granted: logs/denied")
+        match error:
+            .OutputNotGranted(path) => assert_equal(path, "logs/denied")
+            _ => assert(false)

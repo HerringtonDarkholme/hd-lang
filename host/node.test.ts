@@ -1200,6 +1200,8 @@ function processHost(testContext: TestContext, env: Dynamic = {}): Dynamic {
       env: [],
       current_dir: null,
       stdin: "",
+      stdout: null,
+      stderr: null,
       ...options,
     });
   return { ...api, run };

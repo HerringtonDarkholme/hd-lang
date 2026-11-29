@@ -293,6 +293,7 @@ lint-fix-discarded-debug	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.
 lint-fix-redundant-mut	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.lint.fix.behavior-preserving,cli.lint.fix.redundant-mut,cli.lint.fix.mechanics,cli.exit.success
 trait-reference-messages	cli.json.commands,cli.json.lines.build,cli.json.diagnostic,cli.json.diagnostic.fields,cli.json.diagnostic.nonempty-fixes
 process-output-ok	cli.test.process,cli.host.default-profile.granted
+process-stdio	cli.host.default-profile.granted,cli.cap.scope.path
 test-hd-run-command	cli.test.builds-executables,cli.test.process,cli.test.process.tasks
 http-timeout-composition	cli.host.default-profile.granted
 console-raw-writes	cli.file.run,cli.exit.success

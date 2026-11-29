@@ -13,6 +13,8 @@ mod windows;
 /// A request for `name` with `argv` and `input`.
 fn request(name: &str, argv: &[String], input: &[u8]) -> Request {
     Request {
+        stdout: None,
+        stderr: None,
         inherit: false,
         program: name.to_owned(),
         name: name.into(),
@@ -27,6 +29,8 @@ fn request(name: &str, argv: &[String], input: &[u8]) -> Request {
 /// environment pairs, directory or input.
 fn call(name: &str, argv: &[&str]) -> Vec<u8> {
     let command = Command {
+        stdout: None,
+        stderr: None,
         program: name.into(),
         args: argv.iter().map(|arg| (*arg).to_owned()).collect(),
         env: Vec::new(),
@@ -129,6 +133,8 @@ fn process_invalid_environment_and_directory_are_typed_errors() {
     };
     let with = |env: &[(&str, &str)], dir: Option<&str>| {
         let command = Command {
+            stdout: None,
+            stderr: None,
             program: "sh".into(),
             args: Vec::new(),
             env: env
@@ -162,4 +168,54 @@ fn process_invalid_environment_and_directory_are_typed_errors() {
         with(&[], Some("hd-no-such-directory-for-process-test")),
         other("working directory not found: hd-no-such-directory-for-process-test")
     );
+}
+
+#[test]
+fn output_destinations_check_both_grants_before_starting() {
+    use hd_run_wasmtime::internals::abi::{Path as HostPath, ProcessError, ProcessOutput, Stdio};
+    use hd_run_wasmtime::internals::codec::Dec;
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let allowed = root.join("allowed");
+    let grants = Grants::with_limits([(
+        "FsWrite".into(),
+        Limit::Entries(vec![allowed.display().to_string()]),
+    )]);
+    for stdout in ["allowed", "first-denied"] {
+        let command = Command {
+            program: "hd-process-must-not-start".into(),
+            args: vec![],
+            env: vec![],
+            current_dir: None,
+            stdin: String::new(),
+            stdout: Some(Stdio::Append {
+                path: HostPath(stdout.into()),
+            }),
+            stderr: Some(Stdio::Append {
+                path: HostPath("second-denied".into()),
+            }),
+        };
+        let mut encoded = Enc::default();
+        command.enc(&mut encoded);
+        let Start::Refused(result) = start(encoded.done(), &grants, Some(&root)).unwrap() else {
+            panic!("ungranted output started a process");
+        };
+        let decoded =
+            Result::<ProcessOutput, ProcessError>::dec(&mut Dec::new(result.done())).unwrap();
+        assert_eq!(
+            decoded,
+            Err(ProcessError::OutputNotGranted {
+                path: if stdout == "allowed" {
+                    "second-denied"
+                } else {
+                    stdout
+                }
+                .into(),
+            })
+        );
+        assert!(
+            !allowed.exists(),
+            "both grants precede either destination open"
+        );
+    }
 }

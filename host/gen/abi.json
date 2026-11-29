@@ -127,7 +127,7 @@
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
       { "name": "Form", "fields": [{ "name": "error", "type": "FormError" }] }
     ] },
-    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }] },
+    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }, { "name": "stdout", "type": "Stdio?" }, { "name": "stderr", "type": "Stdio?" }] },
     "ConsoleError": { "kind": "enum", "module": "lib/std/console.hd", "generics": [], "variants": [
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "stream", "type": "ConsoleStream" }] },
@@ -219,7 +219,8 @@
       { "name": "PermissionDenied", "fields": [{ "name": "program", "type": "string" }] },
       { "name": "NotGranted", "fields": [] },
       { "name": "Other", "fields": [{ "name": "message", "type": "string" }] },
-      { "name": "Exited", "fields": [{ "name": "output", "type": "ProcessOutput" }] }
+      { "name": "Exited", "fields": [{ "name": "output", "type": "ProcessOutput" }] },
+      { "name": "OutputNotGranted", "fields": [{ "name": "path", "type": "string" }] }
     ] },
     "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "program", "type": "string" }] },
     "PropertyCase": { "kind": "data", "module": "lib/std/testing.hd", "generics": [], "fields": [{ "name": "example", "type": "usize?" }, { "name": "seed", "type": "i64" }, { "name": "size", "type": "i32" }, { "name": "replay", "type": "List[i64]" }] },
@@ -229,6 +230,11 @@
       { "name": "Hangup", "fields": [] }
     ] },
     "StdinHandle": { "kind": "handle" },
+    "Stdio": { "kind": "enum", "module": "lib/std/process.hd", "generics": [], "variants": [
+      { "name": "Inherit", "fields": [] },
+      { "name": "Null", "fields": [] },
+      { "name": "Append", "fields": [{ "name": "path", "type": "Path" }] }
+    ] },
     "TcpListener": { "kind": "handle" },
     "TcpStream": { "kind": "handle" },
     "Timestamp": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },

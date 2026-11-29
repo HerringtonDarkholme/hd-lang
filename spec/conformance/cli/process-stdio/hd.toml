@@ -1,0 +1,16 @@
+[package]
+name = "process-stdio"
+
+[capabilities]
+Console = true
+Clock = true
+
+Args = true
+Process = true
+FsRead = true
+FsWrite = true
+
+[dev-capabilities]
+Process = true
+FsRead = true
+FsWrite = true

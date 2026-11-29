@@ -1,0 +1,21 @@
+run: hd main.hd
+stdout: ACdestinations ok
+stderr: B
+same-text: combined.log combined.want
+same-text: stdout.log stdout.want
+same-text: stderr.log stderr.want
+same-text: status.log status.want
+same-text: caller-relative.log stdout.want
+no-file: child-dir/caller-relative.log
+run: hd main.hd -- inherit
+stdout: ACinherit ok
+run: hd --cap FsWrite=allowed-log main.hd -- refuse
+stdout: output path not granted: second-denied
+no-file: allowed-log
+no-file: child-started
+run: hd --cap FsWrite=allowed-log main.hd -- both-refused
+stdout: output path not granted: first-denied
+no-file: allowed-log
+no-file: child-started
+run: hd test --format json --time-limit 10s
+stdout-json: [{"kind":"test","name":"named children write combined logs before exiting","outcome":"passed"},{"kind":"summary","errors":0,"passed":1,"failed":0,"status":0}]

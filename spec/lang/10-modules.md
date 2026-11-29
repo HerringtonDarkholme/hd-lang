@@ -1170,7 +1170,11 @@ See also: [Driving A Stored Suspension](11-requirements-and-suspension.md#drivin
 
 ### Processes
 
-`std.process` declares the host capability trait that starts a program, and the `Command` it takes:
+`std.process` declares the host capability trait that starts a program, and the `Command` it takes.
+The declarations below show their language-tier fields and variants.
+
+> **Note.** Additional output settings and process errors belong to the
+> stdlib tier: [Process](../std/process.md#standard-output-destinations).
 
 ```text
 pub struct Command:

@@ -321,6 +321,8 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
         children: vec![child],
     };
     let call = Command {
+        stdout: None,
+        stderr: None,
         program: "child".into(),
         args: vec!["argument".into()],
         stdin: "input".into(),

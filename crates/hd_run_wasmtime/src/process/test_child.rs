@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use tokio::sync::oneshot;
 
-use super::native::{failed, resolve_dir, validate};
+use super::native::{destinations, failed, resolve_dir, validate};
 use crate::Shared;
 use crate::abi::{Command, ProcessError, ProcessOutput};
 use crate::codec::{Dec, Enc, Wire, encode};
@@ -100,6 +100,10 @@ pub fn start(
         Ok(dir) => dir.unwrap_or_else(|| environment.cwd.clone()),
         Err(message) => return Ok(Start::Ready(failed(ProcessError::Other { message }))),
     };
+    let (stdout, stderr) = match destinations(&call, grants, Some(&environment.cwd)) {
+        Ok(streams) => streams,
+        Err(error) => return Ok(Start::Ready(failed(error))),
+    };
     let mut overlay = env_overlay.to_vec();
     overlay.extend(call.env);
     let (name, args, input) = (call.program, call.args, call.stdin.into_bytes());
@@ -122,6 +126,8 @@ pub fn start(
             let mut arguments = prefix.clone();
             arguments.extend(args);
             return Ok(Start::Process(super::native::Request {
+                stdout,
+                stderr,
                 inherit,
                 name,
                 program: program.clone(),
@@ -143,6 +149,8 @@ pub fn start(
                 &engine,
                 &module,
                 ChildInput {
+                    stdout,
+                    stderr,
                     inherit,
                     name,
                     args,
@@ -165,6 +173,8 @@ pub fn start(
 }
 
 struct ChildInput {
+    stdout: Option<hd_run::stdio::Destination>,
+    stderr: Option<hd_run::stdio::Destination>,
     inherit: bool,
     name: String,
     args: Vec<String>,
@@ -191,19 +201,32 @@ fn run(
     let out = Shared::default();
     let err = Shared::default();
     let name = child.name;
+    let streams = || -> std::io::Result<_> {
+        let stdout = match &child.stdout {
+            Some(destination) => destination.writer(false)?,
+            None if child.inherit => Box::new(std::io::stdout()) as Box<dyn std::io::Write + Send>,
+            None => Box::new(out.clone()),
+        };
+        let stderr = match &child.stderr {
+            Some(destination) => destination.writer(true)?,
+            None if child.inherit => Box::new(std::io::stderr()) as Box<dyn std::io::Write + Send>,
+            None => Box::new(err.clone()),
+        };
+        Ok((stdout, stderr))
+    };
+    let (stdout, stderr) = match streams() {
+        Ok(streams) => streams,
+        Err(error) => {
+            return Done::Child(Some(failed(ProcessError::Other {
+                message: error.to_string(),
+            })));
+        }
+    };
     let result = {
         let mut host = Host::new(
             HostIo {
-                out: if child.inherit {
-                    Box::new(std::io::stdout())
-                } else {
-                    Box::new(out.clone())
-                },
-                err: if child.inherit {
-                    Box::new(std::io::stderr())
-                } else {
-                    Box::new(err.clone())
-                },
+                out: stdout,
+                err: stderr,
                 input: if child.inherit {
                     Some(Box::new(std::io::BufReader::new(std::io::stdin())))
                 } else {

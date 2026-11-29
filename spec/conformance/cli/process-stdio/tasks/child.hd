@@ -1,0 +1,10 @@
+use std.console.print
+use std.process.ExitCode
+use std.time.{Clock, ms, sleep}
+
+pub fn main!() -> ExitCode $ Console + Clock:
+    print("A")
+    sleep!(ms(100))
+    $.use(Console).write_error_sync("B").expect("stderr")
+    print("C")
+    ExitCode(7)

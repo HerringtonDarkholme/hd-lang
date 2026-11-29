@@ -232,3 +232,72 @@ fn child_cwd_is_instance_local_and_arguments_are_not_shell_syntax() {
     assert_eq!(out, argument.as_bytes());
     assert_eq!(std::env::current_dir().unwrap(), parent);
 }
+
+#[test]
+fn output_destinations_keep_a_combined_log_live_and_append_in_order() {
+    use crate::process::tests::{finished, ran};
+    use hd_run::stdio::Destination;
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let release = dir.path().join("release");
+    std::fs::write(&log, "prior:").unwrap();
+    let mut child = request(
+        "sh",
+        &[
+            "-c".into(),
+            r#"printf A; while [ ! -e "$1" ]; do sleep 0.01; done; printf B >&2; printf C; exit 7"#
+                .into(),
+            "fixture".into(),
+            release.display().to_string(),
+        ],
+        b"",
+    );
+    child.stdout = Some(Destination::Append(log.clone()));
+    child.stderr = Some(Destination::Append(log.clone()));
+    let mut reactor = Reactor::new(None);
+    let operation = offload(&mut reactor, child);
+    let until = Instant::now() + Duration::from_secs(3);
+    while std::fs::read_to_string(&log).unwrap() != "prior:A" {
+        assert!(
+            Instant::now() < until,
+            "the child did not write its live log"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::fs::write(release, "").unwrap();
+    let (out, err, status) = ran(finished(&mut reactor, operation))
+        .into_result()
+        .unwrap();
+    assert_eq!((out, err, status), (vec![], vec![], 7));
+    assert_eq!(std::fs::read_to_string(log).unwrap(), "prior:ABC");
+}
+
+#[test]
+fn output_destinations_preserve_each_unredirected_capture() {
+    use hd_run::stdio::Destination;
+    let dir = tempfile::tempdir().unwrap();
+    for (out, err, want_out, want_err, log_text) in [
+        (true, false, "", "E", "O"),
+        (false, true, "O", "", "E"),
+        (true, true, "", "", "OE"),
+    ] {
+        let log = dir.path().join(format!("{out}-{err}"));
+        let mut child = request("sh", &shell("printf O; printf E >&2; exit 7"), b"");
+        child.stdout = out.then(|| Destination::Append(log.clone()));
+        child.stderr = err.then(|| Destination::Append(log.clone()));
+        let (stdout, stderr, status) = run(child).unwrap();
+        assert_eq!(
+            (stdout, stderr, status),
+            (
+                want_out.as_bytes().to_vec(),
+                want_err.as_bytes().to_vec(),
+                7
+            )
+        );
+        assert_eq!(std::fs::read_to_string(log).unwrap(), log_text);
+    }
+    let mut child = request("sh", &shell("printf O; printf E >&2; exit 7"), b"");
+    child.stdout = Some(Destination::Null);
+    child.stderr = Some(Destination::Null);
+    assert_eq!(run(child).unwrap(), (vec![], vec![], 7));
+}

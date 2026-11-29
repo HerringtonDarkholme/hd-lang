@@ -6,6 +6,7 @@ import type { Flag } from "./worker-control.ts";
 import { createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
+import { openSync, closeSync } from "node:fs";
 import { constants } from "node:os";
 import { workerData } from "node:worker_threads";
 import type { ChildProcess } from "node:child_process";
@@ -26,6 +27,8 @@ type ProcessResult =
   | { error: { code?: string; message: string } }
   | { ok: ProcessOutput };
 
+type OutputDestination = { tag: "Inherit" } | { tag: "Null" } | { tag: "Append"; path: string };
+
 interface ProcessStartRequest {
   op: "wait_start";
   launcher: string | null;
@@ -35,6 +38,8 @@ interface ProcessStartRequest {
   env: NodeJS.ProcessEnv;
   input: string;
   inherit?: boolean;
+  stdout?: OutputDestination | null;
+  stderr?: OutputDestination | null;
   timeout: number;
 }
 
@@ -112,6 +117,50 @@ function windowsResult(output: readonly Buffer[], status: WindowsStatus): Proces
   throw new Error("invalid result");
 }
 
+// File descriptors are only needed through spawn: the child owns its copies.
+function spawnChild(request: ProcessStartRequest): ChildProcess {
+  const opened: number[] = [];
+  const stream = (
+    to: OutputDestination | null | undefined,
+  ): number | "pipe" | "inherit" | "ignore" => {
+    if (to == null) {
+      return request.inherit ? "inherit" : "pipe";
+    }
+    if (to.tag === "Inherit") {
+      return "inherit";
+    }
+    if (to.tag === "Null") {
+      return "ignore";
+    }
+    try {
+      const fd = openSync(to.path, "a");
+      opened.push(fd);
+      return fd;
+    } catch (error) {
+      throw Object.assign(
+        new Error(
+          `cannot open output path ${JSON.stringify(to.path)}: ${systemError(error).message}`,
+        ),
+        { code: "EIO" },
+      );
+    }
+  };
+  try {
+    // cost: one requested child and at most the two output descriptor opens.
+    return spawn(request.program, request.args, {
+      cwd: request.cwd,
+      env: request.env,
+      detached: detached(),
+      stdio: [request.inherit ? "inherit" : "pipe", stream(request.stdout), stream(request.stderr)],
+      windowsHide: true,
+    });
+  } finally {
+    for (const fd of opened) {
+      closeSync(fd);
+    }
+  }
+}
+
 function begin(request: ProcessStartRequest): ProcessState {
   if (process.platform === "win32" || request.inherit) {
     return beginOwnedProcess(request);
@@ -149,13 +198,7 @@ function begin(request: ProcessStartRequest): ProcessState {
   };
   state.abort = kill;
   try {
-    const child = spawn(request.program, request.args, {
-      cwd: request.cwd,
-      env: request.env,
-      detached: detached(),
-      stdio: request.inherit ? "inherit" : ["pipe", "pipe", "pipe"],
-      windowsHide: true,
-    });
+    const child = spawnChild(request);
     state.child = child;
     children.add(state);
     let error: SystemError | null = null;
@@ -257,7 +300,10 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
     process.platform === "win32"
       ? `\\\\.\\pipe\\hd-process-${process.pid}-${randomUUID()}`
       : `/tmp/hd-process-${process.pid}-${randomUUID()}`;
-  const server = request.inherit
+  // An inherited output must not share the helper's captured JSON protocol.
+  const inherited =
+    request.inherit || request.stdout?.tag === "Inherit" || request.stderr?.tag === "Inherit";
+  const server = inherited
     ? createServer((socket) => {
         server!.close();
         connect(socket);
@@ -294,9 +340,9 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
     try {
       const child = spawn(
         request.launcher!,
-        request.inherit ? ["--process-job", path] : ["--process-job"],
+        inherited ? ["--process-job", path] : ["--process-job"],
         {
-          stdio: request.inherit ? "inherit" : ["pipe", "pipe", "pipe"],
+          stdio: inherited ? "inherit" : ["pipe", "pipe", "pipe"],
           windowsHide: true,
         },
       );

@@ -46,12 +46,19 @@ export const BodyError = variants({
   Form: { error: FormError },
 });
 export const Path = newtype(str);
+export const Stdio = variants({
+  Inherit: {},
+  Null: {},
+  Append: { path: Path },
+});
 export const Command = data({
   program: str,
   args: list(str),
   env: list(tuple(str, str)),
   current_dir: option(Path),
   stdin: str,
+  stdout: option(Stdio),
+  stderr: option(Stdio),
 });
 export const ConsoleStream = variants({
   Stdout: {},
@@ -146,6 +153,7 @@ export const ProcessError = variants({
   NotGranted: {},
   Other: { message: str },
   Exited: { output: ProcessOutput },
+  OutputNotGranted: { path: str },
 });
 export const PropertyCase = data({
   example: option(unsigned),

@@ -18,7 +18,7 @@ use std::pin::pin;
 use std::process::{ExitStatus, Stdio};
 use std::task::Poll;
 
-use hd_run::Grants;
+use hd_run::{Grants, stdio::Destination};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{ChildStdin, Command};
 
@@ -33,7 +33,7 @@ type ProcessChild = Box<dyn ChildWrapper>;
 #[cfg(not(windows))]
 type ProcessChild = Child;
 
-use crate::abi::{Command as Call, ProcessError, ProcessOutput};
+use crate::abi::{Command as Call, ProcessError, ProcessOutput, Stdio as OutputDestination};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
@@ -59,6 +59,8 @@ pub struct Request {
     pub input: Vec<u8>,
     pub env: Vec<(String, String)>,
     pub cwd: Option<PathBuf>,
+    pub stdout: Option<Destination>,
+    pub stderr: Option<Destination>,
 }
 
 /// A child's standard output, standard error and status.
@@ -92,7 +94,13 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         Ok(dir) => dir,
         Err(message) => return Ok(Start::Refused(failed(ProcessError::Other { message }))),
     };
+    let (stdout, stderr) = match destinations(&call, grants, cwd) {
+        Ok(streams) => streams,
+        Err(error) => return Ok(Start::Refused(failed(error))),
+    };
     Ok(Start::Run(Request {
+        stdout,
+        stderr,
         inherit: false,
         program: call.program.clone(),
         name: call.program,
@@ -101,6 +109,46 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         env: call.env,
         cwd: dir,
     }))
+}
+
+/// Resolve and grant-check both destinations before opening either of them.
+/// Output paths are from the caller's directory, independently of `current_dir`.
+pub(crate) fn destinations(
+    call: &Call,
+    grants: &Grants,
+    cwd: Option<&Path>,
+) -> Result<(Option<Destination>, Option<Destination>), ProcessError> {
+    let paths = [&call.stdout, &call.stderr];
+    let append = paths
+        .iter()
+        .any(|stream| matches!(stream, Some(OutputDestination::Append { .. })));
+    let base = if append {
+        match cwd {
+            Some(base) => base.to_path_buf(),
+            None => std::env::current_dir().map_err(|error| ProcessError::Other {
+                message: format!("cannot resolve output directory: {error}"),
+            })?,
+        }
+    } else {
+        PathBuf::new()
+    };
+    for stream in paths {
+        if let Some(OutputDestination::Append { path }) = stream
+            && !grants.covers_path("FsWrite", Path::new(&path.0), &base)
+        {
+            return Err(ProcessError::OutputNotGranted {
+                path: path.0.clone(),
+            });
+        }
+    }
+    let resolve = |stream: &Option<OutputDestination>| {
+        stream.as_ref().map(|stream| match stream {
+            OutputDestination::Inherit => Destination::Inherit,
+            OutputDestination::Null => Destination::Null,
+            OutputDestination::Append { path } => Destination::Append(base.join(&path.0)),
+        })
+    };
+    Ok((resolve(&call.stdout), resolve(&call.stderr)))
 }
 
 /// The directory a child starts in: `current_dir`, from `base` when it is
@@ -201,6 +249,13 @@ pub(crate) fn validate(call: &Call) -> Option<String> {
     {
         return Some("working directory contains a NUL byte".into());
     }
+    for (name, stream) in [("stdout", &call.stdout), ("stderr", &call.stderr)] {
+        if let Some(OutputDestination::Append { path }) = stream
+            && path.0.contains('\0')
+        {
+            return Some(format!("{name} output path contains a NUL byte"));
+        }
+    }
     None
 }
 
@@ -221,6 +276,12 @@ async fn run_child(request: &Request) -> io::Result<Output> {
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
+    }
+    if let Some(output) = &request.stdout {
+        command.stdout(output.process()?);
+    }
+    if let Some(output) = &request.stderr {
+        command.stderr(output.process()?);
     }
     #[cfg(unix)]
     command.process_group(0);

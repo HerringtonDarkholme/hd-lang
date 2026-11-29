@@ -1,0 +1,102 @@
+# Real default-host stream destinations and typed refusals.
+# std-process.stdio.run-default, std-process.stdio.inherit, std-process.stdio.null,
+# std-process.stdio.append, std-process.stdio.shared-append, std-process.stdio.redirected-empty,
+# std-process.stdio.output-not-granted, std-process.stdio.grant-before-open,
+# std-process.stdio.refusal-order, std-process.stdio.open-error, std-process.status.default-streams.
+use std.cli.{Args, args}
+use std.console.println
+use std.fs.{FsRead, FsWrite, create_dir_all, read_text, stat, write_text}
+use std.path.Path
+use std.process.{Command, Process, ProcessError}
+use std.testing.{assert, assert_equal}
+
+SCRIPT := """const fs = require('fs');
+if (fs.readFileSync(0).length !== 0) throw new Error('expected stdin EOF');
+fs.writeSync(1, 'A');
+fs.writeSync(2, 'B');
+fs.writeSync(1, 'C');
+process.exitCode = 7;
+"""
+
+fn child() -> *mut Command:
+    Command::new("node").args(["-e", SCRIPT])
+
+pub fn main!() -> void $ Args + Console + Process + FsRead + FsWrite:
+    mode := args().get(0).unwrap_or("basic")
+    if mode == "refuse" || mode == "both-refused":
+        first := if mode == "refuse": "allowed-log" else: "first-denied"
+        expected := if mode == "refuse": "second-denied" else: "first-denied"
+        command := Command::new("node")
+            .args(["-e", "require('fs').writeFileSync('child-started','started')"])
+            .stdout(.Append(Path(first)))
+            .stderr(.Append(Path("second-denied")))
+        error := match command.run!():
+            .Err(error) => error
+            .Ok(_) => panic("ungranted output started the child")
+        assert_equal(error, ProcessError.OutputNotGranted(path=expected))
+        assert(stat!(Path("allowed-log")).expect("stat log").is_none())
+        assert(stat!(Path("child-started")).expect("stat marker").is_none())
+        println("$error")
+        return
+    if mode == "inherit":
+        output := child().stdout(.Inherit).stderr(.Null).run!().expect("inherited child")
+        assert_equal(output.stdout, "")
+        assert_equal(output.stderr, "")
+        assert_equal(output.status, +7)
+        println("inherit ok")
+        return
+    inherited_status := Command::new("node")
+        .args(["-e", SCRIPT + "process.stderr.write('\\n')"])
+        .status!()
+        .expect("default status streams")
+    assert_equal(inherited_status, +7)
+    combined := Path("combined.log")
+    write_text!(combined, "prior:").expect("initial log")
+    output := child()
+        .stdout(.Append(combined))
+        .stderr(.Append(combined))
+        .run!()
+        .expect("combined child")
+    assert_equal(output.status, +7)
+    assert_equal(output.stdout, "")
+    assert_equal(output.stderr, "")
+    assert_equal(read_text!(combined).expect("combined log"), "prior:ABC")
+    output_only := child().stdout(.Append(Path("stdout.log"))).run!().expect("stdout child")
+    assert_equal(output_only.stdout, "")
+    assert_equal(output_only.stderr, "B")
+    assert_equal(output_only.status, +7)
+    error_only := child().stderr(.Append(Path("stderr.log"))).run!().expect("stderr child")
+    assert_equal(error_only.stdout, "AC")
+    assert_equal(error_only.stderr, "")
+    assert_equal(error_only.status, +7)
+    null := child().stdout(.Null).stderr(.Null).run!().expect("null child")
+    assert_equal(null.stdout, "")
+    assert_equal(null.stderr, "")
+    assert_equal(null.status, +7)
+    status := child()
+        .stdout(.Append(Path("status.log")))
+        .stderr(.Append(Path("status.log")))
+        .status!()
+        .expect("status child")
+    assert_equal(status, +7)
+    assert_equal(read_text!(Path("status.log")).expect("status log"), "ABC")
+    create_dir_all!(Path("child-dir")).expect("child directory")
+    relative := child()
+        .current_dir(Path("child-dir"))
+        .stdout(.Append(Path("caller-relative.log")))
+        .stderr(.Null)
+        .run!()
+        .expect("relative log child")
+    assert_equal(relative.stdout, "")
+    assert_equal(relative.stderr, "")
+    assert_equal(read_text!(Path("caller-relative.log")).expect("caller log"), "AC")
+    assert(stat!(Path("child-dir/caller-relative.log")).expect("stat child log").is_none())
+    failed := Command::new("node")
+        .args(["-e", "require('fs').writeFileSync('open-started','started')"])
+        .stdout(.Append(Path("missing-parent/log")))
+        .run!()
+    match failed:
+        .Err(.Other(message)) => assert(message.contains("missing-parent"))
+        _ => panic("output open failure was not Other")
+    assert(stat!(Path("open-started")).expect("stat open marker").is_none())
+    println("destinations ok")

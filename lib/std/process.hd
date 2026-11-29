@@ -38,10 +38,10 @@ impl[T < Termination, E < Error] Termination for Result[T, E]:
 ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
 @derive(Debug, Eq)
 pub struct ProcessOutput:
-    ## The text the program wrote to standard output.
+    ## The text captured from the program's standard output.
     ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
     pub stdout: string = ""
-    ## The text the program wrote to standard error.
+    ## The text captured from the program's standard error.
     ## See [module.process.named-output](../../spec/lang/10-modules.md#r-module.process.named-output).
     pub stderr: string = ""
     ## The status the program exited with; non-zero is still an ordinary `.Ok`.
@@ -81,6 +81,16 @@ pub enum ProcessError:
     Other(message: string)
     @error("${exited_message(output)}")
     Exited(output: ProcessOutput)
+    @error("output path not granted: ${path}")
+    OutputNotGranted(path: string)
+
+## A host destination for a command's standard output or standard error.
+## See [std-process.stdio.decl](../../spec/std/process.md#r-std-process.stdio.decl).
+@derive(Debug, Eq)
+pub enum Stdio:
+    Inherit
+    Null
+    Append(path: Path)
 
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
@@ -101,6 +111,12 @@ pub struct Command:
     ## The text written to the child's standard input.
     ## See [module.process.stdin](../../spec/lang/10-modules.md#r-module.process.stdin).
     pub stdin: string = ""
+    ## An output destination, or the terminal operation's default.
+    ## See [std-process.command.stdio-fields](../../spec/std/process.md#r-std-process.command.stdio-fields).
+    pub stdout: Stdio? = .None
+    ## An error destination, or the terminal operation's default.
+    ## See [std-process.command.stdio-fields](../../spec/std/process.md#r-std-process.command.stdio-fields).
+    pub stderr: Stdio? = .None
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
@@ -146,19 +162,31 @@ impl Command:
         self.stdin = text
         self
 
+    ## Sets the child's output destination and returns this command.
+    ## See [std-process.command.stdout-ref](../../spec/std/process.md#r-std-process.command.stdout-ref).
+    pub fn stdout(*mut self, to: Stdio) -> *mut Command:
+        self.stdout = .Some(to)
+        self
+
+    ## Sets the child's error destination and returns this command.
+    ## See [std-process.command.stderr-ref](../../spec/std/process.md#r-std-process.command.stderr-ref).
+    pub fn stderr(*mut self, to: Stdio) -> *mut Command:
+        self.stderr = .Some(to)
+        self
+
     ## Starts the program through the covering `Process` provider, waits for it to exit, and returns its output.
     ## See [std-process.command.run](../../spec/std/process.md#r-std-process.command.run).
     pub fn run!(self) -> Result[ProcessOutput, ProcessError] $ Process:
         process := $.use(Process)
         process.run!(self)
 
-    ## Runs with inherited standard streams and returns the exit status.
+    ## Runs with the configured standard streams and returns the exit status.
     ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
     pub fn status!(self) -> Result[i32, ProcessError] $ Process:
         process := $.use(Process)
         process.status!(self)
 
-## Runs a command with inherited standard streams and returns its exit status.
+## Runs a command with its configured standard streams and returns its exit status.
 ## See [std-process.command.status](../../spec/std/process.md#r-std-process.command.status).
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
     command.status!()

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolvePath } from "./node-files.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test } from "node:test";
 import net from "node:net";
@@ -230,9 +231,10 @@ function fixture(testContext: TestContext): string {
   return root;
 }
 
-function processHost(testContext: TestContext, method = "run"): Dynamic {
+function processHost(testContext: TestContext, method = "run", env: Dynamic = {}): Dynamic {
   const api = netHost(testContext, "hd:Process", {
     processLauncher: process.env.HD_PROCESS_LAUNCHER,
+    ...env,
   });
   return {
     ...api,
@@ -243,6 +245,8 @@ function processHost(testContext: TestContext, method = "run"): Dynamic {
         env: [],
         current_dir: null,
         stdin: "",
+        stdout: null,
+        stderr: null,
         ...options,
       }),
   };
@@ -354,6 +358,8 @@ test(
       env: [],
       current_dir: null,
       stdin: "",
+      stdout: null,
+      stderr: null,
     });
     assert.deepEqual(
       api.take("run", child),
@@ -385,16 +391,25 @@ test(
     const launcher = helper(
       `const fs=require('node:fs');const socket=require('node:net').connect(process.argv[3]);let text='';socket.on('data',bytes=>{text+=bytes; if(text.includes('\\n')) { fs.writeFileSync(${JSON.stringify(requestFile)},text);socket.write(JSON.stringify({ok:{stdout:'',stderr:'',status:17}})+'\\n',()=>process.exit(0)); }});`,
     );
-    const operation = start({ launcher, inherit: true });
-    await context.waitFor(
-      () =>
-        assert.deepEqual(call({ op: "wait_poll", operation }), {
-          ok: { stdout: "", stderr: "", status: 17 },
-        }),
-      { timeout: 5000 },
-    );
-    assert.equal(JSON.parse(readFileSync(requestFile, "utf8")).inherit, true);
-    call({ op: "wait_finish", operation });
+    for (const options of [
+      { inherit: true },
+      { inherit: false, stdout: { tag: "Inherit" } },
+      { inherit: false, stderr: { tag: "Inherit" } },
+    ]) {
+      const operation = start({ launcher, ...options });
+      await context.waitFor(
+        () =>
+          assert.deepEqual(call({ op: "wait_poll", operation }), {
+            ok: { stdout: "", stderr: "", status: 17 },
+          }),
+        { timeout: 5000 },
+      );
+      const request = JSON.parse(readFileSync(requestFile, "utf8"));
+      for (const [key, value] of Object.entries(options)) {
+        assert.deepEqual(request[key], value);
+      }
+      call({ op: "wait_finish", operation });
+    }
   },
 );
 
@@ -425,3 +440,93 @@ test(
     assert.deepEqual(take("status", run("process.kill(process.pid,'SIGTERM')")), Ok(143));
   },
 );
+
+for (const [label, out, err, expectedOut, expectedErr] of [
+  ["stdout", "Append", null, "", "E"],
+  ["stderr", null, "Append", "O", ""],
+  ["null", "Null", "Null", "", ""],
+  ["inherit", "Inherit", null, "", "E"],
+] as const) {
+  test(`Process output destinations ${label} preserve unredirected capture`, async (testContext) => {
+    const root = fixture(testContext);
+    const log = join(root, "log");
+    const destination = (tag: string | null) => {
+      if (tag === "Append") {
+        return { tag, path: log };
+      }
+      return tag === null ? null : { tag };
+    };
+    const { run, take } = processHost(testContext);
+    const started = run(
+      `require('fs').writeSync(1,${JSON.stringify(out === "Inherit" ? "" : "O")});require('fs').writeSync(2,'E');process.exitCode=7`,
+      {
+        stdout: destination(out),
+        stderr: destination(err),
+      },
+    );
+    assert.deepEqual(
+      take("run", started),
+      Ok({ stdout: expectedOut, stderr: expectedErr, status: 7, program: process.execPath }),
+    );
+    if (out === "Append" || err === "Append") {
+      assert.equal(readFileSync(log, "utf8"), out === "Append" ? "O" : "E");
+    }
+  });
+}
+
+test("Process output destinations append a live combined log in write order", async (testContext) => {
+  const root = fixture(testContext);
+  const log = join(root, "log"),
+    release = join(root, "release");
+  writeFileSync(log, "prior:");
+  const { run, take } = processHost(testContext);
+  const started = run(
+    `const fs=require('fs');fs.writeSync(1,'A');const timer=setInterval(()=>{if(fs.existsSync(${JSON.stringify(release)})){clearInterval(timer);fs.writeSync(2,'B');fs.writeSync(1,'C');process.exitCode=7}},5)`,
+    {
+      stdout: { tag: "Append", path: log },
+      stderr: { tag: "Append", path: log },
+    },
+  );
+  await testContext.waitFor(() => assert.equal(readFileSync(log, "utf8"), "prior:A"), {
+    timeout: 3000,
+  });
+  writeFileSync(release, "");
+  assert.deepEqual(
+    take("run", started),
+    Ok({ stdout: "", stderr: "", status: 7, program: process.execPath }),
+  );
+  assert.equal(readFileSync(log, "utf8"), "prior:ABC");
+});
+
+test("Process output destinations refuse both grants before opening or starting", (testContext) => {
+  const root = fixture(testContext);
+  const allowed = join(root, "allowed"),
+    denied = join(root, "denied"),
+    marker = join(root, "started");
+  const { run, take } = processHost(testContext, "run", {
+    grants: { FsWrite: [resolvePath(allowed)] },
+  });
+  const script = `require('fs').writeFileSync(${JSON.stringify(marker)},'started')`;
+  for (const stdout of [allowed, join(root, "denied-first")]) {
+    const started = run(script, {
+      stdout: { tag: "Append", path: stdout },
+      stderr: { tag: "Append", path: denied },
+    });
+    assert.deepEqual(
+      take("run", started),
+      Err({ tag: "OutputNotGranted", path: stdout === allowed ? denied : stdout }),
+    );
+  }
+  assert.equal(existsSync(allowed), false);
+  assert.equal(existsSync(marker), false);
+});
+
+test("Process output destinations report open failures as Other with the path", (testContext) => {
+  const root = fixture(testContext),
+    path = join(root, "missing", "log");
+  const { run, take } = processHost(testContext);
+  const result = take("run", run("process.exit(99)", { stdout: { tag: "Append", path } }));
+  assert.equal(result.ok, false);
+  assert.equal(result.error.tag, "Other");
+  assert.ok(result.error.message.includes(path));
+});

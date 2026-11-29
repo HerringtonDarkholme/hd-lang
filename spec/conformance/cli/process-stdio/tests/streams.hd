@@ -1,0 +1,34 @@
+# std-process.stdio.append-live: named child output is visible before completion.
+use std.fs.{FsRead, FsWrite, read_text, temp_dir}
+use std.path.Path
+use std.process.{Command, Process}
+use std.task.join
+use std.testing.{assert, assert_equal, hd_run}
+use std.time.{Clock, ms, sleep}
+
+struct State:
+    finished: bool = false
+
+fn execute!(state: &mut State, log: Path) -> void $ Process:
+    output := hd_run!(*Command::new("child").stdout(.Append(log)).stderr(.Append(log)))
+    assert_equal(output.stdout, "")
+    assert_equal(output.stderr, "")
+    assert_equal(output.status, +7)
+    state.finished = true
+
+fn observe!(state: &State, log: Path) -> bool $ FsRead + Clock:
+    let observed = false
+    while !state.finished:
+        match read_text!(log):
+            .Ok(text) if text == "A" => observed = true
+            _ => pass
+        sleep!(ms(5))
+    observed
+
+it("named children write combined logs before exiting"):
+    using! directory = temp_dir!("stdio-").expect("temporary directory")
+    log := directory.path.join("child.log")
+    state := &mut State {}
+    result := join!(execute(state, log), observe(state, log))
+    assert(result._1, reason="the log is visible while the child waits")
+    assert_equal(read_text!(log).expect("combined log"), "ABC")

@@ -34,6 +34,7 @@ fn explain(error: ProcessError) -> string:
 | r[std-process.error.display.not-found-named] Not found | `NotFound(program)` | `program not found: PROGRAM` |
 | r[std-process.error.display.permission-named] Permission | `PermissionDenied(program)` | `permission denied: PROGRAM` |
 | r[std-process.error.display.not-granted.plain] Not granted | `NotGranted` | `program not granted` |
+| r[std-process.error.display.output-not-granted] Output path | `OutputNotGranted(path)` | `output path not granted: PATH` |
 | r[std-process.error.display.other] Other | `Other(message)` | `message`, as written |
 | r[std-process.error.display.exited-output] Exited | `Exited(output)` | `program PROGRAM exited with status STATUS`, with the stderr suffix below |
 
@@ -109,7 +110,7 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 8. r[std-process.command.run] `run!(self) -> Result[ProcessOutput, ProcessError] $ Process` calls `run!(self)` on the covering `Process` provider, so a program need not write `$.use(Process)`. Its row is exactly `Process`, and it is a bang function, as the method it calls is.
 9. r[std-process.stdin.unread] When the child exits or closes its standard input before reading all of `stdin`, the rest is dropped. The call still returns `.Ok` with the child's output and status.
 10. r[std-process.stdin.start-failure] A failure to start the child returns `.Err`, even when `stdin` is nonempty.
-11. r[std-process.command.eq] `Command` implements `Eq`; two commands are equal when `program`, `args`, `env`, `current_dir`, and `stdin` are each equal.
+11. r[std-process.command.eq-stdio] `Command` implements `Eq`; two commands are equal when every field, including `stdout` and `stderr`, is equal.
 12. r[std-process.command.debug] `Command` implements `Debug`, by [`std-format.debug.std-types`](format.md#r-std-format.debug.std-types).
 13. r[std-process.command.compare-ref] Two commands that `Command::new` returned are two counted references, so `==` between them is an error by [`ref.identity.no-equality`](../lang/13-values-and-references.md#r-ref.identity.no-equality). A program compares their values with `*left == *right`.
 
@@ -120,6 +121,41 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 > as [`module.process.nonzero-ok`](../lang/10-modules.md#r-module.process.nonzero-ok)
 > says. `arg` and `env` append in place, in O(1), and the output text
 > passes on without a copy.
+
+## Standard output destinations
+
+A command can send its output straight to a log without buffering it in hd:
+
+```text
+use std.path.Path
+use std.process.{Command, Process, ProcessError}
+
+fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
+    Command::new(program).stdout(.Append(log)).stderr(.Append(log)).status!()
+```
+
+1. r[std-process.stdio.decl] `std.process.Stdio` is an `Eq` and `Debug` enum with variants `Inherit`, `Null`, and `Append(path: Path)`.
+2. r[std-process.command.stdio-fields] `Command` has public fields `stdout: Stdio?` and `stderr: Stdio?`, each defaulting to `.None`.
+3. r[std-process.command.stdout-ref] `stdout(*mut self, to: Stdio) -> *mut Command` replaces `stdout` with `.Some(to)` and returns the command reference.
+4. r[std-process.command.stderr-ref] `stderr(*mut self, to: Stdio) -> *mut Command` replaces `stderr` with `.Some(to)` and returns the command reference.
+5. r[std-process.stdio.run-default] The host's `run!` captures each output stream whose destination is unset.
+6. r[std-process.stdio.inherit] `Inherit` sends the selected stream to the parent's corresponding stream.
+7. r[std-process.stdio.null] `Null` discards the selected stream.
+8. r[std-process.stdio.append] `Append(path)` opens `path` for append before starting the child and creates the file when missing.
+9. r[std-process.stdio.append-live] Each child write reaches the append destination while the child runs, without buffering the stream in `ProcessOutput`.
+10. r[std-process.stdio.shared-append] When both streams append to the same file, each write appends at the file's current end.
+11. r[std-process.stdio.redirected-empty] A redirected stream, including `Inherit` and `Null`, has an empty corresponding string in `run!`'s `ProcessOutput`.
+12. r[std-process.stdio.output-not-granted] An append path outside the program's `FsWrite` grant returns `.Err(ProcessError.OutputNotGranted(path))`, carrying the supplied path's text.
+13. r[std-process.stdio.grant-before-open] Both output grants are checked before either destination is opened or the child starts.
+14. r[std-process.stdio.refusal-order] When both append paths are ungranted, the error names the stdout path.
+15. r[std-process.stdio.open-error] Other failures to open an output destination return `.Err(ProcessError.Other(message))` with a message naming the path, before the child starts.
+16. r[std-process.scripted.stdio-recording] `ScriptedProcess` records each command's `stdout` and `stderr` destinations with its other fields.
+
+> **Why.** Rust's `Stdio::inherit`, `Stdio::null`, and file-backed streams
+> supply these destinations. hd takes an append path because it exposes no
+> shareable file handle. Separate append-mode descriptors preserve the existing
+> log and place each write at its current end; callers truncate a fresh log
+> explicitly with `write_text!` before starting the command.
 
 ## Scripted Process
 
@@ -191,7 +227,7 @@ See also: [Processes](../lang/10-modules.md#processes),
 
 1. r[std-process.command.status] `Command.status!(self) -> Result[i32, ProcessError] $ Process` calls the covering provider's `status!(&mut self, command: Command) -> Result[i32, ProcessError]` method.
 2. r[std-process.status.helper] `pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process` calls `command.status!()`.
-3. r[std-process.status.inherit] The host's `status!` inherits the parent's standard input, output, and error streams, ignoring `Command.stdin`.
+3. r[std-process.status.default-streams] The host's `status!` inherits standard input, ignoring `Command.stdin`, and inherits each output stream whose destination is unset.
 4. r[std-process.status.result] Its result uses `ProcessOutput.status`'s convention: a nonzero exit is `.Ok`, and signal termination is `128 + signal`.
 5. r[std-process.status.controls] `status!` uses `run!`'s arguments, environment, working directory, grants, start errors, and cancellation rules.
 6. r[std-process.scripted.status] `ScriptedProcess.reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void` queues status answers independently of `run!` answers, consuming them in order and repeating the last.

@@ -1,0 +1,10 @@
+# @dump: wat
+# @build: v8 release
+# @helper: std/process/impl Command.stdout
+# @helper: std/process/impl Command.stderr
+# expected: ordinary enum/Option field stores replace the prior destination without a new intrinsic
+use std.path.Path
+use std.process.Command
+
+pub fn redirect(command: *mut Command, path: Path) -> *mut Command:
+    command.stdout(.Append(path)).stderr(.Null)
