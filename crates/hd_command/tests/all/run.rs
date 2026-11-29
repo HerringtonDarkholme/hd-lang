@@ -596,3 +596,73 @@ fn version_prints_without_building_or_opening_a_cache() -> Result<(), Box<dyn st
     assert!(!directory.exists());
     Ok(())
 }
+
+/// A compiler-generated runtime import must survive the real CLI preflight,
+/// not only direct runtime instantiation. The HD body is the existing stage.
+#[test]
+fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
+-> Result<(), Box<dyn std::error::Error>> {
+    use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+    let source = include_str!(
+        "../../../hd_driver/tests/cases/intrinsics/host-path-dialect-is-a-lazy-fact.hd"
+    );
+    let mut sources = hd_driver::std_sources();
+    sources.insert("rt_tests/command_path_fact.hd", source);
+    let store = hd_cache::MemoryStore::default();
+    let host = Host {
+        sources: &sources,
+        store: &store,
+        clock: &NoClock,
+        render_tir: &[],
+        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
+    };
+    let root = cache("runtime-path-fact-preflight");
+    std::fs::create_dir_all(&root)?;
+    let engines = [
+        ("node", hd_driver::EngineTarget::V8),
+        #[cfg(feature = "wasmtime")]
+        ("wasmtime", hd_driver::EngineTarget::Wasmtime),
+    ];
+    for (engine, target) in engines {
+        let out = hd_driver::build_packages(
+            &host,
+            "std",
+            &Packages {
+                target,
+                level: OptLevel::Dev,
+                checked: true,
+                build_profile: BuildProfile::Checked,
+                std_leaf: Some("rt_tests/command_path_fact.hd"),
+                ..Packages::default()
+            },
+            &Goal::Program {
+                entry: "rt_tests.command_path_fact".into(),
+            },
+        );
+        assert!(!out.diags.has_errors(), "{}", out.render());
+        let file = root.join(format!("path-fact-{engine}.wasm"));
+        std::fs::write(&file, out.wasm.ok_or("no program")?)?;
+        let ran = hd_own_objects(&root.join("cache"))
+            .arg(&file)
+            .args([
+                "--engine",
+                engine,
+                "--cap",
+                "Env=false",
+                "--cap",
+                "Sys=false",
+                "--time-limit",
+                "10s",
+            ])
+            .output()?;
+        assert_eq!(
+            ran.status.code(),
+            Some(i32::from(cfg!(windows))),
+            "{engine}: {}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+        assert!(ran.stdout.is_empty(), "{engine}: {:?}", ran.stdout);
+        assert!(ran.stderr.is_empty(), "{engine}: {:?}", ran.stderr);
+    }
+    Ok(())
+}
