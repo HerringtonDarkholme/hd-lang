@@ -651,12 +651,12 @@ impl Em<'_, '_, '_> {
             }
         }
         // A moved capture leaves its local empty, as a move read does.
+        // ruled out: a dropless moved capture here. Inline closure moves
+        // donate counted Copy captures (own::values::capture_moves);
+        // non-Copy captures use cells and crossing closures use Fn values.
         for ((l, _), _) in caps.iter().zip(moved).filter(|(_, mv)| **mv) {
-            let t = self.b.local_ty[*l];
-            if self.needs_drop(t) {
-                for x in self.local(hd_tir::ir::u32_of(*l))? {
-                    self.f.zero(x);
-                }
+            for x in self.local(hd_tir::ir::u32_of(*l))? {
+                self.f.zero(x);
             }
         }
         self.store(i)

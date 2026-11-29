@@ -1,0 +1,24 @@
+# @dump: own wat stdout
+# @build: dev | checked | release
+# A last-use counted capture transfers its reference into the inline closure.
+# Its source local is cleared; invoking the closure reads the live string.
+use std.meta.cold
+use std.ops.Fn
+
+@cold
+fn make(n: usize) -> string:
+    "alive$n"
+
+@cold
+fn invoke[F < Fn() -> usize](callback: F) -> usize:
+    callback()
+
+@cold
+# subject
+fn consume(n: usize) -> usize:
+    value := make(n)
+    callback := fn() -> usize: value.len()
+    invoke(callback)
+
+pub fn main() -> void $ Console:
+    println(consume(5))
