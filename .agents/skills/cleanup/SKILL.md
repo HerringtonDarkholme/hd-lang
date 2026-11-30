@@ -149,7 +149,7 @@ Never re-queue a closed or parked item without naming the new evidence.
 
 ## 9. Commit and report
 
-- Run `bash spec/check.sh`, then make one commit:
+- Run `bash scripts/hd-tools.sh check-spec`, then make one commit:
   `Cleanup: <what changed>`, with the bullets in the body and the
   attribution trailer.
 - Push.

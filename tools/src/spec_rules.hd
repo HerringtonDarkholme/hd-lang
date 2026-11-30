@@ -219,7 +219,10 @@ fn consider(text: string, line: usize, patterns: &ProsePatterns, scan: &mut Mark
     bytes := rest.to_utf8()
     for found in patterns.stray.captures_all(rest):
         whole := found.get(0).expect("a successful regex has group zero")
-        if whole.start > 0 && (ascii_word_byte(bytes[whole.start - 1]) || bytes[whole.start - 1] == 93):
+        if (
+            whole.start > 0
+            && (ascii_word_byte(bytes[whole.start - 1]) || bytes[whole.start - 1] == 93)
+        ):
             continue
         scan.problems.push(
             "$line: rule ID marker r[${group(found, 1)}] must open a paragraph, list item, or table cell",

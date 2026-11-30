@@ -329,3 +329,175 @@ tests:
             ),
             .None,
         )
+
+    it("panic markers preserve every reference call and neighbour"):
+        patterns := Patterns::new().expect("patterns")
+        let cases: List[(string, string?)] = [
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n_ := remainder(1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n_ = remainder(1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nx := remainder(+1, -0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nlet x: i32 = remainder(1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nreturn remainder(one, zero) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder::[i32](1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(a=1, b=[0, 1]) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, (0, .None)) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder([], [0, ]) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder('a', \"b # c\") # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\r\n    a % b\r\n\r\n_ := remainder(1, 0) # panic: integer-division-by-zero\r\n",
+                .Some("remainder"),
+            ),
+            (
+                "impl P:\n    fn bump(self, n: i32) -> i32:\n        n + 1\n\np.bump(1) # panic: integer-overflow\n",
+                .Some("bump"),
+            ),
+            (
+                "fn go!() -> i32:\n    1 / 0\n\n_ := go!() # panic: integer-division-by-zero\n",
+                .Some("go"),
+            ),
+            (
+                "pub fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nT::remainder(1, 0) # panic: explicit-panic\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(\n    1,\n    0,\n) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n## remainder(1, 0) # panic: integer-division-by-zero\n",
+                .Some("remainder"),
+            ),
+            (
+                "fn f(\n    a: i32,\n) -> i32:\n    a / 0\n\nf(1) # panic: integer-division-by-zero\n",
+                .Some("f"),
+            ),
+            ("fn f() -> i32: 1 / 0\n\nf() # panic: integer-division-by-zero\n", .Some("f")),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(xs[0], 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 1 / 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, other(0)) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, &mut x) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, fn(): 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, \"\${x / 0}\") # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0) + 1 # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0)[2] # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, [0][0]) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder::[i32(1, 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n(remainder(1, 0)) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n-remainder(1, 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nlet x: i32 # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nxs[0].remainder(1) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nassert_equal(remainder(1, 0), 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nprintln(1 / 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(p, q) # panic: borrow-conflict\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(p, q) # panic: stack-exhausted\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(p, q) # panic: suspension-reentrant-poll\n",
+                .None,
+            ),
+            (
+                "@track_caller\nfn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0) # panic: integer-division-by-zero\n",
+                .None,
+            ),
+            ("trait T:\n    fn level(self) -> u8\n\nlevel(1) # panic: host-contract\n", .None),
+            ("other(1, 0) # panic: integer-division-by-zero\n", .None),
+            ("fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0)\n", .None),
+            ("x := \"\"\"\nfn word\n\"\"\"\nword(1) # panic: explicit-panic\n", .None),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nprintln(1) # panic: explicit-panic\nremainder(1, 0) # panic: explicit-panic\n",
+                .None,
+            ),
+            (
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\nremainder(1, 0 # panic: explicit-panic\n",
+                .None,
+            ),
+        ]
+        for (text, expected) in cases:
+            assert_equal(marker_on_call(text, &patterns), expected)

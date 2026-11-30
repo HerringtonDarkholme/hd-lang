@@ -309,3 +309,44 @@ tests:
             again := source!(Path("/absent"), "case.hd", &mut cache, &patterns, {})
                 .expect("analysis cache")
             assert_equal(again.imports, found.imports)
+
+    it("tiers preserve the reference module, member and language-item crossings"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(Path("/spec/std")).expect("directory")
+            create_dir_all!(Path("/spec/conformance/lang/x")).expect("directory")
+            for (path, text) in [
+                ("std/cmp.md", "# Cmp\n"),
+                (
+                    "conformance/cases.tsv",
+                    "path\tphase\texpectation\tspecification\nlang/x/uses.hd\ttype\taccept\tlang/09-traits.md\n",
+                ),
+                (
+                    "conformance/stdlib-items.tsv",
+                    "item\tspecification\nstd.cmp.max\tstd/cmp.md#min-and-max\n",
+                ),
+                (
+                    "conformance/lang/x/uses.hd",
+                    "use std.cmp.{max, Ordering}\nuse std.text.StringBuilder\n",
+                ),
+            ]:
+                write_text!(Path("/spec").join(path), text).expect("file")
+            for items in ["std.cmp.max", "std.cmp"]:
+                write_text!(
+                    Path("/spec/conformance/tier-crossings.tsv"),
+                    "path\titems\treason\nlang/x/uses.hd\t$items\tthe test asks for it\n",
+                )
+                    .expect("crossing")
+                assert_equal(check!(Path("/spec")).expect("tiers"), [])
+            write_text!(
+                Path("/spec/conformance/tier-crossings.tsv"),
+                "path\titems\treason\nlang/x/uses.hd\tstd.cmp.max, std.cmp.Ordering, std.text.StringBuilder\tthe test asks for it\n",
+            )
+                .expect("crossing")
+            assert_equal(
+                check!(Path("/spec")).expect("tiers"),
+                [
+                    "tier-crossings.tsv: lang/x/uses.hd lists std.cmp.Ordering, which stdlib-items.tsv does not list; a language-tier item is no crossing, so drop it, or list a stdlib-tier item there",
+                    "tier-crossings.tsv: lang/x/uses.hd lists std.text.StringBuilder, which stdlib-items.tsv does not list; a language-tier item is no crossing, so drop it, or list a stdlib-tier item there",
+                ],
+            )

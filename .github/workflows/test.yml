@@ -8,7 +8,7 @@ on:
     # Queue and log edits under docs/audit/ change no code, and pushing them often
     # would otherwise cancel every running check (cancel-in-progress below).
     # Docs change no code: design docs, logs and notes land without a Test run.
-    # Their checks (citations, removed forms, spec/check.sh) run locally first.
+    # Their checks (citations, removed forms, check:spec) run locally first.
     paths-ignore:
       - "docs/**"
   pull_request:
@@ -353,6 +353,16 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hd-tools.sh check-budget test -- pnpm run -s test
 
+      # Tool regressions move with their implementations out of the Node suite.
+      - name: Repository tool tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        working-directory: tools
+        env:
+          HD_CACHE: ${{ github.workspace }}/target/tools-tests-cache
+          HD_JOBS: 2
+        run: timeout 100 hd test --release --engine wasmtime
+
       - name: Check formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
@@ -384,12 +394,12 @@ jobs:
           path: target/web-size/
           retention-days: 7
 
-      # The specification's own check. It runs no compiler: the spec and doc examples
-      # are checked by the conformance test binary in the Rust tests job.
+      # The specification's own check. Spec and doc examples are checked
+      # by the conformance test binary in the Rust tests job.
       # It runs under its time budget (scripts/check-budgets.tsv).
       - name: Spec check
         if: ${{ !cancelled() }}
-        run: bash scripts/hd-tools.sh check-budget spec/check.sh -- bash spec/check.sh
+        run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec
 
       # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
       # own correct programs, holding every syntax node kind, at n and 4n,

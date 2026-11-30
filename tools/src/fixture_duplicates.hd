@@ -201,9 +201,75 @@ tests:
                 PackageTree { name: "a", files: [("src/x.hd", [120]), ("src/y.hd", [121])] },
                 PackageTree { name: "b", files: [("src/y.hd", [121]), ("src/x.hd", [120])] },
                 PackageTree { name: "c", files: [("src/x.hd", [120]), ("src/z.hd", [121])] },
+                PackageTree { name: "d", files: [("src/x.hd", [120, 121])] },
             ],
         )
         assert_equal(
             result,
             ["package trees a and b hold identical files; point their fixtures at one tree"],
+        )
+
+    it("duplicate fixtures preserve the full reference corpus distinctions"):
+        cases := [
+            Fixture {
+                path: "a.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "fn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "b.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "# test: copy\nfn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "c.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "# test: renamed\nfn g(b: i32) -> i32:\n    b # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "d.hd",
+                phase: "type",
+                expectation: "reject:other",
+                text: "fn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "e.hd",
+                phase: "runtime",
+                expectation: "reject:type-mismatch",
+                text: "fn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "f.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "# fixture-package-tree: t/src/main.hd\nfn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "g.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "fn f(a: i32) -> i32:\n    a\n    a # diagnostic: type-mismatch\n",
+            },
+            Fixture {
+                path: "h.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "fn f(a: i32) -> i32:\r\n    a # diagnostic: type-mismatch\r\n",
+            },
+            Fixture {
+                path: "i.hd",
+                phase: "type",
+                expectation: "reject:type-mismatch",
+                text: "# fixture-package-tree: t/src/main.hd\r\nfn f(a: i32) -> i32:\r\n    a # diagnostic: type-mismatch\r\n",
+            },
+        ]
+        assert_equal(
+            fixtures(cases, &Patterns::new().expect("patterns")),
+            [
+                "fixtures a.hd and b.hd test the same program with the same phase and expectation; delete one, or make them differ in what they test",
+                "fixtures a.hd and c.hd test the same program up to names with the same phase and expectation; delete one, or make them differ in what they test",
+            ],
         )

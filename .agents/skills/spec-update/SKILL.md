@@ -135,7 +135,7 @@ the spec, and it adds exactly what the decision says, no more.
 
     | The change touches | Run |
     | --- | --- |
-    | only `spec/`, `website/guide/`, `docs/future-work/`, fixtures, or indexes | `bash spec/check.sh`, `cargo test -q --test conformance`, and `pnpm run website:build` |
+    | only `spec/`, `website/guide/`, `docs/future-work/`, fixtures, or indexes | `bash scripts/hd-tools.sh check-spec`, `cargo test -q --test conformance`, and `pnpm run website:build` |
     | also `crates/` or `lib/std/` | the row above, plus `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test -q` |
     | the website or playground code | also `pnpm run website:e2e` |
 

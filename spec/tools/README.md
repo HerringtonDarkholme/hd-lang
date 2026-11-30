@@ -7,9 +7,6 @@ source, so they serve any implementation.
 | File | Purpose |
 | --- | --- |
 | `spec.ts` | the `pnpm run spec` entry point: `counts`, `coverage`, `audit`, `phase-audit`, `refs`, `rewrite`, and `glossary` |
-| `fixture-duplicates.ts` | the duplicate checks `check-fixture-index.ts` runs: two cases with one program (up to names), two identical package trees of one tier |
-| `fixture-guards.ts` | the fixture-rule checks `check-fixture-index.ts` runs (conformance/README.md, Writing a Case): an accept twin's reject title, a title saying an accept case is rejected, a runtime case that runs nothing, an expectation comment no runner reads, a literal assert that cannot fail |
-| `panic-marker-line.ts` | the panic-marker check `check-fixture-index.ts` runs: a marker on a call of the fixture's own function belongs on the raising line in its body |
 | `phase-audit.ts` | fixture phase tags checked against the diagnostic phase table |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
@@ -107,7 +104,7 @@ such as `retired in commit 35a38958 "Spec pass 42: remove shapes; ..."`.
 
 | Where | A dead citation |
 | --- | --- |
-| `spec/`, fixtures, `website/guide/`, `lib/std` | fails, and `spec/check.sh` fails |
+| `spec/`, fixtures, `website/guide/`, `lib/std` | fails, and `bash scripts/hd-tools.sh check-spec` fails |
 | `docs/future-work/`, `docs/`, `KNOWN_FAILURES.tsv`, `crates/` | warns |
 | a line that records history, such as "(since retired)" | is allowed |
 
@@ -168,3 +165,6 @@ links it from the Reference section of the sidebar. A term missing from the
 hand-written glossaries still appears on the page, marked "not in a
 hand-written glossary". Add it to the README glossary to give it a reviewed
 definition.
+
+The unified specification check is `bash scripts/hd-tools.sh check-spec`; its fixture,
+anchor, tier, style and overlap checkers live in `tools/src/`.

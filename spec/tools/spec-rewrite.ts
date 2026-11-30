@@ -55,7 +55,7 @@ interface CitedRetired {
   readonly id: string;
   readonly file: string;
   readonly line: number;
-  /** `error` fails spec/check.sh; `warning` is in records or src/; `history` is allowed. */
+  /** `error` fails check-spec; `warning` is in records or src/; `history` is allowed. */
   readonly severity: "error" | "warning" | "history";
 }
 

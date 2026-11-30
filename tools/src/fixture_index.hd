@@ -1,4 +1,4 @@
-use pkg.doc_files.ToolError
+use pkg.doc_files.{ToolError, files}
 use pkg.fixture_duplicates.{
     Patterns as DuplicatePatterns,
     PackageTree,
@@ -45,22 +45,6 @@ fn rows!(path: Path) -> Result[List[List[string]], ToolError] $ FsRead:
 
 fn relative(root: Path, file: Path) -> string:
     string(file.strip_prefix(root).unwrap_or(file))
-
-fn files!(root: Path, excluded: List[string] = []) -> Result[List[Path], ToolError] $ FsRead:
-    let mut todo = [root]
-    let mut found: List[Path] = []
-    # cost: one listing per visited directory; an explicit worklist avoids
-    # input-controlled native recursion. The exclusion list has five entries.
-    while !todo.is_empty():
-        let .Some(directory) = todo.pop() else:
-            break
-        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
-            if entry.kind == .Directory:
-                if !excluded.contains(&relative(root, entry.path)):
-                    todo.push(entry.path)
-            else if entry.kind == .File:
-                found.push(entry.path)
-    .Ok(found)
 
 # Index every backtick-delimited candidate, irrespective of Markdown parity:
 # the original checker tests literal `code` substrings, not parsed spans.
@@ -326,7 +310,7 @@ tests:
             seed!()
             write_text!(
                 Path("/spec/conformance/cases.tsv"),
-                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\twarn:unused-import\tlang/04-type-system.md\n",
+                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\twarn:unused-import\tlang/04-type-system.md\nlang/x/b.hd\ttype\taccept\tlang/04-type-system.md\nlang/x/c.hd\ttype\treject:type-mismatch\tlang/04-type-system.md\n",
             )
                 .expect("index")
             write_text!(
@@ -334,10 +318,21 @@ tests:
                 "# test: a lint finding\nuse std.num.Integer # warning: unused-import\n",
             )
                 .expect("fixture")
+            write_text!(
+                Path("/spec/conformance/lang/x/b.hd"),
+                "let value = +1 # warning: unused-import\n",
+            )
+                .expect("fixture")
+            write_text!(
+                Path("/spec/conformance/lang/x/c.hd"),
+                "let value: i32 = \"\" # diagnostic: type-mismatch\n",
+            )
+                .expect("fixture")
             assert_equal(
                 check!(Path("/spec")).expect("check").failures,
                 [
                     "fixture lang/x/a.hd declares a # warning: marker; test a lint in its cli/lint-* case",
                     "fixture lang/x/a.hd expects a warning; test a lint in its cli/lint-* case",
+                    "fixture lang/x/b.hd declares a # warning: marker; test a lint in its cli/lint-* case",
                 ],
             )

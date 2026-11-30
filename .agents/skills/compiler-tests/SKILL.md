@@ -167,7 +167,7 @@ be 0. Use `nice` and `-j 2`, with the dev profile.
   the same with `HD_CONFORMANCE_CHECKED=1`. Add a third run with
   `HD_CONFORMANCE_PIPELINE=optimized` when the change touches inlining or
   the release pipeline. Unfocused conformance runs on CI only.
-- `bash spec/check.sh` only when spec files change; `cargo test -p
+- `bash scripts/hd-tools.sh check-spec` only when spec files change; `cargo test -p
   hd_check --test stages` only when stage baselines can change.
 - Diagnostic, fix-it, or diagnostic JSON changes also run both affected
   snapshot targets before push: `cargo test -j 2 -p hd_driver --test stages`

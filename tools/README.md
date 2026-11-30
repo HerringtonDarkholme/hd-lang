@@ -8,6 +8,7 @@ From the repository root:
 
 ```sh
 bash scripts/lane-gate.sh --plan origin/main...HEAD none
+bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
@@ -32,7 +33,8 @@ and sets `HD=hd` so the tasks use stage0 independently of main's build
 artifacts.
 
 Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
-wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks.
+wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them on pinned stage0 in
+release mode, matching the task launcher.
 
 These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
@@ -70,3 +72,10 @@ The planner reads Git changes and Cargo metadata once, then follows reverse
 workspace dependencies with an explicit stack. Execution stops at the first
 failed status or literal failure marker and records both streams in each step's
 log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
+
+`check-spec` replaces the former shell check and five specification checker
+entry points. It preserves their order and diagnostics, reuses fixture text
+between inventory, header and tier checks, and shares the directory walker.
+The existing pointer-matrix generator, formatter, rule-reference/glossary
+commands, diagnostic generator, phase audit and fuzzer import gate still run
+in their original positions; their ports are separate batches.

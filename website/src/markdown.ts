@@ -33,7 +33,7 @@ export type RenderEnv = {
 };
 
 /**
- * GitHub's heading anchor algorithm, as `spec/check-spec-anchors.ts` applies
+ * GitHub's heading anchor algorithm, as `tools/src/spec_anchors.hd` applies
  * it to the raw heading text: the specification's cross-links depend on it.
  */
 function githubSlug(text: string): string {

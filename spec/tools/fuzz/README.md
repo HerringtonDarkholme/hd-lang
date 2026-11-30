@@ -19,7 +19,7 @@ default target is the Rust `hd`, run through `scripts/hd-conformance.sh`.
   implementation's `parse` decides.
 - Imports are limited to Node built-ins, this folder, and `spec/`. This
   command enforces the rule and exits 1 on any other import, or on any string
-  that points into `src/`. `spec/check.sh` runs it:
+  that points into `src/`. `bash scripts/hd-tools.sh check-spec` runs it:
 
   ```sh
   node --experimental-strip-types spec/tools/fuzz/check-imports.ts
@@ -116,7 +116,7 @@ node --experimental-strip-types spec/tools/fuzz/grammar-check.ts --compiler "oth
 The smoke run uses the seed `smoke`. A case's input also depends on the seed
 files under `spec/conformance/`, so adding a fixture can change the inputs.
 
-- `spec/check.sh` runs only the import gate.
+- `bash scripts/hd-tools.sh check-spec` runs only the import gate.
 - `pnpm run fuzz:smoke` runs the `parse`, `contract`, and `phase` fuzzers
   with 100 cases each against the Rust `hd` (`scripts/hd-conformance.sh`).
   Only `phase` can fail it (`--fail-on phase`). The `parse` and `contract`

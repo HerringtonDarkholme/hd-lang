@@ -1,4 +1,4 @@
-use std.fs.{FsRead, read_text}
+use std.fs.{EntryKind, FsRead, list_dir, read_text}
 use std.path.Path
 use std.host.{Env, env}
 use std.process.{Command, Process}
@@ -15,6 +15,24 @@ pub struct DocFile:
 pub enum ToolError:
     @error("$message")
     Host(message: string)
+
+## List regular files with an iterative directory worklist and optional excluded subtrees.
+pub fn files!(root: Path, excluded: List[string] = []) -> Result[List[Path], ToolError] $ FsRead:
+    let mut todo = [root]
+    let mut found: List[Path] = []
+    # cost: one listing per directory, one visit per entry; exclusions are a
+    # fixed caller-supplied set. No recursion proportional to directory depth.
+    while !todo.is_empty():
+        let .Some(directory) = todo.pop() else:
+            break
+        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+            if entry.kind == .Directory:
+                relative := string(entry.path.strip_prefix(root).unwrap_or(entry.path))
+                if !excluded.contains(&relative):
+                    todo.push(entry.path)
+            else if entry.kind == .File:
+                found.push(entry.path)
+    .Ok(found)
 
 ## Find the enclosing repository without depending on the caller's directory.
 pub fn repository_root!() -> Result[Path, ToolError] $ Process:

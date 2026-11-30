@@ -47,8 +47,8 @@ anchor checker, audits, and conformance cases link to them.
   the middle of a sentence.
 - Keep rationale out of rules. It goes in a Why callout.
 
-The style lint in `spec/check.sh` warns about a paragraph over 90 words or a
-sentence over 35 words. Those limits are a backstop; aim for the targets
+The style lint in `bash scripts/hd-tools.sh check-spec` warns about a
+paragraph over 90 words or a sentence over 35 words. Those limits are a backstop; aim for the targets
 above.
 
 ## Normative Vocabulary
@@ -202,8 +202,8 @@ together.
 
 ### Checks
 
-`spec/check.sh` runs `spec/check-spec-style.ts`, which fails when an ID is
-malformed, misplaced, outside a chapter, without its chapter's prefix, or
+`bash scripts/hd-tools.sh check-spec` runs the style checker in
+`tools/src/spec_style.hd`, which fails when an ID is malformed, misplaced, outside a chapter, without its chapter's prefix, or
 duplicated anywhere in the specification. The rule inventory
 diff (see [Restyling A Chapter](#restyling-a-chapter)) reports a retired ID
 as lost, and fails when an added ID appears in the history of the
@@ -299,7 +299,7 @@ marker, and the website renders the table as a rule table:
    pairs.
 6. Preserve meaning exactly. Add, drop, or change no rule. Record a genuine
    ambiguity or contradiction for the owner instead of resolving it.
-7. Run `bash spec/check.sh` and `pnpm run website:build`.
+7. Run `bash scripts/hd-tools.sh check-spec` and `pnpm run website:build`.
 
 Without `--diff`, the tool prints one chapter's inventory: its codes,
 normative sentences, examples, rule IDs, and prose statistics.

@@ -63,7 +63,7 @@ cargo run -j 2 -p hd_fmt --example conformance -- --write
 ```
 
 Without `--write`, it checks eligible fixtures without changing them, and
-`spec/check.sh` runs that check, so a fixture that needs formatting fails it.
+`bash scripts/hd-tools.sh check-spec` runs that check, so a fixture that needs formatting fails it.
 It excludes every case whose primary specification is `lang/01-*` or
 `lang/02-*`, plus the paths in `format-exempt.tsv`. Add a path and reason to
 that table when another chapter tests a source form that formatting erases.
@@ -153,9 +153,9 @@ language. There are two forms:
   the source line it ends.
 
 A reject or panic fixture has exactly one line marker. An accept
-fixture has none. `spec/check.sh` enforces both rules, and rejects any header
+fixture has none. `bash scripts/hd-tools.sh check-spec` enforces both rules, and rejects any header
 directive not listed below. A warning is no case's expectation: a lint
-finding is tested by the `cli/lint-*` case of its lint, so `spec/check.sh`
+finding is tested by the `cli/lint-*` case of its lint, so `bash scripts/hd-tools.sh check-spec`
 rejects a `# warning:` marker and a `warn:` expectation.
 
 For a multi-line call, its frame names the line that closes the argument
@@ -163,7 +163,7 @@ list. If the panic-marker rules below put a marker on that call, put it
 on that line. A panic in an argument names that argument's expression instead.
 
 A panic marker sits on the line that raises the panic, inside the function
-that raises it, not on the call that reaches that function. `spec/check.sh`
+that raises it, not on the call that reaches that function. `bash scripts/hd-tools.sh check-spec`
 rejects a panic marker on a statement that is one call of a function the
 fixture declares, when its receiver and arguments are only literals and
 names. Such a call evaluates nothing that can panic before its callee's body
@@ -209,7 +209,7 @@ Every fixture has exactly one row.
 
 `examples.tsv` inventories every `hd` and `text` code fence in the
 numbered, stdlib, and CLI chapters, with the classifications that
-[Examples](../STYLE.md#examples) defines. `spec/check.sh` verifies that
+[Examples](../STYLE.md#examples) defines. `bash scripts/hd-tools.sh check-spec` verifies that
 every named fixture is indexed. The repository's conformance harness
 verifies that every fence has exactly one inventory entry, and that every
 example is checked as its classification says.
@@ -232,14 +232,14 @@ The suite covers both tiers of the specification
    path, such as `std.time`, or an item path, such as `std.time.s`.
    `specification` is the `std/` section that specifies the item. Each
    migration task that moves a section adds its items.
-5. `spec/check.sh` rejects a language-tier fixture whose `use` line imports
+5. `bash scripts/hd-tools.sh check-spec` rejects a language-tier fixture whose `use` line imports
    a listed item, or a member of a listed module.
 6. [`tier-crossings.tsv`](tier-crossings.tsv) lists the language-tier
    fixtures that still use a stdlib-tier item, until a migration task fixes
    each one. Its header is `path	items	reason`. `items` is a
    comma-separated list of import paths, such as `std.time.s`, and method
    calls, such as `string.trim`. The check allows a listed import.
-7. `spec/check.sh` rejects a crossing row whose case is stdlib tier,
+7. `bash scripts/hd-tools.sh check-spec` rejects a crossing row whose case is stdlib tier,
    whose fixture no longer imports or calls one of its items, or that
    lists a `std.` item `stdlib-items.tsv` does not: a language-tier item
    is no crossing.
@@ -652,7 +652,7 @@ The runner knows the target of the implementation under test. It runs a
 case with this header when that target is `TARGET`. On any other target it
 skips the case, as it skips a case a selection manifest leaves out: the
 case is not run and not reported. Any other `TARGET` is an error of the
-fixture. `spec/check.sh` rejects it, and the runner stops with an error
+fixture. `bash scripts/hd-tools.sh check-spec` rejects it, and the runner stops with an error
 instead of running or skipping the case.
 
 ### Standard Output
@@ -787,7 +787,7 @@ may run the language and stdlib tiers without it.
     such as `cli.new.app,cli.new.test-name`. Each ID is defined in
     [`command-line.md`](../cli/command-line.md).
 - Every directory under `cli/` has exactly one row, and every row has a
-  directory with an `expect.txt`. `spec/check.sh` enforces both.
+  directory with an `expect.txt`. `bash scripts/hd-tools.sh check-spec` enforces both.
 - The `.hd` files of a case are inputs. They carry no fixture directives and
   have no row in `cases.tsv`.
 - A case may hold a `remotes/` directory of [local remotes](#local-remotes).

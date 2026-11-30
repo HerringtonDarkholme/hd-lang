@@ -163,3 +163,15 @@ tests:
         assert_equal(scanner.scan("# inside", &patterns.marker), "# inside")
         assert_equal(scanner.scan("\"\"\" # removed", &patterns.marker), "\"\"\" ")
         assert(scanner.at_code())
+
+    it("fixture normalization preserves the full reference literal corpus"):
+        patterns := Patterns::new().expect("patterns")
+        cases := [
+            (
+                "# test: a title is a comment\n# fixture-package-tree: shared/src/main.hd\n# expect-stdout: 1\n\n## Documents f.\nfn f(x: &'a i32) -> string: # a trailing comment\n    a := \"#not a comment \${g(\"}#\")} \\\" # still text\"\n    b := '#'\n    c := '\\n' # gone\n    d := \"\"\"first # line\n# second line\"\"\"\n    a # diagnostic: type-mismatch",
+                "# fixture-package-tree: shared/src/main.hd\n# expect-stdout: 1\n## Documents f.\nfn f(x: &'a i32) -> string:\n    a := \"#not a comment \${g(\"}#\")} \\\" # still text\"\n    b := '#'\n    c := '\\n'\n    d := \"\"\"first # line\n# second line\"\"\"\n    a #diagnostic:type-mismatch",
+            ),
+            ("x := \"\${ {a: 1}.a } # s\" # c", "x := \"\${ {a: 1}.a } # s\""),
+        ]
+        for (text, expected) in cases:
+            assert_equal(program(text, &patterns), expected)

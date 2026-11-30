@@ -108,7 +108,7 @@ report is removed once its decisions are in the specification.
 - Every case has a translation, a verdict, and its blocks in the Parse Log.
 - Every problem has an effect, the cases it hits, and one to three
   candidate questions.
-- `docs/future-work/README.md` links the report, and `bash spec/check.sh` and
+- `docs/future-work/README.md` links the report, and `bash scripts/hd-tools.sh check-spec` and
   `pnpm run website:build` pass.
 - The final message to the caller gives the report path, the verdict
   summary, and the top three problems.

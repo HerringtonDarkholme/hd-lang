@@ -1,6 +1,6 @@
-use pkg.doc_files.ToolError
+use pkg.doc_files.{ToolError, files}
 use pkg.spec_rules.{ProsePatterns, group, pattern, scan_rule_ids}
-use std.fs.{EntryKind, FsRead, list_dir, read_text, stat}
+use std.fs.{FsRead, read_text, stat}
 use std.path.Path
 use std.regex.Regex
 use std.text.r
@@ -113,18 +113,9 @@ fn reference!(
     .Ok(.None)
 
 fn markdown!(directory: Path) -> Result[List[Path], ToolError] $ FsRead:
-    let mut todo = [directory]
-    let mut names: List[string] = []
-    # cost: one listing per directory, an explicit worklist instead of
-    # recursion; sorting retains the original checker's diagnostic order.
-    while !todo.is_empty():
-        current := todo.pop().expect("nonempty directory worklist")
-        entries := list_dir!(current).map_err(fn(error): ToolError.Host("$error"))?
-        for entry in entries:
-            if entry.kind == .Directory:
-                todo.push(entry.path)
-            else if entry.kind == .File && string(entry.path).ends_with(".md"):
-                names.push(string(entry.path))
+    names := files!(directory)?
+        .filter(fn(path): string(*path).ends_with(".md"))
+        .map(fn(path): string(*path))
     .Ok(names.sorted().map(fn(name): Path(*name)))
 
 ## Check specification citations and Markdown links in the same corpus and order.
