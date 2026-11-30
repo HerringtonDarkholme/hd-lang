@@ -1,9 +1,0 @@
-# @dump: stdout
-# @build: dev | release
-# A `Vector` operation has no backend lowering before SIMD stage 4: the
-# build refuses it as `unsupported`, naming the operation and the stage.
-use std.simd.Simd
-
-pub fn main() -> void $ Console:
-    v := Simd::[u8, 16]::splat(7)
-    println("${v.lane(0)}")

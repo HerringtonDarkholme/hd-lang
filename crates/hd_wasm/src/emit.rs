@@ -68,6 +68,7 @@ pub(crate) mod susp_spill;
 mod switch;
 mod text;
 mod value;
+mod vector;
 
 /// Read a fact guaranteed by the named checked/collected producer.
 /// Typed accessors keep the producer proof beside the lookup; sharing this
@@ -2592,23 +2593,7 @@ impl Em<'_, '_, '_> {
                 if PrimOp::from_u32(a) == Some(PrimOp::Not)
                     && self.no_thread_value(i).is_some() => {}
             Tag::Prim => self.prim(i, a, bw)?,
-            Tag::Vector => {
-                // gap: #875: vectors lower in SIMD stage 4 (SIMD.md,
-                // Appendix E), after `simd_legalize`.
-                let op = hd_tir::ir::VecOp::from_u32(a).map_or("?", hd_tir::ir::VecOp::key);
-                let stop = hd_base::NotImplemented::new(
-                    hd_base::Stage::Emit,
-                    format!("the `std.simd` operation `{op}`, which lowers in SIMD stage 4,"),
-                );
-                let at = self
-                    .input
-                    .env
-                    .source_span(self.b.item, self.b.syn[i as usize]);
-                return Err(match at {
-                    Some(span) => stop.at(span),
-                    None => stop,
-                });
-            }
+            Tag::Vector => self.vector(i, a, bw)?,
             Tag::And | Tag::Or => {
                 let or = self.b.tags[i as usize] == Tag::Or;
                 if let Some(left) = self.no_thread_value(a) {

@@ -496,6 +496,19 @@ impl[T < Copy] UniqList[T]:
             index += 1
         out
 
+    ## A new list of `count` copies of `value`: one allocation.
+    ## See [std-collections.uniq-list.filled](../../../spec/std/collections.md#r-std-collections.uniq-list.filled).
+    pub fn filled(count: usize, value: T) -> UniqList[T]:
+        let mut out = UniqList::[T].with_capacity(count)
+        while out.len < count:
+            out.push(value)
+        out
+
+    ## The elements, in order, as a `List`, consuming the list: one copy of the elements.
+    ## See [std-collections.uniq-list.into-list](../../../spec/std/collections.md#r-std-collections.uniq-list.into-list).
+    pub fn into_list(self) -> List[T]:
+        self.to_list()
+
     ## Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
     ## See [std-collections.uniq-list.get](../../../spec/std/collections.md#r-std-collections.uniq-list.get).
     @inline

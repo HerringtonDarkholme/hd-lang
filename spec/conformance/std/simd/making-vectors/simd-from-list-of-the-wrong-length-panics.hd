@@ -1,0 +1,7 @@
+# test: from_list of a list whose length is not N panics
+# Spec std/simd.md: std-simd.from-list.
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[u8, 4]::from_list([1, 2, 3]) # panic: explicit-panic
+    println(v.lane(0))

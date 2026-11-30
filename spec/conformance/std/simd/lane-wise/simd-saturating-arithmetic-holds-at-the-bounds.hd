@@ -1,0 +1,15 @@
+# test: saturating_add and saturating_sub stop at the lane type's bounds
+# Spec std/simd.md: std-simd.saturating.
+# expect-stdout: [127, -128]
+# expect-stdout: [0, 250]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[i8, 2]::from_list([100, -100])
+    b := Simd::[i8, 2]::from_list([100, 100])
+    println(
+        debug(Simd::[i8, 2]::from_list([a.saturating_add(b).lane(0), a.saturating_sub(b).lane(1)])),
+    )
+    c := Simd::[u8, 2]::from_list([5, 255])
+    println(debug(c.saturating_sub(Simd::from_list([9, 5]))))

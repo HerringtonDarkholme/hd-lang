@@ -1,0 +1,9 @@
+# test: widen zero-extends the low and the high eight bytes to i16
+# Spec std/simd.md: std-simd.widen.
+# expect-stdout: 255 7 0
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    bytes := Simd::[u8, 16]::splat(0).with_lane(0, 255).with_lane(9, 7)
+    let (low, high) = bytes.widen()
+    println("${low.lane(0)} ${high.lane(1)} ${high.lane(0)}")

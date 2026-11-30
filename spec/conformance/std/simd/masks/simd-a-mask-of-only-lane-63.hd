@@ -1,0 +1,15 @@
+# test: a 64-lane mask with only lane 63 set, through to_bitmask, first_set, count and set_lanes
+# Spec std/simd.md: std-simd.mask.to-bitmask.
+# expect-stdout: 9223372036854775808
+# expect-stdout: 63 1 [63]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[u8, 64]::splat(0).with_lane(63, 1)
+    m := v.simd_eq(Simd::splat(1))
+    println(m.to_bitmask())
+    let mut lanes: List[usize] = []
+    for lane in m.set_lanes():
+        lanes.push(lane)
+    println("${m.first_set().unwrap_or(99)} ${m.count()} ${debug(lanes)}")

@@ -1,0 +1,16 @@
+# test: store_select writes only enabled lanes inside the list, and at usize::MAX nothing
+# Spec std/simd.md: std-simd.store-select.
+# expect-stdout: [0, 0, 0, 0, 0]
+# expect-stdout: [0, 0, 0, 7, 0]
+use std.collections.UniqList
+use std.format.debug
+use std.num.Integer
+use std.simd.{Mask, Simd}
+
+pub fn main() -> void $ Console:
+    let mut items = UniqList::[u8]::filled(5, 0)
+    v := Simd::[u8, 4]::from_list([7, 8, 9, 10])
+    v.store_select(&mut items, usize::max_value(), Mask::splat(true))
+    println(debug(items.to_list()))
+    v.store_select(&mut items, 3, Mask::[u8, 4]::first_n(1) | ~Mask::[u8, 4]::first_n(3))
+    println(debug(items.to_list()))

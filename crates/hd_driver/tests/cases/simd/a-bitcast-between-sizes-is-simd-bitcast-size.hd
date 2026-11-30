@@ -1,0 +1,13 @@
+# @dump: stdout
+# `std-simd.bitcast.size`: a `bitcast` keeps the vector's size. Inside
+# generic code the sizes are known only once it is instantiated, which
+# `hd check` cannot see: `halves::[8]` asks for 32 bytes from 16, and the
+# build reports it at the call of `bitcast`.
+use std.simd.Simd
+
+fn halves[M < const usize](v: Simd[u32, 4]) -> Simd[u32, M]:
+    v.bitcast::[u32, M]()
+
+pub fn main() -> void $ Console:
+    v := Simd::[u32, 4]::splat(1)
+    println("${halves::[4](v).lane(0)} ${halves::[8](v).lane(0)}")

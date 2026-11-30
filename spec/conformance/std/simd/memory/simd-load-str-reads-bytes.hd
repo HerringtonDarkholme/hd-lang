@@ -1,0 +1,8 @@
+# test: load_str reads the bytes of a string from at
+# Spec std/simd.md: std-simd.load-str.
+# expect-stdout: 104 33
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[u8, 4]::load_str("oh hi!!", 3)
+    println("${v.lane(0)} ${v.lane(2)}")

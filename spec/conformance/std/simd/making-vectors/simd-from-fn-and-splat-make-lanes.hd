@@ -1,0 +1,11 @@
+# test: from_fn and splat make the lanes, and lanes is N
+# Spec std/simd.md: std-simd.from-fn.
+# expect-stdout: 13
+# expect-stdout: 16
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    ramp := Simd::[u8, 16]::from_fn(fn(i): u8(i) * 3)
+    sevens := Simd::[u8, 16]::splat(7)
+    println((ramp + sevens).lane(2))
+    println(Simd::[u8, 16]::lanes())

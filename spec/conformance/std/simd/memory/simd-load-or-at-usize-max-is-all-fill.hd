@@ -1,0 +1,15 @@
+# test: load_or at usize::MAX and past the end gives fill lanes and never panics
+# Spec std/simd.md: std-simd.load-or.
+# expect-stdout: [9, 9, 9, 9]
+# expect-stdout: [3, 4, 9, 9]
+# expect-stdout: [1, 2, 3, 4]
+use std.collections.UniqList
+use std.format.debug
+use std.num.Integer
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    items := UniqList::[u32]::from_list([1, 2, 3, 4])
+    println(debug(Simd::[u32, 4]::load_or(&items, usize::max_value(), 9)))
+    println(debug(Simd::[u32, 4]::load_or(&items, 2, 9)))
+    println(debug(Simd::[u32, 4]::load_or(&items, 0, 9)))

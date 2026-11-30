@@ -1,0 +1,11 @@
+# test: UniqList::filled makes count copies of a value
+# Spec std/collections.md: std-collections.uniq-list.filled.
+# expect-stdout: [7, 7, 7] 3
+# expect-stdout: [] 0
+use std.collections.UniqList
+
+pub fn main() -> void $ Console:
+    three := UniqList::[u8]::filled(3, 7)
+    println("${debug(three.to_list())} ${three.len()}")
+    none := UniqList::[u8]::filled(0, 7)
+    println("${debug(none.to_list())} ${none.len()}")

@@ -1,0 +1,11 @@
+# test: load_str_or fills each lane past the end of the string
+# Spec std/simd.md: std-simd.load-str-or.
+# expect-stdout: [33, 0, 0, 0]
+# expect-stdout: [0, 0, 0, 0]
+use std.format.debug
+use std.num.Integer
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    println(debug(Simd::[u8, 4]::load_str_or("hi!", 2, 0)))
+    println(debug(Simd::[u8, 4]::load_str_or("hi!", usize::max_value(), 0)))

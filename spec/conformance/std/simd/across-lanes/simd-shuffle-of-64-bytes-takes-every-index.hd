@@ -1,0 +1,24 @@
+# test: Simd[u8, 64] shuffle_dyn over all 256 index values
+# Spec std/simd.md: std-simd.shuffle-dyn.
+# expect-stdout: 256 indices, 128 from the two vectors, 128 zero
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u8, 64]::from_fn(fn(i): u8(i))
+    b := Simd::[u8, 64]::from_fn(fn(i): u8(i) + 64)
+    let inside = 0
+    let zero = 0
+    for k in 0..256:
+        # Lane i asks for index k + i, wrapped to a byte: every lane sees every index.
+        indices := Simd::[u8, 64]::from_fn(fn(i): u8((k + i) % 256))
+        got := a.shuffle_dyn(b, indices)
+        for i in 0..64:
+            at := (k + i) % 256
+            let want: u8 = if at < 128: u8(at) else: 0
+            if got.lane(i) != want:
+                println("index ${at}: lane ${i} is ${got.lane(i)}")
+        if k < 128:
+            inside += 1
+        else:
+            zero += 1
+    println("256 indices, ${inside} from the two vectors, ${zero} zero")

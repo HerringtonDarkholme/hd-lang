@@ -176,13 +176,16 @@ impl Values {
         defaults: &[(usize, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
     ) -> Self {
-        Self::compute_with(body, defaults, calls, &mut || {})
+        Self::compute_with(body, defaults, calls, false, &mut || {})
     }
 
+    /// With `arithmetic`, integer operators fold too, where exact
+    /// ([`crate::scalar::arithmetic`]).
     fn compute_with(
         body: &Body,
         defaults: &[(usize, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
+        arithmetic: bool,
         visit: &mut impl FnMut(),
     ) -> Self {
         let n = body.len();
@@ -315,7 +318,13 @@ impl Values {
                             out.word(body, *y),
                         ) {
                             (Some(p), Some(Value::Scalar(x)), Some(Value::Scalar(y))) => {
-                                crate::scalar::comparison(op, p, x, y).map(Value::Scalar)
+                                crate::scalar::comparison(op, p, x, y)
+                                    .or_else(|| {
+                                        arithmetic
+                                            .then(|| crate::scalar::arithmetic(op, p, x, y))
+                                            .flatten()
+                                    })
+                                    .map(Value::Scalar)
                             }
                             _ => None,
                         },
@@ -638,6 +647,20 @@ impl Arms {
 /// `n`, a length or position in a body's columns, as a TIR word.
 fn index(n: usize) -> u32 {
     hd_tir::ir::u32_of(n)
+}
+
+/// The value of `body`'s root when its local `param` holds `value`, with
+/// exact integer arithmetic folded as well, for a closure the program is
+/// built with (`std-simd.from-fn.constant`). `None` when the value is not
+/// known, a step would panic in a debug build included. Cost: [`Values`].
+#[must_use]
+pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
+    let root = *body.sub_root.first()?;
+    let seed = [(param, Value::Scalar(value))];
+    match Values::compute_with(body, &seed, &|_| None, true, &mut || {}).word(body, root)? {
+        Value::Scalar(bits) => Some(bits),
+        Value::Variant(_) => None,
+    }
 }
 
 /// The item's parameter locals, excluding parameters of nested functions.
@@ -2067,7 +2090,7 @@ mod tests {
         for (width, depth) in [(1_000, 20), (10_000, 20), (1, 20_000)] {
             let (body, decisions) = match_decision_chains(width, depth)?;
             let mut work = 0;
-            let values = Values::compute_with(&body, &[], &|_| None, &mut || work += 1);
+            let values = Values::compute_with(&body, &[], &|_| None, false, &mut || work += 1);
             for decision in decisions {
                 assert_eq!(values.arm(decision), Some(0));
             }

@@ -1,0 +1,18 @@
+# test: cast keeps the low bits, or extends by the source type's sign
+# Spec std/simd.md: std-simd.cast.
+# expect-stdout: [44, 255]
+# expect-stdout: [-1, 255]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u16, 2]::from_list([300, 65535])
+    println(debug(a.cast::[u8]()))
+    b := Simd::[i8, 2]::from_list([-1, -1])
+    println(
+        debug(
+            Simd::[i32, 2]::from_list(
+                [b.cast::[i32]().lane(0), b.cast::[u8]().cast::[i32]().lane(1)],
+            ),
+        ),
+    )

@@ -1,0 +1,14 @@
+# test: lane-wise + - * and unary - wrap to the lane type
+# Spec std/simd.md: std-simd.arith.wrap.
+# expect-stdout: [0, 254, 1]
+# expect-stdout: [-128, 127]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u8, 4]::from_list([255, 0, 255, 1])
+    b := Simd::[u8, 4]::from_list([1, 2, 255, 1])
+    sum := a + b
+    println(debug([sum.lane(0), (a - b).lane(1), (a * b).lane(2)]))
+    m := Simd::[i8, 2]::from_list([-128, -127])
+    println(debug([(-m).lane(0), (-m).lane(1)]))

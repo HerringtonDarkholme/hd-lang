@@ -1,0 +1,127 @@
+# test: bitcast round trips at every legal pair of lane sizes, 1 to 512 bytes
+# Spec std/simd.md: std-simd.bitcast.
+# expect-stdout: 92 of 92 round trips keep every byte in place
+use std.simd.{IntLane, Simd}
+
+# The bytes of each lane: lane `i` of `T` holds bytes `i * width` and up.
+fn width[T < IntLane]() -> usize:
+    usize(T::zero().leading_zeros() / 8)
+
+# A vector whose byte `k` is `k * 7 + 1`, wrapped to a byte: no two equal
+# within 36 bytes.
+fn made[T < IntLane, N < const usize]() -> Simd[T, N]:
+    let out = Simd::[T, N]::splat(T::zero())
+    for i in 0..Simd::[T, N]::lanes():
+        let bits: u64 = 0
+        for b in 0..width::[T]():
+            bits = bits | u64(((i * width::[T]() + b) * 7 + 1) % 256) << u32(b * 8)
+        out = out.with_lane(i, T::from_lane_bits(bits))
+    out
+
+# Byte `k` of `v`, little-endian.
+fn byte[T < IntLane, N < const usize](v: Simd[T, N], k: usize) -> u64:
+    v.lane(k / width::[T]()).to_lane_bits() >> u32(k % width::[T]() * 8) & 255
+
+# 1 when `x` cast to `M` lanes of `U` keeps every byte in place and casts back to `x`.
+fn trip[T < IntLane, N < const usize, U < IntLane, M < const usize](x: Simd[T, N]) -> usize:
+    there := x.bitcast::[U, M]()
+    for k in 0..Simd::[T, N]::lanes() * width::[T]():
+        if byte(there, k) != byte(x, k):
+            return 0
+    if there.bitcast::[T, N]() == x: 1 else: 0
+
+pub fn main() -> void $ Console:
+    let ok: usize = 0
+    ok += trip::[u8, 1, u8, 1](made::[u8, 1]())
+    ok += trip::[u8, 2, u8, 2](made::[u8, 2]())
+    ok += trip::[u8, 2, u16, 1](made::[u8, 2]())
+    ok += trip::[u16, 1, u8, 2](made::[u16, 1]())
+    ok += trip::[u16, 1, u16, 1](made::[u16, 1]())
+    ok += trip::[u8, 4, u8, 4](made::[u8, 4]())
+    ok += trip::[u8, 4, u16, 2](made::[u8, 4]())
+    ok += trip::[u8, 4, u32, 1](made::[u8, 4]())
+    ok += trip::[u16, 2, u8, 4](made::[u16, 2]())
+    ok += trip::[u16, 2, u16, 2](made::[u16, 2]())
+    ok += trip::[u16, 2, u32, 1](made::[u16, 2]())
+    ok += trip::[u32, 1, u8, 4](made::[u32, 1]())
+    ok += trip::[u32, 1, u16, 2](made::[u32, 1]())
+    ok += trip::[u32, 1, u32, 1](made::[u32, 1]())
+    ok += trip::[u8, 8, u8, 8](made::[u8, 8]())
+    ok += trip::[u8, 8, u16, 4](made::[u8, 8]())
+    ok += trip::[u8, 8, u32, 2](made::[u8, 8]())
+    ok += trip::[u8, 8, u64, 1](made::[u8, 8]())
+    ok += trip::[u16, 4, u8, 8](made::[u16, 4]())
+    ok += trip::[u16, 4, u16, 4](made::[u16, 4]())
+    ok += trip::[u16, 4, u32, 2](made::[u16, 4]())
+    ok += trip::[u16, 4, u64, 1](made::[u16, 4]())
+    ok += trip::[u32, 2, u8, 8](made::[u32, 2]())
+    ok += trip::[u32, 2, u16, 4](made::[u32, 2]())
+    ok += trip::[u32, 2, u32, 2](made::[u32, 2]())
+    ok += trip::[u32, 2, u64, 1](made::[u32, 2]())
+    ok += trip::[u64, 1, u8, 8](made::[u64, 1]())
+    ok += trip::[u64, 1, u16, 4](made::[u64, 1]())
+    ok += trip::[u64, 1, u32, 2](made::[u64, 1]())
+    ok += trip::[u64, 1, u64, 1](made::[u64, 1]())
+    ok += trip::[u8, 16, u8, 16](made::[u8, 16]())
+    ok += trip::[u8, 16, u16, 8](made::[u8, 16]())
+    ok += trip::[u8, 16, u32, 4](made::[u8, 16]())
+    ok += trip::[u8, 16, u64, 2](made::[u8, 16]())
+    ok += trip::[u16, 8, u8, 16](made::[u16, 8]())
+    ok += trip::[u16, 8, u16, 8](made::[u16, 8]())
+    ok += trip::[u16, 8, u32, 4](made::[u16, 8]())
+    ok += trip::[u16, 8, u64, 2](made::[u16, 8]())
+    ok += trip::[u32, 4, u8, 16](made::[u32, 4]())
+    ok += trip::[u32, 4, u16, 8](made::[u32, 4]())
+    ok += trip::[u32, 4, u32, 4](made::[u32, 4]())
+    ok += trip::[u32, 4, u64, 2](made::[u32, 4]())
+    ok += trip::[u64, 2, u8, 16](made::[u64, 2]())
+    ok += trip::[u64, 2, u16, 8](made::[u64, 2]())
+    ok += trip::[u64, 2, u32, 4](made::[u64, 2]())
+    ok += trip::[u64, 2, u64, 2](made::[u64, 2]())
+    ok += trip::[u8, 32, u8, 32](made::[u8, 32]())
+    ok += trip::[u8, 32, u16, 16](made::[u8, 32]())
+    ok += trip::[u8, 32, u32, 8](made::[u8, 32]())
+    ok += trip::[u8, 32, u64, 4](made::[u8, 32]())
+    ok += trip::[u16, 16, u8, 32](made::[u16, 16]())
+    ok += trip::[u16, 16, u16, 16](made::[u16, 16]())
+    ok += trip::[u16, 16, u32, 8](made::[u16, 16]())
+    ok += trip::[u16, 16, u64, 4](made::[u16, 16]())
+    ok += trip::[u32, 8, u8, 32](made::[u32, 8]())
+    ok += trip::[u32, 8, u16, 16](made::[u32, 8]())
+    ok += trip::[u32, 8, u32, 8](made::[u32, 8]())
+    ok += trip::[u32, 8, u64, 4](made::[u32, 8]())
+    ok += trip::[u64, 4, u8, 32](made::[u64, 4]())
+    ok += trip::[u64, 4, u16, 16](made::[u64, 4]())
+    ok += trip::[u64, 4, u32, 8](made::[u64, 4]())
+    ok += trip::[u64, 4, u64, 4](made::[u64, 4]())
+    ok += trip::[u8, 64, u8, 64](made::[u8, 64]())
+    ok += trip::[u8, 64, u16, 32](made::[u8, 64]())
+    ok += trip::[u8, 64, u32, 16](made::[u8, 64]())
+    ok += trip::[u8, 64, u64, 8](made::[u8, 64]())
+    ok += trip::[u16, 32, u8, 64](made::[u16, 32]())
+    ok += trip::[u16, 32, u16, 32](made::[u16, 32]())
+    ok += trip::[u16, 32, u32, 16](made::[u16, 32]())
+    ok += trip::[u16, 32, u64, 8](made::[u16, 32]())
+    ok += trip::[u32, 16, u8, 64](made::[u32, 16]())
+    ok += trip::[u32, 16, u16, 32](made::[u32, 16]())
+    ok += trip::[u32, 16, u32, 16](made::[u32, 16]())
+    ok += trip::[u32, 16, u64, 8](made::[u32, 16]())
+    ok += trip::[u64, 8, u8, 64](made::[u64, 8]())
+    ok += trip::[u64, 8, u16, 32](made::[u64, 8]())
+    ok += trip::[u64, 8, u32, 16](made::[u64, 8]())
+    ok += trip::[u64, 8, u64, 8](made::[u64, 8]())
+    ok += trip::[u16, 64, u16, 64](made::[u16, 64]())
+    ok += trip::[u16, 64, u32, 32](made::[u16, 64]())
+    ok += trip::[u16, 64, u64, 16](made::[u16, 64]())
+    ok += trip::[u32, 32, u16, 64](made::[u32, 32]())
+    ok += trip::[u32, 32, u32, 32](made::[u32, 32]())
+    ok += trip::[u32, 32, u64, 16](made::[u32, 32]())
+    ok += trip::[u64, 16, u16, 64](made::[u64, 16]())
+    ok += trip::[u64, 16, u32, 32](made::[u64, 16]())
+    ok += trip::[u64, 16, u64, 16](made::[u64, 16]())
+    ok += trip::[u32, 64, u32, 64](made::[u32, 64]())
+    ok += trip::[u32, 64, u64, 32](made::[u32, 64]())
+    ok += trip::[u64, 32, u32, 64](made::[u64, 32]())
+    ok += trip::[u64, 32, u64, 32](made::[u64, 32]())
+    ok += trip::[u64, 64, u64, 64](made::[u64, 64]())
+    println("${ok} of 92 round trips keep every byte in place")

@@ -1,0 +1,8 @@
+# test: lane at index N panics
+# Spec std/simd.md: std-simd.lane.read.
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[u16, 8]::splat(1)
+    let at: usize = 8
+    println(v.lane(at)) # panic: index-out-of-bounds

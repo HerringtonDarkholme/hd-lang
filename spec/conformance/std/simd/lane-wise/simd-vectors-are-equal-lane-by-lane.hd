@@ -1,0 +1,8 @@
+# test: two vectors are equal when every lane is
+# Spec std/simd.md: std-simd.eq.
+# expect-stdout: true false
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u64, 4]::splat(3)
+    println("${a == Simd::splat(3)} ${a == a.with_lane(3, 4)}")

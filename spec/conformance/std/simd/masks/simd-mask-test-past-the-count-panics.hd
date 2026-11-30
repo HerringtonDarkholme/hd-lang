@@ -1,0 +1,8 @@
+# test: test at index N panics
+# Spec std/simd.md: std-simd.mask.test.
+use std.simd.Mask
+
+pub fn main() -> void $ Console:
+    m := Mask::[i32, 4]::splat(true)
+    let at: usize = 4
+    println(m.test(at)) # panic: index-out-of-bounds

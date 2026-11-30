@@ -1,0 +1,11 @@
+# test: into_list consumes a UniqList into a List of the same elements in order
+# Spec std/collections.md: std-collections.uniq-list.into-list.
+# expect-stdout: [1, 2, 9]
+use std.collections.UniqList
+
+pub fn main() -> void $ Console:
+    let mut items = UniqList::[i32]::filled(3, 1)
+    items[1] = 2
+    items[2] = 9
+    let list: List[i32] = items.into_list()
+    println(debug(list))

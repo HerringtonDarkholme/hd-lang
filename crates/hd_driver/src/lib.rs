@@ -66,6 +66,7 @@ pub mod diagnostics;
 mod import_hints;
 mod own;
 mod package_result;
+mod simd_reference;
 pub use own::copy_report_label;
 mod pipeline;
 mod positions;
@@ -10555,6 +10556,7 @@ impl Run<'_> {
                 let mut body = hd_tir::wire::read_body(bytes, &self.pool, &self.paths, &self.syms)?;
                 let mut hash = hd_tir::wire::tir_hash(bytes);
                 hash = self.checked_room_calls(&mut body, hash);
+                hash = self.simd_reference_calls(&mut body, hash, items);
                 if self.fetched[usize::from(self.table.modules[*m].package)] {
                     let sites = items.is_some_and(|items| {
                         dbg::foreign_sites(&mut body, |def| {

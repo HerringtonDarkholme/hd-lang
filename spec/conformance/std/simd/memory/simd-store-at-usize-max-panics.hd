@@ -1,0 +1,10 @@
+# test: store at usize::MAX panics instead of wrapping the bounds check
+# Spec std/simd.md: std-simd.store.
+use std.collections.UniqList
+use std.num.Integer
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    let mut items = UniqList::[i64]::filled(8, 0)
+    Simd::[i64, 2]::splat(5).store(&mut items, usize::max_value()) # panic: index-out-of-bounds
+    println(items[0])

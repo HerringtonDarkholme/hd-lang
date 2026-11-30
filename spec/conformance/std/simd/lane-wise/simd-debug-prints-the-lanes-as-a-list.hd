@@ -1,0 +1,11 @@
+# test: a vector prints as its lanes, a mask as bools
+# Spec std/simd.md: std-simd.debug.
+# expect-stdout: [1, -2]
+# expect-stdout: [true, false]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[i64, 2]::from_list([1, -2])
+    println(debug(v))
+    println(debug(v.simd_gt(Simd::splat(0))))

@@ -3,22 +3,28 @@
 # memory form the compiler lays out (spec/lang/04-type-system.md#simd-types),
 # and the lane traits are sealed (spec/lang/09-traits.md#sealed-traits).
 # A call of an `@intrinsic("simd_...")` is its one TIR `Vector`
-# operation, which the backends lower from stage 4 of
-# docs/future-work/SIMD.md. Its body is its reference body, a lane loop
-# over `from_fn` and `lane`, from stage 3; until then it panics. A method
-# with a real body is hd over the intrinsics, as shipped.
+# operation (docs/future-work/SIMD.md). Its body is its reference body: a
+# lane loop over `splat`, `lane` and `with_lane`, whose own bodies are the
+# memory form itself, a store or a load of one lane at byte
+# `i * size_of(T)` of a block holding the vector. Until the backends lower
+# vector operations (stage 4), each runs as its reference body. A method
+# with no `@intrinsic` is hd over the intrinsics, as shipped.
 use std.collections.UniqList
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
-use std.num.Num
+use std.num.{Integer, Num}
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Shl, Shr, Sub}
-use std.rt.{bytes_at}
+use std.rt.{Ptr, alloc, bytes_at, free_block, panic_with, size_of}
 
 ## A type a vector lane holds: an `IntLane` or a `FloatLane`. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
-pub trait Lane < Num
+pub trait Lane < Num & Debug:
+    ## The lane's value as 64 bits: an integer sign- or zero-extended by its type.
+    fn to_lane_bits(self) -> u64
+    ## The lane whose bits are the low bits of `bits`; the rest are dropped.
+    fn from_lane_bits(bits: u64) -> Self
 
 ## An integer lane, `i8` to `u64`. Sealed. Bit operations, shifts and saturating arithmetic need it.
-pub trait IntLane < Lane
+pub trait IntLane < Lane & Integer
 
 ## A float lane, `f32` or `f64`. Sealed. Stage two: floats come after integer lanes, with the exact rules in SIMD.md.
 pub trait FloatLane < Lane
@@ -26,16 +32,65 @@ pub trait FloatLane < Lane
 ## A lane unary `-` accepts, as the scalar rule `expr.arith.unary-minus` does: `i8` to `i64`, `f32` and `f64`. Sealed.
 pub trait SignedLane < Lane
 
-impl Lane for u8
-impl Lane for u16
-impl Lane for u32
-impl Lane for u64
-impl Lane for i8
-impl Lane for i16
-impl Lane for i32
-impl Lane for i64
-impl Lane for f32
-impl Lane for f64
+impl Lane for u8:
+    fn to_lane_bits(self) -> u64:
+        u64(self)
+    fn from_lane_bits(bits: u64) -> u8:
+        u8(bits)
+
+impl Lane for u16:
+    fn to_lane_bits(self) -> u64:
+        u64(self)
+    fn from_lane_bits(bits: u64) -> u16:
+        u16(bits)
+
+impl Lane for u32:
+    fn to_lane_bits(self) -> u64:
+        u64(self)
+    fn from_lane_bits(bits: u64) -> u32:
+        u32(bits)
+
+impl Lane for u64:
+    fn to_lane_bits(self) -> u64:
+        self
+    fn from_lane_bits(bits: u64) -> u64:
+        bits
+
+impl Lane for i8:
+    fn to_lane_bits(self) -> u64:
+        u64(i64(self))
+    fn from_lane_bits(bits: u64) -> i8:
+        i8(bits)
+
+impl Lane for i16:
+    fn to_lane_bits(self) -> u64:
+        u64(i64(self))
+    fn from_lane_bits(bits: u64) -> i16:
+        i16(bits)
+
+impl Lane for i32:
+    fn to_lane_bits(self) -> u64:
+        u64(i64(self))
+    fn from_lane_bits(bits: u64) -> i32:
+        i32(bits)
+
+impl Lane for i64:
+    fn to_lane_bits(self) -> u64:
+        u64(self)
+    fn from_lane_bits(bits: u64) -> i64:
+        i64(bits)
+
+impl Lane for f32:
+    fn to_lane_bits(self) -> u64:
+        u64(self.to_bits())
+    fn from_lane_bits(bits: u64) -> f32:
+        f32::from_bits(u32(bits))
+
+impl Lane for f64:
+    fn to_lane_bits(self) -> u64:
+        self.to_bits()
+    fn from_lane_bits(bits: u64) -> f64:
+        f64::from_bits(bits)
 
 impl IntLane for u8
 impl IntLane for u16
@@ -66,9 +121,12 @@ impl[T < Lane, N < const usize] Simd[T, N]:
     ## Every lane `value`.
     @intrinsic("simd_splat")
     pub fn splat(value: T) -> Simd[T, N]:
-        panic("stage 3")
+        at := alloc(size_of::[Simd[T, N]]())
+        for i in 0..Simd::[T, N]::lanes():
+            Ptr::[T] { address: at + i * size_of::[T]() }.write(value)
+        taken::[Simd[T, N]](at)
 
-    ## Lane `i` is `make(i)`.
+    ## Lane `i` is `make(i)`. A closure literal that reads only the lane index is evaluated when the program is built, in every build (`std-simd.from-fn.constant`).
     pub fn from_fn(make: fn(usize) -> T) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(make(0))
         for i in 1..Simd::[T, N]::lanes():
@@ -87,12 +145,18 @@ impl[T < Lane, N < const usize] Simd[T, N]:
 
     ## `N`, the lane count.
     pub fn lanes() -> usize:
-        panic("stage 3")
+        size_of::[Simd[T, N]]() / size_of::[T]()
 
     ## The `N` items of `items` from `at`. Checks `at <= len && N <= len - at` once, else panics `index-out-of-bounds`.
     @intrinsic("simd_load")
     pub fn load(items: &UniqList[T], at: usize) -> Simd[T, N]:
-        panic("stage 3")
+        size := items.len()
+        if at > size || Simd::[T, N]::lanes() > size - at:
+            panic_with("index-out-of-bounds", "vector load out of bounds")
+        let out = Simd::[T, N]::splat(items[at])
+        for i in 1..Simd::[T, N]::lanes():
+            out = out.with_lane(i, items[at + i])
+        out
 
     ## The items of `items` from `at`; a lane past the end is `fill`. Never panics, `at = usize::MAX` included. One full load when `N` items remain.
     pub fn load_or(items: &UniqList[T], at: usize, fill: T) -> Simd[T, N]:
@@ -108,7 +172,11 @@ impl[T < Lane, N < const usize] Simd[T, N]:
     ## Writes the lanes over the `N` items of `items` from `at`: the bounds check of `load`, then one vector store.
     @intrinsic("simd_store")
     pub fn store(self, items: &mut UniqList[T], at: usize) -> void:
-        panic("stage 3")
+        size := items.len()
+        if at > size || Simd::[T, N]::lanes() > size - at:
+            panic_with("index-out-of-bounds", "vector store out of bounds")
+        for i in 0..Simd::[T, N]::lanes():
+            items[at + i] = self.lane(i)
 
     ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics, `at = usize::MAX` included.
     pub fn store_select(self, items: &mut UniqList[T], at: usize, enable: Mask[T, N]) -> void:
@@ -119,67 +187,119 @@ impl[T < Lane, N < const usize] Simd[T, N]:
             if enable.test(i) && at < size && i < size - at:
                 items[at + i] = self.lane(i)
 
-    ## Lane `index`; `index >= N` panics `index-out-of-bounds`. With `splat` and `with_lane`, it has no reference body: the three are the in-memory form, where every reference body bottoms out.
+    ## Lane `index`; `index >= N` panics `index-out-of-bounds`. With `splat` and `with_lane`, its body is the memory form itself, where every reference body bottoms out.
     @intrinsic("simd_lane")
     pub fn lane(self, index: usize) -> T:
-        panic("stage 3")
+        at := lane_at::[T, Simd[T, N]](self, index, Simd::[T, N]::lanes())
+        out := Ptr::[T] { address: at + index * size_of::[T]() }.read()
+        free_block(at)
+        out
 
     ## A copy with lane `index` set to `value`; `index >= N` panics.
     @intrinsic("simd_with_lane")
     pub fn with_lane(self, index: usize, value: T) -> Simd[T, N]:
-        panic("stage 3")
+        at := lane_at::[T, Simd[T, N]](self, index, Simd::[T, N]::lanes())
+        Ptr::[T] { address: at + index * size_of::[T]() }.write(value)
+        taken::[Simd[T, N]](at)
 
     ## Lane-wise `==`.
     pub fn simd_eq(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) == other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## Lane-wise `!=`.
     pub fn simd_ne(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) != other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## Lane-wise `<`, by the lane type: unsigned lanes compare unsigned.
     pub fn simd_lt(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) < other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## Lane-wise `<=`.
     pub fn simd_le(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) <= other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## Lane-wise `>`.
     pub fn simd_gt(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) > other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## Lane-wise `>=`.
     pub fn simd_ge(self, other: Simd[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.lane(i) >= other.lane(i):
+                out = out.with_lane(i, true)
+        out
 
     ## The smaller of each pair of lanes. For floats, the scalar rule (`std-num.float-minmax.nan`): if exactly one lane is NaN, the result is the other, unchanged; two NaN lanes give `self`'s. `-0.0` is below `0.0`, in either order. The result is always one of the inputs, bit for bit.
     pub fn simd_min(self, other: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_min(self.lane(i), other.lane(i)))
+        out
 
     ## The larger of each pair of lanes, with `simd_min`'s NaN rule; `0.0` is above `-0.0`, in either order.
     pub fn simd_max(self, other: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_max(self.lane(i), other.lane(i)))
+        out
 
     ## The sum of the lanes, added as a tree: each step adds the upper half of the lanes to the lower half, lane by lane. Integers wrap; for floats the tree fixes the rounding, and a padded lane holds `-0.0`.
     @intrinsic("simd_reduce_sum")
     pub fn reduce_sum(self) -> T:
-        panic("stage 3")
+        self.halves(0)
 
     ## The smallest lane, by `simd_min`'s rule, over the tree of `reduce_sum`. A NaN lane never wins, wherever it is; the result is NaN only when every lane is. A padded lane holds `T::MAX` for integers and NaN for floats.
     @intrinsic("simd_reduce_min")
     pub fn reduce_min(self) -> T:
-        panic("stage 3")
+        self.halves(1)
 
     ## The largest lane, by `simd_max`'s rule, over the tree of `reduce_sum`. A padded lane holds `T::MIN` for integers and NaN for floats.
     @intrinsic("simd_reduce_max")
     pub fn reduce_max(self) -> T:
-        panic("stage 3")
+        self.halves(2)
+
+    # The halves tree of the reductions: each step combines lane `i + half`
+    # into lane `i` for every `i` below `half`, so `N - 1` combinations.
+    fn halves(self, how: u32) -> T:
+        let v = self
+        let half = Simd::[T, N]::lanes() / 2
+        while half > 0:
+            for i in 0..half:
+                v = v.with_lane(i, combine(how, v.lane(i), v.lane(i + half)))
+            half = half / 2
+        v.lane(0)
 
     ## Lane `i` is lane `indices[i]` of `self`, or zero when that index is `N` or more; a padded lane is never read. Always the dynamic instruction; for bytes and `N` of 16, `lookup16` is the same. Wider lanes turn each index into byte indices first.
     @intrinsic("simd_swizzle_dyn")
     pub fn swizzle_dyn(self, indices: Simd[u8, N]) -> Simd[T, N]:
-        panic("stage 3")
+        size := Simd::[T, N]::lanes()
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..size:
+            k := usize(indices.lane(i))
+            if k < size:
+                out = out.with_lane(i, self.lane(k))
+        out
 
     ## Lane `i` is lane `k = indices[i]` of `self` when `k < N`, lane `k - N` of `other` when `k < 2N`, else zero.
     pub fn shuffle_dyn(self, other: Simd[T, N], indices: Simd[u8, N]) -> Simd[T, N]:
@@ -190,91 +310,174 @@ impl[T < Lane, N < const usize] Simd[T, N]:
     ## The lanes in reverse order: lane `i` is lane `N - 1 - i`. Its own `VecOp`, whose fixed indices the backend makes from `N`.
     @intrinsic("simd_reverse")
     pub fn reverse(self) -> Simd[T, N]:
-        panic("stage 3")
+        last := Simd::[T, N]::lanes() - 1
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(last - i))
+        out
 
     ## The lanes of `self` and `other` alternated: the first `N` of them, then the last `N`. Position `k` is lane `k / 2` of `self` when `k` is even, of `other` when odd. Its own `VecOp`, as `reverse`.
     @intrinsic("simd_interleave")
     pub fn interleave(self, other: Simd[T, N]) -> (Simd[T, N], Simd[T, N]):
-        panic("stage 3")
+        size := Simd::[T, N]::lanes()
+        let low = self
+        let high = self
+        for i in 0..size / 2:
+            low = low.with_lane(2 * i, self.lane(i)).with_lane(2 * i + 1, other.lane(i))
+            j := size / 2 + i
+            high = high.with_lane(2 * i, self.lane(j)).with_lane(2 * i + 1, other.lane(j))
+        if size == 1:
+            high = other
+        (low, high)
 
     ## Each lane converted to `U`. Integer to narrower integer keeps the low bits; to wider, it sign- or zero-extends by the source type. Float to integer saturates and NaN gives 0. Integer to float, and `f64` to `f32`, round to nearest, ties to even.
     pub fn cast[U < Lane](self) -> Simd[U, N]:
-        panic("stage 3")
+        let out = Simd::[U, N]::splat(U::zero())
+        for i in 0..Simd::[U, N]::lanes():
+            out = out.with_lane(i, U::from_lane_bits(self.lane(i).to_lane_bits()))
+        out
 
     ## The same bytes read as `M` lanes of `U`: lane `i` is at byte `i * size_of(T)`, little-endian, on every target. `M * size_of(U)` must equal `N * size_of(T)`, else `simd-bitcast-size` (question 7).
     @intrinsic("simd_bitcast")
     pub fn bitcast[U < Lane, M < const usize](self) -> Simd[U, M]:
-        panic("stage 3")
+        from := size_of::[T]()
+        to := size_of::[U]()
+        let out = Simd::[U, M]::splat(U::zero())
+        for j in 0..Simd::[U, M]::lanes():
+            let bits: u64 = 0
+            for b in 0..to:
+                at := j * to + b
+                byte := (self.lane(at / from).to_lane_bits() >> u32(at % from * 8)) & 255
+                bits = bits | byte << u32(b * 8)
+            out = out.with_lane(j, U::from_lane_bits(bits))
+        out
 
 impl[T < IntLane, N < const usize] Simd[T, N]:
     ## Lane-wise `+`, held at the lane type's bounds.
     pub fn saturating_add(self, other: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i).saturating_add(other.lane(i)))
+        out
 
     ## Lane-wise `-`, held at the lane type's bounds.
     pub fn saturating_sub(self, other: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i).saturating_sub(other.lane(i)))
+        out
 
 impl[T < Lane, N < const usize] Mask[T, N]:
     ## Every lane `value`.
     @intrinsic("simd_mask_splat")
     pub fn splat(value: bool) -> Mask[T, N]:
-        panic("stage 3")
+        at := alloc(size_of::[Mask[T, N]]())
+        for i in 0..Simd::[T, N]::lanes():
+            Ptr::[T] { address: at + i * size_of::[T]() }.write(mask_lane::[T](value))
+        taken::[Mask[T, N]](at)
+
+    # Lane `i` is `make(i)`, as `Simd::from_fn`.
+    fn from_fn(make: fn(usize) -> bool) -> Mask[T, N]:
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if make(i):
+                out = out.with_lane(i, true)
+        out
+
+    # A copy with lane `index` set to `value`: a vector's `with_lane` on
+    # the mask's memory form, each lane 0 or all ones.
+    @intrinsic("simd_with_lane")
+    fn with_lane(self, index: usize, value: bool) -> Mask[T, N]:
+        at := lane_at::[T, Mask[T, N]](self, index, Simd::[T, N]::lanes())
+        Ptr::[T] { address: at + index * size_of::[T]() }.write(mask_lane::[T](value))
+        taken::[Mask[T, N]](at)
 
     ## Lanes `0` to `count - 1` true, the rest false; every lane when `count >= N`.
     @intrinsic("simd_first_n")
     pub fn first_n(count: usize) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if i < count:
+                out = out.with_lane(i, true)
+        out
 
     ## Lane `index`; `index >= N` panics `index-out-of-bounds`.
     @intrinsic("simd_test")
     pub fn test(self, index: usize) -> bool:
-        panic("stage 3")
+        at := lane_at::[T, Mask[T, N]](self, index, Simd::[T, N]::lanes())
+        out := Ptr::[T] { address: at + index * size_of::[T]() }.read().to_lane_bits() != 0
+        free_block(at)
+        out
 
     ## Whether some lane is true.
     @intrinsic("simd_any")
     pub fn any(self) -> bool:
-        panic("stage 3")
+        self.count() > 0
 
     ## Whether every lane is true.
     @intrinsic("simd_all")
     pub fn all(self) -> bool:
-        panic("stage 3")
+        self.count() == Simd::[T, N]::lanes()
 
     ## The first true lane.
     @intrinsic("simd_first_set")
     pub fn first_set(self) -> usize?:
-        panic("stage 3")
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i):
+                return .Some(i)
+        .None
 
     ## Bit `i` is lane `i`, for every `N`; bits from `N` up are zero. Per 128 bits after the compare: one instruction on Wasm and x86, five on NEON (`and`, three `addp`, a move). For counting and iterating, `count` and `set_lanes` are cheaper on NEON.
     @intrinsic("simd_to_bitmask")
     pub fn to_bitmask(self) -> u64:
-        panic("stage 3")
+        let bits: u64 = 0
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i):
+                bits = bits | u64(1) << u32(i)
+        bits
 
     ## How many lanes are true. A bitmask and `popcnt` on Wasm and x86; on NEON the lanes negated to 0 or 1, then `addv`.
     @intrinsic("simd_count")
     pub fn count(self) -> usize:
-        panic("stage 3")
+        let n: usize = 0
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i):
+                n += 1
+        n
 
     ## The true lanes, in order. On NEON, a mask in one 128-bit register of `K` lanes takes `shrn`, `64 / K` bits per lane, with no bitmask; a wider mask takes `to_bitmask`'s form.
     @intrinsic("simd_set_lanes")
     pub fn set_lanes(self) -> MaskLanes:
-        panic("stage 3")
+        MaskLanes { bits: self.to_bitmask(), shift: 0 }
 
     ## Lane `i` of `if_true` where lane `i` is true, else of `if_false`.
     pub fn select(self, if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = if_false
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i):
+                out = out.with_lane(i, if_true.lane(i))
+        out
 
     ## The same lanes as a mask over `U`, for a `select` between `Simd[U, N]` values.
     @intrinsic("simd_cast_mask")
     pub fn cast_mask[U < Lane](self) -> Mask[U, N]:
-        panic("stage 3")
+        let out = Mask::[U, N]::splat(false)
+        for i in 0..Simd::[U, N]::lanes():
+            if self.test(i):
+                out = out.with_lane(i, true)
+        out
 
 impl[N < const usize] Simd[u8, N]:
     ## The `N` bytes of `text` from byte `at`. One bounds check, as `load`.
     @intrinsic("simd_load_str")
     pub fn load_str(text: string, at: usize) -> Simd[u8, N]:
-        panic("stage 3")
+        size := text.len()
+        if at > size || Simd::[u8, N]::lanes() > size - at:
+            panic_with("index-out-of-bounds", "vector load out of bounds")
+        let out = Simd::[u8, N]::splat(0)
+        for i in 0..Simd::[u8, N]::lanes():
+            out = out.with_lane(i, bytes_at(text, at + i))
+        out
 
     ## The bytes of `text` from byte `at`; a lane past the end is `fill`. Never panics.
     pub fn load_str_or(text: string, at: usize, fill: u8) -> Simd[u8, N]:
@@ -290,7 +493,12 @@ impl[N < const usize] Simd[u8, N]:
 ## Lane `i` is `table[indices[i]]`, or zero when that index is 16 or more: Wasm's `i8x16.swizzle`, NEON's `tbl`, and `pshufb` per 16 bytes on x86-64-v2 and later. Hex digits, base64, UTF-8 classes and byte sets are this lookup.
 @intrinsic("simd_lookup16")
 pub fn lookup16[N < const usize](table: Simd[u8, 16], indices: Simd[u8, N]) -> Simd[u8, N]:
-    panic("stage 3")
+    let out = Simd::[u8, N]::splat(0)
+    for i in 0..Simd::[u8, N]::lanes():
+        k := usize(indices.lane(i))
+        if k < 16:
+            out = out.with_lane(i, table.lane(k))
+    out
 
 ## The true lanes of a mask, in order. One bit per true lane, every `2 ** shift` bits: `shift` is 0 from a bitmask, and `6 - log2 K` from NEON's `shrn` form over a register of `K` lanes. `N <= 64`, so one word holds them.
 pub struct MaskLanes:
@@ -312,24 +520,102 @@ impl Simd[u8, 16]:
     ## Adjacent lanes added in pairs, widened: lane `i` is `self[2i] + self[2i + 1]`.
     @intrinsic("simd_sum_pairs")
     pub fn sum_pairs(self) -> Simd[u16, 8]:
-        panic("stage 3")
+        let out = Simd::[u16, 8]::splat(0)
+        for i in 0..Simd::[u16, 8]::lanes():
+            out = out.with_lane(i, u16(self.lane(2 * i)) + u16(self.lane(2 * i + 1)))
+        out
 
     ## The low and the high eight lanes, each zero-extended to `i16`: every byte value fits, so no sign is chosen. `i16` because `dot_pairs` takes it.
     @intrinsic("simd_widen")
     pub fn widen(self) -> (Simd[i16, 8], Simd[i16, 8]):
-        panic("stage 3")
+        let low = Simd::[i16, 8]::splat(0)
+        let high = Simd::[i16, 8]::splat(0)
+        for i in 0..8:
+            low = low.with_lane(i, i16(self.lane(i)))
+            high = high.with_lane(i, i16(self.lane(8 + i)))
+        (low, high)
 
 impl Simd[u16, 8]:
     ## Adjacent lanes added in pairs, widened.
     @intrinsic("simd_sum_pairs")
     pub fn sum_pairs(self) -> Simd[u32, 4]:
-        panic("stage 3")
+        let out = Simd::[u32, 4]::splat(0)
+        for i in 0..Simd::[u32, 4]::lanes():
+            out = out.with_lane(i, u32(self.lane(2 * i)) + u32(self.lane(2 * i + 1)))
+        out
 
 impl Simd[i16, 8]:
     ## Lane `i` is `self[2i] * other[2i] + self[2i + 1] * other[2i + 1]`, in `i32`: Wasm's `i32x4.dot_i16x8_s`, x86's `pmaddwd`. The sum wraps: four lanes of -32768 give -2147483648.
     @intrinsic("simd_dot_pairs")
     pub fn dot_pairs(self, other: Simd[i16, 8]) -> Simd[i32, 4]:
-        panic("stage 3")
+        let out = Simd::[i32, 4]::splat(0)
+        for i in 0..4:
+            low := i32(self.lane(2 * i)) * i32(other.lane(2 * i))
+            high := i32(self.lane(2 * i + 1)) * i32(other.lane(2 * i + 1))
+            out = out.with_lane(i, low.wrapping_add(high))
+        out
+
+# The memory form, where the reference bodies bottom out: `vector`'s bytes
+# in a block of their own, after the check `index < lanes`, else a panic
+# `index-out-of-bounds`. The caller reads or writes one lane there and
+# frees the block, or takes the vector back with `taken`.
+fn lane_at[T < Lane, V](vector: V, index: usize, lanes: usize) -> usize:
+    if index >= lanes:
+        panic_with("index-out-of-bounds", "lane index out of range")
+    at := alloc(size_of::[V]())
+    Ptr::[V] { address: at }.write(vector)
+    at
+
+# The vector in the block at `at`, which is freed.
+fn taken[V](at: usize) -> V:
+    out := Ptr::[V] { address: at }.read()
+    free_block(at)
+    out
+
+# A mask lane of `T`'s width: all ones for true, else zero.
+fn mask_lane[T < Lane](value: bool) -> T:
+    T::from_lane_bits(if value: ~u64(0) else: 0)
+
+# One lane of each lane-wise operation. Integer `+`, `-`, `*` and unary
+# `-` wrap (question 4): the low bits of the 64-bit result. Floats are
+# stage 8 of SIMD.md.
+fn lane_add[T < Lane](a: T, b: T) -> T:
+    T::from_lane_bits(a.to_lane_bits().wrapping_add(b.to_lane_bits()))
+
+fn lane_sub[T < Lane](a: T, b: T) -> T:
+    T::from_lane_bits(a.to_lane_bits().wrapping_sub(b.to_lane_bits()))
+
+fn lane_mul[T < Lane](a: T, b: T) -> T:
+    T::from_lane_bits(a.to_lane_bits().wrapping_mul(b.to_lane_bits()))
+
+# Truncates toward zero; a zero divisor panics, and `MIN / -1` wraps to
+# `MIN`, the negation of `MIN`.
+fn lane_div[T < Lane](a: T, b: T) -> T:
+    zero := T::zero()
+    if b == zero:
+        panic_with("integer-division-by-zero", "division by zero")
+    minus_one := T::from_lane_bits(~u64(0))
+    if minus_one < zero && b == minus_one:
+        return lane_sub(zero, a)
+    a / b
+
+# One step of a reduction: `how` is 0 for the sum, 1 for the minimum and 2
+# for the maximum.
+fn combine[T < Lane](how: u32, a: T, b: T) -> T:
+    match how:
+        0 => lane_add(a, b)
+        1 => lane_min(a, b)
+        _ => lane_max(a, b)
+
+fn lane_min[T < Lane](a: T, b: T) -> T:
+    if b < a: b else: a
+
+fn lane_max[T < Lane](a: T, b: T) -> T:
+    if b > a: b else: a
+
+# The count of a shift taken modulo the lane width.
+fn lane_shift[T < Lane](count: u32) -> u32:
+    count % u32(size_of::[T]() * 8)
 
 # Lane-wise operators. Integer `+`, `-`, `*` and unary `-` wrap (question
 # 4). Integer `/` truncates toward zero (`-7 / 2` is `-3`), panics
@@ -338,89 +624,142 @@ impl Simd[i16, 8]:
 impl[T < Lane, N < const usize] Add for Simd[T, N]:
     type Out = Simd[T, N]
     fn add(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_add(self.lane(i), rhs.lane(i)))
+        out
 
 impl[T < Lane, N < const usize] Sub for Simd[T, N]:
     type Out = Simd[T, N]
     fn sub(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_sub(self.lane(i), rhs.lane(i)))
+        out
 
 impl[T < Lane, N < const usize] Mul for Simd[T, N]:
     type Out = Simd[T, N]
     fn mul(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_mul(self.lane(i), rhs.lane(i)))
+        out
 
 impl[T < Lane, N < const usize] Div for Simd[T, N]:
     type Out = Simd[T, N]
     fn div(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_div(self.lane(i), rhs.lane(i)))
+        out
 
 impl[T < SignedLane, N < const usize] Neg for Simd[T, N]:
     type Out = Simd[T, N]
     fn neg(self) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, lane_sub(T::zero(), self.lane(i)))
+        out
 
 impl[T < IntLane, N < const usize] BitAnd for Simd[T, N]:
     type Out = Simd[T, N]
     fn bit_and(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i) & rhs.lane(i))
+        out
 
 impl[T < IntLane, N < const usize] BitOr for Simd[T, N]:
     type Out = Simd[T, N]
     fn bit_or(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i) | rhs.lane(i))
+        out
 
 impl[T < IntLane, N < const usize] BitXor for Simd[T, N]:
     type Out = Simd[T, N]
     fn bit_xor(self, rhs: Simd[T, N]) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i) ^ rhs.lane(i))
+        out
 
 impl[T < IntLane, N < const usize] Not for Simd[T, N]:
     type Out = Simd[T, N]
     fn not(self) -> Simd[T, N]:
-        panic("stage 3")
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, ~self.lane(i))
+        out
 
 impl[T < IntLane, N < const usize] Shl[u32] for Simd[T, N]:
     type Out = Simd[T, N]
     fn shl(self, rhs: u32) -> Simd[T, N]:
-        panic("stage 3")
+        count := lane_shift::[T](rhs)
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i) << count)
+        out
 
 impl[T < IntLane, N < const usize] Shr[u32] for Simd[T, N]:
     type Out = Simd[T, N]
     fn shr(self, rhs: u32) -> Simd[T, N]:
-        panic("stage 3")
+        count := lane_shift::[T](rhs)
+        let out = Simd::[T, N]::splat(T::zero())
+        for i in 0..Simd::[T, N]::lanes():
+            out = out.with_lane(i, self.lane(i) >> count)
+        out
 
 impl[T < Lane, N < const usize] BitAnd for Mask[T, N]:
     type Out = Mask[T, N]
     fn bit_and(self, rhs: Mask[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i) && rhs.test(i):
+                out = out.with_lane(i, true)
+        out
 
 impl[T < Lane, N < const usize] BitOr for Mask[T, N]:
     type Out = Mask[T, N]
     fn bit_or(self, rhs: Mask[T, N]) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if self.test(i) || rhs.test(i):
+                out = out.with_lane(i, true)
+        out
 
 impl[T < Lane, N < const usize] Not for Mask[T, N]:
     type Out = Mask[T, N]
     fn not(self) -> Mask[T, N]:
-        panic("stage 3")
+        let out = Mask::[T, N]::splat(false)
+        for i in 0..Simd::[T, N]::lanes():
+            if !self.test(i):
+                out = out.with_lane(i, true)
+        out
 
 ## `==` is every lane equal (`simd_eq(other).all()`); a NaN lane is unequal, as for scalars.
 impl[T < Lane, N < const usize] Eq for Simd[T, N]:
     fn eq(&self, other: &Simd[T, N]) -> bool:
-        panic("stage 3")
+        (*self).simd_eq(*other).all()
 
 ## The lanes as a list prints them: `[1, 2, 3, 4]`.
 impl[T < Lane, N < const usize] Debug for Simd[T, N]:
     fn debug(&self, out: *mut DebugWriter) -> void:
-        panic("stage 3")
+        let mut list = out.debug_list()
+        for i in 0..Simd::[T, N]::lanes():
+            list.entry(self.lane(i))
+        list.finish()
 
 ## Every lane equal.
 impl[T < Lane, N < const usize] Eq for Mask[T, N]:
     fn eq(&self, other: &Mask[T, N]) -> bool:
-        panic("stage 3")
+        (*self).to_bitmask() == (*other).to_bitmask()
 
 ## The lanes as a list of `bool` prints them.
 impl[T < Lane, N < const usize] Debug for Mask[T, N]:
     fn debug(&self, out: *mut DebugWriter) -> void:
-        panic("stage 3")
+        let mut list = out.debug_list()
+        for i in 0..Simd::[T, N]::lanes():
+            list.entry(self.test(i))
+        list.finish()

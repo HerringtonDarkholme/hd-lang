@@ -267,7 +267,13 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("simd_test", &[s(0, &[MASK, USIZE], BOOL)]),
     ("simd_to_bitmask", &[s(0, &[MASK], U64)]),
     ("simd_widen", &[s(0, &[SIMD], Tuple(2))]),
-    ("simd_with_lane", &[s(0, &[SIMD, USIZE, Any], SIMD)]),
+    (
+        "simd_with_lane",
+        &[
+            s(0, &[SIMD, USIZE, Any], SIMD),
+            s(0, &[MASK, USIZE, BOOL], MASK),
+        ],
+    ),
     ("snapshot_update", &[s(0, &[STR], BOOL)]),
     (
         "string_from_bytes",

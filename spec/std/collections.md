@@ -116,6 +116,8 @@ Its surface is:
 42. r[std-collections.uniq-list.into-iter.release-rest] Releasing the consuming cursor drops every element it has not yielded.
 43. r[std-collections.uniq-list.into-iter.linear] Consuming a `UniqList` takes O(n) time, excluding element cleanup; each `next()` moves one element without shifting the rest.
 44. r[std-collections.uniq-list.pinned-moves] `append`, `drain`, `extend`, `insert`, `reserve`, and `push` can move the list's elements, so each holds the whole list, by [`ref.excl.alias.conflict`](../lang/13-values-and-references.md#r-ref.excl.alias.conflict); `append` also holds `other`. Called through an alias while a reference into an element of a held list is live, each panics. Panic: `borrow-conflict`.
+45. r[std-collections.uniq-list.filled] For `T < Copy`, `UniqList::[T]::filled(count, value)` returns a new list of `count` elements, each `value`, in one allocation.
+46. r[std-collections.uniq-list.into-list] For `T < Copy`, `into_list(self)` consumes the list and returns a `List` of its elements in order, copying each element once.
 
 > Note: hd's `Range[usize]` also represents inclusive bounds, as in `drain(1..=3)`.
 > As with [`Span.slice`](#r-std-collections.span.slice), open bounds are written explicitly: `drain(0..items.len())` drains the whole list.

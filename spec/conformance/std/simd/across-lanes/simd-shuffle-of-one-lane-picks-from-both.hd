@@ -1,0 +1,12 @@
+# test: Simd[u8, 1] shuffle_dyn takes index 0 from self, 1 from other, the rest as zero
+# Spec std/simd.md: std-simd.shuffle-dyn.
+# expect-stdout: 5 6 0 0
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u8, 1]::splat(5)
+    b := Simd::[u8, 1]::splat(6)
+    let mut picked: List[u8] = []
+    for k in [0, 1, 2, 255]:
+        picked.push(a.shuffle_dyn(b, Simd::splat(u8(k))).lane(0))
+    println("${picked[0]} ${picked[1]} ${picked[2]} ${picked[3]}")

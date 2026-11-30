@@ -6,11 +6,12 @@
 use hd_tir::ir::PrimOp;
 use hd_types::{Prim, Ty};
 
-pub(crate) fn primitive(ty: Ty) -> Option<Prim> {
+#[must_use]
+pub fn primitive(ty: Ty) -> Option<Prim> {
     Prim::ALL.into_iter().find(|&p| Ty::prim(p) == ty)
 }
 
-fn integer_type(p: Prim) -> Option<(u32, bool)> {
+pub(crate) fn integer_type(p: Prim) -> Option<(u32, bool)> {
     Some(match p {
         Prim::I8 => (8, true),
         Prim::I16 => (16, true),
@@ -51,7 +52,8 @@ fn float(p: Prim, bits: u64) -> f64 {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-pub(crate) fn convert(from: Prim, to: Prim, bits: u64) -> Option<u64> {
+#[must_use]
+pub fn convert(from: Prim, to: Prim, bits: u64) -> Option<u64> {
     // The typed conversion paths below reject nonnumeric families themselves.
     if from.is_float() {
         let value = float(from, bits);
@@ -95,7 +97,8 @@ fn compare<T: PartialOrd + Copy>(op: PrimOp, left: T, right: T) -> Option<u64> {
     }))
 }
 
-pub(crate) fn comparison(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
+#[must_use]
+pub fn comparison(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
     if p.is_float() {
         return compare(op, float(p, left), float(p, right));
     }
@@ -111,6 +114,48 @@ pub(crate) fn comparison(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u
         return compare(op, left, right);
     }
     None
+}
+
+/// Integer `op` on `left` and `right` of `p` (`right` alone for `Neg` and
+/// `Not`), or `None` where a debug build panics at run time (overflow, a
+/// zero divisor, a shift count past the width), so a folded result is the
+/// same in every build. `usize` is 32 bits, as on Wasm.
+#[must_use]
+pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
+    let (width, signed) = integer_type(p)?;
+    let value = |bits| {
+        let b = integer(p, bits).unwrap_or(bits);
+        if signed {
+            i128::from(b.cast_signed())
+        } else {
+            i128::from(b)
+        }
+    };
+    let (x, y) = (value(left), value(right));
+    let shift = u32::try_from(y).ok().filter(|&s| s < width);
+    let exact = match op {
+        PrimOp::Add => x + y,
+        PrimOp::Sub => x - y,
+        PrimOp::Mul => x * y,
+        PrimOp::Div | PrimOp::Rem if y == 0 => return None,
+        PrimOp::Div => x / y,
+        PrimOp::Rem => x % y,
+        PrimOp::Neg => -y,
+        PrimOp::Shr => x >> shift?,
+        // These never leave the width, nor panic.
+        PrimOp::Shl => return integer(p, left << shift?),
+        PrimOp::BitAnd => return integer(p, left & right),
+        PrimOp::BitOr => return integer(p, left | right),
+        PrimOp::BitXor => return integer(p, left ^ right),
+        PrimOp::Not => return integer(p, !right),
+        _ => return None,
+    };
+    let least = if signed { -(1_i128 << (width - 1)) } else { 0 };
+    let fits = (least..least + (1_i128 << width)).contains(&exact);
+    let bits = i64::try_from(exact)
+        .map(i64::cast_unsigned)
+        .or_else(|_| u64::try_from(exact));
+    integer(p, bits.ok().filter(|_| fits)?)
 }
 
 /// Integer bounds are constant results of the existing `int_min`/`int_max`
@@ -137,6 +182,21 @@ pub fn integer_bound_bits(width: u32, signed: bool, minimum: bool) -> Option<u64
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arithmetic_is_exact_or_none_where_a_debug_build_panics() {
+        use PrimOp::{Add, Div, Not, Shl, Shr, Sub};
+        assert_eq!(arithmetic(Add, Prim::U8, 250, 5), Some(255));
+        assert_eq!(arithmetic(Add, Prim::U8, 250, 6), None);
+        assert_eq!(arithmetic(Sub, Prim::I32, 0, 1), Some(u64::MAX));
+        assert_eq!(arithmetic(Div, Prim::I8, 0x80, u64::MAX), None);
+        assert_eq!(arithmetic(Div, Prim::U16, 7, 0), None);
+        assert_eq!(arithmetic(Not, Prim::U8, 0, 0), Some(255));
+        assert_eq!(arithmetic(Shl, Prim::U8, 0x81, 1), Some(2));
+        assert_eq!(arithmetic(Shl, Prim::U8, 1, 8), None);
+        assert_eq!(arithmetic(Shr, Prim::I8, 0x80, 7), Some(u64::MAX));
+        assert_eq!(arithmetic(Add, Prim::Usize, u64::from(u32::MAX), 1), None);
+    }
 
     #[test]
     fn conversions_accept_exactly_the_numeric_primitive_pairs() {
