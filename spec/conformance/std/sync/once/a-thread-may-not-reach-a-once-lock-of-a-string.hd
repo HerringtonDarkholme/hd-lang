@@ -1,0 +1,15 @@
+# test: a crossing closure may not reach a top-level OnceLock of a string, which is not Sync
+# Spec std/sync: std-sync.once.send. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+use std.sync.OnceLock
+use std.thread.{Scope, scope}
+
+NAME := OnceLock::[string]::new()
+
+fn named() -> bool:
+    NAME.get().is_some()
+
+fn length() -> bool:
+    scope(fn(s: &mut Scope) -> bool:
+        reader := s.spawn(fn() -> bool: named()) # diagnostic: crossing-top-level-binding
+        reader.join()
+    )

@@ -47,6 +47,12 @@ STORED := u32(1)
 ABANDONED := u32(2)
 TAKEN := u32(3)
 
+@intrinsic("held_locks_add")
+## Adds `delta` to how many locks this instance holds, a word of its own that the host reads when the instance stops: above 0, the stop stops the whole program.
+## See [module.rt.thread.held](../../../spec/lang/10-modules.md#r-module.rt.thread.held).
+pub fn held_locks_add(delta: i32) -> void:
+    panic("intrinsic")
+
 ## A new thread's block, with two owners, its caller and its thread, for work that returns a `T`; `std.thread` moves the work into it and starts the thread, or runs it here with `run_here`.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
 pub fn new_block[T < ?Copy]() -> usize:

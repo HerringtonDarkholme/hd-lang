@@ -115,6 +115,15 @@ if (workerData?.hdWorker) {
   void serve(workerData.hdWorker);
 }
 
+// The file where `hd` reads a run's status when this process kills
+// itself (run.ts `statusFile`), which a thread that stops holding a lock
+// writes; null when the run has none.
+let threadStatusFile: string | null = null;
+
+export function setThreadStatusFile(path: string | null): void {
+  threadStatusFile = path;
+}
+
 // A thread of a program on a shared heap (module.rt.thread.spawn): a
 // `worker_threads` thread with an instance of `module` on `heap`, which
 // runs `hd.thread` on `block`. Whether the thread started.
@@ -128,35 +137,67 @@ export function startThread(
     return false;
   }
   new Worker(new URL(import.meta.url), {
-    workerData: { hdThread: { module, heap, block } },
+    workerData: { hdThread: { module, heap, block, statusFile: threadStatusFile } },
     resourceLimits: PROGRAM_STACK,
   });
   return true;
 }
 
+// The status of a stopped program (module.entry.panic), as core.ts gives
+// a trap.
+const STOP_STATUS = 3;
+
 // The thread: `hd.thread(block, 0)` runs its work; an instance that stopped
 // gets `hd.thread(block, 2)`, which tells the threads that wait for it.
 // Its output goes to the process's streams at once, since the thread that
 // started it may be waiting.
+//
+// A thread that stops while it holds a lock (`hd.held_locks` above 0)
+// stops the whole program instead (module.rt.thread.stop.held): its report
+// is already on standard error, written synchronously, and a trap with no
+// report gets one, as core.ts writes a trap's; the panic status goes to
+// the run's status file, and the process kills itself, which no thread
+// blocked in a wait can delay. `hd` reports the file's status, not the
+// signal (node.rs `NodeInstance::run`).
 async function runThread(thread: {
   module: WebAssembly.Module;
   heap: WebAssembly.Memory;
   block: number;
+  statusFile: string | null;
 }): Promise<void> {
-  const { module, heap, block } = thread;
+  const { module, heap, block, statusFile } = thread;
   const { createHost } = await import("./node.ts");
-  const { writeSync } = process.getBuiltinModule("node:fs");
+  const { writeFileSync, writeSync } = process.getBuiltinModule("node:fs");
+  let reported = false;
   const sink = {
     out: (text: string) => writeSync(1, text),
-    err: (text: string) => writeSync(2, text),
+    err: (text: string) => {
+      reported = true;
+      writeSync(2, text);
+    },
   };
   const host = createHost(sink, { module, heap });
   const instance = await WebAssembly.instantiate(module, host.imports);
   host.prime(instance);
   const start = instance.exports["hd.thread"] as (block: number, stopped: number) => void;
+  const held = instance.exports["hd.held_locks"] as WebAssembly.Global | undefined;
   try {
     start(block, 0);
-  } catch {
+  } catch (error) {
+    if (held && Number(held.value) > 0) {
+      if (error instanceof RangeError && /call stack size/i.test(error.message)) {
+        writeSync(
+          2,
+          "panic: stack-exhausted: the call stack ran out; check for recursion that never ends\n",
+        );
+      } else if (!reported) {
+        writeSync(2, `internal error: ${(error as Dynamic).message}\n`);
+      }
+      if (statusFile) {
+        writeFileSync(statusFile, `${STOP_STATUS}\n`);
+      }
+      process.kill(process.pid, "SIGKILL");
+    }
     start(block, 2);
   } finally {
     host.close();

@@ -1,0 +1,47 @@
+# test: two writers and three readers share a top-level RwLock; no reader sees a half-made write, readers nest, and get_mut and into_inner reach the value
+# Spec std/sync: std-sync.rwlock.new, std-sync.rwlock.read, std-sync.rwlock.write, std-sync.rwlock.writer-first, std-sync.rwlock.reentry, std-sync.rwlock.get-mut, std-sync.rwlock.send.
+# expect-stdout: a 6000 torn 0 nested 10 own 2
+use std.sync.{Atomic, RwLock}
+use std.thread.{Scope, scope}
+
+struct Pair:
+    a: u64
+    b: u64
+
+PAIR := RwLock::[Pair]::new(Pair { a: 0, b: 0 })
+TORN := Atomic::[u32]::new(0)
+
+fn writer() -> void:
+    for _ in 0..3000:
+        PAIR.write(fn(p: &mut Pair) -> void:
+            p.a += 1
+            p.b += 1
+        )
+
+fn reader() -> void:
+    for _ in 0..3000:
+        same := PAIR.read(fn(p: &Pair) -> bool: p.a == p.b)
+        if !same:
+            _ := TORN.fetch_add(1, .Relaxed)
+
+pub fn main() -> void $ Console:
+    scope(fn(s: &mut Scope) -> void:
+        w1 := s.spawn(fn() -> void: writer())
+        r1 := s.spawn(fn() -> void: reader())
+        w2 := s.spawn(fn() -> void: writer())
+        r2 := s.spawn(fn() -> void: reader())
+        r3 := s.spawn(fn() -> void: reader())
+        w1.join()
+        w2.join()
+        r1.join()
+        r2.join()
+        r3.join()
+    )
+    a := PAIR.read(fn(p: &Pair) -> u64: p.a)
+    lock := RwLock::new(5u32)
+    nested := lock.read(fn(x: &u32) -> u32:
+        *x + lock.read(fn(y: &u32) -> u32: *y)
+    )
+    let mut own = RwLock::new(1u32)
+    *own.get_mut() += 1
+    println("a $a torn ${TORN.load(.SeqCst)} nested $nested own ${own.into_inner()}")

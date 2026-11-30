@@ -14,3 +14,45 @@ std.sync.Arc.try_unwrap  pub fn try_unwrap(this: Arc[T]) -> Result[T, Arc[T]]  -
 std.sync.Weak  pub struct Weak[T < ?Copy]  -- A reference to an `Arc`'s value that does not keep it alive.
 std.sync.Weak.upgrade  pub fn upgrade(&self) -> Arc[T]?  -- A new `Arc` to the value while an `Arc` still owns it, and `.None` after the value was dropped.
 std.sync.Weak.clone  pub fn clone(&self) -> Weak[T]  -- Another `Weak` to the same value.
+std.sync.LoadOrdering  pub enum LoadOrdering  -- The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+std.sync.StoreOrdering  pub enum StoreOrdering  -- The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+std.sync.UpdateOrdering  pub enum UpdateOrdering  -- The ordering of an atomic read-modify-write: each of Rust's five.
+std.sync.AtomicValue  pub trait AtomicValue < Copy  -- A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+std.sync.AtomicValue.to_atomic_bits  fn to_atomic_bits(self) -> u64  -- The value's bits, as the low bits of a `u64`.
+std.sync.AtomicValue.from_atomic_bits  fn from_atomic_bits(bits: u64) -> Self  -- The value whose bits are the low bits of `bits`.
+std.sync.AtomicInt  pub trait AtomicInt < AtomicValue & Integer  -- An `AtomicValue` that is an integer. Sealed: only std implements it.
+std.sync.Atomic  pub struct Atomic[T < AtomicValue]  -- A `T` that threads read and change in one step each.
+std.sync.Atomic.new  pub fn new(value: T) -> Atomic[T]  -- An atomic that holds `value`.
+std.sync.Atomic.load  pub fn load(&self, order: LoadOrdering) -> T  -- The value now.
+std.sync.Atomic.store  pub fn store(&self, value: T, order: StoreOrdering) -> void  -- Writes `value`.
+std.sync.Atomic.swap  pub fn swap(&self, value: T, order: UpdateOrdering) -> T  -- Writes `value` and returns the value before.
+std.sync.Atomic.compare_exchange  pub fn compare_exchange(&self, current: T, new: T, success: UpdateOrdering, failure: LoadOrdering) -> Result[T, T]  -- Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+std.sync.Atomic.fetch_and  pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `&` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.fetch_or  pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `|` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.fetch_xor  pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T  -- Bitwise `^` with `value` (logical for `bool`); returns the value before.
+std.sync.Atomic.into_inner  pub fn into_inner(self) -> T  -- The value, with no other holder left.
+std.sync.Atomic.fetch_add  pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T  -- Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+std.sync.Atomic.fetch_sub  pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T  -- Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+std.sync.Atomic.fetch_max  pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T  -- Stores the larger of the value and `value`; returns the value before.
+std.sync.Atomic.fetch_min  pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T  -- Stores the smaller of the value and `value`; returns the value before.
+std.sync.Mutex  pub struct Mutex[T < ?Copy & Send & Sync]  -- A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `UniqList` and `UniqMap` among them.
+std.sync.Mutex.new  pub fn new(value: T) -> Mutex[T]  -- A mutex that owns `value`, unlocked.
+std.sync.Mutex.lock  pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  -- Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+std.sync.Mutex.try_lock  pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?  -- Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+std.sync.Mutex.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
+std.sync.Mutex.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.
+std.sync.OnceLock  pub struct OnceLock[T < ?Copy]  -- A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
+std.sync.OnceLock.new  pub fn new() -> OnceLock[T]  -- An empty cell.
+std.sync.OnceLock.get  pub fn get(&self) -> (&T)?  -- The value, once a `set` or `get_or_init` stored one; it never changes after.
+std.sync.OnceLock.set  pub fn set(&self, value: T) -> Result[void, T]  -- Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+std.sync.OnceLock.get_or_init  pub fn get_or_init(&self, init: fn() -> T) -> &T  -- The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+std.sync.OnceLock.into_inner  pub fn into_inner(self) -> T?  -- The value, if one was stored.
+std.sync.LazyLock  pub struct LazyLock[T < ?Copy]  -- A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
+std.sync.LazyLock.new  pub fn new(init: fn() -> T) -> LazyLock[T]  -- A cell whose first `get` calls `init`.
+std.sync.LazyLock.get  pub fn get(&self) -> &T  -- The value, made by `init` on the first call.
+std.sync.RwLock  pub struct RwLock[T < ?Copy]  -- A `T` that many threads read at once, or one thread writes.
+std.sync.RwLock.new  pub fn new(value: T) -> RwLock[T]  -- A lock that owns `value`, unlocked.
+std.sync.RwLock.read  pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R  -- Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
+std.sync.RwLock.write  pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  -- Waits until no thread reads or writes, then calls `body` with the value and returns its result.
+std.sync.RwLock.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
+std.sync.RwLock.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.

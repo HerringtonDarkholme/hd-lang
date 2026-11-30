@@ -115,6 +115,84 @@ pub fn atomic_sub_u32(address: usize, value: u32) -> u32:
 pub fn atomic_compare_exchange_u32(address: usize, expected: u32, new: u32) -> u32:
     panic("intrinsic")
 
+@intrinsic("mem_atomic_swap_u32")
+## Writes `value` to the 4 bytes from `address` as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.bits](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.bits).
+pub fn atomic_swap_u32(address: usize, value: u32) -> u32:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_and_u32")
+## Sets the 4 bytes from `address` to their bitwise and with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.bits](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.bits).
+pub fn atomic_and_u32(address: usize, value: u32) -> u32:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_or_u32")
+## Sets the 4 bytes from `address` to their bitwise or with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.bits](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.bits).
+pub fn atomic_or_u32(address: usize, value: u32) -> u32:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_xor_u32")
+## Sets the 4 bytes from `address` to their bitwise exclusive or with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.bits](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.bits).
+pub fn atomic_xor_u32(address: usize, value: u32) -> u32:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_load_u64")
+## The 8 bytes from `address`, read as one atomic step; `address` is a multiple of 8.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_load_u64(address: usize) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_store_u64")
+## Writes `value` to the 8 bytes from `address` as one atomic step; `address` is a multiple of 8.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_store_u64(address: usize, value: u64) -> void:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_add_u64")
+## Adds `value` to the 8 bytes from `address`, wrapping, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_add_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_sub_u64")
+## Subtracts `value` from the 8 bytes from `address`, wrapping, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_sub_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_cmpxchg_u64")
+## Writes `new` to the 8 bytes from `address` when they hold `expected`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_compare_exchange_u64(address: usize, expected: u64, new: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_swap_u64")
+## Writes `value` to the 8 bytes from `address` as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_swap_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_and_u64")
+## Sets the 8 bytes from `address` to their bitwise and with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_and_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_or_u64")
+## Sets the 8 bytes from `address` to their bitwise or with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_or_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("mem_atomic_xor_u64")
+## Sets the 8 bytes from `address` to their bitwise exclusive or with `value`, as one atomic step, and returns what they held before.
+## See [module.rt.memory.atomic.wide](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.wide).
+pub fn atomic_xor_u64(address: usize, value: u64) -> u64:
+    panic("intrinsic")
+
 @intrinsic("mem_atomic_fence")
 ## Orders this thread's heap accesses before it against those after it, for every thread.
 ## See [module.rt.memory.atomic.fence](../../../spec/lang/10-modules.md#r-module.rt.memory.atomic.fence).

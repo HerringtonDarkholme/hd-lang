@@ -1,0 +1,20 @@
+use std.sync.Mutex
+use std.thread.{Scope, scope}
+
+COUNT := Mutex::[u32]::new(0)
+
+pub fn main() -> void $ Console:
+    println("start")
+    total := scope(fn(s: &mut Scope) -> u32:
+        holder := s.spawn(fn() -> u32:
+            n := COUNT.lock(fn(n: &mut u32) -> u32:
+                *n += 1
+                *n
+            )
+            if n > 0:
+                panic("stopped after the lock")
+            n
+        )
+        holder.join()
+    )
+    println("unreachable $total")

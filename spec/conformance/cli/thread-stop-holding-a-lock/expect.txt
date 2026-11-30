@@ -1,0 +1,19 @@
+# module.rt.thread.stop.held, std-sync.mutex.stop: a thread that panics
+# while it holds a Mutex stops the whole program with the panic status,
+# so the thread waiting on that Mutex does not hang and the scope never
+# reports thread-stopped.
+run: hd held.hd
+exit: 3
+stdout: start
+stderr: panic: explicit-panic: stopped while holding the lock
+# module.rt.thread.stop: a thread that panics after its lock ended stops
+# only its instance; the join then panics thread-stopped.
+run: hd free.hd
+exit: 3
+stdout: start
+# std-sync.once.stop: a thread that panics inside get_or_init's init
+# stops the program, so the thread waiting for the value does not hang.
+run: hd once.hd
+exit: 3
+stdout: start
+stderr: panic: explicit-panic: stopped inside init

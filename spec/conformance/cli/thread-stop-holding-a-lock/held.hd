@@ -1,0 +1,28 @@
+use std.sync.{Atomic, Mutex}
+use std.thread.{Scope, scope}
+
+COUNT := Mutex::[u32]::new(0)
+TAKEN := Atomic::[bool]::new(false)
+
+fn hold_and_stop() -> u32:
+    COUNT.lock(fn(n: &mut u32) -> u32:
+        *n += 1
+        TAKEN.store(true, .Release)
+        if *n > 0:
+            panic("stopped while holding the lock")
+        *n
+    )
+
+fn wait_for_it() -> u32:
+    while !TAKEN.load(.Acquire):
+        pass
+    COUNT.lock(fn(n: &mut u32) -> u32: *n)
+
+pub fn main() -> void $ Console:
+    println("start")
+    total := scope(fn(s: &mut Scope) -> u32:
+        waiter := s.spawn(fn() -> u32: wait_for_it())
+        holder := s.spawn(fn() -> u32: hold_and_stop())
+        waiter.join() + holder.join()
+    )
+    println("unreachable $total")

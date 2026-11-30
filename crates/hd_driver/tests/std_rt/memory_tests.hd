@@ -8,6 +8,19 @@ use std.format.Display
 use std.rt.bytes.{unsigned_width, signed_width, write_unsigned_sized, write_signed_sized, bytes_at}
 use std.rt.memory.{
     Buffer,
+    atomic_add_u64,
+    atomic_and_u32,
+    atomic_and_u64,
+    atomic_compare_exchange_u64,
+    atomic_load_u64,
+    atomic_or_u32,
+    atomic_or_u64,
+    atomic_store_u64,
+    atomic_sub_u64,
+    atomic_swap_u32,
+    atomic_swap_u64,
+    atomic_xor_u32,
+    atomic_xor_u64,
     copy,
     copy_bytes,
     fill,
@@ -203,3 +216,30 @@ tests:
         exact_signed(9223372036854775807i64)
         exact_signed(-1)
         exact_signed(0)
+
+    it("each atomic bit operation and each 8-byte atomic returns the bytes before and writes its result"):
+        at := fresh_page()
+        store_u32(at, 0x0ff0)
+        b0 := atomic_swap_u32(at, 0xf00f)
+        b1 := atomic_and_u32(at, 0x00ff)
+        b2 := atomic_or_u32(at, 0x0f00)
+        b3 := atomic_xor_u32(at, 0xffffffff)
+        last := load_u32(at)
+        assert(b0 == 0x0ff0 && b1 == 0xf00f && b2 == 0x000f && b3 == 0x0f0f, "u32 ops give the value before")
+        assert(last == 0xfffff0f0, "u32 ops write their result")
+        wide := at + 8
+        atomic_store_u64(wide, 0xffffffff)
+        w0 := atomic_add_u64(wide, 1)
+        w1 := atomic_load_u64(wide)
+        w2 := atomic_sub_u64(wide, 2)
+        w3 := atomic_compare_exchange_u64(wide, 0xfffffffe, 7)
+        w4 := atomic_compare_exchange_u64(wide, 0xfffffffe, 9)
+        w5 := atomic_swap_u64(wide, 0xff00ff00ff00ff00)
+        w6 := atomic_and_u64(wide, 0x0ff00ff00ff00ff0)
+        w7 := atomic_or_u64(wide, 1)
+        w8 := atomic_xor_u64(wide, 0xffffffffffffffff)
+        assert(w0 == 0xffffffff && w1 == 0x100000000, "an add carries into the high half")
+        assert(w2 == 0x100000000 && w3 == 0xfffffffe && w4 == 7, "a compare-exchange writes only on a match")
+        assert(w5 == 7 && w6 == 0xff00ff00ff00ff00 && w7 == 0x0f000f000f000f00, "u64 ops give the value before")
+        assert(w8 == 0x0f000f000f000f01 && load_u64(wide) == 0xf0fff0fff0fff0fe, "u64 ops write their result")
+        assert(atomic_sub_u64(wide, 0xf0fff0fff0fff0ff) == 0xf0fff0fff0fff0fe && load_u64(wide) == 0xffffffffffffffff, "a subtract wraps")

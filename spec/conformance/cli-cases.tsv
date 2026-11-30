@@ -424,3 +424,4 @@ path-absolute	cli.host.default-profile.granted,cli.cap.scope.sys-method-name,cli
 repl-absolute	cli.repl.host.default-profile,cli.repl.input.driver,cli.engine.same-behavior
 test-absolute-paths	cli.test.process,cli.test.process.cwd,cli.host.default-profile.granted
 fs-copy-tree	cli.cap.scope.write-not-read
+thread-stop-holding-a-lock	cli.file.run,cli.exit.program

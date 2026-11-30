@@ -67,6 +67,7 @@ const U8: Kind = Is(Ty::prim(Prim::U8));
 const U16: Kind = Is(Ty::prim(Prim::U16));
 const U32: Kind = Is(Ty::prim(Prim::U32));
 const U64: Kind = Is(Ty::prim(Prim::U64));
+const I32: Kind = Is(Ty::prim(Prim::I32));
 const I64: Kind = Is(Ty::prim(Prim::I64));
 const USIZE: Kind = Is(Ty::prim(Prim::Usize));
 const F32: Kind = Is(Ty::prim(Prim::F32));
@@ -157,6 +158,7 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
             s(1, &[Any, PTR], Tuple(2)),
         ],
     ),
+    ("held_locks_add", &[s(0, &[I32], VOID)]),
     ("int_count_ones", &[s(0, &[Any], U32)]),
     ("int_leading_zeros", &[s(0, &[Any], U32)]),
     ("int_max", &[s(1, &[], Any)]),
@@ -173,19 +175,35 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("map_probe", &[s(0, &[REF_MUT, Any, Any], REF_MUT)]),
     ("map_steps", &[s(2, &[Named("Map")], Fn)]),
     ("mem_atomic_add_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_add_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
+    ("mem_atomic_and_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_and_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
     (
         "mem_atomic_cmpxchg_u32",
         &[raw(0b1, 0, &[USIZE, U32, U32], U32)],
     ),
+    (
+        "mem_atomic_cmpxchg_u64",
+        &[raw(0b1, 0, &[USIZE, U64, U64], U64)],
+    ),
     ("mem_atomic_fence", &[s(0, &[], VOID)]),
     ("mem_atomic_load_u32", &[raw(0b1, 0, &[USIZE], U32)]),
+    ("mem_atomic_load_u64", &[raw(0b1, 0, &[USIZE], U64)]),
     ("mem_atomic_notify", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_or_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_or_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
     ("mem_atomic_store_u32", &[raw(0b1, 0, &[USIZE, U32], VOID)]),
+    ("mem_atomic_store_u64", &[raw(0b1, 0, &[USIZE, U64], VOID)]),
     ("mem_atomic_sub_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_sub_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
+    ("mem_atomic_swap_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_swap_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
     (
         "mem_atomic_wait_u32",
         &[raw(0b1, 0, &[USIZE, U32, I64], U32)],
     ),
+    ("mem_atomic_xor_u32", &[raw(0b1, 0, &[USIZE, U32], U32)]),
+    ("mem_atomic_xor_u64", &[raw(0b1, 0, &[USIZE, U64], U64)]),
     ("mem_copy", &[raw(0b11, 0, &[USIZE, USIZE, USIZE], VOID)]),
     ("mem_fill", &[raw(0b1, 0, &[USIZE, U8, USIZE], VOID)]),
     ("mem_grow", &[s(0, &[USIZE], Opt)]),

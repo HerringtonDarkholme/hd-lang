@@ -1,0 +1,6 @@
+# test: a store takes no Acquire ordering
+# Spec std/sync: std-sync.ordering.invalid.
+use std.sync.Atomic
+
+fn write(a: &Atomic[u32]) -> void:
+    a.store(1, .Acquire) # diagnostic: unknown-variant

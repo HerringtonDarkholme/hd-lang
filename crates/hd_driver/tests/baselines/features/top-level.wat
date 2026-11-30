@@ -17,7 +17,7 @@
     local.get $t0
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 16 ;; &greeting
     local.set $t2
     if
       local.get $t1
@@ -37,10 +37,10 @@
     i32.add
     local.get $t0
     call $write_unsigned_sized
-    i32.const 24 ;; &greeting
+    i32.const 16 ;; &greeting
     local.get $t2
     i32.store $heap
-    i32.const 24 ;; &greeting
+    i32.const 16 ;; &greeting
     local.get $t1
     i32.store $heap offset=4
     ;; 8 | names := ["a${1}", "b"]
@@ -51,7 +51,7 @@
     local.get $t0
     i32.add
     local.tee $t1
-    i32.const 16
+    i32.const 16 ;; &greeting
     local.set $t2
     if
       local.get $t1
@@ -83,7 +83,7 @@
     i32.const 8
     i32.add
     local.tee $t4
-    i32.const 88 ;; &"b"
+    i32.const 80 ;; &"b"
     i32.store $heap offset=16
     local.get $t4
     i32.const 1
@@ -93,9 +93,9 @@
   )
   (func $copy_top (result i32 i32) (local $t1 i32) (local $t0 i32)
     ;; 14 |     greeting
-    i32.const 24 ;; &greeting
+    i32.const 16 ;; &greeting
     i32.load $heap
-    i32.const 24 ;; &greeting
+    i32.const 16 ;; &greeting
     i32.load $heap offset=4
     local.set $t0
     local.tee $t1
@@ -108,7 +108,7 @@
   )
   (func $read_top (result i32)
     ;; 11 |     greeting.len() + names.len()
-    i32.const 24 ;; &greeting
+    i32.const 16 ;; &greeting
     call $"impl string.len"
     global.get $names
     i32.load $heap offset=4

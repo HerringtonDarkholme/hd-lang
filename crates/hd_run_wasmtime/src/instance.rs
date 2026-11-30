@@ -342,38 +342,8 @@ impl WasmtimeInstance {
         let stopped = self.host_cancel.is_some()
             && matches!(e.downcast_ref::<Stop>(), Some(Stop::Interrupted));
         let host = self.store.data_mut();
-        host.flush();
-        if limits::is_heap_exhausted(e) {
-            host.report_panic(
-                "heap-exhausted",
-                "the program heap cannot allocate more memory",
-            );
-        } else if let Some(stop) = e.downcast_ref::<Stop>() {
-            match stop {
-                Stop::Contract(m) => host.report_panic("host-contract", m),
-                Stop::HeapExhausted => {
-                    host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
-                }
-                Stop::TimeLimit => host.report_time_limit(),
-                Stop::Interrupted => {
-                    host.err("stopped\n");
-                    self.halt = Some(End::Stopped);
-                }
-                Stop::Internal(m) => host.err(&format!("internal error: {m}\n")),
-                Stop::Deadlock | Stop::Diverged => {}
-                Stop::EndCase => unreachable!("handled before panic reporting"),
-            }
-        } else if let Some(Trap::StackOverflow) = e.downcast_ref::<Trap>() {
-            host.report_panic(
-                "stack-exhausted",
-                "the call stack ran out; check for recursion that never ends",
-            );
-        } else if !host.reported {
-            let text = match e.downcast_ref::<Trap>() {
-                Some(t) => trap_text(*t),
-                None => format!("{e:#}"),
-            };
-            host.err(&format!("internal error: {text}\n"));
+        if report_stop(host, e) {
+            self.halt = Some(End::Stopped);
         }
         let close = self.close_on_end;
         self.finish(if stopped {
@@ -643,4 +613,46 @@ impl Instance for WasmtimeInstance {
             }
         }
     }
+}
+
+/// Writes the report of the stop `e` to `host`'s standard error, as a
+/// panic report when the host knows its category, and flushes the
+/// output before it; whether `e` was the host's interrupt. The main
+/// instance's trap and a thread's stop that stops the program share it.
+pub(crate) fn report_stop(host: &mut Host, e: &wasmtime::Error) -> bool {
+    let mut interrupted = false;
+    host.flush();
+    if limits::is_heap_exhausted(e) {
+        host.report_panic(
+            "heap-exhausted",
+            "the program heap cannot allocate more memory",
+        );
+    } else if let Some(stop) = e.downcast_ref::<Stop>() {
+        match stop {
+            Stop::Contract(m) => host.report_panic("host-contract", m),
+            Stop::HeapExhausted => {
+                host.report_panic("heap-exhausted", "the exchange buffer cannot grow");
+            }
+            Stop::TimeLimit => host.report_time_limit(),
+            Stop::Interrupted => {
+                host.err("stopped\n");
+                interrupted = true;
+            }
+            Stop::Internal(m) => host.err(&format!("internal error: {m}\n")),
+            Stop::Deadlock | Stop::Diverged => {}
+            Stop::EndCase => unreachable!("handled before panic reporting"),
+        }
+    } else if let Some(Trap::StackOverflow) = e.downcast_ref::<Trap>() {
+        host.report_panic(
+            "stack-exhausted",
+            "the call stack ran out; check for recursion that never ends",
+        );
+    } else if !host.reported {
+        let text = match e.downcast_ref::<Trap>() {
+            Some(t) => trap_text(*t),
+            None => format!("{e:#}"),
+        };
+        host.err(&format!("internal error: {text}\n"));
+    }
+    interrupted
 }
