@@ -148,6 +148,12 @@ test(
     const root = realpathSync(mkdtempSync(join(tmpdir(), "hd-web-build-")));
     try {
       mkdirSync(join(root, "scripts"));
+      // A temporary workspace has no ancestor toolchain file. Keep Cargo on
+      // the repository's pinned toolchain, whose Wasm target CI installs.
+      copyFileSync(
+        new URL("../rust-toolchain.toml", import.meta.url),
+        join(root, "rust-toolchain.toml"),
+      );
       const builder = join(root, "scripts/build-web-compiler.ts");
       copyFileSync(new URL("./build-web-compiler.ts", import.meta.url), builder);
       // Dev fixture only: no compiler crates or release build. Both manifests
