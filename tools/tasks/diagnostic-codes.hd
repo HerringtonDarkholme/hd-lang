@@ -1,0 +1,28 @@
+use pkg.doc_files.{ToolError, repository_root}
+use pkg.diagnostic_codes.{check, write}
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.process.{ExitCode, Process}
+
+fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Process + FsRead + FsWrite + Console:
+    root := repository_root!()?
+    if values.is_empty():
+        write!(root)?
+        return .Ok(ExitCode(0))
+    if values == ["--check"]:
+        if check!(root)?:
+            return .Ok(ExitCode(0))
+        eprintln(
+            "generated diagnostic codes are stale; run bash scripts/hd-tools.sh diagnostic-codes",
+        )
+        return .Ok(ExitCode(1))
+    eprintln("usage: bash scripts/hd-tools.sh diagnostic-codes [--check]")
+    .Ok(ExitCode(2))
+
+pub fn main!() -> ExitCode $ Args + Process + FsRead + FsWrite + Console:
+    match run!(args()):
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

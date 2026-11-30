@@ -933,4 +933,4 @@ macros because its output is readable, greppable and costs nothing per
 build; CI would regenerate and fail on a diff. Today TIR's tags and
 operand kinds come from one `macro_rules!` table in
 `crates/hd_tir/src/ir.rs`, and the diagnostic codes from
-`spec/tools/diagnostic-codes.ts`.
+`tools/tasks/diagnostic-codes.hd`.
