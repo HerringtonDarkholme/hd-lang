@@ -1,0 +1,18 @@
+# test: an `all` predicate capturing a local runs in the right operand of `||`
+# Spec std/iter More Adapters: std-iter.adapter.all.fn-mut, in the right operand of `||` (expr.logic.short-circuit).
+# expect-empty-stdout: true
+use std.testing.assert
+
+fn values() -> List[string]:
+    let mut result: List[string] = []
+    result.push("first")
+    result.push("second")
+    result
+
+pub fn main() -> void:
+    found := values()
+    expected := ["fir", "sec"]
+    assert(
+        found.len() != expected.len()
+        || expected.iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
+    )

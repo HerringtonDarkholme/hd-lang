@@ -3711,6 +3711,7 @@ std/iter/iterator-adapters/iterator-chain-iterable.hd	runtime	accept	std/iter.md
 std/iter/iterator-adapters/iterator-chain-iterator-arg.hd	type	reject:unsatisfied-trait-bound	std/iter.md#r-std-iter.adapter.iterable-arg.iterator-bound
 std/iter/iterator-adapters/iterator-flat-map.hd	runtime	accept	std/iter.md#r-std-iter.adapter.flat-map.fn-mut-noncopy
 std/iter/iterator-adapters/iterator-search-count.hd	runtime	accept	std/iter.md#r-std-iter.adapter.stop-early.borrowed
+std/iter/iterator-adapters/all-in-a-short-circuit-operand-captures-a-local.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/iterator-any-callback-row.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.callback-row.more
 lang/modules/prelude/println-console-closed.hd	runtime	panic:explicit-panic	lang/10-modules.md#r-module.console.println-write-error.single
 lang/expressions/postfix-expressions/indexing/list-index-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.arith.checked
