@@ -18,7 +18,7 @@
 # hold window positions plus one, so 0 is empty; a slide moves the last
 # 32 KiB to the front and lowers every entry with it.
 use std.meta.inline
-use std.rt.{Buffer, copy, load_u8, load_u32, load_u64, store_u8}
+use std.rt.{Buffer, copy, fill, load_u8, load_u32, load_u64, store_u8, store_u32}
 
 HISTORY := 32768
 HISTORY_MASK := 32767
@@ -59,9 +59,9 @@ pub struct Deflater:
     block_start: usize
     block_kept: bool
     # Hash chains (levels 2 to 9) and the fast table (level 1).
-    head: List[u32]
-    prev: List[u32]
-    table: List[u32]
+    head: Slots
+    prev: Slots
+    table: Slots
     # The lazy search's state between calls.
     match_length: usize
     match_start: usize
@@ -104,9 +104,9 @@ impl Deflater:
             at: 0,
             block_start: 0,
             block_kept: true,
-            head: if level >= 2: zeros(HASH_SIZE) else: [],
-            prev: if level >= 2: zeros(HISTORY) else: [],
-            table: if level == 1: zeros(FAST_SIZE) else: [],
+            head: Slots::new(if level >= 2: HASH_SIZE else: 0),
+            prev: Slots::new(if level >= 2: HISTORY else: 0),
+            table: Slots::new(if level == 1: FAST_SIZE else: 0),
             match_length: MIN_MATCH - 1,
             match_start: 0,
             available: false,
@@ -182,9 +182,9 @@ impl Deflater:
             self.block_start = 0
         else:
             self.block_start -= keep
-        lower(&mut self.head, u32(keep))
-        lower(&mut self.prev, u32(keep))
-        lower(&mut self.table, u32(keep))
+        self.head.lower(u32(keep))
+        self.prev.lower(u32(keep))
+        self.table.lower(u32(keep))
 
     # Encodes what the window holds: all of it when `last`, else what
     # leaves a full lookahead (levels 2 to 9) or a whole block (0 and 1).
@@ -226,9 +226,9 @@ impl Deflater:
     @inline(.Always)
     fn insert(&mut self, at: usize) -> u32:
         h := hash4(load_u32(self.window.at(at).address))
-        previous := self.head[h]
-        self.prev[at & HISTORY_MASK] = previous
-        self.head[h] = u32(at + 1)
+        previous := self.head.get(h)
+        self.prev.set(at & HISTORY_MASK, previous)
+        self.head.set(h, u32(at + 1))
         previous
 
     # The longest match at `self.at` along the chain from `candidate`
@@ -255,7 +255,7 @@ impl Deflater:
         let mut gain: i64 = 4
         let scan_end = load_u8(base + at + length)
         first := load_u32(base + at)
-        prev := self.prev
+        prev := self.prev.address()
         while true:
             if load_u8(base + cur + length) == scan_end && load_u32(base + cur) == first:
                 n := 4 + match_length(base + cur + 4, base + at + 4, room - 4)
@@ -266,7 +266,7 @@ impl Deflater:
                         break
                     scan_end = load_u8(base + at + length)
             chain -= 1
-            next := prev[cur & HISTORY_MASK]
+            next := load_u32(prev + 4 * (cur & HISTORY_MASK))
             if chain == 0 || usize(next) <= limit:
                 break
             cur = usize(next) - 1
@@ -408,7 +408,7 @@ impl Deflater:
         let room = self.end - start - 1
         if room > MAX_MATCH + 2:
             room = MAX_MATCH + 2
-        head := usize(self.head[hash4(load_u32(base + start + length))])
+        head := usize(self.head.get(hash4(load_u32(base + start + length))))
         if head <= length + 1:
             return (start, length, distance)
         other := head - 1 - length
@@ -449,13 +449,13 @@ impl Deflater:
             let t: usize = 0
             while true:
                 let h = hash5(cv)
-                let candidate = usize(self.table[h])
+                let candidate = usize(self.table.get(h))
                 next_s = s + 2 + ((s - next_emit) >> 5)
                 if next_s > limit:
                     done = true
                     break
                 let now = load_u64(base + next_s)
-                self.table[h] = u32(s + 1)
+                self.table.set(h, u32(s + 1))
                 h = hash5(now)
                 if (
                     candidate > first
@@ -463,21 +463,21 @@ impl Deflater:
                     && u32(cv) == load_u32(base + candidate - 1)
                 ):
                     t = candidate - 1
-                    self.table[h] = u32(next_s + 1)
+                    self.table.set(h, u32(next_s + 1))
                     break
                 cv = now
                 s = next_s
                 next_s += 1
-                candidate = usize(self.table[h])
+                candidate = usize(self.table.get(h))
                 now = now >> 8
-                self.table[h] = u32(s + 1)
+                self.table.set(h, u32(s + 1))
                 if (
                     candidate > first
                     && s - (candidate - 1) < 32768
                     && u32(cv) == load_u32(base + candidate - 1)
                 ):
                     t = candidate - 1
-                    self.table[h] = u32(next_s + 1)
+                    self.table.set(h, u32(next_s + 1))
                     break
                 cv = now
                 s = next_s
@@ -499,11 +499,11 @@ impl Deflater:
                     done = true
                     break
                 let x = load_u64(base + s - 2)
-                self.table[hash5(x)] = u32(s - 2 + 1)
+                self.table.set(hash5(x), u32(s - 2 + 1))
                 x = x >> 16
                 h := hash5(x)
-                candidate := usize(self.table[h])
-                self.table[h] = u32(s + 1)
+                candidate := usize(self.table.get(h))
+                self.table.set(h, u32(s + 1))
                 if (
                     candidate <= first
                     || s - (candidate - 1) > 32768
@@ -737,13 +737,44 @@ fn zeros(count: usize) -> List[u32]:
 
 # Lowers each window position plus one by `by`, to 0 when it falls
 # before the window.
-fn lower(entries: &mut List[u32], by: u32) -> void:
-    let k: usize = 0
-    n := entries.len()
-    while k < n:
-        v := entries[k]
-        entries[k] = if v > by: v - by else: 0
-        k += 1
+# A table of `u32` slots in raw memory. `new` zeroes it with one
+# memory.fill: a List is zeroed one push at a time, 2 ns a slot, which
+# was most of a Compressor::new (98,304 slots at levels 2 to 9). Every
+# index a caller passes is masked to the table's size.
+struct Slots:
+    room: Buffer[u32]
+    count: usize
+
+impl Slots:
+    fn new(count: usize) -> Slots:
+        room := Buffer::[u32].new(count)
+        if count > 0:
+            fill(room.at(0).address, 0, count * 4)
+        Slots { room, count }
+
+    @inline(.Always)
+    fn get(&self, index: usize) -> u32:
+        load_u32(self.room.at(index).address)
+
+    @inline(.Always)
+    fn set(&mut self, index: usize, value: u32) -> void:
+        store_u32(self.room.at(index).address, value)
+
+    # The first slot's address, for a loop that reads slots directly.
+    @inline(.Always)
+    fn address(&self) -> usize:
+        self.room.at(0).address
+
+    # Lowers every position by `by`, dropping those it passes.
+    fn lower(&mut self, by: u32) -> void:
+        if self.count == 0:
+            return
+        base := self.address()
+        let k: usize = 0
+        while k < self.count:
+            v := load_u32(base + 4 * k)
+            store_u32(base + 4 * k, if v > by: v - by else: 0)
+            k += 1
 
 # Go's hash4 with 16 bits: the 4 bytes times a 32-bit prime, top bits.
 @inline(.Always)
@@ -801,7 +832,8 @@ fn length_codes() -> List[u8]:
     codes
 
 # zlib's _dist_code, from the bases: each distance less 1 below 256,
-# then each 128 distances from 256.
+# then each 128 distances from 256. Bases from 256 are multiples of 128,
+# so the loop steps 128 there: 512 steps, not 32,768.
 fn distance_codes() -> List[u8]:
     let mut codes: List[u8] = []
     for code in 0..30:
@@ -810,12 +842,13 @@ fn distance_codes() -> List[u8]:
         while d < end:
             if d < 256:
                 codes.push(u8(code))
-            else if d & 127 == 0:
+                d += 1
+            else:
                 if codes.len() == 256:
                     codes.push(0)
                     codes.push(0)
                 codes.push(u8(code))
-            d += 1
+                d += 128
     codes
 
 # RFC 1951, section 3.2.5, as arithmetic: length code i covers lengths

@@ -3,8 +3,9 @@
 # @build: release
 # expected: the chain walk of std.compress's encoder. Per link: one byte
 # compare at the current best length and one 4-byte compare before any
-# longer compare, one chain load with its bounds test, and no call; a
-# candidate's length is compared 8 bytes a step (i64.load, i64.xor).
+# longer compare, one chain load from raw slots, masked, so no bounds
+# test, and no call; a candidate's length is compared 8 bytes a step
+# (i64.load, i64.xor).
 # Only from level 7 does a longer candidate call `gains` to weigh it.
 use std.compress.{Level, compress}
 
