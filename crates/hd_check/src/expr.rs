@@ -667,7 +667,10 @@ impl Ck<'_, '_> {
                     (r, ty, false)
                 };
                 let before = self.diags.len();
-                self.interpolate_value(out, (r, ty, held), e, n)?;
+                match self.interpolation_spec(ip) {
+                    Some(spec) => self.interpolate_spec(out, (r, ty, held), &spec, e, n)?,
+                    None => self.interpolate_value(out, (r, ty, held), e, n)?,
+                }
                 self.optional_interpolation_fixes(ty, self.cx.src.span(e), false, before);
             }
             let (raw, prefix) = hd_resolve::literal::strip_piece_offset(self.cx.src.text(t), k);
@@ -733,6 +736,24 @@ impl Ck<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// A value with a format spec (`expr.interp.spec`): checked against
+    /// its type, its counts read after it, then lowered.
+    fn interpolate_spec(
+        &mut self,
+        out: &mut Interpolation,
+        value: (Ref, Ty, bool),
+        spec: &crate::interp_spec::Spec,
+        e: NodeRef<'_>,
+        n: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let column = self.spec_column(value.1);
+        if !self.check_spec(spec, column, value.1) {
+            return self.interpolate_value(out, value, e, n);
+        }
+        self.spec_counts(spec, n);
+        self.interpolate_value(out, value, e, n)
     }
 
     /// Whether the interpolated expression `e` passes its address to

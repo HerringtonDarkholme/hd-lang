@@ -42,6 +42,7 @@ mod fnref;
 pub mod header;
 pub mod init;
 pub mod inst_cycles;
+mod interp_spec;
 mod join;
 mod literals;
 mod local;

@@ -55,6 +55,9 @@ pub struct FormatSpec {
     pub letter: Option<Letter>,
 }
 
+/// The greatest precision, as `to_fixed` allows (`lex.interp.spec.precision-max`).
+pub const PRECISION_MAX: u32 = 100;
+
 /// The grammar, as each error message states it.
 pub const GRAMMAR: &str = "[[fill]align][+][#][0][width][,][.precision][x|X|o|b]";
 
@@ -102,10 +105,13 @@ pub fn parse(text: &str) -> Result<FormatSpec, (usize, String)> {
     spec.group = flag(&mut chars, ',');
     if flag(&mut chars, '.') {
         let at = chars.peek().map_or(text.len(), |&(i, _)| i);
-        spec.precision = Some(
-            count(text, &mut chars, "precision")?
-                .ok_or_else(|| (at, "expected a precision after '.'".to_owned()))?,
-        );
+        let precision = count(text, &mut chars, "precision")?
+            .ok_or_else(|| (at, "expected a precision after '.'".to_owned()))?;
+        // `lex.interp.spec.precision-max`, the limit of `to_fixed`.
+        if matches!(precision, Count::Literal(n) if n > PRECISION_MAX) {
+            return Err((at, format!("a precision is at most {PRECISION_MAX}")));
+        }
+        spec.precision = Some(precision);
     }
     spec.letter = match chars.peek().map(|&(_, c)| c) {
         Some('x') => Some(Letter::LowerHex),
@@ -184,6 +190,10 @@ mod tests {
         assert_eq!(spec.width, Some(Count::Literal(10)));
         assert_eq!(spec.precision, Some(Count::Literal(3)));
         assert_eq!(spec.letter, Some(Letter::LowerHex));
+        assert_eq!(
+            parse(".100").expect("spec").precision,
+            Some(Count::Literal(100))
+        );
         let spec = parse(">$w.$p").expect("spec");
         assert_eq!(spec.width, Some(Count::Name(2, 3)));
         assert_eq!(spec.precision, Some(Count::Name(5, 6)));
@@ -208,6 +218,7 @@ mod tests {
             ("}<4", 0),
             ("99999999999", 0),
             ("-5", 0),
+            (".101", 1),
         ] {
             assert_eq!(parse(text).map_err(|e| e.0), Err(at), "{text}");
         }
