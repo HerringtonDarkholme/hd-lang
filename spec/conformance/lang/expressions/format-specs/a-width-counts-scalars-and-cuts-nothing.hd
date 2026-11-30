@@ -1,0 +1,9 @@
+# test: a width counts scalars, not bytes, a multibyte fill writes whole scalars, and a longer text is not cut
+# Spec 05 Format Specs: expr.interp.spec.width.
+# expect-stdout: [日本  ] [··éé] [abcdef]
+
+pub fn main() -> void $ Console:
+    jp := "日本"
+    e := "éé"
+    long := "abcdef"
+    println("[${jp:<4}] [${e:·>4}] [${long:3}]")

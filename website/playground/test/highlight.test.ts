@@ -78,6 +78,7 @@ const TRICKY = [
   "impl[T] Encode for T by Structure:",
   "by := derive + with + context",
   "fn choose['a](a: &'a User, b: &'a mut User) -> &'a User: 'b'",
+  'row := "${name:<$w} ${ms:>8.2} ${T::zero()} ${f(fn(x): x):#x}"',
   "",
 ].join("\n");
 
@@ -100,6 +101,11 @@ test("editor token classes match classify for the tricky cases", () => {
   assert.equal(at(12, "250ms"), "hd-number");
   assert.equal(at(16, "tests"), "hd-keyword");
   assert.equal(at(18, "self"), "hd-literal");
+  // A format spec is interpolation syntax; `::` and a closure's `:` are code.
+  assert.equal(at(26, ":<$w}"), "hd-interpolation");
+  assert.equal(at(26, ":>8.2}"), "hd-interpolation");
+  assert.equal(at(26, "T"), "hd-type");
+  assert.equal(at(26, ":#x}"), "hd-interpolation");
   assert.equal(at(18, "with Self"), "hd-string");
   assert.equal(at(20, "use"), "hd-keyword");
   assert.equal(at(20, "mut"), "hd-keyword");

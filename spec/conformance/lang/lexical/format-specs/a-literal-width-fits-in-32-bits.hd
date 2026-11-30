@@ -1,0 +1,5 @@
+# test: a literal width above the 32-bit range is an error
+# Spec 01 Interpolation: lex.interp.spec.count.
+
+fn shown(n: i32) -> string:
+    "${n:>4294967296}"  # diagnostic: invalid-format-spec

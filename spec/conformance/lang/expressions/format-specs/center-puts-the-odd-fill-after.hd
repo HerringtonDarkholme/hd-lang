@@ -1,0 +1,8 @@
+# test: centring puts half the fill before the text, rounded down, and the rest after
+# Spec 05 Format Specs: expr.interp.spec.center.
+# expect-stdout: [-ab--] [--ab--] [-7--]
+
+pub fn main() -> void $ Console:
+    s := "ab"
+    n := 7
+    println("[${s:-^5}] [${s:-^6}] [${n:-^4}]")

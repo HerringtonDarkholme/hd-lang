@@ -1,0 +1,19 @@
+# test: the first ':' at depth 0 starts a spec scanned raw, so '#' and '"' in it are text; '::', a closure's ':' and "$a:$b" are no spec
+# Spec 01 Interpolation: lex.interp.spec, lex.interp.spec.raw, lex.interp.spec.name-form.
+# expect-stdout: [0x2a] [42"""] [0] [8] [a:b]
+
+struct Zero:
+    pass
+
+impl Zero:
+    fn make() -> i32:
+        0
+
+fn apply(f: fn(i32) -> i32, x: i32) -> i32:
+    f(x)
+
+pub fn main() -> void $ Console:
+    n := 42
+    a := "a"
+    b := "b"
+    println("[${n:#x}] [${n:"<5}] [${Zero::make():>1}] [${apply(fn(x): x + 1, 7)}] [$a:$b]")

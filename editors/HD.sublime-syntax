@@ -209,6 +209,19 @@ contexts:
     - match: '\{'
       scope: punctuation.section.block.begin.hd
       push: interpolation-braces
+    - match: '[(\[]'
+      push: interpolation-brackets
+    # A format spec, `${x:>8.2}`: the first `:` outside brackets that is
+    # not `::` or `:=`, raw to the `}`.
+    - match: '(?<!:):(?![:=])[^}\n]*'
+      scope: constant.other.format-spec.hd
+    - include: main
+
+  interpolation-brackets:
+    - match: '[)\]]'
+      pop: true
+    - match: '[(\[]'
+      push: interpolation-brackets
     - include: main
 
   interpolation-braces:

@@ -1,0 +1,5 @@
+# test: '+' on a string is an error
+# Spec 05 Format Specs: expr.interp.spec.types.
+
+fn shown(s: string) -> string:
+    "${s:+}" # diagnostic: format-spec-type

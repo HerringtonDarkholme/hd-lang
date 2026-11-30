@@ -15,7 +15,7 @@ use std.ops.{Template, str_prefix}
 use std.format.DebugWriter
 use std.num.{Integer, ParseNumberError}
 use std.rt.TextBuffer
-use std.rt.{new_string, string_bytes, copy, load_u64, store_u8}
+use std.rt.{new_string, string_bytes, copy, load_u64, store_u8, Ptr}
 use std.meta.inline
 use std.rt.{
     bytes_len,
@@ -1860,3 +1860,217 @@ fn after_digits(text: string, at: usize) -> usize:
 @intrinsic("parse_f64")
 fn round_decimal(text: string) -> f64:
     panic("intrinsic")
+
+impl StringBuilder:
+    # A format spec's pieces (r-expr.interp.spec.lowering). The checker
+    # passes the spec's fields as literals: `radix` 10, 16, 8 or 2, and
+    # `flags`, the sum of 1 for `+`, 2 for `#`, 4 for `,` and 8 for `X`.
+    # A `len` is what the matching `_len` helper measured.
+    fn int_len(value: i64, radix: u32, flags: u32, zeros: usize) -> usize:
+        let sign: usize = if value < 0 || flags & 1 != 0: 1 else: 0
+        spec_digits_len(spec_magnitude(value), radix, flags, zeros, sign)
+    fn uint_len(value: u64, radix: u32, flags: u32, zeros: usize) -> usize:
+        spec_digits_len(value, radix, flags, zeros, usize(flags & 1))
+
+    fn value_int(
+        result: string,
+        offset: usize,
+        value: i64,
+        radix: u32,
+        flags: u32,
+        len: usize,
+    ) -> void:
+        let sign: u8 = if value < 0: 45 else if flags & 1 != 0: 43 else: 0
+        at := string_bytes(result).address + offset
+        write_spec_digits(at, spec_magnitude(value), radix, flags, len, sign)
+    fn value_uint(
+        result: string,
+        offset: usize,
+        value: u64,
+        radix: u32,
+        flags: u32,
+        len: usize,
+    ) -> void:
+        let sign: u8 = if flags & 1 != 0: 43 else: 0
+        write_spec_digits(string_bytes(result).address + offset, value, radix, flags, len, sign)
+
+    # A signed value in hex, octal or binary is its type's bit pattern.
+    fn bit_pattern[N < Integer](value: N) -> u64:
+        if value >= N::zero():
+            return value.to_u64()
+        (N::max_value().to_u64() * 2 + 1) ^ (~value).to_u64()
+
+    # `.N` digits after a float's point, under the spec's precision limit.
+    fn fixed_text(value: f64, digits: usize) -> string:
+        value.to_fixed(StringBuilder::spec_precision(digits))
+    fn spec_precision(count: usize) -> usize:
+        if count > 100:
+            panic("format spec: the precision must be at most 100")
+        count
+
+    fn float_len(text: string, flags: u32, zeros: usize) -> usize:
+        size := bytes_len(text)
+        let sign: usize = if bytes_len(text) > 0 && bytes_at(text, 0) == 45:
+            0
+        else:
+            usize(flags & 1)
+        groups := if flags & 4 != 0: spec_groups(text) else: 0
+        len := size + sign + groups
+        if len < zeros: zeros else: len
+    fn value_float(result: string, offset: usize, text: string, flags: u32, len: usize) -> void:
+        write_spec_float(string_bytes(result).address + offset, text, flags, len)
+
+    # A width counts scalars; precision on a string keeps a prefix of them.
+    fn text_chars(text: string) -> usize:
+        scalar_count(text)
+    fn char_prefix(text: string, count: usize) -> string:
+        size := bytes_len(text)
+        let at: usize = 0
+        let found: usize = 0
+        while at < size && found < count:
+            at = scalar_end(text, at)
+            found = found + 1
+        if at == size: text else: bytes_slice(text, 0, at)
+    fn pad_len(width: usize, chars: usize) -> usize:
+        if width > chars: width - chars else: 0
+    fn value_fill(result: string, offset: usize, fill: char, count: usize) -> void:
+        write_fill(string_bytes(result).offset(offset), fill, count)
+
+    # The same pieces streamed into a builder (r-expr.interp.builder.push).
+    fn push_int(&mut self, value: i64, radix: u32, flags: u32, len: usize) -> void:
+        let sign: u8 = if value < 0: 45 else if flags & 1 != 0: 43 else: 0
+        write_spec_digits(
+            self.bytes.spare(len).address,
+            spec_magnitude(value),
+            radix,
+            flags,
+            len,
+            sign,
+        )
+        self.bytes.advance(len)
+    fn push_uint(&mut self, value: u64, radix: u32, flags: u32, len: usize) -> void:
+        let sign: u8 = if flags & 1 != 0: 43 else: 0
+        write_spec_digits(self.bytes.spare(len).address, value, radix, flags, len, sign)
+        self.bytes.advance(len)
+    fn push_float(&mut self, text: string, flags: u32, len: usize) -> void:
+        write_spec_float(self.bytes.spare(len).address, text, flags, len)
+        self.bytes.advance(len)
+    fn push_fill(&mut self, fill: char, count: usize) -> void:
+        size := char_width(fill) * count
+        write_fill(self.bytes.spare(size), fill, count)
+        self.bytes.advance(size)
+
+# The bytes of an integer's spec text: `sign`, the `0x` prefix, digits and
+# commas, at least `zeros`.
+fn spec_digits_len(value: u64, radix: u32, flags: u32, zeros: usize, sign: usize) -> usize:
+    let digits: usize = 1
+    if radix == 10:
+        digits = unsigned_width(value)
+    else:
+        let rest = value / u64(radix)
+        while rest != 0:
+            digits = digits + 1
+            rest = rest / u64(radix)
+    let prefix: usize = if flags & 2 != 0 && radix != 10: 2 else: 0
+    groups := if flags & 4 != 0: (digits - 1) / 3 else: 0
+    len := sign + prefix + digits + groups
+    if len < zeros: zeros else: len
+
+# Writes that text into `len` bytes at `start`: the digits backwards from
+# the end, then the sign and prefix, and zeros between.
+fn write_spec_digits(
+    start: usize,
+    value: u64,
+    radix: u32,
+    flags: u32,
+    len: usize,
+    sign: u8,
+) -> void:
+    let letters: u8 = if flags & 8 != 0: 55 else: 87
+    let at = start + len
+    let rest = value
+    let written: usize = 0
+    while true:
+        if flags & 4 != 0 && written > 0 && written % 3 == 0:
+            at -= 1
+            store_u8(at, 44)
+        digit := u8(rest % u64(radix))
+        at -= 1
+        store_u8(at, if digit < 10: digit + 48 else: digit + letters)
+        rest = rest / u64(radix)
+        written = written + 1
+        if rest == 0:
+            break
+    let front = start
+    if sign != 0:
+        store_u8(front, sign)
+        front += 1
+    if flags & 2 != 0 && radix != 10:
+        store_u8(front, 48)
+        store_u8(front + 1, if radix == 16: 120 else if radix == 8: 111 else: 98)
+        front += 2
+    while front < at:
+        store_u8(front, 48)
+        front += 1
+
+# The commas a float's leading digits take.
+fn spec_groups(text: string) -> usize:
+    size := bytes_len(text)
+    let from: usize = if size > 0 && bytes_at(text, 0) == 45: 1 else: 0
+    let end = from
+    while end < size && bytes_at(text, end) >= 48 && bytes_at(text, end) <= 57:
+        end = end + 1
+    if end > from: (end - from - 1) / 3 else: 0
+
+# Writes a float's text into `len` bytes at `start`: the sign, zeros,
+# the integer digits with commas, then the rest as it is, at most the
+# 100 fraction digits of the precision limit or a short exponent.
+fn write_spec_float(start: usize, text: string, flags: u32, len: usize) -> void:
+    size := bytes_len(text)
+    let at = start
+    let from: usize = 0
+    if size > 0 && bytes_at(text, 0) == 45:
+        store_u8(at, 45)
+        at += 1
+        from = 1
+    else if flags & 1 != 0:
+        store_u8(at, 43)
+        at += 1
+    let digits = from
+    while digits < size && bytes_at(text, digits) >= 48 && bytes_at(text, digits) <= 57:
+        digits = digits + 1
+    groups := if flags & 4 != 0: spec_groups(text) else: 0
+    body := size - from + groups
+    while at + body < start + len:
+        store_u8(at, 48)
+        at += 1
+    # Every byte is read through `text`, never a raw address: the caller
+    # may hand over its last use, which ends with this call.
+    let index = from
+    while index < size:
+        store_u8(at, bytes_at(text, index))
+        at += 1
+        index = index + 1
+        if groups > 0 && index < digits && (digits - index) % 3 == 0:
+            store_u8(at, 44)
+            at += 1
+
+# Writes `count` copies of `fill` at `destination`.
+fn write_fill(destination: Ptr[u8], fill: char, count: usize) -> void:
+    width := char_width(fill)
+    let at = destination.address
+    end := at + width * count
+    if width == 1:
+        byte := u8(char_scalar(fill))
+        while at < end:
+            store_u8(at, byte)
+            at += 1
+        return
+    let index: usize = 0
+    while index < count:
+        write_char_sized(fill, destination.offset(index * width))
+        index = index + 1
+
+# The magnitude of a signed value, as `u64`.
+fn spec_magnitude(value: i64) -> u64:
+    if value < 0: u64(-(value + 1)) + 1 else: u64(value)

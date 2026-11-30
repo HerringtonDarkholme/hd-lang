@@ -79,8 +79,12 @@ syn cluster hdExpr contains=hdConditional,hdRepeat,hdStatement,hdStructure,hdSto
 
 " Interpolation: `$name`, `$self`, and `${expression}` with nested braces.
 syn match  hdInterpName "\$\h\w*" contained
-syn region hdInterp matchgroup=hdInterpDelim start="\${" end="}" contained contains=@hdExpr,hdInterpBraces
-syn region hdInterpBraces start="{" end="}" contained transparent contains=@hdExpr,hdInterpBraces
+syn region hdInterp matchgroup=hdInterpDelim start="\${" end="}" contained contains=@hdExpr,hdInterpBraces,hdInterpParens,hdInterpSpec
+syn region hdInterpBraces start="{" end="}" contained transparent contains=@hdExpr,hdInterpBraces,hdInterpParens
+syn region hdInterpParens start="[([]" end="[)\]]" contained transparent contains=@hdExpr,hdInterpBraces,hdInterpParens
+" A format spec, `${x:>8.2}`: the first `:` outside brackets that is not
+" `::` or `:=`, raw to the `}`.
+syn match  hdInterpSpec ":\@<!:[:=]\@![^}]*" contained
 
 syn match hdEscape +\\\%([\\"'nrt0$]\|u{\x\{1,6}}\)+ contained
 
@@ -129,6 +133,7 @@ hi def link hdStringPrefix    Special
 hi def link hdRawString       String
 hi def link hdRawTripleString String
 hi def link hdEscape          SpecialChar
+hi def link hdInterpSpec      Special
 hi def link hdInterpName      Identifier
 hi def link hdInterpDelim     Special
 hi def link hdComment         Comment

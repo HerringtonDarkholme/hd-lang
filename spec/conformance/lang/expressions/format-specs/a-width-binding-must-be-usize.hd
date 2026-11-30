@@ -1,0 +1,5 @@
+# test: a '$w' binding of another integer type is a type mismatch
+# Spec 05 Format Specs: expr.interp.spec.count.usize.
+
+fn shown(n: i32, w: i32) -> string:
+    "${n:>$w}" # diagnostic: type-mismatch
