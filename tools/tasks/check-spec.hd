@@ -4,9 +4,10 @@ use pkg.fixture_index.{check as check_fixtures}
 use pkg.spec_anchors.{check as check_anchors}
 use pkg.spec_tiers.{check as check_tiers}
 use pkg.spec_style.{check as check_style}
+use pkg.phase_audit.{check as audit_phases, report as phase_report}
 use pkg.spec_shell.{Failure, opening, headers, closing}
 use std.cli.{Args, Cli}
-use std.console.eprintln
+use std.console.{print, eprintln}
 use std.fs.FsRead
 use std.path.Path
 use std.process.{Command, ExitCode, Process, Stdio}
@@ -129,22 +130,27 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
         eprintln("specification style failures:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
     println("specification style passed (${style.count} rule IDs)")
-    for (path, arguments, failure) in [
-        ("spec/tools/diagnostic-codes.ts", ["--check"], "compiler diagnostic codes are stale"),
-        (
-            "spec/tools/spec.ts",
-            ["phase-audit"],
-            "a fixture's phase disagrees with its diagnostic code",
-        ),
-        (
-            "spec/tools/fuzz/check-imports.ts",
-            [],
-            "spec/tools/fuzz imports something outside Node built-ins and spec/",
-        ),
-    ]:
-        status = script!(root, path, arguments, failure)?
-        if status != 0:
-            return .Ok(ExitCode(u8(status)))
+    status = script!(
+        root,
+        "spec/tools/diagnostic-codes.ts",
+        ["--check"],
+        "compiler diagnostic codes are stale",
+    )?
+    if status != 0:
+        return .Ok(ExitCode(u8(status)))
+    phases := audit_phases!(root.join("spec"))?
+    print(phase_report(phases))
+    if !phases.mismatches.is_empty():
+        eprintln("spec check failed: a fixture's phase disagrees with its diagnostic code")
+        return .Ok(ExitCode(1))
+    status = script!(
+        root,
+        "spec/tools/fuzz/check-imports.ts",
+        [],
+        "spec/tools/fuzz imports something outside Node built-ins and spec/",
+    )?
+    if status != 0:
+        return .Ok(ExitCode(u8(status)))
     if report(closing!(root)?):
         return .Ok(ExitCode(1))
     failures := check!(root.join("spec"), root.join("spec/conformance/examples.tsv"))?

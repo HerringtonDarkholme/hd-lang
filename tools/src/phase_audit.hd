@@ -1,0 +1,149 @@
+use pkg.doc_files.ToolError
+use pkg.diagnostic_text.{Patterns, codes, phases}
+use pkg.spec_rules.{group, pattern}
+use std.encoding.Serialize
+use std.text.r
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+@derive(Serialize, Eq, Debug)
+pub struct Mismatch:
+    pub path: string
+    pub code: string
+    pub rowPhase: string
+    pub expectedPhase: string?
+
+@derive(Serialize)
+pub struct Audit:
+    pub rows: usize
+    pub checked: usize
+    pub mismatches: List[Mismatch]
+
+## Check every reject and panic row against diagnostic phase ownership.
+pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolError]:
+    lines := cases.trim_end().split("\n").map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
+    header := lines.get(0).unwrap_or("").split("\t")
+    path_at := header.iter().position(fn(field): field == "path")
+    phase_at := header.iter().position(fn(field): field == "phase")
+    expectation_at := header.iter().position(fn(field): field == "expectation")
+    let (.Some(path), .Some(phase), .Some(expectation)) = (path_at, phase_at, expectation_at) else:
+        return .Err(.Host("cases.tsv lacks path, phase, or expectation"))
+    patterns := Patterns::new()?
+    diagnostics := phases(readme, cases, &patterns)?
+    panics := codes("", flow, &patterns)
+    expected := pattern(r"^(reject|panic):([a-z0-9-]+)$")?
+    let checked: usize = 0
+    let rows: usize = 0
+    let mut mismatches: List[Mismatch] = []
+    # cost: one row pass; diagnostic and panic membership is indexed once.
+    for index in 1..lines.len():
+        if lines[index].is_empty():
+            continue
+        rows += 1
+        fields := lines[index].split("\t")
+        let .Some(found) = expected.captures(fields.get(expectation).unwrap_or("")) else:
+            continue
+        checked += 1
+        kind := group(found, 1)
+        code := group(found, 2)
+        let owner: string? = if kind == "panic":
+            if panics.contains_key(code): .Some("runtime") else: .None
+        else:
+            diagnostics.get(code)
+        row_phase := fields.get(phase).unwrap_or("")
+        if owner != .Some(row_phase):
+            mismatches.push(
+                Mismatch {
+                    path: fields.get(path).unwrap_or(""),
+                    code,
+                    rowPhase: row_phase,
+                    expectedPhase: owner,
+                },
+            )
+    .Ok(Audit { rows, checked, mismatches })
+
+fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
+    read_text!(path).map_err(fn(error): ToolError.Host("$error"))
+
+## Read only the three inputs phase ownership needs.
+pub fn check!(spec: Path) -> Result[Audit, ToolError] $ FsRead:
+    audit(
+        load!(spec.join("README.md"))?,
+        load!(spec.join("lang/06-control-flow.md"))?,
+        load!(spec.join("conformance/cases.tsv"))?,
+    )
+
+pub fn report(result: Audit) -> string:
+    if result.mismatches.is_empty():
+        return "phase audit passed (${result.checked} diagnostic rows)\n"
+    noun := if result.mismatches.len() == 1: "mismatch" else: "mismatches"
+    let mut lines = ["phase audit: ${result.mismatches.len()} $noun"]
+    for mismatch in result.mismatches:
+        message := match mismatch.expectedPhase:
+            .Some(owner) =>
+                "${mismatch.path}: ${mismatch.code} belongs to $owner, row says ${mismatch.rowPhase}"
+            .None =>
+                "${mismatch.path}: ${mismatch.code} is absent from the diagnostics tables (row says ${mismatch.rowPhase})"
+        lines.push(message)
+    lines.join("\n") + "\n"
+
+tests:
+    use std.encoding.json.encode_pretty
+
+    it("phase audit preserves parse precedence, unknown diagnostics and panic ownership"):
+        readme := "| Error | `bad-thing` `never-named` |\n| Boundary failure | `host-contract` `bad-thing` |\n"
+        flow := "Stable panic categories are exactly `explicit-panic`. \n"
+        cases := "path\tphase\texpectation\tspecification\na.hd\tparse\treject:bad-thing\tx\nb.hd\ttype\treject:bad-thing\tx\nc.hd\ttype\treject:never-named\tx\nd.hd\truntime\treject:host-contract\tx\ne.hd\ttype\tpanic:explicit-panic\tx\nf.hd\ttype\treject:not-listed\tx\ng.hd\ttype\taccept\tx\n"
+        result := audit(readme, flow, cases).expect("audit")
+        assert_equal(result.rows, 7)
+        assert_equal(result.checked, 6)
+        assert_equal(
+            result.mismatches,
+            [
+                Mismatch {
+                    path: "b.hd",
+                    code: "bad-thing",
+                    rowPhase: "type",
+                    expectedPhase: .Some("parse"),
+                },
+                Mismatch {
+                    path: "e.hd",
+                    code: "explicit-panic",
+                    rowPhase: "type",
+                    expectedPhase: .Some("runtime"),
+                },
+                Mismatch {
+                    path: "f.hd",
+                    code: "not-listed",
+                    rowPhase: "type",
+                    expectedPhase: .None,
+                },
+            ],
+        )
+        assert(report(result).contains("bad-thing belongs to parse, row says type"))
+        crlf := audit(readme, flow, cases.replace("\n", "\r\n")).expect("CRLF")
+        assert_equal(crlf.mismatches, result.mismatches)
+
+    it("phase audit reports malformed headers and empty successful inventories"):
+        assert_equal(
+            report(audit("", "", "path\tphase\texpectation\n").expect("audit")),
+            "phase audit passed (0 diagnostic rows)\n",
+        )
+        assert(audit("", "", "path\texpectation\n").is_err())
+
+    it("phase audit JSON preserves legacy field names and unknown-owner nulls"):
+        result := Audit {
+            rows: 1,
+            checked: 1,
+            mismatches: [
+                Mismatch {
+                    path: "case.hd",
+                    code: "unknown",
+                    rowPhase: "type",
+                    expectedPhase: .None,
+                },
+            ],
+        }
+        text := encode_pretty(result)
+        assert(text.contains("\"rowPhase\": \"type\""))
+        assert(text.contains("\"expectedPhase\": null"))

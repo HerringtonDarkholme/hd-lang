@@ -1,0 +1,69 @@
+use pkg.doc_files.{ToolError, repository_root}
+use pkg.phase_audit.{check, report}
+use std.cli.{Args, args}
+use std.console.{print, eprintln}
+use std.encoding.json.encode_pretty
+use std.fs.FsRead
+use std.process.{Command, ExitCode, Process, Stdio}
+
+USAGE := """usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
+       spec.ts audit [--strict] [--list] [--json]
+       spec.ts coverage [--compiler] [--uncovered CHAPTER] [--json]
+       spec.ts phase-audit [--json]
+       spec.ts refs RULE-ID [--json]
+       spec.ts refs --dead [--brief] [--all] [--json]
+       spec.ts rewrite BASE [HEAD] [--json] [--fail-on lost-codes,lost-examples,reused-ids]
+       spec.ts glossary [--markdown] [--json]"""
+
+fn options(values: List[string]) -> Result[bool, string]:
+    let json = false
+    let positional = false
+    for value in values:
+        if value == "--json":
+            json = true
+        else if value.starts_with("--"):
+            return .Err("unknown option $value")
+        else:
+            positional = true
+    if positional:
+        return .Err("phase-audit takes no arguments")
+    .Ok(json)
+
+fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
+    root := repository_root!()?
+    if values.get(0) != .Some("phase-audit"):
+        # cost: one existing tool process for an as-yet-unported subcommand.
+        # Each port removes its branch from the remaining TS dispatcher.
+        status := Command::new("node")
+            .args(
+                ["--experimental-strip-types", string(root.join("spec/tools/spec.ts")), values...],
+            )
+            .current_dir(root)
+            .input(.Inherit)
+            .stdout(.Inherit)
+            .stderr(.Inherit)
+            .status!()
+            .map_err(fn(error): ToolError.Host("$error"))?
+        return .Ok(ExitCode(u8(status)))
+    json := match options(values.slice(1, values.len())):
+        .Ok(found) => found
+        .Err(message) =>
+            eprintln("$message\n$USAGE")
+            return .Ok(ExitCode(2))
+    result := check!(root.join("spec"))?
+    print(if json: encode_pretty(result) + "\n" else: report(result))
+    .Ok(ExitCode(if result.mismatches.is_empty(): 0 else: 1))
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
+    match run!(args()):
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+
+tests:
+    it("phase audit command options preserve flag and positional errors"):
+        assert_equal(options(["--json", "--json"]), .Ok(true))
+        assert_equal(options([]), .Ok(false))
+        assert_equal(options(["extra"]), .Err("phase-audit takes no arguments"))
+        assert_equal(options(["extra", "--bad"]), .Err("unknown option --bad"))
