@@ -172,7 +172,7 @@
                       i32.const 0
                       local.get $t1
                       i32.load $heap offset=20
-                      i32.load $heap offset=4
+                      i32.load $heap offset=8
                       i32.load $heap offset=4
                       call_indirect $table0 (param i32 i32) (result i32)
                       local.set $file.0

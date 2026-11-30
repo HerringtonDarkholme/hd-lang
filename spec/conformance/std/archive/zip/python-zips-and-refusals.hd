@@ -188,6 +188,7 @@ tests:
                         break
                 .Err(_) => break
         assert_equal(result, .Err(.InvalidData("entry `bomb` does not match its size or checksum")))
+        assert_equal(reader.read!(4), result, reason="the error again, not past the bound")
 
     it("encryption and other methods are refused when the entry is read"):
         secret := open!("encrypted").unwrap()

@@ -254,6 +254,7 @@ impl Archive:
             check: 0,
             inflater: .None,
             done: false,
+            failed: .None,
         }
 
     # cost: the entry's compressed bytes read in 64 KiB calls, and at most
@@ -483,11 +484,23 @@ pub struct EntryReader:
     # The DEFLATE decoder, made when a DEFLATE entry starts.
     inflater: (*mut Decompressor)?
     done: bool
+    # The error once found; every later call returns it again.
+    failed: ZipError?
 
 impl EntryReader:
     # The next bytes of the entry, at most `max`; `[]` once the entry is
-    # read and checked.
+    # read and checked. An error is returned again by every later call.
     fn next_chunk!(&mut self, max: usize) -> Result[List[u8], ZipError]:
+        match self.failed:
+            .Some(error) => return .Err(error)
+            .None => pass
+        result := self.step!(max)
+        match result:
+            .Err(error) => self.failed = .Some(error)
+            .Ok(_) => pass
+        result
+
+    fn step!(&mut self, max: usize) -> Result[List[u8], ZipError]:
         if self.done || max == 0:
             return .Ok([])
         if !self.started:
