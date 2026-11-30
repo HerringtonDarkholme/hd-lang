@@ -13,7 +13,7 @@ in the browser. The general design is in
 ## 1. Building For wasm32
 
 `hd_web` is a `cdylib` (`--profile web`: release plus LTO, one codegen
-unit, `opt-level = "s"`, `panic = "abort"`, `strip`), linked with
+unit, `opt-level = "z"` for every crate, `panic = "abort"`, `strip`), linked with
 `--compress-relocations` by `scripts/build-web-compiler.ts`. It depends on
 `hd_driver` with `default-features = false`, so the driver's `threads`
 feature (which enables `hd_sched/threads` and `Executor::Pool`) and
@@ -204,11 +204,16 @@ browser must support the emitted multi-memory and multi-value features.
 
 - **Size.** The compiler wasm is gated by
   `scripts/test-web-compiler.ts` (a gzip ceiling and a raw floor);
-  that script records each raise and its cause. The mixed `s`/`z` profile
-  and fat LTO stay: global `z` saved 212 KB gzip but slowed the cold JSON
-  compile by 27% in the #1558 comparison. Pinned Binaryen 132.0.0 runs
-  `-O1 --duplicate-function-elimination`, saving 71,747 gzip bytes while
-  JSON cold/warm medians changed from 858.85/11.27 ms to 847.48/11.06 ms.
+  that script records each raise and its cause. The owner selected all-z
+  with fat LTO plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`
+  on 2026-11-30. Before std extraction, the combination reduced gzip
+  2,907,278 -> 2,706,284 bytes versus the mixed profile plus the same passes.
+  Interleaved JSON cold/warm medians changed from 818.57/10.71 ms to
+  1,063.23/12.42 ms; the owner accepts the slower compilation for the download.
+  These measurements exclude the separate, content-addressed std bundle. On main
+  with the std extracted (run 46440926670) the compiler is 2,440,872 bytes gzip
+  and the std bundle 271,629. The owner treats 2 MB as good to have, not a
+  blocker, and no size change may slow or grow the native compiler.
 - **Build work.** Binaryen adds about 21 seconds on a changed compiler.
   Its output is cached by the linked bytes, tool version, features and
   passes, following [ccache's input-and-options key](https://ccache.dev/manual/latest.html#_how_ccache_works).
