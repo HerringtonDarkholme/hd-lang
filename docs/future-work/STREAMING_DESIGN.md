@@ -4,7 +4,10 @@ Status: historical proposal; its names are placeholders, not accepted API.
 Chunked file and standard-input reads now use
 [`std.io.Read` and `BufReader`](../../spec/std/io.md), with
 [streaming JSON decoding](../../spec/std/json.md#decoding-a-stream).
-The HTTP, process and writer portions below remain proposals.
+Writers (`std.io.Write`) and spawned processes (`spawn!`, `Child`) are
+built too; see [spec/std/io.md](../../spec/std/io.md) and
+[spec/std/process.md](../../spec/std/process.md). Only the HTTP body
+portions below remain proposals.
 
 The buffered calls for HTTP bodies, child process output and files
 return the whole input: `send!`, `run!` and `read_text!` read one piece.

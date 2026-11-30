@@ -91,11 +91,6 @@ formats); the command line and the environment keep their own derives,
 `Cli` and `EnvConfig`; `Validate` is its own derive. Each concern is
 configured in its own derivation block, `impl Cli for T by Structure:
 field = [facts]`.
-- A shared `rename` / `rename_all` in the `Deserialize`/`Serialize` block,
-  read by every document format (a format may override it in its own
-  block); `Cli` and `EnvConfig` never read it.
-- An `untagged` fact: the derived template buffers the value once and
-  tries each variant in order.
 - Checked readers: an entry that requires `T < Deserialize & Validate`
   and validates while reading.
 - `read_parsed`, a std helper for the three-line `impl Deserialize` of a
@@ -108,5 +103,3 @@ field = [facts]`.
   otherwise.
 - The `EnvConfig` derive for typed environment configuration.
 
-Validation (`Validate`, checked readers, `ValidationError` paths) gets a
-design note first, approved by the owner, then implementation (#846).

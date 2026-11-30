@@ -19,7 +19,6 @@ is closed. The execution-boundaries design (serializable closures, formerly #166
 
 ### Application and host
 
-- [Process And Fs Host APIs](STD_PROCESS_FS.md): accepted 2026-11-28, built 2026-11-29 except `copy_dir_all!` (#2474): `main` returns the exit status; `spawn!` gives an owned `Child` that a drop kills (owner's choice); `signal`; `canonicalize!`, `lstat!`, modes and symlinks with `MemoryFs` support; primitives in the provider traits, free functions above them.
 - [Streaming Design](STREAMING_DESIGN.md): historical proposal for HTTP bodies,
   process pipes and shared reader/writer helpers. Implemented file and stdin
   reads use [`std.io.Read`](../../spec/std/io.md); the proposal's names are placeholders.
