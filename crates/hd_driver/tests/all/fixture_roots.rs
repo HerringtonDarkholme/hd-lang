@@ -23,6 +23,7 @@ fn built_packages(text: &str, packages: &Packages<'_>, goal: &Goal) -> Output {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &src,
         store: &store,
         render_tir: &[],

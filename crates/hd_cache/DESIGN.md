@@ -16,7 +16,7 @@ what goes in each entry and when to look one up.
 | --- | --- | --- | --- |
 | compiled entries (§5.2) | `$HD_CACHE/obj/` | per user, across worktrees and packages | keys are content hashes, so worktrees on one commit share everything |
 | fetched dependency trees | `$HD_CACHE/pkg/` | per user | [Cache](../../spec/cli/command-line.md#cache) |
-| std sources | embedded in the `hd` binary | per binary | std's interfaces and checks are ordinary `obj/` entries under a toolchain key that holds std's hash |
+| std sources | external native tree or browser bundle | per compiler source identity | std's interfaces and checks are ordinary `obj/` entries under a toolchain key that holds std's hash |
 
 `$HD_CACHE` resolves as [`cli.cache.directory`](../../spec/cli/command-line.md#r-cli.cache.directory)
 says.
@@ -29,7 +29,7 @@ says.
 | `check` | one module and role, in sections: diagnostics with severities and fix-its, metadata with the module's content hash, the module's items, TIR (only when the module has no error), test registrations, the init summary, `dbg` references, frame names with each body's frame sites (each syntax node's code line and newlines past its start, so a warm run's positions read no parse or text, #2423); a REPL input adds its bindings | `ModuleFinish` | output, `InitOrder`, D2, `hd check --tests`, `hd test` |
 | `parse` | empty: its presence says a file's bytes parse with no diagnostic | `ModulePrep` | `ModulePrep`, before trusting a `check` hit |
 | `graph` | stage-B header findings and the unit's use diagnostics per unit (`hdr_key`); one entry per package run for the overlap findings and every unit's init order, keyed by their part keys; one entry per package for the coherence rows (§5.3) | `HeaderCheck`; the last of `Coherence` and the `InitOrder`s to finish; `Coherence` for the rows | output, `PackageResult`, D2; `Coherence` |
-| `depfiles` | the skims of every embedded std file; per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows; per run key, the stored package result and a caller's stored report (§5.5) | the first run of a toolchain; a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
+| `depfiles` | per source set, its last-run record (stamp and skim per file) and, per check run kind, its module rows and unit rows; per run key, the stored package result and a caller's stored report (§5.5) | a run that changed the set's files; a check run that changed a row or missed its result | every later run (§5.5) |
 | `link` | the program's Wasm, keyed by `prog_key`; the REPL prelude with its session exports | `Link` | D2, the REPL |
 | `owned` | one body after the ownership passes, in the wire form's owned section, and its hash. A std body is keyed by the toolchain (std's hash), pipeline, build profile, the checked and verify settings and the checked body's TIR hash (#1423). A dev build's package body (#2028) and generic instance (#2106) add the root package's key and settings and the program's declarations, each non-std module's checked items hash and each unit's impl heads, so a body edit that infers the same signature keeps them; an instance adds its instance key. Their entry lists the bodies the passes read, each by path and TIR hash, checked on load | `Collect`, after the passes on a miss | `Collect`, before running them |
 | `unit` | one instance's emitted unit in a dev link, before the link's finish (#2423, `crates/hd_wasm/DESIGN.md` §23.41), in sections: each other instance its emission read with that instance's content hash then, checked on load; the type tables of its types; the unit. Keyed by the run (toolchain, pipeline, profile and settings), the link's program-wide facts, the instance key and the instance's content, which holds the deep hash of each non-std declaration its body, type arguments, call targets and loan rows name (`hd_driver/src/unit_decls.rs`), so an added function no unit reaches keeps every key | `Link`, after emitting a unit | `Link`, before emitting it |
@@ -559,14 +559,11 @@ obj/
     what it put while alone at its next put or miss.
   - Runs of different programs wait only for keys both miss, such as
     std's: keys are content hashes.
-  - `depfiles` is not claimed, except the std skims. A run writes its
-    source records and package results as it ends, so a claim on one
-    would make other programs wait for that whole command; runs that start
-    together each compute those. The std skims entry is claimed through
-    `CacheStore::get_claimed`: its holder skims every std file at once and
-    puts the entry, and the runs waiting for it read it rather than skim
-    std too. A run alone skims each std file as it reads it and records
-    the entry as it ends.
+  - `depfiles` is not claimed. A run writes its source records and
+    package results as it ends, so a claim would make other programs wait
+    for that whole command. Native std lexical facts come directly from
+    its build manifest, without a separate std-skims cache record. Browser
+    std uses the ordinary stamped source-set record.
 - **Why claims cannot deadlock.** A claim is held from a miss to the put of
   the same entry. Every place `hd_driver` misses a claimed kind, and what
   it reads while it holds the claim (`crates/hd_driver/src/lib.rs`):
@@ -577,8 +574,6 @@ obj/
   - `header_check` (`graph`, a unit's findings): blocked until its own
     and its closure's interfaces and template sources are in memory; then
     it reads no entry.
-  - `StdSkims::read` (`depfiles`, the std skims): it skims the embedded
-    std texts and reads no entry.
   - `module_prep` (`check`): `check_key` needs every dependency in
     memory. Its `parse` and `lint` reads come before the `check` miss.
     Preparation, bodies and the put execute in that one scheduler task.
@@ -1029,8 +1024,9 @@ A warm run reads no source file it does not check, and hashes none
   this run's skims and the old rows; a partial listing (a test program's
   `retain`, `SourceSet::partial`) keeps the rows of the files it does
   not list. Dependencies' sets are disk sets of their own, so a fetched
-  dependency has a record the same way; the embedded std keeps its
-  toolchain-keyed `depfiles` entry.
+  dependency has a record the same way. Native std reads precomputed
+  skims from its build manifest; browser std uses a stamped source-set
+  record under its bundle identity.
 - **Module rows** (#1801 option 2, `hd_driver::rows`). Per source set
   with an identity and per check run kind (`hd check`, `hd check
   --tests`, each under the root package's key), one `depfiles` entry

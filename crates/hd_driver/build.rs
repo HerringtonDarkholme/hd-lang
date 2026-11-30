@@ -1,123 +1,135 @@
-//! Embeds `lib/std`'s sources: until the std pack writer exists (slice 4),
-//! the driver carries std as source text and builds its interfaces like any
-//! dependency's (`docs/compiler/design-overview.md` §2.2 rule 2; `docs/compiler/std-bootstrap.md`).
+//! Writes the native std source manifest and browser source bundle.
+//! Compiler binaries contain identities and compiler-generated entry glue only.
 
 use hd_base::SliceSort as _;
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use hd_project::std_bundle;
 #[path = "src/strip_comments.rs"]
 mod strip_comments;
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            walk(root, &p, out);
-        } else if p.extension().is_some_and(|x| x == "hd")
-            && let Ok(rel) = p.strip_prefix(root)
-        {
-            out.push((rel.to_string_lossy().replace('\\', "/"), p.clone()));
+fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), String> {
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let entries =
+            std::fs::read_dir(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+        for entry in entries {
+            let p = entry.map_err(|error| error.to_string())?.path();
+            if p.is_dir() {
+                pending.push(p);
+            } else if p.extension().is_some_and(|x| x == "hd") {
+                let rel = p.strip_prefix(root).map_err(|error| error.to_string())?;
+                out.push((rel.to_string_lossy().replace('\\', "/"), p));
+            }
         }
     }
+    Ok(())
 }
 
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    // A published package cannot read outside its own directory, so
-    // `scripts/publish-crates.ts` copies `lib/std` into it as `std/`. That
-    // copy is also what tells a package from a checkout: the script stages
-    // outside the source tree, so a checkout never has one.
-    let staged = Path::new(&manifest).join("std");
-    let published = staged.is_dir();
-    let root = if published {
-        staged
-    } else {
-        Path::new(&manifest).join("../../lib/std")
-    };
+    let root = Path::new(&manifest).join("../../lib/std");
     let root = root.canonicalize().unwrap_or(root);
     println!("cargo::rerun-if-changed={}", root.display());
     let mut files = Vec::new();
-    walk(&root, &root, &mut files);
+    walk(&root, &root, &mut files).unwrap_or_else(|error| {
+        eprintln!("cannot discover std source tree: {error}");
+        std::process::exit(1);
+    });
     assert!(
         !files.is_empty(),
-        "no std sources under {}: a checkout has them in lib/std, and a published \
-         hd_driver carries a copy that scripts/publish-crates.ts stages",
+        "no std sources under {}: build the compiler from its complete source checkout",
         root.display()
     );
     files.sort_stable();
     let out = std::env::var("OUT_DIR").unwrap_or_default();
-    // The embedded text carries no plain `#` comments: neither the compiler
-    // nor `hd doc` reads them, and they are a third of the browser build's
-    // download (#363). The browser build reads no `##` doc comments either,
-    // so its copy drops them too (#509); the native build keeps them for
-    // `hd doc`. Both copies are written, and `STD_FILES` names the one this
-    // target embeds: a cargo feature would be unified across the workspace
-    // and strip the native `hd` too, while the target is per build.
+    // One walk and one read per source. Native compiles the distributed raw
+    // tree; only the browser bundle strips comments, tests and native lines.
+    let mut native_files = Vec::new();
+    let mut browser_files = Vec::new();
+    for (rel, abs) in &files {
+        let text = std::fs::read_to_string(abs).unwrap_or_else(|error| {
+            eprintln!("cannot read std {}: {error}", abs.display());
+            std::process::exit(1);
+        });
+        if !matches!(
+            rel.as_str(),
+            "rt/checked/mod.hd" | "rt/checked_report/mod.hd"
+        ) {
+            let browser = strip_comments::strip_browser_source(&browser_lines(&text))
+                .unwrap_or_else(|errors| {
+                    eprintln!("cannot bundle browser std {rel}: {errors:?}");
+                    std::process::exit(1);
+                });
+            browser_files.push((rel.as_str(), browser));
+        }
+        native_files.push((rel.as_str(), text));
+    }
+    let native_refs: Vec<_> = native_files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+    let browser_refs: Vec<_> = browser_files
+        .iter()
+        .map(|(p, t)| (*p, t.as_str()))
+        .collect();
+    let native_manifest = std_bundle::encode_manifest(&native_refs).unwrap_or_else(|error| {
+        eprintln!("cannot encode native std manifest: {error}");
+        std::process::exit(1);
+    });
+    let browser_bundle = std_bundle::encode(&browser_refs).unwrap_or_else(|error| {
+        eprintln!("cannot encode browser std bundle: {error}");
+        std::process::exit(1);
+    });
+    let native_hash = std_bundle::decode_manifest(&native_manifest)
+        .unwrap_or_else(|error| {
+            eprintln!("cannot read native std manifest: {error}");
+            std::process::exit(1);
+        })
+        .hash;
+    // The bundle shares the header framing; decoding here also checks the
+    // writer's byte ranges before either sidecar can be distributed.
+    let browser_hash = std_bundle::decode(&browser_bundle)
+        .unwrap_or_else(|error| {
+            eprintln!("cannot read browser std bundle: {error}");
+            std::process::exit(1);
+        })
+        .hash;
+    let native_path = Path::new(&out).join("hd-std.manifest");
+    let browser_path = Path::new(&out).join("hd-std.bundle");
+    for (path, bytes) in [
+        (&native_path, native_manifest),
+        (&browser_path, browser_bundle),
+    ] {
+        std::fs::write(path, bytes).unwrap_or_else(|error| {
+            eprintln!("cannot write std artifact {}: {error}", path.display());
+            std::process::exit(1);
+        });
+    }
     let web =
         std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f.split(',').any(|f| f == "wasm"));
-    let mut code = String::new();
-    for (name, dir, strip) in [
-        (
-            "STD_FILES_WITH_DOCS",
-            "std",
-            strip_comments::strip_plain_comments as fn(&str) -> String,
-        ),
-        (
-            "STD_FILES_WITHOUT_DOCS",
-            "std-no-docs",
-            strip_comments::strip_all_comments,
-        ),
-    ] {
-        let _ = writeln!(
-            code,
-            "/// `lib/std`'s files: (relative path, text).\npub const {name}: &[(&str, &str)] = &["
-        );
-        let stripped = Path::new(&out).join(dir);
-        for (rel, abs) in &files {
-            if web
-                && matches!(
-                    rel.as_str(),
-                    "rt/checked/mod.hd" | "rt/checked_report/mod.hd"
-                )
-            {
-                continue;
-            }
-            let mut text = std::fs::read_to_string(abs).unwrap_or_default();
-            if web {
-                text = browser_lines(&text);
-            }
-            let dest = stripped.join(rel);
-            if let Some(dir) = dest.parent() {
-                let _ = std::fs::create_dir_all(dir);
-            }
-            let _ = std::fs::write(&dest, strip(&text));
-            let _ = writeln!(
-                code,
-                "    ({rel:?}, include_str!({:?})),",
-                dest.display().to_string()
-            );
-        }
-        code.push_str("];\n");
-    }
-    let chosen = if web {
-        "STD_FILES_WITHOUT_DOCS"
-    } else {
-        "STD_FILES_WITH_DOCS"
-    };
-    let _ = writeln!(
-        code,
-        "/// The std files this build embeds: without `##` doc comments for the\n/// browser build, with them otherwise.\npub static STD_FILES: &[(&str, &str)] = {chosen};"
+    let std_hash = if web { browser_hash } else { native_hash };
+    let mut entry_stamp = hd_base::StableHasher::new("source-content-stamp");
+    entry_stamp.bytes(include_bytes!("src/rt_entry.hd"));
+    let entry_stamp = entry_stamp.finish();
+    let code = format!(
+        "pub const STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
+         pub const NATIVE_STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
+         pub const BROWSER_STD_HASH: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
+         pub const STD_ENTRY_STAMP: hd_base::Hash128 = hd_base::Hash128(u128::from_le_bytes({:?}));\n\
+         pub const DEV_STD_ROOT: &str = {:?};\n\
+         pub const DEV_STD_MANIFEST: &str = {:?};\n\
+         pub const DEV_STD_BUNDLE: &str = {:?};\n",
+        std_hash.0.to_le_bytes(),
+        native_hash.0.to_le_bytes(),
+        browser_hash.0.to_le_bytes(),
+        entry_stamp.0.to_le_bytes(),
+        root.to_string_lossy(),
+        native_path.to_string_lossy(),
+        browser_path.to_string_lossy(),
     );
-    let _ = std::fs::write(Path::new(&out).join("std_files.rs"), code);
-    let id = if published {
-        published_build_id()
-    } else {
-        build_id(&manifest)
-    };
+    std::fs::write(Path::new(&out).join("std_manifest.rs"), code).unwrap_or_else(|error| {
+        eprintln!("cannot write std identities: {error}");
+        std::process::exit(1);
+    });
+    let id = build_id(&manifest);
     println!("cargo::rustc-env=HD_BUILD_ID={id:016x}");
 }
 
@@ -155,35 +167,27 @@ fn build_id(manifest: &str) -> u64 {
                 .chain(std::fs::read(path).unwrap_or_default()),
         );
     }
-    h
-}
-
-/// A published package's build id: its version. The sibling directories of a
-/// package in cargo's registry are every other crate on the machine, so the
-/// source hash of [`build_id`] has nothing to read there. The version names
-/// the same thing, because the compiler crates require each other by exact
-/// version (the root manifest's `[workspace.dependencies]`) and a published
-/// version's sources never change. rustc keys its incremental cache the same
-/// way, by the compiler's version string.
-fn published_build_id() -> u64 {
-    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
-    let mut h = FNV_START;
-    fnv(&mut h, b"published ".iter().copied().chain(version.bytes()));
+    // Entry glue is compiler code now held in an included HD source file.
+    // Its changes must invalidate checked/link entries just as Rust changes do.
+    fnv(&mut h, include_bytes!("src/rt_entry.hd").iter().copied());
     h
 }
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in entries.flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            sources(&p, out);
-        } else if p.extension().is_some_and(|x| x == "rs")
-            || p.file_name().is_some_and(|n| n == "Cargo.toml")
-        {
-            out.push(p);
+    let mut pending = vec![dir.to_owned()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                pending.push(p);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                || p.file_name().is_some_and(|n| n == "Cargo.toml")
+            {
+                out.push(p);
+            }
         }
     }
 }

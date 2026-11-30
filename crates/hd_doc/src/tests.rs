@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use hd_cache::MemoryStore;
 use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
-use hd_project::MemorySources;
+use hd_project::{MemorySources, SourceSet};
 use hd_sched::SerialOrder;
 
 use super::{DocFile, Module, Named, Package, lookup, page_stem, render, summary};
@@ -83,6 +83,7 @@ fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
     }
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -98,15 +99,25 @@ fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
     (out.ifaces, out.scopes)
 }
 
-/// The standard library's modules, from the embedded `lib/std`.
-fn std_modules() -> Vec<(String, &'static str)> {
-    hd_driver::STD_FILES
-        .iter()
-        .filter_map(|(path, text)| Some((path.strip_suffix(".hd")?.replace('/', "."), *text)))
+/// The distributed standard library, read as the compiler reads it.
+fn std_modules() -> Vec<(String, Arc<str>)> {
+    let sources = hd_testkit::std_library();
+    sources
+        .list()
+        .into_iter()
+        .filter_map(|entry| {
+            if entry.path == hd_driver::ENTRY_PATH {
+                return None;
+            }
+            Some((
+                entry.path.strip_suffix(".hd")?.replace('/', "."),
+                sources.text(&entry.path)?,
+            ))
+        })
         .collect()
 }
 
-fn std_of<'a>(names: &'a [(String, &'static str)]) -> Vec<Module<'a>> {
+fn std_of(names: &[(String, Arc<str>)]) -> Vec<Module<'_>> {
     names
         .iter()
         .map(|(path, text)| Module { path, text })

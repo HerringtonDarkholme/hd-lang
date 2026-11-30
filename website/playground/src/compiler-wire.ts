@@ -37,6 +37,7 @@ export const STATUS = { ok: 0, errors: 1, malformed: 2 } as const;
 export interface CompilerExports {
   readonly memory: WebAssembly.Memory;
   hd_input(len: number): number;
+  hd_std(): number;
   hd_compile(): number;
   hd_output(kind: number): number;
   hd_output_len(kind: number): number;

@@ -1823,6 +1823,7 @@ mod tests {
         let store = hd_cache::DeferredStore::new(crate::disk_store());
         let clock = crate::Wall(std::time::Instant::now());
         let host = hd_driver::Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &program.sources,
             store: &store,

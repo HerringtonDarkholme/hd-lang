@@ -74,15 +74,17 @@ mod report;
 mod rows;
 mod skims;
 mod stamps;
+mod stdlib;
 #[cfg(feature = "testing")]
 pub mod testing;
 mod texts;
+pub use stdlib::StandardLibrary;
 mod unit_decls;
 pub mod work;
 pub use hd_base::lines::count_indexed_bytes;
 pub use texts::Texts;
 
-include!(concat!(env!("OUT_DIR"), "/std_files.rs"));
+include!(concat!(env!("OUT_DIR"), "/std_manifest.rs"));
 
 /// The module of the entry and test-case result glue ([`RT_SOURCE`]).
 pub const ENTRY_MODULE: &str = hd_resolve::known::ENTRY_MODULE;
@@ -93,49 +95,6 @@ const ENTRY_STATUS_FNS: [&str; 3] = ["entry_status", "entry_status_error", "entr
 /// The virtual file of [`ENTRY_MODULE`]: a unit of its own under `rt/`,
 /// so the runtime unit `rt/` uses none of the std modules it uses.
 pub const ENTRY_PATH: &str = "rt/entry/mod.hd";
-
-/// The std sources every run reads: `lib/std` as embedded at build time,
-/// plus the virtual [`ENTRY_PATH`] of `std.rt.entry`.
-#[must_use]
-pub fn std_sources() -> MemorySources {
-    let mut s = MemorySources::default();
-    for (path, text) in STD_FILES {
-        s.insert(path, text);
-    }
-    s.insert(ENTRY_PATH, RT_SOURCE);
-    s
-}
-
-/// The embedded std, made once per process: [`std_sources`], each file's
-/// text and the set's hash. Its files are part of the binary, so no later
-/// run reads, converts or hashes them again (#49).
-struct EmbeddedStd {
-    sources: MemorySources,
-    texts: HashMap<String, Arc<str>>,
-    hash: Hash128,
-}
-
-fn embedded_std() -> &'static EmbeddedStd {
-    static STD: OnceLock<EmbeddedStd> = OnceLock::new();
-    STD.get_or_init(|| {
-        let sources = std_sources();
-        let texts = sources
-            .list()
-            .into_iter()
-            .map(|e| {
-                let b = sources.read(&e.path).unwrap_or_else(|| Arc::from(&b""[..]));
-                let text = Arc::from(String::from_utf8_lossy(&b));
-                (e.path, text)
-            })
-            .collect();
-        let hash = sources_hash(&sources, None);
-        EmbeddedStd {
-            sources,
-            texts,
-            hash,
-        }
-    })
-}
 
 /// `std.rt.entry`: the hd the compiler roots after an entry point or a test case
 /// returns (module.entry.exit-report, module.testing.passes): the status
@@ -151,35 +110,7 @@ fn embedded_std() -> &'static EmbeddedStd {
 /// whose trait has a `&self` or `&mut self` method
 /// (req.ref.host.reference-values); the driver roots one instance per such
 /// key of an entry row. It is compiler-supplied, like `std.core`.
-pub const RT_SOURCE: &str = r#"# std.rt.entry: the entry and test-case result functions (hd_driver::RT_SOURCE).
-use std.format.{Display}
-use std.process.Termination
-use std.error.{Error, report_of}
-
-fn entry_status[T < Termination](result: T) -> u8:
-    u8(result.report())
-
-fn entry_status_error[T < Termination, E < Error](result: Result[T, E]) -> u8:
-    match result:
-        .Ok(value) => u8(value.report())
-        .Err(error) =>
-            entry_write(report_of(&error).to_string())
-            1
-
-fn entry_status_dyn_ref[T < Termination](result: Result[T, *dyn Error]) -> u8:
-    match result:
-        .Ok(value) => u8(value.report())
-        .Err(error) =>
-            entry_write(report_of(error).to_string())
-            1
-
-fn host_provider[T < 'static](provider: T) -> *mut T:
-    box(provider)
-
-@intrinsic("entry_write")
-fn entry_write(text: string) -> void:
-    panic("intrinsic")
-"#;
+pub const RT_SOURCE: &str = include_str!("rt_entry.hd");
 
 /// The modules the compiler roots after an entry or a test case, whatever
 /// the program uses: [`ENTRY_MODULE`] (`RT_SOURCE`) and the runtime
@@ -331,6 +262,8 @@ type ForkedBody = (StageResult<Body>, DiagBuf, hd_check::fork::BodyLeft);
 
 /// What the caller supplies.
 pub struct Host<'a> {
+    /// The installed std source tree or browser bundle, supplied by the host.
+    pub std: &'a StandardLibrary,
     /// Item paths whose checked bodies the output renders (golden tests),
     /// and, when collection reads them, the bodies after the ownership
     /// passes ([`Output::own_text`]); a path ending in `*` renders every
@@ -753,27 +686,6 @@ impl Output {
             .and_then(|_| self.files.get(s.file.idx()).cloned())
             .unwrap_or_default()
     }
-}
-
-/// Whether a top-level function header declares `main` or `main!`, and if
-/// so whether it is `pub`. The header is read as tokens, so spacing and
-/// comments between `pub`, `fn` and the name do not matter.
-fn main_visibility(header: &str) -> Option<bool> {
-    let lexed = hd_syntax::lex(header.as_bytes());
-    let t = &lexed.tokens;
-    let kinds = &t.kind;
-    let public = kinds.first() == Some(&hd_syntax::TokenKind::KwPub);
-    let at = usize::from(public);
-    let named_main = kinds.get(at) == Some(&hd_syntax::TokenKind::KwFn)
-        && kinds.get(at + 1) == Some(&hd_syntax::TokenKind::Ident)
-        && header.get(t.start[at + 1] as usize..t.end[at + 1] as usize) == Some("main");
-    let after = at + 2 + usize::from(kinds.get(at + 2) == Some(&hd_syntax::TokenKind::Bang));
-    (named_main
-        && matches!(
-            kinds.get(after),
-            Some(hd_syntax::TokenKind::LParen | hd_syntax::TokenKind::LBracket)
-        ))
-    .then_some(public)
 }
 
 struct SkimOut {
@@ -2724,7 +2636,7 @@ fn package_ins<'a>(
     host: &Host<'a>,
     package: &'a str,
     packages: &'a Packages<'_>,
-    std: &'a MemorySources,
+    std: &'a dyn SourceSet,
 ) -> Vec<PackageIn<'a>> {
     let std_in = PackageIn {
         name: "std",
@@ -2777,8 +2689,8 @@ pub fn result_key(
         return None;
     }
     let _span = phase("result key");
-    let e = embedded_std();
-    let ins = package_ins(host, package, packages, &e.sources);
+    let e = host.std;
+    let ins = package_ins(host, package, packages, e);
     let mut table = ModuleTable::discover_all(&ins);
     let toolchain = toolchain_key(
         COMPILER,
@@ -2786,7 +2698,7 @@ pub fn result_key(
         &format!("a1=bounded;std={:032x}", e.hash.0),
     );
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let texts = Texts::lazy(&table.sources, &sets, None);
+    let texts = Texts::lazy(&table.sources, &sets);
     stamps::resolve(
         &mut table,
         &sets,
@@ -2890,11 +2802,11 @@ fn build_packages_inner(
     goal: &Goal,
     analysis: Option<analysis::Sink<'_>>,
 ) -> Output {
-    // The embedded std, or the root package's own when it is std.
-    let embedded = (package != "std").then(embedded_std);
+    // The host-supplied std, or the root package itself when it is std.
+    let supplied_std = (package != "std").then_some(host.std);
     let root_std;
-    let std: &MemorySources = if let Some(e) = embedded {
-        &e.sources
+    let std: &dyn SourceSet = if let Some(e) = supplied_std {
+        e
     } else {
         root_std = with_entry(host.sources);
         &root_std
@@ -2911,14 +2823,9 @@ fn build_packages_inner(
     // skim from its set's last-run record and reads no text it does not
     // check (`crates/hd_cache/DESIGN.md` §5.5).
     let sets: Vec<&dyn SourceSet> = ins.iter().map(|p| p.sources).collect();
-    let lazy = Texts::lazy(
-        &table.sources,
-        &sets,
-        embedded.map(|e| (ins.len() - 1, &e.texts)),
-    )
-    .with_read(read);
+    let lazy = Texts::lazy(&table.sources, &sets).with_read(read);
     let mut text = |m: usize| -> Arc<str> { Arc::clone(&lazy[m]) };
-    let std_hash = embedded.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
+    let std_hash = supplied_std.map_or_else(|| sources_hash(std, packages.std_leaf), |e| e.hash);
     let toolchain = toolchain_key(
         COMPILER,
         TARGET,
@@ -2962,17 +2869,16 @@ fn build_packages_inner(
     }
     drop(stored);
     let setup = phase("run setup");
-    // Std's skims come from the toolchain's entry, unless std is the root
-    // package, whose files are the user's.
+    // Every stamped source set, including std, uses the same lazy skim record.
     let identities: Vec<Option<(Hash128, bool)>> = sets
         .iter()
-        .map(|s| s.identity().map(|id| (id, s.partial())))
+        .map(|source| source.identity().map(|id| (id, source.partial())))
         .collect();
     let files = skims::FileSkims::new(
         host.store,
         toolchain,
-        (package != "std").then(|| skims::StdSkims::new(host.store, toolchain)),
-        &identities,
+        (package != "std").then_some(ins.len() - 1),
+        &sets,
         table.modules.len(),
     );
     let repl_inputs = ReplInputs::new(
@@ -3305,11 +3211,11 @@ fn build_packages_inner(
         let mut skims = Vec::new();
         for (file, i) in (0u32..).zip(0..n) {
             skims.push(g.add(TaskKind::Skim(file), &[]));
-            // The embedded std always parses, so analysis parses it only
+            // The supplied std always parses, so analysis parses it only
             // where a later stage reads it (`parse_of`).
-            let embedded_std = embedded.is_some()
+            let supplied_std = supplied_std.is_some()
                 && usize::from(run.table.modules[i].package) + 1 == run.table.packages.len();
-            if matches!(goal, Goal::Analyze | Goal::CheckTests) && !embedded_std {
+            if matches!(goal, Goal::Analyze | Goal::CheckTests) && !supplied_std {
                 g.add(TaskKind::Parse(file), &[]);
             }
         }
@@ -3989,18 +3895,12 @@ fn one_package(package: &str, sources: &dyn SourceSet) -> ModuleTable {
 /// last-run record under the toolchain a run with that root package has.
 fn package_skims<'a>(
     store: &'a dyn CacheStore,
-    sources: &dyn SourceSet,
+    sources: &'a dyn SourceSet,
     table: &ModuleTable,
 ) -> skims::FileSkims<'a> {
-    let std = embedded_std().hash;
+    let std = STD_HASH;
     let toolchain = toolchain_key(COMPILER, TARGET, &format!("a1=bounded;std={:032x}", std.0));
-    skims::FileSkims::new(
-        store,
-        toolchain,
-        None,
-        &[sources.identity().map(|id| (id, sources.partial()))],
-        table.modules.len(),
-    )
+    skims::FileSkims::new(store, toolchain, None, &[sources], table.modules.len())
 }
 
 /// The text of `path` in `sources`, empty when it cannot be read.
@@ -4015,9 +3915,14 @@ fn read_text(sources: &dyn SourceSet, path: &str) -> Arc<str> {
 
 /// Runs every stage of the design over one package and counts how far
 /// each gets (the same driver as `build`, in analysis mode).
-pub fn analyze_package(package: &str, sources: &dyn SourceSet) -> PipelineReport {
+pub fn analyze_package(
+    package: &str,
+    sources: &dyn SourceSet,
+    std: &StandardLibrary,
+) -> PipelineReport {
     let store = MemoryStore::default();
     let host = Host {
+        std,
         render_tir: &[],
         sources,
         store: &store,
@@ -4372,8 +4277,7 @@ impl Run<'_> {
 
     fn skim_now(&self, m: usize) -> SkimOut {
         // Unread REPL modules have placeholder text, not a different
-        // version of their file. Keep its skim local: FileSkims::finish
-        // must publish the real embedded text for every unread std file.
+        // version of their file. Keep placeholder skims out of source-set records.
         let file = if self.reached.as_ref().is_some_and(|reached| !reached[m]) {
             Arc::new(skims::FileSkim::of(&self.texts[m]))
         } else {
@@ -6249,7 +6153,7 @@ impl Run<'_> {
             &[],
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(import_hints::index),
+            hd_resolve::iface::ImportHints::Lazy(self.host.std),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -7566,7 +7470,7 @@ impl Run<'_> {
             &own,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(import_hints::index),
+            hd_resolve::iface::ImportHints::Lazy(self.host.std),
         );
         let names = self.names();
         // A rendered body's fields by name (`hd_check::render`).
@@ -9092,7 +8996,7 @@ impl Run<'_> {
             &items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(import_hints::index),
+            hd_resolve::iface::ImportHints::Lazy(self.host.std),
         );
         let (universe, extra) = self.context_universe(&context);
         let arity = |d: DefId| lookup.item(d).map_or(0, |i| i.generics.len());
@@ -9157,7 +9061,7 @@ impl Run<'_> {
             &tmod.items,
             &context,
             &self.iface_index,
-            hd_resolve::iface::ImportHints::Lazy(import_hints::index),
+            hd_resolve::iface::ImportHints::Lazy(self.host.std),
         );
         let own_impls: Vec<&Item> = tmod
             .items
@@ -12964,7 +12868,7 @@ impl TuplePlans for Run<'_> {
 
 impl hd_resolve::World for Run<'_> {
     fn import_hints(&self) -> hd_resolve::iface::ImportHints<'_> {
-        hd_resolve::iface::ImportHints::Lazy(import_hints::index)
+        hd_resolve::iface::ImportHints::Lazy(self.host.std)
     }
     fn module_path_node(&self, module: PathId) -> Option<&str> {
         self.module_nodes

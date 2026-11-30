@@ -1,11 +1,12 @@
 //! The playground compiler's wasm exports (`crates/hd_web/DESIGN.md` §3.1).
 //!
-//! Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): these four
+//! Owner decision 2026-10-12 (`crates/hd_web/DESIGN.md` §6, Q1): these
 //! hand-written exports carry `#[unsafe(no_mangle)]`, and this module is
 //! the only place in the crate where `unsafe_code` is allowed. There are no
 //! `unsafe` blocks and no raw-pointer dereferences: every buffer is a `Vec`
 //! the crate owns, and JS reads and writes it through the exported memory.
 //!
+//! First copy the matching std bundle with `hd_input` and call `hd_std`.
 //! A compile from JS:
 //!
 //! 1. `p = hd_input(len)` sizes the request buffer; JS writes `len` request
@@ -26,7 +27,7 @@ use crate::Session;
 use crate::wire;
 
 struct State {
-    session: Session,
+    session: Option<Session>,
     input: Vec<u8>,
     json: Vec<u8>,
     wasm: Vec<u8>,
@@ -56,7 +57,7 @@ impl Default for State {
     fn default() -> Self {
         hd_syntax::set_nfc_normalizer(normalize_nfc);
         Self {
-            session: Session::new(),
+            session: None,
             input: Vec::new(),
             json: Vec::new(),
             wasm: Vec::new(),
@@ -79,6 +80,30 @@ pub extern "C" fn hd_input(len: usize) -> *mut u8 {
     })
 }
 
+/// Initializes this worker from its separately fetched std bundle. The host
+/// writes it with hd_input; no compiler request can run before this succeeds.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_std() -> u32 {
+    STATE.with_borrow_mut(|state| {
+        if state.session.is_some() {
+            state.json = b"{\"error\":\"std is already initialized\"}".to_vec();
+            return 2;
+        }
+        match hd_driver::StandardLibrary::from_bundle(&state.input, hd_driver::BROWSER_STD_HASH) {
+            Ok(std) => {
+                state.session = Some(Session::new(std));
+                state.input = Vec::new();
+                state.json.clear();
+                0
+            }
+            Err(error) => {
+                state.json = format!("{{\"error\":{}}}", hd_diag::quote(&error)).into_bytes();
+                2
+            }
+        }
+    })
+}
+
 /// Compiles the request buffer; the status is `wire::STATUS_*`.
 #[unsafe(no_mangle)]
 pub extern "C" fn hd_compile() -> u32 {
@@ -89,6 +114,11 @@ pub extern "C" fn hd_compile() -> u32 {
             json,
             wasm,
         } = s;
+        let Some(session) = session else {
+            *json = b"{\"error\":\"supply a matching std bundle before compiling\"}".to_vec();
+            wasm.clear();
+            return 2;
+        };
         let response = wire::respond(session, input);
         *json = response.json.into_bytes();
         *wasm = response.wasm;

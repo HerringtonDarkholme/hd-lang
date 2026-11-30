@@ -21,6 +21,7 @@ fn checked(source: &str, store: &MemoryStore, collect: bool, executor: Executor)
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store,

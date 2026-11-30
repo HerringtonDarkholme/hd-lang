@@ -48,6 +48,7 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { stdBuildOutput, writeStdAsset } from "./std-assets.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET_DIR = process.env.CARGO_TARGET_DIR
@@ -418,7 +419,9 @@ function recordAttribution(
 }
 
 function build() {
+  mkdirSync(TARGET_DIR, { recursive: true });
   for (const crate of ["hd_web", "hd_wat"]) {
+    const log = join(TARGET_DIR, `${crate}-web-build.jsonl`);
     const reportDir = crate === "hd_web" ? process.env.HD_WEB_SIZE_REPORT : undefined;
     if (reportDir) {
       mkdirSync(resolve(root, reportDir), { recursive: true });
@@ -428,32 +431,38 @@ function build() {
     const mapDir = reportDir ? mkdtempSync(join(resolve(root, reportDir), ".link-")) : undefined;
     const mapPath = mapDir ? join(mapDir, "hd_web.map") : undefined;
     try {
-      // cost: two fixed crates, one cargo process each, once per build.
-      execFileSync(
-        "cargo",
-        [
-          "rustc",
-          "-j",
-          "2",
-          "-p",
-          crate,
-          "--lib",
-          // The manifest also requests rlib for native tests. A combined
-          // rlib/cdylib build silently disables the web profile's requested LTO.
-          "--crate-type",
-          "cdylib",
-          "--target",
-          "wasm32-unknown-unknown",
-          "--profile",
-          "web",
-          "--",
-          "-C",
-          "link-arg=--compress-relocations",
-          ...(crate === "hd_web" ? ["-C", `link-arg=-zstack-size=${COMPILER_STACK}`] : []),
-          ...(mapPath ? ["-C", `link-arg=-Map=${mapPath}`] : []),
-        ],
-        { cwd: root, stdio: "inherit", timeout: 15 * 60_000 },
-      );
+      const outputLog = openSync(log, "w");
+      try {
+        // cost: two fixed crates, one cargo process each, once per build.
+        execFileSync(
+          "cargo",
+          [
+            "rustc",
+            "-j",
+            "2",
+            "-p",
+            crate,
+            "--lib",
+            // The manifest also requests rlib for native tests. A combined
+            // rlib/cdylib build silently disables the web profile's requested LTO.
+            "--crate-type",
+            "cdylib",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--profile",
+            "web",
+            "--message-format=json-render-diagnostics",
+            "--",
+            "-C",
+            "link-arg=--compress-relocations",
+            ...(crate === "hd_web" ? ["-C", `link-arg=-zstack-size=${COMPILER_STACK}`] : []),
+            ...(mapPath ? ["-C", `link-arg=-Map=${mapPath}`] : []),
+          ],
+          { cwd: root, stdio: ["ignore", outputLog, "inherit"], timeout: 15 * 60_000 },
+        );
+      } finally {
+        closeSync(outputLog);
+      }
       mkdirSync(dirname(COMPILER_WASM), { recursive: true });
       const output = crate === "hd_web" ? COMPILER_WASM : WAT_WASM;
       const linked = join(TARGET_DIR, "wasm32-unknown-unknown", "web", `${crate}.wasm`);
@@ -465,6 +474,11 @@ function build() {
       }
       const size = sizes(output);
       report(`${crate}.wasm`, size);
+      if (crate === "hd_web") {
+        const stdOutput = stdBuildOutput(readFileSync(log, "utf8"));
+        const asset = writeStdAsset(join(stdOutput, "hd-std.bundle"));
+        report("browser std bundle", sizes(asset));
+      }
       if (mapPath && reportDir) {
         // LLD's map describes the linked module. Binaryen changes its function
         // numbering and bodies; keep that attribution separate from download size.

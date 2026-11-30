@@ -128,6 +128,7 @@ fn compiled_maps_refresh_only_on_empty_transitions_and_replay_seeds()
     sources.insert("main.hd", include_str!("map_seed_runtime.hd"));
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,

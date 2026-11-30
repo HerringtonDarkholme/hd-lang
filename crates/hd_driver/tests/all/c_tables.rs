@@ -41,6 +41,7 @@ fn check(level: hd_driver::OptLevel, build_profile: hd_driver::BuildProfile) {
     let store = crate::warm_store();
     let out = hd_driver::build_packages(
         &Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

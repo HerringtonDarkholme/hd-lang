@@ -31,6 +31,7 @@ fn main() {
             &std::fs::read_to_string(&program).expect("program source"),
         );
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

@@ -28,6 +28,7 @@ fn a_chain_of_six_thousand_links_checks_on_the_pool() {
     src.insert("main.hd", &program(6_000));
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -52,6 +53,7 @@ fn a_chain_of_ten_thousand_links_checks_formats_and_builds() {
     src.insert("main.hd", &text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -82,6 +84,7 @@ fn a_chain_of_ten_thousand_and_one_links_is_too_deep() {
     src.insert("main.hd", &program(10_001));
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -107,6 +110,7 @@ fn checks_formats_builds(text: String, build_it: bool) {
     src.insert("main.hd", &text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -146,6 +150,7 @@ fn power_chain_liveness_work_is_near_linear() {
                 src.insert("main.hd", &text);
                 let store = crate::warm_store();
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     render_tir: &[],
                     sources: &src,
                     store: &store,
@@ -212,6 +217,7 @@ fn a_prefix_or_power_chain_one_past_the_limit_is_too_deep() {
         src.insert("main.hd", &with_main("u32", &body));
         let store = crate::warm_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &store,
@@ -239,6 +245,7 @@ fn prefix_chain_checking_work_is_linear() {
                 src.insert("main.hd", &text);
                 let store = crate::warm_store();
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     render_tir: &[],
                     sources: &src,
                     store: &store,

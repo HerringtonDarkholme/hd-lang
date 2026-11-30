@@ -1,109 +1,91 @@
-use crate::strip_comments_src::{strip_all_comments, strip_plain_comments};
+use crate::strip_comments_src::strip_browser_source;
 
 mod tests {
-    use super::{strip_all_comments, strip_plain_comments};
-    use hd_driver::{STD_FILES, STD_FILES_WITH_DOCS, STD_FILES_WITHOUT_DOCS};
-    use hd_syntax::lex;
-    use std::path::Path;
+    use super::strip_browser_source;
+    use hd_project::SourceSet;
 
-    /// Every token's kind and text, then every comment's kind and text, then
-    /// the diagnostics' count: all that the compiler and `hd doc` read.
-    #[derive(Debug, PartialEq)]
-    struct Reading {
-        tokens: Vec<(u8, String)>,
-        docs: Vec<(u8, String)>,
-        diagnostics: usize,
-        lines: usize,
+    fn line_count(source: &str) -> usize {
+        hd_syntax::lex(source.as_bytes()).tokens.line_start.len()
     }
 
-    fn reading(source: &str) -> Reading {
-        let lexed = lex(source.as_bytes());
-        let t = &lexed.tokens;
-        let tokens = (0..t.len())
-            .map(|i| {
-                (
-                    t.kind[i] as u8,
-                    source[t.start[i] as usize..t.end[i] as usize].to_owned(),
-                )
-            })
-            .collect();
-        let docs = (0..t.com_kind.len())
-            .filter(|&i| t.com_kind[i] != hd_syntax::CommentKind::Plain)
-            .map(|i| {
-                (
-                    t.com_kind[i] as u8,
-                    source[t.com_start[i] as usize..t.com_end[i] as usize].to_owned(),
-                )
-            })
-            .collect();
-        Reading {
-            tokens,
-            docs,
-            diagnostics: lexed.diagnostics.len(),
-            lines: t.line_start.len(),
+    type NormalToken = (u8, String, (usize, usize));
+
+    /// Independent oracle: normal declarations retain token text, kind and
+    /// line/column. The parser supplies the declaration boundary, not the
+    /// build-time remover's merged spans. Each parse shares one line index.
+    fn normal_tokens(source: &str) -> Result<Vec<NormalToken>, String> {
+        let parsed = hd_syntax::parse(source.as_bytes());
+        if !parsed.diagnostics.is_empty() {
+            return Err(format!("{:#?}", parsed.diagnostics));
         }
-    }
-
-    #[test]
-    fn strings_keep_their_hash() {
-        let src = "let a = \"x # y\"  # note\nlet b = r\"a # b ${f(\"#\")} # c\" # t\nlet c = \"v {1 # w\n}\"\n## doc\n# plain\n  # indented\n";
-        let out = strip_plain_comments(src);
-        assert_eq!(
-            out,
-            "let a = \"x # y\"\nlet b = r\"a # b ${f(\"#\")} # c\"\nlet c = \"v {1 # w\n}\"\n## doc\n\n\n"
-        );
-        assert_eq!(reading(src).tokens, reading(&out).tokens);
-    }
-
-    #[test]
-    fn std_embeds_without_plain_comments_and_lexes_the_same() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std");
-        assert!(!STD_FILES.is_empty());
-        let mut shrunk = 0;
-        for (rel, embedded) in STD_FILES {
-            let original = std::fs::read_to_string(root.join(rel)).expect("std file");
-            assert_eq!(*embedded, strip_plain_comments(&original), "{rel}");
-            assert_eq!(reading(&original), reading(embedded), "{rel}");
-            assert_eq!(original.lines().count(), embedded.lines().count(), "{rel}");
-            for (before, after) in original.lines().zip(embedded.lines()) {
-                if before != after {
-                    assert_eq!(after, after.trim_end(), "{rel}: {before:?}");
-                }
+        let mut out = Vec::new();
+        for node in parsed.tree.root().children() {
+            if node.kind() == hd_syntax::SyntaxKind::TestsBlock {
+                continue;
             }
-            shrunk += original.len() - embedded.len();
+            for token in node.first_token().idx()..=node.last_token().idx() {
+                let start = parsed.tokens.start[token] as usize;
+                let end = parsed.tokens.end[token] as usize;
+                out.push((
+                    parsed.tokens.kind[token] as u8,
+                    source[start..end].to_owned(),
+                    parsed.line_column(source, start),
+                ));
+            }
         }
-        assert!(shrunk > 50_000, "plain comments should be stripped");
+        Ok(out)
     }
 
     #[test]
-    fn all_comments_go_and_lines_stay() {
-        let src = "## doc\nlet a = \"## s\"  ## tail\n# plain\n";
-        assert_eq!(strip_all_comments(src), "\nlet a = \"## s\"\n\n");
+    fn browser_omits_only_real_test_blocks_and_preserves_normal_token_positions()
+    -> Result<(), String> {
+        let source = include_str!("strip_comments.hd");
+        for newline in ["\n", "\r\n"] {
+            let source = source.replace('\n', newline);
+            let out = strip_browser_source(&source).map_err(|d| format!("{d:?}"))?;
+            assert_eq!(normal_tokens(&source)?, normal_tokens(&out)?);
+            assert_eq!(line_count(&source), line_count(&out));
+            assert!(!out.contains("private test"));
+            assert!(!out.contains("nested comment"));
+            assert!(out.contains("é # tests:"));
+            assert!(out.contains("still here"));
+        }
+        Ok(())
     }
 
     #[test]
-    fn web_embed_has_no_doc_comments_and_native_keeps_them() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../lib/std");
-        assert_eq!(STD_FILES_WITH_DOCS.len(), STD_FILES_WITHOUT_DOCS.len());
-        // This test builds natively, which embeds the copy with docs.
-        assert_eq!(STD_FILES, STD_FILES_WITH_DOCS);
-        let mut docs = 0;
-        for ((rel, with), (rel2, without)) in STD_FILES_WITH_DOCS.iter().zip(STD_FILES_WITHOUT_DOCS)
-        {
-            assert_eq!(rel, rel2);
-            let original = std::fs::read_to_string(root.join(rel)).expect("std file");
-            assert_eq!(*with, strip_plain_comments(&original), "{rel}");
-            assert_eq!(*without, strip_all_comments(&original), "{rel}");
+    fn browser_std_retains_every_normal_token_in_every_file() -> Result<(), String> {
+        let mut removed = 0;
+        let sources = hd_testkit::std_library();
+        for file in sources.list() {
+            let path = file.path;
+            if path == hd_driver::ENTRY_PATH {
+                continue;
+            }
+            let bytes = sources
+                .read(&path)
+                .ok_or_else(|| format!("missing {path}"))?;
+            let source = std::str::from_utf8(&bytes).map_err(|e| e.to_string())?;
+            let out = strip_browser_source(source).map_err(|d| format!("{path}: {d:?}"))?;
+            assert_eq!(normal_tokens(source)?, normal_tokens(&out)?, "{path}");
+            assert_eq!(line_count(source), line_count(&out), "{path}");
+            let parsed = hd_syntax::parse(out.as_bytes());
             assert!(
-                !without.lines().any(|l| l.trim_start().starts_with('#')),
-                "{rel}: web embed has a comment line"
+                parsed
+                    .tree
+                    .root()
+                    .children()
+                    .all(|node| node.kind() != hd_syntax::SyntaxKind::TestsBlock),
+                "{path}"
             );
-            assert_eq!(with.lines().count(), without.lines().count(), "{rel}");
-            docs += with
-                .lines()
-                .filter(|l| l.trim_start().starts_with("##"))
-                .count();
+            removed += source.len() - out.len();
         }
-        assert!(docs > 1000, "native embed keeps doc comments: {docs}");
+        assert!(removed > 0, "std's own test data is absent");
+        Ok(())
+    }
+
+    #[test]
+    fn browser_reports_bad_source_without_stripping_a_recovered_tree() {
+        assert!(strip_browser_source("pub fn broken(\n").is_err());
     }
 }

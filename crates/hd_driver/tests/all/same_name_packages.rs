@@ -35,6 +35,7 @@ fn root(main: &str) -> MemorySources {
 /// `app` with `deps`, each by its key, name `money` and identity.
 fn run(store: &MemoryStore, main: &MemorySources, deps: &[(&str, &str, &MemorySources)]) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: main,
         store,

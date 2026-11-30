@@ -3,7 +3,7 @@
 //! intrinsic's shape (`trait.impl.intrinsic.shape`) is the stage case
 //! `tests/cases/diagnostics/a-frame-intrinsic-without-its-task-list-is-an-invalid-intrinsic`.
 
-use hd_driver::{Executor, Goal, Host, NoClock, std_sources};
+use hd_driver::{Executor, Goal, Host, NoClock};
 use hd_sched::SerialOrder;
 
 #[test]
@@ -19,6 +19,7 @@ fn homogeneous_all_frame_keeps_typed_and_counted_results() {
     );
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -78,3 +79,5 @@ fn homogeneous_all_frame_keeps_typed_and_counted_results() {
         }
     }
 }
+
+use hd_testkit::std_sources;

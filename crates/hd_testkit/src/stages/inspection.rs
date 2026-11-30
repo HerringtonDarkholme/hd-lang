@@ -50,7 +50,7 @@ pub(super) fn forget() {
 fn fresh(p: &super::Program, at: super::Build) -> Output {
     let mut sources = p.sources();
     if at.std {
-        sources = hd_driver::std_sources();
+        sources = crate::std_sources();
         sources.insert(super::own::STD_CASE, &p.text);
     }
     let (package, render_tir): (_, &[&str]) = if at.std {
@@ -59,6 +59,7 @@ fn fresh(p: &super::Program, at: super::Build) -> Output {
         ("app", &["app/*"])
     };
     let host = Host {
+        std: crate::std_library(),
         sources: &sources,
         store: super::shared_store(),
         render_tir,

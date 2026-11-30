@@ -33,6 +33,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
 
 fn build_in(store: &MemoryStore, src: &MemorySources) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: src,
         store,

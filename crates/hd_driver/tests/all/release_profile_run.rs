@@ -27,6 +27,7 @@ fn build_in(
     profile: BuildProfile,
 ) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: src,
         store,

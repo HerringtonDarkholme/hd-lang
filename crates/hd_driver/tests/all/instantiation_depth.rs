@@ -18,6 +18,7 @@ fn run_in(store: &MemoryStore, executor: Executor, text: &str, goal: &Goal) -> O
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,
@@ -206,6 +207,7 @@ fn check_unit_cycle(store: &MemoryStore, a: &str, b: &str, order: SerialOrder) -
     src.insert("a.hd", a);
     src.insert("b.hd", b);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,
@@ -353,6 +355,7 @@ fn the_ownership_walk_stops_at_the_depth_limit_in_each_profile() {
         let mut src = MemorySources::default();
         src.insert("main.hd", text);
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &MemoryStore::default(),

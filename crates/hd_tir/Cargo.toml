@@ -1,12 +1,13 @@
 [package]
 name = "hd_tir"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "TIR: the typed IR in columns, its builder, verifier, printer and wire form (hd compiler internals, no stable API; install `hd-lang`)"
+description = "TIR: the typed IR in columns, its builder, verifier, printer and wire form (hd compiler internals, no stable API; use the native release archive)"
 
 [features]
 test-utils = []

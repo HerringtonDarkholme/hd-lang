@@ -7,7 +7,6 @@
 
 use std::sync::{Arc, OnceLock};
 
-use hd_base::HashMap;
 use hd_base::lines::LineIndex;
 use hd_project::SourceSet;
 
@@ -18,8 +17,6 @@ enum Origin<'a> {
     Set(&'a dyn SourceSet),
     /// A handle that outlives the run (`SourceSet::detach`).
     Detached(Arc<dyn SourceSet + Send>),
-    /// The embedded std, whose texts are made once per process.
-    Embedded(&'static HashMap<String, Arc<str>>),
     /// None: the text of a module the run did not read is unknown.
     Gone,
 }
@@ -44,21 +41,9 @@ pub(crate) fn empty() -> &'static Arc<str> {
 }
 
 impl<'a> Texts<'a> {
-    /// Texts read through `sets` (by package; `None` for the embedded
-    /// std, whose texts are `embedded`).
-    pub(crate) fn lazy(
-        sources: &[(u16, String)],
-        sets: &[&'a dyn SourceSet],
-        embedded: Option<(usize, &'static HashMap<String, Arc<str>>)>,
-    ) -> Self {
-        let from = sets
-            .iter()
-            .enumerate()
-            .map(|(i, s)| match embedded {
-                Some((at, texts)) if at == i => Origin::Embedded(texts),
-                _ => Origin::Set(*s),
-            })
-            .collect();
+    /// Texts read lazily through their supplied package source sets.
+    pub(crate) fn lazy(sources: &[(u16, String)], sets: &[&'a dyn SourceSet]) -> Self {
+        let from = sets.iter().map(|s| Origin::Set(*s)).collect();
         Texts {
             cells: sources.iter().map(|_| OnceLock::new()).collect(),
             lines: sources.iter().map(|_| OnceLock::new()).collect(),
@@ -102,7 +87,6 @@ impl<'a> Texts<'a> {
             .map(|f| match f {
                 Origin::Set(s) => s.detach().map_or(Origin::Gone, Origin::Detached),
                 Origin::Detached(s) => Origin::Detached(Arc::clone(s)),
-                Origin::Embedded(t) => Origin::Embedded(t),
                 Origin::Gone => Origin::Gone,
             })
             .collect();
@@ -133,17 +117,10 @@ impl<'a> Texts<'a> {
             return Some(t);
         }
         let (package, path) = &self.sources[m];
-        let read = |set: &dyn SourceSet| {
-            Arc::from(
-                set.read(path)
-                    .map(|b| String::from_utf8_lossy(&b).into_owned())
-                    .unwrap_or_default(),
-            )
-        };
+        let read = |set: &dyn SourceSet| set.text(path).unwrap_or_else(|| Arc::clone(empty()));
         let text = match self.from.get(usize::from(*package))? {
             Origin::Set(s) => read(*s),
             Origin::Detached(s) => read(&**s),
-            Origin::Embedded(t) => Arc::clone(t.get(path).unwrap_or_else(|| empty())),
             Origin::Gone => return None,
         };
         Some(cell.get_or_init(|| text))

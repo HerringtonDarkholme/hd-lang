@@ -42,7 +42,7 @@ in each crate's `Cargo.toml`.
 | `hd_wat` | The playground's lazily loaded WAT printer; independent of the compiler | [Playground on Wasm](hd_web/DESIGN.md) |
 | `hd_testkit` | Determinism and incremental-test support, and the `KNOWN_FAILURES.tsv` reader | [Testing the compiler](../docs/compiler/testing-the-compiler.md) |
 | `hd_command` | The `hd` command as a library and the developer `hd` binary: commands, disk sources and cache, Node engine, REPL | [Command flows](hd_command/DESIGN.md) |
-| `hd-lang` | The crate users install: the `hd` binary over `hd_command` with the shipped features | [Publishing](#publishing) |
+| `hd-lang` | Registry retirement notice, with no executable or compiler dependencies | [Publishing](#publishing) |
 
 ## Build And Run
 
@@ -123,27 +123,18 @@ HD_CONFORMANCE_ENGINE=wasmtime cargo test --features wasmtime -p hd_driver --tes
 The version-cut command, binary workflow, draft validation and recovery
 procedure are in [RELEASING.md](../RELEASING.md).
 
-`cargo install hd-lang` builds the `hd-lang` wrapper over `hd_command`.
-It enables `dist`, including Wasmtime, and is outside `default-members`.
-Every published crate shares `[workspace.package].version`; exact
-`=X.Y.Z` internal dependencies name one compiler source set.
+Release archives contain `hd`, `.node-version`, and the original plain
+`lib/std` tree with `hd-std.manifest`. The binary contains no std sources.
+The manifest supplies source hashes and lexical facts generated at build
+time; native commands read only the source files they need. `HD_STD`
+overrides the matching tree; shipped binaries otherwise use `lib/std`
+beside the executable. Developer builds use the checkout and build output.
 
-`scripts/publish-crates.ts` stages packages under `target/publish/`.
-It embeds `lib/std` inside hd_driver and the stripped Node host inside
-hd_command, because registry packages cannot read sibling directories.
-It packages every crate, builds from the unpacked packages, and runs the
-packaged hd on Wasmtime without Node. No source checkout is rewritten.
-
-```sh
-node scripts/publish-crates.ts             # package and verify, without upload
-node scripts/publish-crates.ts --publish   # verify, then upload in dependency order
-```
-
-Publishing requires crates.io authentication. Existing crate versions are
-skipped so interrupted uploads can resume. A first publication can wait
-for crates.io's new-name limit; later releases reuse those crate names.
-The release workflow uses the owner-provided `CARGO_REGISTRY_TOKEN` secret
-and skips registry publication with a notice when it is absent.
+Cargo installation and compiler-library publication are retired. Internal
+crates retain exact version pins but are marked `publish = false`.
+`hd-lang` publishes only a dependency-free retirement notice, with no binary.
+The release workflow publishes that notice with `CARGO_REGISTRY_TOKEN`,
+when provided. Old versions remain available without yanking.
 
 ## Inspection Examples
 

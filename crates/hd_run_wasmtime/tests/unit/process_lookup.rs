@@ -23,6 +23,7 @@ fn lookup_and_every_command_use_explicit_ordered_search() -> Result<(), Box<dyn 
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

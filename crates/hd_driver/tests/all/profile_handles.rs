@@ -39,6 +39,7 @@ fn build_in_mode(
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

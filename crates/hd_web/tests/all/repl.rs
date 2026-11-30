@@ -19,7 +19,7 @@ fn exports(wasm: &[u8]) -> Result<Vec<String>, String> {
 
 /// A started session.
 fn started(files: &[(&str, &str)]) -> Session {
-    let mut s = Session::new();
+    let mut s = Session::new(crate::std_fixture::std().clone());
     let start = s.repl_start(files.iter().copied()).expect("start");
     assert!(errors(&start).is_empty(), "{:?}", errors(&start));
     assert_eq!((start.input, start.wasm.is_none()), (0, true));
@@ -162,7 +162,7 @@ fn a_broken_package_file_stops_only_the_inputs_that_reach_it() {
 
 #[test]
 fn a_request_out_of_turn_is_refused() {
-    let mut s = Session::new();
+    let mut s = Session::new(crate::std_fixture::std().clone());
     assert!(s.repl_input("1\n").is_err());
     assert!(s.repl_outcome(0, ReplOutcome::Joined).is_err());
     s.repl_start(Vec::<(&str, &str)>::new()).expect("start");

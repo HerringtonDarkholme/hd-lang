@@ -46,15 +46,20 @@ that shrink.
 
 ## 2. How Std Reaches the Compiler
 
-std is embedded: `hd_driver/build.rs` `include_str!`s every `lib/std`
-file into `STD_FILES`, and `std_sources()` adds the virtual `rt/entry/mod.hd`. The
-browser build uses the same sources. The worker keeps one
-`MemoryStore` alive, so only its first compile parses std and builds the
-interfaces of the std units a program reaches. A separately fetched
-std asset would gain nothing, since every compile needs std.
+`hd_driver/build.rs` emits a separate browser source bundle. The asset
+builder names it by its SHA-256 and writes `hd-std.json` for consumers.
+Comments, tests and native-only sections are stripped. The worker fetches
+the bundle in parallel with the compiler, copies it with `hd_input`, then
+calls `hd_std` before compiling. A mismatched bundle is rejected.
 
-Planned, not built: a prebuilt std pack of interface blobs, which would
-skip std parsing ([std bootstrap](../../docs/compiler/std-bootstrap.md)).
+`Session` receives an explicit `StandardLibrary`. Its `MemoryStore` stays
+alive across compiles, so interfaces and checks for reached std units are
+reused. The bundle is independently cacheable and contains no native
+manifest's lexical metadata. Compiler-generated `rt/entry/mod.hd` glue is
+still supplied by the driver.
+
+Planned, not built: a prebuilt std pack of checked interface blobs
+([std bootstrap](../../docs/compiler/std-bootstrap.md)).
 
 ## 3. The JS API and the Host
 
@@ -116,7 +121,7 @@ then path and text pairs, then the entry, then a goal byte (0 run,
 7 repl rebuild input),
 then the goal's own fields. A response is JSON text, written by hand
 (rule 2.2.4: no serde), plus the program bytes in a second buffer. The
-exports are `hd_input(len) -> ptr`, `hd_compile() -> status`,
+exports are `hd_input(len) -> ptr`, `hd_std() -> status`, `hd_compile() -> status`,
 `hd_output(kind) -> ptr` and `hd_output_len(kind) -> len`. They work over
 buffers the crate owns, so Rust needs no raw-pointer `unsafe` blocks
 (§6).

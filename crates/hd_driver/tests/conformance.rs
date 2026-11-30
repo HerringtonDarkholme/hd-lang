@@ -360,7 +360,7 @@ fn fixture(case: &Case) -> Result<Fixture, String> {
         // which depends on every package under its tier's `packages/`,
         // each a library whose `lib.hd` is its root module.
         if role == "standard-library" {
-            sources = hd_driver::std_sources();
+            sources = hd_testkit::std_sources();
             package = "std";
         } else {
             deps = role_packages(unit_tier(case));
@@ -776,6 +776,7 @@ fn build_on(
 ) -> Output {
     let wall = WallClock(Instant::now());
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store,
@@ -2381,7 +2382,7 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
             continue;
         }
         selected += 1;
-        let mut sources = hd_driver::std_sources();
+        let mut sources = hd_testkit::std_sources();
         sources.insert(path, text);
         let fixture = Fixture {
             sources,
@@ -2508,7 +2509,7 @@ fn checked_rooms_reject_leaks_and_double_frees() {
     ];
     for (i, text) in probes.into_iter().enumerate() {
         let path = "main.hd";
-        let mut sources = hd_driver::std_sources();
+        let mut sources = hd_testkit::std_sources();
         sources.insert(path, text);
         let fixture = Fixture {
             sources,
@@ -2548,7 +2549,7 @@ fn room_body_cache_keeps_checked_and_unchecked_profiles_separate() {
     let text = include_str!("programs/conformance/room_cache.hd");
     let store = new_store();
     for (i, checked) in [false, true, false, true].into_iter().enumerate() {
-        let mut sources = hd_driver::std_sources();
+        let mut sources = hd_testkit::std_sources();
         let path = "rt_tests/room_cache.hd";
         sources.insert(path, text);
         let fixture = Fixture {

@@ -58,6 +58,7 @@ fn check(sources: &Counted) -> Output {
 fn run(sources: &Counted, goal: &Goal) -> Output {
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store: &*store,
@@ -204,6 +205,7 @@ fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_i
         let session = hd_driver::Session::linked();
         let store = crate::warm_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &*sources,
             store: &*store,
@@ -228,6 +230,7 @@ fn lookups(sources: &Counted, store: &CountingStore) -> (usize, usize, Output) {
     store.reset();
     sources.reads.store(0, Ordering::Relaxed);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store,
@@ -289,6 +292,7 @@ fn lookups_of(
     store.reset();
     sources.reads.store(0, Ordering::Relaxed);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store,

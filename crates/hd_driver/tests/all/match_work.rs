@@ -47,6 +47,7 @@ fn codes(text: &str) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -119,6 +120,7 @@ fn codes_with_fuel(text: &str, fuel: u64) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -189,6 +191,7 @@ fn a_match_with_two_arms_per_column_costs_polynomial_work() {
         src.insert("main.hd", &two_arms_per_column(width));
         let store = crate::warm_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &store,

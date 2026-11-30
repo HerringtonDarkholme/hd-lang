@@ -28,6 +28,7 @@ fn delayed_function_value_arguments_have_bounded_body_work() {
         src.insert("main.hd", &source);
         let store = crate::warm_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &store,

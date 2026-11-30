@@ -23,6 +23,7 @@ fn build(store: &dyn CacheStore, main: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::named("lazy-ifaces");
     src.insert("main.hd", main);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

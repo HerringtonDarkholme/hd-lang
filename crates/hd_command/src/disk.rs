@@ -350,6 +350,7 @@ fn walk_below(
 pub type Requires = Vec<(String, u16)>;
 
 pub struct Program {
+    pub std: &'static hd_driver::StandardLibrary,
     pub host_packages: Vec<hd_driver::HostPackage>,
     /// Whether its build gives the C tables of the root's C-bound host
     /// traits (`Output::c_tables`), for the header `hd build` writes
@@ -1014,6 +1015,7 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
         h.finish()
     });
     Ok(Program {
+        std: crate::stdlib::library()?,
         c_tables: false,
         sources: DiskSources {
             root: root.to_path_buf(),
@@ -1065,6 +1067,7 @@ pub fn load_stdin(text: &str) -> Result<Program, String> {
     };
     sources.add_synthetic("main.hd", text);
     Ok(Program {
+        std: crate::stdlib::library()?,
         c_tables: false,
         sources,
         package,
@@ -1095,6 +1098,7 @@ pub fn load_session(cwd: &Path) -> Result<Program, String> {
         return load_package(&root, "src/lib.hd");
     }
     Ok(Program {
+        std: crate::stdlib::library()?,
         c_tables: false,
         sources: DiskSources {
             root: cwd.to_path_buf(),
@@ -1134,6 +1138,7 @@ pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
         // Nothing else of the package can be read: the program has no
         // sources, and its one problem stops the command.
         return Ok(Program {
+            std: crate::stdlib::library()?,
             c_tables: false,
             sources: DiskSources {
                 root: root.to_path_buf(),
@@ -1213,6 +1218,7 @@ fn loaded_package(
         .map(|e| module_below(&e.file))
         .collect();
     Ok(Program {
+        std: crate::stdlib::library()?,
         c_tables: false,
         sources,
         package,
@@ -1665,6 +1671,7 @@ mod stamp_tests {
             reads: AtomicUsize::new(0),
         };
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store,

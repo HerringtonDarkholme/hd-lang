@@ -1017,6 +1017,7 @@ pub fn main!() -> Result[void, NetError] $ Net + Console:
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -1251,6 +1252,7 @@ pub fn main!() -> void $ Console + Net:
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -1414,6 +1416,7 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

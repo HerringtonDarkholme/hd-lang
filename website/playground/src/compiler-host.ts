@@ -34,17 +34,41 @@ function linker() {
 }
 
 /** Loads a compiler over the same imports in a worker and in Node tests. */
-export async function instantiateCompiler(bytes: BufferSource) {
+export async function instantiateCompiler(bytes: BufferSource, std: BufferSource) {
   const host = linker();
   const loaded = await WebAssembly.instantiate(bytes, host.imports);
   host.attach(loaded.instance);
+  initializeStd(loaded.instance, std);
   return loaded;
 }
 
 /** The website's synchronous syntax checker already has a compiled module. */
-export function instantiateCompilerModule(module: WebAssembly.Module): WebAssembly.Instance {
+export function instantiateCompilerModule(
+  module: WebAssembly.Module,
+  std: BufferSource,
+): WebAssembly.Instance {
   const host = linker();
   const instance = new WebAssembly.Instance(module, host.imports);
   host.attach(instance);
+  initializeStd(instance, std);
   return instance;
+}
+
+export function initializeStd(instance: WebAssembly.Instance, source: BufferSource): void {
+  const exports = instance.exports as unknown as import("./compiler-wire.ts").CompilerExports;
+  const bytes = ArrayBuffer.isView(source)
+    ? new Uint8Array(source.buffer, source.byteOffset, source.byteLength)
+    : new Uint8Array(source);
+  const pointer = exports.hd_input(bytes.byteLength) >>> 0;
+  new Uint8Array(exports.memory.buffer, pointer, bytes.byteLength).set(bytes);
+  if (exports.hd_std() !== 0) {
+    const error = new TextDecoder().decode(
+      new Uint8Array(
+        exports.memory.buffer,
+        exports.hd_output(0) >>> 0,
+        exports.hd_output_len(0) >>> 0,
+      ),
+    );
+    throw new Error(`cannot initialize compiler std: ${error}`);
+  }
 }

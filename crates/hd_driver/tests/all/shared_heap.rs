@@ -10,10 +10,11 @@ const THREADS: &str = include_str!("programs/shared_heap/threads.hd");
 
 /// `source` as std's `rt_tests.stage_case`, built at `level`.
 fn wasm(source: &str, level: OptLevel) -> Vec<u8> {
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

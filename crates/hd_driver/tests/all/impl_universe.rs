@@ -36,6 +36,7 @@ fn analyze(executor: Executor, a_first: bool) -> String {
     crate::add_facades(&mut src);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

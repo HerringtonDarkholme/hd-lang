@@ -11,6 +11,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
     sources.insert("main.hd", SOURCE);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

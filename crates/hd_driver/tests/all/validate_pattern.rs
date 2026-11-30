@@ -15,7 +15,7 @@ fn a_pattern_applied_ten_thousand_times_compiles_once() -> Result<(), String> {
         )
         .replace(site, &format!("{site}        pattern_compile_count += 1\n"))
         + "\npub fn pattern_compiles() -> usize: pattern_compile_count\n";
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("regex.hd", &instrumented);
     sources.insert(
         "rt_tests/validate_pattern.hd",
@@ -23,6 +23,7 @@ fn a_pattern_applied_ten_thousand_times_compiles_once() -> Result<(), String> {
     );
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

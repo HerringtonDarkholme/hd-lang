@@ -1,23 +1,18 @@
-//! Import advice from the embedded std, independent of a program's checked
+//! Import advice from the supplied std, independent of a program's checked
 //! interfaces. Like rust-analyzer's `ImportMap`, index names and re-export
 //! identities without checking bodies. Unlike its workspace query, std is
-//! immutable for this compiler binary, so one process-wide index suffices.
+//! immutable for one library handle, which shares one lazily built index.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use hd_base::{FileId, HashSet, ModuleId};
 use hd_intern::{PathTable, ShardedInterner};
-use hd_project::ModuleTable;
+use hd_project::{ModuleTable, SourceSet};
 use hd_resolve::iface::ImportIndex;
 use hd_resolve::{Cx, KnownItems, ModIn, Names, Src, UnitIface, World};
 use hd_types::InternPool;
 
-pub(crate) fn index() -> &'static ImportIndex {
-    static INDEX: OnceLock<ImportIndex> = OnceLock::new();
-    INDEX.get_or_init(build)
-}
-
-/// A names-only view: all embedded modules participate in resolution, not
+/// A names-only view: all supplied std modules participate in resolution, not
 /// in the program's source-cycle graph or checking closure.
 struct Modules(HashSet<String>);
 
@@ -43,19 +38,17 @@ impl World for Modules {
     }
 }
 
-fn build() -> ImportIndex {
-    // Cost: parse embedded bytes and index declarations/uses once, only on
+pub(crate) fn build(std: &dyn SourceSet) -> ImportIndex {
+    // Cost: read supplied std texts and index declarations/uses once, only on
     // the first missing-name diagnostic. Memoized export chains cost O(E)
     // for E links; later hints probe one index plus their matching names.
-    let std = crate::embedded_std();
-    let table = ModuleTable::discover("std", &std.sources);
+    let table = ModuleTable::discover("std", std);
     let texts: Vec<_> = table
         .modules
         .iter()
         .map(|m| {
-            std.texts
-                .get(&table.files[m.file.idx()])
-                .map_or("", AsRef::as_ref)
+            std.text(&table.files[m.file.idx()])
+                .unwrap_or_else(|| Arc::from(""))
         })
         .collect();
     let parsed: Vec<_> = texts
@@ -82,7 +75,7 @@ fn build() -> ImportIndex {
             roots: table.use_roots(ModuleId::from_raw(crate::u32_of(i))),
             src: Src {
                 parse: &parsed[i],
-                text: texts[i],
+                text: &texts[i],
                 file: FileId::from_raw(m.file.raw()),
             },
             seeds: hd_resolve::seed::items(&names, &m.path),
@@ -105,7 +98,7 @@ fn build() -> ImportIndex {
 mod tests {
     #[test]
     fn embedded_advice_keeps_reexports_module_leaves_and_runtime_privacy() {
-        let index = super::build();
+        let index = super::build(hd_testkit::std_library());
         for (name, path) in [
             ("json", "std.encoding.json"),
             ("min", "std.cmp.min"),

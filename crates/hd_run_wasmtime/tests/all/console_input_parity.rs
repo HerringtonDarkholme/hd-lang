@@ -246,6 +246,7 @@ fn compile_fixture(source: &str) -> Vec<u8> {
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

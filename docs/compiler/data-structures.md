@@ -688,9 +688,10 @@ memory-mapped it from the cache.
   intern every row up front, and an impl table is not built per trait on
   demand.
 
-Planned, not built: std's blobs embedded as one pack in the binary
-([std bootstrap](std-bootstrap.md)). Today the driver embeds std's sources and builds std's
-interfaces into the cache on first use.
+Planned, not built: a prebuilt std interface pack
+([std bootstrap](std-bootstrap.md)). Today std sources are external; native
+lexical facts come from a build manifest. Interfaces are built into the
+cache on first use.
 
 ### 3.17 Impl Tables
 
@@ -834,7 +835,7 @@ The keys are recomputed from the skims, not stored.
 | `iface` | §3.16 |
 | `check` | diagnostics; module meta; items (private signatures and inferred results); the TIR, one section of bodies; row results; the init summary; `dbg` references; frame names and frame sites; a REPL input's bindings |
 | `graph` | one part: a unit's header findings (`hdr`), the coherence result (`coh`) or a unit's init order (`init`) |
-| `depfiles` | the embedded std's file skims; a source set's last-run record (§3.20.3) |
+| `depfiles` | a source set's last-run record (§3.20.3) |
 | `parse` | empty: the source parses cleanly |
 | `link` | the linked module |
 | `owned` | one std body after the ownership passes, in a dev build |

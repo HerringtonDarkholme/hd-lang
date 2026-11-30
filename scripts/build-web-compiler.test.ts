@@ -156,11 +156,15 @@ test(
       );
       const builder = join(root, "scripts/build-web-compiler.ts");
       copyFileSync(new URL("./build-web-compiler.ts", import.meta.url), builder);
+      copyFileSync(
+        new URL("./std-assets.ts", import.meta.url),
+        join(root, "scripts/std-assets.ts"),
+      );
       // Dev fixture only: no compiler crates or release build. Both manifests
       // deliberately contain the mixed crate types that silently suppressed LTO.
       writeFileSync(
         join(root, "Cargo.toml"),
-        '[workspace]\nmembers = ["hd_web", "hd_wat"]\nresolver = "3"\n[profile.web]\ninherits = "dev"\nlto = true\ncodegen-units = 1\ndebug = 0\nstrip = "symbols"\npanic = "abort"\n',
+        '[workspace]\nmembers = ["hd_web", "hd_wat", "hd_driver"]\nresolver = "3"\n[profile.web]\ninherits = "dev"\nlto = true\ncodegen-units = 1\ndebug = 0\nstrip = "symbols"\npanic = "abort"\n',
       );
       writeFileSync(join(root, "package.json"), '{"type":"module"}\n');
       for (const name of ["hd_web", "hd_wat"]) {
@@ -174,6 +178,22 @@ test(
           '#[unsafe(no_mangle)]\npub extern "C" fn entry(value: u32) -> u32 { inner(value) }\n#[inline(never)]\nfn inner(value: u32) -> u32 { value.wrapping_add(7) }\n',
         );
       }
+      mkdirSync(join(root, "hd_driver/src"), { recursive: true });
+      writeFileSync(join(root, "hd_driver/src/lib.rs"), "");
+      writeFileSync(
+        join(root, "hd_driver/Cargo.toml"),
+        '[package]\nname = "hd_driver"\nversion = "0.0.0"\nedition = "2024"\n',
+      );
+      writeFileSync(
+        join(root, "hd_driver/build.rs"),
+        'fn main() { let out = std::env::var_os("OUT_DIR").expect("OUT_DIR"); std::fs::write(std::path::Path::new(&out).join("hd-std.bundle"), b"fixture std").expect("bundle"); }\n',
+      );
+      const webManifest = join(root, "hd_web/Cargo.toml");
+      writeFileSync(
+        webManifest,
+        readFileSync(webManifest, "utf8") +
+          '\n[dependencies]\nhd_driver = { path = "../hd_driver" }\n',
+      );
       // cost: one fixed tool-path lookup for this dependency-free fixture.
       const filter = execFileSync("clang", ["--print-prog-name=llvm-cxxfilt"], {
         encoding: "utf8",
@@ -211,6 +231,14 @@ test(
       assert.ok(report.functionBytes > 0);
       assert.equal(report.stage, "linked-before-binaryen");
       assert.equal(report.download.rawBytes, bytes[0].length);
+      const stdMetadata = JSON.parse(
+        readFileSync(join(root, "website/playground/assets/hd-std.json"), "utf8"),
+      );
+      assert.match(stdMetadata.file, /^hd-std-[0-9a-f]{64}\.bundle$/);
+      assert.equal(
+        readFileSync(join(root, "website/playground/assets", stdMetadata.file), "utf8"),
+        "fixture std",
+      );
       assert.deepEqual(report.download.passes, ["-O1", "--duplicate-function-elimination"]);
       // cost: execute the two fixed fixture modules, not compiler programs.
       for (const optimized of bytes) {

@@ -15,6 +15,7 @@ fn built(store: &hd_cache::MemoryStore, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

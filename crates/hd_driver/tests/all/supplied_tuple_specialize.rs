@@ -44,6 +44,7 @@ fn tuple_comparisons_keep_owners_walker_effects_and_unordered_results()
     sources.insert("main.hd", &source);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &["app/main/wide_effect", "app/main/ordered"],
         sources: &sources,
         store: &store,
@@ -114,6 +115,7 @@ fn tuple_effect_summaries_borrow_small_and_shared_wide_operands() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &sources,
             store: &store,
             clock: &NoClock,
@@ -155,6 +157,7 @@ fn existing_read_only_string_helpers_keep_their_effects() {
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,
@@ -199,6 +202,7 @@ fn wide_tuple_comparisons_build_with_linear_place_verifier_work() {
         sources.insert("main.hd", &text);
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &sources,
             store: &store,
             clock: &NoClock,

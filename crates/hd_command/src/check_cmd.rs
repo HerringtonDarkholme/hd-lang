@@ -339,6 +339,7 @@ fn stored_report(
 ) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: t.program.std,
         render_tir: &[],
         sources: &t.program.sources,
         store,
@@ -382,6 +383,7 @@ fn check_role(
 ) -> (Vec<Diag>, Vec<String>) {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: t.program.std,
         render_tir: &[],
         sources,
         store,

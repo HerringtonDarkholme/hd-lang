@@ -183,6 +183,7 @@ fn measured_reader_work_kind(
     }
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -329,6 +330,7 @@ fn measured_named_directory_work(count: u32) -> u64 {
     }
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

@@ -39,6 +39,7 @@ fn main() {
     walk(&root, &root, &mut sources);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

@@ -5,13 +5,14 @@ use std::process::Stdio;
 
 #[test]
 fn pending_counts_stop_at_observation_boundaries() {
-    let mut sources = std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert(
         "rt_count_pair_tests/mod.hd",
         include_str!("../std_rt/count_pair_detector.hd"),
     );
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -34,13 +35,14 @@ fn pending_counts_stop_at_observation_boundaries() {
 #[cfg(feature = "checked-report")]
 #[test]
 fn emitted_pairs_have_source_lines_and_observation_barriers() {
-    let mut sources = std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert(
         "rt_count_pair_tests/mod.hd",
         include_str!("../std_rt/count_pair_emission.hd"),
     );
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

@@ -108,6 +108,7 @@ fn work_and_wasm(source: &str) -> (DynWork, Vec<u8>) {
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -217,6 +218,7 @@ fn reps_of(source: &str) -> Vec<(String, hd_base::Hash128)> {
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

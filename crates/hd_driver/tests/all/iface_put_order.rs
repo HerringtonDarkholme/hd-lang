@@ -40,6 +40,7 @@ fn a_unit_writes_its_interface_before_the_read_list_that_keys_it() {
     src.insert("main.hd", include_str!("programs/iface_put_order/main.hd"));
     let store = Recording::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

@@ -1,3 +1,5 @@
+// oxlint-disable-next-line typescript/triple-slash-reference -- Root tooling also imports this worker outside the playground tsconfig.
+/// <reference path="./env.d.ts" />
 // The compiler worker: the compiler runs here so the page stays responsive.
 // It runs no program: Run and Test answer with what they built
 // (`compiled`), which the run worker (run-worker.ts) runs, so stopping a
@@ -47,10 +49,17 @@ interface WorkerScope {
 }
 
 const scope = self as unknown as WorkerScope;
+import stdAsset from "../assets/hd-std.json" with { type: "json" };
 const rust = createRustRunner(
   fetch(new URL("./hd_web.wasm", import.meta.url)).then((response) => {
     if (!response.ok) {
       throw new Error(`hd_web.wasm: HTTP ${response.status}`);
+    }
+    return response.arrayBuffer();
+  }),
+  fetch(new URL(stdAsset.file, import.meta.url)).then((response) => {
+    if (!response.ok) {
+      throw new Error(`std bundle: HTTP ${response.status}`);
     }
     return response.arrayBuffer();
   }),

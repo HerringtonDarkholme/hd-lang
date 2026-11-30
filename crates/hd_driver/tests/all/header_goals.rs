@@ -17,6 +17,7 @@ fn analyze(files: &[(&str, &str)], executor: Executor, file: &str) -> Vec<String
     crate::add_facades(&mut src);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -90,6 +91,7 @@ fn analyze_in(
     }
     crate::add_facades(&mut src);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

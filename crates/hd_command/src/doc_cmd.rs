@@ -166,7 +166,7 @@ fn std_name(
         return Err(rep.finish(crate::HD_FAILURE));
     }
     let root = hd_project::package_ident(&package);
-    let std_names = std_names();
+    let std_names = std_names().map_err(|error| rep.fail(&error))?;
     let std: Vec<hd_doc::Module<'_>> = std_names
         .iter()
         .map(|(path, text)| hd_doc::Module { path, text })
@@ -203,7 +203,7 @@ fn with_package<R>(
     let modules = modules_of(&texts);
     let root_ident = hd_project::package_ident(&program.package);
     let deps = dependency_roots(program);
-    let std_names = std_names();
+    let std_names = std_names()?;
     let std: Vec<hd_doc::Module<'_>> = std_names
         .iter()
         .map(|(path, text)| hd_doc::Module { path, text })
@@ -308,18 +308,24 @@ fn module_texts(
     Ok(texts)
 }
 
-/// The standard library's modules, `text` for `lib/std/text.hd` and
-/// `collections` for `lib/std/collections/mod.hd`, with the source
-/// embedded in the driver.
-fn std_names() -> Vec<(String, &'static str)> {
-    hd_driver::STD_FILES
-        .iter()
-        .filter_map(|(path, text)| {
-            let path = path.strip_suffix(".hd")?;
-            let path = path.strip_suffix("/mod").unwrap_or(path);
-            Some((path.replace('/', "."), *text))
-        })
-        .collect()
+/// The distributed std source tree, including its documentation.
+fn std_names() -> Result<Vec<(String, std::sync::Arc<str>)>, String> {
+    let std = crate::stdlib::library()?;
+    let mut names = Vec::new();
+    for entry in std.list() {
+        if entry.path == hd_driver::ENTRY_PATH {
+            continue;
+        }
+        let Some(path) = entry.path.strip_suffix(".hd") else {
+            continue;
+        };
+        let path = path.strip_suffix("/mod").unwrap_or(path);
+        let text = std
+            .text(&entry.path)
+            .ok_or_else(|| format!("cannot read std source {}", entry.path))?;
+        names.push((path.replace('/', "."), text));
+    }
+    Ok(names)
 }
 
 fn modules_of(texts: &[(String, String)]) -> Vec<hd_doc::Module<'_>> {

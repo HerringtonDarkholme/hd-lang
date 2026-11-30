@@ -27,6 +27,7 @@ fn checked_source(source: &str, name: &str) -> Checked {
     sources.insert("main.hd", source);
     let store = warm_std_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

@@ -1,0 +1,11 @@
+## module docs
+pub fn before() -> string:
+    "é # tests:"
+tests:
+    # ignored
+    it("private test"):
+        assert_equal(1, 1) # nested comment
+pub fn after() -> string:
+    "still here"
+tests:
+    pass

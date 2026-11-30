@@ -67,6 +67,7 @@ fn build_with(store: &MemoryStore, files: &[(String, String)], dep: &[(&str, &st
         shape.insert(path, text);
     }
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,
