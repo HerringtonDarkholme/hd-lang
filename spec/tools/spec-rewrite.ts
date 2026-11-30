@@ -6,8 +6,7 @@
 // retired IDs that the repository still cites. Example matching is
 // rule-inventory.ts's diff(); citations come from spec-refs.ts.
 import { diff, type ExampleStatus, type Inventory, textSimilarity } from "./rule-inventory.ts";
-import { allRules, type Corpus, type Tier } from "./spec-corpus.ts";
-import { counts } from "./spec-counts.ts";
+import { allRules, type Corpus, ruleTotals, type Tier } from "./spec-corpus.ts";
 import { buildIndex, deadCitations } from "./spec-refs.ts";
 
 /** What `--fail-on` may name. */
@@ -142,8 +141,8 @@ function revivedRules(
 
 export function rewrite(options: RewriteOptions): Rewrite {
   const { base, head } = options;
-  const before = counts(base);
-  const after = counts(head);
+  const before = ruleTotals(base);
+  const after = ruleTotals(head);
   const names = [
     ...new Set([...before.chapters, ...after.chapters].map((entry) => entry.chapter)),
   ].sort((left, right) => tierOrder(left) - tierOrder(right) || left.localeCompare(right));

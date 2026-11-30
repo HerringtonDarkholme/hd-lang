@@ -242,3 +242,14 @@ export function allRules(corpus: Corpus): { chapter: Chapter; rule: Rule }[] {
     chapter.inventory.rules.map((rule) => ({ chapter, rule })),
   );
 }
+
+/** Only the chapter/tier totals needed by rewrite; no rule classification. */
+export function ruleTotals(corpus: Corpus) {
+  const tiers: Record<Tier, number> = { language: 0, std: 0, cli: 0 };
+  const chapters = corpus.chapters.map((chapter) => {
+    const rules = chapter.inventory.rules.length;
+    tiers[chapter.tier] += rules;
+    return { chapter: chapter.name, tier: chapter.tier, rules };
+  });
+  return { chapters, tiers, total: tiers.language + tiers.std + tiers.cli };
+}

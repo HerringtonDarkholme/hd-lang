@@ -17,7 +17,7 @@ use std.path.Path
 use std.regex.Regex
 use std.text.{StringBuilder, r}
 
-struct Patterns:
+pub struct Patterns:
     prose: ProsePatterns
     footnote: Regex
     definition: Regex
@@ -31,7 +31,7 @@ struct Patterns:
     panics: Regex
 
 impl Patterns:
-    fn new() -> Result[Patterns, ToolError]:
+    pub fn new() -> Result[Patterns, ToolError]:
         .Ok(
             Patterns {
                 prose: ProsePatterns::new()?,
@@ -143,6 +143,11 @@ fn restored(text: string, values: List[string], patterns: &Patterns) -> string:
         start = whole.end
     output.push(text.slice(start, text.len()))
     output.build()
+
+## Prose as displayed in inventory reports, retaining inline code verbatim.
+pub fn display(text: string, patterns: &Patterns) -> string:
+    mask := masked(text)
+    restored(readable(mask.text, patterns), mask.values, patterns)
 
 fn sentences(text: string, patterns: &Patterns) -> List[string]:
     mask := masked(text)

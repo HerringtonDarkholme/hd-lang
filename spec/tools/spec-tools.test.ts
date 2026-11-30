@@ -5,11 +5,9 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 
-import { inventory } from "./rule-inventory.ts";
 import { knownCodes } from "./spec-prose.ts";
 import { audit, auditTotals, normalizeSentence } from "./spec-audit.ts";
-import { chapterNames, loadCorpus, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
-import { counts } from "./spec-counts.ts";
+import { loadCorpus, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
 import {
   areaOf,
@@ -98,35 +96,6 @@ async function withSpec(run: (spec: string) => Promise<void>): Promise<void> {
     await rm(root, { recursive: true, force: true });
   }
 }
-
-test("counts rules per chapter, prefix, tier, and heuristic kind", async () => {
-  await withSpec(async (spec) => {
-    assert.deepEqual(chapterNames(spec), ["lang/01-lexical-structure.md", "std/iter.md"]);
-    const result = counts(loadCorpus(spec));
-    assert.deepEqual(result.tiers, { language: 5, std: 1, cli: 0 });
-    assert.equal(result.total, 6);
-    assert.deepEqual(result.prefixes, { lex: 5, "std-iter": 1 });
-    assert.equal(result.topics["lex.widget"], 3);
-    assert.equal(result.kinds.syntax, 5);
-    assert.equal(result.kinds["core-library"], 1);
-  });
-});
-
-test("counts matches rule-inventory over the real chapters", async () => {
-  const known = knownCodes(
-    await readFile(resolve(SPEC_ROOT, "README.md"), "utf8"),
-    await readFile(resolve(SPEC_ROOT, "lang", "06-control-flow.md"), "utf8"),
-  );
-  const numbered = (await readdir(resolve(SPEC_ROOT, "lang")))
-    .filter((name) => /^\d\d-.*\.md$/.test(name))
-    .map((name) => `lang/${name}`);
-  let language = 0;
-  for (const name of numbered) {
-    language += inventory(name, await readFile(resolve(SPEC_ROOT, name), "utf8"), known).rules
-      .length;
-  }
-  assert.equal(counts(loadCorpus()).tiers.language, language);
-});
 
 test("audit reports each STYLE.md target as a warning kind", async () => {
   await withSpec(async (spec) => {
@@ -258,13 +227,8 @@ test("refs --dead fails only gated areas and allows history", () => {
   assert.equal(dead[4]!.reason, "retired (in git history)");
 });
 
-test("the spec CLI reports usage errors and the real language tier", () => {
+test("the remaining spec CLI reports usage errors and rule references", () => {
   assert.throws(() => run(["nope"]), /unknown command/);
-  assert.throws(() => run(["counts", "--by", "nope"]), /unknown counts view/);
-  const { status, stdout } = run(["counts", "--json"]);
-  assert.equal(status, 0);
-  const parsed = JSON.parse(stdout) as { tiers: { language: number }; total: number };
-  assert.ok(parsed.tiers.language > 0 && parsed.total >= parsed.tiers.language);
   const refs = run(["refs", "#r-data.embed.width"], { spec: SPEC_ROOT, repo: REPO_ROOT });
   assert.match(
     refs.stdout,

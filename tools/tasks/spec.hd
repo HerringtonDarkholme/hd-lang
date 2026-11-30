@@ -1,5 +1,6 @@
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.phase_audit.{check, report}
+use pkg.spec_counts.{load as load_counts, report as counts_report}
 use std.cli.{Args, args}
 use std.console.{print, eprintln}
 use std.encoding.json.encode_pretty
@@ -29,8 +30,40 @@ fn options(values: List[string]) -> Result[bool, string]:
         return .Err("phase-audit takes no arguments")
     .Ok(json)
 
+fn count_options(values: List[string]) -> Result[(bool, string), string]:
+    let json = false
+    let positional = false
+    let view = "chapter"
+    let index: usize = 0
+    while index < values.len():
+        value := values[index]
+        if value == "--by":
+            index += 1
+            let .Some(next) = values.get(index) else:
+                return .Err("--by needs a value")
+            view = next
+        else if value == "--json":
+            json = true
+        else if value.starts_with("--"):
+            return .Err("unknown option $value")
+        else:
+            positional = true
+        index += 1
+    if positional || !["chapter", "prefix", "topic", "kind"].contains(&view):
+        return .Err("unknown counts view $view")
+    .Ok((json, view))
+
 fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
+    if values.get(0) == .Some("counts"):
+        let (json, view) = match count_options(values.slice(1, values.len())):
+            .Ok(found) => found
+            .Err(message) =>
+                eprintln("$message\n$USAGE")
+                return .Ok(ExitCode(2))
+        result := load_counts!(root.join("spec"))?
+        print(if json: result.json().pretty() + "\n" else: counts_report(result, view))
+        return .Ok(ExitCode(0))
     if values.get(0) != .Some("phase-audit"):
         # cost: one existing tool process for an as-yet-unported subcommand.
         # Each port removes its branch from the remaining TS dispatcher.
@@ -62,6 +95,16 @@ pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
             ExitCode(1)
 
 tests:
+    it("counts command options preserve last values and error precedence"):
+        assert_equal(
+            count_options(["--by", "topic", "--by", "kind", "--json"]),
+            .Ok((true, "kind")),
+        )
+        assert_equal(count_options(["--by"]), .Err("--by needs a value"))
+        assert_equal(count_options(["--by", "--json"]), .Err("unknown counts view --json"))
+        assert_equal(count_options(["extra", "--bad"]), .Err("unknown option --bad"))
+        assert_equal(count_options(["extra"]), .Err("unknown counts view chapter"))
+
     it("phase audit command options preserve flag and positional errors"):
         assert_equal(options(["--json", "--json"]), .Ok(true))
         assert_equal(options([]), .Ok(false))
