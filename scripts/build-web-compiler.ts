@@ -1,5 +1,5 @@
 // Builds the playground compiler and its optional WAT printer:
-// `cargo rustc -p hd_web/hd_wat --lib --target wasm32-unknown-unknown --profile
+// `cargo rustc -p hd_web/hd_wat --lib --crate-type cdylib --target wasm32-unknown-unknown --profile
 // web`, copied to website/playground/assets/hd_{web,wat}.wasm, which the
 // playground build copies next to its worker. The output is not committed.
 // Prints the raw and gzip sizes. CARGO_TARGET_DIR is honored.
@@ -75,11 +75,11 @@ interface LinkedFunction {
 
 /** Attribute compressed function bodies, once per chunk rather than per alias.
  * LLD format: llvm-project/lld/wasm/MapFile.cpp. Names must be demangled.
- * Ownership is the surviving symbol's crate after LTO, including inlined code.
+ * Crate ownership comes from the original Rust symbol's defining path.
  * cost: O(map bytes + module sections + F log F) time and O(map bytes + F)
  * space for F functions; no disassembly, per-symbol process or second build.
  */
-export function attributeLinkMap(map: string, module: Uint8Array) {
+export function readLinkMap(map: string) {
   const sections: { name: string; bytes: number }[] = [];
   const linked: LinkedFunction[] = [];
   let inCode = false;
@@ -108,6 +108,15 @@ export function attributeLinkMap(map: string, module: Uint8Array) {
     }
   }
 
+  return { sections, linked };
+}
+
+export function attributeLinkMap(map: string, module: Uint8Array, rawMap: string) {
+  const { sections, linked } = readLinkMap(map);
+  const raw = readLinkMap(rawMap).linked;
+  if (raw.length !== linked.length) {
+    throw new Error("raw and demangled maps have different functions");
+  }
   const bodies = wasmBodies(module);
   if (sections.reduce((sum, section) => sum + section.bytes, 8) !== module.length) {
     throw new Error("link map sections do not account for the module");
@@ -121,7 +130,27 @@ export function attributeLinkMap(map: string, module: Uint8Array) {
       throw new Error(`link map size differs for function ${i}`);
     }
     const names = fn.names.length ? fn.names : [fn.input.replace(/^.*:\((.*)\)$/, "$1")];
-    const owners = new Set(names.map((name) => /\b([A-Za-z_]\w*)::/.exec(name)?.[1]));
+    const original = raw[i];
+    if (
+      original.linkerOffset !== fn.linkerOffset ||
+      original.bytes !== fn.bytes ||
+      original.names.length !== fn.names.length
+    ) {
+      throw new Error("raw and demangled function records differ");
+    }
+    const symbols = original.names.length
+      ? original.names
+      : [original.input.replace(/^.*:\((.*)\)$/, "$1")];
+    const owners = new Set(
+      symbols.map(
+        (symbol, index) =>
+          symbolCrate(symbol, names[index]) ??
+          (symbol.startsWith("_R") || symbol.startsWith("_ZN")
+            ? "[unattributed Rust]"
+            : "[unqualified]"),
+      ),
+    );
+
     const owner = owners.size === 1 ? ([...owners][0] ?? "[unqualified]") : "[shared aliases]";
     const row = crates.get(owner) ?? { crate: owner, bytes: 0, functions: 0 };
     row.bytes += fn.bytes;
@@ -133,7 +162,7 @@ export function attributeLinkMap(map: string, module: Uint8Array) {
   const codeBytes = sections.find((section) => section.name === "CODE")?.bytes ?? 0;
   const functionBytes = functions.reduce((sum, fn) => sum + fn.bytes, 0);
   return {
-    ownership: "surviving symbol after LTO; includes cross-crate inlining",
+    ownership: "defining crate from Rust v0 paths; includes inlined code",
     rawBytes: module.length,
     sections,
     codeBytes,
@@ -142,6 +171,81 @@ export function attributeLinkMap(map: string, module: Uint8Array) {
     crates: [...crates.values()].sort((left, right) => right.bytes - left.bytes),
     functions,
   };
+}
+
+/** Read the defining path, which demanglers hide for inherent/trait impls.
+ * Rust v0 grammar: https://doc.rust-lang.org/rustc/symbol-mangling/v0.html
+ * cost: a forward prefix scan; no type recursion or generic-argument walk.
+ * Unknown extensions remain explicitly unattributed rather than guessed.
+ */
+export function symbolCrate(symbol: string, display: string): string | undefined {
+  if (!symbol.startsWith("_R")) {
+    return undefined;
+  }
+  let at = 2;
+  while (/[0-9]/.test(symbol[at] ?? "")) {
+    at++;
+  }
+  while (at < symbol.length) {
+    const tag = symbol[at++];
+    switch (tag) {
+      case "I":
+        break; // The path precedes its generic arguments.
+      case "N":
+        at++;
+        break; // Namespace byte, then the parent path.
+      case "M":
+      case "X":
+        at = skipDisambiguator(symbol, at);
+        break;
+      case "C":
+        return crateIdentifier(symbol, skipDisambiguator(symbol, at));
+      case "Y":
+        return traitDefinitionCrate(display);
+      default:
+        return undefined;
+    }
+  }
+  return undefined;
+}
+
+function skipDisambiguator(symbol: string, at: number): number {
+  if (symbol[at] !== "s") {
+    return at;
+  }
+  const end = symbol.indexOf("_", at + 1);
+  return end < 0 ? symbol.length : end + 1;
+}
+
+function crateIdentifier(symbol: string, at: number): string | undefined {
+  const identifier = /^(u?)([0-9]+)_?/.exec(symbol.slice(at));
+  if (!identifier) {
+    return undefined;
+  }
+  const length = Number(identifier[2]);
+  const start = at + identifier[0].length;
+  const name = symbol.slice(start, start + length);
+  if (!name.length || name.length !== length) {
+    return undefined;
+  }
+  return identifier[1] ? `[encoded crate: ${name}]` : name;
+}
+
+function traitDefinitionCrate(display: string): string | undefined {
+  // Y denotes a trait definition, not an impl: use the outer trait path,
+  // never a path inside Self or a generic argument. LLVM prints <Self as Trait>.
+  // cost: one forward scan of this symbol's rendered path.
+  let depth = 0;
+  for (let at = 0; at < display.length; at++) {
+    if (display[at] === "<") {
+      depth++;
+    } else if (display[at] === ">" && display[at - 1] !== "-") {
+      depth--;
+    } else if (depth === 1 && display.startsWith(" as ", at)) {
+      return /^([A-Za-z_]\w*)::/.exec(display.slice(at + 4))?.[1];
+    }
+  }
+  return undefined;
 }
 
 function wasmBodies(module: Uint8Array) {
@@ -218,7 +322,11 @@ function recordAttribution(mapPath: string, bytes: Buffer, reportDir: string, gz
   } finally {
     closeSync(input);
   }
-  const attribution = attributeLinkMap(readFileSync(demangled, "utf8"), bytes);
+  const attribution = attributeLinkMap(
+    readFileSync(demangled, "utf8"),
+    bytes,
+    readFileSync(mapPath, "utf8"),
+  );
   writeFileSync(
     join(reportDir, "hd_web.json"),
     JSON.stringify({ ...attribution, gzipBytes }, null, 2) + "\n",
@@ -247,6 +355,10 @@ function build() {
           "-p",
           crate,
           "--lib",
+          // The manifest also requests rlib for native tests. A combined
+          // rlib/cdylib build silently disables the web profile's requested LTO.
+          "--crate-type",
+          "cdylib",
           "--target",
           "wasm32-unknown-unknown",
           "--profile",
