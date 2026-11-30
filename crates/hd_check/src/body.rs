@@ -5328,11 +5328,13 @@ impl Ck<'_, '_> {
             // `>>=`, the parser's one other compound operator.
             _ => TokenKind::Shr,
         };
-        let want = (!matches!(op, TokenKind::Shl | TokenKind::Shr)).then_some(t);
+        let param = self.operator_param(op, t)?;
+        let want = param.or_else(|| (!matches!(op, TokenKind::Shl | TokenKind::Shr)).then_some(t));
         let (r, rt) = self.expr(rhs, want)?;
         // `expr.assign.compound.ref-read`: a `&T` right side reads its `T`;
         // the place keeps its own type.
         let (r, rt, _) = self.ref_operand(op, (r, rt, false), rhs);
+        self.operand_takes(rt, param);
         let v = self.binary_values(op, (cur, t), (r, rt), at, rhs)?;
         // `expr.assign.compound.meaning`: the result is stored as
         // `p = p op e` stores it, so an operator whose `Out` is not the

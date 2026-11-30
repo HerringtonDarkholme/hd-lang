@@ -1502,10 +1502,11 @@ impl Ck<'_, '_> {
             let (a, at) = self.expr(l, left_want)?;
             self.ref_operand(op, (a, at, false), l)
         };
+        let param = self.operator_param(op, at)?;
         let right_want = if left_want.is_none() && eq_op && contextual(l) {
             Ty::POISON
         } else {
-            at
+            param.unwrap_or(at)
         };
         let (c, ct, lc) = if self.operand_place(op, r, Some(at)) {
             let (c, ct) = self.index_place_receiver(r)?;
@@ -1513,6 +1514,7 @@ impl Ck<'_, '_> {
         } else {
             let (c, ct) = self.expr(r, Some(right_want))?;
             let (c, ct, lc) = self.ref_operand(op, (c, ct, false), r);
+            self.operand_takes(ct, param);
             // A right `&T` that `Eq.eq` or `PartialOrd.partial_cmp` takes
             // as it is must refer to the left operand's type.
             if lc
@@ -1541,6 +1543,65 @@ impl Ck<'_, '_> {
         let v = self.binary_operands(op, (a, at, la), (c, ct, lc), n, r)?;
         let t = self.b.ty_of(v);
         Ok((v, t))
+    }
+
+    /// The parameter a right operand of `op` is checked against, as a call
+    /// argument is against its parameter (`expr.op.left-dispatch`): the
+    /// `Rhs` of the one implementation, or the one bound clause, of the
+    /// operator's trait that a left operand of type `at` selects. `None`
+    /// for a comparison, whose trait takes `Self`, for a left type that
+    /// built-in rules cover or that has no single candidate; the right
+    /// operand then chooses among several (`trait.resolve.literal-arg`).
+    /// Cost: one `Instantiations` goal, cached for a closed left type, or
+    /// one probe of the clauses on a parameter.
+    pub(crate) fn operator_param(&mut self, op: TokenKind, at: Ty) -> StageResult<Option<Ty>> {
+        let k = self.cx.names.known;
+        let tr = match op {
+            TokenKind::Plus => k.add,
+            TokenKind::Minus => k.sub,
+            TokenKind::Star => k.mul,
+            TokenKind::Slash => k.div,
+            TokenKind::Percent => k.rem,
+            TokenKind::Amp => k.bit_and,
+            TokenKind::Pipe => k.bit_or,
+            TokenKind::Caret => k.bit_xor,
+            TokenKind::Shl => k.shl,
+            TokenKind::Shr => k.shr,
+            _ => return Ok(None),
+        };
+        let pool = self.pool();
+        let t = self.resolved(self.infer.resolve(pool, at));
+        if let Some(keys) = self.bound_keys(tr, t) {
+            return Ok(match keys[..] {
+                [one] => Some(one),
+                _ => None,
+            });
+        }
+        if !self.nominal(t) || pool.has_infer(t) {
+            return Ok(None);
+        }
+        Ok(match self.instantiations(t, tr)? {
+            Ok(found) => match &found.cands[..] {
+                [only] => self.candidate_key(only),
+                _ => None,
+            },
+            Err(_) => None,
+        })
+    }
+
+    /// Unifies a right operand's type with the parameter `param` that
+    /// [`Self::operator_param`] found, when the two fit: that infers what
+    /// the operand left open, as `Lanes::splat(g)`'s width. A misfit is
+    /// left for the operator's own check to report (`expr.op.no-impl`).
+    pub(crate) fn operand_takes(&mut self, ct: Ty, param: Option<Ty>) {
+        let Some(p) = param else {
+            return;
+        };
+        let (ct, p) = (self.norm_ty(ct), self.norm_ty(p));
+        let snap = self.infer.snapshot();
+        if self.infer.unify(self.pool(), ct, p).is_err() {
+            self.infer.rollback(snap);
+        }
     }
 
     /// Whether `e` is an operand of `==`, `!=` or an ordering operator

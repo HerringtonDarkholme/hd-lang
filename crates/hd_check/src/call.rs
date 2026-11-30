@@ -5954,7 +5954,7 @@ impl Ck<'_, '_> {
     /// view numbers the candidates' rows: it is solved and indexed once
     /// per context (`BodyCx::instantiations`; a forked context makes its
     /// own), so a call costs one probe, not one candidate per impl.
-    fn instantiations(
+    pub(crate) fn instantiations(
         &mut self,
         t: Ty,
         trait_: DefId,

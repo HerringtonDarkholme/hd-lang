@@ -1,0 +1,65 @@
+# test: the right operand is checked against the parameter of the implementation the left operand selects
+# Spec 05 Operator Traits: expr.op.left-dispatch, expr.op.left-dispatch.example, expr.op.desugar, expr.assign.compound.operator.
+use std.ops.{Add, Mul}
+
+@derive(Eq, PartialOrd)
+struct Lanes[T, N < const usize]:
+    first: T
+
+impl[T, N < const usize] Lanes[T, N]:
+    fn splat(value: T) -> Lanes[T, N]:
+        Lanes { first: value }
+
+impl[T < Add[Out = T], N < const usize] Add for Lanes[T, N]:
+    type Out = Lanes[T, N]
+    fn add(self, rhs: Lanes[T, N]) -> Lanes[T, N]:
+        Lanes { first: self.first + rhs.first }
+
+impl[T < Mul[Out = T], N < const usize] Mul for Lanes[T, N]:
+    type Out = Lanes[T, N]
+    fn mul(self, rhs: Lanes[T, N]) -> Lanes[T, N]:
+        Lanes { first: self.first * rhs.first }
+
+struct Gain:
+    by: i64
+
+impl Mul[Lanes[i64, 4]] for Gain:
+    type Out = Lanes[i64, 4]
+    fn mul(self, rhs: Lanes[i64, 4]) -> Lanes[i64, 4]:
+        Lanes { first: self.by * rhs.first }
+
+fn scale(samples: Lanes[i16, 8], gain: i16) -> Lanes[i16, 8]:
+    samples * Lanes::splat(gain)
+
+fn bump[T < Add[Out = T]](value: Lanes[T, 2]) -> Lanes[T, 2]:
+    value + Lanes::splat(value.first)
+
+fn shift[T < Add[Lanes[i64, 4], Out = T]](value: T) -> T:
+    value + Lanes::splat(1)
+
+fn through(value: &Lanes[i64, 4]) -> Lanes[i64, 4]:
+    value + Lanes::splat(1)
+
+fn below(value: Lanes[i64, 4]) -> bool:
+    value < Lanes::splat(9)
+
+fn total(value: Lanes[i64, 4]) -> Lanes[i64, 4]:
+    let mut sum = value
+    sum += Lanes::splat(5)
+    sum
+
+fn louder(gain: Gain) -> Lanes[i64, 4]:
+    gain * Lanes::splat(3)
+
+tests:
+    use std.testing.assert_equal
+
+    it("infers each right operand from the left operand"):
+        assert_equal(scale(Lanes { first: 3 }, 4).first, i16(12))
+        assert_equal(bump(Lanes::[i32, 2]::splat(7)).first, 14)
+        let four = Lanes::[i64, 4]::splat(4)
+        assert_equal(shift(four).first, 5)
+        assert_equal(through(&four).first, 5)
+        assert_equal(below(four), true)
+        assert_equal(total(four).first, 9)
+        assert_equal(louder(Gain { by: 2 }).first, 6)

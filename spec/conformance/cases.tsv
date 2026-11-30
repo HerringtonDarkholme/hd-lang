@@ -2826,6 +2826,8 @@ lang/expressions/postfix-expressions/indexing/compound-assign-map-run.hd	runtime
 lang/expressions/postfix-expressions/indexing/compound-assign-map-missing-key.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#r-expr.index.map.read-value
 lang/expressions/unary-and-binary-operators/operator-traits/operator-rhs-default.hd	type	accept	lang/05-expressions.md#r-expr.op.trait.rhs-self
 lang/expressions/unary-and-binary-operators/operator-traits/operator-rhs-default-mismatch.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.op.trait.rhs-self
+lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-is-checked-against-the-selected-implementation.hd	runtime	accept	lang/05-expressions.md#r-expr.op.left-dispatch
+lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-with-two-implementations-cannot-be-inferred.hd	type	reject:cannot-infer-type	lang/05-expressions.md#r-expr.op.left-dispatch
 lang/functions/generic-functions/type-argument-list-too-long.hd	type	reject:argument-count	lang/07-functions.md#r-fn.generic.explicit.too-long-count
 lang/types/generics/generic-arguments/written-type-too-many-arguments.hd	type	reject:argument-count	lang/04-type-system.md#r-types.generic.too-long
 lang/grammar/types/requirement-key-bindings.hd	parse	accept	lang/02-grammar.md#r-grammar.type.row.key-binding
