@@ -316,7 +316,7 @@ pub const INDIRECT: usize = 16;
 /// included. One probe of its [`Layout`], which lists no leaves of a type
 /// past [`INDIRECT`].
 pub fn by_address(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> StageResult<bool> {
-    Ok(layout(pool, env, t)?.repr == Repr::Memory)
+    Ok(layout(pool, env, t)?.by_address())
 }
 
 /// Whether stripped `t` holds its parts inline: a tuple, a union, or a
@@ -325,10 +325,127 @@ fn inline(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> bool {
     match pool.get(t) {
         TyData::Adt(AdtId::Sum | AdtId::Product { .. }, _) => true,
         TyData::Adt(AdtId::Declared(def), _) => {
-            env.std_kind(def) == StdKind::Other && matches!(kind(pool, env, t), Kind::Value)
+            env.std_kind(def) == StdKind::Other
+                && env.vector(def).is_none()
+                && matches!(kind(pool, env, t), Kind::Value)
         }
         _ => false,
     }
+}
+
+/// A `std.simd` vector type's lanes (`types.simd.layout`): `lanes` lanes
+/// of `lane`, the signed integer of the lane's width for a mask, whose
+/// lanes are 0 or all ones. The memory form is the same on every target;
+/// the register form is each backend's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct VectorShape {
+    pub lane: Prim,
+    pub lanes: u32,
+    pub mask: bool,
+}
+
+impl VectorShape {
+    /// Bytes of one lane.
+    #[must_use]
+    pub fn lane_bytes(self) -> u32 {
+        match self.lane {
+            Prim::I8 | Prim::U8 => 1,
+            Prim::I16 | Prim::U16 => 2,
+            Prim::I64 | Prim::U64 | Prim::F64 => 8,
+            _ => 4,
+        }
+    }
+
+    /// The memory form: lane `i` at byte `i * size_of(T)`, little-endian,
+    /// with no padding; aligned to the smaller of the size and 16, so no
+    /// list of vectors pads past 16 bytes. Its leaves are its bytes as
+    /// 8-byte words, or one narrower word below 8 bytes: every leaf walk
+    /// moves a vector whole, and a vector past [`INDIRECT`] words lives
+    /// by address as a record of as many values does.
+    #[must_use]
+    pub fn mem(self) -> Mem {
+        let size = self.lane_bytes() * self.lanes;
+        let word = size.min(8);
+        let val = if word == 8 { Val::I64 } else { Val::I32 };
+        let bytes = u8::try_from(word).unwrap_or(8);
+        Mem {
+            size,
+            align: size.min(16),
+            leaves: (0..size / word)
+                .map(|k| Leaf {
+                    offset: k * word,
+                    val,
+                    bytes,
+                    signed: false,
+                })
+                .collect(),
+            niche: None,
+            uninhabited: false,
+        }
+    }
+}
+
+/// Stripped `t`'s lanes when it is `Simd[T, N]` or `Mask[T, N]`; a lane
+/// count outside 1, 2, 4, ..., 64 is `simd-lane-count`, found here when
+/// generic code is instantiated (`types.simd.lane-count.instance`). One
+/// probe per declared type, so a program without vectors pays a failed
+/// comparison per type laid out.
+pub fn vector_shape(
+    pool: &InternPool,
+    env: &dyn ProgramEnv,
+    t: Ty,
+) -> Option<StageResult<VectorShape>> {
+    let TyData::Adt(AdtId::Declared(def), args) = pool.get(t) else {
+        return None;
+    };
+    let mask = env.vector(def)? == hd_mono::layout::Vector::Mask;
+    let items = pool.list_items(args);
+    let (Some(&lane), Some(&count)) = (items.first(), items.get(1)) else {
+        return Some(Err(NotImplemented::bug(
+            Stage::Emit,
+            "a vector type without its two arguments",
+        )));
+    };
+    let lane = match pool.get(strip_newtype(pool, env, lane)) {
+        // ruled out: `T < Lane`, which std alone implements (`trait.sealed.lane`).
+        TyData::Prim(p)
+            if p.is_integer() && p != Prim::Usize || matches!(p, Prim::F32 | Prim::F64) =>
+        {
+            p
+        }
+        _ => {
+            return Some(Err(NotImplemented::bug(
+                Stage::Emit,
+                "a vector lane that is no `Lane`",
+            )));
+        }
+    };
+    let TyData::Const(hd_types::ConstValue::Int { bits, .. }) = pool.get(count) else {
+        return Some(Err(NotImplemented::bug(
+            Stage::Emit,
+            "a vector lane count that is no `usize`",
+        )));
+    };
+    if !hd_base::limits::simd_lanes(bits) {
+        let shown = hd_mono::shown_type(pool, env, t);
+        return Some(Err(NotImplemented::limit(
+            Stage::Emit,
+            hd_base::Limit::LaneCount,
+            hd_base::limits::simd_lane_count_message(&shown, bits),
+        )));
+    }
+    let lane = if mask {
+        match lane {
+            Prim::I8 | Prim::U8 => Prim::I8,
+            Prim::I16 | Prim::U16 => Prim::I16,
+            Prim::I64 | Prim::U64 | Prim::F64 => Prim::I64,
+            _ => Prim::I32,
+        }
+    } else {
+        lane
+    };
+    let lanes = u32::try_from(bits).unwrap_or(u32::MAX);
+    Some(Ok(VectorShape { lane, lanes, mask }))
 }
 
 /// The scalar values of a concrete type.
@@ -659,6 +776,7 @@ fn mem_one(
         TyData::Adt(AdtId::Product { .. }, _) => {
             payload_mem_by(&tuple_members(pool, t), part, &named)?.0
         }
+        TyData::Adt(..) if let Some(shape) = vector_shape(pool, env, t) => shape?.mem(),
         TyData::Adt(def, args) => match def.get().map_or(StdKind::Other, |d| env.std_kind(d)) {
             StdKind::Suspend => Mem::address(),
             StdKind::List | StdKind::Map => Mem::nonnull(),
@@ -990,8 +1108,9 @@ fn fits(bytes: u64) -> Result<u32, TooLarge> {
 /// (`types.limit.value-size.error`); rustc's `LayoutError::SizeOverflow`
 /// message.
 fn too_large(what: &str) -> NotImplemented {
-    NotImplemented::too_large(
+    NotImplemented::limit(
         Stage::Emit,
+        hd_base::Limit::ValueSize,
         format!(
             "values of `{what}` are too big for the target: one value may take at most {VALUE_SIZE} bytes"
         ),
@@ -2035,6 +2154,28 @@ mod tests {
                     Some(actual)
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_vector_is_its_bytes_as_words_aligned_at_most_16() {
+        for (lane, lanes, mask, size, align, words) in [
+            (Prim::U8, 1, false, 1, 1, 1),
+            (Prim::U8, 4, false, 4, 4, 1),
+            (Prim::U32, 2, false, 8, 8, 1),
+            (Prim::U8, 16, false, 16, 16, 2),
+            (Prim::I64, 4, true, 32, 16, 4),
+            (Prim::U64, 64, false, 512, 16, 64),
+        ] {
+            let m = VectorShape { lane, lanes, mask }.mem();
+            assert_eq!(
+                (m.size, m.align, m.leaves.len()),
+                (size, align, words),
+                "{lane:?} x {lanes}"
+            );
+            let covered: u32 = m.leaves.iter().map(|l| u32::from(l.bytes)).sum();
+            assert_eq!(covered, size, "the words cover every byte once");
+            assert!(m.leaves.iter().all(|l| l.offset % u32::from(l.bytes) == 0));
         }
     }
 

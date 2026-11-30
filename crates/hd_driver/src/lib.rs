@@ -14104,6 +14104,18 @@ impl LayoutEnv for Env<'_> {
     fn raw_buffer(&self, def: DefId) -> bool {
         def.get().is_some() && def == self.run.known.buffer
     }
+    fn vector(&self, def: DefId) -> Option<hd_mono::layout::Vector> {
+        let k = &self.run.known;
+        if def.get().is_none() {
+            None
+        } else if def == k.simd {
+            Some(hd_mono::layout::Vector::Simd)
+        } else if def == k.mask {
+            Some(hd_mono::layout::Vector::Mask)
+        } else {
+            None
+        }
+    }
     fn has_drop(&self, def: DefId) -> bool {
         let drop_trait = self.run.known.drop_trait;
         self.p

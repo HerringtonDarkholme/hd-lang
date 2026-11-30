@@ -35,6 +35,7 @@ pub use std.{
     regex,
     remote,
     result,
+    simd,
     sync,
     task,
     testing,

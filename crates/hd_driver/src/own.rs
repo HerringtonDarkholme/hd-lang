@@ -2420,7 +2420,7 @@ impl InlineEnv for Env<'_> {
         }
         hd_layout::cached_for_run(self.run.layout_key, || {
             hd_layout::layout(&self.run.pool, self, t)
-                .map(|l| (matches!(l.repr, hd_layout::Repr::Memory), l.contains_memory))
+                .map(|l| (l.by_address(), l.contains_memory))
                 .unwrap_or_default()
         })
     }

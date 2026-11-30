@@ -1190,6 +1190,7 @@ impl Gen<'_, '_> {
             | Tag::Hole
             | Tag::Poison
             | Tag::Prim
+            | Tag::Vector
             | Tag::And
             | Tag::Or
             | Tag::Call

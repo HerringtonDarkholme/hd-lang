@@ -1,0 +1,7 @@
+# Proposed `string` addition the examples use (SIMD.md, `find_all`). It is
+# string API, not SIMD API. Here it is a stub; in std it is
+# `string::byte_at`, std's `rt.bytes_at` made public with its bounds check.
+
+## Byte `index` of `text`; `index >= text.len()` panics `index-out-of-bounds`.
+pub fn byte_at(text: string, index: usize) -> u8:
+    panic("todo")

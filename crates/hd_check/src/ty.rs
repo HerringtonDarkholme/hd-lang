@@ -604,6 +604,16 @@ impl Ck<'_, '_> {
                 }
             }
         }
+        if let Some(def) = ctor
+            && let Some(msg) = self.cx.names.known.lane_count_error(
+                def,
+                || args.get(1).map(|&c| pool.get(c)),
+                || self.cx.src.node_text(n).to_owned(),
+            )
+            && let Some(&count) = arg_nodes.get(1)
+        {
+            self.err(Code::SimdLaneCount, count, &msg);
+        }
         if role == NameRole::Trait
             && segs.len() == 1
             && (segs[0] == "Fn" || segs[0] == "FnMut")
@@ -1327,12 +1337,36 @@ impl Ck<'_, '_> {
         gens: &[Generic],
     ) -> StageResult<Vec<Ty>> {
         let mut out = Vec::new();
+        let mut count = None;
         for (i, t) in tl
             .children()
             .filter(|c| c.kind().is_type() || c.kind() == SyntaxKind::ConstArgument)
             .enumerate()
         {
             out.push(self.explicit_slot_arg(owner, t, gens.get(i), i)?);
+            if i == 1 {
+                count = Some(t);
+            }
+        }
+        // `Simd::[u8, 3]` names a vector type as `Simd[u8, 3]` does
+        // (`types.simd.lane-count.type`); only a const second argument
+        // asks which item the owner names.
+        if let Some(count) = count
+            && let TyData::Const(c) = self.pool().get(out[1])
+            && let Some(def) = self.resolve_path(&self.segments_expr(owner))
+            && let Some(msg) = self.cx.names.known.lane_count_error(
+                def,
+                || Some(TyData::Const(c)),
+                || {
+                    format!(
+                        "{}{}",
+                        self.cx.src.node_text(owner),
+                        self.cx.src.node_text(tl)
+                    )
+                },
+            )
+        {
+            self.err(Code::SimdLaneCount, count, &msg);
         }
         Ok(out)
     }

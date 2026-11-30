@@ -2113,8 +2113,15 @@ impl Cx<'_> {
         // Every other intrinsic goes through the backend's lowering table,
         // even when its std declaration has a source body. That body is only
         // a placeholder: compiling it would turn an unlowered intrinsic into
-        // a run-time `panic("intrinsic")` instead of a build error.
-        if let Some(key) = self.env.intrinsic(def) {
+        // a run-time `panic("intrinsic")` instead of a build error. A
+        // `std.simd` intrinsic is the exception: a call is its `Vector`
+        // operation, and its body, which a function value of it reaches, is
+        // its reference body (SIMD.md, "The Intrinsic Vocabulary").
+        if let Some(key) = self
+            .env
+            .intrinsic(def)
+            .filter(|k| hd_tir::ir::VecOp::from_key(k).is_none())
+        {
             // The first thread: the code a scan skipped under a
             // `threads_reachable()` guard is reached after all.
             if key == "thread_spawn" && !self.out.threads {

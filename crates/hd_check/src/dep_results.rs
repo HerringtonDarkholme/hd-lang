@@ -4971,6 +4971,7 @@ impl Ck<'_, '_> {
                 | Tag::Hole
                 | Tag::Poison
                 | Tag::Prim
+                | Tag::Vector
                 | Tag::And
                 | Tag::Or
                 | Tag::Call
@@ -5821,6 +5822,7 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
             | Tag::Hole
             | Tag::Poison
             | Tag::Prim
+            | Tag::Vector
             | Tag::And
             | Tag::Or
             | Tag::Call

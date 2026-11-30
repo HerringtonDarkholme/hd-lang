@@ -1,0 +1,15 @@
+# @dump: layout
+# A vector field is `N * size_of(T)` bytes at the smaller of that and 16
+# (types.simd.layout); a mask is stored as a vector of the signed integer
+# of its lane's width. A field past 16 bytes still aligns to 16.
+use std.simd.{Mask, Simd}
+
+# subject
+struct Mixed:
+    tag: u8
+    bytes: Simd[u8, 16]
+    pair: Simd[u32, 2]
+    four: Simd[u8, 4]
+    mask: Mask[f64, 4]
+    wide: Simd[u64, 64]
+    tail: u16

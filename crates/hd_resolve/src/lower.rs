@@ -3223,6 +3223,7 @@ impl Lower<'_, '_, '_> {
         let mut position = 0_usize;
         if let Some(al) = Src::child(n, SyntaxKind::TypeArgumentList) {
             for a in al.children() {
+                let at = position;
                 match a.kind() {
                     SyntaxKind::AssociatedTypeBinding => {
                         let Some(t) = a.name(&self.src.parse.tokens) else {
@@ -3278,6 +3279,17 @@ impl Lower<'_, '_, '_> {
                     }
                     // ruled out: a match on a syntax kind; a node of another kind is no type argument.
                     _ => {}
+                }
+                if at == 1
+                    && position == 2
+                    && let Some(msg) = self.names.known.lane_count_error(
+                        def,
+                        || args.get(1).map(|&c| self.names.pool.get(c)),
+                        || self.src.node_text(n).to_owned(),
+                    )
+                {
+                    self.diags
+                        .error(Code::SimdLaneCount, self.src.span(a), &msg);
                 }
             }
         }

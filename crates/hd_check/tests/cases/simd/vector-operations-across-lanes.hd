@@ -1,0 +1,13 @@
+# @dump: tir
+# The cross-lane operations: the byte table lookup, the dynamic swizzle,
+# the two fixed shuffles, the size-preserving bitcast and the mask cast.
+use std.simd.{Mask, Simd, lookup16}
+
+fn shuffled(v: Simd[u32, 4], indices: Simd[u8, 4]) -> (Simd[u32, 4], Simd[u32, 4]):
+    v.swizzle_dyn(indices).reverse().interleave(v)
+
+fn bytes(table: Simd[u8, 16], v: Simd[u32, 4]) -> Simd[u8, 16]:
+    lookup16(table, v.bitcast::[u8, 16]())
+
+fn wider(m: Mask[u8, 8]) -> Mask[u16, 8]:
+    m.cast_mask::[u16]()

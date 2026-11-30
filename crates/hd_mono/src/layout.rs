@@ -117,6 +117,18 @@ pub fn product_fields(
 }
 
 /// What layouts need to know about declared types (enum shapes).
+/// A `std.simd` vector type (`types.simd.known`): a fieldless std struct
+/// whose memory form the layout gives, and otherwise a plain value with
+/// no counted part, so every other walk takes it as the struct it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vector {
+    /// `Simd[T, N]`: `N` lanes of `T`.
+    Simd,
+    /// `Mask[T, N]`: stored as `N` lanes of the signed integer of `T`'s
+    /// width, each 0 or all ones.
+    Mask,
+}
+
 pub trait LayoutEnv {
     /// Variant payload types of an enum, or `None` for a data type.
     fn enum_variants(&self, def: DefId, args: TyList) -> Option<Vec<Vec<Ty>>>;
@@ -143,6 +155,11 @@ pub trait LayoutEnv {
     /// argument (`module.rt.buffer.type`), so a type that holds one holds
     /// those values too.
     fn raw_buffer(&self, def: DefId) -> bool;
+    /// Which `std.simd` vector type `def` is, if any.
+    fn vector(&self, def: DefId) -> Option<Vector> {
+        let _ = def;
+        None
+    }
     /// Whether `def` implements `std.rt.Drop`, so that releasing one of
     /// its values has work even when it holds no counted reference
     /// (`module.rt.drop.glue`).

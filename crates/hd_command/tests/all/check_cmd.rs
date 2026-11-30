@@ -236,3 +236,14 @@ fn compact_check_json_omits_empty_fields() {
         assert!(summary.get(key).is_none(), "{summary}");
     }
 }
+
+/// The SIMD design's package (`docs/future-work/simd`) checks against
+/// std's own `std.simd` (SIMD.md, stage 1): every proposed use of the API
+/// type-checks with the real declarations, not stand-ins.
+#[test]
+fn the_simd_design_package_checks_against_std() {
+    let dir = scratch("hd-check-simd-design");
+    let design = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/future-work/simd");
+    let r = check_at(&design, &dir, &[]);
+    assert_eq!(r.code, Some(0), "{}{}", r.out, r.err);
+}

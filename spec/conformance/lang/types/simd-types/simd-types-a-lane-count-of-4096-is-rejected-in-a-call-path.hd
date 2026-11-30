@@ -1,0 +1,5 @@
+# test: a lane count of 4096 in an associated call's type arguments is rejected on its count
+use std.simd.Simd
+
+fn lanes() -> usize:
+    Simd::[u8, 4096]::lanes() # diagnostic: simd-lane-count

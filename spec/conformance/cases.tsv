@@ -7113,6 +7113,7 @@ lang/data/construction-and-access/a-shorthand-field-of-a-wider-type-is-a-mismatc
 lang/types/generics/const-generic-arguments/a-const-char-argument-displays-as-an-escaped-literal.hd	runtime	accept	lang/04-type-system.md#r-types.generic.const.display
 lang/types/nominal-and-structural-types/a-generic-impl-for-a-rest-tuple-matches-its-fixed-and-rest-elements.hd	runtime	accept	lang/04-type-system.md#r-types.tuple.rest.same
 lang/traits/sealed-traits/a-non-union-type-does-not-meet-union-type.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.sealed.union-type
+lang/traits/sealed-traits/sealed-traits-a-user-impl-of-a-lane-trait-is-rejected.hd	type	reject:sealed-trait-implementation	lang/09-traits.md#r-trait.sealed.lane
 lang/names/name-categories/a-self-data-literal-in-an-impl-builds-the-target.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.reserved
 lang/names/name-categories/a-self-path-in-an-inherent-impl-calls-its-pub-and-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
 lang/names/name-categories/a-self-path-in-a-generic-impl-calls-its-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
@@ -7647,6 +7648,12 @@ std/path/path-operations/absolute-paths.hd	runtime	accept	std/path.md#r-std-path
 std/path/path-operations/absolute-without-sys.hd	type	reject:missing-requirement	std/path.md#r-std-path.absolute.decl
 lang/types/anonymous-parameter-types/an-anonymous-bound-keeps-written-reference-arguments.hd	type	accept	lang/04-type-system.md#r-types.impl-parameter.anonymous
 lang/types/anonymous-parameter-types/an-anonymous-bound-rejects-an-unnamed-reference-argument.hd	type	reject:local-reference-escapes	lang/13-values-and-references.md#r-ref.lifetime.trait.bound-unnamed
+lang/types/simd-types/simd-types-every-lane-count-names-a-vector.hd	type	accept	lang/04-type-system.md#r-types.simd.lane-count
+lang/types/simd-types/simd-types-a-zero-lane-count-is-rejected.hd	type	reject:simd-lane-count	lang/04-type-system.md#r-types.simd.lane-count.type
+lang/types/simd-types/simd-types-a-lane-count-of-three-is-rejected.hd	type	reject:simd-lane-count	lang/04-type-system.md#r-types.simd.lane-count.type
+lang/types/simd-types/simd-types-a-lane-count-of-24-is-rejected.hd	type	reject:simd-lane-count	lang/04-type-system.md#r-types.simd.lane-count.type
+lang/types/simd-types/simd-types-a-lane-count-of-128-is-rejected.hd	type	reject:simd-lane-count	lang/04-type-system.md#r-types.simd.lane-count.type
+lang/types/simd-types/simd-types-a-lane-count-of-4096-is-rejected-in-a-call-path.hd	type	reject:simd-lane-count	lang/04-type-system.md#r-types.simd.lane-count.type
 lang/functions/function-types-and-values/function-type-constructors/callable-bounds-retain-dependent-result-hints.hd	type	accept	lang/07-functions.md#r-fn.trait.bound-closure
 std/fs/copying-trees/copy-tree.hd	runtime	accept	std/fs.md#r-std-fs.copy-tree.decl
 lang/functions/declarations/nested-instantiations/a-const-item-argument-stays-bound-in-a-nested-local-instance.hd	runtime	accept	lang/07-functions.md#r-fn.local.declare

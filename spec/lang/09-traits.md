@@ -2345,6 +2345,10 @@ compiler and the standard library supply.
 | r[trait.sealed.remote] Remote | `Remote` | every type, so it constrains only the traits that extend it ([Remote Traits](10-modules.md#remote-traits)) |
 | r[trait.sealed.atomic-value] AtomicValue | `std.sync.AtomicValue` | `bool`, `i32`, `u32`, `i64`, `u64` and `usize` ([Atomic](../std/sync.md#atomic)) |
 | r[trait.sealed.atomic-int] AtomicInt | `std.sync.AtomicInt` | `i32`, `u32`, `i64`, `u64` and `usize` ([Atomic](../std/sync.md#atomic)) |
+| r[trait.sealed.lane] Lane | `std.simd.Lane` | `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32`, `u64`, `f32` and `f64` ([SIMD Types](04-type-system.md#simd-types)) |
+| r[trait.sealed.int-lane] IntLane | `std.simd.IntLane` | `i8`, `i16`, `i32`, `i64`, `u8`, `u16`, `u32` and `u64` |
+| r[trait.sealed.float-lane] FloatLane | `std.simd.FloatLane` | `f32` and `f64` |
+| r[trait.sealed.signed-lane] SignedLane | `std.simd.SignedLane` | `i8`, `i16`, `i32`, `i64`, `f32` and `f64`, the lanes unary `-` accepts ([`expr.arith.unary-minus`](05-expressions.md#r-expr.arith.unary-minus)) |
 
 1. r[trait.sealed.definition] A sealed trait is a standard trait whose implementations only the compiler and the standard library supply.
 2. r[trait.sealed.list] The sealed traits are those in the table above.

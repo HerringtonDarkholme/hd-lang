@@ -508,6 +508,7 @@ impl Forward for Walk<'_> {
             | Tag::Hole
             | Tag::Poison
             | Tag::Prim
+            | Tag::Vector
             | Tag::And
             | Tag::Or
             | Tag::Call

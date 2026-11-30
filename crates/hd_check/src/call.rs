@@ -4125,6 +4125,15 @@ impl Ck<'_, '_> {
                 };
                 return (self.b.emit(tag, word, w, ty, n.index()), ty);
             }
+            // A `std.simd` intrinsic is its one `Vector` operation, never
+            // a call (SIMD.md, "The Intrinsic Vocabulary").
+            if let Some(op) = key.and_then(hd_tir::ir::VecOp::from_key) {
+                let ops = self.b.refs_record(refs);
+                return (
+                    self.b.emit(Tag::Vector, op as u32, ops, ret, n.index()),
+                    ret,
+                );
+            }
         }
         // `fn.caller.site-argument`: a `@track_caller` callee takes the call
         // site's record after its written arguments.

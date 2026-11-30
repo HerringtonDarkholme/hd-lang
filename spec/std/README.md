@@ -219,6 +219,7 @@ file of its own.
 | [`sync.md`](sync.md) | `std.sync` | `std-sync` | `Arc` and `Weak`, shared ownership across threads over atomic counts |
 | [`thread.md`](thread.md) | `std.thread` | `std-thread` | `scope`, `Scope` and `Handle`: scoped threads on one heap |
 | [`arena.md`](arena.md) | `std.arena` | `std-arena` | `Arena`: values of any types that live and die together |
+| [`simd.md`](simd.md) | `std.simd` | `std-simd` | `Simd` and `Mask`, the lane traits and their implementations; the operations land in stages ([SIMD.md](../../docs/future-work/SIMD.md)) |
 | [`task.md`](task.md) | `std.task` | `std-task` | `Layer` and `apply!`; retry, timeout, fallback, breaker and hedge policies; `TimedOut` and `CircuitOpen`; `map_join!` |
 | [`ops.md`](ops.md) | `std.ops` | `std-ops` | the `Default` trait and its standard implementations |
 | [`cmp.md`](cmp.md) | `std.cmp` | `std-cmp` | what derived `Eq`, `PartialOrd`, and `Ord` compare; tuple comparison; `clamp`; `Reverse` |

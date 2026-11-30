@@ -262,6 +262,7 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::LoanClose
         | Tag::OwnLoans => {}
         Tag::Prim
+        | Tag::Vector
         | Tag::CallValue
         | Tag::AwaitValue
         | Tag::AwaitAll
@@ -1134,6 +1135,9 @@ mod tests {
             Ty::I32,
             n,
         );
+        let ops = b.refs_record(&[one]);
+        let splat = crate::ir::VecOp::Splat as u32;
+        b.emit(Tag::Vector, splat, ops, point, n);
         b.emit(Tag::Return, call.0, crate::ir::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
         let mut body = b.finish(root, &[]).expect("verifies");
@@ -1166,6 +1170,8 @@ mod tests {
         let back = read_body(&bytes, &pool2, &paths2, &syms2).expect("read");
         let again = write_body(&back, &pool2, &paths2, &syms2).expect("wire");
         assert_eq!(body.loan_slots, back.loan_slots);
+        let vector = back.tags.iter().position(|&t| t == Tag::Vector);
+        assert_eq!(vector.map(|i| back.data[i][0]), Some(splat));
         assert_eq!(tir_hash(&bytes), tir_hash(&again));
         assert_eq!(back.item, paths2.item("app", "main", "f"));
     }

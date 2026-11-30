@@ -1,0 +1,5 @@
+# test: a lane count of three is no power of two
+use std.simd.Simd
+
+fn count(items: List[Simd[u8, 3]]) -> usize: # diagnostic: simd-lane-count
+    items.len()

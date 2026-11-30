@@ -22,6 +22,7 @@
   "std/sync.md": "std-sync",
   "std/thread.md": "std-thread",
   "std/arena.md": "std-arena",
+  "std/simd.md": "std-simd",
   "std/ops.md": "std-ops",
   "std/cmp.md": "std-cmp",
   "std/hash.md": "std-hash",

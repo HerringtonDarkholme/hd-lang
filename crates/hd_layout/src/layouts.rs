@@ -16,8 +16,8 @@ use hd_mono::ProgramEnv;
 use hd_types::{InternPool, Ty};
 
 use crate::{
-    Enc, INDIRECT, Leaf, Mem, Niche, by_parts, enum_mem_by, inline, mem_one, payload_mem_by,
-    too_large, value_parts, variants,
+    Enc, INDIRECT, Leaf, Mem, Niche, VectorShape, by_parts, enum_mem_by, inline, mem_one,
+    payload_mem_by, too_large, value_parts, variants, vector_shape,
 };
 
 /// A layout's index in its run's [`Layouts`].
@@ -49,6 +49,10 @@ pub enum Repr {
     Scalars(Box<[Leaf]>),
     /// An address: past [`INDIRECT`] values (`Memory`).
     Memory,
+    /// A `std.simd` vector (rustc's `BackendRepr::SimdVector`): its
+    /// memory form is its leaves, 8-byte words of its lanes; its register
+    /// form is each backend's, chosen from the shape.
+    Vector(VectorShape),
 }
 
 /// Where a value's parts lie (rustc's `FieldsShape`).
@@ -92,11 +96,19 @@ impl Layout {
             align: self.align,
             leaves: match &self.repr {
                 Repr::Scalars(leaves) => leaves.to_vec(),
-                Repr::Memory => Vec::new(),
+                Repr::Vector(shape) if !self.by_address() => shape.mem().leaves,
+                Repr::Memory | Repr::Vector(_) => Vec::new(),
             },
             niche: self.niche,
             uninhabited: self.uninhabited,
         }
+    }
+
+    /// Whether a value lives by address: past [`INDIRECT`] values, a
+    /// `Memory` record or a vector of as many words.
+    #[must_use]
+    pub fn by_address(&self) -> bool {
+        self.scalars as usize > INDIRECT
     }
 
     /// The layout of `m`, whose values are `scalars`, saturated.
@@ -189,7 +201,7 @@ impl Layouts {
                     .iter()
                     .map(|&f| {
                         part(f).inspect(|&id| {
-                            contains_memory |= matches!(self.get(id).repr, Repr::Memory);
+                            contains_memory |= self.get(id).by_address();
                         })
                     })
                     .collect::<StageResult<_>>()?,
@@ -202,7 +214,15 @@ impl Layouts {
             }
             Ok(n)
         };
-        let mut layout = if !inline(pool, env, t) {
+        let mut layout = if let Some(shape) = vector_shape(pool, env, t) {
+            let shape = shape?;
+            let m = shape.mem();
+            let n = m.leaves.len();
+            Layout {
+                repr: Repr::Vector(shape),
+                ..Layout::new(m, n, Fields::Primitive, Variants::Single)
+            }
+        } else if !inline(pool, env, t) {
             let m = mem_one(pool, env, t, &mem_of, false)?;
             let n = m.leaves.len();
             Layout::new(m, n, Fields::Primitive, Variants::Single)
