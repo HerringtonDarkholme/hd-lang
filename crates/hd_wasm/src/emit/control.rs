@@ -80,7 +80,9 @@ pub(super) enum Task {
     },
     Inst(u32),
     If(u32),
-    Else(u32, u32),
+    Else,
+    /// An arm that a build constant's guard skips.
+    Skipped,
     Close,
     EndIfInst(u32, InstState),
 }
@@ -148,22 +150,32 @@ impl Em<'_, '_, '_> {
                         work.extend(arm.filter(|&x| x != NONE).map(|x| Task::Block(x, Some(i))));
                         continue;
                     }
+                    // An arm a build constant's guard skips is not built
+                    // (`module.rt.thread.reachable`): it is empty, and
+                    // collection collected nothing it calls.
+                    let skipped = self.guard_value(a).map(usize::from);
+                    let arm = |k: usize, blk: u32| {
+                        if skipped == Some(k) {
+                            Task::Skipped
+                        } else {
+                            Task::Block(blk, Some(i))
+                        }
+                    };
                     self.push(a)?;
                     self.resume_branch(i, r[0]);
                     self.f.op(Instruction::If(BlockType::Empty));
                     self.ctl.push(Ctl::Plain);
                     work.push(Task::Close);
                     if let Some(&els) = r.get(1).filter(|e| **e != NONE) {
-                        work.push(Task::Else(i, els));
+                        work.push(arm(1, els));
+                        work.push(Task::Else);
                     }
                     if r[0] != NONE {
-                        work.push(Task::Block(r[0], Some(i)));
+                        work.push(arm(0, r[0]));
                     }
                 }
-                Task::Else(i, blk) => {
-                    self.f.op(Instruction::Else);
-                    work.push(Task::Block(blk, Some(i)));
-                }
+                Task::Else => self.f.op(Instruction::Else),
+                Task::Skipped => {}
                 Task::Close => self.close(),
                 Task::EndIfInst(i, state) => {
                     self.end_inst(i, state, Ok(()))?;

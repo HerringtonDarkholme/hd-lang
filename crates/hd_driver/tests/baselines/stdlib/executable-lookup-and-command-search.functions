@@ -20,7 +20,6 @@ std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.Pro
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
 std/process/ProcessOutput.structure handle 0#0
-std/rt.alloc/local_page#0
 std/rt.checked/observe_unique#0
 std/format/impl[S < ?Copy] Walker[S] for DebugNamed[S].member#0 [std.process.ProcessError, std.process.ProcessOutput]
 std/format/dbg_nested#0 [&std.path.Path]
@@ -29,19 +28,15 @@ std/process/impl Command.env#0
 std/rt.cycle/scan#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugShape[std.process.ProcessOutput]]
 std/process/error Display for ProcessError.to_string#0
-std/rt.alloc/drain#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessError, string]
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].member#0 [std.process.ProcessOutput, i32]
-std/rt.alloc/owns#0
 std/format/impl DebugTuple.field#0 [&std.process.ProcessError]
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/rt.alloc/registry#0
 std/process/ProcessOutput.structure walk#0 [std.format.DebugNamed[std.process.ProcessOutput]]
 std/process/ProcessOutput.structure handle 0 1#2
 std/rt.checked/first_live#0
-std/rt.alloc/owner#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.process.ProcessError]
 std/rt.cycle/drain#0
 std/meta/Walker.data_variant#0 [std.format.DebugNamed[std.process.ProcessOutput], std.process.ProcessOutput]
@@ -131,7 +126,6 @@ std/format/Display.write#0 [std.host.HostError]
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [i32]
 std/rt.checked/release_known#0
 std/text/impl StringBuilder.push#0
-std/rt.alloc/adopted#0
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].variant#0 [std.process.ProcessOutput]
 std/process/ProcessOutput.structure handle 0 4#2
 std/process/Command.stdin#0
@@ -152,7 +146,6 @@ std/format/dbg_nested#adapter
 std/format/impl DebugTuple.named_part#0 [&i32]
 std/path/impl Debug for Path.debug#0
 std/format/impl DebugWriter.struct_item#0
-std/rt.alloc/held#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, i32?]
 std/rt.cycle/sweep#0
 std/format/dbg_nested#0 [&i32?]
@@ -214,7 +207,6 @@ std/format/impl Debug for i32.debug#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
 std/process/derive Eq for ProcessOutput.eq#0
-std/rt.alloc/joined#0
 std/format/escape_scalar#0
 std/format/impl DebugTuple.part#0 [&std.process.ProcessError]
 std/process/ProcessError.structure handle 4#1
@@ -227,7 +219,6 @@ std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/meta/Walker.data_variant#0 [std.format.DebugShape[std.process.ProcessOutput], std.process.ProcessOutput]
 std/process/Command.args#0
 std/process/ProcessError.structure handle 0 0#2
-std/rt.alloc/foreign_block#0
 std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.ProcessOutput, i32?]
 std/process/ProcessOutput.structure handle 0 3#2
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.process.ProcessOutput]
@@ -253,7 +244,6 @@ std/rt.checked/release#0
 std/meta/Walker.data_member#0 [std.format.DebugFields[std.process.ProcessOutput], std.process.ProcessOutput, string]
 std/process/ProcessError.structure handle 5#1
 std/rt.alloc/init.init#0
-std/rt.alloc/publish#0
 std/format/dbg_nested#0 [&i32]
 std/format/impl DebugTuple.named_part#0 [&i32?]
 std/process/ProcessError.structure handle 5 0#2

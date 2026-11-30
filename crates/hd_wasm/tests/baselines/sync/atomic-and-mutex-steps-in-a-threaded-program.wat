@@ -60,20 +60,18 @@
     end
     local.get $t2
   )
-  (func $seen (result i32) (local $t0 i32) (local $bits i64)
+  (func $seen (result i32) (local $bits i64) (local $t0 i32)
     ;; 28 |     FLAG.load(.Acquire)
     block
       block
-        block (result i64)
-          local.get $t0
-          if (result i64)
-            i32.const 24 ;; &FLAG
-            i64.atomic.load $heap
-          else
-            i32.const 24 ;; &FLAG
-            i32.atomic.load $heap
-            i64.extend_i32_u
-          end
+        local.get $t0
+        if (result i64)
+          i32.const 24 ;; &FLAG
+          i64.atomic.load $heap
+        else
+          i32.const 24 ;; &FLAG
+          i32.atomic.load $heap
+          i64.extend_i32_u
         end
         local.set $bits
         br 0
@@ -220,15 +218,15 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 692 ;; &vtable[main#2]
+    i32.const 636 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $env
     call $wait
     i32.eqz
     if
-      i32.const 240 ;; &"thread-stopped"
+      i32.const 184 ;; &"thread-stopped"
       i32.const 14
-      i32.const 306 ;; &"a thread stopped before its closure returned"
+      i32.const 250 ;; &"a thread stopped before its closure returned"
       i32.const 44
       i32.const 5
       call_indirect $table0 (param i32 i32 i32 i32)

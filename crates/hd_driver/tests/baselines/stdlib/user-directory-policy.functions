@@ -2,16 +2,11 @@
 == @build: checked program
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
-std/rt.alloc/local_page#0
-std/rt.alloc/drain#0
-std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/rt.alloc/registry#0
 std/host/user_directory#2
 std/rt.checked/first_live#0
-std/rt.alloc/owner#0
 std/rt.hash/hash_bytes_short#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
@@ -34,10 +29,8 @@ std/rt.checked/skipped_test#0
 std/format/Display.write#0 [std.host.HostError]
 std/result/impl[T, E < Display] Result[T, E].expect#0 [std.path.Path?, std.host.HostError]
 std/text/impl StringBuilder.push#0
-std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 std/path_windows_internal/prefix#0
-std/rt.alloc/held#0
 std/rt.checked/unique_checks#0
 std/host/error Display for HostError.to_string#0
 std/rt.hash/hash_string#0
@@ -51,9 +44,7 @@ std/rt.memory/room#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/extend#0
-std/rt.alloc/joined#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
-std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
 std/rt.hash/add_wrapping#0
 std/rt.alloc/free_block#0
@@ -66,7 +57,6 @@ std/rt.checked/counted#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
-std/rt.alloc/publish#0
 std/rt.hash/rotate_right#0
 std/rt.checked/freeable#0
 std/text/impl StringBuilder.build#0

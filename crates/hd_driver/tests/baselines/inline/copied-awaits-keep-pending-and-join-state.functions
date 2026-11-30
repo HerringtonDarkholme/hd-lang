@@ -4,13 +4,8 @@ std/console/println#0 [string]
 std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
-std/rt.alloc/local_page#0
 std/rt.cycle/scan#0
-std/rt.alloc/drain#0
-std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
-std/rt.alloc/registry#0
-std/rt.alloc/owner#0
 std/rt.cycle/drain#0
 std/rt.alloc/metadata#0
 std/rt.cycle/suspect#0
@@ -49,7 +44,6 @@ app/main/producer#0.poll
 app/main/producer#0.cancel
 app/main/producer#0.drop
 app/main/producer#0
-std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
@@ -58,7 +52,6 @@ app/main/consumer#0.drop
 app/main/consumer#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
-std/rt.alloc/held#0
 std/rt.cycle/sweep#0
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/free#0
@@ -73,18 +66,15 @@ std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.alloc/joined#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
 std/task/race#0.drop
-std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.alloc/init.init#0
-std/rt.alloc/publish#0
 std/format/format_int#0 [i32]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0
@@ -224,18 +214,13 @@ std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/rt.cycle/marking#0
 std/rt.cycle/push#0
-std/rt.alloc/local_page#0
 std/rt.checked/observe_unique#0
 std/rt.checked/free#0
 std/rt.cycle/scan#0
-std/rt.alloc/drain#0
-std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/rt.alloc/registry#0
 std/rt.checked/first_live#0
-std/rt.alloc/owner#0
 std/rt.cycle/drain#0
 std/rt.cycle/suspect#0
 std/rt.alloc/grown#0
@@ -277,7 +262,6 @@ app/main/producer#0
 std/rt.checked/audit#0
 std/rt.checked/skipped_test#0
 std/rt.checked/release_known#0
-std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 app/main/consumer#0
 app/main/consumer#0.poll
@@ -285,7 +269,6 @@ app/main/consumer#0.cancel
 app/main/consumer#0.drop
 app/main/consumer#0
 std/rt.cycle/opaque#0
-std/rt.alloc/held#0
 std/rt.cycle/sweep#0
 std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.checked/unique_checks#0
@@ -301,12 +284,10 @@ std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/extend#0
-std/rt.alloc/joined#0
 std/task/race#0 [i32]
 std/task/race#0.poll
 std/task/race#0.cancel
 std/task/race#0.drop
-std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
@@ -315,7 +296,6 @@ std/rt.checked/counted#0
 std/collections.deque/impl[T] Deque[T].push_back#0 [i32]
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
-std/rt.alloc/publish#0
 std/format/format_int#0 [i32]
 std/collections.deque/impl[T] Deque[T].reserve_one#0 [i32]
 std/rt.cycle/collection_due#0

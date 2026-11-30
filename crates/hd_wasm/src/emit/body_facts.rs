@@ -21,6 +21,9 @@ pub(crate) struct BodyFacts {
     /// emitter that asks (`indirect.rs`), once per body however many
     /// instances and closure sub-bodies it has.
     pub(super) slot_uses: Arc<OnceLock<Arc<HashMap<u32, u32>>>>,
+    /// What each `bool` value implies about `threads_reachable()`, made by
+    /// the first emitter that asks (`Em::guard_value`).
+    pub(super) guards: Arc<OnceLock<hd_tir::ir::guard::Guards>>,
     /// Each local some closure of the body captures.
     pub(super) captured: Arc<hd_base::HashSet<usize>>,
     pub(super) rows: Vec<Arc<[usize]>>,
@@ -78,6 +81,7 @@ impl BodyFacts {
         Self {
             borrow: Arc::default(),
             slot_uses: Arc::default(),
+            guards: Arc::default(),
             captured: Arc::new(b.cap_local.iter().map(|l| l.idx()).collect()),
             rows: rows.into_iter().map(Arc::from).collect(),
             break_counts: break_counts.into(),

@@ -27,7 +27,7 @@
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 41 funcref))
+  (import "fixture" "table0" (table $table0 38 funcref))
   (func $"impl[T < ?Copy] AsyncMutex[T].lock[u64, u64, {open row}]" (param $frame i32) (param $t3 i32) (param $t4 i32) (param $ctx i32) (result i64 i32) (local $t5 i32) (local $t6 i32) (local $t7 i64) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; (no span)
     global.get $stack
@@ -124,7 +124,7 @@
                 i32.atomic.rmw.cmpxchg
                 if
                   i32.const 0
-                  local.set $t3
+                  local.set $t4
                   br 1
                 end
                 global.get $held_locks
@@ -132,10 +132,10 @@
                 i32.add
                 global.set $held_locks
                 i32.const 1
-                local.set $t3
+                local.set $t4
                 br 0
               end
-              local.get $t3
+              local.get $t4
               i32.eqz
               local.set $t3
               local.get $t1
@@ -1432,7 +1432,7 @@
             i32.const 0
             call $rt:new/class-2
             local.tee $t5
-            i32.const 18
+            i32.const 17
             i32.store $heap
             local.get $t5
             local.get $t1

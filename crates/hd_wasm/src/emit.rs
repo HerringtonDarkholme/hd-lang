@@ -1436,6 +1436,8 @@ struct Em<'i, 'a, 'm> {
     /// The body's value-operand use counts, shared by its emitters
     /// ([`body_facts::BodyFacts::slot_uses`]).
     slot_uses: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<HashMap<u32, u32>>>>,
+    /// ([`body_facts::BodyFacts::guards`]).
+    guards: std::sync::Arc<std::sync::OnceLock<hd_tir::ir::guard::Guards>>,
     /// Shared one-exit proof for inlined result wrappers.
     break_counts: std::sync::Arc<[u32]>,
     /// Each local a closure of the body captures, shared.
@@ -1624,6 +1626,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             boundary,
             uses: std::sync::Arc::clone(&facts.uses),
             slot_uses: std::sync::Arc::clone(&facts.slot_uses),
+            guards: std::sync::Arc::clone(&facts.guards),
             break_counts: std::sync::Arc::clone(&facts.break_counts),
             captured: std::sync::Arc::clone(&facts.captured),
             topo: std::sync::Arc::clone(&facts.topo),
@@ -1818,6 +1821,19 @@ impl Em<'_, '_, '_> {
         // Lent as its entry says (`own::boundary`): the whole-program pass
         // lends it, and no entry count makes it the body's.
         Some(!self.borrowed.contains(&l))
+    }
+
+    /// The value of `bool` value `r` that the build constant
+    /// `threads_reachable()` decides, which collection fixed
+    /// (`module.rt.thread.reachable`), so the arm it skips is not built.
+    pub(super) fn guard_value(&self, r: u32) -> Option<bool> {
+        let env = self.input.env;
+        let guards = self.guards.get_or_init(|| {
+            hd_tir::ir::guard::Guards::new(self.b, |d| {
+                env.intrinsic(d).as_deref() == Some("threads_reachable")
+            })
+        });
+        guards.value(r, self.m.threads)
     }
 
     #[inline(never)]
@@ -2552,16 +2568,21 @@ impl Em<'_, '_, '_> {
             Tag::Prim => self.prim(i, a, bw)?,
             Tag::And | Tag::Or => {
                 let r = self.slot(i)?[0];
+                let or = self.b.tags[i as usize] == Tag::Or;
                 self.push(a)?;
-                if self.b.tags[i as usize] == Tag::Or {
+                if or {
                     self.f.op(Instruction::I32Eqz);
                 }
                 self.resume_branch(i, bw);
                 self.f.op(Instruction::If(BlockType::Empty));
                 self.ctl.push(Ctl::Plain);
-                self.block_into(bw, Some(i))?;
+                // A right side a build constant's guard skips is not built
+                // (`module.rt.thread.reachable`).
+                if self.guard_value(a) != Some(or) {
+                    self.block_into(bw, Some(i))?;
+                }
                 self.f.op(Instruction::Else);
-                self.f.i32(i32::from(self.b.tags[i as usize] == Tag::Or));
+                self.f.i32(i32::from(or));
                 self.f.set(r);
                 self.close();
             }

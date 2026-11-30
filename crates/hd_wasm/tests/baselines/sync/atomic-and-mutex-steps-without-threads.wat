@@ -77,7 +77,7 @@
     local.get $t1
     i64.store $heap
   )
-  (func $add (param $n i64) (result i64) (local $body i32)
+  (func $add (param $n i64) (result i64) (local $body i32) (local $at i32)
     ;; 18 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     i32.const 16
     i32.const 0
@@ -88,7 +88,11 @@
     local.get $body
     local.get $n
     i64.store $heap offset=8
-    i32.const 32
+    i32.const 24 ;; &TOTAL
+    i32.const 8
+    i32.add
+    local.set $at
+    local.get $at
     i32.load $heap
     if
       i32.const 138 ;; &"borrow-conflict"
@@ -99,7 +103,7 @@
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
-    i32.const 32
+    local.get $at
     i32.const 1
     i32.store $heap
     local.get $body
@@ -107,7 +111,7 @@
     i32.const 0
     call $add#1
     local.set $n
-    i32.const 32
+    local.get $at
     i32.const 0
     i32.store $heap
     local.get $body

@@ -271,26 +271,6 @@
           local.set $t1
           local.get $t1
           if
-            local.get $at
-            i32.load $heap
-            local.set $t1
-            local.get $t1
-            i32.const 0
-            i32.ne
-            local.set $t1
-            local.get $t1
-            if
-              i32.const 234 ;; &"borrow-conflict"
-              i32.const 15
-              i32.const 249 ;; &"the thread that holds this Mutex locks it again"
-              i32.const 47
-              i32.const 5
-              call_indirect $table0 (param i32 i32 i32 i32)
-              unreachable
-            end
-            local.get $at
-            i32.const 1
-            i32.store $heap
           else
             local.get $at
             i32.const 0
@@ -334,9 +314,6 @@
               local.set $self
               local.get $self
               if
-                local.get $at
-                i32.const 0
-                i32.store $heap
               else
                 global.get $held_locks
                 i32.const -1
@@ -415,7 +392,7 @@
       local.set $env
       i32.const 0
       local.set $s
-      i32.const 680 ;; &vtable[main#2]
+      i32.const 620 ;; &vtable[main#2]
       local.set $s
       local.get $env
       local.get $s
@@ -435,7 +412,7 @@
           if
             i32.const 168 ;; &"thread-stopped"
             i32.const 14
-            i32.const 296 ;; &"a thread stopped before its closure returned"
+            i32.const 234 ;; &"a thread stopped before its closure returned"
             i32.const 44
             i32.const 5
             call_indirect $table0 (param i32 i32 i32 i32)

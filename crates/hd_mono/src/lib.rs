@@ -429,6 +429,10 @@ pub enum Target {
     /// `std.rt.hash.hash_string` or `std.rt.hash.hash_integer`
     /// (`crates/hd_mono/DESIGN.md` §13.12); equality stays inline.
     MapInline(CallTarget),
+    /// An instruction under a `threads_reachable()` guard that does not
+    /// run in this program (`module.rt.thread.reachable`): it is not
+    /// built, so it calls nothing and nothing is collected for it.
+    Dead,
 }
 
 /// A node in [`Collected::vtables`]. IDs avoid recursive clone, comparison
@@ -1450,6 +1454,10 @@ struct Cx<'a> {
     worker_sends: bool,
     /// [`ProgramEnv::crossing_items`], resolved once: a scan asks per call.
     crossing: Option<(DefId, DefId, DefId, DefId)>,
+    /// The instances scanned while no thread had started, which skipped
+    /// code under a `threads_reachable()` guard (`module.rt.thread.reachable`):
+    /// each is scanned again once one does (`Collected::threads`).
+    unthreaded: Vec<InstId>,
 }
 
 /// A table's slot whose method no call through a trait value has named
@@ -2107,7 +2115,12 @@ impl Cx<'_> {
         // a placeholder: compiling it would turn an unlowered intrinsic into
         // a run-time `panic("intrinsic")` instead of a build error.
         if let Some(key) = self.env.intrinsic(def) {
-            self.out.threads |= key == "thread_spawn";
+            // The first thread: the code a scan skipped under a
+            // `threads_reachable()` guard is reached after all.
+            if key == "thread_spawn" && !self.out.threads {
+                self.out.threads = true;
+                self.work.append(&mut self.unthreaded);
+            }
             return Ok(CallTarget {
                 key: Hash128(0),
                 item: def,
@@ -3391,8 +3404,21 @@ impl Cx<'_> {
                 .or_insert_with(|| Arc::new(body.inst_subs()))
                 .clone()
         });
+        // Code under a `threads_reachable()` guard that does not run while
+        // the program starts no thread is not built
+        // (`module.rt.thread.reachable`); an instance that skipped some is
+        // scanned again if a thread starts.
+        let threads = self.out.threads;
+        let dead = hd_tir::ir::guard::Guards::new(body, |d| {
+            env.intrinsic(d).as_deref() == Some("threads_reachable")
+        })
+        .dead(body, threads);
         for i in 0..body.len() {
             if own_sub.is_some_and(|k| subs.as_ref().is_some_and(|s| s[i] != k)) {
+                continue;
+            }
+            if dead.get(i) == Some(&true) {
+                calls.insert(hd_tir::ir::u32_of(i), Target::Dead);
                 continue;
             }
             let ty = s(body.ty[i]);
@@ -3837,6 +3863,13 @@ impl Cx<'_> {
         }
         self.out.calls[id.idx()] = calls;
         self.out.callee_reps[id.idx()] = reps.finish();
+        if !threads && dead.contains(&true) {
+            if self.out.threads {
+                self.work.push(id);
+            } else {
+                self.unthreaded.push(id);
+            }
+        }
         Ok(())
     }
 }
@@ -4214,6 +4247,7 @@ fn collect_roots(
         crossing_arms: Vec::new(),
         worker_sends: false,
         crossing: env.crossing_items(),
+        unthreaded: Vec::new(),
     };
     if let Err(e) = cx.run(root, inits, extra) {
         return match cx.too_deep.take() {

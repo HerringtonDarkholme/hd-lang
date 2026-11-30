@@ -5,19 +5,14 @@ std/console/println#0 [string]
 std/rt.alloc/class_of#0
 std/rt.cycle/push#0
 std/url_internal/url_ipv6_groups#0
-std/rt.alloc/local_page#0
 std/rt.checked/observe_unique#0
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [string, usize]
-std/rt.alloc/drain#0
-std/rt.alloc/owns#0
 std/url/impl Display for Url.to_string#1
 std/rt.alloc/init_classes#0
 std/rt.checked/no_op_counts#0
 std/rt.checked/free_acyclic#0
-std/rt.alloc/registry#0
 std/rt.checked/first_live#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [std.url.Url, std.url.UrlError]
-std/rt.alloc/owner#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.alloc/grown#0
 std/rt.alloc/block_bytes#0
@@ -50,14 +45,12 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/text/impl string.split#0
 std/rt.checked/skipped_test#0
 std/text/impl StringBuilder.push#0
-std/rt.alloc/adopted#0
 std/core/impl Eq for string.eq#0
 std/rt.alloc/unlink#0
 std/url/impl Url.parse#4
 std/url/impl Url.parse#7
 std/url_internal/url_component_byte#0
 std/text/impl string.split_once#0
-std/rt.alloc/held#0
 std/url/impl Url.parse#1
 std/url_internal/url_unreserved#0
 std/format/impl Display for string.write#0
@@ -81,7 +74,6 @@ std/url_internal/url_encoded_byte#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
 std/url_internal/url_prepare_path#0
-std/rt.alloc/joined#0
 std/url_internal/message_form_parse#0
 std/url/impl UrlWire for Url.escaped_path#0
 std/url/Url.query_error#0
@@ -89,7 +81,6 @@ std/url/impl Url.parse#5
 std/url_internal/client_url_parts#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [u16, std.num.ParseNumberError, std.url.UrlError]
-std/rt.alloc/foreign_block#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -105,7 +96,6 @@ std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [string, std.url.UrlError]
 std/rt.alloc/init.init#0
 std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [u8]
-std/rt.alloc/publish#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [string]
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [List[(string, string)], std.url_internal.FormError, std.url.UrlError]
 std/rt.checked/freeable#0

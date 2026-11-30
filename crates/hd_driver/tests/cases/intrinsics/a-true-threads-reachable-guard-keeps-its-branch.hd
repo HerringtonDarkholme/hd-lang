@@ -1,0 +1,24 @@
+# @dump: functions
+# @build: std dev program | std release program
+# A program that starts a thread keeps the code under a true
+# `threaded()` guard, and what it calls: `on_threads` is in both builds
+# (`module.rt.thread.reachable`, #2511).
+use std.meta.inline
+use std.thread.{Scope, scope}
+
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+@inline(.Never)
+fn on_threads() -> void $ Console:
+    println("threaded")
+
+pub fn main() -> void $ Console:
+    if threaded():
+        on_threads()
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: 3)
+        first.join()
+    )
+    println("$total")

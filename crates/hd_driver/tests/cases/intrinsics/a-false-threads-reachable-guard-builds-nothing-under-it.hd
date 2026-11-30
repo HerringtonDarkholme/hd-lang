@@ -1,0 +1,13 @@
+# @dump: functions wat
+# @build: std dev program | std release program
+# No thread starts, so `threaded()` is false: the arm it guards is empty
+# in dev and gone in release, and neither build has `std/console/println`
+# or the allocator's thread-only functions (`module.rt.thread.reachable`,
+# #2511).
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+pub fn main() -> void $ Console:
+    if threaded():
+        println("unreachable")

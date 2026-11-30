@@ -4,7 +4,6 @@ std/rt.cycle/compact#0
 std/rt.alloc/class_of#0
 std/fs/impl MemoryFs.path#0
 std/rt.cycle/push#0
-std/rt.alloc/local_page#0
 std/collections.list/impl[T] List[T].take#0 [string]
 std/path_posix_internal/parent#0
 std/path/Dialect.structure handle 0#1
@@ -14,12 +13,8 @@ std/fs/impl FsRead for MemoryFs.read_text#0.poll
 std/fs/impl FsRead for MemoryFs.read_text#0.drop
 std/fs/impl FsRead for MemoryFs.read_text#0
 std/rt.cycle/scan#0
-std/rt.alloc/drain#0
-std/rt.alloc/owns#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
-std/rt.alloc/registry#0
-std/rt.alloc/owner#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
 std/rt.alloc/metadata#0
@@ -53,13 +48,11 @@ std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/path_windows_internal/drive#0
 std/text/impl string.split#0
 std/text/impl StringBuilder.push#0
-std/rt.alloc/adopted#0
 std/fs/impl MemoryFs.link_target#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.cycle/opaque#0
 std/path_windows_internal/prefix#0
-std/rt.alloc/held#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
 std/fs/impl MemoryFs.file_at#0
@@ -82,10 +75,8 @@ std/fs/memory_child#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
-std/rt.alloc/joined#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/path/Dialect.structure handle 0#0
-std/rt.alloc/foreign_block#0
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
@@ -98,7 +89,6 @@ std/rt.cycle/hold_room#0
 std/rt.bytes/impl TextBuffer #2.grow_bytes#0
 std/path_windows_internal/separator#0
 std/rt.alloc/init.init#0
-std/rt.alloc/publish#0
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.path.Dialect]
 std/rt.bytes/concat_all#0
 std/text/ascii_case#0

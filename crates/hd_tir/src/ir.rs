@@ -15,6 +15,7 @@ use hd_base::{
 use hd_types::{Ty, TyList};
 
 mod copy;
+pub mod guard;
 mod lift;
 mod nest;
 mod owned;

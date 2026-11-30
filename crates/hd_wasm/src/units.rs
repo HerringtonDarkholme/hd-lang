@@ -491,7 +491,8 @@ fn target_names(
         | Target::VTable(_)
         | Target::Dyn
         | Target::Closure(_)
-        | Target::KnownClosure(_) => {}
+        | Target::KnownClosure(_)
+        | Target::Dead => {}
     }
 }
 
@@ -550,5 +551,6 @@ fn target_hash(
             h.u8(9);
             call_target_hash(h, ct, canon, env);
         }
+        Target::Dead => h.u8(10),
     }
 }

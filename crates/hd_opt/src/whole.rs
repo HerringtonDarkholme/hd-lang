@@ -241,10 +241,12 @@ pub fn coinductive_flags(
                 }
                 hd_mono::Target::Dyn => dynamic = true,
                 // Making a closure or a trait value calls nothing; a later
-                // call of it is a dynamic call site.
+                // call of it is a dynamic call site. Code that is not built
+                // calls nothing.
                 hd_mono::Target::Closure(_)
                 | hd_mono::Target::VTable(_)
-                | hd_mono::Target::ConstDefault(_) => {}
+                | hd_mono::Target::ConstDefault(_)
+                | hd_mono::Target::Dead => {}
             }
         }
         if dynamic {
@@ -263,7 +265,7 @@ pub fn coinductive_flags(
 fn known_call_value(calls: Option<&hd_base::HashMap<u32, hd_mono::Target>>, at: usize) -> bool {
     matches!(
         calls.and_then(|c| c.get(&word(at))),
-        Some(hd_mono::Target::KnownClosure(_))
+        Some(hd_mono::Target::KnownClosure(_) | hd_mono::Target::Dead)
     )
 }
 
