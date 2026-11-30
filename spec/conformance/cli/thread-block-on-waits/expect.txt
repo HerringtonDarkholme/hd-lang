@@ -1,0 +1,6 @@
+# std-thread.background.suspends, module.rt.thread.running: a scoped
+# thread's block_on drives a task that suspends in background!, so the
+# scoped thread waits for the host on its own stack. On a Node with JSPI,
+# that wait suspends the thread's stack, which its entry must allow.
+run: hd wait.hd
+stdout: total 8388608
