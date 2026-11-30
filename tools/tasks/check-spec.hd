@@ -1,0 +1,59 @@
+use pkg.doc_files.{ToolError, repository_root}
+use pkg.example_overlap.check
+use pkg.fixture_index.{check as check_fixtures}
+use pkg.spec_anchors.{check as check_anchors}
+use pkg.spec_tiers.{check as check_tiers}
+use pkg.spec_style.{check as check_style}
+use std.cli.{Args, Cli}
+use std.console.eprintln
+use std.fs.FsRead
+use std.process.{ExitCode, Process}
+
+## Check specification links, tiers, style and example coverage.
+@derive(Cli)
+struct Options:
+    pass
+
+fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
+    root := repository_root!()?
+    fixture_failures := check_fixtures!(root.join("spec"))?
+    if !fixture_failures.is_empty():
+        for problem in fixture_failures:
+            eprintln("spec check failed: $problem")
+        return .Ok(ExitCode(1))
+    anchor_failures := check_anchors!(root.join("spec"), root.join("spec/conformance/cases.tsv"))?
+    if !anchor_failures.is_empty():
+        rows := anchor_failures.map(fn(message): "- $message")
+        eprintln("unresolved specification links:\n${rows.join("\n")}")
+        return .Ok(ExitCode(1))
+    println("specification links and anchors passed")
+    tier_failures := check_tiers!(root.join("spec"))?
+    if !tier_failures.is_empty():
+        for problem in tier_failures:
+            eprintln("spec tiers: $problem")
+        return .Ok(ExitCode(1))
+    style := check_style!(root.join("spec"))?
+    for line in style.output:
+        println(line)
+    if !style.failures.is_empty():
+        rows := style.failures.map(fn(message): "- $message")
+        eprintln("specification style failures:\n${rows.join("\n")}")
+        return .Ok(ExitCode(1))
+    println("specification style passed (${style.count} rule IDs)")
+    failures := check!(root.join("spec"), root.join("spec/conformance/examples.tsv"))?
+    if !failures.is_empty():
+        rows := failures.map(fn(message): "- $message")
+        eprintln("example inventory overlap failures:\n${rows.join("\n")}")
+        return .Ok(ExitCode(1))
+    println("example inventory overlap passed")
+    .Ok(ExitCode(0))
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
+    match Options::parse_args():
+        .Ok(_) => pass
+        .Err(error) => return error.exit()
+    match run!():
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

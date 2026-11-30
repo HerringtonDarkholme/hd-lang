@@ -1,0 +1,209 @@
+use pkg.doc_files.ToolError
+use pkg.fixture_guards.Fixture
+use pkg.fixture_text.{Patterns as TextPatterns, program}
+use pkg.spec_rules.{group, pattern, ascii_boundary_before as boundary}
+use std.crypto.sha256.Sha256
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+pub struct PackageTree:
+    pub name: string
+    pub files: List[(string, List[u8])]
+
+pub struct Patterns:
+    pub text: TextPatterns
+    trivial_main: Regex
+    declared: List[Regex]
+    words: Regex
+    type_names: Regex
+    keep: Map[string, bool]
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        let mut keep: Map[string, bool] = {}
+        for word in "fn pub let mut match if else for in while loop break continue return struct enum trait impl type use tests it assert assert_equal true false self Self and or not as is pass defer by where println print main string bool i8 i16 i32 i64 u8 u16 u32 u64 usize f32 f64 void never List Map Result Option Some None Ok Err dyn const".split(
+            " ",
+        ):
+            keep[word] = true
+        .Ok(
+            Patterns {
+                text: TextPatterns::new()?,
+                trivial_main: pattern(
+                    "\\npub fn main\\(\\) -> void(?: \\\$ Console)?:\\n {4}println\\((?:-?\\d+|\"[^\"\$\\\\]*\")\\)\$",
+                )?,
+                declared: [
+                    pattern(r"(?:^|[^A-Za-z0-9_])fn\s+([A-Za-z0-9_]+)")?,
+                    pattern(r"(?:^|[^A-Za-z0-9_])([A-Za-z0-9_]+)\s*:=")?,
+                    pattern(r"(?:^|[^A-Za-z0-9_])let\s+(?:mut\s+)?([A-Za-z0-9_]+)")?,
+                    pattern(r"(?:^|[^A-Za-z0-9_])for\s+([A-Za-z0-9_]+)\s+in")?,
+                    pattern(r"[(,]\s*(?:mut\s+)?([A-Za-z0-9_]+)\s*:")?,
+                    pattern(r"(?m)^\s+([A-Za-z0-9_]+):\s")?,
+                ],
+                words: pattern(r"[A-Za-z_][A-Za-z0-9_]*")?,
+                type_names: pattern(
+                    r"(?:^|[^A-Za-z0-9_])(?:struct|enum|trait|type)\s+([A-Z][A-Za-z0-9_]*)",
+                )?,
+                keep,
+            },
+        )
+
+## Rename each declared local in first-use order, followed by declared type names.
+pub fn renamed(program: string, patterns: &Patterns) -> string:
+    text := patterns.trivial_main.replace(program, "")
+    let mut declared: Map[string, bool] = {}
+    for expression in patterns.declared:
+        for found in expression.captures_all(text):
+            declared[group(found, 1)] = true
+    bytes := text.to_utf8()
+    let mut names: Map[string, string] = {}
+    output := StringBuilder::new()
+    let at: usize = 0
+    # cost: six declaration scans and two word scans, with indexed names.
+    # Builders append each original/replacement span once; no per-name replace.
+    for found in patterns.words.find_all(text):
+        word := found.text
+        first := word.to_utf8()[0]
+        if (
+            !boundary(bytes, found.start)
+            || patterns.keep.contains_key(word)
+            || (first >= 65 && first <= 90)
+            || !declared.contains_key(word)
+        ):
+            continue
+        replacement := match names.get(word):
+            .Some(cached) => cached
+            .None =>
+                value := "v${names.len() + 1}"
+                names[word] = value
+                value
+        output.push(text.slice(at, found.start))
+        output.push(replacement)
+        at = found.end
+    output.push(text.slice(at, text.len()))
+    values := output.build()
+    let mut types: Map[string, string] = {}
+    for found in patterns.type_names.captures_all(values):
+        name := group(found, 1)
+        if !types.contains_key(name):
+            types[name] = "T${types.len() + 1}"
+    value_bytes := values.to_utf8()
+    result := StringBuilder::new()
+    at = 0
+    for found in patterns.words.find_all(values):
+        if !boundary(value_bytes, found.start):
+            continue
+        match types.get(found.text):
+            .Some(replacement) =>
+                result.push(values.slice(at, found.start))
+                result.push(replacement)
+                at = found.end
+            .None => pass
+    result.push(values.slice(at, values.len()))
+    result.build()
+
+struct First:
+    path: string
+    program: string
+
+## Report later duplicate fixtures against the first, preserving inventory order.
+pub fn fixtures(cases: List[Fixture], patterns: &Patterns) -> List[string]:
+    let mut first: Map[string, First] = {}
+    let mut failures: List[string] = []
+    for fixture in cases:
+        normalized := program(fixture.text, &patterns.text)
+        key := "${fixture.phase}\t${fixture.expectation}\t${renamed(normalized, patterns)}"
+        match first.get(key):
+            .None => first[key] = First { path: fixture.path, program: normalized }
+            .Some(earlier) =>
+                how := if earlier.program == normalized:
+                    "the same program"
+                else:
+                    "the same program up to names"
+                failures.push(
+                    "fixtures ${earlier.path} and ${fixture.path} test $how with the same phase and expectation; delete one, or make them differ in what they test",
+                )
+    failures
+
+## Hash every sorted tree file once, with the original path/byte NUL delimiters.
+pub fn trees(trees: List[PackageTree]) -> List[string]:
+    let mut first: Map[string, string] = {}
+    let mut failures: List[string] = []
+    # cost: O(B + sum(F log F)) for bytes B and files F in each tree.
+    # Hash a tree once and index its digest; never compare pairs of trees.
+    for tree in trees:
+        hash := Sha256::new()
+        for (path, bytes) in tree.files.sorted_by_key(fn(file): file._0):
+            _ := hash.update((path + "\0").to_utf8()).update(bytes).update([0])
+        digest := hash.finish().to_hex()
+        match first.get(digest):
+            .None => first[digest] = tree.name
+            .Some(earlier) =>
+                failures.push(
+                    "package trees $earlier and ${tree.name} hold identical files; point their fixtures at one tree",
+                )
+    failures
+
+tests:
+    it("duplicate normalization renames locals and types by first use"):
+        patterns := Patterns::new().expect("patterns")
+        one := "struct User:\n    name: string\nfn read(user: User) -> string:\n    user.name"
+        two := "struct Person:\n    label: string\nfn get(p: Person) -> string:\n    p.label"
+        assert_equal(renamed(one, &patterns), renamed(two, &patterns))
+        assert_equal(
+            renamed(one, &patterns),
+            "struct T1:\n    v1: string\nfn v2(v3: T1) -> string:\n    v3.v1",
+        )
+        body := "fn f(a: i32) -> i32:\n    a"
+        assert_equal(
+            renamed(body + "\npub fn main() -> void $ Console:\n    println(1)", &patterns),
+            renamed(body, &patterns),
+        )
+        assert(
+            renamed(body + "\npub fn main() -> void $ Console:\n    println(f(1))", &patterns)
+            != renamed(body, &patterns),
+        )
+
+    it("duplicate fixture messages distinguish identical and renamed programs"):
+        patterns := Patterns::new().expect("patterns")
+        code := "fn f(a: i32) -> i32:\n    a # diagnostic: type-mismatch\n"
+        renamed_code := "# test: renamed\nfn g(b: i32) -> i32:\n    b # diagnostic: type-mismatch\n"
+        result := fixtures(
+            [
+                Fixture {
+                    path: "a.hd",
+                    phase: "type",
+                    expectation: "reject:type-mismatch",
+                    text: code,
+                },
+                Fixture {
+                    path: "b.hd",
+                    phase: "type",
+                    expectation: "reject:type-mismatch",
+                    text: code,
+                },
+                Fixture {
+                    path: "c.hd",
+                    phase: "type",
+                    expectation: "reject:type-mismatch",
+                    text: renamed_code,
+                },
+                Fixture { path: "d.hd", phase: "type", expectation: "accept", text: code },
+            ],
+            &patterns,
+        )
+        assert_equal(result.len(), 2)
+        assert(result[0].contains("a.hd and b.hd test the same program with"))
+        assert(result[1].contains("a.hd and c.hd test the same program up to names"))
+
+    it("duplicate trees ignore input file order but retain paths and bytes"):
+        result := trees(
+            [
+                PackageTree { name: "a", files: [("src/x.hd", [120]), ("src/y.hd", [121])] },
+                PackageTree { name: "b", files: [("src/y.hd", [121]), ("src/x.hd", [120])] },
+                PackageTree { name: "c", files: [("src/x.hd", [120]), ("src/z.hd", [121])] },
+            ],
+        )
+        assert_equal(
+            result,
+            ["package trees a and b hold identical files; point their fixtures at one tree"],
+        )

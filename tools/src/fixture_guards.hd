@@ -1,0 +1,176 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.r
+
+## An indexed fixture and the text already read by the index checker.
+pub struct Fixture:
+    pub path: string
+    pub phase: string
+    pub expectation: string
+    pub text: string
+    pub specification: string = ""
+
+struct Patterns:
+    title: Regex
+    rejected_title: Regex
+    private_main: Regex
+    public_main: Regex
+    runs_without_main: Regex
+    fake_directive: Regex
+    assert_true: Regex
+    assert_same: Regex
+    tests_assertions: Regex
+
+impl Patterns:
+    fn new() -> Result[Patterns, ToolError]:
+        literal := "(?:true|false|[+-]?[0-9][0-9_.]*|\"[^\"\\\\\$]*\"|'[^'\\\\]')"
+        .Ok(
+            Patterns {
+                title: pattern(r"(?m)^# test: (.*?)\s*$")?,
+                rejected_title: pattern(
+                    r"(?i)(?:^|[^A-Za-z0-9_])(?:is (?:an|one) error|is rejected|is invalid|is misplaced|is nonlocal|is unknown|is not allowed)(?:$|[^A-Za-z0-9_])",
+                )?,
+                private_main: pattern(r"(?m)^fn main!?\(")?,
+                public_main: pattern(r"(?m)^pub fn main!?\(")?,
+                runs_without_main: pattern(
+                    r"(?m)^(?:tests:|## |# fixture-test-layout:|# fixture-package-tree:|# fixture-runtime-scenario:)",
+                )?,
+                fake_directive: pattern(
+                    r"(?i)(?:^|\s)#\s*(prints?|outputs?|expected|expects?|stdout|expect-[a-z-]+|result|returns)\s*:",
+                )?,
+                assert_true: pattern(r"(?:^|=>\s*)assert\(\s*true\s*[,)]")?,
+                assert_same: pattern("^assert_equal\\(\\s*($literal)\\s*,\\s*($literal)\\s*[,)]")?,
+                tests_assertions: pattern(
+                    r"^lang/10-modules\.md#(?:standard-testing|r-module\.testing\.|r-module\.prelude\.test-assertions$)",
+                )?,
+            },
+        )
+
+fn folder(path: string) -> string:
+    match path.rfind("/"):
+        .Some(index) => path.slice(0, index + 1)
+        .None => ""
+
+## Keep the original checker order: per-case guards, then accept/reject title twins.
+pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
+    patterns := Patterns::new()?
+    directives := [
+        "test",
+        "expect",
+        "expect-stdout",
+        "expect-empty-stdout",
+        "fixture-runtime-profile",
+        "fixture-runtime-scenario",
+        "fixture-runtime-pending-function",
+        "fixture-package-role",
+        "fixture-test-layout",
+        "fixture-package-tree",
+        "fixture-target",
+    ]
+    let mut rejects: Map[string, string] = {}
+    let mut accepts: List[(string, string, string)] = []
+    let mut failures: List[string] = []
+    # cost: each fixture's text is scanned a constant number of times;
+    # reject titles are indexed once, then each accept title has one lookup.
+    for fixture in fixtures:
+        match patterns.title.captures(fixture.text):
+            .Some(found) =>
+                named := group(found, 1)
+                directory := folder(fixture.path)
+                key := "$directory\0$named"
+                if fixture.expectation.starts_with("reject:"):
+                    if !rejects.contains_key(key):
+                        rejects[key] = fixture.path
+                else if fixture.expectation == "accept":
+                    accepts.push((fixture.path, named, key))
+                    if fixture.phase != "runtime" && patterns.rejected_title.is_match(named):
+                        failures.push(
+                            "accept fixture ${fixture.path} has a title that says it is rejected: $named",
+                        )
+            .None => pass
+        lines := fixture.text.split("\n").map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
+        for index in 0..lines.len():
+            match patterns.fake_directive.captures(lines[index]):
+                .Some(found) =>
+                    directive := group(found, 1)
+                    if !directives.contains(&directive.lower()):
+                        failures.push(
+                            "fixture ${fixture.path} line ${index + 1}: # $directive: is no directive, so the runner never checks it; use # expect-stdout: or an assert",
+                        )
+                .None => pass
+        if fixture.phase != "runtime":
+            continue
+        if (
+            patterns.private_main.is_match(fixture.text)
+            && !patterns.public_main.is_match(fixture.text)
+            && !patterns.runs_without_main.is_match(fixture.text)
+        ):
+            failures.push(
+                "runtime fixture ${fixture.path} declares a private main and registers no test, so nothing runs; make main pub or move its body into tests:",
+            )
+        if patterns.tests_assertions.is_match(fixture.specification):
+            continue
+        for index in 0..lines.len():
+            statement := lines[index].trim()
+            same := patterns.assert_same.captures(statement)
+            equal := match same:
+                .Some(found) => group(found, 1) == group(found, 2)
+                .None => false
+            if patterns.assert_true.is_match(statement) || equal:
+                failures.push(
+                    "runtime fixture ${fixture.path} line ${index + 1} asserts a literal that cannot fail; check a value the rule under test computes",
+                )
+    for (path, _named, key) in accepts:
+        match rejects.get(key):
+            .Some(twin) =>
+                failures.push(
+                    "accept fixture $path keeps the title of reject fixture $twin; title what it accepts",
+                )
+            .None => pass
+    .Ok(failures)
+
+tests:
+    it("fixture guards keep line diagnostics before title twins"):
+        cases := [
+            Fixture {
+                path: "topic/reject.hd",
+                phase: "type",
+                expectation: "reject:x",
+                text: "# test: x is rejected\n",
+            },
+            Fixture {
+                path: "topic/accept.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: x is rejected\n# prints: ok\n",
+            },
+        ]
+        result := check(cases).expect("guards")
+        assert_equal(result.len(), 3)
+        assert(result[0].starts_with("accept fixture topic/accept.hd has a title"))
+        assert(result[1].contains("line 2: # prints:"))
+        assert(result[2].contains("keeps the title of reject fixture topic/reject.hd"))
+
+    it("fixture runtime guards reject inert literal assertions and private main"):
+        fixture := Fixture {
+            path: "runtime.hd",
+            phase: "runtime",
+            expectation: "accept",
+            text: "fn main():\n    assert(true)\n    assert_equal(\"same\", \"same\")\n    assert_equal(\"left\", \"right\")\n",
+        }
+        result := check([fixture]).expect("guards")
+        assert_equal(result.len(), 3)
+        assert(result[0].contains("private main"))
+        assert(result[1].contains("line 2 asserts a literal"))
+        assert(result[2].contains("line 3 asserts a literal"))
+
+    it("fixture guards recognize runtime runners and intentional assertion tests"):
+        fixture := Fixture {
+            path: "assertions.hd",
+            phase: "runtime",
+            expectation: "accept",
+            specification: "lang/10-modules.md#standard-testing",
+            text: "fn main():\n    assert(true)\ntests:\n    pass\n# expect-stdout: yes\n",
+        }
+        assert_equal(check([fixture]).expect("guards"), [])

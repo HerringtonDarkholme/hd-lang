@@ -1,4 +1,5 @@
 use pkg.doc_files.ToolError
+use pkg.prose_inline.without_code
 use std.fs.{FsRead, list_dir, read_text}
 use std.path.Path
 use std.regex.{Captures, Regex}
@@ -10,16 +11,43 @@ pub fn pattern(text: string) -> Result[Regex, ToolError]:
 pub fn group(captures: Captures, index: usize) -> string:
     captures.get(index).map(fn(found): found.text).unwrap_or("")
 
-struct Block:
-    text: string
-    row: bool = false
+## The block forms used by the specification's Markdown scanner.
+@derive(Eq)
+pub enum Kind:
+    Paragraph
+    Item
+    Quote
+    Row
+    Code
+    Heading
 
-fn flush(parts: &mut List[string], blocks: &mut List[Block]) -> void:
-    if !parts.is_empty():
-        blocks.push(Block { text: parts.join(" ") })
-        *parts = []
+## One folded prose block or raw fenced-code body and its starting line.
+pub struct Block:
+    pub text: string
+    pub kind: Kind
+    pub line: usize
+    pub info: string = ""
 
-fn table_cells(row: string) -> List[string]:
+struct OpenBlock:
+    parts: List[string] = []
+    kind: Kind = .Paragraph
+    line: usize = 0
+    active: bool = false
+
+impl OpenBlock:
+    fn flush(&mut self, blocks: &mut List[Block]) -> void:
+        if self.active && !self.parts.is_empty():
+            blocks.push(Block { text: self.parts.join(" "), kind: self.kind, line: self.line })
+        self.parts = []
+        self.active = false
+
+    fn begin(&mut self, kind: Kind, line: usize) -> void:
+        self.kind = kind
+        self.line = line
+        self.active = true
+
+## Split a table row at unescaped cell separators.
+pub fn table_cells(row: string) -> List[string]:
     text := row.strip_prefix("|").unwrap_or(row)
     text2 := text.strip_suffix("|").unwrap_or(text)
     let mut cells: List[string] = []
@@ -33,9 +61,8 @@ fn table_cells(row: string) -> List[string]:
     cells.push(text2.slice(start, text2.len()).trim())
     cells
 
-# Match the block scanner used by the spec inventory: fold prose once per
-# block, skip fenced code/headings, and preserve table-cell boundaries.
-struct ProsePatterns:
+## Compiled specification prose patterns, shared across a corpus scan.
+pub struct ProsePatterns:
     fence: Regex
     heading: Regex
     item: Regex
@@ -43,9 +70,10 @@ struct ProsePatterns:
     table_rule: Regex
     lead: Regex
     valid: Regex
+    stray: Regex
 
 impl ProsePatterns:
-    fn new() -> Result[ProsePatterns, ToolError]:
+    pub fn new() -> Result[ProsePatterns, ToolError]:
         .Ok(
             ProsePatterns {
                 fence: pattern(r"^(\s*)(`{3,}|~{3,})(.*)$")?,
@@ -55,74 +83,158 @@ impl ProsePatterns:
                 table_rule: pattern(r"^\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)*\|?\s*$")?,
                 lead: pattern(r"^r\[([^\]]*)\](?:\s+|$)")?,
                 valid: rule_id_pattern()?,
+                stray: pattern(r"r\[([^\]\s]*)\]")?,
             },
         )
 
-fn prose_blocks(text: string, patterns: &ProsePatterns) -> List[Block]:
+## Scan prose once; detailed callers also retain headings and fenced bodies.
+pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = false) -> List[Block]:
+    lines := text.split("\n")
     let mut blocks: List[Block] = []
-    let mut parts: List[string] = []
-    let kind = ""
-    let fence_mark = ""
-    for raw_line in text.split("\n"):
-        line := raw_line.strip_suffix("\r").unwrap_or(raw_line)
-        marker := patterns.fence.captures(line)
-        if !fence_mark.is_empty():
-            match marker:
-                .Some(found) =>
-                    mark := group(found, 2)
-                    if (
-                        mark.starts_with(fence_mark.slice(0, 1))
-                        && mark.len() >= fence_mark.len()
-                        && group(found, 3).trim().is_empty()
-                    ):
-                        fence_mark = ""
-                .None => pass
-            continue
-        match marker:
-            .Some(found) =>
-                flush(&mut parts, &mut blocks)
-                kind = ""
-                fence_mark = group(found, 2)
+    let mut open = OpenBlock {}
+    let index: usize = 0
+    # cost: each source line enters one branch; a fence consumes its body
+    # in the same forward walk. No nested re-scan or native recursion.
+    while index < lines.len():
+        line := lines[index].strip_suffix("\r").unwrap_or(lines[index])
+        match patterns.fence.captures(line):
+            .Some(marker) =>
+                open.flush(&mut blocks)
+                mark := group(marker, 2)
+                start := index + 1
+                info := group(marker, 3).trim().split_whitespace().get(0).unwrap_or("")
+                let mut body: List[string] = []
+                index += 1
+                while index < lines.len():
+                    raw := lines[index].strip_suffix("\r").unwrap_or(lines[index])
+                    match patterns.fence.captures(raw):
+                        .Some(closing) =>
+                            delimiter := group(closing, 2)
+                            if (
+                                delimiter.starts_with(mark.slice(0, 1))
+                                && delimiter.len() >= mark.len()
+                                && group(closing, 3).trim().is_empty()
+                            ):
+                                break
+                        .None => pass
+                    if detailed:
+                        body.push(raw)
+                    index += 1
+                if detailed:
+                    blocks.push(Block { text: body.join("\n"), kind: .Code, line: start, info })
+                index += 1
                 continue
             .None => pass
         if line.trim().is_empty():
-            flush(&mut parts, &mut blocks)
-            kind = ""
+            open.flush(&mut blocks)
+            index += 1
             continue
         if patterns.heading.is_match(line):
-            flush(&mut parts, &mut blocks)
-            kind = ""
+            open.flush(&mut blocks)
+            if detailed:
+                blocks.push(
+                    Block {
+                        text: patterns.heading.replace(line, ""),
+                        kind: .Heading,
+                        line: index + 1,
+                    },
+                )
+            index += 1
             continue
         if line.trim_start().starts_with("|"):
-            flush(&mut parts, &mut blocks)
-            kind = ""
+            open.flush(&mut blocks)
             if !patterns.table_rule.is_match(line.trim()):
-                blocks.push(Block { text: line.trim(), row: true })
+                blocks.push(Block { text: line.trim(), kind: .Row, line: index + 1 })
+            index += 1
             continue
         match patterns.quote.captures(line):
             .Some(found) =>
-                if kind != "quote":
-                    flush(&mut parts, &mut blocks)
-                kind = "quote"
+                if !open.active || open.kind != .Quote:
+                    open.flush(&mut blocks)
+                    open.begin(.Quote, index + 1)
                 body := group(found, 1).trim()
                 if body.is_empty():
-                    flush(&mut parts, &mut blocks)
+                    open.flush(&mut blocks)
+                    open.begin(.Quote, index + 2)
                 else:
-                    parts.push(body)
+                    open.parts.push(body)
+                index += 1
                 continue
             .None => pass
         match patterns.item.find(line):
             .Some(found) =>
-                flush(&mut parts, &mut blocks)
-                kind = "item"
-                parts.push(line.slice(found.end, line.len()).trim())
+                open.flush(&mut blocks)
+                open.begin(.Item, index + 1)
+                open.parts.push(line.slice(found.end, line.len()).trim())
+                index += 1
                 continue
             .None => pass
-        if parts.is_empty():
-            kind = "paragraph"
-        parts.push(line.trim())
-    flush(&mut parts, &mut blocks)
+        if !open.active:
+            open.begin(.Paragraph, index + 1)
+        open.parts.push(line.trim())
+        index += 1
+    open.flush(&mut blocks)
     blocks
+
+## A valid leading marker, including the prose after its identifier.
+pub struct RuleMarker:
+    pub id: string
+    pub line: usize
+    pub text: string
+
+## Rule markers and their syntax or placement failures, in source order.
+pub struct MarkerScan:
+    pub markers: List[RuleMarker] = []
+    pub problems: List[string] = []
+
+## Remove a leading marker without interpreting its identifier.
+pub fn strip_marker(text: string, patterns: &ProsePatterns) -> string:
+    match patterns.lead.captures(text):
+        .Some(found) =>
+            whole := found.get(0).expect("a successful regex has group zero")
+            text.slice(whole.end, text.len())
+        .None => text
+
+pub fn ascii_word_byte(byte: u8) -> bool:
+    (
+        (byte >= 65 && byte <= 90)
+        || (byte >= 97 && byte <= 122)
+        || (byte >= 48 && byte <= 57)
+        || byte == 95
+    )
+
+fn consider(text: string, line: usize, patterns: &ProsePatterns, scan: &mut MarkerScan) -> void:
+    let end: usize = 0
+    match patterns.lead.captures(text):
+        .Some(found) =>
+            id := group(found, 1)
+            whole := found.get(0).expect("a successful regex has group zero")
+            end = whole.end
+            if patterns.valid.is_match(id):
+                scan.markers.push(RuleMarker { id, line, text: text.slice(end, text.len()).trim() })
+            else:
+                scan.problems.push("$line: malformed rule ID r[$id]")
+        .None => pass
+    rest := without_code(text.slice(end, text.len()))
+    bytes := rest.to_utf8()
+    for found in patterns.stray.captures_all(rest):
+        whole := found.get(0).expect("a successful regex has group zero")
+        if whole.start > 0 && (ascii_word_byte(bytes[whole.start - 1]) || bytes[whole.start - 1] == 93):
+            continue
+        scan.problems.push(
+            "$line: rule ID marker r[${group(found, 1)}] must open a paragraph, list item, or table cell",
+        )
+
+## Validate markers while excluding headings, fenced code and inline code.
+pub fn rule_markers(blocks: List[Block], patterns: &ProsePatterns) -> MarkerScan:
+    let mut scan = MarkerScan {}
+    for block in blocks:
+        if block.kind == .Code || block.kind == .Heading:
+            continue
+        cells := if block.kind == .Row: table_cells(block.text) else: [block.text]
+        for cell in cells:
+            consider(cell, block.line, patterns, &mut scan)
+    scan
 
 pub fn rule_id_pattern() -> Result[Regex, ToolError]:
     pattern(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$")
@@ -131,10 +243,11 @@ pub fn rule_ids(text: string) -> Result[List[string], ToolError]:
     patterns := ProsePatterns::new()?
     .Ok(scan_rule_ids(text, &patterns))
 
-fn scan_rule_ids(text: string, patterns: &ProsePatterns) -> List[string]:
+## Read rule identifiers using an already compiled prose scanner.
+pub fn scan_rule_ids(text: string, patterns: &ProsePatterns) -> List[string]:
     let mut ids: List[string] = []
     for block in prose_blocks(text, patterns):
-        cells := if block.row: table_cells(block.text) else: [block.text]
+        cells := if block.kind == .Row: table_cells(block.text) else: [block.text]
         for cell in cells:
             let .Some(found) = patterns.lead.captures(cell) else:
                 continue
@@ -211,3 +324,19 @@ r[flow.continuation] Not a block opening.
             rule_ids(source).expect("all marker starts"),
             ["flow.quote", "flow.numbered", "flow.star", "flow.plus", "flow.dash"],
         )
+
+    it("prose blocks preserve kind, source line and fenced code metadata"):
+        patterns := ProsePatterns::new().expect("prose patterns")
+        source := "# Header\n\n> First.\n>\n> Second.\n\n~~~hd title\nraw code\n~~~~\n"
+        blocks := prose_blocks(source, &patterns, true)
+        assert_equal(blocks.len(), 4)
+        assert(blocks[0].kind == .Heading)
+        assert_equal(blocks[1].line, 3)
+        assert_equal(blocks[2].line, 5)
+        assert(blocks[3].kind == .Code)
+        assert_equal(blocks[3].line, 7)
+        assert_equal(blocks[3].info, "hd")
+        assert_equal(blocks[3].text, "raw code")
+
+pub fn ascii_boundary_before(bytes: List[u8], at: usize) -> bool:
+    at == 0 || !ascii_word_byte(bytes[at - 1])

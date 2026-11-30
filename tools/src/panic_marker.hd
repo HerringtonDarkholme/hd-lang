@@ -1,0 +1,331 @@
+use pkg.doc_files.ToolError
+use pkg.fixture_text.{CommentScanner, Patterns as TextPatterns}
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.r
+
+pub struct Patterns:
+    text: TextPatterns
+    token: Regex
+    name: Regex
+    header: Regex
+    marker: Regex
+    clear: Regex
+    doc: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                text: TextPatterns::new()?,
+                token: pattern(
+                    "\\s+|(\"\"\"[\\s\\S]*?\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.[^']*|[^'\\\\])')|([A-Za-z_][A-Za-z0-9_]*|[0-9][0-9_.]*(?:[eE][+-]?[0-9]+)?[A-Za-z0-9_]*|::|:=|==|!=|<=|>=|->|=>|\\*\\*|&&|\\|\\||[\\s\\S])",
+                )?,
+                name: pattern(r"^[A-Za-z_$][A-Za-z0-9_]*$")?,
+                header: pattern(r"^\s*(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)!?")?,
+                marker: pattern(r"#\s*panic:\s*([a-z0-9-]+)\s*$")?,
+                clear: pattern(r"\s*#(?:diagnostic|warning|panic):[a-z0-9-]+$")?,
+                doc: pattern(r"^\s*## ?")?,
+            },
+        )
+
+fn tokens(code: string, patterns: &Patterns) -> List[string]:
+    let mut result: List[string] = []
+    for found in patterns.token.captures_all(code):
+        match found.get(1):
+            .Some(literal) =>
+                result.push(if literal.text.contains("\${"): "\"\${" else: literal.text)
+            .None =>
+                match found.get(2):
+                    .Some(word) => result.push(word.text)
+                    .None => pass
+    result
+
+fn depth(code: string, patterns: &Patterns) -> i64:
+    let net: i64 = 0
+    for token in tokens(code, patterns):
+        if ["(", "[", "{"].contains(&token):
+            net += 1
+        else if [")", "]", "}"].contains(&token):
+            net -= 1
+    net
+
+struct Group:
+    parts: List[List[string]]
+    next: usize
+
+fn grouped(items: List[string], start: usize, close: string) -> Group?:
+    let mut parts: List[List[string]] = [[]]
+    let nest: i64 = 0
+    for index in start..items.len():
+        token := items[index]
+        if nest == 0 && token == close:
+            if parts[parts.len() - 1].is_empty():
+                _ := parts.pop()
+            return .Some(Group { parts, next: index + 1 })
+        if ["(", "[", "{"].contains(&token):
+            nest += 1
+        else if [")", "]", "}"].contains(&token):
+            nest -= 1
+        if nest == 0 && token == ",":
+            parts.push([])
+        else:
+            parts[parts.len() - 1].push(token)
+    .None
+
+fn name(token: string?, patterns: &Patterns) -> bool:
+    token.map(fn(value): patterns.name.is_match(value)).unwrap_or(false)
+
+fn literal(token: string?) -> bool:
+    match token:
+        .None => false
+        .Some(value) =>
+            if value.is_empty() || value == "\"\${":
+                return false
+            first := value.to_utf8()[0]
+            (first >= 48 && first <= 57) || first == 34 || first == 39
+
+fn value_start(items: List[string], index: usize, patterns: &Patterns) -> i32:
+    token := items[index]
+    if token == "[" || token == "(":
+        return 0
+    previous := if index == 0: "" else: items[index - 1]
+    if (token == "]" || token == ")") && ["[", "(", ","].contains(&previous):
+        return 1
+    next := items.get(index + 1)
+    if ((token == "+" || token == "-") && literal(next)) || (token == "." && name(next, patterns)):
+        return 2
+    if name(.Some(token), patterns) || literal(.Some(token)): 1 else: -1
+
+fn inert(expression: List[string], patterns: &Patterns) -> bool:
+    let index: usize = if (
+        expression.len() >= 2
+        && name(expression.get(0), patterns)
+        && expression[1] == "="
+    ):
+        2
+    else:
+        0
+    let want_value = true
+    while index < expression.len():
+        if want_value:
+            used := value_start(expression, index, patterns)
+            if used < 0:
+                return false
+            index += if used > 1: usize(used - 1) else: 0
+            want_value = used == 0
+        else if expression[index] == ",":
+            want_value = true
+        else if expression[index] != "]" && expression[index] != ")":
+            return false
+        index += 1
+    !want_value
+
+fn binding_length(items: List[string]) -> usize:
+    if items.get(0) == .Some("return"):
+        return 1
+    if items.get(0) == .Some("let"):
+        for index in 0..items.len():
+            if items[index] == "=":
+                return index + 1
+        return 0
+    if items.get(1) == .Some(":=") || (items.get(0) == .Some("_") && items.get(1) == .Some("=")):
+        2
+    else:
+        0
+
+fn inert_callee(items: List[string], patterns: &Patterns) -> string?:
+    let at: usize = 0
+    let callee: string? = .None
+    while name(items.get(at), patterns):
+        callee = items.get(at)
+        at += 1
+        if items.get(at) == .Some("!"):
+            at += 1
+        if items.get(at) == .Some("::") && items.get(at + 1) == .Some("["):
+            let .Some(generic) = grouped(items, at + 2, "]") else:
+                return .None
+            at = generic.next
+        if items.get(at) == .Some("::") || items.get(at) == .Some("."):
+            at += 1
+            continue
+        break
+    if callee.is_none() || items.get(at) != .Some("("):
+        return .None
+    let .Some(arguments) = grouped(items, at + 1, ")") else:
+        return .None
+    if arguments.next != items.len():
+        return .None
+    for argument in arguments.parts:
+        if !inert(argument, patterns):
+            return .None
+    callee
+
+fn has_body(items: List[string]) -> bool:
+    let params: usize? = .None
+    for index in 0..items.len():
+        if items[index] == "(":
+            params = .Some(index)
+            break
+    let .Some(params) = params else:
+        return false
+    let .Some(closed) = grouped(items, params + 1, ")") else:
+        return false
+    let nest: i64 = 0
+    for index in closed.next..items.len():
+        token := items[index]
+        if nest == 0 && token == ":":
+            return true
+        if token == "[" || token == "(":
+            nest += 1
+        else if token == "]" || token == ")":
+            nest -= 1
+    false
+
+fn bodied_functions(lines: List[string], patterns: &Patterns) -> Map[string, bool]:
+    let mut names: Map[string, bool] = {}
+    let previous = ""
+    let index: usize = 0
+    while index < lines.len():
+        line := lines[index]
+        header := patterns.header.captures(line)
+        let mut parts = [line]
+        index += 1
+        let open: i64 = if header.is_some(): depth(line, patterns) else: 0
+        while open > 0 && index < lines.len():
+            parts.push(lines[index])
+            open += depth(lines[index], patterns)
+            index += 1
+        match header:
+            .Some(found) =>
+                if previous != "@track_caller" && has_body(tokens(parts.join(" "), patterns)):
+                    names[group(found, 1)] = true
+            .None => pass
+        if !line.trim().is_empty():
+            previous = line.trim()
+    names
+
+## A misplaced panic marker on a top-level call of a bodied local function.
+pub fn marker_on_call(text: string, patterns: &Patterns) -> string?:
+    let mut scanner = CommentScanner::new()
+    let mut lines: List[string] = []
+    let marked: usize? = .None
+    let code = ""
+    # cost: one fixture line scan plus a constant number of token scans.
+    # Header continuations are consumed once; grouping and inert arguments
+    # use depth counters and forward scans, never recursive descent.
+    for physical in text.split("\n"):
+        line := physical.strip_suffix("\r").unwrap_or(physical)
+        scanned := match patterns.doc.find(line):
+            .Some(doc) => scanner.scan(line.slice(doc.end, line.len()), &patterns.text.marker)
+            .None => scanner.scan(line, &patterns.text.marker)
+        match patterns.marker.captures(line):
+            .Some(found) =>
+                if marked.is_none():
+                    marked = .Some(lines.len())
+                    code = group(found, 1)
+            .None => pass
+        lines.push(patterns.clear.replace(scanned, ""))
+    let .Some(marked) = marked else:
+        return .None
+    if code == "borrow-conflict" || code == "stack-exhausted" || code.starts_with("suspension-"):
+        return .None
+    let mut statement = [lines[marked].trim().strip_suffix(",").unwrap_or(lines[marked].trim())]
+    let open = depth(statement[0], patterns)
+    let start = marked
+    while open < 0 && start > 0:
+        start -= 1
+        statement.push(lines[start].trim())
+        open += depth(lines[start], patterns)
+    statement.reverse()
+    items := tokens(statement.join(" "), patterns)
+    callee := inert_callee(items.slice(binding_length(items), items.len()), patterns)
+    match callee:
+        .Some(name) =>
+            if bodied_functions(lines, patterns).contains_key(name): .Some(name) else: .None
+        .None => .None
+
+tests:
+    it("panic markers flag inert local calls across statement forms"):
+        patterns := Patterns::new().expect("patterns")
+        header := "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n"
+        for statement in [
+            "_ := remainder(1, 0)",
+            "_ = remainder(1, 0)",
+            "x := remainder(+1, -0)",
+            "let x: i32 = remainder(1, 0)",
+            "return remainder(one, zero)",
+            "remainder(1, 0)",
+            "remainder::[i32](1, 0)",
+            "remainder(a=1, b=[0, 1])",
+            "remainder(1, (0, .None))",
+            "remainder([], [0, ])",
+            "remainder('a', \"b # c\")",
+        ]:
+            assert_equal(
+                marker_on_call(
+                    header + statement + " # panic: integer-division-by-zero\n",
+                    &patterns,
+                ),
+                .Some("remainder"),
+            )
+
+    it("panic markers allow arguments or expressions that can raise their own panic"):
+        patterns := Patterns::new().expect("patterns")
+        header := "fn remainder(a: i32, b: i32) -> i32:\n    a % b\n\n"
+        for statement in [
+            "remainder(xs[0], 0)",
+            "remainder(1, 1 / 0)",
+            "remainder(1, other(0))",
+            "remainder(1, &mut x)",
+            "remainder(1, fn(): 0)",
+            "remainder(1, \"\${x / 0}\")",
+            "remainder(1, 0) + 1",
+            "remainder(1, 0)[2]",
+            "remainder(1, [0][0])",
+            "remainder::[i32(1, 0)",
+            "(remainder(1, 0))",
+            "-remainder(1, 0)",
+            "let x: i32",
+            "xs[0].remainder(1)",
+            "assert_equal(remainder(1, 0), 0)",
+            "println(1 / 0)",
+        ]:
+            assert_equal(
+                marker_on_call(
+                    header + statement + " # panic: integer-division-by-zero\n",
+                    &patterns,
+                ),
+                .None,
+            )
+
+    it("panic markers respect body headers, multiline calls and caller tracking"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(
+            marker_on_call(
+                "fn f(\n    a: i32,\n) -> i32:\n    a / 0\n\nf(1) # panic: integer-division-by-zero\n",
+                &patterns,
+            ),
+            .Some("f"),
+        )
+        assert_equal(
+            marker_on_call(
+                "fn remainder(a: i32, b: i32) -> i32:\n    a % b\nremainder(\n    1,\n    0,\n) # panic: integer-division-by-zero\n",
+                &patterns,
+            ),
+            .Some("remainder"),
+        )
+        assert_equal(
+            marker_on_call(
+                "@track_caller\nfn f() -> i32: 1 / 0\nf() # panic: integer-division-by-zero\n",
+                &patterns,
+            ),
+            .None,
+        )
+        assert_equal(
+            marker_on_call(
+                "trait T:\n    fn level(self) -> u8\n\nlevel(1) # panic: host-contract\n",
+                &patterns,
+            ),
+            .None,
+        )

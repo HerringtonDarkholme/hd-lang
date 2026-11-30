@@ -1,0 +1,207 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{ProsePatterns, group, pattern, scan_rule_ids}
+use std.fs.{EntryKind, FsRead, list_dir, read_text, stat}
+use std.path.Path
+use std.regex.Regex
+use std.text.r
+use std.url.decode_component
+
+type Anchors = Map[string, bool]
+type Cache = Map[string, Anchors]
+
+struct Patterns:
+    heading: Regex
+    html: Regex
+    emphasis: Regex
+    punctuation: Regex
+    fences: Regex
+    links: Regex
+    prose: ProsePatterns
+
+impl Patterns:
+    fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                heading: pattern(r"(?m)^#{1,6}\s+(.+?)\s*#*\s*$")?,
+                html: pattern(r"<[^>]+>")?,
+                emphasis: pattern(r"[`*_~]")?,
+                punctuation: pattern(r"[^\p{L}\p{N}_\- ]")?,
+                fences: pattern(r"(?ms)^```.*?^```\s*$")?,
+                links: pattern(r"\[[^\]]*\]\(([^)]+)\)")?,
+                prose: ProsePatterns::new()?,
+            },
+        )
+
+fn slug(text: string, patterns: &Patterns) -> string:
+    clean := patterns.html.replace_all(text, "").trim().lower()
+    plain := patterns.emphasis.replace_all(clean, "")
+    patterns.punctuation.replace_all(plain, "").replace(" ", "-")
+
+fn anchors(text: string, patterns: &Patterns, markdown: bool = true) -> Anchors:
+    let mut counts: Map[string, usize] = {}
+    let mut result: Anchors = {}
+    for heading in patterns.heading.captures_all(text):
+        base := slug(group(heading, 1), patterns)
+        index := counts.get(base).unwrap_or(0)
+        counts[base] = index + 1
+        name := if index == 0: base else: "$base-$index"
+        result[name] = true
+    if markdown:
+        for id in scan_rule_ids(text, &patterns.prose):
+            result["r-$id"] = true
+    result
+
+fn link_target(raw: string) -> string:
+    value := raw.trim()
+    if value.starts_with("<"):
+        match value.find(">"):
+            .Some(end) => return value.slice(1, end)
+            .None => pass
+    value.split_whitespace().get(0).unwrap_or("")
+
+fn file!(path: Path) -> bool $ FsRead:
+    match stat!(path):
+        .Ok(.Some(metadata)) => metadata.kind == .File
+        .Ok(.None) => false
+        .Err(_) => false
+
+fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
+    read_text!(path).map_err(fn(error): ToolError.Host("$error"))
+
+fn known!(
+    path: Path,
+    cache: &mut Cache,
+    patterns: &Patterns,
+) -> Result[Anchors, ToolError] $ FsRead:
+    key := string(path)
+    match cache.get(key):
+        .Some(found) => .Ok(found)
+        .None =>
+            found := anchors(load!(path)?, patterns, string(path).ends_with(".md"))
+            cache[key] = found
+            .Ok(found)
+
+fn reference!(
+    source: Path,
+    destination: string,
+    cache: &mut Cache,
+    patterns: &Patterns,
+) -> Result[string?, ToolError] $ FsRead:
+    if (
+        destination.is_empty()
+        || destination.starts_with("http://")
+        || destination.starts_with("https://")
+        || destination.starts_with("mailto:")
+    ):
+        return .Ok(.None)
+    parts := destination.split("#")
+    decoded := decode_component(parts[0]).map_err(fn(error): ToolError.Host("$error"))?
+    target_text := decoded.split("?")[0]
+    target := if target_text.is_empty():
+        source
+    else:
+        source.parent().unwrap_or(Path(".")).join(target_text).normalize()
+    if !target_text.is_empty() && !["md", "hd", "tsv"].contains(&target.extension().unwrap_or("")):
+        return .Ok(.None)
+    if !file!(target):
+        return .Ok(.Some("$source: missing link target $destination"))
+    fragment := parts.get(1).unwrap_or("")
+    if !fragment.is_empty():
+        name := decode_component(fragment).map_err(fn(error): ToolError.Host("$error"))?
+        if !known!(target, cache, patterns)?.contains_key(name):
+            return .Ok(.Some("$source: missing link anchor $destination"))
+    .Ok(.None)
+
+fn markdown!(directory: Path) -> Result[List[Path], ToolError] $ FsRead:
+    let mut todo = [directory]
+    let mut names: List[string] = []
+    # cost: one listing per directory, an explicit worklist instead of
+    # recursion; sorting retains the original checker's diagnostic order.
+    while !todo.is_empty():
+        current := todo.pop().expect("nonempty directory worklist")
+        entries := list_dir!(current).map_err(fn(error): ToolError.Host("$error"))?
+        for entry in entries:
+            if entry.kind == .Directory:
+                todo.push(entry.path)
+            else if entry.kind == .File && string(entry.path).ends_with(".md"):
+                names.push(string(entry.path))
+    .Ok(names.sorted().map(fn(name): Path(*name)))
+
+## Check specification citations and Markdown links in the same corpus and order.
+pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolError] $ FsRead:
+    patterns := Patterns::new()?
+    let mut cache: Cache = {}
+    let mut failures: List[string] = []
+    rows := load!(cases)?.split("\n")
+    for index in 1..rows.len():
+        row := rows[index].strip_suffix("\r").unwrap_or(rows[index])
+        if row.is_empty():
+            continue
+        fields := row.split("\t")
+        fixture := fields[0]
+        citation := fields.get(3).unwrap_or("")
+        parts := citation.split("#")
+        target := specification.join(parts[0]).normalize()
+        fragment := parts.get(1).unwrap_or("")
+        if !file!(target):
+            failures.push("$fixture: missing specification $citation")
+        else if (
+            !fragment.is_empty()
+            && !known!(target, &mut cache, &patterns)?.contains_key(fragment)
+        ):
+            failures.push("$fixture: missing specification anchor $citation")
+    repository := specification.parent().unwrap_or(Path("."))
+    for directory in [
+        specification,
+        repository.join("website/guide"),
+        repository.join("docs/future-work"),
+    ]:
+        for source in markdown!(directory)?:
+            prose := patterns.fences.replace_all(load!(source)?, "")
+            bytes := prose.to_utf8()
+            for found in patterns.links.captures_all(prose):
+                let .Some(whole) = found.get(0) else:
+                    continue
+                # The old negative lookbehind excludes Markdown images.
+                if whole.start > 0 && bytes[whole.start - 1] == 33:
+                    continue
+                target := link_target(group(found, 1))
+                match reference!(source, target, &mut cache, &patterns)?:
+                    .Some(problem) => failures.push(problem)
+                    .None => pass
+    .Ok(failures)
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("anchors retain Unicode letters, heading duplicates and rule IDs"):
+        patterns := Patterns::new().expect("patterns")
+        text := "# Héllo *World*\n# Héllo *World*\n\n1. r[flow.rule] Rule.\n\n```text\nr[flow.code]\n```\n"
+        ids := anchors(text, &patterns)
+        assert(ids.contains_key("héllo-world"))
+        assert(ids.contains_key("héllo-world-1"))
+        assert(ids.contains_key("r-flow.rule"))
+        assert(!ids.contains_key("r-flow.code"))
+        assert(!anchors("r[flow.rule] Rule.", &patterns, false).contains_key("r-flow.rule"))
+
+    it("anchors parse angle targets and omit link titles"):
+        assert_equal(link_target(" <chapter.md#part> title"), "chapter.md#part")
+        assert_equal(link_target("chapter.md#part \"title\""), "chapter.md#part")
+
+    it("anchors validate percent-decoded fragments and missing targets"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/spec")).is_ok())
+            assert(write_text!(Path("/spec/chapter.md"), "# A B\n").is_ok())
+            let mut cache: Cache = {}
+            patterns := Patterns::new().expect("patterns")
+            assert(
+                reference!(Path("/spec/chapter.md"), "#a%2Db", &mut cache, &patterns)
+                    .expect("reference")
+                    .is_none(),
+            )
+            assert_equal(
+                reference!(Path("/spec/chapter.md"), "missing.md", &mut cache, &patterns)
+                    .expect("reference"),
+                .Some("/spec/chapter.md: missing link target missing.md"),
+            )
