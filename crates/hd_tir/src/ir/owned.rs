@@ -2095,10 +2095,15 @@ struct BalanceDomain {
 }
 
 /// The one-consumer walk: a forward walk over the structured control flow
-/// of each sub-body, carrying three bit sets: the owned values that may
-/// still hold their count, the values that may have met their consumer or
-/// their `Drop`, and the owned locals that may hold a value. Joins are
-/// unions ("on any path"); a loop runs to a fixed point.
+/// of each sub-body, carrying bit sets: the owned values that may still
+/// hold their count, the values that may have met their consumer or their
+/// `Drop`, those taken in parts, the owned locals that may hold a value,
+/// and per part slot both whether it may be taken and whether it may still
+/// hold its count. Joins are unions ("on any path"); a loop runs to a
+/// fixed point. The two part sets answer two questions, as rustc's
+/// `MaybeUninitializedPlaces` and `MaybeInitializedPlaces` do: a use
+/// after a part may be taken is an error, and a value or local still holds
+/// a count while some path left a counted part in it (#2513).
 ///
 /// A value used after its consumer or its drop, or dropped twice, on some
 /// path, is an error; so is a value still owned where its sub-body ends or
@@ -2325,7 +2330,7 @@ impl<'a> Balance<'a> {
             self.words = domain.values.len().div_ceil(64);
             self.lwords = domain.locals.len().div_ceil(64);
             self.pwords = domain.parts.div_ceil(64);
-            s.arena.words = 3 * self.words + self.lwords + self.pwords;
+            s.arena.words = 3 * self.words + self.lwords + 2 * self.pwords;
             for (number, &value) in domain.values.iter().enumerate() {
                 self.num[value as usize] = u32_of(number);
             }
@@ -2394,13 +2399,33 @@ impl<'a> Balance<'a> {
         set_bit(st, set * self.words * 64 + k as usize, on);
     }
 
+    /// Local `l` holds all of its value, or nothing: each of its parts
+    /// with it.
     fn set_full(&self, st: &mut Set, l: usize, on: bool) {
         if self.owned.get(l).copied().unwrap_or(false) {
             let number = self.local_num[l];
             if number != NONE {
                 set_bit(st, 3 * self.words * 64 + number as usize, on);
             }
+            self.hold_parts(st, u32_of(self.b.len() + l), on);
         }
+    }
+
+    /// Every part slot of the value or local at `root` may hold its count,
+    /// or none does.
+    fn hold_parts(&self, st: &mut Set, root: u32, on: bool) {
+        for s in self.part_slots(root) {
+            set_bit(
+                st,
+                self.held_base() + self.part_num[s as usize] as usize,
+                on,
+            );
+        }
+    }
+
+    /// The first bit of the may-hold part set, after the may-be-taken one.
+    fn held_base(&self) -> usize {
+        (3 * self.words + self.lwords + self.pwords) * 64
     }
 
     /// Value `v` used at `x`: an error after its consumer or drop; gone
@@ -2416,6 +2441,7 @@ impl<'a> Balance<'a> {
         if consumed {
             self.put(st, 0, k, false);
             self.put(st, 1, k, true);
+            self.hold_parts(st, v, false);
         }
     }
 
@@ -2474,6 +2500,7 @@ impl<'a> Balance<'a> {
                         self.put(st, 0, k, false);
                         self.put(st, 1, k, true);
                         self.put(st, 2, k, false);
+                        self.hold_parts(st, op.value, false);
                     }
                 }
                 Role::Tail => {}
@@ -2542,6 +2569,7 @@ impl<'a> Balance<'a> {
             for s in self.part_slots(x) {
                 self.put_slot(st, s, false);
             }
+            self.hold_parts(st, x, true);
         }
     }
 
@@ -2581,6 +2609,14 @@ impl<'a> Balance<'a> {
         set_bit(st, (3 * self.words + self.lwords) * 64 + bit, on);
     }
 
+    fn put_held(&self, st: &mut Set, s: u32, on: bool) {
+        set_bit(
+            st,
+            self.held_base() + self.part_num[s as usize] as usize,
+            on,
+        );
+    }
+
     /// Instruction `x` takes a part of value `v`: an error after its
     /// consumer or its drop, unless only parts went before. The value stays
     /// owned while the parts taken on the path leave a counted leaf.
@@ -2598,6 +2634,7 @@ impl<'a> Balance<'a> {
         let s = self.slots.of[x as usize];
         if s != NONE {
             self.put_slot(st, s, true);
+            self.put_held(st, s, false);
         }
         let rest = self.rest(v, self.b.ty[v as usize], st);
         self.put(st, 0, k, rest);
@@ -2613,23 +2650,25 @@ impl<'a> Balance<'a> {
             return;
         }
         self.put_slot(st, s, true);
+        self.put_held(st, s, false);
         if !self.rest(u32_of(self.b.len() + l), self.b.local_ty[l], st) {
             self.set_full(st, l, false);
         }
     }
 
-    /// Whether the value or local at slot key `key`, of type `ty`, still
-    /// holds a counted leaf beside the parts taken on the path. A taken
+    /// Whether the value or local at slot key `key`, of type `ty`, may
+    /// still hold a counted leaf beside the parts every path took: a part
+    /// taken on one path only still holds its count on another. A taken
     /// place that does not decode leaves one.
     fn rest(&mut self, key: u32, ty: hd_types::Ty, st: &Set) -> bool {
-        let (b, base) = (self.b, (3 * self.words + self.lwords) * 64);
+        let (b, base) = (self.b, self.held_base());
         let mut bad = false;
         let key = self.part_keys[key as usize];
         if key == NONE {
             return self.cx.counted(ty);
         }
         let rest = self.slots.rest(b, self.cx, key, ty, |s, word| {
-            let on = get_bit(st, base + self.part_num[s as usize] as usize);
+            let on = !get_bit(st, base + self.part_num[s as usize] as usize);
             bad |= on && b.decode_place(word).is_none();
             on
         });
@@ -2728,6 +2767,7 @@ impl Forward for Balance<'_> {
         let k = self.num[x as usize];
         if k != NONE {
             self.put(row, 0, k, false);
+            self.hold_parts(row, x, false);
         }
         let Some(blk) = b
             .cancel_block(x)
@@ -2741,6 +2781,7 @@ impl Forward for Balance<'_> {
                 && k != NONE
             {
                 self.put(row, 0, k, false);
+                self.hold_parts(row, b.data[r as usize][0], false);
             }
         }
     }
@@ -2780,6 +2821,7 @@ impl Forward for Balance<'_> {
             self.put(st, 0, k, true);
             self.put(st, 1, k, false);
             self.put(st, 2, k, false);
+            self.hold_parts(st, x, true);
         }
         if let Some(&l) = self.flag_drops.get(&x) {
             self.set_full(s.row_mut(st), l, false);
@@ -3376,3 +3418,5 @@ mod sub_body_metadata_tests {
 mod frozen_tests;
 #[cfg(test)]
 mod instance_tests;
+#[cfg(test)]
+mod part_tests;
