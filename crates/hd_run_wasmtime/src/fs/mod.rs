@@ -44,6 +44,8 @@ pub(crate) fn call(
     if matches!(
         method.id,
         Id::FsReadFileRead
+            | Id::FsReadFileReadAt
+            | Id::FsReadFileSize
             | Id::FsReadFileDispose
             | Id::FsWriteFileWriterWrite
             | Id::FsWriteFileWriterFlush

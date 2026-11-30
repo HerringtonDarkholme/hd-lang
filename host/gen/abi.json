@@ -104,6 +104,8 @@
   "handles": [
     { "key": "FsRead", "std": "std.fs.File", "methods": [
       { "name": "File.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" },
+      { "name": "File.read_at", "wait": "may", "resource": null, "params": ["i32", "i64", "i32"], "result": "Result[List[u8], IoError]" },
+      { "name": "File.size", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[u64, IoError]" },
       { "name": "File.dispose", "wait": "may", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FileWriter", "methods": [

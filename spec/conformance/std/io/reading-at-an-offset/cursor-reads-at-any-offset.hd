@@ -1,0 +1,31 @@
+# test: Cursor's read_at! returns the bytes from any offset, at most max, and moves no position; size! is the length
+# fixture-target: wasm32
+# Spec std IO, Reading At An Offset: std-io.read-at.decl, std-io.read-at.bytes,
+# std-io.read-at.size, std-io.cursor.read-at.
+use std.io.{Cursor, IoError, Read, ReadAt}
+
+# A generic reader of the last `length` bytes, through the trait.
+fn trailer![S < ReadAt](source: &S, length: usize) -> Result[List[u8], IoError]:
+    size := source.size!()?
+    start := if size < u64(length): 0u64 else: size - u64(length)
+    source.read_at!(start, length)
+
+tests:
+    use std.testing.assert_equal
+
+    it("reads at any offset without moving the position"):
+        let mut source = Cursor::new([10, 11, 12, 13, 14])
+        assert_equal(source.read_at!(1, 2), .Ok([11, 12]))
+        assert_equal(source.read_at!(3, 10), .Ok([13, 14]), reason="fewer only at the end")
+        assert_equal(source.read_at!(5, 1), .Ok([]), reason="at the end")
+        assert_equal(source.read_at!(99, 1), .Ok([]), reason="past the end")
+        assert_equal(source.read_at!(0, 0), .Ok([]), reason="max 0")
+        assert_equal(source.size!(), .Ok(5))
+        assert_equal(source.read!(2), .Ok([10, 11]), reason="read! starts where it was")
+        assert_equal(source.read_at!(0, 1), .Ok([10]))
+        assert_equal(source.read!(9), .Ok([12, 13, 14]))
+
+    it("a generic caller reads through the trait"):
+        source := Cursor::new([for i in 0..1000 => u8(i % 251)])
+        assert_equal(trailer!(&source, 3), .Ok([u8(997 % 251), u8(998 % 251), u8(999 % 251)]))
+        assert_equal(trailer!(&Cursor::new([1, 2]), 8), .Ok([1, 2]))

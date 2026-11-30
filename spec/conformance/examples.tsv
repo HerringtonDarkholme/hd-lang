@@ -1420,8 +1420,9 @@ std/io.md	3	type-fragment	-
 std/io.md	4	complete	std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd
 std/io.md	5	type-fragment	-
 std/io.md	6	complete	std/io/reading-in-chunks/cursor-reads-in-chunks.hd
-std/io.md	7	complete	-
-std/io.md	8	type-fragment	-
+std/io.md	7	complete	std/io/reading-at-an-offset/cursor-reads-at-any-offset.hd
+std/io.md	8	complete	-
+std/io.md	9	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
 std/fs.md	18	complete	-

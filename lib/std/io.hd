@@ -41,6 +41,15 @@ pub trait Write:
     fn flush!(&mut self) -> Result[void, IoError]:
         .Ok(())
 
+# A positional read keeps no position, so readers that share one source
+# never wait on each other: Go's io.ReaderAt, Rust's FileExt::read_at.
+## A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
+## See [std-io.read-at.decl](../../spec/std/io.md#r-std-io.read-at.decl).
+pub trait ReadAt:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
+
+    fn size!(&self) -> Result[u64, IoError]
+
 # The chunk `read_to_end!` and `copy!` ask for: a pipe's or a socket's
 # buffer, so a host source fills it with one system call.
 fn stream_chunk() -> usize:
@@ -108,6 +117,23 @@ impl Read for Cursor:
         chunk := self.bytes.slice(self.at, end)
         self.at = end
         .Ok(chunk)
+
+# The bytes from `offset`; the position stays. cost: O(the chunk) per call.
+impl ReadAt for Cursor:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        .Ok(slice_at(&self.bytes, offset, max))
+
+    fn size!(&self) -> Result[u64, IoError]:
+        .Ok(u64(self.bytes.len()))
+
+# At most `max` bytes of `bytes` from `offset`; none past the end.
+fn slice_at(bytes: &List[u8], offset: u64, max: usize) -> List[u8]:
+    size := u64(bytes.len())
+    if offset >= size:
+        return []
+    start := usize(offset)
+    end := if size - offset < u64(max): bytes.len() else: start + max
+    bytes.slice(start, end)
 
 # As Rust's `Cursor<Vec<u8>>`: a write at the end extends the bytes, and one
 # before it overwrites them, then extends past the end.

@@ -3,7 +3,7 @@
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
 use std.contract.require
-use std.io.{IoError, Read, Write}
+use std.io.{IoError, Read, ReadAt, Write}
 use std.ops.AsyncDisposable
 use std.path.{Dialect, Path}
 use std.path.posix
@@ -92,9 +92,11 @@ pub trait FsRead:
 
 # The host's files are host handles (hd_host_abi::HANDLES): each method,
 # `dispose!` among them, is one host call with the handle's number.
-## A file opened for reading: a closable handle that a `using!` binding disposes.
+# `read_at!` is one host call too: `pread` on a POSIX host, a positioned
+# read on Windows and Node (r-std-fs.open.read-at).
+## A file opened for reading: a closable handle that a `using!` binding disposes, read in order or at any offset.
 ## See [std-fs.open.handle](../../spec/std/fs.md#r-std-fs.open.handle).
-pub trait File < Read & AsyncDisposable
+pub trait File < Read & ReadAt & AsyncDisposable
 
 # The default `open!`'s file: its bytes, read as a `Cursor` reads them,
 # until it is disposed. cost: O(the chunk) per read, as `Cursor`'s.
@@ -112,6 +114,23 @@ impl Read for MemoryFile:
         chunk := self.bytes.slice(self.at, end)
         self.at = end
         .Ok(chunk)
+
+# The bytes from `offset`, as `Cursor`'s `read_at!` slices them.
+impl ReadAt for MemoryFile:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        if self.closed:
+            return .Err(IoError.Closed)
+        size := u64(self.bytes.len())
+        if offset >= size:
+            return .Ok([])
+        start := usize(offset)
+        end := if size - offset < u64(max): self.bytes.len() else: start + max
+        .Ok(self.bytes.slice(start, end))
+
+    fn size!(&self) -> Result[u64, IoError]:
+        if self.closed:
+            return .Err(IoError.Closed)
+        .Ok(u64(self.bytes.len()))
 
 impl AsyncDisposable for MemoryFile:
     fn dispose!(&mut self) -> void:

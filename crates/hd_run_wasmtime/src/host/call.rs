@@ -71,6 +71,8 @@ fn host(
         | Id::FsReadCanonicalize
         | Id::FsReadOpen
         | Id::FsReadFileRead
+        | Id::FsReadFileReadAt
+        | Id::FsReadFileSize
         | Id::FsReadFileDispose
         | Id::FsWriteWriteBytes
         | Id::FsWriteWriteText

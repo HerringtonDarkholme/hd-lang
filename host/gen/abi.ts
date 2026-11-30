@@ -358,6 +358,18 @@ export const METHODS = {
       params: ["i32", "i32"],
       result: result(bytes, IoError),
     },
+    "File.read_at": {
+      wait: "may",
+      resource: null,
+      params: ["i32", "i64", "i32"],
+      result: result(bytes, IoError),
+    },
+    "File.size": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unsigned64, IoError),
+    },
     "File.dispose": {
       wait: "may",
       resource: null,

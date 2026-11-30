@@ -11,6 +11,7 @@ import {
   fileOperations,
   fsErr,
   readOpen,
+  readOpenAt,
   resolvePath,
   temporaryRoot,
   writeAll,
@@ -20,7 +21,7 @@ import { Err, Ok } from "./wire.ts";
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
 
-const { closeSync, statSync } = process.getBuiltinModule("node:fs");
+const { closeSync, fstatSync, statSync } = process.getBuiltinModule("node:fs");
 const { resolve, sep } = process.getBuiltinModule("node:path");
 
 // A relative path is from `cwd` (the process's by default), with `..` and
@@ -247,6 +248,38 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           return Ok(readOpen(open.fd, max >>> 0));
         } catch (error) {
           return Err({ tag: "Other", message: `read: ${(error as Error).message}` });
+        }
+      },
+      // std-fs.open.read-at: at most `max` bytes from `offset` with
+      // positioned reads, so the file's position stays. A special file
+      // has no offsets; its error comes back at once.
+      "File.read_at": (file: number, offset: Dynamic, max: number) => {
+        flush();
+        const open = files.get(file);
+        if (open === undefined) {
+          return Err({ tag: "Closed" });
+        }
+        if ("special" in open) {
+          return Err({ tag: "Other", message: "read_at: not a regular file" });
+        }
+        try {
+          return Ok(readOpenAt(open.fd, BigInt(offset), max >>> 0));
+        } catch (error) {
+          return Err({ tag: "Other", message: `read_at: ${(error as Error).message}` });
+        }
+      },
+      "File.size": (file: number) => {
+        const open = files.get(file);
+        if (open === undefined) {
+          return Err({ tag: "Closed" });
+        }
+        if ("special" in open) {
+          return Err({ tag: "Other", message: "size: not a regular file" });
+        }
+        try {
+          return Ok(fstatSync(open.fd, { bigint: true }).size);
+        } catch (error) {
+          return Err({ tag: "Other", message: `size: ${(error as Error).message}` });
         }
       },
       // `dispose!` closes an open file; disposing a closed one does

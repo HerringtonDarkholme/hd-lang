@@ -1,0 +1,35 @@
+# fixture-test-layout: integration
+# test: read_at! of a host File and a MemoryFs File returns the bytes from any offset with one call and leaves read!'s position; size! is the length; both fail once disposed
+# Spec std/fs Reading Files In Chunks: std-fs.open.read-at, std-fs.open.handle, std-fs.open.dispose,
+# std-fs.open.default; std IO: std-io.read-at.bytes, std-io.read-at.size.
+use std.fs.{FsRead, FsWrite, MemoryFs, open, write_bytes}
+use std.io.{IoError, Read, ReadAt}
+use std.path.Path
+use std.testing.{assert_equal, temp_dir}
+
+fn exercise!(root: Path) -> void $ FsRead + FsWrite:
+    path := root.join("data.bin")
+    bytes := [for i in 0..300000 => u8((i * 7 + i / 256) % 256)]
+    write_bytes!(path, bytes).expect("seed the file")
+    using! file = open!(path).expect("open")
+    assert_equal(file.size!(), .Ok(300000), reason="size")
+    assert_equal(file.read!(4), .Ok(bytes.slice(0, 4)), reason="read! first")
+    assert_equal(file.read_at!(1000, 5), .Ok(bytes.slice(1000, 1005)), reason="an inner range")
+    assert_equal(file.read_at!(0, 300000), .Ok(bytes), reason="the whole file in one call")
+    assert_equal(
+        file.read_at!(299998, 10),
+        .Ok(bytes.slice(299998, 300000)),
+        reason="fewer at the end",
+    )
+    assert_equal(file.read_at!(300000, 10), .Ok([]), reason="at the end")
+    assert_equal(file.read_at!(1 << 40, 10), .Ok([]), reason="far past the end")
+    assert_equal(file.read!(4), .Ok(bytes.slice(4, 8)), reason="read! continues where it was")
+    file.dispose!()
+    assert_equal(file.read_at!(0, 1), .Err(IoError.Closed), reason="read_at! after dispose")
+    assert_equal(file.size!(), .Err(IoError.Closed), reason="size! after dispose")
+
+it("a host file and a MemoryFs file read at any offset"):
+    exercise!(temp_dir())
+    files := MemoryFs::new()
+    $.with(FsRead=files, FsWrite=files):
+        exercise!(Path("/"))

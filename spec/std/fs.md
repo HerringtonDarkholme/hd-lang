@@ -318,21 +318,22 @@ fn first_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 ```
 
 ```text
-use std.io.Read
+use std.io.{Read, ReadAt}
 use std.ops.AsyncDisposable
 
-pub trait File < Read & AsyncDisposable
+pub trait File < Read & ReadAt & AsyncDisposable
 
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 ```
 
 1. r[std-fs.open.decl] `std.fs` declares `pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead`, which returns `open!(path)` of the covering `FsRead` provider without changing it. Code imports it, as in `use std.fs.open`.
-2. r[std-fs.open.handle] `std.fs` declares the handle trait `File < Read & AsyncDisposable`, which a provider's `open!` returns as a `*mut dyn File`. Every copy of the reference reaches the one open file.
+2. r[std-fs.open.handle] `std.fs` declares the handle trait `File < Read & ReadAt & AsyncDisposable`, which a provider's `open!` returns as a `*mut dyn File`. Every copy of the reference reaches the one open file.
 3. r[std-fs.open.errors] `open!` reports what `read_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound`, `PermissionDenied`, and `IsADirectory` for a directory.
 4. r[std-fs.open.chunks] Each `read!(max)` of a host `File` returns the file's next bytes, at most `max`, with one host call. A regular file's chunk is `max` bytes, or all that are left when fewer.
-5. r[std-fs.open.special-file] A read of a special file, such as a FIFO, returns the bytes it has, at most `max`, and lets other tasks run while it waits for any.
-6. r[std-fs.open.dispose] A `File` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file and releases its host descriptor. Disposing a closed file does nothing. After a dispose, `read!` through any copy returns `.Err(IoError.Closed)`.
-7. r[std-fs.open.default] `FsRead.open!` has a default body: it calls `read_bytes!(path)` and serves those bytes from memory, as a [`Cursor`](io.md#cursor) does, until it is disposed. `MemoryFs` uses it.
+5. r[std-fs.open.read-at] Each `read_at!(offset, max)` of a host `File` returns the file's bytes from `offset`, at most `max`, fewer only at the end, with one host call. The host uses positioned reads, `pread` on POSIX, which leave the position of `read!` where it was. `size!` returns the file's length with one host call. On a special file both return `.Err(IoError.Other(message))`.
+6. r[std-fs.open.special-file] A read of a special file, such as a FIFO, returns the bytes it has, at most `max`, and lets other tasks run while it waits for any.
+7. r[std-fs.open.dispose] A `File` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file and releases its host descriptor. Disposing a closed file does nothing. After a dispose, `read!`, `read_at!` and `size!` through any copy return `.Err(IoError.Closed)`.
+8. r[std-fs.open.default] `FsRead.open!` has a default body: it calls `read_bytes!(path)` and serves those bytes from memory, as a [`Cursor`](io.md#cursor) does, `read_at!` included, until it is disposed. `MemoryFs` uses it.
 
 > **Why.** A file is closed where its `using!` binding's scope ends, as a
 > socket of [`std.net`](net.md#socket-handles) is, so a program that opens

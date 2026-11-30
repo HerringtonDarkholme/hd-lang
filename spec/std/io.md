@@ -135,6 +135,26 @@ tests:
 3. r[std-io.cursor.position] `position(&self) -> usize` returns how many bytes have been read or written.
 4. r[std-io.cursor.write] Each `write!(bytes)` writes `bytes` at the position, overwriting the bytes there and extending past the end, then moves the position past them. It never fails.
 5. r[std-io.cursor.into-inner] `into_inner(self) -> List[u8]` returns the bytes, those written included.
+6. r[std-io.cursor.read-at] `Cursor` implements `ReadAt`: `read_at!(offset, max)` returns the bytes from `offset`, at most `max`, and an empty list from the end on; `size!` returns the number of bytes. Neither moves the position.
+
+## Reading At An Offset
+
+`ReadAt` is a source read at any offset, as Go's `io.ReaderAt`: a read
+keeps no position, so readers that share one source never wait on each
+other. A zip archive reads its directory and one entry through it.
+
+```text
+use std.io.{Cursor, IoError, ReadAt}
+
+fn trailer!(source: &Cursor, length: usize) -> Result[List[u8], IoError]:
+    size := source.size!()?
+    start := if size < u64(length): 0u64 else: size - u64(length)
+    source.read_at!(start, length)
+```
+
+1. r[std-io.read-at.decl] `std.io` declares `pub trait ReadAt` with `fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]` and `fn size!(&self) -> Result[u64, IoError]`.
+2. r[std-io.read-at.bytes] `read_at!(offset, max)` returns the source's bytes from `offset`, at most `max` of them and fewer only when the source ends first, and an empty list for an offset at or past the end. It changes no position the source keeps for `Read`.
+3. r[std-io.read-at.size] `size!` returns the number of bytes the source holds.
 
 ## Buffered Reading
 
