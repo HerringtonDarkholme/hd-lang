@@ -26,7 +26,6 @@ pub use crate::lookup::{
 use crate::pool::{Inputs, ParamRef, Prim, Ty, TyData, TyList, Types};
 use crate::sealed::Row;
 pub use crate::sealed::{CopyDecl, Declarations, SealedTraits, TypeDecl};
-use crate::unify::VarKind;
 
 /// Deferred static requirements of a successful proof. Impl edges retain
 /// positions through their selected row and plan step, not type equality.
@@ -227,22 +226,12 @@ pub struct CanonGoal {
     pub trait_: DefId,
     pub self_ty: Ty,
     pub args: TyList,
-    pub extra: u32,
 }
 
 /// Maps placeholders back to the asking body's variables.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CanonVars {
     pub map: Vec<InferVar>,
-    pub kinds: Vec<VarKind>,
-}
-
-/// The memo scope of a canonical goal (§2.2 table).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Scope {
-    Global,
-    Env,
-    Body,
 }
 
 /// An interned elaborated environment (§2.3); `EMPTY` names no parameter.
@@ -1142,20 +1131,6 @@ impl Instantiations {
     }
 }
 
-/// One frame of the explicit search stack (§6.1), 24 bytes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub goal: u32,
-    pub impl_row: u32,
-    pub step: u16,
-    pub depth: u8,
-    pub height: u8,
-    pub heads: u32,
-    pub subst: u32,
-    pub seen: u32,
-}
-const _: () = assert!(core::mem::size_of::<Frame>() == 24);
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum MemoKind {
@@ -1166,17 +1141,16 @@ pub enum MemoKind {
     AtLeast,
 }
 
-/// A memo entry (§7.1), 12 bytes.
+/// A memo entry (§7.1), 8 bytes; child slots live in its `MemoRecord`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 pub struct MemoEntry {
     pub answer: u32,
-    pub children: u32,
     pub height: u8,
     pub kind: MemoKind,
     pub heads: u16,
 }
-const _: () = assert!(core::mem::size_of::<MemoEntry>() == 12);
+const _: () = assert!(core::mem::size_of::<MemoEntry>() == 8);
 
 /// The memo key: the canonical goal plus what its scope adds (§7.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1897,7 +1871,6 @@ pub fn canonicalize(
         trait_: tref.trait_,
         self_ty,
         args,
-        extra: 0,
     };
     (goal, vars)
 }
@@ -1984,7 +1957,6 @@ fn fold_vars<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
         Some((vars, shared)) => {
             if let Some((r, vs)) = shared.get(&t) {
                 vars.map.extend_from_slice(vs);
-                vars.kinds.resize(vars.map.len(), VarKind::General);
                 return Ok(*r);
             }
             true
@@ -2006,7 +1978,6 @@ fn fold_node<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
         (TyData::Infer(v), LeafKind::Number(vars, _)) => {
             let i = vars.map.iter().position(|w| *w == v).unwrap_or_else(|| {
                 vars.map.push(v);
-                vars.kinds.push(VarKind::General);
                 vars.map.len() - 1
             });
             return Ok(pool.intern_ty(&TyData::Canon(u8::try_from(i).unwrap_or(u8::MAX))));
@@ -2911,7 +2882,6 @@ impl<'s, 'a> Search<'s, 'a> {
         };
         let entry = MemoEntry {
             answer: 0,
-            children: crate::word(children.len()),
             height,
             kind,
             heads,
@@ -4504,8 +4474,8 @@ mod tests {
 
     use super::{
         BodyMemo, ConcreteTraitRef, GlobalMemo, Goal, GoalKind, HeadKey, ImplOrigin, ImplTable,
-        ImplUniverses, M, MemoEntry, MemoKey, MemoKind, ParamEnv, SolveCx, Solver, TableSolver,
-        TraitRef, canonicalize, match_ty,
+        ImplUniverses, M, MemoKey, MemoKind, ParamEnv, SolveCx, Solver, TableSolver, TraitRef,
+        canonicalize, match_ty,
     };
     use super::{RegionObligations, bind_head};
     use crate::pool::{
@@ -5183,13 +5153,13 @@ mod tests {
             reads: Box::new([]),
             scoped: false,
         };
-        let e2 = MemoEntry { children: 7, ..e };
+        let before = (global.records.len(), global.entries.len());
         assert_eq!(
-            global.publish(again, e2, view.universe),
+            global.publish(again, e, view.universe),
             i,
             "first writer wins"
         );
-        assert_eq!(global.entry(i).children, e.children);
+        assert_eq!((global.records.len(), global.entries.len()), before);
     }
 
     /// Appends one impl row of `trait_` (rows of one trait stay together).
@@ -7149,7 +7119,7 @@ mod tests {
             assert!(rec.reads.is_empty() && !rec.scoped, "{:?}", p.get(t));
         }
         let i = global.lookup(&key(mile)).expect("entry");
-        assert_eq!(global.entry(i).children, 1, "the base is a child");
+        assert_eq!(global.record(i).children.len(), 1, "the base is a child");
     }
 
     /// `types.sealed.type-parameter`: a parameter is in a category, a

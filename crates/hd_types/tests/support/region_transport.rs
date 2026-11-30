@@ -43,10 +43,7 @@ fn canonical_replay_remaps_retained_arguments() -> Result<(), &'static str> {
     let pool = Types::with_local(&global, &local);
     let from = InferVar::from_raw(10);
     let to = InferVar::from_raw(20);
-    let vars = |v| CanonVars {
-        map: vec![v],
-        kinds: vec![VarKind::General],
-    };
+    let vars = |v| CanonVars { map: vec![v] };
     let answer = Answer::Holds {
         evidence: Evidence::Builtin(BuiltinImpl::Static),
         learned: Vec::new(),
