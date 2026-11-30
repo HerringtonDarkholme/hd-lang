@@ -1,0 +1,68 @@
+# test: sha1 gives FIPS 180's example digests, 20 bytes each, including a million-byte message
+# fixture-target: wasm32
+# Spec std/crypto MD5 And SHA-1: std-crypto.sha1, std-crypto.sha1.length, std-crypto.sha1.hasher,
+# std-crypto.md5-sha1.import.
+# The digests are the FIPS 180-2 examples and the NIST one-million "a" vector.
+use std.crypto.{Digest}
+use std.crypto.md5.md5
+use std.crypto.sha1.{Sha1, sha1}
+
+fn hex(text: string) -> string:
+    sha1(text.bytes().collect()).to_hex()
+
+fn etag_matches(part: List[u8], etag: Digest) -> bool:
+    md5(part) == etag
+
+fn git_blob_id(content: List[u8]) -> string:
+    let header: List[u8] = "blob ${content.len()}\0".bytes().collect()
+    Sha1::new().update(header).update(content).finish().to_hex()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("the FIPS 180 examples"):
+        assert_equal(
+            hex(""),
+            "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+            reason="the empty message",
+        )
+        assert_equal(hex("abc"), "a9993e364706816aba3e25717850c26c9cd0d89d", reason="one block")
+        assert_equal(
+            hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "84983e441c3bd26ebaae4aa1f95129e5e54670f1",
+            reason="448 bits, the padding in a second block",
+        )
+        assert_equal(
+            hex(
+                "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+            ),
+            "a49b2446a02c645bf419f995b67091253a04a259",
+            reason="896 bits",
+        )
+
+    it("a million bytes in 1000-byte pieces"):
+        piece := [for _ in 0..1000 => u8(97)]
+        hasher := Sha1::new()
+        for _ in 0..1000:
+            hasher.update(piece)
+        assert_equal(
+            hasher.finish().to_hex(),
+            "34aa973cd4c4daa4f61eeb2bdbad27316534016f",
+            reason="a million a",
+        )
+
+    it("20 bytes, each word high byte first"):
+        digest := sha1("abc".bytes().collect())
+        assert_equal(digest.bytes.len(), 20, reason="20 bytes")
+        assert_equal(digest.bytes[0], 0xa9, reason="the high byte of the first word")
+        assert_equal(digest.bytes[19], 0x9d, reason="the low byte of the last word")
+
+    it("the chapter's examples: an ETag and a git blob id"):
+        let part: List[u8] = "abc".bytes().collect()
+        assert(etag_matches(part, md5(part)), reason="the same part")
+        assert(!etag_matches(part, md5([])), reason="another part")
+        assert_equal(
+            git_blob_id("hello\n".bytes().collect()),
+            "ce013625030ba8dba906f756967f9e9ca394464a",
+            reason="git hash-object of hello",
+        )

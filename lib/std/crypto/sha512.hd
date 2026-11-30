@@ -1,6 +1,7 @@
 # SHA-512, FIPS 180-4 sections 5.1.2, 5.3.5 and 6.4.
 # The streaming/block structure follows Go's crypto/internal/fips140/sha512.
 use std.crypto.Digest
+use std.io.{Write, IoError}
 
 ## The 64-byte SHA-512 digest of bytes, as FIPS 180-4 defines it.
 ## See [std-crypto-sha512.hash](../../../spec/std/crypto-sha512.md#r-std-crypto-sha512.hash).
@@ -60,6 +61,10 @@ impl Sha512:
     ## Adds bytes to the message and returns the same hasher.
     ## See [std-crypto-sha512.update](../../../spec/std/crypto-sha512.md#r-std-crypto-sha512.update).
     pub fn update(*mut self, bytes: List[u8]) -> *mut Sha512:
+        self.absorb(bytes)
+        self
+
+    fn absorb(&mut self, bytes: List[u8]) -> void:
         let state = self.state
         let mut block = self.block
         let at: usize = 0
@@ -84,7 +89,6 @@ impl Sha512:
         self.length_low = low
         self.state = state
         self.block = block
-        self
 
     ## Returns the digest so far, leaving the hasher available for more input.
     ## See [std-crypto-sha512.finish](../../../spec/std/crypto-sha512.md#r-std-crypto-sha512.finish).
@@ -110,6 +114,14 @@ impl Sha512:
         for word in state:
             append_word(&mut bytes, word)
         Digest { bytes: bytes }
+
+# Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
+# `io.copy!(file, hasher)` hashes a file one chunk at a time. `write!`
+# never waits and never fails; it is `update`.
+impl Write for Sha512:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.absorb(bytes)
+        .Ok(())
 
 fn append_word(bytes: &mut List[u8], word: u64) -> void:
     for index in 0..8:
