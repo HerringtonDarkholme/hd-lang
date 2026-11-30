@@ -1,0 +1,938 @@
+# std.archive.tar: tar streams read and written in order
+# (spec/std/archive.md), as Go's archive/tar reads and writes them. The
+# reader takes ustar, PAX (with global records), GNU long names and links,
+# old GNU and star headers; the writer writes ustar, and a PAX record for a
+# field ustar cannot hold. Rust's `tar` names, Go's iteration: `next!`
+# returns a header, and the archive itself is the entry's `Read` source.
+use std.collections.Set
+use std.fs
+use std.fs.{EntryKind, FsError, FsRead, FsWrite}
+use std.io.{Cursor, IoError, Read, Write}
+use std.archive.names.{local_parts, make_parent, rooted, under}
+use std.path.Path
+use std.time.Timestamp
+
+## What an entry is. A kind this module does not write (device, FIFO, sparse, contiguous) keeps its type flag in `Other`.
+## See [std-archive.tar.kind](../../../spec/std/archive.md#r-std-archive.tar.kind).
+@derive(Debug, Eq)
+pub enum Kind:
+    File
+    Directory
+    Symlink(target: string)
+    HardLink(target: string)
+    Other(flag: u8)
+
+## One entry's metadata. Names and sizes have no length limit: the writer adds a PAX record when ustar's fields are too small.
+## See [std-archive.tar.header](../../../spec/std/archive.md#r-std-archive.tar.header).
+@derive(Debug, Eq)
+pub struct Header:
+    pub name: string
+    pub kind: Kind
+    pub size: u64
+    pub mode: u32
+    pub modified: Timestamp
+    pub uid: u32
+    pub gid: u32
+
+impl Header:
+    ## A header with mode 0o644 for a file or 0o755 otherwise, owner 0 and time 0, so archives are reproducible.
+    ## See [std-archive.tar.header](../../../spec/std/archive.md#r-std-archive.tar.header).
+    pub fn new(name: string, kind: Kind, size: u64) -> Header:
+        mode := if kind == .File: u32(0o644) else: u32(0o755)
+        Header {
+            name,
+            kind,
+            size,
+            mode,
+            modified: Timestamp::from_unix_milliseconds(0),
+            uid: 0,
+            gid: 0,
+        }
+
+## Why a tar stream could not be read or written.
+## See [std-archive.tar.error](../../../spec/std/archive.md#r-std-archive.tar.error).
+@error
+@derive(Debug, Eq)
+pub enum TarError:
+    # A header block whose checksum, numeric fields or records are wrong.
+    @error("invalid tar header at byte $offset")
+    InvalidHeader(offset: u64)
+    @error("tar stream ends early")
+    UnexpectedEnd
+    # `unpack!` met a name or a link target that leaves the destination.
+    @error("entry `$name` would be written outside the destination")
+    InsecurePath(name: string)
+    # `append!` read fewer body bytes than `header.size`.
+    @error("entry `$name` body is not $expected bytes")
+    SizeMismatch(name: string, expected: u64)
+    @error("$error")
+    Io(
+        @from
+        error: IoError,
+    )
+    @error("$error")
+    Fs(
+        @from
+        error: FsError,
+    )
+
+# The unit of a tar stream, and the chunk asked of `inner`.
+BLOCK := 512usize
+CHUNK := 65536usize
+
+# The largest PAX record set or GNU long name read, Go's
+# maxSpecialFileSize: these bodies are held whole, so a hostile size
+# stops here rather than at the allocator (r-std-archive.tar.special-limit).
+SPECIAL_LIMIT := 1048576u64
+
+# The zero bytes after a body of `size` bytes, up to the next block.
+fn padding(size: u64) -> u64:
+    (512 - size % 512) % 512
+
+## A tar stream read in order: `next!` moves to the next entry and returns its header; `read!` reads that entry's body.
+## See [std-archive.tar.archive](../../../spec/std/archive.md#r-std-archive.tar.archive).
+pub struct Archive[R < Read]:
+    inner: R
+    # Bytes read from `inner` and not used yet, from `at`; `offset` is the
+    # stream offset of `buffer[at]`.
+    buffer: List[u8]
+    at: usize
+    offset: u64
+    # The current body's unread bytes, and the padding after it.
+    remaining: u64
+    padding: u64
+    # PAX global records (type `g`), applied to every later entry.
+    globals: Map[string, string]
+    ended: bool
+    failed: TarError?
+
+impl[R < Read] Archive[R]:
+    ## An archive read from `inner`, for example a `compress.Decoder` for `.tar.gz`.
+    ## See [std-archive.tar.archive](../../../spec/std/archive.md#r-std-archive.tar.archive).
+    pub fn new(inner: R) -> Archive[R]:
+        Archive {
+            inner,
+            buffer: [],
+            at: 0,
+            offset: 0,
+            remaining: 0,
+            padding: 0,
+            globals: {},
+            ended: false,
+            failed: .None,
+        }
+
+    # cost: what is left of the current body is read and dropped a chunk at
+    # a time; a header is one 512-byte block, plus a PAX or GNU record's.
+    ## Skips what is left of the current body, then returns the next header, or `.None` after the last entry.
+    ## See [std-archive.tar.next](../../../spec/std/archive.md#r-std-archive.tar.next).
+    pub fn next!(&mut self) -> Result[Header, TarError]?:
+        if self.ended:
+            return .None
+        match self.failed:
+            .Some(error) => return .Some(.Err(error))
+            .None => pass
+        match self.advance!():
+            .Ok(.Some(header)) => .Some(.Ok(header))
+            .Ok(.None) =>
+                self.ended = true
+                .None
+            .Err(error) =>
+                self.failed = .Some(error)
+                .Some(.Err(error))
+
+    ## Returns `inner`, positioned after what was read.
+    ## See [std-archive.tar.archive](../../../spec/std/archive.md#r-std-archive.tar.archive).
+    pub fn into_inner(self) -> R:
+        self.inner
+
+    # Drops `count` bytes of the stream.
+    fn skip!(&mut self, count: u64) -> Result[void, TarError]:
+        buffered := u64(self.buffer.len() - self.at)
+        taken := if count < buffered: count else: buffered
+        self.at += usize(taken)
+        self.offset += taken
+        let left = count - taken
+        while left > 0:
+            chunk := self.inner.read!(if left < u64(CHUNK): usize(left) else: CHUNK)?
+            if chunk.is_empty():
+                return .Err(.UnexpectedEnd)
+            left -= u64(chunk.len())
+            self.offset += u64(chunk.len())
+        .Ok(())
+
+    # The next `count` bytes, or `.None` when the stream ends before their
+    # first byte; ending after it is `UnexpectedEnd`. cost: O(count); a
+    # block that straddles two chunks copies only its own bytes.
+    fn take!(&mut self, count: usize) -> Result[List[u8]?, TarError]:
+        size := self.buffer.len()
+        if size - self.at >= count:
+            bytes := self.buffer.slice(self.at, self.at + count)
+            self.at += count
+            self.offset += u64(count)
+            return .Ok(.Some(bytes))
+        let mut bytes = self.buffer.slice(self.at, size)
+        self.buffer = []
+        self.at = 0
+        while bytes.len() < count:
+            chunk := self.inner.read!(CHUNK)?
+            if chunk.is_empty():
+                return if bytes.is_empty(): .Ok(.None) else: .Err(.UnexpectedEnd)
+            need := count - bytes.len()
+            if chunk.len() <= need:
+                bytes.extend(chunk)
+            else:
+                bytes.extend(chunk.slice(0, need))
+                self.buffer = chunk
+                self.at = need
+        self.offset += u64(count)
+        .Ok(.Some(bytes))
+
+    # The body of a PAX or GNU record entry: `size` bytes held whole, then
+    # its padding.
+    fn special!(&mut self, size: u64, start: u64) -> Result[List[u8], TarError]:
+        if size > SPECIAL_LIMIT:
+            return .Err(.InvalidHeader(start))
+        let bytes: List[u8] = []
+        if size > 0:
+            bytes = match self.take!(usize(size))?:
+                .Some(found) => found
+                .None => return .Err(.UnexpectedEnd)
+        self.skip!(padding(size))?
+        .Ok(bytes)
+
+    # Reads header blocks until one that is an entry: PAX records and GNU
+    # long names change the entry after them, as in Go's Reader.next.
+    fn advance!(&mut self) -> Result[Header?, TarError]:
+        self.skip!(self.remaining + self.padding)?
+        self.remaining = 0
+        self.padding = 0
+        let mut local: Map[string, string] = {}
+        let long_name: string? = .None
+        let long_link: string? = .None
+        while true:
+            start := self.offset
+            block := match self.take!(BLOCK)?:
+                .Some(found) => found
+                .None => return .Ok(.None)
+            if is_zero(&block):
+                # Two zero blocks end the archive; one, then the end of
+                # the stream, too, as Go reads it.
+                match self.take!(BLOCK)?:
+                    .Some(next) =>
+                        if !is_zero(&next):
+                            return .Err(.InvalidHeader(start + 512))
+                    .None => pass
+                return .Ok(.None)
+            let mut raw = parse_block(&block, start)?
+            flag := raw.flag
+            if flag == 120 || flag == 103:
+                # `x`: records for the next entry; `g`: for every later one.
+                records := parse_pax(self.special!(raw.size, start)?, start)?
+                if flag == 103:
+                    for (key, value) in records.entries():
+                        if value.is_empty():
+                            _ := self.globals.remove(key)
+                        else:
+                            self.globals[key] = value
+                else:
+                    local = records
+                continue
+            if flag == 76 || flag == 75:
+                # `L` and `K`: a GNU long name or link target.
+                text := c_string(self.special!(raw.size, start)?, 0, usize(raw.size))
+                if flag == 76:
+                    long_name = .Some(text)
+                else:
+                    long_link = .Some(text)
+                continue
+            if flag == 83 && block[482] != 0:
+                # An old GNU sparse header's extension blocks, each with a
+                # flag for one more in its last byte.
+                while true:
+                    extension := match self.take!(BLOCK)?:
+                        .Some(found) => found
+                        .None => return .Err(.UnexpectedEnd)
+                    if extension[504] == 0:
+                        break
+            if !self.globals.is_empty():
+                apply_pax(&mut raw, &self.globals, start)?
+            if !local.is_empty():
+                apply_pax(&mut raw, &local, start)?
+            let name = raw.name
+            let link = raw.link
+            match long_name:
+                .Some(text) => name = text
+                .None => pass
+            match long_link:
+                .Some(text) => link = text
+                .None => pass
+            kind := if raw.sparse:
+                Kind.Other(83)
+            else:
+                match flag:
+                    48 => Kind.File
+                    0 =>
+                        if name.ends_with("/"): Kind.Directory else: Kind.File
+                    49 => Kind.HardLink(link)
+                    50 => Kind.Symlink(link)
+                    53 => Kind.Directory
+                    _ => Kind.Other(flag)
+            # Links, devices, directories and FIFOs carry no body, whatever
+            # their size field says (Go's isHeaderOnlyType).
+            body := if flag >= 49 && flag <= 54: 0u64 else: raw.size
+            self.remaining = body
+            self.padding = padding(body)
+            return .Ok(
+                .Some(
+                    Header {
+                        name,
+                        kind,
+                        size: raw.size,
+                        mode: raw.mode,
+                        modified: raw.mtime,
+                        uid: raw.uid,
+                        gid: raw.gid,
+                    },
+                ),
+            )
+        .Ok(.None)
+
+    # cost: one pass; memory is one chunk. Names are checked as text, and
+    # a path through a symlink this archive made is refused, as Python's
+    # `tarfile.data_filter` (the default since 3.14) refuses it.
+    ## Writes every remaining entry under `dest`. An entry whose name or link target leaves `dest` stops it with `.InsecurePath`.
+    ## See [std-archive.tar.unpack](../../../spec/std/archive.md#r-std-archive.tar.unpack).
+    pub fn unpack!(&mut self, dest: Path) -> Result[void, TarError] $ FsRead + FsWrite:
+        fs.create_dir_all!(dest)?
+        let mut links: Set[string] = Set::new()
+        # Directory modes are set last, so a read-only directory still
+        # takes its entries.
+        let mut directories: List[(Path, u32)] = []
+        while true:
+            header := match self.next!():
+                .Some(found) => found?
+                .None => break
+            parts := match local_parts(header.name):
+                .Some(found) => found
+                .None => return .Err(.InsecurePath(header.name))
+            if through_link(&parts, &links):
+                return .Err(.InsecurePath(header.name))
+            path := under(dest, &parts)
+            mode := header.mode & 0o755
+            match header.kind:
+                .Directory =>
+                    fs.create_dir_all!(path)?
+                    directories.push((path, mode))
+                .File =>
+                    if parts.is_empty():
+                        return .Err(.InsecurePath(header.name))
+                    make_parent!(dest, &parts)?
+                    write_file!(self, path)?
+                    fs.set_permissions!(path, mode)?
+                .Symlink(target) =>
+                    if parts.is_empty() || !link_stays(&parts, target, &links):
+                        return .Err(.InsecurePath(header.name))
+                    make_parent!(dest, &parts)?
+                    fs.symlink!(Path(target), path)?
+                    links.insert(parts.join("/"))
+                .HardLink(target) =>
+                    found := match local_parts(target):
+                        .Some(found) => found
+                        .None => return .Err(.InsecurePath(header.name))
+                    if parts.is_empty() || found.is_empty() || through_link(&found, &links):
+                        return .Err(.InsecurePath(header.name))
+                    make_parent!(dest, &parts)?
+                    fs.copy!(under(dest, &found), path)?
+                .Other(_) => pass
+        let index = directories.len()
+        while index > 0:
+            index -= 1
+            let (path, mode) = directories[index]
+            fs.set_permissions!(path, mode)?
+        .Ok(())
+
+# The current entry's body: at most `size` bytes, then `[]`. A body the
+# stream cuts short is `InvalidData`.
+# cost: a read the buffer cannot answer goes straight to `inner`, so a
+# large body is never copied by the archive.
+impl[R < Read] Read for Archive[R]:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        if self.remaining == 0 || max == 0:
+            return .Ok([])
+        want := if u64(max) < self.remaining: max else: usize(self.remaining)
+        buffered := self.buffer.len() - self.at
+        let chunk: List[u8] = []
+        if buffered > 0:
+            count := if buffered < want: buffered else: want
+            chunk = self.buffer.slice(self.at, self.at + count)
+            self.at += count
+        else:
+            chunk = self.inner.read!(want)?
+            if chunk.is_empty():
+                return .Err(.InvalidData("tar stream ends early"))
+        self.remaining -= u64(chunk.len())
+        self.offset += u64(chunk.len())
+        .Ok(chunk)
+
+# The fields of one header block, before PAX records and long names.
+struct RawHeader:
+    flag: u8
+    name: string
+    link: string
+    size: u64
+    mode: u32
+    mtime: Timestamp
+    uid: u32
+    gid: u32
+    # A `GNU.sparse.` PAX record was seen.
+    sparse: bool
+
+# Applies PAX `records` over the block's fields; an empty value keeps the
+# field (r-std-archive.tar.pax).
+fn apply_pax(
+    raw: &mut RawHeader,
+    records: &Map[string, string],
+    start: u64,
+) -> Result[void, TarError]:
+    for (key, value) in records.entries():
+        if value.is_empty():
+            continue
+        if key == "path":
+            raw.name = value
+        else if key == "linkpath":
+            raw.link = value
+        else if key == "size":
+            raw.size = decimal(value, start)?
+        else if key == "mtime":
+            raw.mtime = pax_time(value, start)?
+        else if key == "uid":
+            raw.uid = id(decimal(value, start)?, start)?
+        else if key == "gid":
+            raw.gid = id(decimal(value, start)?, start)?
+        else if key.starts_with("GNU.sparse."):
+            raw.sparse = true
+            if key == "GNU.sparse.name":
+                raw.name = value
+    .Ok(())
+
+# Checks the block's checksum (unsigned, or signed as old tars wrote it)
+# and reads its fields; ustar and star prefixes join the name, as Go's
+# readHeader does.
+fn parse_block(block: &List[u8], start: u64) -> Result[RawHeader, TarError]:
+    invalid := TarError.InvalidHeader(start)
+    stored := match octal(block, 148, 8):
+        .Some(value) => value
+        .None => return .Err(invalid)
+    # The sums with the checksum field read as eight spaces: the signed
+    # sum is the unsigned one less 256 for each byte of 128 or more.
+    let unsigned: u64 = 256
+    let high: u64 = 0
+    for index in 0..BLOCK:
+        byte := u64(block[index])
+        unsigned += byte
+        high += byte >> 7
+    for index in 148..156:
+        byte := u64(block[index])
+        unsigned -= byte
+        high -= byte >> 7
+    if stored != unsigned && i64(stored) != i64(unsigned) - i64(high * 256):
+        return .Err(invalid)
+    let name = c_string(*block, 0, 100)
+    # ustar and PAX have a 155-byte prefix; star a 131-byte one and its
+    # trailer `tar\0`. GNU keeps times there, but Go 1.7 wrote a prefix
+    # into a GNU header, read as one when the time field is not a number.
+    let prefix_length: usize = 0
+    if matches(block, 257, "ustar\u{0}"):
+        prefix_length = if matches(block, 508, "tar\u{0}"): 131 else: 155
+    else if (
+        matches(block, 257, "ustar  \u{0}")
+        && block[345] != 0
+        && numeric(block, 345, 12).is_none()
+    ):
+        prefix_length = 155
+    if prefix_length > 0:
+        prefix := c_string(*block, 345, prefix_length)
+        if !prefix.is_empty():
+            name = "$prefix/$name"
+    size := numeric(block, 124, 12).ok_or(invalid)?
+    if size < 0:
+        return .Err(invalid)
+    seconds := numeric(block, 136, 12).ok_or(invalid)?
+    mode := numeric(block, 100, 8).ok_or(invalid)?
+    .Ok(
+        RawHeader {
+            flag: block[156],
+            name,
+            link: c_string(*block, 157, 100),
+            size: u64(size),
+            mode: u32(mode & 0o7777),
+            mtime: seconds_time(seconds, 0, start)?,
+            uid: id_field(block, 108, start)?,
+            gid: id_field(block, 116, start)?,
+            sparse: false,
+        },
+    )
+
+fn is_zero(block: &List[u8]) -> bool:
+    for byte in block:
+        if byte != 0:
+            return false
+    true
+
+fn matches(block: &List[u8], at: usize, text: string) -> bool:
+    bytes := text.to_utf8()
+    for index in 0..bytes.len():
+        if block[at + index] != bytes[index]:
+            return false
+    true
+
+# The text of a field up to its first NUL. A name that is not UTF-8 reads
+# with U+FFFD for each bad sequence.
+fn c_string(bytes: List[u8], at: usize, length: usize) -> string:
+    let end = at
+    while end < at + length && end < bytes.len() && bytes[end] != 0:
+        end += 1
+    string::from_utf8_lossy(bytes.slice(at, end))
+
+# An octal field: spaces and NULs around it are ignored, and an empty
+# field is 0 (Go's parseOctal); `.None` for another character.
+fn octal(block: &List[u8], at: usize, length: usize) -> u64?:
+    let first = at
+    let end = at + length
+    while first < end && (block[first] == 32 || block[first] == 0):
+        first += 1
+    while end > first && (block[end - 1] == 32 || block[end - 1] == 0):
+        end -= 1
+    let value: u64 = 0
+    for index in first..end:
+        digit := block[index]
+        if digit == 0:
+            break
+        if digit < 48 || digit > 55 || value >> 61 != 0:
+            return .None
+        value = (value << 3) | u64(digit - 48)
+    .Some(value)
+
+# An octal field, or a base-256 one when its high bit is set: big-endian
+# two's complement, the first byte's top bit dropped (Go's parseNumeric).
+fn numeric(block: &List[u8], at: usize, length: usize) -> i64?:
+    first := block[at]
+    if first & 128 == 0:
+        value := octal(block, at, length)?
+        return if value >> 63 != 0: .None else: .Some(i64(value))
+    invert := if first & 64 != 0: 255u8 else: 0u8
+    let value: u64 = 0
+    for index in at..(at + length):
+        let byte = block[index] ^ invert
+        if index == at:
+            byte = byte & 127
+        if value >> 56 != 0:
+            return .None
+        value = (value << 8) | u64(byte)
+    if value >> 63 != 0:
+        return .None
+    .Some(if invert == 255: -i64(value) - 1 else: i64(value))
+
+fn id_field(block: &List[u8], at: usize, start: u64) -> Result[u32, TarError]:
+    match numeric(block, at, 8):
+        .Some(value) =>
+            if value < 0:
+                return .Err(.InvalidHeader(start))
+            id(u64(value), start)
+        .None => .Err(.InvalidHeader(start))
+
+fn id(value: u64, start: u64) -> Result[u32, TarError]:
+    if value > 0xFFFFFFFF:
+        return .Err(.InvalidHeader(start))
+    .Ok(u32(value))
+
+fn decimal(text: string, start: u64) -> Result[u64, TarError]:
+    match text.parse::[u64]():
+        .Ok(value) => .Ok(value)
+        .Err(_) => .Err(.InvalidHeader(start))
+
+fn seconds_time(seconds: i64, millis: i64, start: u64) -> Result[Timestamp, TarError]:
+    # A Timestamp holds milliseconds in an i64.
+    if seconds > 9223372036854775 || seconds < -9223372036854775:
+        return .Err(.InvalidHeader(start))
+    .Ok(Timestamp::from_unix_milliseconds(seconds * 1000 + millis))
+
+# A PAX time, `seconds[.fraction]`, kept to the millisecond, rounded
+# toward the past (Go's parsePAXTime keeps nanoseconds).
+fn pax_time(text: string, start: u64) -> Result[Timestamp, TarError]:
+    let (whole, fraction) = match text.split_once("."):
+        .Some(pair) => pair
+        .None => (text, "")
+    seconds := match whole.parse::[i64]():
+        .Ok(value) => value
+        .Err(_) => return .Err(.InvalidHeader(start))
+    let millis: i64 = 0
+    let digits = 0
+    for byte in fraction.to_utf8():
+        if byte < 48 || byte > 57:
+            return .Err(.InvalidHeader(start))
+        if digits < 3:
+            millis = millis * 10 + i64(byte - 48)
+            digits += 1
+    while digits < 3:
+        millis *= 10
+        digits += 1
+    negative := whole.starts_with("-")
+    if negative && millis > 0:
+        return seconds_time(seconds - 1, 1000 - millis, start)
+    seconds_time(seconds, millis, start)
+
+# PAX records, each `length key=value\n` (Go's parsePAXRecord).
+fn parse_pax(bytes: List[u8], start: u64) -> Result[Map[string, string], TarError]:
+    invalid := TarError.InvalidHeader(start)
+    let mut records: Map[string, string] = {}
+    let at: usize = 0
+    while at < bytes.len():
+        let space = at
+        let length: usize = 0
+        while space < bytes.len() && bytes[space] != 32:
+            digit := bytes[space]
+            if digit < 48 || digit > 57 || length > bytes.len():
+                return .Err(invalid)
+            length = length * 10 + usize(digit - 48)
+            space += 1
+        if space == at || space == bytes.len() || length < 5 || at + length > bytes.len():
+            return .Err(invalid)
+        end := at + length
+        if end <= space + 1 || bytes[end - 1] != 10:
+            return .Err(invalid)
+        let equals = space + 1
+        while equals < end - 1 && bytes[equals] != 61:
+            equals += 1
+        if equals == end - 1 || equals == space + 1:
+            return .Err(invalid)
+        key := match string::from_utf8(bytes.slice(space + 1, equals)):
+            .Ok(text) => text
+            .Err(_) => return .Err(invalid)
+        raw := bytes.slice(equals + 1, end - 1)
+        # A NUL is refused in a name or link record, and in any key.
+        if key.contains("\u{0}") || ((key == "path" || key == "linkpath") && raw.contains(&0u8)):
+            return .Err(invalid)
+        records[key] = string::from_utf8_lossy(raw)
+        at = end
+    .Ok(records)
+
+# Whether a symlink at `parts` pointing at `target` stays under the
+# destination: the target read from the link's directory, through no
+# symlink this archive made, never above the destination.
+fn link_stays(parts: &List[string], target: string, links: &Set[string]) -> bool:
+    if target.is_empty() || rooted(target):
+        return false
+    let mut at = parts.slice(0, parts.len() - 1)
+    for piece in target.replace("\\", "/").split("/"):
+        if piece.is_empty() || piece == ".":
+            continue
+        if through_link(&at, links):
+            return false
+        if piece == "..":
+            if at.is_empty():
+                return false
+            _ := at.pop()
+        else:
+            at.push(piece)
+    true
+
+# Whether `parts`, or a directory above it, is a symlink this archive made.
+fn through_link(parts: &List[string], links: &Set[string]) -> bool:
+    if links.is_empty():
+        return false
+    let prefix = ""
+    for piece in parts:
+        prefix = if prefix.is_empty(): piece else: "$prefix/$piece"
+        if links.contains(&prefix):
+            return true
+    false
+
+# Streams the current body to a new file at `path`, a chunk at a time.
+fn write_file![R < Read](archive: &mut Archive[R], path: Path) -> Result[void, TarError] $ FsWrite:
+    using! file = fs.create!(path)?
+    while true:
+        chunk := archive.read!(CHUNK)?
+        if chunk.is_empty():
+            break
+        file.write!(chunk)?
+    file.flush!()?
+    .Ok(())
+
+## A tar stream written in order. `finish!` writes the two end blocks and returns `inner`.
+## See [std-archive.tar.builder](../../../spec/std/archive.md#r-std-archive.tar.builder).
+pub struct Builder[W < Write]:
+    inner: W
+    # Padding owed after the last body, written with the next header, so
+    # a small entry is one `inner.write!`.
+    pending: List[u8]
+
+impl[W < Write] Builder[W]:
+    ## A builder that writes into `inner`.
+    ## See [std-archive.tar.builder](../../../spec/std/archive.md#r-std-archive.tar.builder).
+    pub fn new(inner: W) -> Builder[W]:
+        Builder { inner, pending: [] }
+
+    # cost: one `inner.write!` per body chunk; the header, the first chunk
+    # and the last entry's padding go in one.
+    ## Writes `header`, then exactly `header.size` bytes read from `body`, padded to a block.
+    ## See [std-archive.tar.append](../../../spec/std/archive.md#r-std-archive.tar.append).
+    pub fn append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]:
+        let mut out = self.pending
+        self.pending = []
+        encode_header(&mut out, &header)
+        size := match header.kind:
+            .File => header.size
+            .Other(_) => header.size
+            _ => 0u64
+        let left = size
+        while left > 0:
+            chunk := body.read!(if left < u64(CHUNK): usize(left) else: CHUNK)?
+            if chunk.is_empty():
+                return .Err(.SizeMismatch(header.name, size))
+            if u64(chunk.len()) > left:
+                return .Err(.SizeMismatch(header.name, size))
+            left -= u64(chunk.len())
+            if out.is_empty():
+                out = chunk
+            else:
+                out.extend(chunk)
+            if out.len() >= CHUNK:
+                self.inner.write!(out)?
+                out = []
+        if !out.is_empty():
+            self.inner.write!(out)?
+        self.pending = zeros(usize(padding(size)))
+        .Ok(())
+
+    # cost: one `list_dir!` per directory and one chunk in memory; entries
+    # in name order, so the archive is reproducible.
+    ## Adds the tree at `path` under the name `name`, files streamed from disk.
+    ## See [std-archive.tar.append-dir-all](../../../spec/std/archive.md#r-std-archive.tar.append-dir-all).
+    pub fn append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead:
+        prefix := trim_slashes(name)
+        if !prefix.is_empty() && prefix != ".":
+            self.append_entry!("$prefix/", .Directory, path)?
+        self.append_tree!(if prefix == ".": "" else: prefix, path)
+
+    fn append_tree!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead:
+        for entry in fs.list_dir!(path)?:
+            child := if name.is_empty(): entry.name else: "$name/${entry.name}"
+            match entry.kind:
+                .Directory =>
+                    self.append_entry!("$child/", .Directory, entry.path)?
+                    self.append_tree!(child, entry.path)?
+                .File => self.append_entry!(child, .File, entry.path)?
+                .Symlink => self.append_entry!(child, .Symlink, entry.path)?
+        .Ok(())
+
+    fn append_entry!(
+        &mut self,
+        name: string,
+        kind: EntryKind,
+        path: Path,
+    ) -> Result[void, TarError] $ FsRead:
+        found := match fs.lstat!(path)?:
+            .Some(found) => found
+            .None => return .Err(.Fs(.NotFound(path)))
+        let mut header = match kind:
+            .Directory => Header::new(name, .Directory, 0)
+            .File => Header::new(name, .File, found.size)
+            .Symlink =>
+                target := match fs.read_link!(path)?:
+                    .Some(target) => "$target"
+                    .None => ""
+                Header::new(name, .Symlink(target), 0)
+        match found.mode:
+            .Some(mode) => header.mode = mode & 0o7777
+            .None => pass
+        match found.modified:
+            .Some(time) => header.modified = time
+            .None => pass
+        if kind == .File:
+            using! file = fs.open!(path)?
+            let mut source = file
+            return self.append!(header, &mut source)
+        let mut empty = Cursor::new([])
+        self.append!(header, &mut empty)
+
+    ## Writes the end of the archive, flushes `inner`, and returns it.
+    ## See [std-archive.tar.finish](../../../spec/std/archive.md#r-std-archive.tar.finish).
+    pub fn finish!(self) -> Result[W, TarError]:
+        let mut builder = self
+        let mut out = builder.pending
+        out.extend(zeros(2 * BLOCK))
+        builder.inner.write!(out)?
+        builder.inner.flush!()?
+        .Ok(builder.inner)
+
+fn zeros(count: usize) -> List[u8]:
+    [for _ in 0..count => 0u8]
+
+fn is_ascii(text: string) -> bool:
+    for byte in text.to_utf8():
+        if byte >= 128 || byte == 0:
+            return false
+    true
+
+# Appends the header blocks of `header`: a PAX record entry first when a
+# field does not fit ustar (Go's order), then the ustar block.
+fn encode_header(out: &mut List[u8], header: &Header) -> void:
+    let mut records: List[(string, string)] = []
+    let name = header.name
+    let prefix = ""
+    if !is_ascii(name):
+        records.push(("path", name))
+    else if name.len() > 100:
+        match split_name(name):
+            .Some((head, tail)) =>
+                prefix = head
+                name = tail
+            .None => records.push(("path", name))
+    link := match header.kind:
+        .Symlink(target) => target
+        .HardLink(target) => target
+        _ => ""
+    if link.len() > 100 || !is_ascii(link):
+        records.push(("linkpath", link))
+    seconds := floor_seconds(header.modified)
+    if seconds < 0 || seconds > 0o77777777777:
+        records.push(("mtime", "$seconds"))
+    if header.size > 0o77777777777:
+        records.push(("size", "${header.size}"))
+    if header.uid > 0o7777777:
+        records.push(("uid", "${header.uid}"))
+    if header.gid > 0o7777777:
+        records.push(("gid", "${header.gid}"))
+    if !records.is_empty():
+        let mut body: List[u8] = []
+        for (key, value) in records:
+            body.extend(pax_record(key, value).to_utf8())
+        trimmed := trim_slashes(name)
+        base := match trimmed.rfind("/"):
+            .Some(index) => trimmed.slice(index + 1, trimmed.len())
+            .None => trimmed
+        let pax_name = "PaxHeaders.0/"
+        for byte in base.to_utf8():
+            if pax_name.len() < 100 && byte < 128 && byte != 0:
+                pax_name = pax_name + string::from_utf8_lossy([byte])
+        encode_block(out, pax_name, "", 120, u64(body.len()), 0o644, 0, 0, 0)
+        size := body.len()
+        out.extend(body)
+        out.extend(zeros(usize(padding(u64(size)))))
+    flag := match header.kind:
+        .File => 48u8
+        .HardLink(_) => 49u8
+        .Symlink(_) => 50u8
+        .Directory => 53u8
+        .Other(value) => value
+    ascii_name := if is_ascii(name) && name.len() <= 100: name else: ""
+    ascii_link := if is_ascii(link) && link.len() <= 100: link else: ""
+    let block_start = out.len()
+    encode_block(
+        out,
+        ascii_name,
+        ascii_link,
+        flag,
+        clamp(header.size, 0o77777777777),
+        u64(header.mode & 0o7777),
+        clamp(u64(header.uid), 0o7777777),
+        clamp(u64(header.gid), 0o7777777),
+        if seconds < 0 || seconds > 0o77777777777: 0u64 else: u64(seconds)
+    )
+    if !prefix.is_empty():
+        put_text(out, block_start + 345, prefix)
+        set_checksum(out, block_start)
+
+fn floor_seconds(time: Timestamp) -> i64:
+    millis := time.unix_milliseconds()
+    if millis >= 0: millis / 1000 else: -((-millis + 999) / 1000)
+
+# Splits a long ASCII name at a `/` into ustar's prefix (155 bytes) and
+# name (100 bytes), as Go's splitUSTARPath.
+fn split_name(name: string) -> (string, string)?:
+    length := name.len()
+    if length <= 100 || length > 256:
+        return .None
+    bytes := name.to_utf8()
+    let index = if length - 1 < 155: length - 1 else: 155
+    while index > 0:
+        if bytes[index] == 47 && length - index - 1 <= 100 && index > 0:
+            if length - index - 1 == 0:
+                return .None
+            return .Some((name.slice(0, index), name.slice(index + 1, length)))
+        index -= 1
+    .None
+
+# One `length key=value\n` record; the length counts its own digits.
+fn pax_record(key: string, value: string) -> string:
+    body := key.len() + value.len() + 3
+    let size = body + "$body".len()
+    if "$size".len() + body != size:
+        size = "$size".len() + body
+    "$size $key=$value\n"
+
+fn encode_block(
+    out: &mut List[u8],
+    name: string,
+    link: string,
+    flag: u8,
+    size: u64,
+    mode: u64,
+    uid: u64,
+    gid: u64,
+    seconds: u64,
+) -> void:
+    start := out.len()
+    out.extend(zeros(BLOCK))
+    put_text(out, start, name)
+    put_octal(out, start + 100, 8, mode)
+    put_octal(out, start + 108, 8, uid)
+    put_octal(out, start + 116, 8, gid)
+    put_octal(out, start + 124, 12, size)
+    put_octal(out, start + 136, 12, seconds)
+    out[start + 156] = flag
+    put_text(out, start + 157, link)
+    put_text(out, start + 257, "ustar")
+    out[start + 263] = 48
+    out[start + 264] = 48
+    set_checksum(out, start)
+
+fn put_text(out: &mut List[u8], at: usize, text: string) -> void:
+    let index = at
+    for byte in text.to_utf8():
+        out[index] = byte
+        index += 1
+
+# `value` as zero-padded octal digits filling all but the field's last
+# byte, which stays NUL.
+fn put_octal(out: &mut List[u8], at: usize, length: usize, value: u64) -> void:
+    let rest = value
+    let index = at + length - 1
+    while index > at:
+        index -= 1
+        out[index] = u8(48 + rest % 8)
+        rest = rest / 8
+
+# The checksum: six octal digits, NUL, space (Go's setFormat).
+fn set_checksum(out: &mut List[u8], start: usize) -> void:
+    for index in 148..156:
+        out[start + index] = 32
+    let sum: u64 = 0
+    for index in 0..BLOCK:
+        sum += u64(out[start + index])
+    put_octal(out, start + 148, 7, sum)
+    out[start + 154] = 0
+    out[start + 155] = 32
+
+# A value too large for its ustar field writes 0; its PAX record holds it.
+fn clamp(value: u64, limit: u64) -> u64:
+    if value > limit: 0u64 else: value
+
+fn trim_slashes(name: string) -> string:
+    let end = name.len()
+    bytes := name.to_utf8()
+    while end > 0 && bytes[end - 1] == 47:
+        end -= 1
+    name.slice(0, end)

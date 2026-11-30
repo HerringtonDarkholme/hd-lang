@@ -1,0 +1,99 @@
+# test: decompress gives back what compress and Compressor encode, at every level, for any input and any split
+# fixture-target: wasm32
+# Spec std Compress, Compress: std-compress.level, std-compress.compress,
+# std-compress.compress.round-trip, std-compress.compress.levels,
+# std-compress.compressor.compress, std-compress.compressor.flush,
+# std-compress.compressor.finish.
+# The inputs cover each encoder path: nothing, one byte, a run of one
+# byte (matches at distance 1, longer than 258), random bytes (stored
+# blocks), and text with 32 KiB matches across the 96 KiB window.
+use std.compress.{Compressor, Decompressor, Level, compress, decompress}
+
+fn lcg(count: usize, seed: u32) -> List[u8]:
+    let x = seed
+    let mut out: List[u8] = []
+    for _ in 0..count:
+        x = x.wrapping_mul(1103515245).wrapping_add(12345)
+        out.push(u8(x >> 16))
+    out
+
+# 2048 random bytes, then 30,000 bytes of a 7-byte cycle, five times.
+fn sample() -> List[u8]:
+    let mut block = lcg(2048, 1)
+    let mut out: List[u8] = []
+    for k in 0..5:
+        out.extend(block)
+        block[k * 100] = block[k * 100] ^ 1
+        for i in 0..30000 + k:
+            out.push(u8(97 + i % 7))
+    out
+
+fn inputs() -> List[List[u8]]:
+    let mut run: List[u8] = []
+    run.resize(300000, 120)
+    [[], [7], "hello, hello, hello".bytes().collect(), run, lcg(100000, 9), sample()]
+
+fn round_trip(input: List[u8], level: u8) -> bool:
+    decompress(compress(input, .Deflate, Level::new(level)), .Deflate, input.len()) == .Ok(input)
+
+# Compresses `input` in pieces of `piece` bytes, flushing after each
+# when `flush`, and checks after each flush that the bytes so far decode
+# to the input so far.
+fn in_pieces(input: List[u8], level: u8, piece: usize, flush: bool) -> bool:
+    let mut encoder = Compressor::new(.Deflate, Level::new(level))
+    let mut decoder = Decompressor::new(.Deflate)
+    let mut decoded: List[u8] = []
+    let at: usize = 0
+    while at < input.len():
+        end := if at + piece < input.len(): at + piece else: input.len()
+        let mut out = encoder.compress(input.slice(at, end))
+        if flush:
+            out.extend(encoder.flush())
+        decoded.extend(decoder.decompress(out, 1 << 22).unwrap())
+        if flush && decoded != input.slice(0, end):
+            return false
+        at = end
+    decoded.extend(decoder.decompress(encoder.finish(), 1 << 22).unwrap())
+    decoder.eof() && decoded == input
+
+tests:
+    use std.testing.assert
+
+    it("every level gives back every input"):
+        for input in inputs():
+            for level in 0..10:
+                assert(round_trip(input, u8(level)), "level $level, ${input.len()} bytes")
+
+    it("pieces of any size, with and without flushes, give back the input"):
+        input := sample()
+        for level in [0u8, 1, 2, 4, 6, 9]:
+            assert(in_pieces(input, level, 1000, true), "level $level, 1000-byte pieces, flushed")
+            assert(in_pieces(input, level, 70000, false), "level $level, 70,000-byte pieces")
+        let short: List[u8] = "abcabcabcabc".bytes().collect()
+        assert(in_pieces(short, 6, 1, true), "one byte at a time")
+
+    it("higher levels find more"):
+        input := sample()
+        stored := compress(input, .Deflate, Level::new(0)).len()
+        fast := compress(input, .Deflate, Level::fast()).len()
+        default := compress(input, .Deflate).len()
+        best := compress(input, .Deflate, Level::best()).len()
+        assert(stored > input.len(), "level 0 stores")
+        assert(fast < input.len() / 20, "level 1 finds the repeats")
+        assert(default <= fast, "level 6 is no larger than level 1")
+        assert(best <= default, "level 9 is no larger than level 6")
+
+    it("an empty input is one empty block"):
+        assert(
+            compress([], .Deflate, Level::new(0)) == [1, 0, 0, 255, 255],
+            "a final empty stored block",
+        )
+        assert(compress([], .Deflate).len() <= 2, "a final empty fixed block")
+
+    it("a level past 9 panics", expect_panic="explicit-panic"):
+        _ := Level::new(10)
+
+    it("a finished compressor panics", expect_panic="explicit-panic"):
+        let mut encoder = Compressor::new(.Deflate)
+        _ := encoder.finish()
+        _ := encoder.compress([1])

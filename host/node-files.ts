@@ -356,6 +356,28 @@ export const readOpen = (fd: number, max: number): Uint8Array => {
   return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
 };
 
+// `File.read_at`: at most `max` bytes of the open file `fd` from
+// `offset`, fewer only at its end, with positioned reads that leave the
+// file's position where it was (std-fs.open.read-at).
+// cost: one host call, ceil(n / READ_CHUNK) `readSync` calls, and O(n)
+// memory for the n bytes read.
+export const readOpenAt = (fd: number, offset: bigint, max: number): Uint8Array => {
+  const parts: Buffer[] = [];
+  let left = max;
+  let at = offset;
+  while (left > 0) {
+    const chunk = Buffer.allocUnsafe(Math.min(left, READ_CHUNK));
+    const count = readSync(fd, chunk, 0, chunk.length, at);
+    if (count === 0) {
+      break;
+    }
+    parts.push(chunk.subarray(0, count));
+    left -= count;
+    at += BigInt(count);
+  }
+  return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+};
+
 // `File.read` of a special file `fd` (std-fs.open.special-file): one
 // `readSync`, which waits for any bytes and returns those it has, at most
 // `max` and at most READ_CHUNK, or none at the end (libuv retries an

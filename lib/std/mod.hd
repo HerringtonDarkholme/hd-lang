@@ -4,9 +4,11 @@
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 pub use std.{
     arena,
+    archive,
     cli,
     cmp,
     collections,
+    compress,
     console,
     contract,
     convert,

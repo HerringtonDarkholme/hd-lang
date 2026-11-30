@@ -1,0 +1,13 @@
+# test: a private function with an omitted result whose body pushes through a &mut List parameter runs
+# Spec lang/07-functions.md: fn.decl.result-inferred.
+# expect-stdout: 2
+# Known failure: the Wasm emitter panics (emit.rs `computed`: ls.is_some()); with `-> void` written it runs.
+
+fn put(out: &mut List[u8], value: u8):
+    out.push(value)
+
+pub fn main() -> void $ Console:
+    let mut out: List[u8] = []
+    put(&mut out, 1)
+    put(&mut out, 2)
+    println(out.len())

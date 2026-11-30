@@ -4,7 +4,7 @@
 # A file (`std.fs.File`) and standard input (`std.console.Stdin`) implement
 # `Read`; a file opened for writing (`std.fs.FileWriter`) implements `Write`.
 
-## The error of a read from a byte source or a write to a sink: closed, not granted, invalid UTF-8 text, or another failure.
+## The error of a read from a byte source or a write to a sink: closed, not granted, invalid UTF-8 text, another failure, or invalid data.
 ## See [std-io.error.decl](../../spec/std/io.md#r-std-io.error.decl).
 @error
 @derive(Debug, Eq)
@@ -17,6 +17,10 @@ pub enum IoError:
     InvalidUtf8
     @error("$message")
     Other(message: string)
+    # Bytes that do not hold what the reader expects, such as corrupt
+    # compressed data: Rust's ErrorKind::InvalidData (spec/std/io.md).
+    @error("invalid data: $message")
+    InvalidData(message: string)
 
 # One call reads one chunk: a host source makes one host call per `read!`
 # (r-std-io.read.one-call).
@@ -36,6 +40,15 @@ pub trait Write:
     ## See [std-io.write.flush](../../spec/std/io.md#r-std-io.write.flush).
     fn flush!(&mut self) -> Result[void, IoError]:
         .Ok(())
+
+# A positional read keeps no position, so readers that share one source
+# never wait on each other: Go's io.ReaderAt, Rust's FileExt::read_at.
+## A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
+## See [std-io.read-at.decl](../../spec/std/io.md#r-std-io.read-at.decl).
+pub trait ReadAt:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]
+
+    fn size!(&self) -> Result[u64, IoError]
 
 # The chunk `read_to_end!` and `copy!` ask for: a pipe's or a socket's
 # buffer, so a host source fills it with one system call.
@@ -104,6 +117,23 @@ impl Read for Cursor:
         chunk := self.bytes.slice(self.at, end)
         self.at = end
         .Ok(chunk)
+
+# The bytes from `offset`; the position stays. cost: O(the chunk) per call.
+impl ReadAt for Cursor:
+    fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError]:
+        .Ok(slice_at(&self.bytes, offset, max))
+
+    fn size!(&self) -> Result[u64, IoError]:
+        .Ok(u64(self.bytes.len()))
+
+# At most `max` bytes of `bytes` from `offset`; none past the end.
+fn slice_at(bytes: &List[u8], offset: u64, max: usize) -> List[u8]:
+    size := u64(bytes.len())
+    if offset >= size:
+        return []
+    start := usize(offset)
+    end := if size - offset < u64(max): bytes.len() else: start + max
+    bytes.slice(start, end)
 
 # As Rust's `Cursor<Vec<u8>>`: a write at the end extends the bytes, and one
 # before it overwrites them, then extends past the end.

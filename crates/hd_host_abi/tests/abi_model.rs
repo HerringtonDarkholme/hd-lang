@@ -204,15 +204,29 @@ fn reached(decls: &BTreeMap<String, Vec<(String, Decl)>>) -> BTreeMap<String, Re
         .iter()
         .filter_map(|h| h.std_path.rsplit('.').next())
         .collect();
-    let mut todo: Vec<(String, Vec<String>)> = Vec::new();
+    // Each type to visit, its generic parameters, and the module file
+    // whose text names it: a trait's for its methods' types, a
+    // declaration's for its fields'.
+    let mut todo: Vec<(String, Vec<String>, String)> = Vec::new();
     for (_, table) in groups() {
-        for m in table.iter().flat_map(|t| t.methods) {
-            todo.extend(m.params.iter().map(|p| (codec(p), Vec::new())));
-            todo.push((codec(&m.result), Vec::new()));
+        for t in table {
+            let (module, _) = t.std_path.rsplit_once('.').expect("path");
+            let file = format!(
+                "lib/std/{}.hd",
+                module.trim_start_matches("std.").replace('.', "/")
+            );
+            for m in t.methods {
+                todo.extend(
+                    m.params
+                        .iter()
+                        .map(|p| (codec(p), Vec::new(), file.clone())),
+                );
+                todo.push((codec(&m.result), Vec::new(), file.clone()));
+            }
         }
     }
     let mut types = BTreeMap::new();
-    while let Some((t, scope)) = todo.pop() {
+    while let Some((t, scope, from)) = todo.pop() {
         for n in names_in(&t) {
             if LANGUAGE.contains(&n) || scope.iter().any(|g| g == n) || types.contains_key(n) {
                 continue;
@@ -222,19 +236,30 @@ fn reached(decls: &BTreeMap<String, Vec<(String, Decl)>>) -> BTreeMap<String, Re
                 continue;
             }
             let found = decls.get(n).map_or(&[][..], Vec::as_slice);
-            let [(module, decl)] = found else {
-                panic!("`{n}` (in `{t}`) names {} std declarations", found.len());
+            // A name two modules declare, as `std.http.Method` and
+            // `std.archive.zip.Method`, is the one of the module naming it.
+            let local: Vec<_> = found.iter().filter(|(m, _)| *m == from).collect();
+            let (module, decl) = match (found, local.as_slice()) {
+                ([one], _) | (_, &[one]) => (&one.0, &one.1),
+                _ => panic!("`{n}` (in `{t}`) names {} std declarations", found.len()),
             };
             match decl {
                 Decl::Struct { generics, fields } => {
-                    todo.extend(fields.iter().map(|f| (f.1.clone(), generics.clone())));
+                    todo.extend(
+                        fields
+                            .iter()
+                            .map(|f| (f.1.clone(), generics.clone(), module.clone())),
+                    );
                 }
                 Decl::Enum { generics, variants } => {
                     for (_, fs) in variants {
-                        todo.extend(fs.iter().map(|f| (f.1.clone(), generics.clone())));
+                        todo.extend(
+                            fs.iter()
+                                .map(|f| (f.1.clone(), generics.clone(), module.clone())),
+                        );
                     }
                 }
-                Decl::Newtype(of) => todo.push((of.clone(), Vec::new())),
+                Decl::Newtype(of) => todo.push((of.clone(), Vec::new(), module.clone())),
             }
             types.insert(n.to_owned(), Reached::Std(module, decl));
         }

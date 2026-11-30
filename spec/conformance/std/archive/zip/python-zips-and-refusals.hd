@@ -1,0 +1,224 @@
+# test: zip.Archive reads Python zipfile output, stored, DEFLATE and Zip64 entries, by name and in pieces, refuses overlapping entries, a wrong entry count, a wrong checksum, a lying size, encryption and other methods, and extract! stays under its destination
+# fixture-target: wasm32
+# Spec std Archive, Zip: std-archive.zip.new, std-archive.zip.count, std-archive.zip.overlap,
+# std-archive.zip.by-name, std-archive.zip.reader, std-archive.zip.read, std-archive.zip.check,
+# std-archive.zip.refused, std-archive.zip.extract, std-archive.zip.extract.names, std-archive.zip.mode.
+# The archives are Python 3's zipfile output, some with bytes changed by
+# hand as each name says, gzipped and in base64.
+use std.archive.zip.{Archive, Entry, Method, ZipError}
+use std.compress.decompress
+use std.encoding.base64.Base64
+use std.fs
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.io.{Cursor, IoError, Read}
+use std.path.Path
+
+fn bytes_of(name: string) -> List[u8]:
+    parts := match name:
+        "mixed" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEQxIgBWIU/KTi/UDoEo4wErmsli/mQ/kdQgzMHDBlCTq",
+                "lVSUvJ1mKdTswMNyf9eGBsbbCd+efQ1zOMB8x2vNjtUiGavSbtluu6M/38rmsOXeYPP3R9e7",
+                "S8df/NuT0J7PYl2j/GKyXpPdS6WKB04fDrQ+aOQ+yCzexK7Hwh/DIbdDYN/aWye2h8r+2KY1",
+                "L3/1nc+5U632rV30+LbWHK7g2yLLtmn55AbOuLXGYKtnYtbiQ1fYWlea+pugwD/a/n+YAlB8",
+                "Kjv3NwvI+SDMDfNGUWmeXnGGsqJ+UmaefnEGF6rPa/k3zBIBhooDLzMDO1A0KTNdD6jw7TVL",
+                "PiZDEeYLm/l4fp97M2eeiIgMg7tT1dalIhu//J31NzdGXv7zszt7y64nlu7wf/tyZ45+7efN",
+                "Kt8+hAtV/9DurLukDsbicZMqHqpiUn+2Rm37mW2a/+l6Vtbn61kxz9df3XAqfvW+k/Gr34Um",
+                "Zk3nCrYOn3Fr5aErfaLLylYYbK1tXflWy0dXvUhpFI2iUTSK6IsexVt/5AUVnLrwgjPvpMvD",
+                "/1DAziDCUGVmAqovGBkEGHZwQyqbLmil83badr4GA4Gj+0y/3Lv0syovIcH1kLlh9C7FafOS",
+                "d5lOOTzv1cl5bx9113VfrXiSVvbMuEm2TuDNh+YF/SXCXybmNXGLY6JD60Pzfmz1Mt0ftvHR",
+                "da0pf6J+NsVrp//Yumm5U9Zmp6zJTlmLnbKanbL2OmXNdcpa65T1v/4RdxFjAN6KMTW3oKQy",
+                "wJuRSYQZtyIYeOvIgKhLYVqw16YwsKRRGaVuRbcKvfqCgf+dr1ArM3QL0SsxGGholGWEV2kg",
+                "TbrMqBEIiiFQbKFoYgxjY4BFJ7Gh0cAoyQ4PQFY2kBAbEDoCrbcBGw4AojAOWZMIAAA=",
+            ]
+        "shared" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYWBg4GBgtVwWsSNmw0wvIO8FMwMDI5BO9D5zQt/7nNYaj7Oa67zO",
+                "a/ue0tHwP6m3yue0rueSWTxnedwmLZx50MPIhFdlBY8vM6eW82cO9lMXbA41Gpn0FyzgOass",
+                "owEWYmAI8GZkEmHGbRUMNIA5iaQpTwrwZmUDMZiAMA5IZ4IlAQgijK/dAAAA",
+            ]
+        "overrun" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEVbzNH1SgGwQZgbi/LzUxIz8suSsworUnOKq9LzSpMyC",
+                "8pTsosq03BLqyQTgdURJeT59HMHIJMKM6oxpQPY0qDNgoIGRARIy2DQguxuhoRXiiwBvVjaQ",
+                "ABMQJgFpLrBJAI3EVPmCAQAA",
+            ]
+        "count" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEdvf32lmBLJBmBmI8/NSDQNQVPDuuyqFrKKkPN8owJuR",
+                "SYQZtykw0AASAJmJrgHdUIQGJYgVAd6sbAxgSWaGJCDtApYGABtBige8AAAA",
+            ]
+        "huge-count" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEdvf32lmBLJBmBmI8/NSDQO8GZlEmHGrgYEGkABIR4A3",
+                "KxuI+eLvi7+GQFoJLA0An90zSWkAAAA=",
+            ]
+        "crc" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYWBg4GBgtVwWYbFJjcMIyPvCyMAARAzJ3mdO6Huf01rjcVZzndd5",
+                "bd9TOhr+J/VW+ZzW9Vwyi+csj9ukhTMPehiZ8Kqs4PFl5tRiZgjwZmQSYUYYaYlmJAw0gDnJ",
+                "Ad6sbCAGIxDqA+lAsCQAgu+8DJYAAAA=",
+            ]
+        "bomb" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYWBg4GBgtVwWIfPKYjknC5DLIMAAopLyc5PeHjRkBDIPLfjqn8sR",
+                "v4BhFIyCUTDigB1zgDcjkwgzZmHBBRRhQVLZACouwEVHgDcrG4jNCIRGQFobrAwAAUlTBnME",
+                "AAA=",
+            ]
+        "encrypted" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEc1id3oYgWwQZgPi4tTkotSSigBvRiYRZhGwMDZlMNAA",
+                "EoBqCvBmBUsxAqEJkFYFqwAAp8YGJW8AAAA=",
+            ]
+        "method" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEc1id3oYgWwQZgLipKqKAG9GJhFmkBIerEpgoAEkANQQ",
+                "4M3KxgCWZ2QwANKKYFkAG6MfymcAAAA=",
+            ]
+        "name:../evil" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEe5371QyAdkgzAbE+dl6JRUl+dkBKKqaxe70MALZIMwO",
+                "xHp6+qllmTkVAd6MTCLMuE2DgQaQRqjZ6HrQzUboUUPYFODNCjaPCQgzgbQPWAkA7e9m0ssA",
+                "AAA=",
+            ]
+        "name:/abs" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEe5371QyAdkgzAbE+dl6JRUl+dkBKKqaxe70MALZIMwC",
+                "xPqJScUVAd6MTCLMuI2CgQaQLqjB6HrQDUboUYNaE+DNCjaMCQjTgLQnWB4AMIUML8UAAAA=",
+            ]
+        "name:C:x" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEe5371QyAdkgzAbE+dl6JRUl+dkBKKqaxe70MALZIMwM",
+                "xM5WFRUB3oxMIsy4TYKBBpAmqLnoetDNRehRg9gS4M0KNosJCFOBtAdYGgB8vRYJwwAAAA==",
+            ]
+        "name:a/../../b" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEe5371QyAdkgzAbE+dl6JRUl+dkBKKqaxe70MALZIMwJ",
+                "xIn6enoglFQR4M3IJMKM2zwYaABphZqOrgfddIQeNWS7ArxZwSYyAWE2kPYDKwIAy6Zj288A",
+                "AAA=",
+            ]
+        "name:..\\w" =>
+            [
+                "H4sIAAAAAAAC/wvwZmYRYQABVstlEe5371QyAdkgzAbE+dl6JRUl+dkBKKqaxe70MALZIMwC",
+                "xHp6MeUVAd6MTCLMuI2CgQaQLqjB6HrQDUboUYNaE+DNCjaMCQjTgLQnWB4A1fBFocUAAAA=",
+            ]
+        _ => panic("no archive $name")
+    decompress(Base64.Standard.decode(parts.join("")).unwrap(), .Gzip, 1 << 22).unwrap()
+
+fn open!(name: string) -> Result[Archive, ZipError]:
+    Archive::new!(box(Cursor::new(bytes_of(name))))
+
+fn text(count: usize) -> List[u8]:
+    [for i in 0..count => u8(97 + (i * 7 + i / 100) % 26)]
+
+fn corrupt(result: Result[Archive, ZipError]) -> bool:
+    match result:
+        .Err(.Corrupt(_)) => true
+        _ => false
+
+fn entry(archive: &Archive, name: string) -> Entry:
+    archive.by_name(name).unwrap()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("Python's stored, DEFLATE and Zip64 entries read back"):
+        archive := open!("mixed").unwrap()
+        let names: List[string] = [for e in archive.entries() => e.name]
+        assert_equal(names, ["docs/", "docs/a.txt", "docs/run.sh", "big.bin", "z64.txt", "empty"])
+        assert(entry(&archive, "docs/").is_dir(), reason="a directory")
+        assert_equal(entry(&archive, "docs/a.txt").method, Method.Deflated)
+        assert_equal(entry(&archive, "docs/run.sh").method, Method.Stored)
+        assert_equal(entry(&archive, "docs/run.sh").mode, .Some(0o4777))
+        assert_equal(entry(&archive, "empty").mode, .Some(0o600), reason="writestr's default")
+        assert_equal(archive.read!(entry(&archive, "docs/a.txt"), 5000), .Ok(text(5000)))
+        assert_equal(archive.read!(entry(&archive, "big.bin"), 1 << 20), .Ok(text(200000)))
+        assert_equal(
+            archive.read!(entry(&archive, "z64.txt"), 3000),
+            .Ok(text(3000)),
+            reason="forced Zip64",
+        )
+        assert_equal(archive.read!(entry(&archive, "empty"), 0), .Ok([]))
+        assert_equal(archive.by_name("missing"), .None)
+        assert_equal(entry(&archive, "big.bin").modified.to_rfc3339(), "2024-05-06T07:08:10Z")
+
+    it("a reader streams an entry in pieces of at most max bytes"):
+        archive := open!("mixed").unwrap()
+        let mut reader = archive.reader(entry(&archive, "big.bin"))
+        let mut out: List[u8] = []
+        while true:
+            chunk := reader.read!(777).unwrap()
+            if chunk.is_empty():
+                break
+            assert(chunk.len() <= 777, reason="at most max")
+            out.extend(chunk)
+        assert_equal(out, text(200000))
+
+    it("a declared size over max_size is TooLarge before anything is read"):
+        archive := open!("mixed").unwrap()
+        assert_equal(
+            archive.read!(entry(&archive, "big.bin"), 199999),
+            .Err(.TooLarge("big.bin", 199999)),
+        )
+
+    it("entries that share bytes are refused when the archive opens"):
+        assert_equal(open!("shared").err(), .Some(ZipError.Overlapping("a", "b")))
+        assert_equal(open!("overrun").err(), .Some(ZipError.Overlapping("one", "two")))
+
+    it("a directory whose entry count is wrong is Corrupt"):
+        assert(corrupt(open!("count")), reason="three claimed, two listed")
+        assert(corrupt(open!("huge-count")), reason="65,000 claimed in one record's room")
+
+    it("data that disagrees with its record is Mismatch, InvalidData through Read"):
+        archive := open!("crc").unwrap()
+        assert_equal(archive.read!(entry(&archive, "c"), 1000), .Err(.Mismatch("c")))
+        bomb := open!("bomb").unwrap()
+        assert_equal(
+            bomb.read!(entry(&bomb, "bomb"), 100),
+            .Err(.Mismatch("bomb")),
+            reason="stops one byte past 10",
+        )
+        let mut reader = bomb.reader(entry(&bomb, "bomb"))
+        let mut result: Result[List[u8], IoError] = .Ok([])
+        while true:
+            result = reader.read!(4)
+            match result:
+                .Ok(chunk) =>
+                    if chunk.is_empty():
+                        break
+                .Err(_) => break
+        assert_equal(result, .Err(.InvalidData("entry `bomb` does not match its size or checksum")))
+        assert_equal(reader.read!(4), result, reason="the error again, not past the bound")
+
+    it("encryption and other methods are refused when the entry is read"):
+        secret := open!("encrypted").unwrap()
+        assert_equal(secret.read!(entry(&secret, "secret"), 10), .Err(.Encrypted("secret")))
+        other := open!("method").unwrap()
+        assert_equal(entry(&other, "bz").method, Method.Other(12))
+        assert_equal(other.read!(entry(&other, "bz"), 10), .Err(.UnsupportedMethod("bz", 12)))
+
+    it("extract! writes every entry under the destination"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            open!("mixed").unwrap().extract!(Path("out")).unwrap()
+            assert_equal(fs.read_bytes!(Path("out/docs/a.txt")), .Ok(text(5000)))
+            assert_equal(fs.read_bytes!(Path("out/big.bin")), .Ok(text(200000)))
+            assert_equal(fs.read_bytes!(Path("out/empty")), .Ok([]))
+            mode := fs.stat!(Path("out/docs/run.sh")).unwrap().unwrap().mode
+            assert_equal(mode, .Some(0o755), reason="setuid and group or other write cleared")
+
+    it("extract! refuses a name that leaves the destination"):
+        for name in ["../evil", "/abs", "C:x", "a/../../b", "..\\w"]:
+            files := MemoryFs::new()
+            $.with(FsRead=files, FsWrite=files):
+                result := open!("name:$name").unwrap().extract!(Path("out"))
+                assert_equal(result, .Err(.InsecurePath(name)), reason=name)
+
+    it("open! reads a zip file and keeps it open until the binding ends"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            fs.write_bytes!(Path("a.zip"), bytes_of("mixed")).unwrap()
+            using! archive = Archive::open!(Path("a.zip")).unwrap()
+            assert_equal(archive.read!(entry(&archive, "z64.txt"), 3000), .Ok(text(3000)))
+            fs.write_bytes!(Path("not.zip"), [1, 2, 3]).unwrap()
+            assert_equal(Archive::open!(Path("not.zip")).err(), .Some(ZipError.NotZip))

@@ -1,0 +1,664 @@
+# std.compress.inflate: the DEFLATE decoder (RFC 1951) behind
+# std.compress (spec/std/compress.md), private to it. It follows Go's
+# compress/flate inflate.go for the block grammar and its checks, and
+# zlib's inflate_fast for the inner loop: a 64-bit bit buffer refilled
+# eight bytes at a time, prefix codes decoded by table lookup (a 9-bit
+# first level and one second level, as Go's huffmanDecoder), and matches
+# copied inside one flat window.
+#
+# The decoder is a state machine fed in pieces: it stops when the input
+# runs out, even inside a symbol or a block header, and resumes at that
+# symbol or header when more arrives. A header is re-read from its start,
+# so a header fed one byte at a time costs its length squared, at most
+# about 300 bytes.
+use std.meta.inline
+use std.rt.{Buffer, copy, fill, load_u8, load_u64, store_u8, store_u64}
+
+# The window keeps the last 32 KiB of output, the farthest a match
+# reaches (RFC 1951, section 2.2), and decodes up to 64 KiB after them
+# before it slides: one 32 KiB copy per 64 KiB of output. A match may end
+# 258 bytes past the decode limit and its 8-byte copy steps write 7 bytes
+# past that, so the window has 512 bytes of room beyond the chunk.
+HISTORY := 32768
+CHUNK := 65536
+WINDOW := 98816
+
+# The input buffer keeps 8 bytes of room past its bytes, so an 8-byte
+# load at any byte stays inside it.
+PAD := 8
+
+# What the decoder reads next.
+HEADER := 0u8
+STORED := 1u8
+CODES := 2u8
+DONE := 3u8
+
+# A table entry is one u32: bits 0 to 3 the code's length in bits, bits 4
+# to 7 its kind, bits 8 to 11 its extra-bit count (or, for a link, the
+# second level's index width), and bits 16 to 31 its value: a literal
+# byte, a length or distance base, or a second-level offset. An entry of
+# kind INVALID is a code the block does not define: one of length 0 where
+# no code starts with those bits, as Go's zero chunk, which is corrupt
+# however few bits remain, or a reserved symbol (286, 287, distances 30
+# and 31) with its code's length.
+INVALID := 0u32
+LITERAL := 1u32
+BASE := 2u32
+END := 3u32
+LINK := 4u32
+# The entry `symbol` returns when the input ends inside a code.
+NEED_INPUT := u32(0xffffffff)
+
+# The first level indexes 9 bits, as Go's huffmanChunkBits: every fixed
+# code fits it, and a dynamic code of 10 to 15 bits takes one more lookup.
+ROOT := 9u64
+ROOT_SIZE := 512
+
+## Why `Inflater.run` returned: the input ran out, the limit was reached, or the stream ended.
+pub enum Stop:
+    Input
+    Limit
+    End
+
+# How a table's symbols map to entries.
+CODE_LENGTHS := 0u8
+LITERALS := 1u8
+DISTANCES := 2u8
+
+## The DEFLATE decoder: unread input, the bit buffer, the window, and the current block's tables.
+pub struct Inflater:
+    # Input bytes [pos, len) are unread; `consumed` counts the bytes
+    # dropped from the buffer's front, for error offsets.
+    input: Buffer[u8]
+    len: usize
+    pos: usize
+    consumed: u64
+    # Bits not yet used, least significant first. Above `nbits` the
+    # buffer holds either zeros or the input's next bits, so OR-ing the
+    # next input in again leaves it right.
+    bits: u64
+    nbits: u64
+    # Output [0, wr) is in the window; [rd, wr) is not yet returned.
+    window: Buffer[u8]
+    wr: usize
+    rd: usize
+    phase: u8
+    last: bool
+    stored_left: usize
+    # The tables hold the fixed codes, so a fixed block needs no build.
+    fixed: bool
+    lit: List[u32]
+    dist: List[u32]
+    lengths: List[u8]
+
+impl !Copy for Inflater
+
+impl Inflater:
+    ## A decoder that has seen no input.
+    pub fn new() -> Inflater:
+        Inflater {
+            input: Buffer::[u8].new(0),
+            len: 0,
+            pos: 0,
+            consumed: 0,
+            bits: 0,
+            nbits: 0,
+            window: Buffer::[u8].new(WINDOW),
+            wr: 0,
+            rd: 0,
+            phase: HEADER,
+            last: false,
+            stored_left: 0,
+            fixed: false,
+            lit: [],
+            dist: [],
+            lengths: [],
+        }
+
+    ## Whether the final block has ended.
+    pub fn done(&self) -> bool:
+        self.phase == DONE
+
+    ## The number of decoded bytes not yet taken.
+    pub fn pending(&self) -> usize:
+        self.wr - self.rd
+
+    ## Whether every input byte is read and every decoded byte taken.
+    pub fn drained(&self) -> bool:
+        self.pos == self.len && self.wr == self.rd
+
+    ## The number of input bytes the decoder has not read.
+    pub fn unread(&self) -> usize:
+        self.len - self.pos
+
+    ## The input bytes the decoder has not read, after the end of the stream.
+    pub fn unused(&self) -> List[u8]:
+        bytes_of(&self.input, self.pos, self.len - self.pos)
+
+    ## The offset in the whole input of the next unread byte.
+    pub fn offset(&self) -> u64:
+        self.consumed + u64(self.pos) - (self.nbits >> 3)
+
+    ## Adds `bytes` after the unread input.
+    pub fn feed(&mut self, bytes: &List[u8]) -> void:
+        n := bytes.len()
+        if n == 0:
+            return
+        keep := self.len - self.pos
+        if self.pos > 0:
+            if keep > 0:
+                base := self.input.at(0).address
+                copy(base, base + self.pos, keep)
+            self.consumed += u64(self.pos)
+            self.pos = 0
+            self.len = keep
+        need := keep + n + PAD
+        if need > self.input.capacity():
+            let capacity = self.input.capacity() * 2
+            if capacity < need:
+                capacity = need
+            self.input.grow(capacity)
+        to := self.input.at(self.len).address
+        let at: usize = 0
+        while at < n:
+            store_u8(to + at, bytes[at])
+            at += 1
+        self.len += n
+
+    ## Moves up to `max` decoded bytes to the end of `out`.
+    pub fn take(&mut self, out: &mut List[u8], max: usize) -> void:
+        let count = self.wr - self.rd
+        if count > max:
+            count = max
+        if count == 0:
+            return
+        out.reserve(count)
+        from := self.window.at(self.rd).address
+        let at: usize = 0
+        while at < count:
+            out.push(load_u8(from + at))
+            at += 1
+        self.rd += count
+
+    ## Decodes until `want` bytes are pending, the window is full, the input runs out, or the stream ends.
+    ## An error is the input offset of the corrupt data.
+    pub fn run(&mut self, want: usize) -> Result[Stop, u64]:
+        if self.phase == DONE:
+            return .Ok(.End)
+        if self.rd == self.wr && self.wr >= HISTORY + CHUNK:
+            self.slide()
+        let limit = HISTORY + CHUNK
+        if want < limit && self.rd + want < limit:
+            limit = self.rd + want
+        while self.wr < limit:
+            let stop = Stop.Limit
+            if self.phase == HEADER:
+                stop = self.block_header()?
+            else if self.phase == STORED:
+                stop = self.stored(limit)
+            else:
+                stop = self.codes(limit)?
+            match stop:
+                .Input =>
+                    self.settle()
+                    return .Ok(.Input)
+                _ => pass
+            if self.phase == DONE:
+                # The rest of the last byte pads the stream; whole bytes
+                # after it are unused input.
+                self.settle()
+                self.bits = 0
+                self.nbits = 0
+                return .Ok(.End)
+        .Ok(.Limit)
+
+    # Keeps the last 32 KiB at the window's start, once every decoded
+    # byte is taken.
+    fn slide(&mut self) -> void:
+        base := self.window.at(0).address
+        copy(base, base + self.wr - HISTORY, HISTORY)
+        self.wr = HISTORY
+        self.rd = HISTORY
+
+    # Gives whole unused bytes of the bit buffer back to the input, so
+    # the buffer holds fewer than 8 bits between calls and unread input
+    # is exactly [pos, len).
+    fn settle(&mut self) -> void:
+        back := self.nbits >> 3
+        self.pos -= usize(back)
+        self.nbits -= back << 3
+        self.bits = self.bits & ((1u64 << self.nbits) - 1)
+
+    # Loads input bytes until `count` bits are buffered; false when the
+    # input runs out first.
+    fn need(&mut self, count: u64) -> bool:
+        while self.nbits < count:
+            if self.pos == self.len:
+                return false
+            self.bits = self.bits | (u64(load_u8(self.input.at(self.pos).address)) << self.nbits)
+            self.pos += 1
+            self.nbits += 8
+        true
+
+    # Takes `count` buffered bits, least significant first.
+    fn bits_of(&mut self, count: u64) -> u32:
+        value := u32(self.bits & ((1u64 << count) - 1))
+        self.bits = self.bits >> count
+        self.nbits -= count
+        value
+
+    # The 3-bit block header (RFC 1951, section 3.2.3), then a stored
+    # block's lengths or a dynamic block's code lengths. Out of input,
+    # the header is given back whole and read again later.
+    fn block_header(&mut self) -> Result[Stop, u64]:
+        saved := (self.bits, self.nbits, self.pos)
+        if !self.need(3):
+            return .Ok(.Input)
+        self.last = self.bits_of(1) == 1
+        kind := self.bits_of(2)
+        if kind == 0:
+            _ := self.bits_of(self.nbits & 7)
+            if !self.need(32):
+                self.restore(saved)
+                return .Ok(.Input)
+            size := self.bits_of(16)
+            check := self.bits_of(16)
+            if check != (~size & 65535):
+                return .Err(self.offset())
+            self.settle()
+            self.stored_left = usize(size)
+            self.phase = STORED
+            return .Ok(.Limit)
+        if kind == 1:
+            if !self.fixed:
+                self.fixed_tables()
+            self.phase = CODES
+            return .Ok(.Limit)
+        if kind == 2:
+            self.fixed = false
+            match self.dynamic_tables()?:
+                .Input =>
+                    self.restore(saved)
+                    return .Ok(.Input)
+                _ => pass
+            self.phase = CODES
+            return .Ok(.Limit)
+        .Err(self.offset())
+
+    fn restore(&mut self, saved: (u64, u64, usize)) -> void:
+        let (bits, nbits, pos) = saved
+        self.bits = bits
+        self.nbits = nbits
+        self.pos = pos
+
+    fn end_block(&mut self) -> void:
+        self.phase = if self.last: DONE else: HEADER
+
+    # Copies a stored block's bytes from the input to the window, as many
+    # as the input, the limit and the block allow.
+    fn stored(&mut self, limit: usize) -> Stop:
+        let count = self.stored_left
+        if count > self.len - self.pos:
+            count = self.len - self.pos
+        if count > limit - self.wr:
+            count = limit - self.wr
+        copy(self.window.at(self.wr).address, self.input.at(self.pos).address, count)
+        self.wr += count
+        self.pos += count
+        self.stored_left -= count
+        if self.stored_left == 0:
+            self.end_block()
+            return .Limit
+        if self.pos == self.len:
+            return .Input
+        .Limit
+
+    # RFC 1951, section 3.2.6: literals 0 to 143 are 8 bits, 144 to 255 9
+    # bits, 256 to 279 7 bits, 280 to 287 8 bits; distances are 5 bits.
+    fn fixed_tables(&mut self) -> void:
+        let mut lengths: List[u8] = []
+        lengths.reserve(320)
+        for symbol in 0..320:
+            size := if symbol < 144:
+                8u8
+            else if symbol < 256:
+                9u8
+            else if symbol < 280:
+                7u8
+            else if symbol < 288:
+                8u8
+            else:
+                5u8
+            lengths.push(size)
+        _ := build(&mut self.lit, &lengths, 0, 288, LITERALS)
+        _ := build(&mut self.dist, &lengths, 288, 32, DISTANCES)
+        self.fixed = true
+
+    # RFC 1951, section 3.2.7: the counts, the code length code, then the
+    # literal and distance code lengths, run-length coded. The checks are
+    # Go's readHuffman.
+    fn dynamic_tables(&mut self) -> Result[Stop, u64]:
+        if !self.need(14):
+            return .Ok(.Input)
+        nlit := usize(self.bits_of(5)) + 257
+        ndist := usize(self.bits_of(5)) + 1
+        nclen := usize(self.bits_of(4)) + 4
+        if nlit > 286 || ndist > 30:
+            return .Err(self.offset())
+        let mut lengths = self.lengths
+        lengths.clear()
+        lengths.resize(19, 0)
+        for i in 0..nclen:
+            if !self.need(3):
+                self.lengths = lengths
+                return .Ok(.Input)
+            lengths[code_order(i)] = u8(self.bits_of(3))
+        if !build(&mut self.lit, &lengths, 0, 19, CODE_LENGTHS):
+            self.lengths = lengths
+            return .Err(self.offset())
+        lengths.clear()
+        total := nlit + ndist
+        code_lengths := self.lit
+        while lengths.len() < total:
+            entry := self.symbol(&code_lengths)
+            if entry == NEED_INPUT:
+                self.lengths = lengths
+                return .Ok(.Input)
+            if (entry >> 4) & 15 == INVALID:
+                self.lengths = lengths
+                return .Err(self.offset())
+            # The code length code's entries are kind BASE with the
+            # symbol as their value.
+            _ := self.bits_of(u64(entry & 15))
+            symbol := entry >> 16
+            if symbol < 16:
+                lengths.push(u8(symbol))
+                continue
+            let (repeat, extra, value) = (3usize, 2u64, 0u8)
+            if symbol == 16:
+                if lengths.len() == 0:
+                    self.lengths = lengths
+                    return .Err(self.offset())
+                value = lengths[lengths.len() - 1]
+            else if symbol == 17:
+                extra = 3
+            else:
+                repeat = 11
+                extra = 7
+            if !self.need(extra):
+                self.lengths = lengths
+                return .Ok(.Input)
+            count := repeat + usize(self.bits_of(extra))
+            if lengths.len() + count > total:
+                self.lengths = lengths
+                return .Err(self.offset())
+            for _ in 0..count:
+                lengths.push(value)
+        ok := (
+            build(&mut self.lit, &lengths, 0, nlit, LITERALS)
+            && build(&mut self.dist, &lengths, nlit, ndist, DISTANCES)
+        )
+        self.lengths = lengths
+        if !ok:
+            return .Err(self.offset())
+        .Ok(.Limit)
+
+    # The table entry of the next code, by the slow path: NEED_INPUT when
+    # the input ends inside it.
+    fn symbol(&mut self, table: &List[u32]) -> u32:
+        _ := self.need(56)
+        entry := lookup(table, self.bits)
+        if u64(entry & 15) > self.nbits:
+            return NEED_INPUT
+        entry
+
+    # Decodes literals and matches into the window until `limit`. The
+    # state lives in locals: an 8-byte refill per loop when 8 input bytes
+    # remain, which buffers at least 56 bits, the most one match takes
+    # (15 + 5 + 15 + 13), so the loop checks the input only at its top.
+    fn codes(&mut self, limit: usize) -> Result[Stop, u64]:
+        input := self.input.at(0).address
+        window := self.window.at(0).address
+        lit := self.lit
+        dist := self.dist
+        end := self.len
+        let bits = self.bits
+        let nbits = self.nbits
+        let pos = self.pos
+        let wr = self.wr
+        let stop = Stop.Limit
+        let bad = false
+        while wr < limit:
+            if pos + 8 <= end:
+                bits = bits | (load_u64(input + pos) << nbits)
+                step := (63 - nbits) >> 3
+                pos += usize(step)
+                nbits += step << 3
+            else:
+                while nbits < 56 && pos < end:
+                    bits = bits | (u64(load_u8(input + pos)) << nbits)
+                    pos += 1
+                    nbits += 8
+            entry := lookup(&lit, bits)
+            kind := (entry >> 4) & 15
+            size := u64(entry & 15)
+            if kind == LITERAL && size <= nbits:
+                store_u8(window + wr, u8(entry >> 16))
+                wr += 1
+                bits = bits >> size
+                nbits -= size
+                continue
+            if size > nbits:
+                stop = .Input
+                break
+            if kind == INVALID:
+                bad = true
+                break
+            if kind == END:
+                bits = bits >> size
+                nbits -= size
+                self.end_block()
+                break
+            # A length, then a distance.
+            extra := u64((entry >> 8) & 15)
+            let used = size + extra
+            if used > nbits:
+                stop = .Input
+                break
+            length := usize(entry >> 16) + usize((bits >> size) & ((1u64 << extra) - 1))
+            rest := bits >> used
+            code := lookup(&dist, rest)
+            code_size := u64(code & 15)
+            if used + code_size > nbits:
+                stop = .Input
+                break
+            if (code >> 4) & 15 == INVALID:
+                bad = true
+                break
+            code_extra := u64((code >> 8) & 15)
+            if used + code_size + code_extra > nbits:
+                stop = .Input
+                break
+            distance := usize(code >> 16) + usize((rest >> code_size) & ((1u64 << code_extra) - 1))
+            if distance > wr:
+                bad = true
+                break
+            used += code_size + code_extra
+            bits = bits >> used
+            nbits -= used
+            to := window + wr
+            from := to - distance
+            if distance >= length && length >= 32:
+                copy(to, from, length)
+            else if distance >= 8:
+                # 8 bytes a step, each read from bytes already written,
+                # up to 7 bytes past the match, inside the window's room.
+                let at: usize = 0
+                while at < length:
+                    store_u64(to + at, load_u64(from + at))
+                    at += 8
+            else if distance == 1:
+                fill(to, load_u8(from), length)
+            else:
+                let at: usize = 0
+                while at < length:
+                    store_u8(to + at, load_u8(from + at))
+                    at += 1
+            wr += length
+        self.bits = bits
+        self.nbits = nbits
+        self.pos = pos
+        self.wr = wr
+        if bad:
+            return .Err(self.offset())
+        .Ok(stop)
+
+# A copy of `count` bytes of `buffer` from `start`.
+fn bytes_of(buffer: &Buffer[u8], start: usize, count: usize) -> List[u8]:
+    let mut out: List[u8] = []
+    out.reserve(count)
+    from := buffer.at(start).address
+    let at: usize = 0
+    while at < count:
+        out.push(load_u8(from + at))
+        at += 1
+    out
+
+# Builds the lookup table of the canonical prefix code (RFC 1951, section
+# 3.2.2) whose code lengths are `lengths[start..start + count]`, as Go's
+# huffmanDecoder.init: false for an over-subscribed or incomplete code,
+# except a single code of one bit. `kind` maps symbols to entries:
+# LITERALS to literals, the end of block and length bases; DISTANCES to
+# distance bases; CODE_LENGTHS to BASE entries whose value is the symbol.
+fn build(table: &mut List[u32], lengths: &List[u8], start: usize, count: usize, kind: u8) -> bool:
+    let mut counts: List[u32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let (shortest, longest) = (16u32, 0u32)
+    for i in 0..count:
+        n := u32(lengths[start + i])
+        if n != 0:
+            counts[usize(n)] += 1
+            if n < shortest:
+                shortest = n
+            if n > longest:
+                longest = n
+    table.clear()
+    table.resize(ROOT_SIZE, INVALID)
+    if longest == 0:
+        return true
+    let mut next: List[u32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let code: u32 = 0
+    let size = shortest
+    while size <= longest:
+        code = code << 1
+        next[usize(size)] = code
+        code += counts[usize(size)]
+        size += 1
+    if code != (1u32 << longest) && !(code == 1 && longest == 1):
+        return false
+    if longest > 9:
+        # Codes longer than 9 bits share the 9-bit prefixes from `link`
+        # up, each pointing at a second level of 2^(longest - 9) entries.
+        width := longest - 9
+        links := 1usize << width
+        link := if shortest > 10: 0u32 else: next[10] >> 1
+        let j = link
+        while j < 512:
+            at := usize(reverse(j, 9))
+            offset := ROOT_SIZE + usize(j - link) * links
+            table[at] = (u32(offset) << 16) | (LINK << 4) | (width << 8)
+            j += 1
+        table.resize(ROOT_SIZE + usize(512 - link) * links, INVALID)
+    for i in 0..count:
+        n := u32(lengths[start + i])
+        if n == 0:
+            continue
+        reversed := reverse(next[usize(n)], n)
+        next[usize(n)] += 1
+        entry := entry_of(i, kind) | n
+        if n <= 9:
+            let at = usize(reversed)
+            while at < ROOT_SIZE:
+                table[at] = entry
+                at += 1usize << n
+        else:
+            first := table[usize(reversed & 511)]
+            offset := usize(first >> 16)
+            let at = usize(reversed >> 9)
+            limit := 1usize << ((first >> 8) & 15)
+            while at < limit:
+                table[offset + at] = entry
+                at += 1usize << (n - 9)
+    true
+
+# The kind, extra bits and value of symbol `symbol`. The bases and extra
+# bits are RFC 1951's tables (section 3.2.5) as arithmetic: past the
+# first four or eight codes, every two distance codes or four length
+# codes double the step and take one more extra bit.
+@inline(.Always)
+fn entry_of(symbol: usize, kind: u8) -> u32:
+    if kind == LITERALS:
+        if symbol < 256:
+            return (u32(symbol) << 16) | (LITERAL << 4)
+        if symbol == 256:
+            return END << 4
+        if symbol >= 286:
+            return INVALID
+        index := u32(symbol - 257)
+        if index < 8:
+            return ((index + 3) << 16) | (BASE << 4)
+        if index == 28:
+            return (258u32 << 16) | (BASE << 4)
+        extra := (index >> 2) - 1
+        return ((((4 + (index & 3)) << extra) + 3) << 16) | (extra << 8) | (BASE << 4)
+    if kind == DISTANCES:
+        if symbol >= 30:
+            return INVALID
+        index := u32(symbol)
+        if index < 4:
+            return ((index + 1) << 16) | (BASE << 4)
+        extra := (index >> 1) - 1
+        return ((((2 + (index & 1)) << extra) + 1) << 16) | (extra << 8) | (BASE << 4)
+    (u32(symbol) << 16) | (BASE << 4)
+
+# The order of the code length code lengths in a dynamic block header
+# (RFC 1951, section 3.2.7).
+fn code_order(index: usize) -> usize:
+    match index:
+        0 => 16
+        1 => 17
+        2 => 18
+        3 => 0
+        4 => 8
+        5 => 7
+        6 => 9
+        7 => 6
+        8 => 10
+        9 => 5
+        10 => 11
+        11 => 4
+        12 => 12
+        13 => 3
+        14 => 13
+        15 => 2
+        16 => 14
+        17 => 1
+        _ => 15
+
+# The entry of the code at the start of `bits`: the first level, then
+# the second when the first links to one.
+@inline(.Always)
+fn lookup(table: &List[u32], bits: u64) -> u32:
+    entry := table[usize(bits & 511)]
+    if (entry >> 4) & 15 != LINK:
+        return entry
+    table[usize(entry >> 16) + usize((bits >> ROOT) & ((1u64 << u64((entry >> 8) & 15)) - 1))]
+
+# The low `count` bits of `code` in reverse order: DEFLATE sends a code's
+# bits most significant first into a stream read least significant first.
+fn reverse(code: u32, count: u32) -> u32:
+    let (result, rest, left) = (0u32, code, count)
+    while left > 0:
+        result = (result << 1) | (rest & 1)
+        rest = rest >> 1
+        left -= 1
+    result

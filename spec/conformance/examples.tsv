@@ -1025,6 +1025,11 @@ lang/14-annotations.md	60	mixed	lang/annotations/error-derivation/error-derivati
 lang/14-annotations.md	61	mixed	lang/annotations/error-derivation/error-from-same-type.hd|lang/annotations/error-derivation/error-from-type-parameter.hd
 lang/14-annotations.md	62	complete	lang/annotations/error-derivation/error-derivation.hd
 lang/14-annotations.md	63	complete	lang/annotations/error-derivation/error-generated-bounds.hd|lang/annotations/error-derivation/error-interpolated-bound.hd
+std/archive.md	1	complete	std/archive/tar/go-tar-vectors.hd|std/archive/tar/unpack-stays-under-the-destination.hd
+std/archive.md	2	complete	std/archive/tar/unpack-stays-under-the-destination.hd
+std/archive.md	3	complete	std/archive/tar/builder-round-trips.hd
+std/archive.md	4	complete	std/archive/zip/python-zips-and-refusals.hd
+std/archive.md	5	complete	std/archive/zip/writer-round-trips.hd
 std/arena.md	1	complete	std/arena/accounts-opened-through-a-helper-are-written-together.hd
 std/cli.md	1	complete	std/cli/parsing/cli-parse-args.hd
 std/cli.md	2	complete	std/cli/declaring-arguments/cli-required-and-many.hd
@@ -1072,6 +1077,9 @@ std/collections.md	18	complete	std/collections/list-access-and-building/list-acc
 std/collections.md	19	complete	std/collections/map-methods/collection-in-place-element-accessors.hd
 std/collections.md	20	complete	std/collections/map-insertion-and-clearing/map-insert-clear.hd
 std/collections.md	21	complete	std/collections/set-operations/set-operations.hd
+std/compress.md	1	complete	std/compress/decompress/decompress-in-pieces.hd
+std/compress.md	2	complete	std/compress/compress/round-trips-at-every-level.hd
+std/compress.md	3	complete	std/compress/streams/encoder-and-decoder.hd
 std/console.md	1	complete	std/console/printing-without-a-newline/console-raw-writes.hd
 std/console.md	2	complete	std/console/standard-error/eprintln-error-line.hd
 std/console.md	3	mixed	std/console/standard-error/eprintln-without-console.hd
@@ -1414,8 +1422,9 @@ std/io.md	3	type-fragment	-
 std/io.md	4	complete	std/io/writing-in-chunks/cursor-write-copy-and-read-to-end.hd
 std/io.md	5	type-fragment	-
 std/io.md	6	complete	std/io/reading-in-chunks/cursor-reads-in-chunks.hd
-std/io.md	7	complete	-
-std/io.md	8	type-fragment	-
+std/io.md	7	complete	std/io/reading-at-an-offset/cursor-reads-at-any-offset.hd
+std/io.md	8	complete	-
+std/io.md	9	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
 std/fs.md	18	complete	-

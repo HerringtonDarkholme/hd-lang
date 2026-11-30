@@ -109,7 +109,7 @@ pub(crate) fn issue(
     }
 }
 
-/// A `File.read`, `File.dispose`, `FileWriter.write`, `FileWriter.flush`
+/// A `File.read`, `File.read_at`, `File.size`, `File.dispose`, `FileWriter.write`, `FileWriter.flush`
 /// or `FileWriter.dispose` `.start`, or a read's or a write's `.finish`.
 pub(crate) fn call(
     id: Id,
@@ -168,6 +168,19 @@ pub(crate) fn call(
     if id == Id::FsWriteFileWriterWrite {
         let (file, special) = (Arc::clone(&open.file), open.special);
         return write(host, number, file, special, written);
+    }
+    // A positional read and the size answer inline, special file or not:
+    // a pipe or device has neither, and its error comes back at once.
+    if id == Id::FsReadFileReadAt {
+        let offset = u64::try_from(int_arg(params, 1)?).unwrap_or(u64::MAX);
+        let max = count_arg(params, 2)?;
+        return Ret::ready(chunk(read_at(&open.file, offset, max)));
+    }
+    if id == Id::FsReadFileSize {
+        let size = open.file.metadata().map(|meta| meta.len());
+        return Ret::ready(encode(&size.map_err(|error| IoError::Other {
+            message: format!("size: {error}"),
+        })));
     }
     let max = count_arg(params, 1)?;
     let (file, special) = (Arc::clone(&open.file), open.special);
@@ -257,6 +270,52 @@ fn read_once(file: &std::fs::File, max: usize) -> std::io::Result<Vec<u8>> {
     };
     bytes.truncate(n);
     Ok(bytes)
+}
+
+/// The most bytes one positioned read asks of the OS, so a large `max`
+/// near the end of a file never allocates past what the file holds by
+/// more than this.
+const READ_AT_STEP: usize = 1 << 20;
+
+/// `File.read_at`: at most `max` bytes from `offset`, fewer only at the
+/// end, with `pread` on POSIX (`std-fs.open.read-at`); the file's position
+/// stays, so a `File.read` after it continues where it was.
+/// Cost: ceil(n / `READ_AT_STEP`) system calls for the n bytes read.
+fn read_at(file: &std::fs::File, offset: u64, max: usize) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while bytes.len() < max {
+        let start = bytes.len();
+        bytes.resize(start + (max - start).min(READ_AT_STEP), 0);
+        let at = offset.saturating_add(start as u64);
+        let n = loop {
+            match positioned(file, &mut bytes[start..], at) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                result => break result?,
+            }
+        };
+        bytes.truncate(start + n);
+        if n == 0 {
+            break;
+        }
+    }
+    Ok(bytes)
+}
+
+#[cfg(unix)]
+fn positioned(file: &std::fs::File, buffer: &mut [u8], at: u64) -> std::io::Result<usize> {
+    std::os::unix::fs::FileExt::read_at(file, buffer, at)
+}
+
+/// Windows' positioned read moves the file pointer, so it is put back:
+/// a `File.read` after a `File.read_at` continues where it was.
+#[cfg(windows)]
+fn positioned(file: &std::fs::File, buffer: &mut [u8], at: u64) -> std::io::Result<usize> {
+    use std::io::Seek as _;
+    let mut handle = file;
+    let position = handle.stream_position()?;
+    let read = std::os::windows::fs::FileExt::seek_read(file, buffer, at);
+    handle.seek(std::io::SeekFrom::Start(position))?;
+    read
 }
 
 /// `Result[List[u8], IoError]` of a read.

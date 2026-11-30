@@ -497,6 +497,7 @@ pub enum IoError {
     NotGranted { subject: String },
     InvalidUtf8,
     Other { message: String },
+    InvalidData { message: String },
 }
 
 impl Wire for IoError {
@@ -516,16 +517,23 @@ impl Wire for IoError {
                 e.leb(3);
                 message.enc(e);
             }
+            Self::InvalidData { message } => {
+                e.leb(4);
+                message.enc(e);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(4)? {
+        Ok(match d.tag(5)? {
             0 => Self::Closed,
             1 => Self::NotGranted {
                 subject: Wire::dec(d)?,
             },
             2 => Self::InvalidUtf8,
-            _ => Self::Other {
+            3 => Self::Other {
+                message: Wire::dec(d)?,
+            },
+            _ => Self::InvalidData {
                 message: Wire::dec(d)?,
             },
         })
@@ -1295,6 +1303,8 @@ pub enum Id {
     PropertyRunnerRecord,
     PropertyRunnerShow,
     FsReadFileRead,
+    FsReadFileReadAt,
+    FsReadFileSize,
     FsReadFileDispose,
     FsWriteFileWriterWrite,
     FsWriteFileWriterFlush,
@@ -1937,6 +1947,28 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I32)],
         result: Codec::Buffer("Result[List[u8], IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileReadAt,
+        module: "hd:FsRead",
+        name: "File.read_at",
+        wait: Wait::May,
+        resource: None,
+        params: &[
+            Codec::Scalar(Scalar::I32),
+            Codec::Scalar(Scalar::I64),
+            Codec::Scalar(Scalar::I32),
+        ],
+        result: Codec::Buffer("Result[List[u8], IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSize,
+        module: "hd:FsRead",
+        name: "File.size",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[u64, IoError]"),
     },
     HostMethod {
         id: Id::FsReadFileDispose,

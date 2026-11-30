@@ -1,0 +1,79 @@
+# std.compress against hostile input: a DEFLATE bomb, whose output the
+# caller's bound stops and whose memory stays flat. Runtime tests read
+# the heap's size and a checked build's live blocks, which only std may
+# (module.rt.std-only).
+use std.compress.{CompressError, Decompressor, decompress}
+use std.rt.memory.pages
+use std.rt.checked.{allocated, live}
+use std.testing.{assert, assert_equal}
+
+# One dynamic block (RFC 1951, section 3.2.7) whose literal code gives
+# length 258 one bit and the literal 0 and the end of block two, and
+# whose distance code is distance 1 alone, in one bit: a zero byte then
+# holds four 258-byte matches, 2 bits each. The header ends with a
+# literal 0 and two matches, on a byte boundary; the trailer byte is the
+# end of block. Python's zlib decodes it to (4 * zeros + 2) * 258 + 1
+# zero bytes.
+fn bomb(zeros: usize) -> List[u8]:
+    let mut stream: List[u8] = [
+        0xed,
+        0xe0,
+        0x81,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
+        0x80,
+        0x20,
+        0xec,
+        0x4f,
+        0xbd,
+        0x48,
+        0x05,
+    ]
+    stream.resize(stream.len() + zeros, 0)
+    stream.push(0x03)
+    stream
+
+tests:
+    it("a 1 MiB stream of 1 GB stops at the caller's bound with memory for the bound"):
+        stream := bomb(1 << 20)
+        before := pages()
+        blocks := live()
+        result := decompress(stream, .Deflate, 1 << 20)
+        assert_equal(result, .Err(.TooLarge(1 << 20)), reason="1,082,130,949 bytes pass 1 MiB")
+        if allocated() > 0:
+            assert(live() <= blocks, "no block outlives the call")
+        else:
+            # The input's copy, the window and the output list as it
+            # doubles to 2 MiB: under 8 MiB, where 1 GB is 16,512 pages.
+            assert(pages() - before < 128, "memory follows the bound, not the 1 GB")
+
+    it("the pieces decoder streams 64 MiB in flat memory"):
+        stream := bomb(1 << 16)
+        let mut decoder = Decompressor::new(.Deflate)
+        let (total, at) = (0usize, 0usize)
+        let before: usize = 0
+        let blocks: usize = 0
+        while !decoder.eof():
+            let piece: List[u8] = []
+            # More input only once the decoder used what it has, as a
+            # stream's reader feeds it.
+            if decoder.needs_input() && at < stream.len():
+                end := if at + 4096 < stream.len(): at + 4096 else: stream.len()
+                piece = stream.slice(at, end)
+                at = end
+            out := decoder.decompress(piece, 65536).unwrap()
+            assert(out.len() <= 65536, "at most max bytes per call")
+            total += out.len()
+            if before == 0:
+                before = pages()
+                blocks = live()
+        assert_equal(total, ((1usize << 18) + 2) * 258 + 1, reason="every byte decoded")
+        # A checked build never reuses a freed block, so it counts the
+        # live blocks instead of the heap.
+        if allocated() > 0:
+            assert(live() <= blocks, "no block outlives its call")
+        else:
+            assert(pages() - before < 32, "one chunk and the window, whatever the length")
+        assert(decoder.needs_input(), "nothing more without input")

@@ -104,6 +104,8 @@
   "handles": [
     { "key": "FsRead", "std": "std.fs.File", "methods": [
       { "name": "File.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" },
+      { "name": "File.read_at", "wait": "may", "resource": null, "params": ["i32", "i64", "i32"], "result": "Result[List[u8], IoError]" },
+      { "name": "File.size", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[u64, IoError]" },
       { "name": "File.dispose", "wait": "may", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FileWriter", "methods": [
@@ -218,7 +220,8 @@
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "subject", "type": "string" }] },
       { "name": "InvalidUtf8", "fields": [] },
-      { "name": "Other", "fields": [{ "name": "message", "type": "string" }] }
+      { "name": "Other", "fields": [{ "name": "message", "type": "string" }] },
+      { "name": "InvalidData", "fields": [{ "name": "message", "type": "string" }] }
     ] },
     "JsonError": { "kind": "enum", "module": "lib/std/encoding/json.hd", "generics": [], "variants": [
       { "name": "UnexpectedEnd", "fields": [{ "name": "position", "type": "usize" }] },

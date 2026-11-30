@@ -1,0 +1,88 @@
+# test: Encoder writes a stream through any Write sink and Decoder reads one from any Read source, with decode failures as IoError.InvalidData
+# fixture-target: wasm32
+# Spec std Compress, Streams: std-compress.encoder, std-compress.encoder.finish,
+# std-compress.encoder.flush, std-compress.decoder, std-compress.decoder.invalid-data,
+# std-compress.gzip.members; std IO: std-io.error.invalid-data.
+use std.compress.{Decoder, Encoder, Format, Level, compress, decompress}
+use std.io.{Cursor, IoError, Read, Write, read_to_end}
+
+fn text(count: usize) -> List[u8]:
+    [for i in 0..count => u8(97 + (i * 7 + i / 100) % 26)]
+
+# Reads `source` to its end in reads of at most 1000 bytes.
+fn read_all![R < Read](source: &mut R) -> Result[List[u8], IoError]:
+    let mut out: List[u8] = []
+    while true:
+        chunk := source.read!(1000)?
+        if chunk.len() == 0:
+            break
+        if chunk.len() > 1000:
+            return .Err(.Other("more than max"))
+        out.extend(chunk)
+    .Ok(out)
+
+fn encode!(data: List[u8], format: Format) -> List[u8]:
+    let mut encoder = Encoder::new(Cursor::new([]), format, Level::best())
+    let at: usize = 0
+    while at < data.len():
+        end := if at + 7000 < data.len(): at + 7000 else: data.len()
+        encoder.write!(data.slice(at, end)).unwrap()
+        at = end
+    encoder.finish!().unwrap().into_inner()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("an encoder's stream decodes, for every format"):
+        data := text(150000)
+        for format in [Format.Deflate, Format.Zlib, Format.Gzip]:
+            packed := encode!(data, format)
+            assert(decompress(packed, format, 200000) == .Ok(data), "decompress")
+            let mut decoder = Decoder::new(Cursor::new(packed), format)
+            assert(read_all!(&mut decoder) == .Ok(data), "Decoder")
+
+    it("a flush makes everything written so far readable"):
+        let mut encoder = Encoder::new(Cursor::new([]), .Zlib)
+        encoder.write!(text(5000)).unwrap()
+        encoder.flush!().unwrap()
+        let mut sink = encoder.finish!().unwrap()
+        all := sink.into_inner()
+        assert(decompress(all, .Zlib, 10000) == .Ok(text(5000)), "the whole stream")
+
+    it("a decoder reads every gzip member"):
+        one := compress(text(3000), .Gzip)
+        let mut decoder = Decoder::new(Cursor::new([one..., one..., one...]), .Gzip)
+        assert(
+            read_to_end!(&mut decoder) == .Ok([text(3000)..., text(3000)..., text(3000)...]),
+            "three members",
+        )
+
+    it("corrupt, cut and trailing data are invalid data"):
+        let mut bad = compress(text(3000), .Zlib)
+        bad[bad.len() - 1] = bad[bad.len() - 1] ^ 1
+        let mut decoder = Decoder::new(Cursor::new(bad), .Zlib)
+        assert_equal(
+            read_all!(&mut decoder),
+            .Err(.InvalidData("checksum mismatch")),
+            reason="checksum",
+        )
+        cut := compress(text(3000), .Gzip)
+        let mut short = Decoder::new(Cursor::new(cut.slice(0, cut.len() - 3)), .Gzip)
+        assert_equal(
+            read_all!(&mut short),
+            .Err(.InvalidData("compressed data ends early")),
+            reason="cut",
+        )
+        let mut after = compress(text(10), .Deflate)
+        after.push(1)
+        let mut trailing = Decoder::new(Cursor::new(after), .Deflate)
+        assert_equal(
+            read_all!(&mut trailing),
+            .Err(.InvalidData("data after the end of the compressed stream")),
+            reason="trailing",
+        )
+        assert_equal(
+            "${IoError.InvalidData("checksum mismatch")}",
+            "invalid data: checksum mismatch",
+            reason="text",
+        )

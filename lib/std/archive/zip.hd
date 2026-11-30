@@ -1,0 +1,889 @@
+# std.archive.zip: zip archives read through their central directory
+# (spec/std/archive.md, Zip), as Go's archive/zip reads them: the end
+# record, Zip64, a prefix before the archive, stored and DEFLATE entries
+# with their sizes and CRC-32 checked. Python's zipfile checks that no two
+# entries share bytes, which stops the overlapping-entry zip bomb.
+use std.archive.names.{local_parts, make_parent, under}
+use std.compress.{Compressor, Decompressor}
+use std.fs
+use std.fs.{File, FsError, FsRead, FsWrite}
+use std.hash.crc32
+use std.io.{IoError, Read, ReadAt, Write}
+use std.ops.{AsyncDisposable, Default}
+use std.path.Path
+use std.time.Timestamp
+
+## How an entry's bytes are stored: as they are, DEFLATE, or a method this module does not read, by its number.
+## See [std-archive.zip.method](../../../spec/std/archive.md#r-std-archive.zip.method).
+@derive(Debug, Eq)
+pub enum Method:
+    Stored
+    Deflated
+    Other(code: u16)
+
+## One entry of the central directory.
+## See [std-archive.zip.entry](../../../spec/std/archive.md#r-std-archive.zip.entry).
+@derive(Debug, Eq)
+pub struct Entry:
+    pub name: string
+    pub method: Method
+    # The sizes and checksum the directory declares; reading checks them.
+    pub size: u64
+    pub compressed_size: u64
+    pub crc32: u32
+    pub modified: Timestamp
+    # Unix mode bits, when the writer recorded them.
+    pub mode: u32?
+    # The local header's offset, the offset where the next entry's header
+    # or the directory starts, and the general-purpose flags.
+    offset: u64
+    limit: u64
+    flags: u16
+
+impl Entry:
+    ## Whether the entry is a directory: its name ends in `/`.
+    ## See [std-archive.zip.entry](../../../spec/std/archive.md#r-std-archive.zip.entry).
+    pub fn is_dir(&self) -> bool:
+        self.name.ends_with("/")
+
+# 1980-01-01T00:00:00Z, the earliest MS-DOS time, in milliseconds.
+DOS_EPOCH := 315532800000i64
+
+## How `Writer.start_file!` stores an entry. The default is DEFLATE, time 1980-01-01 (zip's earliest) and mode 0o644, so archives are reproducible.
+## See [std-archive.zip.file-options](../../../spec/std/archive.md#r-std-archive.zip.file-options).
+@derive(Debug, Eq)
+pub struct FileOptions:
+    pub method: Method
+    pub modified: Timestamp
+    pub mode: u32
+
+impl Default for FileOptions:
+    fn default() -> FileOptions:
+        FileOptions {
+            method: .Deflated,
+            modified: Timestamp::from_unix_milliseconds(DOS_EPOCH),
+            mode: 0o644,
+        }
+
+## Why a zip could not be read or written.
+## See [std-archive.zip.error](../../../spec/std/archive.md#r-std-archive.zip.error).
+@error
+@derive(Debug, Eq)
+pub enum ZipError:
+    @error("not a zip archive")
+    NotZip
+    @error("corrupt zip structure at byte $offset")
+    Corrupt(offset: u64)
+    # Two entries whose data overlap: the non-recursive zip bomb.
+    @error("entries `$name` and `$other` overlap")
+    Overlapping(name: string, other: string)
+    @error("entry `$name` uses unsupported method $method")
+    UnsupportedMethod(name: string, method: u16)
+    @error("entry `$name` is encrypted")
+    Encrypted(name: string)
+    # The data disagrees with the size or CRC-32 its directory record declares.
+    @error("entry `$name` does not match its size or checksum")
+    Mismatch(name: string)
+    @error("entry `$name` is larger than $limit bytes")
+    TooLarge(name: string, limit: usize)
+    @error("entry `$name` would be written outside the destination")
+    InsecurePath(name: string)
+    @error("$error")
+    Io(
+        @from
+        error: IoError,
+    )
+    @error("$error")
+    Fs(
+        @from
+        error: FsError,
+    )
+
+# Record signatures and fixed lengths (APPNOTE 4.3).
+LOCAL := u32(0x04034b50)
+CENTRAL := u32(0x02014b50)
+END := u32(0x06054b50)
+END64 := u32(0x06064b50)
+LOCATOR64 := u32(0x07064b50)
+DESCRIPTOR := u32(0x08074b50)
+END_LENGTH := 22usize
+CENTRAL_LENGTH := 46usize
+LOCAL_LENGTH := 30usize
+CHUNK := 65536usize
+
+fn u16_at(bytes: &List[u8], at: usize) -> u16:
+    u16(bytes[at]) | (u16(bytes[at + 1]) << 8)
+
+fn u32_at(bytes: &List[u8], at: usize) -> u32:
+    (
+        u32(bytes[at])
+        | (u32(bytes[at + 1]) << 8)
+        | (u32(bytes[at + 2]) << 16)
+        | (u32(bytes[at + 3]) << 24)
+    )
+
+fn u64_at(bytes: &List[u8], at: usize) -> u64:
+    u64(u32_at(bytes, at)) | (u64(u32_at(bytes, at + 4)) << 32)
+
+## A zip read through its central directory: any entry can be read, in any order, without reading the others.
+## See [std-archive.zip.archive](../../../spec/std/archive.md#r-std-archive.zip.archive).
+pub struct Archive:
+    source: *mut dyn ReadAt
+    file: (*mut dyn File)?
+    entries: List[Entry]
+    # The first entry of each name.
+    index: Map[string, usize]
+
+impl Archive:
+    # cost: one `size!` and two or three `read_at!` calls: the end record
+    # (the last 64 KiB at most), the Zip64 record when present, and the
+    # whole directory; then O(n log n) in the entry count, to sort the
+    # offsets for the overlap check.
+    ## Reads the central directory at the end of `source`.
+    ## See [std-archive.zip.new](../../../spec/std/archive.md#r-std-archive.zip.new).
+    pub fn new!(source: *mut dyn ReadAt) -> Result[Archive, ZipError]:
+        size := source.size!()?
+        # The end record and its comment of at most 65,535 bytes.
+        tail_length := if size < 65557: size else: 65557u64
+        tail_start := size - tail_length
+        tail := source.read_at!(tail_start, usize(tail_length))?
+        let found: usize? = .None
+        # From the last place a record fits, backward to the start.
+        let at = tail.len() + 1
+        while at > END_LENGTH:
+            at -= 1
+            start := at - END_LENGTH
+            if u32_at(&tail, start) == END:
+                # The last signature decides: a comment that runs past the
+                # end is not a zip, as Go's findSignatureInBlock reads it.
+                comment := usize(u16_at(&tail, start + 20))
+                if at + comment <= tail.len():
+                    found = .Some(start)
+                break
+        end := match found:
+            .Some(index) => index
+            .None => return .Err(.NotZip)
+        let end_offset = tail_start + u64(end)
+        let count = u64(u16_at(&tail, end + 10))
+        let directory_size = u64(u32_at(&tail, end + 12))
+        let directory_offset = u64(u32_at(&tail, end + 16))
+        let zip64 = false
+        if count == 0xFFFF || directory_size == 0xFFFFFFFF || directory_offset == 0xFFFFFFFF:
+            match zip64_end!(source, end_offset)?:
+                .Some((offset, record)) =>
+                    zip64 = true
+                    end_offset = offset
+                    count = u64_at(&record, 32)
+                    directory_size = u64_at(&record, 40)
+                    directory_offset = u64_at(&record, 48)
+                .None => pass
+        corrupt := ZipError.Corrupt(end_offset)
+        if directory_size > end_offset || directory_offset > end_offset - directory_size:
+            return .Err(corrupt)
+        # A prefix before the archive (a self-extracting stub) moves every
+        # offset by `base`, unless the directory is where it claims.
+        let base = end_offset - directory_size - directory_offset
+        if base > 0:
+            probe := source.read_at!(directory_offset, 4)?
+            if probe.len() == 4 && u32_at(&probe, 0) == CENTRAL:
+                base = 0
+        start := base + directory_offset
+        # The records run from `start` to the end record, as Go reads them
+        # whatever the size field says. Each is at least 46 bytes: a count
+        # that span cannot hold is refused before anything is read for it.
+        span := end_offset - start
+        if count > span / u64(CENTRAL_LENGTH):
+            return .Err(.Corrupt(start))
+        directory := source.read_at!(start, usize(span))?
+        if u64(directory.len()) != span:
+            return .Err(.Corrupt(start))
+        let mut entries: List[Entry] = []
+        let at = 0usize
+        while at + CENTRAL_LENGTH <= directory.len() && u32_at(&directory, at) == CENTRAL:
+            entry := central_record(&directory, at, base, start)?
+            at = entry._1
+            entries.push(entry._0)
+        # A 16-bit count wraps in archives of more than 65,535 entries that
+        # have no Zip64 record; Go compares the low 16 bits too.
+        listed := u64(entries.len())
+        if (zip64 && listed != count) || (!zip64 && listed & 0xFFFF != count & 0xFFFF):
+            return .Err(.Corrupt(start))
+        check_overlap(&mut entries, start)?
+        let mut index: Map[string, usize] = {}
+        for position in 0..entries.len():
+            if !index.contains_key(entries[position].name):
+                index[entries[position].name] = position
+        .Ok(Archive { source, file: .None, entries, index })
+
+    ## Opens the zip file at `path`. The file stays open until the archive's `using!` binding ends.
+    ## See [std-archive.zip.open](../../../spec/std/archive.md#r-std-archive.zip.open).
+    pub fn open!(path: Path) -> Result[Archive, ZipError] $ FsRead:
+        file := fs.open!(path)?
+        let source: *mut dyn ReadAt = file
+        match Archive::new!(source):
+            .Ok(found) =>
+                let mut archive = found
+                archive.file = .Some(file)
+                .Ok(archive)
+            .Err(error) =>
+                file.dispose!()
+                .Err(error)
+
+    ## The entries, in directory order.
+    ## See [std-archive.zip.entries](../../../spec/std/archive.md#r-std-archive.zip.entries).
+    pub fn entries(&self) -> List[Entry]:
+        self.entries
+
+    ## The first entry named `name`, or `.None`.
+    ## See [std-archive.zip.by-name](../../../spec/std/archive.md#r-std-archive.zip.by-name).
+    pub fn by_name(&self, name: string) -> Entry?:
+        match self.index.get(name):
+            .Some(position) => .Some(self.entries[position])
+            .None => .None
+
+    ## A source of `entry`'s bytes, decompressed and checked against its size and CRC-32 at the end.
+    ## See [std-archive.zip.reader](../../../spec/std/archive.md#r-std-archive.zip.reader).
+    pub fn reader(&self, entry: Entry) -> EntryReader:
+        EntryReader {
+            source: self.source,
+            entry,
+            started: false,
+            at: 0,
+            end: 0,
+            produced: 0,
+            check: 0,
+            inflater: .None,
+            done: false,
+            failed: .None,
+        }
+
+    # cost: the entry's compressed bytes read in 64 KiB calls, and at most
+    # `max_size` bytes of output held.
+    ## `entry`'s bytes; `.Err(.TooLarge)` before reading when its declared size passes `max_size`.
+    ## See [std-archive.zip.read](../../../spec/std/archive.md#r-std-archive.zip.read).
+    pub fn read!(&self, entry: Entry, max_size: usize) -> Result[List[u8], ZipError]:
+        if entry.size > u64(max_size):
+            return .Err(.TooLarge(entry.name, max_size))
+        let mut reader = self.reader(entry)
+        let mut out: List[u8] = []
+        while true:
+            chunk := reader.next_chunk!(CHUNK)?
+            if chunk.is_empty():
+                break
+            if out.is_empty():
+                out = chunk
+            else:
+                out.extend(chunk)
+        .Ok(out)
+
+    # cost: one chunk in memory per entry; names checked as for `tar`.
+    ## Writes every entry under `dest`. A name that leaves `dest` stops it with `.InsecurePath`.
+    ## See [std-archive.zip.extract](../../../spec/std/archive.md#r-std-archive.zip.extract).
+    pub fn extract!(&self, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
+        fs.create_dir_all!(dest)?
+        for entry in self.entries:
+            parts := match local_parts(entry.name):
+                .Some(found) => found
+                .None => return .Err(.InsecurePath(entry.name))
+            path := under(dest, &parts)
+            if entry.is_dir():
+                fs.create_dir_all!(path)?
+                continue
+            if parts.is_empty():
+                return .Err(.InsecurePath(entry.name))
+            make_parent!(dest, &parts)?
+            let mut reader = self.reader(entry)
+            write_entry!(&mut reader, path)?
+            match entry.mode:
+                .Some(mode) => fs.set_permissions!(path, mode & 0o755)?
+                .None => pass
+        .Ok(())
+
+# Streams one entry to a new file at `path`.
+fn write_entry!(reader: &mut EntryReader, path: Path) -> Result[void, ZipError] $ FsWrite:
+    using! file = fs.create!(path)?
+    while true:
+        chunk := reader.next_chunk!(CHUNK)?
+        if chunk.is_empty():
+            break
+        file.write!(chunk)?
+    file.flush!()?
+    .Ok(())
+
+# Closes the file `open!` opened; an archive over a caller's source closes nothing.
+impl AsyncDisposable for Archive:
+    fn dispose!(&mut self) -> void:
+        match self.file:
+            .Some(file) => file.dispose!()
+            .None => pass
+        self.file = .None
+
+# The Zip64 end record when its locator sits before the end record:
+# (its offset, its 56 bytes). Go's findDirectory64End and
+# readDirectory64End.
+fn zip64_end!(source: *mut dyn ReadAt, end_offset: u64) -> Result[(u64, List[u8])?, ZipError]:
+    if end_offset < 20:
+        return .Ok(.None)
+    locator := source.read_at!(end_offset - 20, 20)?
+    if (
+        locator.len() < 20
+        || u32_at(&locator, 0) != LOCATOR64
+        || u32_at(&locator, 4) != 0
+        || u32_at(&locator, 16) != 1
+    ):
+        return .Ok(.None)
+    offset := u64_at(&locator, 8)
+    record := source.read_at!(offset, 56)?
+    if record.len() < 56 || u32_at(&record, 0) != END64:
+        return .Err(.Corrupt(offset))
+    .Ok(.Some((offset, record)))
+
+# One central directory record at `at`: the entry and the offset after it.
+fn central_record(
+    directory: &List[u8],
+    at: usize,
+    base: u64,
+    start: u64,
+) -> Result[(Entry, usize), ZipError]:
+    corrupt := ZipError.Corrupt(start + u64(at))
+    made_by := u16_at(directory, at + 4)
+    flags := u16_at(directory, at + 8)
+    code := u16_at(directory, at + 10)
+    time := u16_at(directory, at + 12)
+    date := u16_at(directory, at + 14)
+    crc := u32_at(directory, at + 16)
+    let compressed = u64(u32_at(directory, at + 20))
+    let size = u64(u32_at(directory, at + 24))
+    name_length := usize(u16_at(directory, at + 28))
+    extra_length := usize(u16_at(directory, at + 30))
+    comment_length := usize(u16_at(directory, at + 32))
+    attributes := u32_at(directory, at + 38)
+    let offset = u64(u32_at(directory, at + 42))
+    name_start := at + CENTRAL_LENGTH
+    extra_start := name_start + name_length
+    next := extra_start + extra_length + comment_length
+    if next > directory.len():
+        return .Err(corrupt)
+    name := string::from_utf8_lossy(directory.slice(name_start, extra_start))
+    let modified = dos_time(date, time)
+    # Extra fields: Zip64 sizes and offset, in that order, each present
+    # only when its 32-bit field is all ones; Unix times (Go's order).
+    let field = extra_start
+    extra_end := extra_start + extra_length
+    while field + 4 <= extra_end:
+        tag := u16_at(directory, field)
+        length := usize(u16_at(directory, field + 2))
+        let data = field + 4
+        if data + length > extra_end:
+            break
+        data_end := data + length
+        if tag == 0x0001:
+            if size == 0xFFFFFFFF:
+                if data + 8 > data_end:
+                    return .Err(corrupt)
+                size = u64_at(directory, data)
+                data += 8
+            if compressed == 0xFFFFFFFF:
+                if data + 8 > data_end:
+                    return .Err(corrupt)
+                compressed = u64_at(directory, data)
+                data += 8
+            if offset == 0xFFFFFFFF:
+                if data + 8 > data_end:
+                    return .Err(corrupt)
+                offset = u64_at(directory, data)
+        else if tag == 0x5455 && length >= 5 && directory[data] & 1 != 0:
+            modified = Timestamp::from_unix_milliseconds(i64(u32_at(directory, data + 1)) * 1000)
+        else if (tag == 0x000d || tag == 0x5855) && length >= 8:
+            modified = Timestamp::from_unix_milliseconds(i64(u32_at(directory, data + 4)) * 1000)
+        field = data_end
+    host := made_by >> 8
+    # Unix (3) and macOS (19) keep the mode in the high 16 bits.
+    let mode: u32? = if (host == 3 || host == 19) && attributes >> 16 != 0:
+        .Some((attributes >> 16) & 0o7777)
+    else:
+        .None
+    method := match code:
+        0 => Method.Stored
+        8 => Method.Deflated
+        _ => Method.Other(code)
+    if offset > 0xFFFFFFFFFFFF || base > 0xFFFFFFFFFFFF:
+        return .Err(corrupt)
+    entry := Entry {
+        name,
+        method,
+        size,
+        compressed_size: compressed,
+        crc32: crc,
+        modified,
+        mode,
+        offset: base + offset,
+        limit: start,
+        flags,
+    }
+    .Ok((entry, next))
+
+# Sorts the local header offsets and refuses two entries whose bytes
+# overlap: each entry's local header (30 bytes and its name, at least) and
+# compressed data must end by the next entry's header, or by the
+# directory. Each entry's `limit` becomes that bound, which reading checks
+# again with the real header's length.
+fn check_overlap(entries: &mut List[Entry], start: u64) -> Result[void, ZipError]:
+    let mut order: List[(u64, usize)] = [for position in 0..entries.len() => (
+        entries[position].offset,
+        position,
+    )]
+    order.sort()
+    for rank in 0..order.len():
+        let (offset, position) = order[rank]
+        limit := if rank + 1 < order.len(): order[rank + 1]._0 else: start
+        entry := entries[position]
+        least := u64(LOCAL_LENGTH) + u64(entry.name.len()) + entry.compressed_size
+        if offset >= limit || least > limit - offset:
+            other := if rank + 1 < order.len():
+                entries[order[rank + 1]._1].name
+            else:
+                "the central directory"
+            return .Err(.Overlapping(entry.name, other))
+        entries[position].limit = limit
+    .Ok(())
+
+# An MS-DOS date and time, read as UTC as Go reads them: 1980 plus the
+# year field, two-second steps.
+fn dos_time(date: u16, time: u16) -> Timestamp:
+    year := i64(date >> 9) + 1980
+    let month = i64((date >> 5) & 15)
+    let day = i64(date & 31)
+    if month < 1:
+        month = 1
+    if day < 1:
+        day = 1
+    # Days from the civil date (Howard Hinnant's algorithm).
+    y := if month <= 2: year - 1 else: year
+    era := y / 400
+    of_era := y - era * 400
+    shifted := if month > 2: month - 3 else: month + 9
+    of_year := (153 * shifted + 2) / 5 + day - 1
+    of_cycle := of_era * 365 + of_era / 4 - of_era / 100 + of_year
+    days := era * 146097 + of_cycle - 719468
+    seconds := i64(time >> 11) * 3600 + i64((time >> 5) & 63) * 60 + i64(time & 31) * 2
+    Timestamp::from_unix_milliseconds((days * 86400 + seconds) * 1000)
+
+## The bytes of one entry. It holds a copy of the archive's source handle, so it outlives no borrow.
+## See [std-archive.zip.reader](../../../spec/std/archive.md#r-std-archive.zip.reader).
+pub struct EntryReader:
+    source: *mut dyn ReadAt
+    entry: Entry
+    # The local header was read: compressed data spans `at` to `end`.
+    started: bool
+    at: u64
+    end: u64
+    # The bytes returned so far and their running CRC-32.
+    produced: u64
+    check: u32
+    # The DEFLATE decoder, made when a DEFLATE entry starts.
+    inflater: (*mut Decompressor)?
+    done: bool
+    # The error once found; every later call returns it again.
+    failed: ZipError?
+
+impl EntryReader:
+    # The next bytes of the entry, at most `max`; `[]` once the entry is
+    # read and checked. An error is returned again by every later call.
+    fn next_chunk!(&mut self, max: usize) -> Result[List[u8], ZipError]:
+        match self.failed:
+            .Some(error) => return .Err(error)
+            .None => pass
+        result := self.step!(max)
+        match result:
+            .Err(error) => self.failed = .Some(error)
+            .Ok(_) => pass
+        result
+
+    fn step!(&mut self, max: usize) -> Result[List[u8], ZipError]:
+        if self.done || max == 0:
+            return .Ok([])
+        if !self.started:
+            self.start!()?
+        name := self.entry.name
+        # One byte more than the entry declares is enough to tell a longer
+        # body from an exact one.
+        room := self.entry.size - self.produced + 1
+        want := if room < u64(max): usize(room) else: max
+        let out: List[u8] = []
+        if self.entry.method == .Stored:
+            left := self.end - self.at
+            count := if left < u64(want): usize(left) else: want
+            if count > 0:
+                out = self.source.read_at!(self.at, count)?
+                if u64(out.len()) != u64(count):
+                    return .Err(.Mismatch(name))
+                self.at += u64(count)
+        else:
+            inflater := match self.inflater:
+                .Some(found) => found
+                .None => return .Err(.Corrupt(self.entry.offset))
+            while out.is_empty() && !inflater.eof():
+                let input: List[u8] = []
+                if inflater.needs_input():
+                    if self.at == self.end:
+                        return .Err(.Mismatch(name))
+                    left := self.end - self.at
+                    count := if left < u64(CHUNK): usize(left) else: CHUNK
+                    input = self.source.read_at!(self.at, count)?
+                    if input.is_empty():
+                        return .Err(.Mismatch(name))
+                    self.at += u64(input.len())
+                out = match inflater.decompress(input, want):
+                    .Ok(found) => found
+                    .Err(.Io(error)) => return .Err(.Io(error))
+                    .Err(_) => return .Err(.Mismatch(name))
+        self.produced += u64(out.len())
+        if self.produced > self.entry.size:
+            return .Err(.Mismatch(name))
+        self.check = crc32(out, self.check)
+        if out.is_empty():
+            self.done = true
+            if self.produced != self.entry.size || self.check != self.entry.crc32:
+                return .Err(.Mismatch(name))
+        .Ok(out)
+
+    # Reads the local header: its signature, and the data that follows it,
+    # which must end by the entry's bound.
+    fn start!(&mut self) -> Result[void, ZipError]:
+        entry := self.entry
+        if entry.flags & 1 != 0:
+            return .Err(.Encrypted(entry.name))
+        match entry.method:
+            .Other(code) => return .Err(.UnsupportedMethod(entry.name, code))
+            _ => pass
+        header := self.source.read_at!(entry.offset, LOCAL_LENGTH)?
+        if header.len() < LOCAL_LENGTH || u32_at(&header, 0) != LOCAL:
+            return .Err(.Corrupt(entry.offset))
+        data := (
+            entry.offset
+            + u64(LOCAL_LENGTH)
+            + u64(u16_at(&header, 26))
+            + u64(u16_at(&header, 28))
+        )
+        if data > entry.limit || entry.compressed_size > entry.limit - data:
+            return .Err(.Overlapping(entry.name, "the next entry"))
+        if entry.method == .Stored && entry.compressed_size != entry.size:
+            return .Err(.Mismatch(entry.name))
+        self.at = data
+        self.end = data + entry.compressed_size
+        if entry.method == .Deflated:
+            self.inflater = .Some(box(Decompressor::new(.Deflate)))
+        self.started = true
+        .Ok(())
+
+# A failure reading an entry is `IoError.InvalidData` with the
+# `ZipError`'s message; the source's own `IoError` passes as it is.
+impl Read for EntryReader:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        match self.next_chunk!(max):
+            .Ok(out) => .Ok(out)
+            .Err(.Io(error)) => .Err(error)
+            .Err(error) => .Err(.InvalidData("$error"))
+
+## A zip written as a stream: each entry's sizes and CRC-32 follow its data, and `finish!` writes the central directory. `inner` needs no seeking.
+## See [std-archive.zip.writer](../../../spec/std/archive.md#r-std-archive.zip.writer).
+pub struct Writer[W < Write]:
+    inner: W
+    # Bytes written so far: the next local header's offset.
+    written: u64
+    # The finished entries' directory records, ready to write.
+    directory: List[u8]
+    count: u64
+    # The entry being written, if any.
+    current: Pending?
+
+# An entry whose data is being written.
+struct Pending:
+    name: string
+    code: u16
+    flags: u16
+    time: u16
+    date: u16
+    seconds: u32?
+    attributes: u32
+    offset: u64
+    check: u32
+    size: u64
+    compressed: u64
+    compressor: (*mut Compressor)?
+
+impl[W < Write] Writer[W]:
+    ## A writer into `inner`.
+    ## See [std-archive.zip.writer](../../../spec/std/archive.md#r-std-archive.zip.writer).
+    pub fn new(inner: W) -> Writer[W]:
+        Writer { inner, written: 0, directory: [], count: 0, current: .None }
+
+    # cost: one `inner.write!` for the local header.
+    ## Ends the current entry, if any, and starts one named `name`; `write!` then gives its bytes.
+    ## See [std-archive.zip.start-file](../../../spec/std/archive.md#r-std-archive.zip.start-file).
+    pub fn start_file!(&mut self, name: string, options: FileOptions) -> Result[void, ZipError]:
+        code := match options.method:
+            .Stored => 0u16
+            .Deflated => 8u16
+            .Other(other) => return .Err(.UnsupportedMethod(name, other))
+        self.begin!(name, code, u32(0o100000) | (options.mode & 0o7777), options.modified, true)
+
+    ## Adds a directory entry; `name` gets a trailing `/`.
+    ## See [std-archive.zip.add-directory](../../../spec/std/archive.md#r-std-archive.zip.add-directory).
+    pub fn add_directory!(&mut self, name: string) -> Result[void, ZipError]:
+        full := if name.ends_with("/"): name else: "$name/"
+        self.begin!(full, 0, u32(0o40755), Timestamp::from_unix_milliseconds(DOS_EPOCH), false)?
+        self.end_entry!()
+
+    # Ends the current entry and writes the next one's local header: Go's
+    # layout, with a data descriptor (flag 8) after a file's data, flag
+    # 0x800 for a name that is not ASCII, and the extended timestamp.
+    fn begin!(
+        &mut self,
+        name: string,
+        code: u16,
+        attributes: u32,
+        modified: Timestamp,
+        streamed: bool,
+    ) -> Result[void, ZipError]:
+        self.end_entry!()?
+        let (date, time) = dos_fields(modified)
+        millis := modified.unix_milliseconds()
+        let seconds: u32? = if millis >= 0 && millis / 1000 <= 0xFFFFFFFF:
+            .Some(u32(millis / 1000))
+        else:
+            .None
+        let flags: u16 = if streamed: 8 else: 0
+        if !ascii(name):
+            flags = flags | 0x800
+        let mut header: List[u8] = []
+        put32(&mut header, LOCAL)
+        put16(&mut header, 20)
+        put16(&mut header, flags)
+        put16(&mut header, code)
+        put16(&mut header, time)
+        put16(&mut header, date)
+        put32(&mut header, 0)
+        put32(&mut header, 0)
+        put32(&mut header, 0)
+        names := name.to_utf8()
+        put16(&mut header, u16(names.len()))
+        put16(&mut header, if seconds.is_some(): 9u16 else: 0u16)
+        header.extend(names)
+        put_time(&mut header, seconds)
+        self.inner.write!(header)?
+        offset := self.written
+        self.written += u64(header.len())
+        self.current = .Some(
+            Pending {
+                name,
+                code,
+                flags,
+                time,
+                date,
+                seconds,
+                attributes,
+                offset,
+                check: 0,
+                size: 0,
+                compressed: 0,
+                compressor: if code == 8: .Some(box(Compressor::new(.Deflate))) else: .None
+            }
+        )
+        .Ok(())
+
+    # Finishes the current entry: the DEFLATE stream's end, the data
+    # descriptor (with 8-byte sizes once either passes 32 bits), and its
+    # directory record.
+    fn end_entry!(&mut self) -> Result[void, ZipError]:
+        let mut entry = match self.current:
+            .Some(found) => found
+            .None => return .Ok(())
+        self.current = .None
+        let mut tail: List[u8] = []
+        match entry.compressor:
+            .Some(compressor) =>
+                tail = compressor.finish()
+                entry.compressed += u64(tail.len())
+            .None => pass
+        large := entry.size >= 0xFFFFFFFF || entry.compressed >= 0xFFFFFFFF
+        if entry.flags & 8 != 0:
+            put32(&mut tail, DESCRIPTOR)
+            put32(&mut tail, entry.check)
+            if large:
+                put64(&mut tail, entry.compressed)
+                put64(&mut tail, entry.size)
+            else:
+                put32(&mut tail, u32(entry.compressed))
+                put32(&mut tail, u32(entry.size))
+        if !tail.is_empty():
+            self.inner.write!(tail)?
+            self.written += u64(tail.len())
+        self.record(&entry)
+        .Ok(())
+
+    # Appends `entry`'s central directory record, with a Zip64 extra
+    # field holding each value its 32-bit field cannot.
+    fn record(&mut self, entry: &Pending) -> void:
+        let mut extra: List[u8] = []
+        size_large := entry.size >= 0xFFFFFFFF
+        compressed_large := entry.compressed >= 0xFFFFFFFF
+        offset_large := entry.offset >= 0xFFFFFFFF
+        if size_large || compressed_large || offset_large:
+            let mut values: List[u8] = []
+            if size_large:
+                put64(&mut values, entry.size)
+            if compressed_large:
+                put64(&mut values, entry.compressed)
+            if offset_large:
+                put64(&mut values, entry.offset)
+            put16(&mut extra, 1)
+            put16(&mut extra, u16(values.len()))
+            extra.extend(values)
+        put_time(&mut extra, entry.seconds)
+        zip64 := extra.len() > 0 && (size_large || compressed_large || offset_large)
+        let mut out: List[u8] = []
+        put32(&mut out, CENTRAL)
+        # Made by Unix (3), so readers keep the mode.
+        put16(&mut out, (3 << 8) | (if zip64: 45u16 else: 20u16))
+        put16(&mut out, if zip64: 45u16 else: 20u16)
+        put16(&mut out, entry.flags)
+        put16(&mut out, entry.code)
+        put16(&mut out, entry.time)
+        put16(&mut out, entry.date)
+        put32(&mut out, entry.check)
+        put32(&mut out, if compressed_large: u32(0xFFFFFFFF) else: u32(entry.compressed))
+        put32(&mut out, if size_large: u32(0xFFFFFFFF) else: u32(entry.size))
+        names := entry.name.to_utf8()
+        put16(&mut out, u16(names.len()))
+        put16(&mut out, u16(extra.len()))
+        put16(&mut out, 0)
+        put16(&mut out, 0)
+        put16(&mut out, 0)
+        put32(&mut out, entry.attributes << 16)
+        put32(&mut out, if offset_large: u32(0xFFFFFFFF) else: u32(entry.offset))
+        out.extend(names)
+        out.extend(extra)
+        self.directory.extend(out)
+        self.count += 1
+
+    # cost: one `inner.write!` for the directory and end records.
+    ## Ends the last entry, writes the central directory (Zip64 when needed), flushes `inner`, and returns it.
+    ## See [std-archive.zip.finish](../../../spec/std/archive.md#r-std-archive.zip.finish).
+    pub fn finish!(self) -> Result[W, ZipError]:
+        let mut writer = self
+        writer.end_entry!()?
+        start := writer.written
+        size := u64(writer.directory.len())
+        let mut out = writer.directory
+        writer.directory = []
+        count := writer.count
+        zip64 := count >= 0xFFFF || size >= 0xFFFFFFFF || start >= 0xFFFFFFFF
+        if zip64:
+            end64 := start + size
+            put32(&mut out, END64)
+            put64(&mut out, 44)
+            put16(&mut out, (3 << 8) | 45)
+            put16(&mut out, 45)
+            put32(&mut out, 0)
+            put32(&mut out, 0)
+            put64(&mut out, count)
+            put64(&mut out, count)
+            put64(&mut out, size)
+            put64(&mut out, start)
+            put32(&mut out, LOCATOR64)
+            put32(&mut out, 0)
+            put64(&mut out, end64)
+            put32(&mut out, 1)
+        put32(&mut out, END)
+        put16(&mut out, 0)
+        put16(&mut out, 0)
+        small := if count >= 0xFFFF: u16(0xFFFF) else: u16(count)
+        put16(&mut out, small)
+        put16(&mut out, small)
+        put32(&mut out, if size >= 0xFFFFFFFF: u32(0xFFFFFFFF) else: u32(size))
+        put32(&mut out, if start >= 0xFFFFFFFF: u32(0xFFFFFFFF) else: u32(start))
+        put16(&mut out, 0)
+        writer.inner.write!(out)?
+        writer.inner.flush!()?
+        .Ok(writer.inner)
+
+# The current entry's bytes: stored as they come, or through the DEFLATE
+# encoder. Writing before `start_file!` is an error.
+# cost: one CRC-32 pass and one `inner.write!` per call, or per finished
+# DEFLATE block.
+impl[W < Write] Write for Writer[W]:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        let mut entry = match self.current:
+            .Some(found) => found
+            .None => return .Err(.Other("zip: write before start_file"))
+        entry.check = crc32(bytes, entry.check)
+        entry.size += u64(bytes.len())
+        out := match entry.compressor:
+            .Some(compressor) => compressor.compress(bytes)
+            .None => bytes
+        entry.compressed += u64(out.len())
+        self.current = .Some(entry)
+        if !out.is_empty():
+            self.inner.write!(out)?
+            self.written += u64(out.len())
+        .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.inner.flush!()
+
+fn ascii(text: string) -> bool:
+    for byte in text.to_utf8():
+        if byte >= 128:
+            return false
+    true
+
+fn put16(out: &mut List[u8], value: u16) -> void:
+    out.push(u8(value & 255))
+    out.push(u8(value >> 8))
+
+fn put32(out: &mut List[u8], value: u32) -> void:
+    out.push(u8(value & 255))
+    out.push(u8((value >> 8) & 255))
+    out.push(u8((value >> 16) & 255))
+    out.push(u8(value >> 24))
+
+fn put64(out: &mut List[u8], value: u64) -> void:
+    put32(out, u32(value & 0xFFFFFFFF))
+    put32(out, u32(value >> 32))
+
+# The extended timestamp extra field (0x5455) with the modification time.
+fn put_time(out: &mut List[u8], seconds: u32?) -> void:
+    match seconds:
+        .Some(value) =>
+            put16(out, 0x5455)
+            put16(out, 5)
+            out.push(1)
+            put32(out, value)
+        .None => pass
+
+# `time` as MS-DOS date and time fields, UTC, clamped to 1980 to 2107.
+fn dos_fields(time: Timestamp) -> (u16, u16):
+    let millis = time.unix_milliseconds()
+    if millis < DOS_EPOCH:
+        millis = DOS_EPOCH
+    # 2107-12-31T23:59:58Z.
+    if millis > 4354819198000:
+        millis = 4354819198000
+    seconds := millis / 1000
+    days := seconds / 86400
+    of_day := seconds % 86400
+    # The civil date of `days` (Howard Hinnant's algorithm).
+    z := days + 719468
+    era := z / 146097
+    of_era := z - era * 146097
+    year_of_era := (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365
+    of_year := of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
+    shifted := (5 * of_year + 2) / 153
+    day := of_year - (153 * shifted + 2) / 5 + 1
+    month := if shifted < 10: shifted + 3 else: shifted - 9
+    year := year_of_era + era * 400 + (if month <= 2: 1i64 else: 0i64)
+    date := u16(((year - 1980) << 9) | (month << 5) | day)
+    clock := u16(((of_day / 3600) << 11) | (((of_day / 60) % 60) << 5) | ((of_day % 60) / 2))
+    (date, clock)
