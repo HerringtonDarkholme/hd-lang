@@ -31,7 +31,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use hd_testkit::known_failures::{self, Outcome};
+use hd_testkit::known_failures::{self, Build, Outcome};
 
 const LIMIT: Duration = Duration::from_mins(1);
 
@@ -1300,12 +1300,12 @@ fn cli_conformance_passes_except_known_failures() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let known = known_failures::load(&root);
     let (summary, errors) = if only.is_some() {
-        known_failures::judge_selection("CLI", &engine, None, &known, &outcomes)
+        known_failures::judge_selection("CLI", &engine, Build::default(), &known, &outcomes)
     } else {
         known_failures::judge(
             "CLI",
             &engine,
-            None,
+            Build::default(),
             &known,
             |path| path.starts_with("cli/") && !unsupported_optional_engines.contains(path),
             &outcomes,

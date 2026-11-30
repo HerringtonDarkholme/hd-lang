@@ -1186,6 +1186,14 @@ fn pipeline_name() -> &'static str {
     }
 }
 
+/// Every build's pipeline and runtime, as `KNOWN_FAILURES.tsv` rows name them.
+fn build() -> known_failures::Build<'static> {
+    known_failures::Build {
+        pipeline: Some(pipeline_name()),
+        checked: checked_runtime(),
+    }
+}
+
 /// The optimization level of every build, and of wasmtime's engine.
 fn level() -> OptLevel {
     if optimized_pipeline() {
@@ -3076,7 +3084,7 @@ fn specification_conformance_passes_except_known_failures() {
             row.engine
                 .as_deref()
                 .is_some_and(|selector| selector.contains('@'))
-                && row.applies_in(mode.name(), Some(pipeline_name()))
+                && row.applies_in(mode.name(), build())
         })
         .map(|row| row.path.as_str())
         .collect();
@@ -3112,12 +3120,12 @@ fn specification_conformance_passes_except_known_failures() {
         })
         .collect();
     let (summary, errors) = if only.is_some() || selected_tier.is_some() || runtime_only {
-        known_failures::judge_selection("driver", engine, Some(pipeline_name()), &known, &outcomes)
+        known_failures::judge_selection("driver", engine, build(), &known, &outcomes)
     } else {
         known_failures::judge(
             "driver",
             engine,
-            Some(pipeline_name()),
+            build(),
             &known,
             |path| !path.starts_with("cli/"),
             &outcomes,

@@ -9,8 +9,12 @@
 //! `path` is the case path from `spec/conformance/cases.tsv`, or `cli/NAME`
 //! for a CLI case. `issue` is the GitHub issue `#N` that tracks the fix.
 //! `engine` is empty for every engine, or one engine name (`node`,
-//! `wasmtime`). An optional `@dev` or `@optimized` suffix selects a pipeline;
-//! `@optimized` without an engine selects both engines. `reason` explains the failure.
+//! `wasmtime`). An optional `@` suffix selects builds by `+`-joined traits,
+//! each of which the build must have: a pipeline, `dev` or `optimized`, and
+//! `checked`, the checked runtime. So `@optimized` without an engine
+//! selects both engines' optimized builds, checked or not, and
+//! `node@optimized+checked` only Node's checked optimized ones. `reason`
+//! explains the failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -21,6 +25,28 @@ pub const HEADER: &str = "path\tissue\tengine\treason";
 
 /// The engines a row may name.
 pub const ENGINES: [&str; 2] = ["node", "wasmtime"];
+
+/// The build traits a row's `@` suffix may name.
+const TRAITS: [&str; 3] = ["dev", "optimized", "checked"];
+
+/// The builds of one tier's run: the pipeline of every build, when the
+/// tier fixes one, and whether they link the checked runtime.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Build<'a> {
+    pub pipeline: Option<&'a str>,
+    pub checked: bool,
+}
+
+impl Build<'_> {
+    /// Whether these builds have build trait `name`.
+    fn has(self, name: &str) -> bool {
+        if name == "checked" {
+            self.checked
+        } else {
+            self.pipeline == Some(name)
+        }
+    }
+}
 
 /// One row of `KNOWN_FAILURES.tsv`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,15 +68,16 @@ impl KnownFailure {
         })
     }
 
-    /// Match a pipeline-qualified row without accepting it in other builds.
+    /// Match a build-qualified row without accepting it in other builds:
+    /// `build` has every trait the row names.
     #[must_use]
-    pub fn applies_in(&self, engine: &str, pipeline: Option<&str>) -> bool {
+    pub fn applies_in(&self, engine: &str, build: Build<'_>) -> bool {
         self.applies_to(engine)
             && self
                 .engine
                 .as_deref()
                 .and_then(|own| own.split_once('@'))
-                .is_none_or(|(_, own)| Some(own) == pipeline)
+                .is_none_or(|(_, traits)| traits.split('+').all(|name| build.has(name)))
     }
 }
 
@@ -78,14 +105,18 @@ pub fn parse(text: &str) -> Result<Vec<KnownFailure>, String> {
         if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
             return Err(format!("KNOWN_FAILURES.tsv issue must be #N: {line}"));
         }
-        let (name, pipeline) = engine
+        let (name, traits) = engine
             .split_once('@')
-            .map_or((engine, None), |(e, p)| (e, Some(p)));
+            .map_or((engine, None), |(e, t)| (e, Some(t)));
+        let traits: Vec<&str> = traits.map(|t| t.split('+').collect()).unwrap_or_default();
+        let unique: BTreeSet<&str> = traits.iter().copied().collect();
         if (!name.is_empty() && !ENGINES.contains(&name))
-            || pipeline.is_some_and(|p| !matches!(p, "dev" | "optimized"))
+            || traits.iter().any(|t| !TRAITS.contains(t))
+            || unique.len() != traits.len()
+            || (unique.contains("dev") && unique.contains("optimized"))
         {
             return Err(format!(
-                "KNOWN_FAILURES.tsv engine must be empty or one of {ENGINES:?}, optionally @dev or @optimized: {line}"
+                "KNOWN_FAILURES.tsv engine must be empty or one of {ENGINES:?}, optionally @ and `+`-joined build traits of {TRAITS:?}, one pipeline at most: {line}"
             ));
         }
         if path.is_empty() || reason.is_empty() {
@@ -124,23 +155,23 @@ pub struct Outcome<'a> {
     pub bucket: Option<String>,
 }
 
-/// Applies the rule to one tier's full run on `engine`. `pipeline` names
-/// the optimization pipeline of every build when the tier fixes one, for
-/// the summary line. `in_tier` picks the rows that belong to the tier. Returns the summary to print and the
+/// Applies the rule to one tier's full run on `engine`. `build` names the
+/// optimization pipeline of every build when the tier fixes one, and
+/// whether they are checked, for the rows and the summary line. `in_tier` picks the rows that belong to the tier. Returns the summary to print and the
 /// errors: a case that does not pass and has no row, a listed case that
 /// passes, and a row that names no case of the tier.
 #[must_use]
 pub fn judge(
     tier: &str,
     engine: &str,
-    pipeline: Option<&str>,
+    build: Build<'_>,
     known: &[KnownFailure],
     in_tier: impl Fn(&str) -> bool,
     outcomes: &[Outcome<'_>],
 ) -> (String, Vec<String>) {
     let listed: BTreeMap<&str, &KnownFailure> = known
         .iter()
-        .filter(|row| in_tier(&row.path) && row.applies_in(engine, pipeline))
+        .filter(|row| in_tier(&row.path) && row.applies_in(engine, build))
         .map(|row| (row.path.as_str(), row))
         .collect();
     let mut errors = Vec::new();
@@ -188,10 +219,13 @@ pub fn judge(
             ));
         }
     }
-    let on = pipeline.map_or_else(
+    let mut on = build.pipeline.map_or_else(
         || engine.to_owned(),
         |pipeline| format!("{engine}, {pipeline} pipeline"),
     );
+    if build.checked {
+        on.push_str(", checked");
+    }
     let mut summary = format!(
         "\n{tier} conformance on {on}: pass {pass}, known {known_count}, fail {fail}, unsupported {unsupported}, total {}\n",
         outcomes.len()
@@ -212,7 +246,7 @@ pub fn judge(
 pub fn judge_selection(
     tier: &str,
     engine: &str,
-    pipeline: Option<&str>,
+    build: Build<'_>,
     known: &[KnownFailure],
     outcomes: &[Outcome<'_>],
 ) -> (String, Vec<String>) {
@@ -220,7 +254,7 @@ pub fn judge_selection(
     judge(
         tier,
         engine,
-        pipeline,
+        build,
         known,
         |path| selected.contains(path),
         outcomes,
@@ -230,6 +264,15 @@ pub fn judge_selection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const DEV: Build<'static> = Build {
+        pipeline: Some("dev"),
+        checked: false,
+    };
+    const OPTIMIZED: Build<'static> = Build {
+        pipeline: Some("optimized"),
+        checked: false,
+    };
 
     fn rows() -> Vec<KnownFailure> {
         parse("path\tissue\tengine\treason\na.hd\t#9\t\tunsupported\nb.hd\t#2\twasmtime\ttrap\n")
@@ -264,34 +307,70 @@ mod tests {
             bucket: Some("crash:panic".to_owned()),
         }];
         assert!(
-            judge("driver", "node", Some("dev"), &rows, |_| true, &pass)
+            judge("driver", "node", DEV, &rows, |_| true, &pass)
                 .1
                 .is_empty()
         );
         for engine in ENGINES {
-            assert!(rows[0].applies_in(engine, Some("optimized")));
+            assert!(rows[0].applies_in(engine, OPTIMIZED));
             assert!(
-                judge("driver", engine, Some("optimized"), &rows, |_| true, &crash)
+                judge("driver", engine, OPTIMIZED, &rows, |_| true, &crash)
                     .1
                     .is_empty()
             );
             assert_eq!(
-                judge("driver", engine, Some("optimized"), &rows, |_| true, &pass)
+                judge("driver", engine, OPTIMIZED, &rows, |_| true, &pass)
                     .1
                     .len(),
                 1
             );
         }
         assert_eq!(
-            judge("driver", "node", Some("dev"), &rows, |_| true, &crash)
+            judge("driver", "node", DEV, &rows, |_| true, &crash)
                 .1
                 .len(),
             1
         );
         let scoped =
             parse(&format!("{HEADER}\na.hd\t#9\tnode@optimized\twhy\n")).expect("scoped pin");
-        assert!(!scoped[0].applies_in("wasmtime", Some("optimized")));
+        assert!(!scoped[0].applies_in("wasmtime", OPTIMIZED));
         assert!(parse(&format!("{HEADER}\na.hd\t#9\t@unknown\twhy\n")).is_err());
+    }
+
+    #[test]
+    fn checked_pins_need_every_named_trait() {
+        let rows = parse(&format!(
+            "{HEADER}\na.hd\t#2508\tnode@checked\tleak\nb.hd\t#9\t@optimized+checked\twhy\n"
+        ))
+        .expect("checked pins parse");
+        let checked = |pipeline| Build {
+            pipeline: Some(pipeline),
+            checked: true,
+        };
+        assert!(rows[0].applies_in("node", checked("dev")));
+        assert!(rows[0].applies_in("node", checked("optimized")));
+        assert!(!rows[0].applies_in("node", DEV));
+        assert!(!rows[0].applies_in("wasmtime", checked("dev")));
+        assert!(rows[1].applies_in("wasmtime", checked("optimized")));
+        assert!(!rows[1].applies_in("node", checked("dev")));
+        assert!(!rows[1].applies_in("node", OPTIMIZED));
+        let leak = [Outcome {
+            path: "a.hd",
+            bucket: Some("fail:runtime-exit".to_owned()),
+        }];
+        let (summary, errors) = judge_selection("driver", "node", checked("dev"), &rows, &leak);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(summary.contains("on node, dev pipeline, checked: pass 0, known 1"));
+        assert_eq!(
+            judge_selection("driver", "node", DEV, &rows, &leak).1.len(),
+            1
+        );
+        for bad in ["@checked+checked", "@dev+optimized", "node@", "@checked+"] {
+            assert!(
+                parse(&format!("{HEADER}\na.hd\t#9\t{bad}\twhy\n")).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]
@@ -307,31 +386,45 @@ mod tests {
                 bucket: None,
             },
         ];
-        let (summary, errors) = judge("driver", "node", None, &rows, |_| true, &outcomes);
-        assert!(errors.is_empty(), "{errors:?}");
-        assert!(summary.contains(
-            "driver conformance on node: pass 1, known 1, fail 0, unsupported 0, total 2"
-        ));
-        let (summary, _) = judge(
+        let (summary, errors) = judge(
             "driver",
             "node",
-            Some("optimized"),
+            Build::default(),
             &rows,
             |_| true,
             &outcomes,
         );
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(summary.contains(
+            "driver conformance on node: pass 1, known 1, fail 0, unsupported 0, total 2"
+        ));
+        let (summary, _) = judge("driver", "node", OPTIMIZED, &rows, |_| true, &outcomes);
         assert!(summary.contains("driver conformance on node, optimized pipeline: pass 1"));
-        let (_, errors) = judge("driver", "wasmtime", None, &rows, |_| true, &outcomes);
+        let (_, errors) = judge(
+            "driver",
+            "wasmtime",
+            Build::default(),
+            &rows,
+            |_| true,
+            &outcomes,
+        );
         assert_eq!(
             errors,
             ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"]
         );
-        let (_, errors) = judge("driver", "node", None, &rows, |_| true, &outcomes[1..]);
+        let (_, errors) = judge(
+            "driver",
+            "node",
+            Build::default(),
+            &rows,
+            |_| true,
+            &outcomes[1..],
+        );
         assert_eq!(
             errors,
             ["a.hd: no such driver case: remove its row from KNOWN_FAILURES.tsv"]
         );
-        let (_, errors) = judge("driver", "node", None, &[], |_| true, &outcomes);
+        let (_, errors) = judge("driver", "node", Build::default(), &[], |_| true, &outcomes);
         assert_eq!(
             errors,
             ["a.hd: unsupported:Link: fix it or list it in KNOWN_FAILURES.tsv with its issue"]
@@ -345,7 +438,7 @@ mod tests {
                 path: "selected.hd",
                 bucket: bucket.map(str::to_owned),
             }];
-            let (_, errors) = judge_selection("driver", "node", None, &[], &outcomes);
+            let (_, errors) = judge_selection("driver", "node", Build::default(), &[], &outcomes);
             assert_eq!(
                 errors.is_empty(),
                 bucket.is_none(),
@@ -361,22 +454,24 @@ mod tests {
             path: "b.hd",
             bucket: Some("fail:trap".to_owned()),
         }];
-        let (summary, errors) = judge_selection("driver", "wasmtime", None, &known, &outcomes);
+        let (summary, errors) =
+            judge_selection("driver", "wasmtime", Build::default(), &known, &outcomes);
         assert!(errors.is_empty(), "{errors:?}");
         assert!(summary.contains("pass 0, known 1, fail 0, unsupported 0, total 1"));
-        let (_, errors) = judge_selection("driver", "node", None, &known, &outcomes);
+        let (_, errors) = judge_selection("driver", "node", Build::default(), &known, &outcomes);
         assert_eq!(
             errors.len(),
             1,
             "an engine-specific row does not hide another engine's failure"
         );
         outcomes[0].bucket = None;
-        let (_, errors) = judge_selection("driver", "wasmtime", None, &known, &outcomes);
+        let (_, errors) =
+            judge_selection("driver", "wasmtime", Build::default(), &known, &outcomes);
         assert_eq!(
             errors,
             ["b.hd passes now: remove its row from KNOWN_FAILURES.tsv"]
         );
-        let (_, errors) = judge_selection("driver", "node", None, &known, &outcomes);
+        let (_, errors) = judge_selection("driver", "node", Build::default(), &known, &outcomes);
         assert!(
             errors.is_empty(),
             "unselected known rows do not make missing-case errors"
