@@ -147,7 +147,7 @@ impl Graph {
                                 }
                             }
                         }
-                        Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => {
+                        Tag::SwitchTag | Tag::SwitchInt => {
                             let children: Vec<_> = super::cases(b, w).collect();
                             graph.branches(b, x, &children);
                             for child in children.into_iter().rev() {

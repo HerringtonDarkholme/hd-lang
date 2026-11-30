@@ -365,7 +365,7 @@ impl Values {
                         }
                     }
                 }
-                Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => {
+                Tag::SwitchTag | Tag::SwitchInt => {
                     let selected = out.switched_with(body, i, visit);
                     arms.decide(i, selected);
                     if let Some(block) = selected {
@@ -485,7 +485,7 @@ impl Values {
         let rec = body.record(body.data[i][1]);
         let key = match (body.tags[i], self.word(body, body.data[i][0])?) {
             (Tag::SwitchTag, Value::Variant(tag)) => tag,
-            (Tag::SwitchInt | Tag::SwitchChar, Value::Scalar(bits)) => {
+            (Tag::SwitchInt, Value::Scalar(bits)) => {
                 u32::try_from(bits & u64::from(u32::MAX)).ok()?
             }
             _ => return None,
@@ -521,7 +521,7 @@ impl Values {
                 Tag::Block => {}
                 Tag::Read if self.pure[i] & PURE != 0 || self.val[i].is_some() => {}
                 Tag::ToArm => return a,
-                Tag::If | Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => {
+                Tag::If | Tag::SwitchTag | Tag::SwitchInt => {
                     return self.decision[i];
                 }
                 // Scalar folding can leave pure operations and identity
@@ -572,11 +572,9 @@ impl Arms {
             }
             // A switch's odd record words and its final default are
             // successors; an If or Match lists blocks directly.
-            let switch = matches!(tag, Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar);
+            let switch = matches!(tag, Tag::SwitchTag | Tag::SwitchInt);
             let arms = match tag {
-                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => {
-                    body.record(b)
-                }
+                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt => body.record(b),
                 _ => &[],
             };
             for (j, &k) in arms.iter().enumerate() {
@@ -873,7 +871,7 @@ pub fn local_only(body: &Body, quiet: &dyn Fn(&Body, usize) -> bool) -> bool {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
+
             | Tag::Unreachable
             | Tag::Read
             | Tag::Ref
@@ -945,7 +943,7 @@ fn reachable_given_with(
     let values = Values::compute(body, &[], calls);
     let chosen = |i: usize| match body.tags[i] {
         Tag::If | Tag::Match => values.chosen(body, i),
-        Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => values.switched(body, i),
+        Tag::SwitchTag | Tag::SwitchInt => values.switched(body, i),
         _ => None,
     };
     let mut finishes = vec![true; body.len()];
@@ -1029,10 +1027,7 @@ fn reachable_given_with(
             work.extend_from_slice(body.record(b));
             continue;
         }
-        if matches!(
-            body.tags[i],
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr
-        ) {
+        if matches!(body.tags[i], Tag::SwitchTag | Tag::SwitchInt) {
             work.push(a);
             work.extend(switch_blocks(body, b));
             continue;
@@ -1220,10 +1215,7 @@ fn mark(body: &Body, root: u32) -> Vec<bool> {
             work.push(a);
             continue;
         }
-        if matches!(
-            body.tags[i],
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr
-        ) {
+        if matches!(body.tags[i], Tag::SwitchTag | Tag::SwitchInt) {
             work.extend(switch_blocks(body, b));
             work.push(a);
             continue;
@@ -2090,7 +2082,7 @@ mod tests {
                 .tags
                 .iter()
                 .enumerate()
-                .filter(|(_, tag)| matches!(tag, Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar))
+                .filter(|(_, tag)| matches!(tag, Tag::SwitchTag | Tag::SwitchInt))
                 .map(|(i, _)| body.record(body.data[i][1]).len() / 2)
                 .sum();
             assert!(

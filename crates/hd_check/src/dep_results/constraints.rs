@@ -10,10 +10,10 @@ use hd_types::AdtId;
 use hd_types::{Ty, TyData};
 
 use super::{
-    ANON, ANY, BOX_MSG, CallSig, DepSig, ELEM_MSG, FIELD_MSG, FN_PARAM_MSG, HELD_MSG, HOST_MSG,
-    Inputs, LITERAL, Layout, Layouts, NO_SOURCE, Origin, PATH, PROOF_MSG, PROVIDER_MSG, RunLoans,
-    STATIC, STATIC_MSG, STORE_FN_MSG, Set, Var, Verdicts, call_arg_ty, closure_allows,
-    intrinsic_ops, local_ref, referent, returned, scoped_uses, site, source_arg, w,
+    ANON, ANY, BOX_MSG, CallSig, DepSig, ELEM_MSG, FIELD_MSG, FN_PARAM_MSG, HELD_MSG, Inputs,
+    LITERAL, Layout, Layouts, NO_SOURCE, Origin, PATH, PROOF_MSG, PROVIDER_MSG, RunLoans, STATIC,
+    STATIC_MSG, STORE_FN_MSG, Set, Var, Verdicts, call_arg_ty, closure_allows, intrinsic_ops,
+    local_ref, referent, returned, scoped_uses, site, source_arg, w,
 };
 use crate::local_refs::{capturing_field, holds_local_ref};
 use crate::regions::{Category, Constraints, Edge, Loan, Region, RegionTable, Solution};
@@ -1184,7 +1184,7 @@ impl Gen<'_, '_> {
             Tag::With | Tag::ContextNew => {
                 parts(&|w| w == Word::Provider, Category::Provider, true);
             }
-            Tag::CallHost => parts(&|w| matches!(w, Word::Value(_)), Category::HostCall, true),
+
             Tag::ItemRef
             | Tag::ProviderGet
             | Tag::Hole
@@ -1194,7 +1194,6 @@ impl Gen<'_, '_> {
             | Tag::Or
             | Tag::Call
             | Tag::CallValue
-            | Tag::CallDyn
             | Tag::Is
             | Tag::DefaultCall
             | Tag::Coerce
@@ -1213,7 +1212,6 @@ impl Gen<'_, '_> {
             | Tag::FlagSet
             | Tag::FlagClear
             | Tag::Box
-            | Tag::ContextFor
             | Tag::Block
             | Tag::Scope
             | Tag::Defer
@@ -1226,8 +1224,6 @@ impl Gen<'_, '_> {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
             | Tag::Guard
             | Tag::ToArm
             | Tag::LoanEnd
@@ -1589,7 +1585,7 @@ impl Gen<'_, '_> {
                     }
                 }
             },
-            Tag::Call | Tag::Await | Tag::CallDyn | Tag::CallValue => {
+            Tag::Call | Tag::Await | Tag::CallValue => {
                 let s = self.s;
                 if let Some(sig) = s.calls.get(&i) {
                     self.call(sig, &me);
@@ -2333,12 +2329,11 @@ fn message(cat: Category, tag: Tag) -> &'static str {
         (Category::Held, _) => HELD_MSG,
         (Category::Box, _) => BOX_MSG,
         (Category::Provider, _) => PROVIDER_MSG,
-        (Category::HostCall, _) => HOST_MSG,
         (Category::StaticParam, _) => STATIC_MSG,
         (Category::StaticProof, _) => PROOF_MSG,
         (Category::FieldCapture, Tag::Store) => STORE_FN_MSG,
         (Category::FieldCapture, Tag::Intrinsic) => ELEM_MSG,
-        (Category::FieldCapture, Tag::Call | Tag::Await | Tag::CallDyn | Tag::CallValue)
+        (Category::FieldCapture, Tag::Call | Tag::Await | Tag::CallValue)
         | (Category::Forward, _) => FN_PARAM_MSG,
         _ => FIELD_MSG,
     }

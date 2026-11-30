@@ -682,9 +682,7 @@ pub(crate) fn owner_takes_tail(b: &Body, owner: u32, blk: u32) -> bool {
         | Tag::And
         | Tag::Or
         | Tag::SwitchTag
-        | Tag::SwitchInt
-        | Tag::SwitchChar
-        | Tag::SwitchStr => true,
+        | Tag::SwitchInt => true,
         Tag::Match => b.record(w).first() != Some(&blk),
         Tag::Scope => a == blk,
         Tag::Guard => a == blk,
@@ -2021,13 +2019,11 @@ fn write_at(
         // The range-only query supplies its own conservative call policy.
         Tag::Call => Callee::from_words(b.record(a)).is_none_or(|callee| may_write(&callee)),
         Tag::CallValue
-        | Tag::CallHost
         | Tag::DefaultCall
         | Tag::Hook
         | Tag::ProviderGet
         | Tag::With
-        | Tag::ContextNew
-        | Tag::ContextFor => true,
+        | Tag::ContextNew => true,
         t => crate::ir::is_suspension(t),
     }
 }

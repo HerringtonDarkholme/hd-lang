@@ -2938,7 +2938,7 @@ nested proof only in the memo, for `FailInfo`.
 | --- | --- | --- |
 | a trait method call with a known self type or a bound | `Call` with a `TraitMethod` callee | the choice: `Impl`, `Bound`, `TraitValue` or `Builtin` (`ChoiceKind`) |
 | a conversion to a trait value reference | `Coerce` of kind `RefToTraitValue` (or `Supertrait` from a child trait value) inside the new reference's `get` (`dynref.rs`) | the source and trait value types; the record holds no evidence word |
-| a call through a trait value | `CallDyn` | none: its method-level bounds are proven at the call and reach the erased body through the type witness (section 9.2) |
+| a call through a trait value | `Call` or `Await`, with a trait-method callee | none: its method-level bounds are proven at the call and reach the erased body through the type witness (section 9.2) |
 
 A tuple template instance is an `Impl` choice and needs none of its own.
 

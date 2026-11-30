@@ -2719,7 +2719,7 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::Br(d));
             }
             Tag::SwitchTag if self.switch_to_arms(i, a)? => {}
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => {
+            Tag::SwitchTag | Tag::SwitchInt => {
                 // Explicit cases precede one default. Scalar switches
                 // currently have one case; enum decisions can have many.
                 let r = self.rec(bw);
@@ -2879,9 +2879,8 @@ impl Em<'_, '_, '_> {
                 self.close();
             }
             tag => {
-                // ruled out: checked TIR has no Hole/Poison, CallDyn,
-                // CallHost, ContextFor, FlagSet/FlagClear or SwitchStr
-                // producer. items excludes structural Block instructions;
+                // ruled out: checked TIR has no Hole/Poison or remaining
+                // FlagSet/FlagClear producer. items excludes structural Block instructions;
                 // lower a block through its owner even if passed directly.
                 // CopyStruct expands before ownership: checked updates target
                 // structs and aggregate sources are instruction values, while

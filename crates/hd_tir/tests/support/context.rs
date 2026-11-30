@@ -14,9 +14,6 @@ pub trait VerifyCx {
     /// The sealed trait whose rows the compiler-supplied implementation
     /// `index` (a `BuiltinImpl` as `u32`) answers (invariant 13).
     fn builtin_trait(&self, index: u32) -> Option<DefId>;
-    /// How many method-level bounds trait method `method` has
-    /// (invariant 17).
-    fn method_bounds(&self, method: DefId) -> Option<u32>;
     /// The number of keys in a closed callee row (invariant 8). A packet
     /// may name fewer: identity keys retain exact-key lookup.
     fn row_keys(&self, callee: &Callee) -> Option<u32>;
@@ -26,10 +23,9 @@ pub trait VerifyCx {
 /// - 8: no more projected provider pairs than keys in a closed callee row,
 ///   and no invalid provider kinds after `finish`;
 /// - 11: a `SwitchTag` with no default has a case for every variant, and
-///   `SwitchInt`, `SwitchChar` and `SwitchStr` have a default;
+///   `SwitchInt` has a default;
 /// - 13: a `Builtin` choice that names a `BuiltinImpl` (its value is the
 ///   impl plus one) names one of the callee's trait;
-/// - 17: a `CallDyn` has one evidence operand per method-level bound.
 pub fn verify_in(b: &Body, cx: &dyn VerifyCx) -> Vec<VerifyError> {
     let mut errs = verify_checked(b);
     let ty_of = |v: u32| {
@@ -87,16 +83,7 @@ pub fn verify_in(b: &Body, cx: &dyn VerifyCx) -> Vec<VerifyError> {
                     err(8, format!("{} provider pairs for {n} row keys", len / 2));
                 }
             }
-            Tag::CallDyn => {
-                // `[method, type arguments, evidence count, evidence...,
-                // arguments, providers]`.
-                if let [method, _, count, ..] = *b.record(w)
-                    && let Some(n) = cx.method_bounds(DefId::from_raw(method))
-                    && n != count
-                {
-                    err(17, format!("{count} evidence operands for {n} bounds"));
-                }
-            }
+
             _ => {}
         }
     }

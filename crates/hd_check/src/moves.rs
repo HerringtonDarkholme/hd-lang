@@ -512,9 +512,7 @@ impl Forward for Walk<'_> {
             | Tag::Or
             | Tag::Call
             | Tag::CallValue
-            | Tag::CallDyn
             | Tag::Is
-            | Tag::CallHost
             | Tag::Intrinsic
             | Tag::DefaultCall
             | Tag::Coerce
@@ -539,7 +537,6 @@ impl Forward for Walk<'_> {
             | Tag::Box
             | Tag::With
             | Tag::ContextNew
-            | Tag::ContextFor
             | Tag::Block
             | Tag::Scope
             | Tag::Defer
@@ -552,8 +549,6 @@ impl Forward for Walk<'_> {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
             | Tag::Guard
             | Tag::ToArm
             | Tag::LoanEnd
@@ -1199,9 +1194,6 @@ impl Ck<'_, '_> {
                 None => None,
             },
             // A dynamic call's arguments follow its receiver.
-            Tag::CallDyn => (b.record(b.data[i][1]).first())
-                .and_then(|&m| sig(hd_base::DefId::from_raw(m)))
-                .map(|ps: Vec<Ty>| ps.into_iter().skip(1).collect()),
             Tag::CallValue => match b.ty.get(b.data[i][0] as usize).map(|&t| pool.get(t)) {
                 Some(TyData::Fn { params, .. }) => Some(pool.list_items(params).to_vec()),
                 _ => None,

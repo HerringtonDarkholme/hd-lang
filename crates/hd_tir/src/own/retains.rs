@@ -195,14 +195,11 @@ fn returned_ends_with(
                 Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| cx.may_write(&c))
             }
             Tag::CallValue
-            | Tag::CallHost
-            | Tag::CallDyn
             | Tag::DefaultCall
             | Tag::Hook
             | Tag::ProviderGet
             | Tag::With
-            | Tag::ContextNew
-            | Tag::ContextFor => true,
+            | Tag::ContextNew => true,
             Tag::Intrinsic => {
                 matches!(
                     crate::ir::IntrinsicOp::from_u32(b.data[i][0]),
