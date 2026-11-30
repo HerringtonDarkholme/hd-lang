@@ -1,6 +1,7 @@
 # SIMD, The hd Way
 
-Status: proposal, 2026-11-30, revised the same day for two external reviews;
+Status: proposal, 2026-11-30, revised the same day for three external
+reviews and a second pass over the first revision;
 domain: `std.simd` (stdlib tier), plus two std-only compiler-known types,
 sealed lane traits and one TIR operation family (language tier and
 compiler); **not accepted**. It answers #875's 2026-11-28 direction and the
@@ -19,14 +20,17 @@ to handle future native backend". Records under review:
   Rust's `std::simd` and Zig's `@Vector(N, T)`. `N` is a power of two from
   1 to 64, as Rust's `SupportedLaneCount`, and is the same on every target.
 - **Integer lanes first.** Floats come second, with rules that give the
-  same bits on every target, written down now.
-- **Ordinary operators plus named operations.** `+ - * / & | ^ ~ << >>` and
-  unary `-` work lane-wise. Compares, `splat`, `reduce_*`, `swizzle_dyn`
+  same results on every target, written down now.
+- **Ordinary operators plus named operations.** `+ - * / & | ^ ~ << >>` work
+  lane-wise, and unary `-` on signed and float lanes. Compares, `splat`, `reduce_*`, `swizzle_dyn`
   and `select` use Rust's names; `lookup16` is the byte-table lookup that
   hex, base64, UTF-8 and byte sets need.
+- **Memory is a `UniqList` or a string.** Loads and stores take a
+  `UniqList`; loads also read a string. Moving data in from a `List` is the
+  collection API's job, with two proposed additions.
 - **Defined everywhere.** A small set of operations are intrinsics with an
-  hd reference body; the rest is hd over them. A shared TIR pass splits or
-  scalarizes what a target lacks, with hd's semantics; backends only lower.
+  hd reference body; the rest is hd over them. A shared TIR pass makes hd's
+  semantics explicit for each target; backends only lower and split.
 - **Std goes first.** The #428 scans move from `crates/hd_wasm/src/scan.rs`
   into std hd code on `Simd`, each gated on hd benchmarks, and the 951-line
   helper file goes.
@@ -58,21 +62,23 @@ that folder.
 
 ## Answers To Review
 
-Two external reviews, pasted by the owner on 2026-11-30, gave 23 points
-(PR #2516's comments: 1–11 from the first, 12–23 from the second). All 23
-are taken.
+Three external reviews, pasted by the owner on 2026-11-30, gave the points
+below (PR #2516's comments): 1–11 from the first, 12–23 from the second,
+24–33 from a second pass over the revision, and 34–47 from the third, of
+da04236. All are taken, under the owner's 2026-11-30 rule that SIMD memory
+operations take a `UniqList` or a string and nothing else.
 
 | # | Point | What changed | Where |
 | --- | --- | --- | --- |
 | 1 | `N` a power of two, 1 to 64 | `simd-lane-count` otherwise; `Simd[i32, 24]` and `Simd[u8, 4096]` are now errors | [Types](#how-it-works), Q1, Appendix A |
 | 2 | Integer lanes first; exact float rules | Floats are stage two, with reduction order, NaN and ±0, no FMA or reassociation, saturating casts | [Floats](#floats-stage-two), Q10 |
 | 3 | Cross-lane operations under splitting | One semantic expansion per operation; lowering per backend | [Splitting](#cross-lane-operations-under-splitting) |
-| 4 | `store` and copy-on-write | Owner, 2026-11-30: stores write into `UniqList`, which has one owner, so no copy-on-write is involved; loads still read a `List` or a string | [Memory](#memory-and-safety) |
+| 4 | `store` and copy-on-write | Owner, 2026-11-30: SIMD has no copy-on-write anywhere. Loads and stores take a `UniqList`, loads also read a string, and no SIMD operation takes a `List` | [Memory](#memory-and-safety) |
 | 5 | Sealed `IntLane` / `FloatLane` | Bit operations, shifts and saturation need `IntLane` | [Types](#how-it-works), simd.hd |
 | 6 | `bitcast` equal width, little-endian | Lane `i` at byte `i * size_of(T)` on every target | [Memory](#memory-and-safety), Q7 |
 | 7 | Overflow-safe bounds check | `at <= len && N <= len - at` | [Memory](#memory-and-safety) |
 | 8 | Memory layout apart from registers | Size, alignment and placement fixed for both types | [Layout](#memory-layout) |
-| 9 | Minimal intrinsic vocabulary | 25 vector operations plus lane-wise `Prim`; `count`, `set_lanes`, `reverse` and others are hd | [Vocabulary](#the-intrinsic-vocabulary) |
+| 9 | Minimal intrinsic vocabulary | 28 vector operations plus lane-wise `Prim` (rows 24, 25); `from_fn`, `load_or`, `shuffle_dyn`, `store_select` and others are hd | [Vocabulary](#the-intrinsic-vocabulary) |
 | 10 | `/`, unary `-`, `dot_pairs`, partial store | Added; `dot` renamed; the partial store is `store_select` | simd.hd, `scale_down` |
 | 11 | Gate on hd end-to-end benchmarks | Short and long inputs; early, late and absent matches | [Stages](#appendix-e-details), Q8 |
 | 12 | `lookup16`; price the full-width swizzle | Added and probed; `swizzle_dyn` above 16 bytes priced per target | [Vocabulary](#the-intrinsic-vocabulary), Appendix D |
@@ -87,6 +93,30 @@ are taken.
 | 21 | Gates against hd's scalar code | Stages 5 and 6 compare with the hd code they replace | [Stages](#appendix-e-details) |
 | 22 | `bytes_at` public | Proposed `string::byte_at`; `find_all` uses it | simd.hd `byte_at` |
 | 23 | `swap_words`; `to_bitmask` | The example is `mix_words` with a true comment; `to_bitmask` for every `N` | examples.hd, simd.hd |
+| 24 | `count`, `set_lanes` called cheap on NEON | Both are `VecOp`s now. `count`: `neg`, `addv`, a move, 3 after the compare (LLVM's form: 22). `set_lanes`: `shrn`, a move, an `and`, 3; then `ctz >> 2` per lane | [Masks](#memory-and-safety), Appendix D |
+| 25 | `reverse`, `interleave` relied on folding | Each is a `VecOp` whose indices the backend makes from `N`; `shuffle_fixed` is gone, so no std body depends on a fold | [Vocabulary](#the-intrinsic-vocabulary) |
+| 26 | Q10 misdescribed the scalar rule | Scalar `min`/`max` are symmetric; `simd_min`/`simd_max` follow them, with `-0.0` below `0.0`, which the scalar rule leaves open; Q10 proposes that order for both | [Floats](#floats-stage-two), Q10 |
+| 27 | `reduce_min` and NaN position | Independent of position: `[1, 2, 3, NaN]` and `[NaN, 1, 2, 3]` both give 1 | [Floats](#floats-stage-two) |
+| 28 | Re-price the x86 fix-up | Probed: 6 on x86-64-v2, v3 and v4; 5 on Wasm and NEON | [Fix-ups](#what-a-target-lacks) |
+| 29 | Unary `-` on unsigned lanes | `Neg` needs the sealed `SignedLane` (`i8` to `i64`, `f32`, `f64`), as `expr.arith.unary-minus` | simd.hd |
+| 30 | `swizzle_dyn` on lanes wider than `u8` | Lane indices become byte indices, clamped to `N` first so out of range stays zero: 4 more per piece | [Splitting](#cross-lane-operations-under-splitting), [Fix-ups](#what-a-target-lacks) |
+| 31 | `cast_mask` between widths | Sign-extend or signed pack, one instruction per result piece; none in AVX-512 `k` registers | [Splitting](#cross-lane-operations-under-splitting), Appendix D |
+| 32 | Pad identities for min and max | `T::MAX` and `T::MIN` for integers; NaN for floats, since `+inf` would turn an all-NaN minimum into `+inf` | [Widths](#widths-and-padding) |
+| 33 | Three nits | The 384-bit sentence replaced; `hex_encode` stores full blocks; Appendix B says Zig has no dynamic shuffle | [Widths](#widths-and-padding), examples.hd |
+| 34 | `UniqList` conversions copy | Proposed `UniqList::filled` and a consuming `into_list`; a zero-copy `into_list` needs the room to carry the list prefix (question 11) | [Collection additions](#collection-additions) |
+| 35 | Loads from `UniqList` | Owner, 2026-11-30: loads and stores take `UniqList` only; every `List` load is gone; `brighten_in_place` added; `Span[T, 'a]` noted as a later source | [Memory](#memory-and-safety), examples.hd |
+| 36 | Inactive lanes | One invariant, and a rule for each operation that could break it; `Simd[i32, 2]` division never tests a pad lane | [Widths](#widths-and-padding) |
+| 37 | NaN bits | Arithmetic NaNs follow the scalar rule; operations that move bits keep them exactly | [Floats](#floats-stage-two) |
+| 38 | Legalization by operation, type and shape | `simd_legalize` is the semantic part; physical splitting is the backend's: Wasm splits, LLVM keeps wide vectors | [Fix-ups](#what-a-target-lacks) |
+| 39 | No blanket inlining | Intrinsics lower directly; small wrappers inline; large bodies follow the inliner | Appendix E |
+| 40 | `dot_pairs` overflow | Wraps: four lanes of -32768 give -2147483648 | simd.hd |
+| 41 | `widen` from `u8` to `i16` | Name kept: every byte value fits `i16`, so no sign is chosen | simd.hd |
+| 42 | `from_list` body | Written: a length check, then a lane loop | simd.hd |
+| 43 | Integer `/` on negatives | Truncates toward zero: `-7 / 2` is `-3` | [Memory](#memory-and-safety) |
+| 44 | `to_bitmask` cost | Priced per 128 bits and per split width on every target | [Splitting](#cross-lane-operations-under-splitting), Appendix D |
+| 45 | `Eq`, `Debug`, `Hash` | `Eq` (every lane) and `Debug` now; `Hash` and serialization deferred | simd.hd, Appendix E |
+| 46 | Overflow-safe loop bounds | `size - at >= 16` throughout | examples.hd |
+| 47 | Tests | Eleven named cases, and reference bodies against independent scalar oracles | [Stages](#appendix-e-details) |
 
 ## Open Questions
 
@@ -102,7 +132,8 @@ Argued with options and examples in
 7. `bitcast` between different sizes is an error. **Recommended.**
 8. Move the #428 scans into std on `Simd` and delete `scan.rs`, each gated on hd benchmarks, short strings included. **Recommended.**
 9. x86-64 native baseline: x86-64-v2. **Recommended.** (new)
-10. Float `simd_min` and `simd_max`: the scalar `min` and `max` rule, lane by lane. **Recommended.** (new)
+10. Float `simd_min` and `simd_max`: the scalar rule lane by lane, with `-0.0` below `0.0`, and the scalar rule narrowed to that order too. **Recommended.** (new)
+11. Collection additions `UniqList::filled` and a zero-copy `into_list`, with 16 bytes more per `UniqList` room. **Recommended.** (new)
 
 ## Problems It Solves
 
@@ -135,15 +166,19 @@ becomes known: at the type, or at the instantiation of generic code. The
 cap is Rust's, and it keeps a shuffle index in a `u8`, a mask in a `u64`,
 and code size linear in a small bound. `T` is a `Lane`, sealed, with two
 sealed parts: `IntLane` (`i8` to `u64`) and `FloatLane` (`f32`, `f64`). Bit
-operations, shifts and saturating arithmetic exist for `IntLane` only.
+operations, shifts and saturating arithmetic exist for `IntLane` only. A
+third sealed trait, `SignedLane` (`i8` to `i64`, `f32`, `f64`), bounds unary
+`-`, which unsigned scalars refuse too
+([`expr.arith.unary-minus`](../../spec/lang/05-expressions.md#r-expr.arith.unary-minus)).
 `Mask[T, N]` is one `bool` per lane. Both are values, copied like a number,
-and std-only compiler-known types.
+and std-only compiler-known types. Both implement `Eq`, every lane equal,
+and `Debug`; `Hash` and serialization wait for a use.
 
 | Group | Operations |
 | --- | --- |
 | Make | `splat`, `from_fn`, `from_list` (a constant literal becomes a vector constant), `lanes` |
-| Memory | `load`, `load_or`, `store`, `store_select`; `load_str`, `load_str_or` for a string's bytes |
-| Lane-wise | `+ - * /`, unary `-`, `simd_min`, `simd_max`, `cast[U]`; for `IntLane`: `& \| ^ ~ << >>`, `saturating_add`, `saturating_sub` |
+| Memory | `load`, `load_or`, `store`, `store_select` on a `UniqList`; `load_str`, `load_str_or` for a string's bytes |
+| Lane-wise | `+ - * /`, `simd_min`, `simd_max`, `cast[U]`; unary `-` for `SignedLane`; for `IntLane`: `& \| ^ ~ << >>`, `saturating_add`, `saturating_sub` |
 | Compare | `simd_eq`, `simd_ne`, `simd_lt`, `simd_le`, `simd_gt`, `simd_ge`, giving a `Mask` |
 | Across lanes | `reduce_sum`, `reduce_min`, `reduce_max`, `reverse`, `interleave`, `lookup16`, `swizzle_dyn`, `shuffle_dyn`, `bitcast` |
 | Mask | `any`, `all`, `count`, `first_set`, `set_lanes`, `test`, `select`, `first_n`, `cast_mask`, `& \| ~`, `to_bitmask` |
@@ -175,26 +210,34 @@ No operation has undefined behavior.
 
 - **Bounds.** `load`, `load_str` and `store` check
   `at <= len && N <= len - at` once per vector, which cannot overflow, and
-  panic `index-out-of-bounds`. `lane(i)` and `test(i)` check `i < N`; the
-  check folds away for a constant `i`.
-- **Writes go to a `UniqList`** (owner, 2026-11-30). `store(self, items:
-  &mut UniqList[T], at)` is the element stores `items[at + i] =
-  self.lane(i)` as one write: the bounds check, then one vector store at
-  the element address. A `UniqList` has one owner
-  ([`std-collections.uniq-list.type`](../../spec/std/collections.md#r-std-collections.uniq-list.type)),
-  so no copy-on-write test is involved and no other value can see the
-  write. A kernel that returns a `List` or a string builds its output in a
-  `UniqList` and converts once (`to_list`). `store_select(self, items, at,
-  enable)` writes the enabled lanes that fall inside the list and never
-  panics. Loads read a `List`, a `UniqList` or a string: reading a shared
-  buffer needs no copy. `load_or` fills lanes past the end and never
-  panics.
+  panic `index-out-of-bounds`. `load_or`, `load_str_or` and `store_select`
+  never panic, `at = usize::MAX` included. `lane(i)` and `test(i)` check
+  `i < N`; the check folds away for a constant `i`.
+- **Memory is a `UniqList` or a string** (owner, 2026-11-30). `load` and
+  `load_or` take `&UniqList[T]`; `store` and `store_select` take
+  `&mut UniqList[T]`; `load_str` and `load_str_or` read a string. A
+  `UniqList` has one owner
+  ([`std-collections.uniq-list.type`](../../spec/std/collections.md#r-std-collections.uniq-list.type))
+  and a string never changes, so a load or a store is the bounds check and
+  one vector access at the element address. `store(self, items, at)` is the
+  element stores `items[at + i] = self.lane(i)` as one write.
+  `store_select(self, items, at, enable)` writes the enabled lanes that
+  fall inside the list. One `UniqList` can be read and written in place
+  (`brighten_in_place`). No SIMD memory operation takes a `List`; only the
+  constructor `from_list` takes one, mostly a literal of constants. A
+  kernel handed a `List` converts it once, before any SIMD call, with the
+  collection API
+  ([Collection Additions](#collection-additions)). A borrowed
+  `Span[T, 'a]` (`std.collections`, from `list.span()`) could later be the
+  one load source for every contiguous collection; this design does not
+  adopt it.
 - **Shifts.** A count is taken modulo the lane width, as Rust masks it. A
   scalar shift in a debug build panics `invalid-shift` instead
   ([`types.arith.shift-count.debug`](../../spec/lang/04-type-system.md#r-types.arith.shift-count.debug));
   lanes follow question 4.
-- **Division.** Integer `/` panics `integer-division-by-zero` when a lane of
-  the divisor is zero; `MIN / -1` wraps.
+- **Division.** Integer `/` truncates toward zero, as scalar `/`: `-7 / 2`
+  and `7 / -2` are both `-3`. It panics `integer-division-by-zero` when a
+  live lane of the divisor is zero; `MIN / -1` wraps.
 - **Indices.** A `lookup16`, `swizzle_dyn` or `shuffle_dyn` index past the
   table gives a zero lane, as Wasm's `i8x16.swizzle` and NEON's `tbl` do.
 - **`bitcast`.** Source and result have the same total size, else
@@ -208,48 +251,74 @@ loaded again, with `Mask::first_n` removing lanes already seen, as
 the probe shows sixteen `v128.load8_lane`. So `load_or` is one full load
 when `N` items remain and a lane copy once at the end.
 
-**Portable masks.** A mask-to-bits is one instruction on Wasm and x86, and
-seven more after the compare on NEON. The API leads with `first_set`,
-`any`, `count` and `set_lanes`. NEON's `first_set` is `shrn` to a
-4-bit-per-lane word, then `ctz / 4`. `to_bitmask` exists for every `N`,
-priced in its doc line; bits from `N` up are zero.
+**Portable masks.** A mask-to-bits is one instruction per 128 bits on Wasm
+and x86, and five after the compare on NEON (`and`, three `addp`, a move).
+The mask operations a loop calls most are their own `VecOp`s and skip it on
+NEON (probes): `first_set` is `shrn` to a 4-bit-per-lane word, a move,
+`rbit`, `clz` and a shift, 5; `count` negates the lanes to 0 or 1 and adds
+them with `addv`, 3 with the move (LLVM's form of
+`to_bitmask().count_ones()` is 22); `set_lanes` is `shrn`, a move and an
+`and` with `0x8888…`, 3, then `ctz >> 2` per true lane. `any` and `all` are
+`umaxv` and `uminv`. `to_bitmask` exists for every `N`, priced in its doc
+line; bits from `N` up are zero.
 
 ### Widths And Padding
 
 `N` is fixed in the source; hd never picks it per target. A vector of
-`N * bits` is split into the target's largest native pieces; mixed widths
-are allowed, so 384 bits on AVX2 would be one `ymm` and one `xmm`. Padding
-happens only below the smallest native width: `Simd[u8, 4]` is one `v128`
-with 12 dead lanes. With `N` and the lane sizes powers of two, every vector
-of 128 bits or more splits evenly, so padding touches only vectors under
-128 bits. Dead lanes never reach a result: loads and stores move only the
-live bytes, and reductions, `any`, `all`, `first_set` and `to_bitmask` read
-only live lanes or pad with the identity (0, all ones, `-0.0`).
+`N * bits` is split into the target's largest native pieces. `N` and the
+lane sizes are powers of two, so the pieces are equal: `Simd[u8, 64]` is
+two `ymm` on AVX2 and four `v128` on Wasm. Padding happens only below the
+smallest native width: `Simd[u8, 4]` is one `v128` with 12 dead lanes.
 `Simd[u8, 32]` is one `vpaddb ymm` on AVX2 and two `i8x16.add` on Wasm,
 SSE2 and NEON (probes). On SVE hardware, fixed vectors lower to NEON: the
 probe with `+sve` emits the NEON code unchanged.
 
+**Inactive lanes.** A dead lane never contributes to an observable value,
+a panic, a memory access or an effect. Each operation that could break
+this has a rule:
+
+| Operation | Dead lanes |
+| --- | --- |
+| Integer `/` | Only live lanes divide. Scalarized, it never visits a dead lane; a vector divide gets 1 in the divisor's dead lanes. `Simd[i32, 2] / Simd[i32, 2]` on Wasm panics only for a zero in lane 0 or 1 |
+| `load`, `load_or`, `load_str`, `store`, `store_select` | Only the live bytes move: `Simd[u8, 4]` is `v128.load32_zero` and `v128.store32_lane` |
+| `cast` | Float to integer saturates and never traps; x86's floating-point status flags are not observable in hd |
+| `swizzle_dyn`, `shuffle_dyn` | An index of `N` or more gives zero, never a dead lane: on a padded vector, indices from `N` to 15 are first raised past 15 (`i8x16.gt_u`, `v128.or`: 2) |
+| Reductions | The tree over the live lanes. Where a target reduces a whole register at once (NEON's `addv`, `uminv`), dead lanes hold the identity: 0 for `+`, `T::MAX` for integer min, `T::MIN` for integer max, `-0.0` for float `+`, NaN for float min and max |
+| `any`, `all`, `first_set`, `count`, `set_lanes`, `to_bitmask` | Live lanes only: dead lanes are false, or true for `all`; bits from `N` up are zero |
+
+Float min and max pad with NaN, not `±inf`. Under the scalar rule one NaN
+gives the other input, so a NaN pad leaves every live lane as it is, while
+`+inf` would turn an all-NaN minimum into `+inf`. Dead lanes sit above the
+live ones and the tree folds upper halves into lower, so a pad is always
+the `other` operand, and an all-NaN result keeps a live lane's bits.
+
 ### Cross-Lane Operations Under Splitting
 
 When a target holds `Simd[T, N]` as `P` pieces of `K` lanes, `N = P * K`,
-`simd_legalize` rewrites each cross-lane operation into operations on
-pieces. The expansion is shared; each backend lowers the per-piece
-operations.
+each cross-lane operation means the expansion below. The Wasm backend
+splits by it, with one shared helper that any backend without its own
+legalizer uses. LLVM gets the whole vector and legalizes it itself; what
+LLVM would not keep, the reduction order and zero for an out-of-range
+index, is already explicit in TIR ([What A Target Lacks](#what-a-target-lacks)).
 
 | Operation | Expansion over pieces | Piece operations |
 | --- | --- | --- |
 | `lookup16` | piece `j` of the result is `lookup16(table, indices piece j)` | `P` |
 | `swizzle_dyn` | piece `j` is the `or` over source pieces `s` of the piece swizzle by `indices - s * K`; an index outside piece `s` gives zero | `P * P` swizzles, `P * P` subtracts, `P * (P - 1)` ors |
+| `swizzle_dyn`, lanes wider than `u8` | before each piece swizzle, lane indices become byte indices: clamped to `K` (`umin`), times `size_of(T)` (a shift), spread to each byte of the lane (a constant byte shuffle), plus `0, 1, …, size_of(T) - 1`. A clamped index lands at byte 16 or more, so out of range stays zero | 4 more per piece swizzle (probe, `u32 x 4`) |
 | `shuffle_dyn` | `swizzle_dyn` over the `2P` pieces of both inputs | `2 * P * P` swizzles |
-| fixed shuffle (`reverse`, `interleave`) | each result piece names its source pieces at compile time: `reverse` piece `j` is the reversed piece `P - 1 - j`; `interleave` piece `j` zips piece `j / 2` of both inputs | `P` to `2P` fixed shuffles |
+| `reverse`, `interleave` | `VecOp`s with indices made from `N`: `reverse` piece `j` is the reversed piece `P - 1 - j`; `interleave` piece `j` zips piece `j / 2` of both inputs | `P` to `2P` fixed shuffles |
 | `reduce_sum`, `reduce_min`, `reduce_max` | the halves tree: first `log2 P` steps combine whole pieces, `j` with `j + P / 2`; then the tree inside one piece | `P - 1` lane-wise ops, then `log2 K` steps |
 | `any`, `all` | `or` (or `and`) of the pieces, then one `any` (`all`) | `P - 1` plus one |
-| `to_bitmask`, `first_set` | piece `j`'s bits shifted left by `j * K` and combined; then `ctz` for `first_set` | `P` bitmasks, `P - 1` shifts and ors |
+| `to_bitmask`, `first_set` | piece `j`'s bits shifted left by `j * K` and combined; then `ctz` for `first_set`. On NEON the `and` and `addp` tree combines the pieces before the one move | `P` bitmasks, `P - 1` shifts and ors; NEON: 5, 6, 9 for 16, 32, 64 byte lanes |
+| `count` | the pieces' masks added lane-wise (each lane 0 or -1, so 64 lanes cannot overflow a byte), then the one-piece form; elsewhere each piece's bitmask, combined, then `popcnt` | `P - 1` adds, then 3 on NEON, 2 elsewhere |
+| `set_lanes` | one piece: NEON's `shrn` word; more: `to_bitmask`'s form, `shift` 0 | as `to_bitmask` |
 | `bitcast` | pieces split at the same byte offsets, so each piece is cast alone | none |
 | `cast` to a narrower lane | source pieces narrowed and packed pairwise | `P` packs |
+| `cast_mask` | twice the lane width: each piece sign-extended into two (`extend_*_s`, `pmovsx`, `sshll`); half: two pieces into one by a signed pack, exact since lanes are 0 or -1 (`narrow_*_s`, `packss*`, `uzp1`); 64 to 32 bits is a shuffle on Wasm and x86 | one per result piece per step; none with masks in AVX-512 `k` registers, one bit per lane at every width |
 
 The halves tree is the reference body's order too, so a float reduction
-gives the same bits split or whole. `swizzle_dyn` grows as `P * P`, which is
+gives the same result split or whole. `swizzle_dyn` grows as `P * P`, which is
 why `lookup16`, with its 16-byte table, is the lookup kernels use.
 
 ### The Intrinsic Vocabulary
@@ -261,9 +330,9 @@ body written in [simd.hd](simd/src/simd.hd).
 | Kind | Operations |
 | --- | --- |
 | `Vector` tag with no body: the memory form itself | `splat`, `lane`, `with_lane` |
-| Lane-wise, the existing `Prim` tag on vector operands | `+ - * /`, unary `-`, `& \| ^ ~ << >>`, six compares, `simd_min`, `simd_max`, `saturating_add`, `saturating_sub`, `cast`, `select`, mask `& \| ~` |
-| `Vector` tag, 22 more `VecOp`s | `load`, `load_str`, `store`, constant vectors, `lookup16`, `swizzle_dyn`, fixed shuffle (std-only), `bitcast`, `reduce_sum`, `reduce_min`, `reduce_max`, `any`, `all`, `first_set`, `to_bitmask`, `first_n`, mask `splat`, `test`, `cast_mask`, `sum_pairs` (two shapes), `widen`, `dot_pairs`; `lanes` is a constant |
-| hd over those | `from_fn`, `from_list` of a runtime list, `load_or`, `load_str_or`, `store_select`, `shuffle_dyn`, `reverse`, `interleave`, `count`, `set_lanes` and its iterator |
+| Lane-wise, the existing `Prim` tag on vector operands | `+ - * /`, unary `-` (signed lanes), `& \| ^ ~ << >>`, six compares, `simd_min`, `simd_max`, `saturating_add`, `saturating_sub`, `cast`, `select`, mask `& \| ~` |
+| `Vector` tag, 25 more `VecOp`s | `load`, `load_str`, `store`, constant vectors, `lookup16`, `swizzle_dyn`, `reverse`, `interleave`, `bitcast`, `reduce_sum`, `reduce_min`, `reduce_max`, `any`, `all`, `first_set`, `to_bitmask`, `count`, `set_lanes`, `first_n`, mask `splat`, `test`, `cast_mask`, `sum_pairs` (two shapes), `widen`, `dot_pairs`; `lanes` is a constant |
+| hd over those | `from_fn`, `from_list` of a runtime list, `load_or`, `load_str_or`, `store_select`, `shuffle_dyn`, `MaskLanes::next` |
 
 **Where the fallback bottoms out.** Every reference body uses `from_fn`,
 `lane` and scalar operations; `from_fn` is `splat` and `with_lane`. Those
@@ -272,21 +341,37 @@ at byte `i * size_of(T)`. A target with no vector unit runs each operation
 as its lane loop over that form, which is what a Wasm build without
 `simd128` would run.
 
-`first_set` stays an intrinsic, not `to_bitmask().trailing_zeros()`: on
-NEON the `shrn` form is 5 instructions after the compare, and `to_bitmask`
-alone is 7. `count` is hd, `to_bitmask().count_ones()`: one `popcnt` after a
-bitmask on Wasm and x86.
+`first_set`, `count` and `set_lanes` are intrinsics, not hd over
+`to_bitmask`: on NEON they cost 5, 3 and 3 after the compare, against 7 for
+`to_bitmask().trailing_zeros()` and 22 for LLVM's
+`to_bitmask().count_ones()` (probes). `set_lanes` returns a `MaskLanes`,
+one bit per true lane every `2 ** shift` bits, which hd's `next` walks with
+`ctz >> shift`. `reverse` and `interleave` are intrinsics so that no std
+body relies on folding constant indices: the backend makes their indices
+from `N`, and nothing can fall back to a dynamic shuffle. That makes 28
+vector operations; the second pass's count of 27 did not include
+`set_lanes`.
 
 ### What A Target Lacks
 
 One TIR pass, `simd_legalize`, runs in the
-[`Lowered`](BACKEND_NEUTRAL_TIR.md) phase over a per-target table of
-`(operation, lane type, width)` triples. A row says how the target gets
-hd's semantics: one instruction, or a fixed fix-up sequence, priced below,
-that the backend emits for that operation. The pass splits wide vectors as
-above and scalarizes triples with no row: `u32` division becomes four scalar divisions on every
-target (probes). A Wasm build without `simd128` is the same table with no
-rows. The backend never sees an operation it lacks.
+[`Lowered`](BACKEND_NEUTRAL_TIR.md) phase. It is the semantic
+legalization: after it, every vector operation means the same on every
+target, with hd's rules explicit: wrapping, the division panic on live
+lanes, shift masking, saturating casts, zero for an out-of-range index, the
+min and max rule, and the reduction tree. Its per-target table is keyed by
+operation, element type and shape, not by register width alone. A row
+names the legal operand shapes, any permutation domain, and the strategy:
+one instruction, a fixed fix-up priced below, or scalarizing. AVX2's
+`vpshufb`, for one, shuffles each 128-bit half alone, so a 32-byte
+`swizzle_dyn` there is two domains and a blend. A shape with no row is
+scalarized: `u32` division becomes four scalar divisions on every target
+(probes). A Wasm build without `simd128` is the same table with no rows.
+
+Physical legalization is the backend's. The Wasm backend splits wide
+vectors into `v128` pieces by the expansion above. The LLVM backend passes
+`<32 x i8>` through, and LLVM legalizes it for the CPU. Neither decides a
+semantic question, and the backend never sees an operation it lacks.
 
 | Semantics | Wasm | x86 | NEON |
 | --- | --- | --- | --- |
@@ -298,17 +383,21 @@ rows. The backend never sees an operation it lacks.
 | Unsigned `u64` `<` | none: two `v128.xor` with the sign bit, `i64x2.lt_s`: 3 | SSE2: 10; v2: two `pxor`, `pcmpgtq`: 3 | `cmhi` |
 | `lookup16`, index past 15 gives 0 | `i8x16.swizzle` | v2+: `paddusb` 0x70, `pshufb`: 2; 1 when the index is `x >> 4` or `x & 15` | `tbl` |
 | Integer narrowing `cast`, `u16` to `u8` | two `v128.and`, `narrow_u`: 3 | 3 on SSE2 and AVX2; `vpmovwb` on AVX-512 | `uzp1` |
-| Float `simd_min` (question 10) | `ne`, `lt`, `or`, `bitselect`: 4 | 6 on v2, 5 on v3 and AVX-512 | `fcmeq`, `fcmgt`, `orn`, `bit`: 4 |
+| Float `simd_min`, `simd_max` (question 10) | `min`, two `ne`, two `bitselect`: 5 | `cmpunordps`, `blendvps`, `minps`, `cmpeqps`, `andps`, `orps`: 6 on v2, v3 and v4 | `fminnm`, two `fcmeq`, `bif`, `bit`: 5 |
+| `swizzle_dyn` index, `u32` lanes | `min_u`, `shl`, `shuffle`, `or`: 4 | v3, v4: `pminub`, `psllw`, `pshufb`, `paddb` (the `paddusb` folds into its constant): 4 | `umin`, `shl`, `tbl`, `orr`: 4 |
+| `count`, 16 lanes | `bitmask`, `popcnt`: 2 | `pmovmskb` (v4: `kmovw`), `popcnt`: 2 | `neg`, `addv`, move: 3 |
+| `cast_mask`, `u8` to `u16` lanes | two `extend_*_s`: 2 | two `pmovsxbw`; v3: one `ymm`: 1 | `sshll`, `sshll2`: 2 |
+| `cast_mask`, `u16` to `u8` lanes | `narrow_i16x8_s`: 1 | `packsswb`: 1; v4: `vpmovwb` | `uzp1`: 1 |
 | Float to `i32`, saturating | `trunc_sat_f32x4_s` | `cvttps2dq`, `cmpleps`, `xorps`, `cmpordps`, `andps`: 5 (LLVM's own: 34 scalar) | `fcvtzs` |
 
 The `lookup16` fix-up folds when the index's defining operation bounds it
-below 16, a check of one TIR operation. For LLVM the table lists every
-triple with hd's semantics as native, and the fix-ups go in as IR: LLVM's
-oversized shift is poison, so the `and` is explicit there too.
+below 16, a check of one TIR operation. For LLVM the table lists every row
+whose semantics an LLVM instruction has as native, and the fix-ups go in as
+IR: LLVM's oversized shift is poison, so the `and` is explicit there too.
 
 **The TIR.** A lane-wise operation is the existing `Prim` tag on
 vector-typed operands. Everything else is one new tag, `Vector`, whose
-`Meta` word names a closed `VecOp` (25). Each backend maps one `VecOp` to
+`Meta` word names a closed `VecOp` (28). Each backend maps one `VecOp` to
 an instruction or a fixed short sequence; no backend decides.
 
 ```tir
@@ -323,8 +412,9 @@ an instruction or a fixed short sequence; no backend decides.
 | `Prim.eq[u8 x 16]` | `i8x16.eq` | `icmp eq <16 x i8>` |
 | `first_set` | `i8x16.bitmask`, `i32.ctz` | `cttz` of the mask bits; aarch64: `shrn` form |
 | `lookup16` | `i8x16.swizzle` | `tbl` (aarch64), `pshufb` after `paddusb` (x86) |
-| fixed shuffle | `i8x16.shuffle` | `shufflevector` |
-| `Prim.add[u8 x 32]` | (split by `simd_legalize`) two `i8x16.add` | `add <32 x i8>`; LLVM splits |
+| `reverse`, `interleave` | `i8x16.shuffle`, indices made from `N` | `shufflevector`, indices made from `N` |
+| `count` | `i8x16.bitmask`, `i32.popcnt` | `ctpop` of the mask bits; aarch64: `neg`, `addv`, pinned, since LLVM rewrites the pair into its 22-instruction form (probe) |
+| `Prim.add[u8 x 32]` | the Wasm backend splits: two `i8x16.add` | `add <32 x i8>`; LLVM legalizes |
 
 ### Targets And Features
 
@@ -341,29 +431,54 @@ Runtime dispatch waits (question 6).
 ### Floats (Stage Two)
 
 Integer lanes ship first. Float lanes follow with these rules, which give
-the same bits on Wasm, x86 and NEON; each fix-up is in the table above.
+the same results on Wasm, x86 and NEON; each fix-up is in the table above.
 
 - **Arithmetic.** `+ - * /` are IEEE 754 operations, each rounded once to
   nearest, ties to even. No implicit FMA: `a * b + c` is two roundings,
   and neither hd's optimizer nor the LLVM backend (no `contract` or
   `reassoc` flags) fuses or reorders them. Subnormals are kept on every
   target. Unary `-` flips the sign bit.
-- **Min and max.** Lane `i` of `simd_min` is the scalar `self[i].min(other[i])`:
-  a NaN in `other` gives `self`'s lane, and equal lanes, `-0.0` and `0.0`
-  among them, give `other`'s (question 10).
+- **Min and max.** Lane `i` of `simd_min` follows the scalar rule
+  ([`std-num.float-minmax.nan`](../../spec/std/num.md#r-std-num.float-minmax.nan)):
+  if exactly one lane is NaN, the result is the other, unchanged; two NaN
+  lanes give `self`'s. The scalar rule lets equal inputs return either,
+  signed zeros included
+  ([`std-num.float-minmax.equal`](../../spec/std/num.md#r-std-num.float-minmax.equal)).
+  `simd_min` fixes that: `-0.0` is below `0.0` in either order, and
+  `simd_max` gives `0.0`. This is IEEE 754-2019 `minimumNumber` and
+  `maximumNumber`; question 10 proposes the same order for scalar `min`
+  and `max`.
 - **Reductions.** `reduce_sum` adds as the halves tree: each step adds the
   upper half of the lanes to the lower half. A padded lane holds `-0.0`,
   the exact additive identity. `reduce_min` and `reduce_max` use the same
-  tree with the `simd_min` rule. For `f32 x 4` the probe's tree is 4
-  instructions on x86-64-v2 and 3 on NEON; left to right is 5 on both.
+  tree with the `simd_min` rule, which is symmetric, so a NaN lane never
+  wins, wherever it is; the result is NaN only when every lane is. For
+  `f32 x 4` the probe's tree is 4 instructions on x86-64-v2 and 3 on NEON;
+  left to right is 5 on both.
+
+```text
+nan := f32(0.0) / 0.0
+Simd::[f32, 4]::from_list([1.0, 2.0, 3.0, nan]).reduce_min()   # min(1, 3), min(2, NaN): 1, 2; then 1
+Simd::[f32, 4]::from_list([nan, 1.0, 2.0, 3.0]).reduce_min()   # min(NaN, 2), min(1, 3): 2, 1; then 1
+```
+
 - **Casts.** Float to integer truncates toward zero and saturates; NaN
   gives 0. Integer to float, and `f64` to `f32`, round to nearest, ties to
   even. Integer to integer keeps the low bits or extends by the source
   type.
-- **NaN payloads.** As scalar floats.
+- **NaN bits.** Arithmetic follows the scalar rule: `+ - * /` give a NaN
+  as the IEEE 754 operation does
+  ([`expr.float.basic`](../../spec/lang/05-expressions.md#r-expr.float.basic)),
+  and its payload is not fixed; Wasm itself leaves it open. Hashing,
+  serialization and `Display` see one canonical NaN
+  ([`types.display.nan-canonical`](../../spec/lang/04-type-system.md#r-types.display.nan-canonical)).
+  Operations that move bits keep them exactly: `bitcast`, `select`,
+  `lane`, `with_lane`, `reverse`, `interleave`, `lookup16`, the swizzles,
+  loads, stores, and `simd_min` and `simd_max`, which return an input.
 
 **The scalar fallback.** Each intrinsic's reference body defines the
-result. Tests compare the vector lowering with it. Compiled without
+result. Tests compare the vector lowering with it, and it with an
+independent scalar oracle. Compiled without
 `simd128`, `std::simd` code runs at 0.4x to 1.5x the speed of hand-written
 scalar code (Appendix D).
 
@@ -373,18 +488,44 @@ unused; no helper is linked and `simd_legalize` skips bodies with no
 Highway, `widen` and `sum_pairs` from Wasm, `dot_pairs` for Wasm's `dot`,
 and `set_lanes` and `lookup16` new.
 
+### Collection Additions
+
+SIMD memory is a `UniqList`; getting data into one and out again is the
+collection API's job. The examples use two proposed `std.collections`
+methods; the package's [uniq.hd](simd/src/uniq.hd) has them as free
+functions with today's bodies.
+
+| Method | Does | Today |
+| --- | --- | --- |
+| `UniqList::[T]::filled(count, value)` | `count` copies of `value` in new storage: one allocation, one `memory.fill` for bytes | a filled `List`, then `from_list`: two allocations and a copy ([`std-collections.uniq-list.conversion`](../../spec/std/collections.md#r-std-collections.uniq-list.conversion)) |
+| `into_list(self) -> List[T]` | hands the room to a `List`, no element copied | `to_list()` copies every element |
+
+Today's layouts do not allow a zero-copy `into_list`. A list's value is
+the address of a counted buffer whose payload holds the capacity, the
+length and a reserved word, then the elements from byte 16
+([§23.7](../../crates/hd_wasm/DESIGN.md#237-strings-and-collection-buffers)).
+A `UniqList` room has the 8-byte block header and then element 0 (`room`
+in `lib/std/rt/memory.hd`). The hand-over needs the room to keep those 16
+bytes in front of element 0: 16 bytes more per `UniqList` buffer. Then
+`into_list` writes the capacity, the length and the header's descriptor
+word as a list buffer's (its release glue for `T`, §23.4) and returns the
+address, in constant time (question 11). Until then `into_list` is `to_list`, one copy
+at the end of a kernel. A kernel that returns a string needs no copy from
+the list: `string::from_utf8` takes the `List[u8]` buffer over.
+
 ## Cost
 
 | Component | Lines | Per-run cost |
 | --- | --- | --- |
 | `Simd`, `Mask` known types, lane count; memory layout and `BackendRepr::Vector` | +220 Rust | none |
-| TIR `Vector` tag, 25 `VecOp`s, verifier, wire, printer | +260 Rust | linear in operations |
+| TIR `Vector` tag, 28 `VecOp`s, verifier, wire, printer | +270 Rust | linear in operations |
 | `simd_legalize` in `Lowered`: tables, fix-ups, splitting expansion | +480 Rust | bodies with a `Vector` op only; linear in operations times pieces, `P * P` for `swizzle_dyn` with `P <= 32` |
 | Wasm lowering of `VecOp` | +330 Rust | one table lookup per op |
 | `std.simd` reference bodies and hd-over-intrinsic bodies | +500 hd | compiled when used |
 | #428 scans in std hd code | +350 hd, −100 hd reference bodies | |
 | `scan.rs`, its helpers, emit and wire cases | −1,070 Rust | |
-| **Net** | **+220 Rust, +750 hd** | Growth-OK needed |
+| `UniqList::filled`, `into_list`, the room's list prefix | +40 hd, +10 Rust | constant per call; 16 bytes per `UniqList` room |
+| **Net** | **+240 Rust, +790 hd** | Growth-OK needed |
 
 Web compiler gzip: estimated +12 KB against the 2 MB cap, measured at stage
 4. A vector program's Wasm grows only by the instructions it uses. Two
@@ -406,16 +547,17 @@ Code from std and well-known libraries, rewritten in the package's
 | std `bytes_index_set` (JSON's escape set, any 256-bit set) | A 32-byte bit table: byte `b >> 3`, bit `b & 7` | `index_in_set`: three `lookup16`, the table built by `bitcast` of two `u64` lanes; strings under 16 bytes take one masked step |
 | std `utf8_valid_len` (simdjson's Keiser–Lemire check) | Needs the three bytes before each block and three nibble tables | `utf8_valid_len`: 64-byte ASCII steps, three `lookup16` per block, the bytes before it loaded again overlapping (no constant shuffle), std's decoder from the last character start |
 | base64 (Muła and Lemire) | Needs a byte shuffle, a `u32` reinterpretation and a table lookup | `lookup16` twice, `bitcast` of equal size; questions 5, 7 |
-| Hex encode | Two table lookups, an interleave and a tail | `lookup16`; the tail is the same step with `load_or` and `store_select` |
+| Hex encode | Two table lookups, an interleave and a tail | `lookup16`; full blocks `store`, the tail is the same step with `load_or` and `store_select`; output built by `filled`, handed over by `into_list` |
+| Brighten pixels in place | Load and store the same buffer | `brighten_in_place` on `&mut UniqList[u8]`: `load` and `store` on one list |
 | zlib `adler32` | `cast` alone gives 2.0x; Wasm's `dot` gives 3.7x | 128-bit-shape `widen`, `sum_pairs`, `dot_pairs`; question 3 |
 | Go `compress/flate` `matchLen` | SIMD slower on real matches | Keep SWAR; measured, not guessed |
-| Rust `regex` literal prefilter | Candidates are many lanes per step | `set_lanes` iterates them, portable on NEON |
+| Rust `regex` literal prefilter | Candidates are many lanes per step | `set_lanes` iterates them: on NEON `shrn` and an `and`, 3 after the compare |
 | 24 hourly readings | `Simd[i32, 24]` is `simd-lane-count` | `Simd[i32, 32]::load_or` with the largest `i32` as fill |
 | `Simd[u8, 4096]` | `simd-lane-count`; was 256 Wasm adds per `+` | A loop over `Simd[u8, 64]` |
 | `a * Simd::splat(g)`, `Self::lanes()` | `cannot-infer-type`; `private-member`, even in a plain `impl Baz` | Write the type; two checker gaps, not filed yet |
 | Rust `swizzle_dyn` on wasm32 | 273 instructions: Rust picks its form when std is built, without `simd128` | hd picks per target in `simd_legalize`, never in a library `cfg` |
 | Swift `SIMD16` `replacing(with:where:)` | A lane loop through the stack; `any()` calls a generic `min` | Operations are intrinsics with fixed lowerings, not generic library code |
-| A mask turned into bits on NEON | Seven instructions after the compare, against one on x86 | Lead with `first_set`, `any`, `set_lanes` |
+| A mask turned into bits on NEON | Five instructions after the compare, against one on x86 | `first_set`, `count`, `set_lanes` skip the bitmask: 5, 3, 3 |
 | `load_or` on a short tail | 16 lane loads on Wasm and NEON | Full load when `N` remain, one copy at the end |
 
 The two ported scans were checked against references before they went into
@@ -427,8 +569,8 @@ malformed sequences.
 ## Appendix B. Prior Art
 
 **Zig `@Vector`.** Built-in type, ordinary operators, builtins for the rest;
-shuffle masks are compile-time. hd takes the operators; it has no dynamic
-byte shuffle and so cannot write `lookup16`.
+shuffle masks are compile-time. hd takes the operators. Zig has no dynamic
+byte shuffle, so Zig code cannot write `lookup16`.
 [Zig vectors](https://ziglang.org/documentation/master/#Vectors)
 
 ```zig
@@ -547,8 +689,9 @@ intptr_t first = hn::FindFirstTrue(d, hits);
 - **Expose Wasm's instruction set (MoonBit, `core::arch`).** Untyped `v128`
   values and Wasm names do not port to NEON or AVX.
 - **Masks held as bits in memory.** One bit per lane is AVX-512's register
-  form. On Wasm, SSE and NEON every spill would pay a `to_bitmask`, 8
-  instructions on NEON; full-width lanes cost AVX-512 one instruction.
+  form. On Wasm, SSE and NEON every spill would pay a `to_bitmask`, 5
+  instructions per 128 bits on NEON; full-width lanes cost AVX-512 one
+  instruction.
 
 ## Appendix D. Today In hd
 
@@ -606,13 +749,36 @@ constant's load is not counted.
 | `u8x16` `<` | `i8x16.lt_u` | `pmaxub`, `pcmpeqb`, `pcmpeqd`, `pxor` | same | same, VEX | `vpcmpltub` to `k`, `vpmovm2b` | `cmhi` |
 | `u32x4` `<` | `i32x4.lt_u` | 2 `pxor`, `pcmpgtd` | 4 (`pmaxud` form) | 4 | `vpcmpltud` | `cmhi` |
 | `u64x2` `<` | LLVM scalarizes, 14; 3 by hand | 10 | 2 `pxor`, `pcmpgtq` | 3 | `vpcmpltuq` | `cmhi` |
-| `f32x4` min, hd's rule | 4 | 8 | 6 (`blendvps`) | 5 | 5 (`k` masks) | 4 |
+| `f32x4` min, `other`-first body (first revision, replaced) | 4 | 8 | 6 (`blendvps`) | 5 | 5 (`k` masks) | 4 |
 | `f32x4` min, Rust's `simd_min` | 36, scalar | 8 | 5 | 3 | 3 | 3 `fminnm` |
 | `f32x4` sum, halves tree | 2 `shuffle`, 2 `add`, extract | 6 | 4 | 4 | 4 | `dup`, `fadd`, `faddp` |
 | `f32x4` sum, left to right | 4 extracts, 3 `f32.add` | 8 | 5 | a load, 3 dependent `vaddss` | same | 5 |
 | `f32x16` sum, halves tree | 3 `f32x4.add`, then as above | 9 | 8 | 7 | 7 | 3 `fadd`, then as above |
 | `f32x4` to `i32x4`, saturating | `i32x4.trunc_sat_f32x4_s` | LLVM: 39 in all, scalar; by hand 5 | LLVM: 34 | LLVM: 34; by hand 5 | same | `fcvtzs` |
 | `u16x16` to `u8x16`, truncating | 2 `v128.and`, `narrow_u` | 2 `pand`, `packuswb` | same | `vpand`, `vextracti128`, `vpackuswb` | `vpmovwb` | `uzp1` |
+
+**Probes for the second pass, 2026-11-30.** The same tools and targets;
+NEON forms that LLVM rewrites (`count`, the `addp` tree) are pinned with
+inline `asm!` to count the lowering hd asks for. Counts start after the
+compare.
+
+| Operation | Wasm `simd128` | x86-64-v2 | AVX2 (v3) | AVX-512 (v4) | NEON |
+| --- | --- | --- | --- | --- | --- |
+| `count`, `u8 x 16` | `bitmask`, `popcnt`: 2 | `pmovmskb`, `popcnt`: 2 | same | `kmovw`, `popcnt`: 2 | `neg`, `addv`, `fmov`: 3; LLVM's own form: 22 |
+| `count`, `u8 x 32` / `x 64` | | | | | masks added, then as 16: 4 / 6 |
+| `set_lanes` word, 16 lanes | `bitmask`: 1 | `pmovmskb`: 1 | same | `kmovw`: 1 | `shrn`, `fmov`, `and`: 3; per lane `rbit`, `clz`, shift, `sub`, `and` |
+| `first_set`, 16 lanes | `bitmask`, `ctz` | `pmovmskb`, `tzcnt` | same | `kmovw`, `tzcnt` | `shrn`, `fmov`, `rbit`, `clz`, `lsr`: 5 |
+| `to_bitmask`, 16 / 32 / 64 byte lanes | 1 / 4 / 12 by the expansion; LLVM scalarizes 32 lanes: 234 | 1 / 4 / 10 | 1 / 1 / 4 | 1 / 1 / 1 (`kmov`) | `and`, `addp` tree: 5 / 6 / 9; LLVM's form: 5 / 15 / 31 |
+| `swizzle_dyn`, `u32 x 4` | `min_u`, `shl`, `shuffle`, `or`, `swizzle`: 5 | LLVM's `punpck` form: 7 | `vpminub`, `vpsllw`, two `vpshufb`, `vpaddb`: 5 | same | `umin`, `shl`, two `tbl`, `orr`: 5 |
+| `f32x4` min, symmetric rule, `-0.0` below `0.0` | `min`, two `ne`, two `bitselect`: 5 | 6 (`blendvps`) | 6 | 6 (`k1`, `vpternlogq`) | `fminnm`, two `fcmeq`, `bif`, `bit`: 5 |
+| `f32x4` max, the same rule | 5 | 6 | 6 | 6 | 5 |
+| `cast_mask` `u8` to `u16`, 16 lanes | two `extend_*_s` | two `pmovsxbw` | one `vpmovsxbw ymm` | same | `sshll`, `sshll2` |
+| `cast_mask` `u8` to `u32`, 16 lanes | LLVM: 11 with shuffles; by hand 6 | four `pmovsxbd` | two | one `zmm` | six `sshll` |
+| `cast_mask` `u16` to `u8`, 16 lanes | LLVM: two `and`, `narrow_u`; signed narrow alone: 1 | LLVM: two `pand`, `packuswb`; `packsswb` alone: 1 | 4 | `vpmovwb`: 1 | `uzp1`: 1 |
+| `cast_mask` `u64` to `u8`, 16 lanes | LLVM: 15; by hand 7 | LLVM: 15 | LLVM: 12 | two `vpmovqb`, an unpack: 3 | seven `uzp1` |
+
+LLVM does not know a mask lane is 0 or all ones, so its narrowing masks
+first and packs unsigned; a signed pack alone is exact for masks.
 
 **Speed.** A `no_std` Rust crate holds each kernel twice, plain and
 `std::simd`; built with and without `simd128`. Node 24 (V8) times runs of
@@ -633,22 +799,33 @@ of `spec/` and `docs/compiler/` Markdown. Outputs match across builds.
 ## Appendix E. Details
 
 - **Grammar and formatting:** none new; `Simd[u8, 16]` is a type application.
-- **Typing:** `Simd`, `Mask` std-only known types; `Lane`, `IntLane` and
-  `FloatLane` join [Sealed Traits](../../spec/lang/09-traits.md#sealed-traits);
+- **Typing:** `Simd`, `Mask` std-only known types; `Lane`, `IntLane`,
+  `FloatLane` and `SignedLane` join [Sealed Traits](../../spec/lang/09-traits.md#sealed-traits);
   `N` checked against the seven counts once it is known.
-- **Patterns, derives, closures:** none; `Simd` and `Mask` are `Copy`.
-- **Ownership and the inliner:** a value type, no counts; every
-  operation inlines. A store writes a `UniqList`, so it has no copy-on-write test.
+- **Patterns, derives, closures:** none; `Simd` and `Mask` are `Copy`,
+  `Eq` (every lane equal; a NaN lane is unequal) and `Debug` (as a list).
+  `Hash` and serialization are deferred until a use needs them.
+- **Ownership and the inliner:** a value type, no counts. An intrinsic
+  lowers directly to its `VecOp`, never a call. Small hd bodies over the
+  intrinsics (`load_or`, `shuffle_dyn`, `MaskLanes::next`) are inline
+  candidates. Large fallback bodies follow the inliner's usual limits: a
+  scalarized `Simd[u64, 64]` division is 64 scalar divisions, and a split
+  `swizzle_dyn` there is 1,024 piece swizzles, too much to copy into every
+  caller.
 - **Soundness:** no undefined behavior; every intrinsic has a reference
-  body and a property test against it.
+  body, tested against its lowering and against an independent scalar
+  oracle written apart from it.
 - **Diagnostics:** `simd-lane-count` and `simd-bitcast-size`, both new and
   both reported at the type or at the instantiation; a package implementing
   a lane trait is `sealed-trait-implementation`, reused.
-- **Spec:** a new stdlib-tier chapter for `std.simd` and four language-tier
-  rules: the known types, the lane count, the memory layout and the sealed
-  lane traits; conformance in three modes.
-- **Determinism:** no relaxed SIMD; float rules as in
-  [Floats](#floats-stage-two).
+- **Spec:** a new stdlib-tier chapter for `std.simd`, four language-tier
+  rules (the known types, the lane count, the memory layout and the sealed
+  lane traits), and the two `UniqList` methods in
+  [collections.md](../../spec/std/collections.md); conformance in three
+  modes.
+- **Determinism:** no relaxed SIMD. Every operation gives the same value on
+  every target. Arithmetic NaN payloads are open, as for scalar floats;
+  operations that move bits keep them ([Floats](#floats-stage-two)).
 - **Worst case:** legalization linear in operations times pieces, `P * P`
   for `swizzle_dyn` (at most 32 pieces, `Simd[u64, 64]` on a 128-bit
   target: 1,024 piece swizzles); a body with no `Vector` op costs a flag test.
@@ -665,11 +842,20 @@ in stages 1 to 7; floats in stage 8.
 2. TIR `Vector` tag, `VecOp`, verifier, wire, printer. Test: TIR fixtures
    for each op group.
 3. `std.simd` reference bodies; property tests of every op on random
-   lanes. Test: results equal the reference with SIMD lowering off;
-   `store` and `store_select` into a `UniqList` at every offset and tail.
+   lanes. Test: results equal the reference with SIMD lowering off, and
+   the reference equals an independent scalar oracle; `store` and
+   `store_select` into a `UniqList` at every offset and tail. Named cases:
+   `Simd[i32, 2]` division with a zero only in a dead lane, which must not
+   panic; `Simd[u8, 1]` `shuffle_dyn` and `interleave`; `Simd[u8, 64]`
+   `shuffle_dyn` over all 256 index values; every operation on
+   `Simd[u64, 64]`; `bitcast` round trips at every size pair; `store`,
+   `store_select` and `load_or` at `at = usize::MAX`; a mask with only lane
+   63 set through `to_bitmask`, `first_set`, `count` and `set_lanes`;
+   `dot_pairs` with every lane -32768.
 4. `simd_legalize` with the Wasm table and its fix-ups, and the splitting
    expansion; Wasm lowering of each `VecOp`. Test: WAT fixtures for the
-   probe tables' Wasm columns, each `N` from 1 to 64; web gzip gate.
+   probe tables' Wasm columns, each `N` from 1 to 64; every shuffle in an
+   unoptimized build too; web gzip gate.
 5. Use cases in std: hex, base64, adler32 (`lib/std/encoding`,
    `lib/std/hash.hd`). Test: existing vectors; bench gate against the hd
    scalar code each replaces, on inputs under 16 bytes and on the 1 MiB
@@ -678,11 +864,13 @@ in stages 1 to 7; floats in stage 8.
    cases. Test: hd end-to-end benches against today's helper, on short
    strings (mostly under 16 bytes) and the corpus, with early, late and
    absent matches: speed equal or better, and the bench byte gate; one scan
-   per commit, `bytes_index_set` and `utf8_valid_len` first.
+   per commit, `bytes_index_set` and `utf8_valid_len` first;
+   `utf8_valid_len` with an error at every block boundary.
 7. Regex prefilter on `set_lanes`. Test: `regex` suite and its bench.
 8. Float lanes: `FloatLane`'s impls open, with the float rows of the
    legalize table. Test: property tests against the scalar float methods,
-   NaN, `-0.0`, subnormal and overflow lanes included.
+   NaN, `-0.0`, subnormal and overflow lanes included; `reduce_min` and
+   `reduce_max` over mixed `-0.0` and `0.0` lanes.
 
 ## Questions For The Owner
 
@@ -793,15 +981,36 @@ picks a scalar body there. (c) Default to v3 (AVX2). **Recommendation:**
 hd build --target x86_64       # x86-64-v2: pshufb, pcmpgtq, blendvps
 ```
 
-**10. Float min and max (new; stage two).** (a) Lane `i` is the scalar
-`self[i].min(other[i])`: a NaN in `other` gives `self`, and equal values,
-`-0.0` and `0.0` among them, give `other`. Four instructions on Wasm and
-NEON, five on AVX2 and AVX-512, six on x86-64-v2 (probe). (b) IEEE 754-2019
-`minimum`: NaN wins, `-0.0` is below `0.0`. That is one instruction on Wasm
-(`f32x4.min`) and NEON (`fmin`) and a fix-up on x86, but `simd_min` and
-scalar `min` would then disagree. **Recommendation:** (a): one name, one
-behaviour.
+**10. Float min and max (new; stage two).** Scalar `min` and `max` are
+symmetric: if exactly one input is NaN, the result is the other
+(`std-num.float-minmax.nan`), and two NaNs give NaN. Equal inputs may give
+either, `-0.0` and `0.0` included (`std-num.float-minmax.equal`); today's
+body returns `other`. (a) `simd_min` follows the scalar rule lane by lane
+and fixes the zeros: `-0.0` is below `0.0` in either order, and `simd_max`
+gives `0.0`. That is IEEE 754-2019 `minimumNumber`: 5 instructions on Wasm
+and NEON, 6 on x86-64-v2 to v4 (probe). `std-num.float-minmax.equal`
+narrows to the same order, so `simd_min` and `min` agree on every input;
+the scalar body becomes `f32.min` behind two NaN tests, one instruction
+more than today's four on Wasm. (b) As (a), with the zeros left open as in
+the scalar rule: x86 saves `cmpeqps`, `andps` and `orps`, and the sign of
+a zero result then differs by target. (c) IEEE 754-2019 `minimum`: NaN
+wins; one instruction on Wasm (`f32x4.min`) and NEON (`fmin`), but
+`simd_min` and scalar `min` would disagree on NaN. **Recommendation:**
+(a): one name, one behaviour, on every target.
 
 ```text
-low := readings.simd_min(limit)     # lane i == readings.lane(i).min(limit.lane(i)), NaN and -0.0 included
+low := readings.simd_min(limit)   # lane i: readings.lane(i).min(limit.lane(i)); min(-0.0, 0.0) is -0.0
+```
+
+**11. Collection additions (new).** The examples build their output in a
+`UniqList` and hand it on as a `List` or a string. (a) Add
+`UniqList::filled` and a consuming `into_list`, and give a `UniqList` room
+the list buffer's 16-byte prefix, so `into_list` copies nothing: 16 bytes
+more per `UniqList` buffer. (b) The two methods, with `into_list` copying
+as `to_list` does: no layout change, one copy per kernel output.
+**Recommendation:** (a); hex and base64 then write their output once.
+
+```text
+let mut out = UniqList::[u8]::filled(size * 2, 0)
+string::from_utf8(out.into_list())    # no byte copied
 ```
