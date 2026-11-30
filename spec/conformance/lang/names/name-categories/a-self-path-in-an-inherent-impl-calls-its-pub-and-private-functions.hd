@@ -1,0 +1,42 @@
+# test: `Self::f` in an inherent impl names the target's function, pub or private, as `Target::f` does
+# Spec 03 The `Self` Name: names.self-type.impl. Covers a call, a receiver
+# passed explicitly, a call inside a closure, a function value, and a call
+# from a trait implementation's body (#2518).
+# expect-stdout: 3 20 2 5 7
+trait Sized:
+    fn size(self) -> i32
+
+struct Baz:
+    x: i32
+
+impl Baz:
+    pub fn one() -> i32:
+        1
+
+    fn two() -> i32:
+        2
+
+    pub fn sum() -> i32:
+        Self::one() + Self::two()
+
+    pub fn later() -> i32:
+        f := fn() -> i32: Self::two() * 10
+        f()
+
+    pub fn named() -> i32:
+        g := Self::two
+        g()
+
+    fn get(self) -> i32:
+        self.x
+
+    pub fn via(self) -> i32:
+        Self::get(self)
+
+impl Sized for Baz:
+    fn size(self) -> i32:
+        Self::two() + Self::get(self)
+
+pub fn main() -> void $ Console:
+    b := Baz { x: 5 }
+    println("${Baz::sum()} ${Baz::later()} ${Baz::named()} ${b.via()} ${b.size()}")
