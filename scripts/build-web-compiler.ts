@@ -22,9 +22,9 @@
 // initial memory per compiler instance; none at run time.
 //
 // Pinned Binaryen runs -O1 plus duplicate-function-elimination on hd_web.
-// Under fat LTO this saves 71,747 gzip bytes without slowing the measured
-// JSON cold/warm compiles (#1558). The profile stays unchanged: global z,
-// mixed z/hot-s and thin LTO lost compile speed. -Oz saved less gzip.
+// The owner selected all-z plus these passes under fat LTO (#1558,
+// 2026-11-30), accepting slower cold compiles for the smaller download.
+// -Oz saved less gzip than -O1 on the measured mixed-profile module.
 //
 // A Node script rather than a shell one: it measures gzip with node:zlib on
 // every platform, and the smoke test (test-web-compiler.ts) imports its
