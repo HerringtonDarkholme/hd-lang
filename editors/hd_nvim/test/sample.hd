@@ -20,3 +20,4 @@ pub fn main!() -> void $ Console:
     story := """first
 second"""
     $.use(Console).write_sync("$greeting\n") # say hello
+    row := "${name:<$w} ${f(fn(x): x):#x} ${T::zero()}"

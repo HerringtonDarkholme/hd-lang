@@ -2121,6 +2121,12 @@ mod tests {
     /// `cli.fmt.chain`: `name!(...)` is one chain link, exactly as
     /// `name(...)`, so a bang chain lays out as the same chain without bangs.
     #[test]
+    fn a_format_spec_is_kept_as_written() {
+        let source = "fn f(n: i32, w: usize) -> string:\n    \"${n:>8} ${n:+#010x} ${n :<$w}\"\n";
+        assert_eq!(crate::format(source).expect("parses"), source);
+    }
+
+    #[test]
     fn bang_call_chain_lays_out_as_plain_call_chain() {
         let bang = include_str!("bang_call_chain.input");
         let plain = bang.replace("!(", "(");

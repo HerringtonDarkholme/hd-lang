@@ -59,6 +59,12 @@ expect(24, "second", 0, "hdTripleString")
 expect(21, 'r"', 0, "hdStringPrefix")
 expect(21, "\\d", 0, "hdRawString")
 
+-- A format spec; a closure's `:` and `::` stay code.
+expect(23, ":<$w", 0, "hdInterpSpec")
+expect(23, ":#x", 0, "hdInterpSpec")
+expect(23, "fn(x):", 5, "hdInterp")
+expect(23, "T::", 1, "hdOperator")
+
 -- Comments.
 expect(25, "# say", 0, "hdComment")
 expect(1, "##", 0, "hdDocComment")

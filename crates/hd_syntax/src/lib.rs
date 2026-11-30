@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod docs;
+pub mod format_spec;
 mod green;
 mod layout;
 mod lexer;

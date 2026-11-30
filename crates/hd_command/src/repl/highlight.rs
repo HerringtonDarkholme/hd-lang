@@ -146,6 +146,8 @@ fn spans(line: &str) -> Vec<(usize, usize, Class)> {
         };
         match tokens.kind[i] {
             T::Number => found.push((lo, hi, Class::Number)),
+            // A format spec, `:>8.2`, is interpolation syntax.
+            T::FormatSpec => found.push((lo, hi, Class::Interpolation)),
             T::Char => found.push((lo, hi, Class::Str)),
             T::String | T::StrHead | T::StrMid | T::StrTail => {
                 string_spans(tokens.kind[i], lo, text, &mut found);
@@ -327,6 +329,7 @@ mod tests {
         "   ",
         "\"\"\"",
         "`fn` + `bad",
+        "row := \"${name:<$w} ${n:#x} ${x:>\"",
     ];
 
     #[test]
@@ -348,6 +351,8 @@ mod tests {
         let interp = paint("\"a ${b}\"");
         assert!(interp.contains("\x1b[1;32m${\x1b[0m"), "{interp:?}");
         assert!(interp.contains("\x1b[1;32m}\x1b[0m"), "{interp:?}");
+        let spec = paint("\"${n:>8.2}\"");
+        assert!(spec.contains("\x1b[1;32m:>8.2\x1b[0m"), "{spec:?}");
         let name = paint("\"a $b c\"");
         assert!(name.contains("\x1b[1;32m$b\x1b[0m"), "{name:?}");
         assert!(paint("Point(1)").starts_with("\x1b[36mPoint"));
