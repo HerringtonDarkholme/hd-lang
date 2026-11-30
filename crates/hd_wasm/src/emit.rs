@@ -1847,11 +1847,18 @@ impl Em<'_, '_, '_> {
     /// The locals of instruction `r`'s values. Emission follows the body's
     /// order, in which TIR defines each value before its uses.
     fn computed(&self, r: u32) -> Vec<u32> {
-        let ls = self.vals.get(&r);
-        // ruled out: TIR's definition-before-use order and slot/store put
-        // each live instruction's actual result locals in this table.
-        assert!(ls.is_some());
-        ls.as_slice()[0].clone()
+        if let Some(ls) = self.vals.get(&r) {
+            return ls.clone();
+        }
+        // A `void` value has no locals, so an instruction of that type
+        // that only acts (`ListPush`, `ListReserve`, a `void` intrinsic)
+        // records none; a block's value or a coercion still reads it
+        // (`let x = if c: xs.push(1) else: ...`, an inferred `void`
+        // result's final `xs.push(1)`).
+        // ruled out: any other value. TIR's definition-before-use order
+        // and slot/store put each live instruction's result locals here.
+        assert_eq!(self.ty(r), Ty::VOID);
+        Vec::new()
     }
 
     /// Pushes value `k` of `r`.

@@ -1,0 +1,90 @@
+# test: a field moved out on one path only is released on the paths that left it, after another field moves out at the binding's last use
+# Spec lang/13 ref.move.field: the binding is partly moved on one path only, so the field it still holds on the others is released.
+# expect-stdout: 18 14 6 4 6 4 6 0 4 4 3 4 3
+struct Entry:
+    name: string
+    path: string
+
+enum Step:
+    Keep(Entry)
+    Skip(Entry)
+
+fn size(text: string) -> usize:
+    text.len()
+
+fn sizes(name: string, path: string) -> usize:
+    name.len() + path.len()
+
+fn checked(text: string) -> Result[usize, string]:
+    if text.is_empty(): .Err("empty") else: .Ok(text.len())
+
+fn checked_later!(text: string) -> Result[usize, string]:
+    checked(text)
+
+fn entry(name: string) -> Entry:
+    Entry { name: "${name}-n", path: "${name}-p" }
+
+# An `if` moves `name` in one branch; `path` moves at the last use.
+fn in_loop(entries: List[Entry], flag: bool) -> usize:
+    let mut total: usize = 0
+    for entry in entries:
+        child := if flag: entry.name else: "x"
+        total += sizes(child, entry.path)
+        total += size(entry.path)
+    total
+
+fn in_parameter(entry: Entry, flag: bool) -> usize:
+    let child = "x"
+    if flag:
+        child = entry.name
+    sizes(child, entry.path)
+
+fn in_let(name: string, flag: bool) -> usize:
+    let local = entry(name)
+    let child = if flag: local.name else: "x"
+    size(child) + size(local.path)
+
+# A `?` exit after the conditional move, and one before it.
+fn early(entry: Entry, flag: bool) -> Result[usize, string]:
+    let child = "x"
+    if flag:
+        child = entry.name
+    n := checked(child)?
+    .Ok(n + size(entry.path))
+
+fn early_bang!(entry: Entry, flag: bool) -> Result[usize, string]:
+    let child = "x"
+    if flag:
+        child = entry.name
+    n := checked_later!(child)?
+    .Ok(n + size(entry.path))
+
+# A match arm that moves its payload's field, and one that drops it.
+fn arms(step: Step) -> usize:
+    match step:
+        .Keep(entry) => size(entry.name)
+        .Skip(_) => 0
+
+fn arm_part(step: Step, flag: bool) -> usize:
+    match step:
+        .Keep(entry) =>
+            let child = if flag: entry.name else: "x"
+            size(child) + size(entry.path)
+        .Skip(entry) => size(entry.path)
+
+pub fn main!() -> void $ Console:
+    entries := [entry("a"), entry("b")]
+    a := in_loop(entries, true)
+    b := in_loop(entries, false)
+    c := in_parameter(entry("a"), true)
+    d := in_parameter(entry("a"), false)
+    e := in_let("a", true)
+    f := in_let("a", false)
+    g := early(entry("a"), true).unwrap_or(0)
+    h := early(Entry { name: "", path: "p" }, true).unwrap_or(0)
+    i := early(entry("a"), false).unwrap_or(0)
+    j := early_bang!(entry("a"), false).unwrap_or(0)
+    k := arms(.Keep(entry("a"))) + arms(.Skip(entry("a")))
+    m := arm_part(.Keep(entry("a")), false)
+    n := arm_part(.Skip(entry("a")), true)
+    println("$a $b $c $d $e $f $g $h $i $j $k $m $n")

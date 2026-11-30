@@ -1,0 +1,19 @@
+# @dump: wat
+# `entry.name` moves out on the `if`'s first branch only, and
+# `entry.path` at the last use. `entry`'s drop at the round's end stays,
+# under `name`'s flag, so the second branch releases the name it kept;
+# known-null once deleted it, counting `name` as taken on every path.
+struct Entry:
+    name: string
+    path: string
+
+fn sizes(name: string, path: string) -> usize:
+    name.len() + path.len()
+
+fn walk(entries: List[Entry], flag: bool) -> usize:
+    let mut total: usize = 0
+    for entry in entries:
+        child := if flag: entry.name else: "x"
+        total += sizes(child, entry.path)
+        total += sizes("", entry.path)
+    total

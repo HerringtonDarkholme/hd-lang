@@ -45,9 +45,11 @@ tests:
         if allocated() > 0:
             assert(live() <= blocks, "no block outlives the call")
         else:
-            # The input's copy, the window and the output list as it
-            # doubles to 2 MiB: under 8 MiB, where 1 GB is 16,512 pages.
-            assert(pages() - before < 128, "memory follows the bound, not the 1 GB")
+            # 75 pages: the decoder's copy of the input, the window, and
+            # the output list as it doubles to 2 MiB for the byte past the
+            # bound, beside the smaller buffers it left; the input itself
+            # goes once copied. Under 5 MiB, where 1 GB is 16,512 pages.
+            assert(pages() - before < 80, "memory follows the bound, not the 1 GB")
 
     it("the pieces decoder streams 64 MiB in flat memory"):
         stream := bomb(1 << 16)

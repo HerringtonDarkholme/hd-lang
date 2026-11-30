@@ -1,13 +1,59 @@
-# test: a private function with an omitted result whose body pushes through a &mut List parameter runs
+# test: a body whose value is a push or reserve through a &mut reference runs, its result omitted or written `void`
 # Spec lang/07-functions.md: fn.decl.result-inferred.
+# expect-stdout: 7
+# expect-stdout: 3
 # expect-stdout: 2
-# Known failure: the Wasm emitter panics (emit.rs `computed`: ls.is_some()); with `-> void` written it runs.
+
+struct Acc:
+    items: List[u8]
+
+impl Acc:
+    fn put(&mut self, value: u8):
+        self.items.push(value)
+
+    pub fn put_written(&mut self, value: u8) -> void:
+        self.items.push(value)
 
 fn put(out: &mut List[u8], value: u8):
     out.push(value)
 
+pub fn put_public(out: &mut List[u8], value: u8) -> void:
+    out.push(value)
+
+fn put_generic[T](out: &mut List[T], value: T):
+    out.push(value)
+
+fn put_either(out: &mut List[u8], value: u8, push: bool):
+    if push: out.push(value) else: out.reserve(4)
+
+fn put_in_map(groups: &mut Map[string, List[u8]], key: string, value: u8):
+    groups[key].push(value)
+
+fn put_in_field(acc: &mut Acc, value: u8):
+    acc.items.push(value)
+
+fn put_bound(out: &mut List[u8], value: u8) -> void:
+    let done = if value > 0: out.push(value) else: out.reserve(1)
+    done
+
 pub fn main() -> void $ Console:
     let mut out: List[u8] = []
     put(&mut out, 1)
-    put(&mut out, 2)
+    put_public(&mut out, 2)
+    put_generic(&mut out, 3)
+    put_either(&mut out, 4, true)
+    put_either(&mut out, 5, false)
+    put_bound(&mut out, 6)
+    let push = fn(o: &mut List[u8], v: u8): o.push(v)
+    push(&mut out, 7)
+    push(&mut out, 8)
     println(out.len())
+    let mut acc = Acc { items: [] }
+    acc.put(1)
+    acc.put_written(2)
+    put_in_field(&mut acc, 3)
+    println(acc.items.len())
+    let mut groups: Map[string, List[u8]] = { "a": [] }
+    put_in_map(&mut groups, "a", 1)
+    put_in_map(&mut groups, "a", 2)
+    println(groups["a"].len())

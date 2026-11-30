@@ -1,0 +1,16 @@
+# @dump: wat
+# @build: dev | release
+# A body whose value is a push: `put`'s result is omitted, so its final
+# `out.push(value)` is the block's value through an `Identity` coercion
+# to the inferred `void`; `put_written` writes `-> void`, so the push is
+# a statement. A `void` value has no locals, so both emit the same
+# instructions; `either` reads the push's value from each branch.
+fn put(out: &mut List[u8], value: u8):
+    out.push(value)
+
+fn put_written(out: &mut List[u8], value: u8) -> void:
+    out.push(value)
+
+fn either(out: &mut List[u8], value: u8) -> void:
+    let done = if value > 0: out.push(value) else: out.reserve(1)
+    done

@@ -1511,6 +1511,7 @@ lang/references/moves/copy-update-replacing-a-list-shares-the-replacement.hd	run
 lang/references/moves/suspending-call-argument-keeps-a-field-list-unchanged.hd	runtime	accept	lang/13-values-and-references.md#copy
 lang/references/moves/struct-field-stored-from-a-parameter-keeps-its-copy.hd	runtime	accept	lang/13-values-and-references.md#copy
 lang/references/moves/a-bang-body-with-no-point-frees-its-cell.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
+lang/references/moves/a-field-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 std/time/clock/a-reference-to-a-captured-copy-outlives-the-closure-that-suspended.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 lang/data/construction-and-access/copy-update-evaluation-order.hd	runtime	accept	lang/08-data-and-enums.md#copy-update-literals
 lang/data/construction-and-access/copy-update-source-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
@@ -1539,6 +1540,7 @@ std/ops/library-defer/defer-lifo-and-loop-exits.hd	runtime	accept	std/ops.md#r-s
 lang/control-flow/runtime-panics/explicit-panic-skips-defer.hd	runtime	panic:explicit-panic	lang/06-control-flow.md#runtime-panics
 lang/data/matching-enums/enum-niche-partial-moves.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/data/matching-enums/enum-niche-values.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
+lang/data/matching-enums/an-enum-over-a-nested-enum-releases-every-variant.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/data/matching-enums/enum-payload-match.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/control-flow/match-expressions/bare-variant-pattern-in-match.hd	type	reject:bare-variant-pattern	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/enum-match-missing-variant.hd	type	reject:nonexhaustive-match	lang/06-control-flow.md#match-expressions
