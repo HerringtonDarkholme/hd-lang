@@ -1,0 +1,85 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{
+    Block,
+    MarkerScan,
+    ProsePatterns,
+    RuleMarker,
+    pattern,
+    prose_blocks,
+    rule_markers,
+}
+use pkg.spec_style.{Patterns as StylePatterns, display}
+use std.encoding.json.{Json, decode}
+use std.fs.{FsRead, list_dir, read_text}
+use std.path.Path
+use std.text.r
+
+pub struct Chapter:
+    pub name: string
+    pub prefix: string?
+    pub text: string
+    pub blocks: List[Block]
+    pub scan: MarkerScan
+    pub rules: List[RuleMarker]
+
+pub fn parse(
+    name: string,
+    prefix: string?,
+    text: string,
+    patterns: &ProsePatterns,
+    style: &StylePatterns,
+) -> Chapter:
+    blocks := prose_blocks(text, patterns, true)
+    scan := rule_markers(blocks, patterns)
+    rules := scan.markers.map(
+        fn(marker):
+            RuleMarker { id: marker.id, line: marker.line, text: display(marker.text, style) }
+    )
+    Chapter { name, prefix, text, blocks, scan, rules }
+
+## The three tier directories in the original corpus order.
+pub fn chapter_names!(spec: Path) -> Result[List[string], ToolError] $ FsRead:
+    language := pattern(r"^\d\d-.*\.md$")?
+    let mut names: List[string] = []
+    for directory in ["lang", "std", "cli"]:
+        entries := list_dir!(spec.join(directory)).unwrap_or([])
+        for entry in entries.sorted_by_key(fn(entry): entry.path.file_name().unwrap_or("")):
+            name := entry.path.file_name().unwrap_or("")
+            if (
+                !name.ends_with(".md")
+                || name == "README.md"
+                || (directory == "lang" && !language.is_match(name))
+            ):
+                continue
+            names.push("$directory/$name")
+    .Ok(names)
+
+pub struct Prefixes:
+    pub values: Map[string, string] = {}
+    pub entries: List[(string, string)] = []
+
+pub fn prefixes!(spec: Path) -> Result[Prefixes, ToolError] $ FsRead:
+    parsed := decode::[Json](read_text!(spec.join("tools/chapter-prefixes.json")).unwrap_or("{}"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let .Object(fields) = parsed else:
+        return .Err(.Host("chapter-prefixes.json must be an object"))
+    let mut result = Prefixes {}
+    for (name, value) in fields:
+        let .Text(prefix) = value else:
+            return .Err(.Host("chapter-prefixes.json values must be strings"))
+        result.values[name] = prefix
+        result.entries.push((name, prefix))
+    .Ok(result)
+
+## Parse each chapter once, omitting inventory statistics unused by audits.
+pub fn load!(
+    spec: Path,
+    prefixes: Map[string, string],
+) -> Result[List[Chapter], ToolError] $ FsRead:
+    patterns := ProsePatterns::new()?
+    style := StylePatterns::new()?
+    let mut chapters: List[Chapter] = []
+    for name in chapter_names!(spec)?:
+        text := read_text!(spec.join(name)).unwrap_or("")
+        chapters.push(parse(name, prefixes.get(name), text, &patterns, &style))
+    .Ok(chapters)

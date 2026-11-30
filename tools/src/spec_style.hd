@@ -68,26 +68,34 @@ fn space(character: char) -> bool:
     )
 
 fn plain_emphasis(text: string) -> string:
-    characters := text.char_indices().collect::[List[(usize, char)]]()
+    let mut characters = text.char_indices()
+    let current = characters.next()
+    let previous = ' '
     output := StringBuilder::new()
-    let index: usize = 0
     let start: usize = 0
-    while index < characters.len():
-        current := characters[index]._1
-        if current != '*' && current != '_':
-            index += 1
+    # One buffered scalar supplies the regex's fixed lookahead. No complete
+    # character/offset list is needed; every scalar is consumed once.
+    while current.is_some():
+        let (at, character) = current.expect("current scalar")
+        if character != '*' && character != '_':
+            previous = character
+            current = characters.next()
             continue
-        first := index
-        while (
-            index < characters.len()
-            && (characters[index]._1 == '*' || characters[index]._1 == '_')
-        ):
-            index += 1
-        before := first == 0 || space(characters[first - 1]._1)
-        after := index == characters.len() || space(characters[index]._1)
-        if index - first > 1 || !before || !after:
-            output.push(text.slice(start, characters[first]._0))
-            start = if index == characters.len(): text.len() else: characters[index]._0
+        before := space(previous)
+        let count: usize = 0
+        while current.is_some():
+            next := current.expect("current scalar")._1
+            if next != '*' && next != '_':
+                break
+            count += 1
+            current = characters.next()
+        after := current.map(fn(value): space(value._1)).unwrap_or(true)
+        if count > 1 || !before || !after:
+            output.push(text.slice(start, at))
+            start = current.map(fn(value): value._0).unwrap_or(text.len())
+        previous = '*'
+    if start == 0:
+        return text
     output.push(text.slice(start, text.len()))
     output.build()
 
@@ -106,13 +114,13 @@ fn normalized(text: string) -> string:
             gap = false
     output.build()
 
-fn readable(text: string, patterns: &Patterns) -> string:
+pub fn readable(text: string, patterns: &Patterns) -> string:
     code := strip_marker(without_code(text), &patterns.prose)
     notes := patterns.footnote.replace_all(code, "")
     links := patterns.link.replace_all(notes, "\$1")
     normalized(plain_emphasis(links))
 
-fn words(text: string, patterns: &Patterns) -> usize:
+pub fn words(text: string, patterns: &Patterns) -> usize:
     readable(text, patterns).split(" ").filter(fn(word): patterns.word.is_match(*word)).len()
 
 struct Mask:
@@ -149,7 +157,7 @@ pub fn display(text: string, patterns: &Patterns) -> string:
     mask := masked(text)
     restored(readable(mask.text, patterns), mask.values, patterns)
 
-fn sentences(text: string, patterns: &Patterns) -> List[string]:
+pub fn sentences(text: string, patterns: &Patterns) -> List[string]:
     mask := masked(text)
     source := strip_marker(mask.text, &patterns.prose)
     let mut parts: List[string] = []

@@ -85,6 +85,8 @@ in their original positions; their ports are separate batches.
 
 `spec counts [--by chapter|prefix|topic|kind] [--json]` counts rule markers in hd,
 sharing the prose scanner and preserving JSON member order.
+`spec audit [--strict] [--list] [--json]` reports the existing prose, rule and
+diagnostic warnings in hd, sharing corpus metadata and report tables with counts.
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
 subcommands retain their direct TypeScript route until their migration batch,
 so routing through the shared launcher adds no intermediate hd process.
