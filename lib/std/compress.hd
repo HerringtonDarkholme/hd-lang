@@ -1,0 +1,108 @@
+# std.compress: DEFLATE (RFC 1951) data in whole buffers and in pieces
+# (spec/std/compress.md). `decompress` decodes a whole buffer under the
+# caller's size bound; `Decompressor` is the same state machine fed in
+# pieces, as Python's `zlib.decompressobj`. Both are pure and never wait.
+# The decoder itself is std.compress.inflate.
+use std.compress.inflate.{Inflater, Stop}
+use std.num.Integer
+
+## The container around the DEFLATE data: raw DEFLATE (RFC 1951), with no header and no checksum, as zip entries and WebSocket's permessage-deflate use it.
+## See [std-compress.format](../../spec/std/compress.md#r-std-compress.format).
+@derive(Debug, Eq)
+pub enum Format:
+    Deflate
+
+## Why compressed data could not be decoded.
+## See [std-compress.error](../../spec/std/compress.md#r-std-compress.error).
+@error
+@derive(Debug, Eq)
+pub enum CompressError:
+    # The DEFLATE data breaks a rule of RFC 1951 at this input offset, as
+    # Go's `flate.CorruptInputError`.
+    @error("corrupt compressed data at byte $offset")
+    Corrupt(offset: u64)
+    @error("compressed data ends early")
+    UnexpectedEnd
+    # The output would pass the caller's `max_size`.
+    @error("decompressed data exceeds $limit bytes")
+    TooLarge(limit: usize)
+
+# cost: one pass over the input, and memory for the input and at most
+# `max_size` output bytes, so a small hostile input cannot grow past the
+# caller's bound.
+## `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error.
+## See [std-compress.decompress](../../spec/std/compress.md#r-std-compress.decompress).
+pub fn decompress(
+    bytes: List[u8],
+    format: Format,
+    max_size: usize,
+) -> Result[List[u8], CompressError]:
+    let mut decoder = Decompressor::new(format)
+    # One byte past the bound tells a stream of exactly `max_size` bytes
+    # from a longer one.
+    bound := if max_size < usize::max_value(): max_size + 1 else: max_size
+    out := decoder.decompress(bytes, bound)?
+    if out.len() > max_size:
+        return .Err(.TooLarge(max_size))
+    if !decoder.eof():
+        return .Err(.UnexpectedEnd)
+    if decoder.inflater.unread() > 0:
+        return .Err(.Corrupt(decoder.inflater.offset()))
+    .Ok(out)
+
+## A DEFLATE decoder fed in pieces. It keeps input it has not used yet, and returns at most `max` bytes per call; nothing waits.
+## See [std-compress.decompressor](../../spec/std/compress.md#r-std-compress.decompressor).
+pub struct Decompressor:
+    inflater: Inflater
+    # The last `run` stopped for input, and no input came since.
+    starved: bool
+    # The input offset of corrupt data, once found; every later call
+    # returns it again.
+    failed: u64?
+
+impl !Copy for Decompressor
+
+impl Decompressor:
+    ## A decoder that has seen no input. It decodes one stream.
+    ## See [std-compress.decompressor.new](../../spec/std/compress.md#r-std-compress.decompressor.new).
+    pub fn new(format: Format) -> Decompressor:
+        Decompressor { inflater: Inflater::new(), starved: true, failed: .None }
+
+    # cost: the bytes decoded, plus one copy of `input` and of the output.
+    ## Adds `input` and returns up to `max` decoded bytes. Call again with `[]` while `needs_input()` is false.
+    ## See [std-compress.decompressor.decompress](../../spec/std/compress.md#r-std-compress.decompressor.decompress).
+    pub fn decompress(&mut self, input: List[u8], max: usize) -> Result[List[u8], CompressError]:
+        match self.failed:
+            .Some(offset) => return .Err(.Corrupt(offset))
+            .None => pass
+        if input.len() > 0:
+            self.inflater.feed(&input)
+            self.starved = false
+        let mut out: List[u8] = []
+        while true:
+            room := max - out.len()
+            self.inflater.take(&mut out, room)
+            if out.len() == max || self.starved || self.inflater.done():
+                break
+            match self.inflater.run(max - out.len()):
+                .Ok(.Input) => self.starved = true
+                .Ok(_) => pass
+                .Err(offset) =>
+                    self.failed = .Some(offset)
+                    return .Err(.Corrupt(offset))
+        .Ok(out)
+
+    ## Whether every byte given so far is decoded and returned, so only more input gives more output.
+    ## See [std-compress.decompressor.needs-input](../../spec/std/compress.md#r-std-compress.decompressor.needs-input).
+    pub fn needs_input(&self) -> bool:
+        self.inflater.pending() == 0 && (self.starved || self.inflater.done())
+
+    ## Whether the end of the stream was reached.
+    ## See [std-compress.decompressor.eof](../../spec/std/compress.md#r-std-compress.decompressor.eof).
+    pub fn eof(&self) -> bool:
+        self.inflater.done()
+
+    ## The input bytes after the end of the stream.
+    ## See [std-compress.decompressor.unused-data](../../spec/std/compress.md#r-std-compress.decompressor.unused-data).
+    pub fn unused_data(&self) -> List[u8]:
+        if self.inflater.done(): self.inflater.unused() else: []

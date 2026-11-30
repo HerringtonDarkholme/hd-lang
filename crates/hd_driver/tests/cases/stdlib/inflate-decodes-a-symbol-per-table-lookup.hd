@@ -1,0 +1,39 @@
+# @dump: wat
+# @helper: std/compress.inflate/impl Inflater.codes
+# @build: release
+# expected: the literal and match loop of std.compress's decoder. Per
+# symbol: one 8-byte input load while 8 bytes remain, one table load (two
+# for a code over 9 bits), the bounds tests of the two List[u32] table
+# reads, and no call; a match copies with memory.copy when it does not
+# overlap and is 32 bytes or more, else 8 bytes a step (i64.load and
+# i64.store), memory.fill at distance 1. No i32.rotl or i32.ctz. This
+# view reads the suffixed constants (LINK, LITERAL, ROOT) as imported
+# globals; a linked program's init fold makes them constants.
+use std.compress.decompress
+
+pub fn main() -> void $ Console:
+    # "abcabc": a dynamic block with a match (Go's flate_test.go).
+    let stream: List[u8] = [
+        0x0c,
+        0xc2,
+        0x01,
+        0x0d,
+        0x00,
+        0x00,
+        0x00,
+        0x82,
+        0xb0,
+        0xac,
+        0x4a,
+        0xff,
+        0x0e,
+        0xb0,
+        0x7d,
+        0x27,
+        0x06,
+        0x00,
+        0x00,
+        0xff,
+        0xff,
+    ]
+    println(decompress(stream, .Deflate, 100).unwrap().len())

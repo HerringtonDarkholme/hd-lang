@@ -2268,6 +2268,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
         include_str!("std_rt/hash_tests.hd"),
     ),
     (
+        "rt_tests/compress_tests.hd",
+        include_str!("std_rt/compress_tests.hd"),
+    ),
+    (
         "rt_tests/closure_tests.hd",
         include_str!("std_rt/closure_tests.hd"),
     ),

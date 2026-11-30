@@ -7681,6 +7681,8 @@ std/sync/atomic/an-inferred-atomic-cannot-hold-a-string.hd	type	reject:unsatisfi
 std/sync/atomic/inferred-atomic-constructors-accept-every-value-type.hd	type	accept	std/sync.md#r-std-sync.atomic.values
 std/hash/checksums/checksum-vectors.hd	runtime	accept	std/hash.md#r-std-hash.checksum.vectors
 std/hash/checksums/checksum-fold-at-every-split.hd	runtime	accept	std/hash.md#r-std-hash.checksum.fold
+std/compress/decompress/go-flate-stream-vectors.hd	runtime	accept	std/compress.md#r-std-compress.decompress.corrupt
+std/compress/decompress/decompress-in-pieces.hd	runtime	accept	std/compress.md#r-std-compress.decompressor.pieces
 std/crypto/md5-and-sha-1/md5-rfc-1321-vectors.hd	runtime	accept	std/crypto.md#r-std-crypto.md5
 std/crypto/md5-and-sha-1/sha1-fips-180-vectors.hd	runtime	accept	std/crypto.md#r-std-crypto.sha1
 std/crypto/md5-and-sha-1/digests-at-every-block-boundary.hd	runtime	accept	std/crypto.md#r-std-crypto.md5.hasher

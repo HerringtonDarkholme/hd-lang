@@ -1,0 +1,256 @@
+# test: Decompressor fed in pieces of any size, with any output bound, gives what decompress gives, and both give Go's input back
+# fixture-target: wasm32
+# Spec std Compress, Decompress: std-compress.decompress, std-compress.decompress.bound,
+# std-compress.decompress.end, std-compress.decompressor.decompress,
+# std-compress.decompressor.pieces, std-compress.decompressor.needs-input,
+# std-compress.decompressor.eof.
+# The streams are Go 1.27's compress/flate output for `sample()`: level 9,
+# and level 6 with a sync flush every 40,000 bytes, so dynamic blocks, an
+# empty stored block per flush, matches 32 KiB back, and 160,250 bytes of
+# output, past the decoder's 96 KiB window.
+use std.compress.{CompressError, Decompressor, decompress}
+use std.encoding.hex.hex_decode
+
+# 2048 bytes of a linear congruential generator, then 30,000 bytes of a
+# 7-byte cycle, five times; each round flips one bit of the random block.
+fn sample() -> List[u8]:
+    let x: u32 = 1
+    let mut block: List[u8] = []
+    for _ in 0..2048:
+        x = x.wrapping_mul(1103515245).wrapping_add(12345)
+        block.push(u8(x >> 16))
+    let mut out: List[u8] = []
+    for k in 0..5:
+        out.extend(block)
+        block[k * 100] = block[k * 100] ^ 1
+        for i in 0..30000 + k:
+            out.push(u8(97 + i % 7))
+    out
+
+# Feeds `stream` in pieces of `piece` bytes, taking at most `max` bytes per
+# call, and feeds more only when the decoder needs it.
+fn in_pieces(stream: List[u8], piece: usize, max: usize) -> List[u8]:
+    let mut decoder = Decompressor::new(.Deflate)
+    let mut out: List[u8] = []
+    let at: usize = 0
+    while !decoder.eof():
+        let input: List[u8] = []
+        if decoder.needs_input():
+            if at == stream.len():
+                panic("the stream ended early")
+            end := if at + piece < stream.len(): at + piece else: stream.len()
+            input = stream.slice(at, end)
+            at = end
+        chunk := decoder.decompress(input, max).unwrap()
+        if chunk.len() > max:
+            panic("more than max bytes")
+        out.extend(chunk)
+    if at != stream.len() || decoder.unused_data().len() != 0:
+        panic("input left over")
+    out
+
+fn flushed_level_6() -> List[u8]:
+    hex_decode(
+        [
+            "ecdd873fd48d1f0070979d2ed95951911421e188943822d9979375eb7bbf8c8c6464a46165af1ee3",
+            "ca282b65a7e7395919d783647566468e8c907a1ed2a1dffff1bc3e7fc1fb4f787746dcf5b4607f66",
+            "db6f344e85c9ccc4a09a352671fe82a6542406ff3c561fbf8413091d882a18d1b77750d3a9a05c1b",
+            "db1392d5332b1598e4369a9d2c67a8bd7a31d812fdaba9788c159d34a1ec7de5376ec6579e9d5ced",
+            "c89dd2c13f61f7fef959b36cdb41dbc73c794bafdef288645daa411d7a713a5683668bcdf4d34ebe",
+            "baa12b2bfe2b36e0dfac3009e70b0dde7e4982be78064a5a4dd320b545b6088d2ed74c8c704d3e37",
+            "ffbf8062bdeab674a1523263bc6bda7de647333f07b5705631ffb046cc476247a955c4297ecf8cbc",
+            "2aefb2274e0258dfc8fa0fa6fb8a8b4e8cbc60e72fbf0e51f03f9a6616d9515c12f57a382185554e",
+            "32b64566699a8a5baecfe937dd5d2cfc229aca12ae4afab575b9ce9dd07c116b831484dea29273ae",
+            "aff9e08cf2656d3af66c36a49934f9a0eb313d07761aec6d6442793394d2c3d3da863a8b0836280c",
+            "a6a4799d0b2d961b2977ffe3b3ebb16179f5a8b174099378e19a3d9aced6cc19dcb39746e6ce9fa2",
+            "098b9cc23382b94bc754081344334f6fd169ce28737fecd8a377e132fddce7e6d27c2fba797172d7",
+            "2ed7ca6b594620d628ed16cd19c1bf31a7169525ad5cabfb2fc59fb5dbc9335c5554d40a450b555e",
+            "164a383d34766744fcea4c716f786b05b15984157359afb5761f3edbd4d1a931388c6e8d5a915e7a",
+            "78297695291a555ea532a9952ea48a92193e7e51fd4b15df4a48b688cd805ed04b83ba9f8c2ece23",
+            "037f772a0972f5de366cf99fca077f0ffeb7461cfeae17cefc7c74ddb051cf31357ea6a7b03aed53",
+            "5081d6ee0f8b37d5b33a426806a5699d30e7caf35b8b1118e7f2cf0df39e57f611eb62eff2b3939d",
+            "7d05d6443be7f6d224eb642ff7e278268c8414bf3cf2113c6c30b575d5143d75d2633b28f1e3e2e8",
+            "d6abe965ff07524946a2b20f6fb8a5e9b105e636582d7926cc13f79babdf7bb437274c4ed56c866c",
+            "ba5fdd3e6b107aaa9b762154a968d6cc518c5762faaf283752e986b2f0450e8ff155b2826d7cfb59",
+            "9706ad83858371bf6bf2f1eadfc73fb65a7a5868d35c82e7fb9ea6a1e75284aaa2052f9c892c8e6b",
+            "5c540b36455b67c64837cfdec9d0d166f9e862d4f6ddd78b9ab27963368a6b08c90c691c32b37e5c",
+            "4671910813111076b6a25671cd3c3958cba1b7dbdd2eb379d21a1371a541a443be6dd7e099ba20cb",
+            "742fcb16755be2ae4664a49b9693aa584fd51131d5c8fe79568f63a50f7778144dcb2320ffdb71ab",
+            "cdad090c476dfbaafd95f5d1a5976f87972515da71a5f1ddf69e95be8e4ebcf85d0e9ea982f98378",
+            "7aebb5a3dbd70ef9aa1b490df59df64f418cbc1e17f6af049d53afaf4843134e6d144a5d1a2f908d",
+            "2b9dfc8ec1d13dcbbbec9cec36bc45ee56c8156d9b1b0c9ba0e258cf38b236d896d164ac1bfec5bf",
+            "21da6a4b5dd84a6b2c1277d828b53a7000ed9f38eb384b93e83fee4852ba61ec79ef193debe6af86",
+            "df34a9c0ef72cad9c47761d7d85b52d81dfc46c7b8fea2dfa33e3f9911b44a769f93b04d1fc7ad98",
+            "522b3ad292f6b16fb32e7aceb0d2c1e1df3faf202895f0f61accf17d388b0f123403166fb9beb9f0",
+            "6e688a104ff61223bcffc7f7842f8aa2b45ed1dd6d49efc33ac76b3234056b597b4dbaf34a85a6f3",
+            "94eb0e4aac5d75768bae4dbca37b2f2edcaf6c82da77042b2754bebef844dda77e75ebd6a9a20cfc",
+            "9deb91960b514ff05ce71da586d949fa396893bfb06efb7b3f7762de262abcc25918bc1748c63f10",
+            "4fc8eb51d057f1ec55dd783eb69fdca6b353c6f73a8935f830774b23a257d5f2e7dafd27d5ab637d",
+            "a7abda6ea273149099c9a43d02b12e3c2aa699266edb41423a5cf34828369c59c0f6c6089c9738c0",
+            "e9e2dd183cc84f0954da5b40f5abf922f0b4a541372729d36e7e39f5a153fde8b0ade1401dc385ff",
+            "89a8d5c4e528bb8517457cda85c60f1422cdb5c42e1a068fa43f628f86bc19dc3b39e79ccc481d52",
+            "b19d7eede39b3bf2d87dd7d865cd9479ccef778e47b8c0e73b5e7e276c53965f76699d6adbc16fa2",
+            "c44e8c09a28cbb4cc74ba82232b70538efdd4daf7ee3bee2309e882885885707971cac4fce62cb1b",
+            "efbf51e41a7b4cb4e2384e7e015959350e4a731f097597abbb4ef06c68e829341edd4d0dc0ea45e0",
+            "130eaf3316be617fd487fed39fbb92ab1a60f0211ee553d26293cc65b972a320a25d7aca744cfeca",
+            "68e53d36af6f6098f3f4ec9b9f5cb418b554a7a169f1dbccccc5b056b7411d679fd04f1601e9b552",
+            "7fb627f2ff72da9bc35f9939ae889708101309f3e1f3fadaa5a2d1d97420d7f93d5dd72f29967613",
+            "c3680ffe2666c91e08c2dbb5eaea6faec52ddd3c397058797514f74e218790449f5e30582e899fb4",
+            "d018d24d59fa247874a7e990674de3c05092567781b29148d0fbd3d24583e5b7cf34d1901a51d66a",
+            "3347c78e7d19af20d3fa6bd594caf05f0cee06f37fd28ca3e733de09a12abf5a480a885f6aa978f4",
+            "87d51fe955af725febed41e5eca999f846a79ff40bb0af8eff149fd9a51745e754c89830e664fb84",
+            "5e8ec42cdeae2f35eee5655776de177372f192d8e20b6f9ff7defd436c262ebfa134fb48d3d791d5",
+            "f110c588ec73d4bef507a27cf4e5c80ea6f2bca1dc3d8ca2206f314623e95b89c52d2f653371e6a7",
+            "05bef19963d2e43a2fe1a797430e4d6eec97dbfdee9cc3ec520dd60a1c7af05c83592825e9d0c719",
+            "777e3251477fc5619f4dd956a70396642da9cf9c7068a577da092829bb1a691a2c996e07452a05b8",
+            "fabaaca99de9bea15e1c5436f4996732636bcb39d6a9ac9781e2347be0c22532b7e7876ea108f103",
+            "d1fb333733236e2dd555f14005c1a05c5eb6bb6b78e98d4056fe51d56cbe0bae53dcda468ef7eeb7",
+            "fd296d9a2b1aaff5d470c47174e17c3481482253102a81482253102a81482253102a81482253102a",
+            "81482253102a81482253102a81482253102a81482253102a81482253102a81482253102a81482253",
+            "102a81482253102a81482253102a81482253102a81482253102a81482253102a81482253102ab0c0",
+            "020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0",
+            "020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0",
+            "020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c0",
+            "020b2cb0c0020b2cb0c0020b2cb0c0020b2cb0c002fb1f6419f0a5c3970e5f3a7ce9f0a5c3970e5f",
+            "3a7ce9f0a5c3970e5f3a7ce9f0a5c3970e5f3a7ce9f0a5c3970e5f3a7ce9f0a5c3970e5f3a7ce9f0",
+            "a5c3970e5f3a7ce9f0a5c397fe1ffcd2ff0f0000ffffecdd310d00000c042191f5efa5223eb98915",
+            "13400821841042082184104208218410420821841042082184104208218410420821841042082184",
+            "104208218410420821841042082184104208218cb008d34f982e4c17a60bd385e9c27461ba305d98",
+            "2e4c17a60bd385e9c27461ba305d982e4c17a60bd385e9c27461ba305d982e4c17a60bd385e9c274",
+            "61ba305d982e4c17a60bd385e9c27461ba305d982e4c17a60bd385e9c27461ba305d982e4c17a60b",
+            "d385e9c27461ba305d982e4c17a60bd385e96b98fe000000ffffecdd411100000c02a086eb1f6735",
+            "d4e3490a8888888888888888888888888888888888888888888888888888888888888842b532a69f",
+            "31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38d",
+            "e9c67463ba31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38de9c67463ba31dd986e4c",
+            "37a61bd38de9c67463ba31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38de9c67463ba",
+            "31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38de9c67463ba31dd986e4c37a61bd38d",
+            "e9c67463ba31dd986e4cef1ad31f0000ffffecdd310d00000c0230ffaa666d0a48b849cfaa281111",
+            "11111111111111111111111111ad4899de97e9a74c57a62bd395e9ca7465ba325d99ae4c57a62bd3",
+            "95e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae",
+            "4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465",
+            "ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd3",
+            "95e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae",
+            "4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465ba325d99ae4c57a62bd395e9ca7465",
+            "ba325d99ae4c57a6c732fd010000ffff1ab98200000000ffff0300",
+        ].join(""),
+    )
+        .unwrap()
+
+fn level_9() -> List[u8]:
+    hex_decode(
+        [
+            "ecddfb3b1786a3c0719f7497999052adda5869baa82919b32494947b3ee612896f492e59c825ab88",
+            "09b9b55c96cb22d2722b6d149a5b5f4992dc73c96561e8b231533a7fc0f9e53ce73ccff93ecf9ef7",
+            "4faf3fe35515f0adb3fed4f329d3f1bb5d7ecb7ace094a953bcd3d24749d1ccf09af85a80b87cca5",
+            "7c1b82525bd44dcd366cbd71e8ebb6193e976a7be54e44d8b6c647aed0dc32bac3db40fcef928cb6",
+            "bee0880e4597bdefcd7bdc564e45e659ccba5039afc3e4e1b52ff4e28d9f18ff303b79e8d6afb3a5",
+            "2eedca177c747d53887292b14e9cfb96c8fde3db962ffa3bc4f3cf4b7eb256db8b5ddc2324dc84d5",
+            "82a51b366b44952d4f1717cfde1c1e6013f9e5c0bf3c33d4f2ca6324331daadb6bba0ff4bc299d27",
+            "e294d6ab90b24af9dc53fbcacc7d01ebe739c726e7ba645db614d3710b2c7ca4bb20237d6dcbf5a9",
+            "94e1db3ef21e9f44eb0556665c0dbadd7cfe425ff6416d63c7dea4cd0a9336d78a8e1fb0d6770f28",
+            "c93abf7f897b798d4dffdacdd7438c1c537dbf717248383ce66aae95b2dca872c64471f4ce1257f1",
+            "42d5da0fdf159b1a2df39d13bb3ac63fbabcb12addce48a0aa7ab5f4d54c7199c4c015679e5e391c",
+            "e2975c28688b91dd19b6307fc6662bc3a61ef32b3f69edb67a166c3728bab0472271e85325bb0e7b",
+            "3d6717e96ed1a0dd1e3a6d17effb2f7b3cebcbfe68b71db6474567150c17ac5431087034146c29db",
+            "dc23f16fd5f5838a4bf6d9e43dde15f685c9bb64cd510505155f71c99c3d92e73735b69d6a59b4bf",
+            "27a3ceffde0dfb52a9be737bd4ee152c10c6eb5a58def5f62b32148c2c1dfa6e57c86893745076ae",
+            "52a74a8ce43ac1b2e6353b36fe963b77c4275ecaa841cdeb278d9b7f55d7887edcf0efaad51233eb",
+            "4e6a96fd4be991c79179bf6a8978d86cfffcaf8b8735efaa594485f5d4a6e5453ff34a55997ea37f",
+            "27af77aba478f5a1925776fd36b3dfab549f08b5fee3d8eeda5ba601af64eea7c4475ab9898d4957",
+            "f5cf4f5a7273f99e3af3d91d5a920abf5d749558a5d135b95f57bcebb3236fbdc29f0eb64edeea1e",
+            "f6382b17a125bdfcbb63b6d16a5362fde37d65c93b9bd69e29cd7b78a4a2f47c6757fe84cfc481fd",
+            "6fbfd0f05dff2069bbefeaf45e3d0b9939b2ddbf04d91ecc1c575cb843e448fba883bc7158c517d6",
+            "c52a8bd39e84becf4f116e7cddfef49ec111fd2d49d6de03f53f468bf75f90cc0d96d8fe796046e8",
+            "ddc10ddebae28671e79696f69e8addbaa5cf759bea860567d482ba8ceee8b59a17fbc4f9dc6dd433",
+            "fc21eb90b5ac9f94d842ab7d4eb9337b2e2f2e10519b7e50b16ce23343d580bdc552952bcba735ae",
+            "6c94e8d39ddf672c3829fbad7260a0ad8ae53a99dadc8f65d6053e1ee8abb5c8719de51f94a472c4",
+            "33e5e59a7d13931daa220515a3a67b5fb50efdf46bf3f012f90af3ccb007a6ce396e16967384d322",
+            "b3bb5207160b8bee7dfdc9dbaf3f72dba825d758bfc9e382a3d6d11fd21e8f787db9b1f046b4b8dd",
+            "faf134b95deda9cb43333b5fab9a173967d798589a8cbb487d7b6345fadbdd1acd3b05a17d57442e",
+            "8d4f19043be8d80aafffe9b365c3508d4e8ea18e63e82aada8bc130de21ee1bd16bd49b28fd7581c",
+            "5c7d4cdbf9f495a24bc7ff2e7e9f2477e2f50ac578fbfb7e5f4f4dcae9bc138e57b6ab0fba5fac77",
+            "5fd622ae145f6fb9d0a85ee49b7399fb8a1ccba29fd64fdc0ceed7cc3133fbf3e7bd8e0225ff8a7c",
+            "d5350bccf51fc92669f4cdc956dfbd70daf782e4ecf8a16affc76f5e9fff4d413aa94e7afaed1297",
+            "555bd7e4c76e9628e89bbff34172a66477b2e2cdc5b263fbad6c830bc24f6d3b1deaef9ed5e154ff",
+            "b1ce0ac9ec57839737ba168e4e7eb33e3d5678ea70a0c18ba0cbc2995f59c8354f45a82788effc45",
+            "c7f683bae755aabf86cbdf32d7d7782816293cbbe87c72adbcba9273ddbaf16b6d1f38946f7d9735",
+            "f77644df93ef12279503ead619fc3576e672de685bfda6dcf2e3e209f28e3d9d1133c442ac672be9",
+            "c6edb47deb25b975e680a3af8e7f53ea948baad857b21f8a5abbdcf57e32efd089d5f3539ddcf37f",
+            "13fbb1ac785b42449cc9c070d4779685adcdc69a0d37abade75d96ded7b127c8e4c5f5f4b95bd2b4",
+            "cfca07ee5691d9a1e9dd127371aad5e7ce93f99dfd5691d5518d4ac6ddb75ddd125b7e3830ad6d3d",
+            "a6dbf4a9fbfb8423fe62cf4f1d755f6b7c61f8a71a95f5e5ef84130299b56d1202ed1addf6ab4e52",
+            "cb4e8a899efe3626efce8111b3f670c7d53e8bf2bcaf2e2e8cbc34b552fb8363e936219f4adf5863",
+            "bef285e3c8a8b657f48116df032b6e1eb6732e2eae4dd36e9d8ef2d4510b109e5ff5aafac54b9d37",
+            "85be7f3c4e1c495ce7a9f1284ce07ab5cc2872a6c1c8b1d4808aa55dba6d2bf7b6e69c9e9ae376c2",
+            "cfaabbf7ce5f3393ce6d88b26cec5e74b2296ed0ef9eed93ad56aebecff43d630ae47eae089ff7b7",
+            "e5fc84793971ed0a42594f19293fd7b9477faf5152ae2af930d1ea61d136f78890a4e3aad515de2f",
+            "650ca61abc8426f7b6a94f8c850e1dffac6195e268abf97df904bb88a2ee171ac357c33af5951bb7",
+            "5d187a26f1c9bb928f9cf3ef363446a83c4855d492f27ab86969fa93ec939f972439e64bf78d968a",
+            "54be33cd9a23d164f87b6e9752f32fd5b38a77ff11ad1d3c107b5f5290f3bbfe12b145bbca6e5cfc",
+            "7edff731b9b7126fabcd1024ccc8ef785954f499bba7695ed8b3b0b81ab5a02251f9d80e6dd12957",
+            "df3d81aa83270b33b5ebe64ce5549d91b1b43e2a3b39d7bf62c065fa7b999ed094e2ccf88f4b7e6f",
+            "196df7510888ffd2a9fed559e9b945c381954d8a039a2b4eab2a48ccc950558e787955ff9ba38a7a",
+            "8b9a9ebd98dbdef3e952879b4717feb8c7e7a3cef10f564cbfb64a68aa59e7ad72a2f1ec35e5a634",
+            "b92566f5a2a15f75866f551f315b6094355965a673d070897a5387d9bda22a13b1d58a365a9b3586",
+            "74df7a05aef6b471b31edbf0f983631b33bcb21a9fcfee8c9d9cb40ab1ccaaab1688ea9db59e29d5",
+            "3fe3cdb63429fb47f62ecf6735c5868e45d9287c78c34e237be5f20735cd4377c42ea57cb22e7eee",
+            "769bae595bb42c4e9f29ff79a96ea27498ca8f9a2d16ad2fbe0ab6b33fe870c8d1c9cefea0030000",
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "000000000000000000000000000000c0ff896abe74be74be74be74be74be74be74be740000000000",
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "00000000000000000000000080ff2dff1f61ba09613a613a613a613a613a613a613a613a00000000",
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "00000000000000000000000000fc43f9a78ce97b19d319d319d319d319d319d319d319d301000000",
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "00000000000000000000000000e03f0165faffbc4c2fa54ca74ca74ca74ca74ca74ca74c07000000",
+            "00000000000000000000000000000000000000000000000000000000000000000000000000000000",
+            "0000000000000000000000000000f86ffcd700",
+        ].join(""),
+    )
+        .unwrap()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("decompress gives Go's input back"):
+        expected := sample()
+        assert_equal(expected.len(), 160250, reason="the sample")
+        assert(decompress(level_9(), .Deflate, 1 << 20) == .Ok(expected), "level 9")
+        assert(decompress(flushed_level_6(), .Deflate, 1 << 20) == .Ok(expected), "flushed level 6")
+
+    it("a bound of exactly the output passes and one less is too large"):
+        assert(decompress(level_9(), .Deflate, 160250) == .Ok(sample()), "bound equal to the size")
+        assert_equal(
+            decompress(level_9(), .Deflate, 160249),
+            .Err(.TooLarge(160249)),
+            reason="one byte short",
+        )
+        assert_equal(decompress(level_9(), .Deflate, 0), .Err(.TooLarge(0)), reason="no room")
+
+    it("every piece size and output bound gives the same bytes"):
+        expected := sample()
+        for stream in [level_9(), flushed_level_6()]:
+            assert(in_pieces(stream, 1, 65536) == expected, "one input byte at a time")
+            assert(in_pieces(stream, 13, 1000) == expected, "13-byte pieces")
+            assert(in_pieces(stream, 4096, 7) == expected, "7 output bytes at a time")
+            assert(in_pieces(stream, stream.len(), 1 << 20) == expected, "one piece")
+
+    it("a stream cut before its end is an unexpected end"):
+        stream := level_9()
+        let cut: usize = 0
+        while cut < stream.len():
+            assert_equal(
+                decompress(stream.slice(0, cut), .Deflate, 1 << 20),
+                .Err(.UnexpectedEnd),
+                reason="cut at $cut",
+            )
+            cut += if cut + 40 > stream.len(): 1 else: 97
+
+    it("after the end the decoder needs input and returns nothing"):
+        let mut decoder = Decompressor::new(.Deflate)
+        assert(decoder.needs_input(), "a new decoder needs input")
+        assert(!decoder.eof(), "and has not ended")
+        out := decoder.decompress(level_9(), 1 << 20).unwrap()
+        assert_equal(out.len(), 160250, reason="the whole sample")
+        assert(decoder.eof() && decoder.needs_input(), "ended")
+        assert_equal(decoder.decompress([], 100).unwrap().len(), 0, reason="nothing more")

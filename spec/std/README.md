@@ -245,6 +245,7 @@ file of its own.
 | [`crypto-cipher.md`](crypto-cipher.md) | `std.crypto.cipher` | `std-crypto-cipher` | Generic GCM and CTR encryption modes |
 | [`crypto-aes.md`](crypto-aes.md) | `std.crypto.aes` | `std-crypto-aes` | AES-128, AES-192 and AES-256 block encryption and decryption |
 | [`crypto-sha512.md`](crypto-sha512.md) | `std.crypto.sha512` | `std-crypto-sha512` | Streaming SHA-512 and HMAC-SHA512 |
+| [`compress.md`](compress.md) | `std.compress` | `std-compress` | DEFLATE data: `Format`, `CompressError`, `decompress` under the caller's size bound, and `Decompressor`, the decoder fed in pieces |
 | [`crypto.md`](crypto.md) | `std.crypto`, `std.crypto.sha256` | `std-crypto` | `Digest` with constant-time equality; in `sha256`, the streaming `Sha256` with `Sha256::hmac`, and `sha256` |
 | [`json.md`](json.md) | `std.encoding.json` | `std-json` | the untyped `Json` value, `Number`, `parse`, `JsonError`, `pretty`, and the `Display` text; JSON as a format over the serialization opt-in: `to_json`, `from_json`, `encode`, and `decode`; `decode_stream` over a `Read`, with `JsonStream` and `StreamError` |
 | [`serde.md`](serde.md) | `std.encoding` | `std-serde` | the data model of `Serializer` and `Deserializer`, the calls of derived `Serialize` and `Deserialize`, and the standard implementations |

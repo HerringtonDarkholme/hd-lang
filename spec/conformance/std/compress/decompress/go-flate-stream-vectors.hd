@@ -1,0 +1,161 @@
+# test: decompress accepts and rejects Go's compress/flate stream vectors as Go and zlib do
+# fixture-target: wasm32
+# Spec std Compress, Decompress: std-compress.decompress, std-compress.decompress.corrupt,
+# std-compress.decompress.end, std-compress.decompress.degenerate, std-compress.inflate.codes.
+# The streams and their results are Go 1.27's flate_test.go TestStreams and
+# TestReaderTruncated, which zlib agrees with; a result is "fail" for
+# data that breaks RFC 1951 and "end" for data that stops early.
+use std.compress.{CompressError, Decompressor, decompress}
+use std.encoding.hex.{hex_decode, hex_encode}
+
+# Go's reader stops at the end of the final block, so the pieces decoder,
+# which keeps the bytes after it as unused data, gives Go's result.
+fn inflate_hex(stream: string) -> string:
+    let mut decoder = Decompressor::new(.Deflate)
+    match decoder.decompress(hex_decode(stream).unwrap(), 1 << 20):
+        .Ok(out) =>
+            if decoder.eof(): hex_encode(out) else: "end"
+        .Err(.Corrupt(_)) => "fail"
+        .Err(error) => "$error"
+
+fn inflate_text(stream: List[u8]) -> (string, string):
+    match decompress(stream, .Deflate, 1 << 20):
+        .Ok(out) => ("ok", hex_encode(out))
+        .Err(error) => ("$error", "")
+
+tests:
+    use std.testing.assert_equal
+
+    it("each code-table vector decodes or fails as in Go"):
+        let cases: List[(string, string)] = [
+            (
+                "05e001000000000010000000000000000000000000000000000000000000000000000000000000000004",
+                "fail",
+            ),
+            (
+                "05e001040000000000000000000000000000000000000000000000000000000000000000000000000010",
+                "fail",
+            ),
+            (
+                "05e001000000000000000000000000000000000000000000000000000000000000000000000000000010",
+                "fail",
+            ),
+            (
+                "000100feff000de00104000000001000000000000000000000000000000000000000000000000000000000000000002c",
+                "fail",
+            ),
+            (
+                "000100feff000de001000000000000000000000000000000000000000000000000000000000000000610000000004070",
+                "fail",
+            ),
+            (
+                "05e00104000000001004000000000000000000000000000000000000000000000000000000000000000000000008",
+                "fail",
+            ),
+            (
+                "05e00104000000001004000000000000000000000000000000000000000000000000000000000000000800000008",
+                "fail",
+            ),
+            (
+                "05e00104000000001000000000000000000000000000000000000000000000000000000000000000001c",
+                "fail",
+            ),
+            (
+                "edff870500000000200400000000000000000000000000000000000000000000000000000000000000080000000000000004",
+                "fail",
+            ),
+            (
+                "edfd870500000000200400000000000000000000000000000000000000000000000000000000000000e8b100",
+                "fail",
+            ),
+            (
+                "05fd01240000000000f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07000000fe01",
+                "",
+            ),
+            (
+                "05fe01240000000000f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07000000fc03",
+                "fail",
+            ),
+            (
+                "05e001240000000000fcffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07f00f",
+                "fail",
+            ),
+            (
+                "05e001240000000000fcfffffffffffffffffffffffffffffffffffffffffffffffffffffcffffffff07f00f",
+                "fail",
+            ),
+            (
+                "05e001240000000000f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07f00f",
+                "01",
+            ),
+            (
+                "05e301240000000000f8ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff07807f",
+                "01",
+            ),
+            (
+                "000100feff000de00104000000001000000000000000000000000000000000000000000000000000000000000000003c",
+                "00000000",
+            ),
+            (
+                "05e00104000000001000000000000000000000000000000000000000000000000000000000000000000c",
+                "",
+            ),
+            (
+                "05e001040000000010000000000000000000000000000000000000000000000000000000000000000004",
+                "",
+            ),
+            (
+                "edfd870500000000200400000000000000000000000000000000000000000000000000000000000000e8b000",
+                "",
+            ),
+            (
+                "ede00104000000001000000000000000000000000000000000000000000000000000000000000000000400004000",
+                "",
+            ),
+            ("0cc2010d00000082b0ac4aff0eb07d27060000ffff", "616263616263"),
+            ("33180700", "fail"),
+            ("010100feff11", "11"),
+            ("344c4a4e494d4b070000ff2e2eff2e2e2e2e2eff", "fail"),
+            ("05c0070600000080400fff37a0ca", ""),
+            (
+                "050fb109c020cca5d017dcbca044881ee1034ec149c8980bbc413c2ab35be9dcb1473449922449922411202306ee97b0383a521b4ffdcf3217f9f7d3adb701",
+                "3130303634342068652e706870005d05355f7ed957ff084a90925d19e3ebc6d0c6d7",
+            ),
+        ]
+        for case in cases:
+            assert_equal(inflate_hex(case._0), case._1, reason=case._0)
+
+    it("decompress rejects the byte after the end that the pieces decoder keeps"):
+        stream := hex_decode(
+            "edfd870500000000200400000000000000000000000000000000000000000000000000000000000000e8b000",
+        )
+            .unwrap()
+        assert_equal(
+            decompress(stream, .Deflate, 100),
+            .Err(.Corrupt(43)),
+            reason="one unused byte",
+        )
+        let mut decoder = Decompressor::new(.Deflate)
+        _ := decoder.decompress(stream, 100)
+        assert_equal(decoder.unused_data(), [0u8], reason="kept as unused data")
+
+    it("symbol 284 with 31 extra makes the longest run of zeros"):
+        out := inflate_hex(
+            "000100feff00ede0010400000000100000000000000000000000000000000000000000000000000000000000000000040000407f00",
+        )
+        assert_equal(out, "00".repeat(259), reason="one literal and one 258-byte match")
+
+    it("a stream cut anywhere before its end is an unexpected end"):
+        let hello: List[u8] = "hello, world".bytes().collect()
+        let data: List[u8] = [0x00, 0x0c, 0x00, 0xf3, 0xff, hello..., 0x01, 0x00, 0x00, 0xff, 0xff]
+        for cut in 0..data.len() - 1:
+            assert_equal(
+                inflate_text(data.slice(0, cut))._0,
+                "compressed data ends early",
+                reason="cut at $cut",
+            )
+        assert_equal(inflate_text(data)._1, hex_encode(hello), reason="whole")
+
+    it("a truncated stream ends early whatever it decoded first"):
+        for stream in ["00", "000c", "000c00", "000cf3ff", "f248cd", "02"]:
+            assert_equal(inflate_hex(stream), "end", reason=stream)
