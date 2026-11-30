@@ -15,7 +15,11 @@ pnpm run website:e2e          # after a build: drives the site, then the playgro
 ```
 
 The build needs `assets/hd_web.wasm`; `pnpm run build:web-compiler` builds
-it with the `web` cargo profile. Every URL in the playground build is
+it with the `web` cargo profile and pinned Binaryen's `-O1` plus duplicate
+function elimination. Optimized compiler outputs are cached under
+`CARGO_TARGET_DIR` by linked input and tool options. With
+`HD_WEB_SIZE_REPORT=DIR`, attribution describes the pre-Binaryen link and
+records the final download sizes separately. Every URL in the playground build is
 relative, so it works at `/` and under a sub-path such as
 `/hd-lang/playground/`. The e2e run serves the site under `/hd-lang/`, the
 GitHub Pages base. It needs a local Chrome, Edge, or Chromium; `CHROME_PATH`

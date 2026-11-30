@@ -199,11 +199,22 @@ browser must support the emitted multi-memory and multi-value features.
 
 - **Size.** The compiler wasm is gated by
   `scripts/test-web-compiler.ts` (a gzip ceiling and a raw floor);
-  that script records each raise and its cause. The build keeps compile
-  speed over download: `opt-level = "z"` would make the gzip download
-  167 KB smaller but compiles about 25% slower, so the profile stays at
-  `"s"`. `wasm-opt -Oz` is not run:
-  it made gzip larger and took over a minute.
+  that script records each raise and its cause. The mixed `s`/`z` profile
+  and fat LTO stay: global `z` saved 212 KB gzip but slowed the cold JSON
+  compile by 27% in the #1558 comparison. Pinned Binaryen 132.0.0 runs
+  `-O1 --duplicate-function-elimination`, saving 71,747 gzip bytes while
+  JSON cold/warm medians changed from 858.85/11.27 ms to 847.48/11.06 ms.
+- **Build work.** Binaryen adds about 21 seconds on a changed compiler.
+  Its output is cached by the linked bytes, tool version, features and
+  passes, following [ccache's input-and-options key](https://ccache.dev/manual/latest.html#_how_ccache_works).
+  A hit hashes and copies the current module, O(B) for B bytes, with one
+  direct cache lookup and no scan of earlier builds. Cache files live
+  under `CARGO_TARGET_DIR` and leave with target cleanup.
+- **Attribution.** LLD's map and per-crate/function bytes describe the
+  linked module before Binaryen. The artifact labels that stage and records
+  final download raw/gzip bytes separately; merging changes function indices.
+  The complete profile and pass comparison is on
+  [#1558](https://github.com/HerringtonDarkholme/hd-lang/issues/1558).
 - **Granularity:** one compile is one call. A playground program
   compiles in a few hundred ms cold, which the page's 15 s run limit
   covers, so the stepping scheduler (crates/hd_sched/DESIGN.md §6.2) can

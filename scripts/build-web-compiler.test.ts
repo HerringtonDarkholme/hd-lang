@@ -185,6 +185,7 @@ test(
         CARGO_TERM_VERBOSE: "true",
         CARGO_PROFILE_WEB_LTO: "true",
         LLVM_CXXFILT: filter,
+        NODE_PATH: realpathSync(new URL("../node_modules", import.meta.url)),
       };
       // cost: two small, dependency-free Cargo packages per invocation; this
       // exercises the real builder, Cargo's LTO planner, LLD and the demangler.
@@ -208,23 +209,86 @@ test(
       );
       const report = JSON.parse(readFileSync(join(root, "target/size-report/hd_web.json"), "utf8"));
       assert.ok(report.functionBytes > 0);
+      assert.equal(report.stage, "linked-before-binaryen");
+      assert.equal(report.download.rawBytes, bytes[0].length);
+      assert.deepEqual(report.download.passes, ["-O1", "--duplicate-function-elimination"]);
+      // cost: execute the two fixed fixture modules, not compiler programs.
+      for (const optimized of bytes) {
+        const instance = new WebAssembly.Instance(new WebAssembly.Module(optimized));
+        const entry = instance.exports.entry as (value: number) => number;
+        assert.equal(entry(35), 42);
+      }
       assert.equal(
         report.crates.reduce((sum: number, row: { bytes: number }) => sum + row.bytes, 0),
         report.functionBytes,
       );
-      // cost: one second fixture invocation, reusing its Cargo dependencies.
-      const ordinary = spawnSync(process.execPath, [builder], {
-        env: { ...env, HD_WEB_SIZE_REPORT: "" },
-        encoding: "utf8",
-        timeout: 25_000,
-      });
-      assert.ifError(ordinary.error);
-      assert.equal(ordinary.status, 0, ordinary.stderr);
-      for (const [index, name] of ["hd_web", "hd_wat"].entries()) {
-        assert.deepEqual(
-          readFileSync(join(root, "website/playground/assets", `${name}.wasm`)),
-          bytes[index],
-        );
+      // A different executable with the same pinned version must never run
+      // for cached input. This checks the actual warm process count, not time.
+      const fakeModules = join(root, "fake-modules");
+      mkdirSync(join(fakeModules, "binaryen/bin"), { recursive: true });
+      writeFileSync(
+        join(fakeModules, "binaryen/package.json"),
+        JSON.stringify({ version: report.download.binaryen }),
+      );
+      writeFileSync(
+        join(fakeModules, "binaryen/bin/wasm-opt"),
+        'throw new Error("optimizer ran on a cache hit");\n',
+      );
+      const cacheDirectory = join(root, "target/web-compiler-opt");
+      const probe = join(root, "count-cache.mjs");
+      writeFileSync(
+        probe,
+        `
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { sep } from "node:path";
+const counts = { existsSync: 0, copyFileSync: 0, readFileSync: 0, readdirSync: 0 };
+for (const name of Object.keys(counts)) {
+  const original = fs[name];
+  fs[name] = (path, ...args) => {
+    if (typeof path === "string" && path.startsWith(process.env.OPT_CACHE + sep)) counts[name]++;
+    return original(path, ...args);
+  };
+}
+syncBuiltinESMExports();
+process.on("exit", () => fs.writeFileSync(process.env.OPT_COUNTS, JSON.stringify(counts)));
+`,
+      );
+      let previous = 0;
+      // cost: 1,000 fixed cache rows total and two warm fixture invocations;
+      // count operations at 100/1,000 rows instead of asserting elapsed time.
+      for (const width of [100, 1000]) {
+        for (let i = previous; i < width; i++) {
+          writeFileSync(join(cacheDirectory, `unused-${i}.wasm`), "unused");
+        }
+        previous = width;
+        const counts = join(root, `cache-counts-${width}.json`);
+        const ordinary = spawnSync(process.execPath, ["--import", probe, builder], {
+          env: {
+            ...env,
+            HD_WEB_SIZE_REPORT: "",
+            NODE_PATH: fakeModules,
+            OPT_CACHE: cacheDirectory,
+            OPT_COUNTS: counts,
+          },
+          encoding: "utf8",
+          timeout: 25_000,
+        });
+        assert.ifError(ordinary.error);
+        assert.equal(ordinary.status, 0, ordinary.stderr);
+        assert.match(ordinary.stdout, /hd_web Binaryen: cache hit/);
+        assert.deepEqual(JSON.parse(readFileSync(counts, "utf8")), {
+          existsSync: 1,
+          copyFileSync: 1,
+          readFileSync: 0,
+          readdirSync: 0,
+        });
+        for (const [index, name] of ["hd_web", "hd_wat"].entries()) {
+          assert.deepEqual(
+            readFileSync(join(root, "website/playground/assets", `${name}.wasm`)),
+            bytes[index],
+          );
+        }
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
