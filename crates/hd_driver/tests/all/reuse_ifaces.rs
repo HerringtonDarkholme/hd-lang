@@ -12,6 +12,7 @@ fn build(main: &str, store: &MemoryStore, goal: &Goal, reuse: Option<&Reuse>) ->
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,
@@ -132,6 +133,7 @@ fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<
             sources.insert(path, text);
         }
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store,

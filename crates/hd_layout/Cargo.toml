@@ -1,12 +1,13 @@
 [package]
 name = "hd_layout"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Target-independent type layout: sizes, offsets, niches, enum encodings and the type facts the ownership passes and every backend read (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Target-independent type layout: sizes, offsets, niches, enum encodings and the type facts the ownership passes and every backend read (hd compiler internals, no stable API; use the native release archive)"
 
 [dependencies]
 hd_base = { workspace = true }

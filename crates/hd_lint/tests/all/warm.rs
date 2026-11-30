@@ -13,6 +13,7 @@ use hd_testkit::CountingStore;
 fn lint(sources: &MemorySources, store: &CountingStore) -> (usize, usize, Output) {
     store.reset();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store,

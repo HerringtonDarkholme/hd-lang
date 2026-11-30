@@ -24,6 +24,7 @@ fn build_by(
     }
     crate::add_facades(&mut src);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

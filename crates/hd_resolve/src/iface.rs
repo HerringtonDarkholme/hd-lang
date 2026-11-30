@@ -1142,14 +1142,18 @@ pub struct ImportIndex {
 #[derive(Clone, Copy)]
 pub enum ImportHints<'a> {
     Index(&'a ImportIndex),
-    Lazy(fn() -> &'static ImportIndex),
+    Lazy(&'a dyn ImportIndexSource),
+}
+
+pub trait ImportIndexSource: Sync {
+    fn import_index(&self) -> &ImportIndex;
 }
 
 impl ImportHints<'_> {
     pub(crate) fn hint(self, name: &str) -> ImportHint {
         match self {
             Self::Index(index) => index.hint(name),
-            Self::Lazy(index) => index().hint(name),
+            Self::Lazy(index) => index.import_index().hint(name),
         }
     }
 }

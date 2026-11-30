@@ -8,17 +8,24 @@ each job the way you would do it, with real output.
 
 Each [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
 has a prebuilt `hd` for macOS, Linux and Windows. Download your platform's
-archive, check it against `SHA256SUMS`, and put `hd` on your `PATH`:
+archive, check it against `SHA256SUMS`, and put the complete installation
+on your `PATH`:
 
 ```sh
 $ curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
-$ tar -xzf hd-aarch64-apple-darwin.tar.gz hd
-$ mv hd ~/.local/bin/
+$ mkdir -p ~/.local/hd
+$ tar -xzf hd-aarch64-apple-darwin.tar.gz -C ~/.local/hd
+$ export PATH="$HOME/.local/hd:$PATH"
 ```
 
-On GitHub Actions, `HerringtonDarkholme/setup-hd@v1` does the same. With
-Rust 1.97 or newer, `cargo install hd-lang` builds it from
-[crates.io](https://crates.io/crates/hd-lang) instead.
+Keep `lib/std` beside `hd`; its plain source, documentation, tests and build
+manifest belong to that compiler. Replace the complete installation when
+upgrading. `HD_STD` overrides the std directory with another matching tree.
+There is no embedded fallback.
+
+On GitHub Actions, `HerringtonDarkholme/setup-hd@v1` installs the complete
+archive. Cargo installation is retired; new `hd-lang` crate versions contain
+only a retirement notice.
 
 `hd help` lists every command. `hd --version` prints the installed compiler release version.
 

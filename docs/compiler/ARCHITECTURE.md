@@ -85,10 +85,11 @@ Tools and front ends:
 - `hd_command`: the `hd` command as a library and the developer binary:
   commands, disk sources and cache, the Node engine, the REPL.
   [DESIGN.md](../../crates/hd_command/DESIGN.md)
-- `hd-lang`: the crate `cargo install hd-lang` builds: the `hd` binary
-  over `hd_command` with the `dist` feature.
+- `hd-lang`: a dependency-free registry retirement notice, with no binary.
+  Release binaries are built directly from `hd_command` with `dist`.
 - `hd_lint`: read-only advice over checked source facts, behind `hd lint`.
-- `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`.
+- `hd_deps`: version selection, fetching with `git`, tree hashes, `hd.sum`,
+  and lazy native std source loading from its generated manifest.
 - `hd_fmt`: the green-tree formatter.
 - `hd_doc`: documentation pages for `hd doc`.
 - `hd_web`: the playground's compile session for `wasm32`, over an

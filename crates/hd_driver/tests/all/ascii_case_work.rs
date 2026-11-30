@@ -67,11 +67,12 @@ pub fn main() -> void $ Console:
         unicode_bytes := mixed.lower().len() + mixed.upper().len()
         println("${case_units_for_test() - unicode_before} ${case_fallbacks_for_test() - unicode_fallbacks} $unicode_bytes")
 "#;
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("text.hd", &instrumented);
     sources.insert("rt_tests/ascii_case_work.hd", program);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

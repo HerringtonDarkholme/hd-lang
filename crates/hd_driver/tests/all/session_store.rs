@@ -13,6 +13,7 @@ fn build(store: &dyn CacheStore) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

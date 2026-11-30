@@ -7,10 +7,11 @@ fn native_callback_inputs_transfer_hooks_and_conditional_fields_once() -> Result
     };
     use hd_sched::SerialOrder;
     let source = include_str!("../cases/counts/function-value-native-argument-transfer.hd");
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

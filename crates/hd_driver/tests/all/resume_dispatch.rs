@@ -17,6 +17,7 @@ fn a_loop_of_waits_uses_one_resume_table_and_resident_slots() {
     src.insert("main.hd", MAIN);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &src,
         store: &store,
         clock: &NoClock,

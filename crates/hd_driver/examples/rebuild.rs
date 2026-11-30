@@ -25,7 +25,13 @@ fn main() {
         _ => OptLevel::Dev,
     };
     let executor = Executor::Serial(SerialOrder::Priority);
-    match hd_driver::bench::rebuild_scope(n, level, &Wall(Instant::now()), executor) {
+    match hd_driver::bench::rebuild_scope(
+        n,
+        level,
+        &Wall(Instant::now()),
+        executor,
+        hd_testkit::std_library(),
+    ) {
         Ok(report) => eprint!("{report}"),
         Err(error) => {
             eprintln!("error: {error}");

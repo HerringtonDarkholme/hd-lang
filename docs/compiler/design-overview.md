@@ -162,9 +162,10 @@ crates, and the back half (`hd_mono`, `hd_opt`, `hd_wasm`) depends on
    helpers. A front-half edit never rebuilds `hd_run_wasmtime`.
 2. **Generated code is checked in.** The diagnostic code enum
    (`crates/hd_diag/src/codes.rs`) is generated from the spec's code list
-   by `spec/tools/diagnostic-codes.ts`. `hd_driver`'s `build.rs` embeds
-   `lib/std`'s sources. Planned, not built: a std pack of prebuilt
-   interface blobs ([std bootstrap](std-bootstrap.md)) in place of the embedded sources.
+   by `spec/tools/diagnostic-codes.ts`. `hd_driver`'s `build.rs` generates
+   an external native std manifest and a separate browser source bundle.
+   Std sources are never embedded. A prebuilt interface pack remains
+   planned, not built ([std bootstrap](std-bootstrap.md)).
 3. **The driver owns no host facilities.** `hd_driver` takes its sources,
    cache, executor and clock from the caller; it has no `std::fs`,
    `std::process` or `Instant`. Sources come through `SourceSet`, the

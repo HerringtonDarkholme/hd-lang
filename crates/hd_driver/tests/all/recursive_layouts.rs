@@ -22,6 +22,7 @@ fn output_of(name: &str, main: &str) -> String {
     src.insert("main.hd", main);
     let wasm = |store: &MemoryStore, executor| {
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store,
@@ -184,6 +185,7 @@ fn a_pool_build_from_a_small_rayon_worker_runs_on_the_pool_stacks()
         .build()?;
     let out = small.install(|| {
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &MemoryStore::default(),

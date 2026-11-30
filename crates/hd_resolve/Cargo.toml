@@ -1,12 +1,13 @@
 [package]
 name = "hd_resolve"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Name resolution, folder interfaces, hashes, ownership and visibility (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Name resolution, folder interfaces, hashes, ownership and visibility (hd compiler internals, no stable API; use the native release archive)"
 
 [features]
 testing = []
@@ -27,3 +28,4 @@ hd_resolve = { path = ".", features = ["testing"] }
 hd_cache = { path = "../hd_cache" }
 hd_driver = { path = "../hd_driver" }
 hd_sched = { path = "../hd_sched" }
+hd_testkit = { path = "../hd_testkit" }

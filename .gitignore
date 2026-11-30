@@ -55,6 +55,8 @@ target/
 
 # The playground's compiler wasm (scripts/build-web-compiler.ts)
 website/playground/assets/hd_web.wasm
+website/playground/assets/hd-std.json
+website/playground/assets/hd-std-*.bundle
 
 # Native builds and compiler outputs
 *.o

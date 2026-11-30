@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
+import { STD_ASSETS, stdBundleFile } from "../../scripts/std-assets.ts";
 
 const playground = dirname(fileURLToPath(import.meta.url));
 
@@ -57,6 +58,8 @@ async function copyStatic(outDir: string): Promise<void> {
   // Next to worker.js, which loads it relative to its own URL.
   await copyFile(COMPILER_WASM, join(outDir, "assets", "hd_web.wasm"));
   await copyFile(WAT_WASM, join(outDir, "assets", "hd_wat.wasm"));
+  const std = stdBundleFile();
+  await copyFile(join(STD_ASSETS, std), join(outDir, "assets", std));
 }
 
 /** Writes a production build of the playground to `outDir`: index.html and assets/. */

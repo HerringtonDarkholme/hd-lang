@@ -19,6 +19,7 @@ fn analyze(store: &hd_cache::MemoryStore, files: &[(&str, &str)]) -> Output {
         src.insert(path, text);
     }
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

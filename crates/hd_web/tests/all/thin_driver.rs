@@ -1,4 +1,4 @@
-//! Run alone with `cargo test -p hd_web --test thin_driver -- --ignored`.
+//! Run alone with `cargo test -p hd_web --test all thin_driver:: -- --ignored`.
 //! Workspace roots (and `hd_driver`'s testkit dev-dependency) unify the driver's
 //! default features, so ordinary workspace runs cannot exercise this build.
 use hd_base::Stage;
@@ -19,6 +19,7 @@ fn a_thin_client_keeps_host_contracts_without_generating_glue() {
     );
     let store = MemoryStore::default();
     let host = Host {
+        std: crate::std_fixture::std(),
         sources: &files,
         store: &store,
         clock: &NoClock,
@@ -74,6 +75,7 @@ fn an_unavailable_fixture_reports_its_missing_feature() {
     files.insert("src/main.hd", "fn value() -> i32: 7\n");
     let store = MemoryStore::default();
     let host = Host {
+        std: crate::std_fixture::std(),
         sources: &files,
         store: &store,
         clock: &NoClock,
@@ -103,6 +105,7 @@ fn an_unavailable_checked_build_reports_its_missing_feature() {
     files.insert("src/main.hd", "fn main() -> void:\n    println(\"hi\")\n");
     let store = MemoryStore::default();
     let host = Host {
+        std: crate::std_fixture::std(),
         sources: &files,
         store: &store,
         clock: &NoClock,

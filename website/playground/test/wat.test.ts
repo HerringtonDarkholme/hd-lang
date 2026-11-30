@@ -1,3 +1,4 @@
+import { readCompilerStd } from "../../../scripts/std-assets.ts";
 import { instantiateCompiler } from "../src/compiler-host.ts";
 
 import assert from "node:assert/strict";
@@ -153,7 +154,7 @@ test("tokens concatenate back to the text the compiler wasm prints", async () =>
       stdio: "inherit",
     });
   }
-  const { instance } = await instantiateCompiler(await readFile(wasm));
+  const { instance } = await instantiateCompiler(await readFile(wasm), readCompilerStd());
   const source = 'pub fn main() -> void $ Console:\n    println("hi")\n';
   const compiled = compileRequest(
     instance.exports as unknown as CompilerExports,

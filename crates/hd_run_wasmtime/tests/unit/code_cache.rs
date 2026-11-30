@@ -54,6 +54,7 @@ mod tests {
         sources.insert("main.hd", source);
         let store = MemoryStore::default();
         let host = hd_driver::Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

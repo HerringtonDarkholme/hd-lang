@@ -22,7 +22,12 @@ fn main() {
         Some(t) => Executor::Pool(t),
         None => Executor::Serial(SerialOrder::Priority),
     };
-    match hd_driver::bench::bench(n, &Wall(Instant::now()), executor) {
+    match hd_driver::bench::bench(
+        n,
+        &Wall(Instant::now()),
+        executor,
+        hd_testkit::std_library(),
+    ) {
         Ok((report, _)) => eprint!("{report}"),
         Err(error) => {
             eprintln!("error: {error}");

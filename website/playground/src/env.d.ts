@@ -5,3 +5,8 @@ declare module "*.hd" {
 }
 
 declare module "*.css";
+
+declare module "*hd-std.json" {
+  const metadata: { readonly file: string };
+  export default metadata;
+}

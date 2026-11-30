@@ -65,7 +65,12 @@ pub fn sources(n: usize) -> (String, String) {
 }
 
 /// Runs the bench and returns its report and the cold run's Wasm.
-pub fn bench(n: usize, clock: &dyn Clock, executor: Executor) -> Result<(String, Vec<u8>), String> {
+pub fn bench(
+    n: usize,
+    clock: &dyn Clock,
+    executor: Executor,
+    std: &crate::StandardLibrary,
+) -> Result<(String, Vec<u8>), String> {
     let (app, geo) = sources(n);
     let files = |geo: &str| {
         let mut s = MemorySources::default();
@@ -85,6 +90,7 @@ pub fn bench(n: usize, clock: &dyn Clock, executor: Executor) -> Result<(String,
     };
     let run = |label: &str, src: &MemorySources, out: &mut String| {
         let host = Host {
+            std,
             render_tir: &[],
             sources: src,
             store: &store,
@@ -209,6 +215,7 @@ pub fn rebuild_scope(
     level: crate::OptLevel,
     clock: &dyn Clock,
     executor: Executor,
+    std: &crate::StandardLibrary,
 ) -> Result<String, String> {
     let mut out = String::new();
     let _ = writeln!(out, "fan-out: {n} leaves, {level:?}, {executor:?}");
@@ -221,6 +228,7 @@ pub fn rebuild_scope(
     };
     let run = |store: &MemoryStore, src: &MemorySources| {
         let host = Host {
+            std,
             render_tir: &[],
             sources: src,
             store,

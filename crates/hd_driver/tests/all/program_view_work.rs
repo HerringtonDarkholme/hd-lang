@@ -32,6 +32,7 @@ fn view_work(k: usize) -> (usize, usize) {
     src.insert("main.hd", &main);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

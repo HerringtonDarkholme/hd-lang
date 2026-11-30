@@ -36,7 +36,7 @@ fn every_stage_runs_on_std() {
     let mut s = MemorySources::default();
     let mut files = 0;
     walk(&root, &root, &mut s, &mut files);
-    let r = analyze_package("std", &s);
+    let r = analyze_package("std", &s, hd_testkit::std_library());
     println!("{}", r.render());
     // The compiler-supplied `std.rt.entry` is one more, virtual, module.
     let files = files + 1;

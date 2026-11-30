@@ -252,6 +252,7 @@ fn build(store: &MemoryStore, m: &Module, origins: bool) -> hd_driver::Output {
         sources.insert(name, text);
     }
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store,

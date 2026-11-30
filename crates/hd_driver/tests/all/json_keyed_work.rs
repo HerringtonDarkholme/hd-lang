@@ -69,11 +69,12 @@ pub fn main() -> void $ Console:
         println("${{key_steps_for_test() - before}}")
 "#
     );
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("encoding/json.hd", &instrumented);
     sources.insert("rt_tests/json_keyed_work.hd", &program);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

@@ -20,6 +20,7 @@ fn run(store: &MemoryStore, main: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

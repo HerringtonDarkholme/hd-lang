@@ -15,6 +15,7 @@ fn linked(main: &str, checked: bool) -> (Vec<String>, u32) {
     src.insert("main.hd", main);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -96,7 +97,7 @@ fn heap_growth_does_not_rescan_the_occupied_prefix() -> Result<(), String> {
             1,
         )
         + "\npub fn scan_steps() -> usize: scan_count\n";
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt/alloc.hd", &instrumented);
     sources.insert(
         "rt_tests/allocator_scan.hd",
@@ -104,6 +105,7 @@ fn heap_growth_does_not_rescan_the_occupied_prefix() -> Result<(), String> {
     );
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

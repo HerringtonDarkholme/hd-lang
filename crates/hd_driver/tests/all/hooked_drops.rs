@@ -14,10 +14,11 @@ use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages,
 use hd_sched::SerialOrder;
 
 fn run(name: &str, source: &str, release: bool) -> String {
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,

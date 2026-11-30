@@ -272,8 +272,8 @@ on wasmtime only.
                                                                 worker only
 ```
 
-1. The compiler worker loads `hd_web`'s Wasm once; std is embedded
-   (crates/hd_web/DESIGN.md).
+1. The compiler worker loads `hd_web`'s Wasm and the separate std bundle
+   in parallel, then initializes std once (crates/hd_web/DESIGN.md).
 2. Each request sends every file; the session keeps its `MemoryStore`, so
    unchanged entries are reused.
 3. "Run" hands the built Wasm bytes to a separate program worker, which

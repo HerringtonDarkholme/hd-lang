@@ -14,6 +14,7 @@ fn checked(
     analyze: bool,
 ) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources,
         store,

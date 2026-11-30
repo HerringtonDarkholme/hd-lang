@@ -1,12 +1,13 @@
 [package]
 name = "hd_doc"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Documentation extraction and rendering, behind `hd doc` (hd compiler internals, no stable API; install `hd-lang`)"
+description = "Documentation extraction and rendering, behind `hd doc` (hd compiler internals, no stable API; use the native release archive)"
 
 [dependencies]
 hd_base = { workspace = true }
@@ -19,6 +20,7 @@ hd_types = { workspace = true }
 workspace = true
 
 [dev-dependencies]
+hd_testkit = { path = "../hd_testkit" }
 hd_cache = { path = "../hd_cache" }
 hd_driver = { path = "../hd_driver" }
 hd_project = { path = "../hd_project" }

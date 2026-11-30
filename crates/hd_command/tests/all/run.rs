@@ -586,6 +586,7 @@ fn version_prints_without_building_or_opening_a_cache() -> Result<(), Box<dyn st
         .arg("--version")
         .env("HD_CACHE_MAX_SIZE", "invalid")
         .env("HD_ENGINE", "no-such-engine")
+        .env("HD_STD", directory.join("missing-std"))
         .output()?;
     assert!(output.status.success(), "{:?}", output.stderr);
     assert_eq!(
@@ -606,10 +607,11 @@ fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
     let source = include_str!(
         "../../../hd_driver/tests/cases/intrinsics/host-path-dialect-is-a-lazy-fact.hd"
     );
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/command_path_fact.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,
@@ -664,5 +666,44 @@ fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
         assert!(ran.stdout.is_empty(), "{engine}: {:?}", ran.stdout);
         assert!(ran.stderr.is_empty(), "{engine}: {:?}", ran.stderr);
     }
+    Ok(())
+}
+
+/// An invalid explicit std override must fail rather than use checkout sources.
+#[test]
+fn std_override_missing_manifest_is_actionable() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = cache("std-missing-manifest");
+    let root = directory.join("missing-std");
+    std::fs::create_dir_all(&root)?;
+    let output = hd_own_objects(&directory)
+        .arg("check")
+        .arg(samples().join("core.hd"))
+        .env("HD_STD", &root)
+        .output()?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("hd-std.manifest"), "{stderr}");
+    assert!(stderr.contains(&root.display().to_string()), "{stderr}");
+    Ok(())
+}
+
+/// A readable but mismatched SDK is rejected before any source is checked.
+#[test]
+fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = cache("std-mismatched-manifest");
+    let root = directory.join("std");
+    std::fs::create_dir_all(&root)?;
+    let mut manifest = std::fs::read(hd_driver::DEV_STD_MANIFEST)?;
+    let hash_byte = manifest.get_mut(8).ok_or("manifest has no identity")?;
+    *hash_byte ^= 1;
+    std::fs::write(root.join("hd-std.manifest"), manifest)?;
+    let output = hd_own_objects(&directory)
+        .arg("check")
+        .arg(samples().join("core.hd"))
+        .env("HD_STD", &root)
+        .output()?;
+    assert!(!output.status.success());
+    let stderr = String::from_utf8(output.stderr)?;
+    assert!(stderr.contains("does not match"), "{stderr}");
     Ok(())
 }

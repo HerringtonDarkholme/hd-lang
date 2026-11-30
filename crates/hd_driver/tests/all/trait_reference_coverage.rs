@@ -27,6 +27,7 @@ fn cold_trait_temporaries_keep_exact_owners() -> Result<(), Box<dyn std::error::
         sources.insert("main.hd", source);
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

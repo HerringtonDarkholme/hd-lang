@@ -34,6 +34,7 @@ fn every_known_item_is_declared() {
     );
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

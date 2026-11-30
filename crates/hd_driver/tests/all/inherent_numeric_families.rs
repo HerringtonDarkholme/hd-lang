@@ -18,15 +18,16 @@ fn comparisons(width: usize, leading_copy: bool) -> Result<u64, String> {
                 .replace("LocalReceiver", &format!("Local{index}")),
         );
     }
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     let numeric = sources
         .read("num.hd")
-        .ok_or("embedded std.num is missing")?;
+        .ok_or("supplied std.num is missing")?;
     let numeric = std::str::from_utf8(&numeric).map_err(|error| error.to_string())?;
     sources.insert("num.hd", &format!("{family}\n{numeric}"));
     sources.insert("rt_tests/stage_case.hd", &source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

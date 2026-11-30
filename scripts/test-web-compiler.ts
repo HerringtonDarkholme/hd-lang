@@ -1,3 +1,4 @@
+import { readCompilerStd } from "./std-assets.ts";
 // Smoke test of the playground's compiler wasm (crates/hd_web/DESIGN.md §7, W3).
 // Loads website/playground/assets/hd_web.wasm (build-web-compiler.ts writes
 // it), compiles a conformance fixture through the four exports (the
@@ -9,7 +10,11 @@
 // gate: an LTO build that shrinks (a panicking call such as
 // `Instant::now()` deletes everything after it) fails the floor.
 
-import { compilerImports, instantiateCompiler } from "../website/playground/src/compiler-host.ts";
+import {
+  compilerImports,
+  instantiateCompiler,
+  initializeStd,
+} from "../website/playground/src/compiler-host.ts";
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -68,7 +73,7 @@ const watSize = sizes(WAT_WASM);
 console.log(`hd_wat.wasm: raw ${formatBytes(watSize.raw)}, gzip ${formatBytes(watSize.gzip)}`);
 console.log(`hd_web.wasm: raw ${formatBytes(raw)}, gzip ${formatBytes(gzip)}`);
 
-const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM));
+const { instance } = await instantiateCompiler(readFileSync(COMPILER_WASM), readCompilerStd());
 const exports = instance.exports as unknown as CompilerExports;
 const text = readFileSync(FIXTURE, "utf8");
 const request = encodeRequest({ "src/main.hd": text }, "src/main.hd", GOAL.run);
@@ -120,6 +125,7 @@ const imports = compilerImports(() => {
 const nfcInstance = (await WebAssembly.instantiate(readFileSync(COMPILER_WASM), imports)).instance;
 const nfcExports = nfcInstance.exports as unknown as CompilerExports;
 nfcMemory = nfcExports.memory;
+initializeStd(nfcInstance, readCompilerStd());
 const checkFiles = (files: Record<string, string>) =>
   compile(nfcExports, encodeRequest(files, "src/lib.hd", GOAL.check));
 assert.equal(checkFiles({ "src/lib.hd": "pub fn value() -> i32: +1\n" }).status, STATUS.ok);

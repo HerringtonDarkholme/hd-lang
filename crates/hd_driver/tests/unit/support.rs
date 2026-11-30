@@ -18,6 +18,7 @@ pub fn warm_std_store() -> hd_cache::OverlayStore<'static> {
         let mut sources = hd_project::MemorySources::default();
         sources.insert("main.hd", "pub fn main() -> void: pass\n");
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -93,6 +94,7 @@ pub fn build_at(
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store,

@@ -3,10 +3,9 @@
 //! the executor and the engine (`node::NodeEngine`, an `hd_run::Engine`,
 //! or wasmtime in-process with `--engine wasmtime`; `engine.rs`).
 //!
-//! It is a library with one entry, [`main`], because two binaries run it:
-//! this crate's own `hd` (`main.rs`), built without Wasmtime by default,
-//! and the `hd-lang` crate's, which `cargo install hd-lang` builds with the
-//! `dist` feature (`crates/README.md`, "Publishing").
+//! It is a library with one entry, [`main`], and one `hd` binary (`main.rs`).
+//! Developer builds omit Wasmtime by default; native release builds enable
+//! `dist`. The retired `hd-lang` registry crate contains no binary.
 
 mod affected;
 mod cache_cmd;
@@ -133,6 +132,16 @@ pub fn main() -> ExitCode {
 }
 
 fn command_main() -> ExitCode {
+    let status = dispatch_command();
+    let errors = stdlib::errors();
+    if errors.is_empty() {
+        status
+    } else {
+        fail(&errors.join("\n"))
+    }
+}
+
+fn dispatch_command() -> ExitCode {
     #[cfg(any(unix, windows))]
     if std::env::args_os()
         .nth(1)
@@ -660,6 +669,7 @@ fn build_output(
 ) -> Output {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: program.std,
         render_tir: &[],
         sources: &program.sources,
         store,
@@ -746,6 +756,7 @@ fn stored_artifact(
 ) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: program.std,
         render_tir: &[],
         sources: &program.sources,
         store,
@@ -2113,6 +2124,7 @@ fn c_tables_output(
 ) -> Output {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: program.std,
         render_tir: &[],
         sources: &program.sources,
         store,
@@ -2495,3 +2507,5 @@ mod limit_tests {
         assert_eq!(format_after_command(file.clone()), file);
     }
 }
+
+mod stdlib;

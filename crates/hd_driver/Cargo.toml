@@ -1,13 +1,13 @@
 [package]
 name = "hd_driver"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
-# `scripts/publish-crates.ts` stages `std/` into the package (`build.rs`).
-include = ["/src/**", "/build.rs", "/std/**"]
-description = "The one driver: the task graph of one compile run over the caller's sources, cache store, executor and clock (hd compiler internals, no stable API; install `hd-lang`)"
+include.workspace = true
+description = "The one driver: the task graph of one compile run over the caller's sources, cache store, executor and clock (hd compiler internals, no stable API; use the native release archive)"
 
 # The unit tests are `tests/unit`, over the `testing` facade (src/testing.rs):
 # a test build then compiles this library once, not again in test mode.
@@ -66,6 +66,8 @@ hd_wasm = { workspace = true }
 
 [build-dependencies]
 hd_base = { workspace = true }
+hd_diag = { workspace = true }
+hd_project = { workspace = true }
 hd_syntax = { workspace = true }
 
 [lints]

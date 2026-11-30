@@ -59,6 +59,7 @@ fn analyze(store: &MemoryStore, text: &str) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store,

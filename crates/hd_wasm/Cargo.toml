@@ -1,12 +1,13 @@
 [package]
 name = "hd_wasm"
 version.workspace = true
+publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "The linear-memory backend: reference-counted values in Wasm linear memory, emitted from TIR and collection output (hd compiler internals, no stable API; install `hd-lang`)"
+description = "The linear-memory backend: reference-counted values in Wasm linear memory, emitted from TIR and collection output (hd compiler internals, no stable API; use the native release archive)"
 
 # The unit tests are `tests/unit`, over the `testing` facade (src/testing.rs):
 # a test build then compiles this library once, not again in test mode.

@@ -3,13 +3,14 @@ members = ["crates/hd_base", "crates/hd_intern", "crates/hd_diag", "crates/hd_sy
 # wasmtime and cranelift are most of a cold build, so plain `cargo build`,
 # `cargo test` and `cargo clippy` leave `hd_run_wasmtime` out. `--workspace`
 # or `--features wasmtime` brings it in (see crates/README.md, "Wasmtime Engine").
-# `hd-lang`, the crate `cargo install hd-lang` builds, turns Wasmtime on, so
-# it is left out too (crates/README.md, "Publishing").
+# The retired registry entry point is a notice-only library, outside
+# ordinary compiler builds. Release archives and setup-hd install the compiler.
 default-members = ["crates/hd_base", "crates/hd_intern", "crates/hd_diag", "crates/hd_syntax", "crates/hd_fmt", "crates/hd_project", "crates/hd_types", "crates/hd_resolve", "crates/hd_tir", "crates/hd_structure", "crates/hd_check", "crates/hd_lint", "crates/hd_mono", "crates/hd_opt", "crates/hd_host_abi", "crates/hd_layout", "crates/hd_wasm", "crates/hd_run", "crates/hd_sched", "crates/hd_cache", "crates/hd_deps", "crates/hd_driver", "crates/hd_doc", "crates/hd_web", "crates/hd_wat", "crates/hd_testkit", "crates/hd_command"]
 resolver = "2"
 
 [workspace.package]
-# One version for every published crate (crates/README.md, "Publishing").
+publish = false
+# One compiler source revision; only the hd-lang retirement notice is published.
 version = "0.0.6"
 edition = "2024"
 license = "MIT"
@@ -20,12 +21,8 @@ homepage = "https://herringtondarkholme.github.io/hd-lang/"
 # baselines or design notes. Paths are relative to each crate.
 include = ["/src/**", "/build.rs", "/README.md"]
 
-# The crates `hd-lang` is built from, which crates.io needs by version as
-# well as by path. The pins are exact, as Wasmtime's are between its own
-# crates: one version then names one set of compiler sources, which is what
-# a cache entry's compiler build id records (crates/hd_driver/build.rs).
-# Dev-dependencies name a path only, so cargo leaves them out of a
-# published manifest.
+# Internal compiler crates share one exact source revision. They are not
+# published: distributions contain a native compiler and its std source tree.
 [workspace.dependencies]
 hd_base = { path = "crates/hd_base", version = "=0.0.6" }
 hd_intern = { path = "crates/hd_intern", version = "=0.0.6" }
@@ -92,51 +89,14 @@ lto = "thin"
 codegen-units = 1
 strip = "symbols"
 
-# The playground's compiler wasm (scripts/build-web-compiler.ts, which
-# also compresses the linker's relocations). Only that build selects it
-# (crates/hd_web/DESIGN.md §4). `opt-level = "s"`, not "z": "z" cut the
-# gzip download by 167 KB but made compiles about 25% slower (cold 185 ->
-# 230 ms, warm 3.4 -> 4.5 ms); the owner prefers compile speed (#49).
+# The playground compiler uses fat LTO and z for every crate (owner,
+# 2026-11-30, #1558). Before Binaryen, all-z reduced gzip 2,979,025 ->
+# 2,767,170 B; JSON cold 859 -> 1,089 ms. The owner accepts that tradeoff.
+# scripts/build-web-compiler.ts additionally runs pinned Binaryen passes.
 [profile.web]
 inherits = "release"
 lto = true
 codegen-units = 1
-opt-level = "s"
+opt-level = "z"
 panic = "abort"
 strip = true
-
-# These crates build at "z" in the web profile only (owner, #1181): the
-# download is 127 KB smaller (gzip 1,983,815 -> 1,857,224) for compiles
-# about 6% slower (json cold 872 -> 921 ms, warm 34 -> 35 ms). The hot
-# crates (hd_wasm, hd_tir, hd_types, hd_mono, hd_syntax, hd_base)
-# stay at "s". A package override drops the profile's `strip`, so
-# hd_web's restates it.
-[profile.web.package.hd_check]
-opt-level = "z"
-[profile.web.package.hd_driver]
-opt-level = "z"
-[profile.web.package.hd_resolve]
-opt-level = "z"
-[profile.web.package.hd_project]
-opt-level = "z"
-[profile.web.package.hd_host_abi]
-opt-level = "z"
-[profile.web.package.hd_structure]
-opt-level = "z"
-[profile.web.package.hd_opt]
-opt-level = "z"
-[profile.web.package.hd_diag]
-opt-level = "z"
-[profile.web.package.hd_cache]
-opt-level = "z"
-[profile.web.package.hd_web]
-opt-level = "z"
-strip = true
-[profile.web.package.wasm-encoder]
-opt-level = "z"
-[profile.web.package.toml]
-opt-level = "z"
-[profile.web.package.toml_parser]
-opt-level = "z"
-[profile.web.package.winnow]
-opt-level = "z"

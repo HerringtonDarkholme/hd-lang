@@ -1,3 +1,4 @@
+import { readCompilerStd } from "../../../scripts/std-assets.ts";
 // Runs the compile-and-run pipelines the worker uses, bundled for the browser
 // with the same esbuild options as the playground build. Run,
 // Check and Test go through the Rust compiler's wasm (rust-runner.ts), which
@@ -54,7 +55,7 @@ before(async () => {
     });
   }
   const { createRustRunner } = await bundled<typeof RustRunnerModule>("rust-runner.ts");
-  rust = createRustRunner(await readFile(COMPILER_WASM), () =>
+  rust = createRustRunner(await readFile(COMPILER_WASM), readCompilerStd(), () =>
     readFile(join(playground, "assets/hd_wat.wasm")),
   );
 });
@@ -992,7 +993,7 @@ test("without main, the WAT is the script's module", async () => {
 test("ordinary compiler modes do not load WAT, including a failed WAT compile", async () => {
   const { createRustRunner } = await bundled<typeof RustRunnerModule>("rust-runner.ts");
   let loads = 0;
-  const runner = createRustRunner(await readFile(COMPILER_WASM), async () => {
+  const runner = createRustRunner(await readFile(COMPILER_WASM), readCompilerStd(), async () => {
     loads += 1;
     throw new Error("printer offline");
   });

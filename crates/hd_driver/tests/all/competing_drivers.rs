@@ -15,6 +15,7 @@ fn built(main: &str) -> Output {
     src.insert("main.hd", main);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

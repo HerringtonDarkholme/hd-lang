@@ -1,3 +1,4 @@
+import { readCompilerStd } from "../../../scripts/std-assets.ts";
 // The worker side of the playground's REPL (src/repl-host.ts, `f1c55020:future-work/compiler/repl-plan.md`
 // job W5), driven as the page drives it: `repl-*` requests in, `repl-out`
 // and `repl` messages back. A worker the page terminates is a host whose
@@ -46,7 +47,7 @@ class Worker {
   sources = new Map<number, string>();
   journal: Uint8Array | null = null;
   private readonly host = createReplHost(
-    instantiateCompiler(new Uint8Array(wasm)).then(
+    instantiateCompiler(new Uint8Array(wasm), readCompilerStd()).then(
       ({ instance }) => instance.exports as unknown as CompilerExports,
     ),
     (message) => this.messages.push(message),

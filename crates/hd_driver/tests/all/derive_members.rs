@@ -12,6 +12,7 @@ use hd_sched::SerialOrder;
 
 fn build_with(src: &MemorySources, store: &MemoryStore) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: src,
         store,

@@ -64,6 +64,7 @@ fn compile(source: &str, target: EngineTarget, checked: bool, level: OptLevel) -
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

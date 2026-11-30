@@ -34,6 +34,7 @@ fn build_with_debug_code(
 ) -> Output {
     let (root, money) = (sources("src/main.hd", MAIN), sources("src/lib.hd", code));
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &root,
         store,

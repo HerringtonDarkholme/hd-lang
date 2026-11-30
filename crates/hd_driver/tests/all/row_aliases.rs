@@ -23,6 +23,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
 
 fn run(store: &MemoryStore, src: &MemorySources, goal: &Goal) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: src,
         store,

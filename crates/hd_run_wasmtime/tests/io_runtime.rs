@@ -51,6 +51,7 @@ fn run_main(source: &str) -> hd_run_wasmtime::Captured {
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
