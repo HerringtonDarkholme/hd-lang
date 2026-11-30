@@ -4,7 +4,7 @@
 # A file (`std.fs.File`) and standard input (`std.console.Stdin`) implement
 # `Read`; a file opened for writing (`std.fs.FileWriter`) implements `Write`.
 
-## The error of a read from a byte source or a write to a sink: closed, not granted, invalid UTF-8 text, or another failure.
+## The error of a read from a byte source or a write to a sink: closed, not granted, invalid UTF-8 text, another failure, or invalid data.
 ## See [std-io.error.decl](../../spec/std/io.md#r-std-io.error.decl).
 @error
 @derive(Debug, Eq)
@@ -17,6 +17,10 @@ pub enum IoError:
     InvalidUtf8
     @error("$message")
     Other(message: string)
+    # Bytes that do not hold what the reader expects, such as corrupt
+    # compressed data: Rust's ErrorKind::InvalidData (spec/std/io.md).
+    @error("invalid data: $message")
+    InvalidData(message: string)
 
 # One call reads one chunk: a host source makes one host call per `read!`
 # (r-std-io.read.one-call).

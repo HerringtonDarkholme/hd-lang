@@ -3,7 +3,7 @@
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]" (func $"impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]" (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "impl Level.new" (func $"impl Level.new" (param i32) (result i32)))
-  (import "fixture" "impl Compressor.new" (func $"impl Compressor.new" (param i32 i32)))
+  (import "fixture" "impl Compressor.new" (func $"impl Compressor.new" (param i32 i32 i32)))
   (import "fixture" "impl Compressor.compress" (func $"impl Compressor.compress" (param i32 i32) (result i32)))
   (import "fixture" "impl Compressor.finish" (func $"impl Compressor.finish" (param i32) (result i32)))
   (import "fixture" "release_value[std.compress.Compressor]" (func $"release_value[std.compress.Compressor]" (param i32)))
@@ -24,24 +24,25 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 256
+    i32.const 288
     i32.lt_u
     if
       call $rt:panic'1
       unreachable
     end
     global.get $stack
-    i32.const 256
+    i32.const 288
     i32.sub
     local.tee $t0
     global.set $stack
-    i32.const 97 ;; &"abcabcabcabd abcabcabcabd"
+    i32.const 424 ;; &"abcabcabcabd abcabcabcabd"
     i32.const 25
     i32.const 0
     i32.const 25
     call $"impl[T] FromIterator[T] for List[T].from_iter[u8, std.text.Bytes]"
     local.set $text
     ;; 13 |     println(compress(text, .Deflate, Level::new(6)).len())
+    i32.const 0
     i32.const 6
     call $"impl Level.new"
     local.get $t0
@@ -55,12 +56,6 @@
     i32.const 8
     i32.add
     local.tee $encoder
-    i32.const 1
-    i32.store $heap offset=120
-    local.get $encoder
-    i32.const 1
-    i32.store $heap offset=124
-    local.get $encoder
     i32.const 1
     i32.store $heap offset=128
     local.get $encoder
@@ -151,6 +146,27 @@
     i32.const 1
     i32.store $heap offset=244
     local.get $encoder
+    i32.const 1
+    i32.store $heap offset=248
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=252
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=256
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=260
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=264
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=268
+    local.get $encoder
+    i32.const 1
+    i32.store $heap offset=272
+    local.get $encoder
     local.get $text
     call $"impl Compressor.compress"
     local.set $text
@@ -195,7 +211,7 @@
     call $"println[usize]"
     ;; 12 |     let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
     local.get $t0
-    i32.const 256
+    i32.const 288
     i32.add
     global.set $stack
   )

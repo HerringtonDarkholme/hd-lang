@@ -1,0 +1,132 @@
+# test: zlib and gzip streams decode with their headers and checksums checked, gzip members in sequence, and every cut header is an unexpected end
+# fixture-target: wasm32
+# Spec std Compress, Formats: std-compress.format, std-compress.zlib, std-compress.gzip,
+# std-compress.gzip.members, std-compress.checksum, std-compress.header.invalid,
+# std-compress.decompress.end.
+# The streams are Python 3.14's zlib.compress and gzip.compress(mtime=0)
+# of `text()`, and a gzip member with every optional header field
+# (extra, name, comment, header CRC) built with Python's zlib.crc32.
+use std.compress.{CompressError, Decompressor, Format, Level, compress, decompress}
+use std.encoding.hex.hex_decode
+
+fn text() -> List[u8]:
+    "hello hello hello, gzip and zlib".bytes().collect()
+
+fn bytes(stream: string) -> List[u8]:
+    hex_decode(stream).unwrap()
+
+ZLIB := "789ccb48cdc9c957c840903a0ae95599050a8979290a5539994900c22d0ba7"
+GZIP := "1f8b08000000000002ffcb48cdc9c957c840903a0ae95599050a8979290a55399949004f876b4120000000"
+GZIP_FIELDS := "1f8b081e0000000000ff0400616201026e616d652e747874006120636f6d6d656e74006453cb48cdc9c957c840903a0ae95599050a8979290a55399949004f876b4120000000"
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("Python's zlib and gzip streams decode"):
+        assert(decompress(bytes(ZLIB), .Zlib, 100) == .Ok(text()), "zlib")
+        assert(decompress(bytes(GZIP), .Gzip, 100) == .Ok(text()), "gzip")
+        assert(decompress(bytes(GZIP_FIELDS), .Gzip, 100) == .Ok(text()), "every header field")
+
+    it("compress round-trips both containers at every level"):
+        for level in 0..10:
+            for format in [Format.Zlib, Format.Gzip]:
+                packed := compress(text(), format, Level::new(u8(level)))
+                assert(decompress(packed, format, 100) == .Ok(text()), "level $level")
+
+    it("gzip members decode in sequence, raw and zlib data after the end is corrupt"):
+        let mut twice: List[u8] = [bytes(GZIP)..., bytes(GZIP_FIELDS)...]
+        assert(decompress(twice, .Gzip, 100) == .Ok([text()..., text()...]), "two members")
+        assert_equal(
+            decompress(twice, .Gzip, 63),
+            .Err(.TooLarge(63)),
+            reason="the bound covers all members",
+        )
+        twice.push(0)
+        assert_equal(
+            decompress(twice, .Gzip, 100),
+            .Err(.InvalidHeader("gzip")),
+            reason="zero padding, as Go",
+        )
+        let mut zlib = bytes(ZLIB)
+        zlib.push(0)
+        assert_equal(
+            decompress(zlib, .Zlib, 100),
+            .Err(.Corrupt(31)),
+            reason="a byte after the trailer",
+        )
+
+    it("one decoder decodes one member and keeps the rest"):
+        let mut decoder = Decompressor::new(.Zlib)
+        stream := [bytes(ZLIB)..., bytes(ZLIB)...]
+        out := decoder.decompress(stream, 100).unwrap()
+        assert(out == text() && decoder.eof(), "the first stream")
+        assert(decoder.unused_data() == bytes(ZLIB), "the second, as git packs keep them")
+
+    it("a wrong checksum or size is a mismatch"):
+        for at in [27usize, 30]:
+            let mut zlib = bytes(ZLIB)
+            zlib[at] = zlib[at] ^ 1
+            assert_equal(
+                decompress(zlib, .Zlib, 100),
+                .Err(.ChecksumMismatch),
+                reason="zlib byte $at",
+            )
+        for at in [35usize, 39, 42]:
+            let mut gzip = bytes(GZIP)
+            gzip[at] = gzip[at] ^ 1
+            assert_equal(
+                decompress(gzip, .Gzip, 100),
+                .Err(.ChecksumMismatch),
+                reason="gzip byte $at",
+            )
+
+    it("a wrong header is invalid"):
+        let mut zlib = bytes(ZLIB)
+        zlib[1] = zlib[1] ^ 1
+        assert_equal(
+            decompress(zlib, .Zlib, 100),
+            .Err(.InvalidHeader("zlib")),
+            reason="header check",
+        )
+        assert_equal(
+            decompress(bytes("881c"), .Zlib, 100),
+            .Err(.InvalidHeader("zlib")),
+            reason="window",
+        )
+        assert_equal(
+            decompress(bytes("7820"), .Zlib, 100),
+            .Err(.InvalidHeader("zlib")),
+            reason="dictionary",
+        )
+        for at in [0usize, 1, 2, 3]:
+            let mut gzip = bytes(GZIP)
+            gzip[at] = gzip[at] ^ 0x80
+            assert_equal(
+                decompress(gzip, .Gzip, 100),
+                .Err(.InvalidHeader("gzip")),
+                reason="gzip byte $at",
+            )
+        let mut fields = bytes(GZIP_FIELDS)
+        fields[35] = fields[35] ^ 1
+        assert_equal(
+            decompress(fields, .Gzip, 100),
+            .Err(.InvalidHeader("gzip")),
+            reason="header CRC",
+        )
+
+    it("a stream cut at any byte is an unexpected end"):
+        for stream in [GZIP_FIELDS, GZIP]:
+            all := bytes(stream)
+            for cut in 0..all.len():
+                assert_equal(
+                    decompress(all.slice(0, cut), .Gzip, 100),
+                    .Err(.UnexpectedEnd),
+                    reason="gzip cut at $cut",
+                )
+        all := bytes(ZLIB)
+        for cut in 0..all.len():
+            assert_equal(
+                decompress(all.slice(0, cut), .Zlib, 100),
+                .Err(.UnexpectedEnd),
+                reason="zlib cut at $cut",
+            )

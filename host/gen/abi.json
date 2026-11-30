@@ -218,7 +218,8 @@
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "subject", "type": "string" }] },
       { "name": "InvalidUtf8", "fields": [] },
-      { "name": "Other", "fields": [{ "name": "message", "type": "string" }] }
+      { "name": "Other", "fields": [{ "name": "message", "type": "string" }] },
+      { "name": "InvalidData", "fields": [{ "name": "message", "type": "string" }] }
     ] },
     "JsonError": { "kind": "enum", "module": "lib/std/encoding/json.hd", "generics": [], "variants": [
       { "name": "UnexpectedEnd", "fields": [{ "name": "position", "type": "usize" }] },

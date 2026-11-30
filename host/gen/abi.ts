@@ -129,6 +129,7 @@ export const IoError = variants({
   NotGranted: { subject: str },
   InvalidUtf8: {},
   Other: { message: str },
+  InvalidData: { message: str },
 });
 export const Method = variants({
   Get: {},

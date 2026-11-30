@@ -1,19 +1,33 @@
-# std.compress: DEFLATE (RFC 1951) data in whole buffers and in pieces
-# (spec/std/compress.md). `compress` and `decompress` take whole
-# buffers, `decompress` under the caller's size bound; `Compressor` and
-# `Decompressor` are the same state machines fed in pieces, as Python's
-# `zlib.compressobj` and `decompressobj`. All are pure and never wait.
+# std.compress: DEFLATE (RFC 1951) data, raw or in its zlib (RFC 1950)
+# or gzip (RFC 1952) container (spec/std/compress.md). Three layers over
+# one encoder and one decoder:
+# - `compress` and `decompress` take whole buffers, `decompress` under
+#   the caller's size bound;
+# - `Compressor` and `Decompressor` are the same state machines fed in
+#   pieces, as Python's `zlib.compressobj` and `decompressobj`;
+# - `Encoder[W]` and `Decoder[R]` put them behind `std.io.Write` and
+#   `std.io.Read`, and wait only because their sink or source does.
 # The decoder is std.compress.inflate, the encoder std.compress.deflate.
 use std.compress.deflate.Deflater
 use std.compress.inflate.{Inflater, Stop}
+use std.hash.{adler32, crc32}
+use std.io.{IoError, Read, Write}
 use std.num.Integer
 use std.ops.Default
 
-## The container around the DEFLATE data: raw DEFLATE (RFC 1951), with no header and no checksum, as zip entries and WebSocket's permessage-deflate use it.
+## The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
 ## See [std-compress.format](../../spec/std/compress.md#r-std-compress.format).
 @derive(Debug, Eq)
 pub enum Format:
+    # Raw DEFLATE: no header and no checksum. Zip entries and WebSocket's
+    # permessage-deflate use it.
     Deflate
+    # A 2-byte header and an Adler-32 trailer: PNG, git objects, HTTP
+    # `deflate`.
+    Zlib
+    # A 10-byte header and a CRC-32 and size trailer: `.gz` files and
+    # HTTP `gzip`. Decoding reads every member of a concatenated file.
+    Gzip
 
 ## How hard the encoder looks for matches: 0 stores, 1 is fastest, 9 is smallest. The default is 6, as in zlib, Go and Python.
 ## See [std-compress.level](../../spec/std/compress.md#r-std-compress.level).
@@ -53,15 +67,24 @@ impl Default for Level:
 @error
 @derive(Debug, Eq)
 pub enum CompressError:
+    @error("invalid ${format} header")
+    InvalidHeader(format: string)
     # The DEFLATE data breaks a rule of RFC 1951 at this input offset, as
     # Go's `flate.CorruptInputError`.
     @error("corrupt compressed data at byte $offset")
     Corrupt(offset: u64)
+    @error("checksum mismatch")
+    ChecksumMismatch
     @error("compressed data ends early")
     UnexpectedEnd
     # The output would pass the caller's `max_size`.
     @error("decompressed data exceeds $limit bytes")
     TooLarge(limit: usize)
+    @error("$error")
+    Io(
+        @from
+        error: IoError,
+    )
 
 # cost: one pass, and memory for the 96 KiB window, the match tables and
 # the output.
@@ -76,53 +99,116 @@ pub fn compress(bytes: List[u8], format: Format, level: Level = Level::default()
 # cost: one pass over the input, and memory for the input and at most
 # `max_size` output bytes, so a small hostile input cannot grow past the
 # caller's bound.
-## `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error.
+## `bytes` decompressed from `format`; `.Err(.TooLarge(max_size))` once the output would pass `max_size` bytes. Input after the end of the stream is an error, except more gzip members.
 ## See [std-compress.decompress](../../spec/std/compress.md#r-std-compress.decompress).
 pub fn decompress(
     bytes: List[u8],
     format: Format,
     max_size: usize,
 ) -> Result[List[u8], CompressError]:
-    let mut decoder = Decompressor::new(format)
     # One byte past the bound tells a stream of exactly `max_size` bytes
     # from a longer one.
     bound := if max_size < usize::max_value(): max_size + 1 else: max_size
-    out := decoder.decompress(bytes, bound)?
-    if out.len() > max_size:
-        return .Err(.TooLarge(max_size))
-    if !decoder.eof():
-        return .Err(.UnexpectedEnd)
-    if decoder.inflater.unread() > 0:
-        return .Err(.Corrupt(decoder.inflater.offset()))
+    let mut out: List[u8] = []
+    let mut input = bytes
+    while true:
+        let mut decoder = Decompressor::new(format)
+        chunk := decoder.decompress(input, bound - out.len())?
+        # The first member's bytes are the result as they are; later
+        # members are appended.
+        if out.len() == 0:
+            out = chunk
+        else:
+            out.extend(chunk)
+        if out.len() > max_size:
+            return .Err(.TooLarge(max_size))
+        if !decoder.eof():
+            return .Err(.UnexpectedEnd)
+        rest := decoder.unused_data()
+        if rest.len() == 0:
+            break
+        if format != .Gzip:
+            return .Err(.Corrupt(u64(bytes.len() - rest.len())))
+        input = rest
     .Ok(out)
+
+# Where a Decompressor is: the container's header, the DEFLATE data,
+# the trailer, past the end.
+HEADER := 0u8
+BODY := 1u8
+TRAILER := 2u8
+DONE := 3u8
 
 ## A DEFLATE decoder fed in pieces. It keeps input it has not used yet, and returns at most `max` bytes per call; nothing waits.
 ## See [std-compress.decompressor](../../spec/std/compress.md#r-std-compress.decompressor).
 pub struct Decompressor:
+    format: Format
+    phase: u8
     inflater: Inflater
+    # Header or trailer bytes gathered so far; past the end, the input
+    # after the stream.
+    pending: List[u8]
+    # The input offset where the DEFLATE data starts.
+    body_offset: u64
+    # The running Adler-32 or CRC-32 of the output, and its size modulo
+    # 2^32 (gzip's ISIZE).
+    check: u32
+    size: u32
     # The last `run` stopped for input, and no input came since.
     starved: bool
-    # The input offset of corrupt data, once found; every later call
-    # returns it again.
-    failed: u64?
+    # The error once found; every later call returns it again.
+    failed: CompressError?
 
 impl !Copy for Decompressor
 
 impl Decompressor:
-    ## A decoder that has seen no input. It decodes one stream.
+    ## A decoder that has seen no input. It decodes one stream: one gzip member.
     ## See [std-compress.decompressor.new](../../spec/std/compress.md#r-std-compress.decompressor.new).
     pub fn new(format: Format) -> Decompressor:
-        Decompressor { inflater: Inflater::new(), starved: true, failed: .None }
+        Decompressor {
+            format,
+            phase: if format == .Deflate: BODY else: HEADER,
+            inflater: Inflater::new(),
+            pending: [],
+            body_offset: 0,
+            check: if format == .Zlib: 1 else: 0,
+            size: 0,
+            starved: true,
+            failed: .None,
+        }
 
-    # cost: the bytes decoded, plus one copy of `input` and of the output.
+    # cost: the bytes decoded, plus one copy of `input` and of the output,
+    # and one checksum pass over the output.
     ## Adds `input` and returns up to `max` decoded bytes. Call again with `[]` while `needs_input()` is false.
     ## See [std-compress.decompressor.decompress](../../spec/std/compress.md#r-std-compress.decompressor.decompress).
     pub fn decompress(&mut self, input: List[u8], max: usize) -> Result[List[u8], CompressError]:
         match self.failed:
-            .Some(offset) => return .Err(.Corrupt(offset))
+            .Some(error) => return .Err(error)
             .None => pass
-        if input.len() > 0:
-            self.inflater.feed(&input)
+        result := self.step(input, max)
+        match result:
+            .Err(error) => self.failed = .Some(error)
+            .Ok(_) => pass
+        result
+
+    fn step(&mut self, input: List[u8], max: usize) -> Result[List[u8], CompressError]:
+        let mut body = input
+        if self.phase == HEADER:
+            self.pending.extend(body)
+            body = []
+            match header_length(&self.pending, self.format)?:
+                .None => return .Ok([])
+                .Some(length) =>
+                    body = self.pending.slice(length, self.pending.len())
+                    self.body_offset = u64(length)
+                    self.pending = []
+                    self.phase = BODY
+        if self.phase != BODY:
+            self.pending.extend(body)
+            self.end_trailer()?
+            return .Ok([])
+        if body.len() > 0:
+            self.inflater.feed(&body)
             self.starved = false
         let mut out: List[u8] = []
         while true:
@@ -133,63 +219,299 @@ impl Decompressor:
             match self.inflater.run(max - out.len()):
                 .Ok(.Input) => self.starved = true
                 .Ok(_) => pass
-                .Err(offset) =>
-                    self.failed = .Some(offset)
-                    return .Err(.Corrupt(offset))
+                .Err(offset) => return .Err(.Corrupt(self.body_offset + offset))
+        if self.format == .Zlib:
+            self.check = adler32(out, self.check)
+        else if self.format == .Gzip:
+            self.check = crc32(out, self.check)
+            self.size = self.size.wrapping_add(u32(out.len()))
+        if self.inflater.done() && self.inflater.pending() == 0:
+            self.pending = self.inflater.unused()
+            self.phase = TRAILER
+            self.end_trailer()?
         .Ok(out)
+
+    # Checks the trailer once its bytes are in: zlib's big-endian
+    # Adler-32, gzip's little-endian CRC-32 and size. Raw DEFLATE has
+    # none.
+    fn end_trailer(&mut self) -> Result[void, CompressError]:
+        if self.phase != TRAILER:
+            return .Ok(())
+        length := match self.format:
+            .Deflate => 0usize
+            .Zlib => 4usize
+            .Gzip => 8usize
+        if self.pending.len() < length:
+            return .Ok(())
+        p := self.pending
+        if self.format == .Zlib:
+            stored := (u32(p[0]) << 24) | (u32(p[1]) << 16) | (u32(p[2]) << 8) | u32(p[3])
+            if stored != self.check:
+                return .Err(.ChecksumMismatch)
+        else if self.format == .Gzip:
+            crc := u32(p[0]) | (u32(p[1]) << 8) | (u32(p[2]) << 16) | (u32(p[3]) << 24)
+            size := u32(p[4]) | (u32(p[5]) << 8) | (u32(p[6]) << 16) | (u32(p[7]) << 24)
+            if crc != self.check || size != self.size:
+                return .Err(.ChecksumMismatch)
+        self.pending = p.slice(length, p.len())
+        self.phase = DONE
+        .Ok(())
 
     ## Whether every byte given so far is decoded and returned, so only more input gives more output.
     ## See [std-compress.decompressor.needs-input](../../spec/std/compress.md#r-std-compress.decompressor.needs-input).
     pub fn needs_input(&self) -> bool:
+        if self.phase != BODY:
+            return true
         self.inflater.pending() == 0 && (self.starved || self.inflater.done())
 
-    ## Whether the end of the stream was reached.
+    ## Whether the end of the stream, its trailer checked, was reached.
     ## See [std-compress.decompressor.eof](../../spec/std/compress.md#r-std-compress.decompressor.eof).
     pub fn eof(&self) -> bool:
-        self.inflater.done()
+        self.phase == DONE
 
     ## The input bytes after the end of the stream.
     ## See [std-compress.decompressor.unused-data](../../spec/std/compress.md#r-std-compress.decompressor.unused-data).
     pub fn unused_data(&self) -> List[u8]:
-        if self.inflater.done(): self.inflater.unused() else: []
+        if self.phase == DONE: self.pending else: []
+
+# The length of the zlib or gzip header at the start of `bytes`, `.None`
+# while it is incomplete, as RFC 1950 section 2.2 and RFC 1952 section
+# 2.3 lay it out, with Go's checks: zlib's method 8, a window of at most
+# 32 KiB, no preset dictionary and the header check; gzip's magic,
+# method 8, no reserved flag, and the header CRC when present.
+fn header_length(bytes: &List[u8], format: Format) -> Result[usize?, CompressError]:
+    n := bytes.len()
+    if format == .Zlib:
+        if n < 2:
+            return .Ok(.None)
+        cmf := u32(bytes[0])
+        flg := u32(bytes[1])
+        if cmf & 15 != 8 || cmf >> 4 > 7 || (cmf * 256 + flg) % 31 != 0 || flg & 32 != 0:
+            return .Err(.InvalidHeader("zlib"))
+        return .Ok(.Some(2))
+    let invalid = CompressError.InvalidHeader("gzip")
+    for k in 0..(if n < 4: n else: 4):
+        expected := match k:
+            0 => u8(0x1f)
+            1 => u8(0x8b)
+            2 => 8u8
+            _ => bytes[3] & 31
+        if bytes[k] != expected:
+            return .Err(invalid)
+    if n < 10:
+        return .Ok(.None)
+    flags := bytes[3]
+    let at: usize = 10
+    if flags & 4 != 0:
+        if n < at + 2:
+            return .Ok(.None)
+        at += 2 + (usize(bytes[at]) | (usize(bytes[at + 1]) << 8))
+        if n < at:
+            return .Ok(.None)
+    for flag in [8u8, 16u8]:
+        if flags & flag != 0:
+            while true:
+                if at == n:
+                    return .Ok(.None)
+                at += 1
+                if bytes[at - 1] == 0:
+                    break
+    if flags & 2 != 0:
+        if n < at + 2:
+            return .Ok(.None)
+        stored := u32(bytes[at]) | (u32(bytes[at + 1]) << 8)
+        if crc32(bytes.slice(0, at)) & 65535 != stored:
+            return .Err(invalid)
+        at += 2
+    .Ok(.Some(at))
 
 ## A DEFLATE encoder fed in pieces. Each call returns the compressed bytes it could finish; nothing waits.
 ## See [std-compress.compressor](../../spec/std/compress.md#r-std-compress.compressor).
 pub struct Compressor:
+    format: Format
+    level: u8
     deflater: Deflater
+    started: bool
     finished: bool
+    check: u32
+    size: u32
 
 impl !Copy for Compressor
 
 impl Compressor:
     ## An encoder that has seen no input.
-    ## See [std-compress.compressor.new](../../spec/std/compress.md#r-std-compress.compressor).
+    ## See [std-compress.compressor](../../spec/std/compress.md#r-std-compress.compressor).
     pub fn new(format: Format, level: Level = Level::default()) -> Compressor:
-        Compressor { deflater: Deflater::new(level.value), finished: false }
+        Compressor {
+            format,
+            level: level.value,
+            deflater: Deflater::new(level.value),
+            started: false,
+            finished: false,
+            check: if format == .Zlib: 1 else: 0,
+            size: 0,
+        }
 
-    # cost: the bytes encoded, plus one copy of `input` into the window.
+    # cost: the bytes encoded, plus one copy of `input` into the window
+    # and one checksum pass.
     ## Adds `input` and returns the compressed bytes ready so far, often none.
     ## See [std-compress.compressor.compress](../../spec/std/compress.md#r-std-compress.compressor.compress).
     pub fn compress(&mut self, input: List[u8]) -> List[u8]:
-        self.check_open()
+        let mut out = self.start()
+        if self.format == .Zlib:
+            self.check = adler32(input, self.check)
+        else if self.format == .Gzip:
+            self.check = crc32(input, self.check)
+            self.size = self.size.wrapping_add(u32(input.len()))
         self.deflater.write(&input)
-        self.deflater.take()
+        out.extend(self.deflater.take())
+        out
 
     ## Returns every byte owed for the input so far, ending on a byte boundary (zlib's `Z_SYNC_FLUSH`), so the reader can decode all of it now.
     ## See [std-compress.compressor.flush](../../spec/std/compress.md#r-std-compress.compressor.flush).
     pub fn flush(&mut self) -> List[u8]:
-        self.check_open()
+        let mut out = self.start()
         self.deflater.flush()
-        self.deflater.take()
+        out.extend(self.deflater.take())
+        out
 
-    ## Ends the stream with its last block. A later call panics.
+    ## Ends the stream: the last block, then the zlib or gzip trailer. A later call panics.
     ## See [std-compress.compressor.finish](../../spec/std/compress.md#r-std-compress.compressor.finish).
     pub fn finish(&mut self) -> List[u8]:
-        self.check_open()
+        let mut out = self.start()
         self.finished = true
         self.deflater.finish()
-        self.deflater.take()
+        out.extend(self.deflater.take())
+        c := self.check
+        if self.format == .Zlib:
+            out.extend([u8(c >> 24), u8((c >> 16) & 255), u8((c >> 8) & 255), u8(c & 255)])
+        else if self.format == .Gzip:
+            z := self.size
+            out.extend([u8(c & 255), u8((c >> 8) & 255), u8((c >> 16) & 255), u8(c >> 24)])
+            out.extend([u8(z & 255), u8((z >> 8) & 255), u8((z >> 16) & 255), u8(z >> 24)])
+        out
 
-    fn check_open(&self) -> void:
+    # The header, on the first call, as Go's zlib and gzip writers write
+    # it: zlib's level hint; gzip's time 0, no name, Go's extra flags (2
+    # for level 9, 4 for level 1) and OS 255, unknown.
+    fn start(&mut self) -> List[u8]:
         if self.finished:
             panic("the compressor has finished")
+        if self.started:
+            return []
+        self.started = true
+        if self.format == .Zlib:
+            hint := if self.level < 2:
+                0u32
+            else if self.level < 6:
+                1u32
+            else if self.level == 6:
+                2u32
+            else:
+                3u32
+            flg := hint << 6
+            return [0x78, u8(flg + 31 - ((0x7800 + flg) % 31))]
+        if self.format == .Gzip:
+            extra := if self.level == 9: 2u8 else if self.level == 1: 4u8 else: 0u8
+            return [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, extra, 255]
+        []
+
+## A `Write` sink that compresses into `inner`. `finish!` ends the stream and returns `inner`; dropped unfinished, the stream is truncated and every decoder rejects it.
+## See [std-compress.encoder](../../spec/std/compress.md#r-std-compress.encoder).
+pub struct Encoder[W < Write]:
+    inner: W
+    # Behind a box, as a sink is a value: a copy of the encoder shares
+    # the stream it writes.
+    compressor: *mut Compressor
+
+impl[W < Write] Encoder[W]:
+    ## A sink that writes `format` data at `level` into `inner`.
+    ## See [std-compress.encoder](../../spec/std/compress.md#r-std-compress.encoder).
+    pub fn new(inner: W, format: Format, level: Level = Level::default()) -> Encoder[W]:
+        Encoder { inner, compressor: box(Compressor::new(format, level)) }
+
+    ## Writes the end of the stream, flushes `inner`, and returns it.
+    ## See [std-compress.encoder.finish](../../spec/std/compress.md#r-std-compress.encoder.finish).
+    pub fn finish!(self) -> Result[W, IoError]:
+        let mut encoder = self
+        out := encoder.compressor.finish()
+        encoder.inner.write!(out)?
+        encoder.inner.flush!()?
+        .Ok(encoder.inner)
+
+# cost: one `inner.write!` per block the encoder finishes, at most 64 KiB
+# of input each, plus one per `flush!`.
+impl[W < Write] Write for Encoder[W]:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        out := self.compressor.compress(bytes)
+        if out.len() > 0:
+            self.inner.write!(out)?
+        .Ok(())
+
+    # A sync flush of the compressor, then `inner.flush!`.
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.inner.write!(self.compressor.flush())?
+        self.inner.flush!()
+
+## A `Read` source that decompresses `inner`. A decode failure is a read error, `IoError.InvalidData`.
+## See [std-compress.decoder](../../spec/std/compress.md#r-std-compress.decoder).
+pub struct Decoder[R < Read]:
+    inner: R
+    format: Format
+    # Behind a box, as a source is a value: a copy of the decoder shares
+    # the stream it reads.
+    decompressor: *mut Decompressor
+    # `inner` returned its end.
+    drained: bool
+
+impl[R < Read] Decoder[R]:
+    ## A source of the bytes `inner` holds in `format`.
+    ## See [std-compress.decoder](../../spec/std/compress.md#r-std-compress.decoder).
+    pub fn new(inner: R, format: Format) -> Decoder[R]:
+        Decoder { inner, format, decompressor: box(Decompressor::new(format)), drained: false }
+
+    ## Returns `inner`; input the decoder read ahead is dropped.
+    ## See [std-compress.decoder](../../spec/std/compress.md#r-std-compress.decoder).
+    pub fn into_inner(self) -> R:
+        self.inner
+
+# cost: one `inner.read!` per 64 KiB of input; memory is the 96 KiB
+# window plus one chunk, whatever the stream's length.
+impl[R < Read] Read for Decoder[R]:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        while true:
+            if self.decompressor.eof():
+                rest := self.decompressor.unused_data()
+                if self.format != .Gzip:
+                    if rest.len() > 0:
+                        return .Err(.InvalidData("data after the end of the compressed stream"))
+                    return .Ok([])
+                # gzip: another member, if any input is left.
+                let mut next = rest
+                if next.len() == 0 && !self.drained:
+                    next = self.inner.read!(65536)?
+                    self.drained = next.len() == 0
+                if next.len() == 0:
+                    return .Ok([])
+                self.decompressor = box(Decompressor::new(.Gzip))
+                out := self.decode(next, max)?
+                if out.len() > 0:
+                    return .Ok(out)
+                continue
+            let mut input: List[u8] = []
+            if self.decompressor.needs_input():
+                if self.drained:
+                    return .Err(.InvalidData("compressed data ends early"))
+                input = self.inner.read!(65536)?
+                self.drained = input.len() == 0
+            out := self.decode(input, max)?
+            if out.len() > 0:
+                return .Ok(out)
+        .Ok([])
+
+impl[R < Read] Decoder[R]:
+    fn decode(&mut self, input: List[u8], max: usize) -> Result[List[u8], IoError]:
+        match self.decompressor.decompress(input, max):
+            .Ok(out) => .Ok(out)
+            .Err(.Io(error)) => .Err(error)
+            .Err(error) => .Err(.InvalidData("$error"))

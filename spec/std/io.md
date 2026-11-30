@@ -102,6 +102,7 @@ pub enum IoError:
     NotGranted(subject: string)
     InvalidUtf8
     Other(message: string)
+    InvalidData(message: string)
 ```
 
 1. r[std-io.error.decl] `std.io` declares `IoError` as above. It implements `Debug`, `Eq`, and `Display`. Code imports it, as in `use std.io.IoError`.
@@ -109,6 +110,7 @@ pub enum IoError:
 3. r[std-io.error.invalid-utf8] `InvalidUtf8` reports bytes that a read of text, such as [`BufReader.read_line!`](#buffered-reading), cannot decode as UTF-8.
 4. r[std-io.error.closed] `Closed` reports a read of a source, or a write to a sink, that was disposed, such as a [`File`](fs.md#reading-files-in-chunks).
 5. r[std-io.error.not-granted] `NotGranted(subject)` reports a source that the run's grants do not cover. Its `Display` text is `access to SUBJECT is not granted`.
+6. r[std-io.error.invalid-data] `InvalidData(message)` reports bytes that do not hold what the reader decodes, such as corrupt compressed data that a [`std.compress.Decoder`](compress.md#streams) reads. Its `Display` text is `invalid data: MESSAGE`. No host read or write returns it.
 
 ## Cursor
 
