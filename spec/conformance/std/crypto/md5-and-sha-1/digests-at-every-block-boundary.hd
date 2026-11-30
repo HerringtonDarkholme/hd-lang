@@ -1,0 +1,64 @@
+# test: md5, sha1, sha256 and sha512 give one digest however a 300-byte message splits across update calls, at every split
+# fixture-target: wasm32
+# Spec std/crypto: std-crypto.md5.hasher, std-crypto.sha1.hasher, std-crypto.sha256.update-ref,
+# std-crypto-sha512.chunks.
+# Each split is two updates, the first ending at every byte from 0 to 300, so a
+# call ends before, at and after every 64-byte and 128-byte block boundary. Three
+# updates then cross two boundaries in one call.
+use std.crypto.{Digest}
+use std.crypto.md5.{Md5, md5}
+use std.crypto.sha1.{Sha1, sha1}
+use std.crypto.sha256.{Sha256, sha256}
+use std.crypto.sha512.{Sha512, sha512}
+
+fn message() -> List[u8]:
+    [for i in 0..300 => u8((i * 7 + 3) % 256)]
+
+fn md5_split(all: List[u8], at: usize) -> Digest:
+    Md5::new().update(all.slice(0, at)).update(all.slice(at, all.len())).finish()
+
+fn sha1_split(all: List[u8], at: usize) -> Digest:
+    Sha1::new().update(all.slice(0, at)).update(all.slice(at, all.len())).finish()
+
+fn sha256_split(all: List[u8], at: usize) -> Digest:
+    Sha256::new().update(all.slice(0, at)).update(all.slice(at, all.len())).finish()
+
+fn sha512_split(all: List[u8], at: usize) -> Digest:
+    Sha512::new().update(all.slice(0, at)).update(all.slice(at, all.len())).finish()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("one digest at every split"):
+        all := message()
+        whole_md5 := md5(all)
+        whole_sha1 := sha1(all)
+        whole_sha256 := sha256(all)
+        whole_sha512 := sha512(all)
+        for at in 0..301:
+            assert(md5_split(all, at) == whole_md5, reason="md5 split at ${at}")
+            assert(sha1_split(all, at) == whole_sha1, reason="sha1 split at ${at}")
+            assert(sha256_split(all, at) == whole_sha256, reason="sha256 split at ${at}")
+            assert(sha512_split(all, at) == whole_sha512, reason="sha512 split at ${at}")
+
+    it("one call that crosses two block boundaries"):
+        all := message()
+        parts := [all.slice(0, 10), all.slice(10, 200), all.slice(200, 300)]
+        let md = Md5::new()
+        let one = Sha1::new()
+        let two = Sha256::new()
+        let five = Sha512::new()
+        for part in parts:
+            md.update(part)
+            one.update(part)
+            two.update(part)
+            five.update(part)
+        assert(md.finish() == md5(all), reason="md5")
+        assert(one.finish() == sha1(all), reason="sha1")
+        assert(two.finish() == sha256(all), reason="sha256")
+        assert(five.finish() == sha512(all), reason="sha512")
+
+    it("the 300-byte message's digests"):
+        all := message()
+        assert_equal(md5(all).to_hex(), "3ea74b65673e1390b90da3e462c02f9f", reason="md5")
+        assert_equal(sha1(all).to_hex(), "2b498a2177b181ad0e5eddbd5cb58b8d52cf6941", reason="sha1")

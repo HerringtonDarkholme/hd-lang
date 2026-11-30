@@ -254,7 +254,7 @@ impl Em<'_, '_, '_> {
     /// (`expr.list.spread.insert`), each item stored and each spread's
     /// elements copied in order. An empty literal shares the static empty
     /// buffer, and a top-level binding's literal of constants is static
-    /// data.
+    /// data when code reads the binding (`Module::binding_literal`).
     pub(super) fn new_list(&mut self, i: u32, spreads: u32, items: u32) -> StageResult<()> {
         let (et, e) = self.elem(self.ty(i))?;
         let items = self.rec(items);
@@ -271,9 +271,8 @@ impl Em<'_, '_, '_> {
             && self.b.top_level_initializer(i as usize)
             && let Some(bytes) = self.static_scalar_list(et, &e, &items)
         {
-            let at = self.m.static_bytes(&bytes, 8) + HEADER;
-            self.m.label_static(at, "scalar-list-buffer");
-            self.f.static_addr(at);
+            let at = self.m.binding_literal(&bytes, HEADER);
+            self.f.binding_static(at);
         } else {
             let n = self.f.local(Val::I32);
             self.f

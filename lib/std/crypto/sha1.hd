@@ -1,0 +1,326 @@
+# std.crypto.sha1: the SHA-1 digest of bytes, per FIPS 180-4
+# (spec/std/crypto.md#md5-and-sha-1). SHA-1 is broken for collisions: it
+# serves checksums and names that other tools publish, as git's object
+# ids, never security.
+use std.crypto.{Digest}
+use std.io.{Write, IoError}
+use std.meta.inline
+
+# The 20-byte SHA-1 digest of `bytes` (r-std-crypto.sha1).
+## The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
+## See [std-crypto.sha1](../../../spec/std/crypto.md#r-std-crypto.sha1).
+pub fn sha1(bytes: List[u8]) -> Digest:
+    Sha1::new().update(bytes).finish()
+
+type State = (u32, u32, u32, u32, u32)
+
+# The five state words, the partial block (fewer than 64 bytes between
+# calls) and the message length in bytes. A hasher is used as a box.
+## A SHA-1 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+pub struct Sha1:
+    state: State
+    block: List[u8]
+    length: u64
+
+impl Sha1:
+    ## Returns a hasher that has seen no bytes, a new object that `update` changes.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn new() -> *mut Sha1:
+        # FIPS 180-4, section 5.3.1.
+        box(
+            Sha1 {
+                state: (0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0),
+                block: [],
+                length: 0,
+            },
+        )
+
+    ## Adds `bytes` to the message and returns the hasher, so calls chain.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn update(*mut self, bytes: List[u8]) -> *mut Sha1:
+        self.absorb(bytes)
+        self
+
+    # Whole blocks compress straight from `bytes`; only a partial block is
+    # copied, so a call costs its blocks and at most 63 copied bytes. The
+    # state and the block change in locals and are stored once.
+    fn absorb(&mut self, bytes: List[u8]) -> void:
+        let state = self.state
+        let mut block = self.block
+        n := bytes.len()
+        let at: usize = 0
+        if block.len() > 0:
+            while at < n && block.len() < 64:
+                block.push(bytes[at])
+                at += 1
+            if block.len() == 64:
+                state = compress(state, block, 0)
+                block.clear()
+        while n - at >= 64:
+            state = compress(state, bytes, at)
+            at += 64
+        while at < n:
+            block.push(bytes[at])
+            at += 1
+        self.length = self.length.wrapping_add(u64(n))
+        self.block = block
+        self.state = state
+
+    ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn finish(self) -> Digest:
+        # The partial block, a 1 bit, zeros up to 56 bytes past a multiple
+        # of 64, then the length in bits, high byte first (FIPS 180-4,
+        # section 5.1.1). At most two blocks.
+        let mut last = self.block
+        last.push(128)
+        while last.len() % 64 != 56:
+            last.push(0)
+        bits := self.length << 3
+        for index in 0..8:
+            last.push(u8(bits >> u32(56 - 8 * index)))
+        let state = self.state
+        let at: usize = 0
+        while at < last.len():
+            state = compress(state, last, at)
+            at += 64
+        let mut digest: List[u8] = []
+        let (a, b, c, d, e) = state
+        for word in [a, b, c, d, e]:
+            digest.push(u8(word >> 24))
+            digest.push(u8(word >> 16))
+            digest.push(u8(word >> 8))
+            digest.push(u8(word))
+        Digest { bytes: digest }
+
+# Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
+# `io.copy!(file, hasher)` hashes a file one chunk at a time. `write!`
+# never waits and never fails; it is `update`.
+impl Write for Sha1:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.absorb(bytes)
+        .Ok(())
+
+@inline(.Always)
+fn rotl(word: u32, count: u32) -> u32:
+    (word << count) | (word >> (32 - count))
+
+# One round (FIPS 180-4, section 6.1.2): the five words shift by one,
+# `b` rotates and only the new `a` is computed. Inlined, the tuple is five
+# locals. Rounds 0 to 19 choose, 40 to 59 take the majority, the others
+# take the parity.
+@inline(.Always)
+fn round(s: State, f: u32, w: u32, k: u32) -> State:
+    let (a, b, c, d, e) = s
+    (
+        rotl(a, 5).wrapping_add(f).wrapping_add(e).wrapping_add(w).wrapping_add(k),
+        a,
+        rotl(b, 30),
+        c,
+        d,
+    )
+
+@inline(.Always)
+fn choose(s: State, w: u32) -> State:
+    let (_, b, c, d, _) = s
+    round(s, (b & c) | (~b & d), w, 0x5a827999)
+
+@inline(.Always)
+fn parity(s: State, w: u32, k: u32) -> State:
+    let (_, b, c, d, _) = s
+    round(s, b ^ c ^ d, w, k)
+
+@inline(.Always)
+fn majority(s: State, w: u32) -> State:
+    let (_, b, c, d, _) = s
+    round(s, (b & c) | ((b | c) & d), w, 0x8f1bbcdc)
+
+@inline(.Always)
+fn word(bytes: List[u8], at: usize) -> u32:
+    (
+        (u32(bytes[at]) << 24)
+        | (u32(bytes[at + 1]) << 16)
+        | (u32(bytes[at + 2]) << 8)
+        | u32(bytes[at + 3])
+    )
+
+# The 64 bytes of `bytes` from `at` folded into `state`, as Go's
+# crypto/sha1/sha1block.go blockGeneric: a sixteen-word schedule that
+# each round from 16 on rewrites in place, kept as locals, and each
+# round's word named in its call (FIPS 180-4, section 6.1.2).
+fn compress(state: State, bytes: List[u8], at: usize) -> State:
+    let w0 = word(bytes, at + 0)
+    let w1 = word(bytes, at + 4)
+    let w2 = word(bytes, at + 8)
+    let w3 = word(bytes, at + 12)
+    let w4 = word(bytes, at + 16)
+    let w5 = word(bytes, at + 20)
+    let w6 = word(bytes, at + 24)
+    let w7 = word(bytes, at + 28)
+    let w8 = word(bytes, at + 32)
+    let w9 = word(bytes, at + 36)
+    let w10 = word(bytes, at + 40)
+    let w11 = word(bytes, at + 44)
+    let w12 = word(bytes, at + 48)
+    let w13 = word(bytes, at + 52)
+    let w14 = word(bytes, at + 56)
+    let w15 = word(bytes, at + 60)
+    let s = state
+    # Rounds 0 to 19.
+    s = choose(s, w0)
+    s = choose(s, w1)
+    s = choose(s, w2)
+    s = choose(s, w3)
+    s = choose(s, w4)
+    s = choose(s, w5)
+    s = choose(s, w6)
+    s = choose(s, w7)
+    s = choose(s, w8)
+    s = choose(s, w9)
+    s = choose(s, w10)
+    s = choose(s, w11)
+    s = choose(s, w12)
+    s = choose(s, w13)
+    s = choose(s, w14)
+    s = choose(s, w15)
+    w0 = rotl(w0 ^ w13 ^ w8 ^ w2, 1)
+    s = choose(s, w0)
+    w1 = rotl(w1 ^ w14 ^ w9 ^ w3, 1)
+    s = choose(s, w1)
+    w2 = rotl(w2 ^ w15 ^ w10 ^ w4, 1)
+    s = choose(s, w2)
+    w3 = rotl(w3 ^ w0 ^ w11 ^ w5, 1)
+    s = choose(s, w3)
+    # Rounds 20 to 39.
+    w4 = rotl(w4 ^ w1 ^ w12 ^ w6, 1)
+    s = parity(s, w4, 0x6ed9eba1)
+    w5 = rotl(w5 ^ w2 ^ w13 ^ w7, 1)
+    s = parity(s, w5, 0x6ed9eba1)
+    w6 = rotl(w6 ^ w3 ^ w14 ^ w8, 1)
+    s = parity(s, w6, 0x6ed9eba1)
+    w7 = rotl(w7 ^ w4 ^ w15 ^ w9, 1)
+    s = parity(s, w7, 0x6ed9eba1)
+    w8 = rotl(w8 ^ w5 ^ w0 ^ w10, 1)
+    s = parity(s, w8, 0x6ed9eba1)
+    w9 = rotl(w9 ^ w6 ^ w1 ^ w11, 1)
+    s = parity(s, w9, 0x6ed9eba1)
+    w10 = rotl(w10 ^ w7 ^ w2 ^ w12, 1)
+    s = parity(s, w10, 0x6ed9eba1)
+    w11 = rotl(w11 ^ w8 ^ w3 ^ w13, 1)
+    s = parity(s, w11, 0x6ed9eba1)
+    w12 = rotl(w12 ^ w9 ^ w4 ^ w14, 1)
+    s = parity(s, w12, 0x6ed9eba1)
+    w13 = rotl(w13 ^ w10 ^ w5 ^ w15, 1)
+    s = parity(s, w13, 0x6ed9eba1)
+    w14 = rotl(w14 ^ w11 ^ w6 ^ w0, 1)
+    s = parity(s, w14, 0x6ed9eba1)
+    w15 = rotl(w15 ^ w12 ^ w7 ^ w1, 1)
+    s = parity(s, w15, 0x6ed9eba1)
+    w0 = rotl(w0 ^ w13 ^ w8 ^ w2, 1)
+    s = parity(s, w0, 0x6ed9eba1)
+    w1 = rotl(w1 ^ w14 ^ w9 ^ w3, 1)
+    s = parity(s, w1, 0x6ed9eba1)
+    w2 = rotl(w2 ^ w15 ^ w10 ^ w4, 1)
+    s = parity(s, w2, 0x6ed9eba1)
+    w3 = rotl(w3 ^ w0 ^ w11 ^ w5, 1)
+    s = parity(s, w3, 0x6ed9eba1)
+    w4 = rotl(w4 ^ w1 ^ w12 ^ w6, 1)
+    s = parity(s, w4, 0x6ed9eba1)
+    w5 = rotl(w5 ^ w2 ^ w13 ^ w7, 1)
+    s = parity(s, w5, 0x6ed9eba1)
+    w6 = rotl(w6 ^ w3 ^ w14 ^ w8, 1)
+    s = parity(s, w6, 0x6ed9eba1)
+    w7 = rotl(w7 ^ w4 ^ w15 ^ w9, 1)
+    s = parity(s, w7, 0x6ed9eba1)
+    # Rounds 40 to 59.
+    w8 = rotl(w8 ^ w5 ^ w0 ^ w10, 1)
+    s = majority(s, w8)
+    w9 = rotl(w9 ^ w6 ^ w1 ^ w11, 1)
+    s = majority(s, w9)
+    w10 = rotl(w10 ^ w7 ^ w2 ^ w12, 1)
+    s = majority(s, w10)
+    w11 = rotl(w11 ^ w8 ^ w3 ^ w13, 1)
+    s = majority(s, w11)
+    w12 = rotl(w12 ^ w9 ^ w4 ^ w14, 1)
+    s = majority(s, w12)
+    w13 = rotl(w13 ^ w10 ^ w5 ^ w15, 1)
+    s = majority(s, w13)
+    w14 = rotl(w14 ^ w11 ^ w6 ^ w0, 1)
+    s = majority(s, w14)
+    w15 = rotl(w15 ^ w12 ^ w7 ^ w1, 1)
+    s = majority(s, w15)
+    w0 = rotl(w0 ^ w13 ^ w8 ^ w2, 1)
+    s = majority(s, w0)
+    w1 = rotl(w1 ^ w14 ^ w9 ^ w3, 1)
+    s = majority(s, w1)
+    w2 = rotl(w2 ^ w15 ^ w10 ^ w4, 1)
+    s = majority(s, w2)
+    w3 = rotl(w3 ^ w0 ^ w11 ^ w5, 1)
+    s = majority(s, w3)
+    w4 = rotl(w4 ^ w1 ^ w12 ^ w6, 1)
+    s = majority(s, w4)
+    w5 = rotl(w5 ^ w2 ^ w13 ^ w7, 1)
+    s = majority(s, w5)
+    w6 = rotl(w6 ^ w3 ^ w14 ^ w8, 1)
+    s = majority(s, w6)
+    w7 = rotl(w7 ^ w4 ^ w15 ^ w9, 1)
+    s = majority(s, w7)
+    w8 = rotl(w8 ^ w5 ^ w0 ^ w10, 1)
+    s = majority(s, w8)
+    w9 = rotl(w9 ^ w6 ^ w1 ^ w11, 1)
+    s = majority(s, w9)
+    w10 = rotl(w10 ^ w7 ^ w2 ^ w12, 1)
+    s = majority(s, w10)
+    w11 = rotl(w11 ^ w8 ^ w3 ^ w13, 1)
+    s = majority(s, w11)
+    # Rounds 60 to 79.
+    w12 = rotl(w12 ^ w9 ^ w4 ^ w14, 1)
+    s = parity(s, w12, 0xca62c1d6)
+    w13 = rotl(w13 ^ w10 ^ w5 ^ w15, 1)
+    s = parity(s, w13, 0xca62c1d6)
+    w14 = rotl(w14 ^ w11 ^ w6 ^ w0, 1)
+    s = parity(s, w14, 0xca62c1d6)
+    w15 = rotl(w15 ^ w12 ^ w7 ^ w1, 1)
+    s = parity(s, w15, 0xca62c1d6)
+    w0 = rotl(w0 ^ w13 ^ w8 ^ w2, 1)
+    s = parity(s, w0, 0xca62c1d6)
+    w1 = rotl(w1 ^ w14 ^ w9 ^ w3, 1)
+    s = parity(s, w1, 0xca62c1d6)
+    w2 = rotl(w2 ^ w15 ^ w10 ^ w4, 1)
+    s = parity(s, w2, 0xca62c1d6)
+    w3 = rotl(w3 ^ w0 ^ w11 ^ w5, 1)
+    s = parity(s, w3, 0xca62c1d6)
+    w4 = rotl(w4 ^ w1 ^ w12 ^ w6, 1)
+    s = parity(s, w4, 0xca62c1d6)
+    w5 = rotl(w5 ^ w2 ^ w13 ^ w7, 1)
+    s = parity(s, w5, 0xca62c1d6)
+    w6 = rotl(w6 ^ w3 ^ w14 ^ w8, 1)
+    s = parity(s, w6, 0xca62c1d6)
+    w7 = rotl(w7 ^ w4 ^ w15 ^ w9, 1)
+    s = parity(s, w7, 0xca62c1d6)
+    w8 = rotl(w8 ^ w5 ^ w0 ^ w10, 1)
+    s = parity(s, w8, 0xca62c1d6)
+    w9 = rotl(w9 ^ w6 ^ w1 ^ w11, 1)
+    s = parity(s, w9, 0xca62c1d6)
+    w10 = rotl(w10 ^ w7 ^ w2 ^ w12, 1)
+    s = parity(s, w10, 0xca62c1d6)
+    w11 = rotl(w11 ^ w8 ^ w3 ^ w13, 1)
+    s = parity(s, w11, 0xca62c1d6)
+    w12 = rotl(w12 ^ w9 ^ w4 ^ w14, 1)
+    s = parity(s, w12, 0xca62c1d6)
+    w13 = rotl(w13 ^ w10 ^ w5 ^ w15, 1)
+    s = parity(s, w13, 0xca62c1d6)
+    w14 = rotl(w14 ^ w11 ^ w6 ^ w0, 1)
+    s = parity(s, w14, 0xca62c1d6)
+    w15 = rotl(w15 ^ w12 ^ w7 ^ w1, 1)
+    s = parity(s, w15, 0xca62c1d6)
+    let (a, b, c, d, e) = s
+    let (a0, b0, c0, d0, e0) = state
+    (
+        a0.wrapping_add(a),
+        b0.wrapping_add(b),
+        c0.wrapping_add(c),
+        d0.wrapping_add(d),
+        e0.wrapping_add(e),
+    )

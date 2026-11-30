@@ -1,0 +1,56 @@
+# test: md5 gives RFC 1321's test suite digests, 16 bytes each, and a hasher gives the same in pieces
+# fixture-target: wasm32
+# Spec std/crypto MD5 And SHA-1: std-crypto.md5, std-crypto.md5.length, std-crypto.md5.hasher.
+# The digests are RFC 1321, appendix A.5.
+use std.crypto.md5.{Md5, md5}
+
+fn hex(text: string) -> string:
+    md5(text.bytes().collect()).to_hex()
+
+tests:
+    use std.testing.{assert_equal}
+
+    it("the RFC 1321 test suite"):
+        assert_equal(hex(""), "d41d8cd98f00b204e9800998ecf8427e", reason="the empty message")
+        assert_equal(hex("a"), "0cc175b9c0f1b6a831c399e269772661", reason="a")
+        assert_equal(hex("abc"), "900150983cd24fb0d6963f7d28e17f72", reason="abc")
+        assert_equal(
+            hex("message digest"),
+            "f96b697d7cb7938d525a2f31aaf161d0",
+            reason="message digest",
+        )
+        assert_equal(
+            hex("abcdefghijklmnopqrstuvwxyz"),
+            "c3fcd3d76192e4007dfb496cca67e13b",
+            reason="the alphabet",
+        )
+        assert_equal(
+            hex("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"),
+            "d174ab98d277d9f5a5611c2c9f419d9f",
+            reason="62 characters",
+        )
+        assert_equal(
+            hex("12345678901234567890123456789012345678901234567890123456789012345678901234567890"),
+            "57edf4a22be3c955ac49da2e2107b67a",
+            reason="80 digits, two blocks",
+        )
+
+    it("16 bytes, the first word low byte first"):
+        digest := md5("abc".bytes().collect())
+        assert_equal(digest.bytes.len(), 16, reason="16 bytes")
+        assert_equal(digest.bytes[0], 0x90, reason="the low byte of the first word")
+        assert_equal(digest.bytes[15], 0x72, reason="the high byte of the last word")
+
+    it("a hasher in pieces, and finish leaves it as it was"):
+        hasher := Md5::new()
+        hasher.update("message ".bytes().collect()).update("digest".bytes().collect())
+        assert_equal(
+            hasher.finish().to_hex(),
+            "f96b697d7cb7938d525a2f31aaf161d0",
+            reason="two pieces",
+        )
+        assert_equal(
+            hasher.finish().to_hex(),
+            "f96b697d7cb7938d525a2f31aaf161d0",
+            reason="finish twice",
+        )

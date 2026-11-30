@@ -1,0 +1,68 @@
+# test: md5, sha1, sha256 and sha512 hashers are Write sinks: io.copy! streams bytes into them, and write! is update
+# fixture-target: wasm32
+# Spec std/crypto Hashers As Write Sinks: std-crypto.hasher.write, std-crypto.hasher.write-update.
+use std.crypto.md5.{Md5, md5}
+use std.crypto.sha1.{Sha1, sha1}
+use std.crypto.sha256.{Sha256, sha256}
+use std.crypto.sha512.{Sha512, sha512}
+use std.io.{Cursor, IoError, Read, Write, copy}
+
+fn message() -> List[u8]:
+    [for i in 0..200000 => u8((i * 13 + 5) % 256)]
+
+# `md5sum` of bytes that arrive from any reader, one chunk at a time.
+fn md5_of_stream!(bytes: List[u8]) -> Result[string, IoError]:
+    let mut input = Cursor::new(bytes)
+    hasher := Md5::new()
+    _ := copy!(&mut input, hasher)?
+    .Ok(hasher.finish().to_hex())
+
+fn md5sum![R < Read](input: &mut R) -> Result[string, IoError]:
+    hasher := Md5::new()
+    _ := copy!(input, hasher)?
+    .Ok(hasher.finish().to_hex())
+
+fn written![W < Write](sink: &mut W, pieces: List[List[u8]]) -> Result[void, IoError]:
+    for piece in pieces:
+        sink.write!(piece)?
+    sink.flush!()
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("io.copy! into each hasher gives the one-call digest"):
+        all := message()
+        assert_equal(md5_of_stream!(all), .Ok(md5(all).to_hex()), reason="md5")
+        let mut input = Cursor::new(all)
+        assert_equal(md5sum!(&mut input), .Ok(md5(all).to_hex()), reason="the chapter's md5sum")
+        let mut one = Cursor::new(all)
+        sha := Sha1::new()
+        assert_equal(copy!(&mut one, sha), .Ok(u64(200000)), reason="sha1 took every byte")
+        assert(sha.finish() == sha1(all), reason="sha1")
+        let mut two = Cursor::new(all)
+        sha2 := Sha256::new()
+        _ := copy!(&mut two, sha2)
+        assert(sha2.finish() == sha256(all), reason="sha256")
+        let mut five = Cursor::new(all)
+        sha5 := Sha512::new()
+        _ := copy!(&mut five, sha5)
+        assert(sha5.finish() == sha512(all), reason="sha512")
+
+    it("write! is update and never fails"):
+        pieces := [[97u8], [98u8, 99u8], []]
+        md := Md5::new()
+        assert_equal(written!(md, pieces), .Ok(()), reason="md5 writes")
+        assert_equal(md.finish().to_hex(), "900150983cd24fb0d6963f7d28e17f72", reason="md5 abc")
+        sha := Sha1::new()
+        assert_equal(written!(sha, pieces), .Ok(()), reason="sha1 writes")
+        assert_equal(
+            sha.finish().to_hex(),
+            "a9993e364706816aba3e25717850c26c9cd0d89d",
+            reason="sha1 abc",
+        )
+        sha2 := Sha256::new()
+        _ := written!(sha2, pieces)
+        assert(sha2.finish() == sha256([97, 98, 99]), reason="sha256 abc")
+        sha5 := Sha512::new()
+        _ := written!(sha5, pieces)
+        assert(sha5.finish() == sha512([97, 98, 99]), reason="sha512 abc")

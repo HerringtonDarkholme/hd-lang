@@ -7,7 +7,9 @@
 # foldhash's `fast` hasher with one fixed seed, so its digests are fixed for
 # a toolchain but not across toolchains, and `hash_of` hashes a value into a
 # new one (spec/std/hash.md#default-hasher). `Fnv1a` is 64-bit FNV-1a, whose
-# digests are published (spec/std/hash.md#fnv-1a-hasher).
+# digests are published (spec/std/hash.md#fnv-1a-hasher). `crc32` and
+# `adler32` are the checksums of gzip, zip, PNG and zlib, as `u32` folds
+# (spec/std/hash.md#checksums).
 use std.meta.inline
 use std.ops.Tuple
 use std.meta.{Structure, UnionType, Walker, Variant, Field}
@@ -17,6 +19,7 @@ use std.rt.{bytes_len, bytes_at, char_scalar}
 pub use std.core.{Hash, Hasher}
 use std.rt.{FoldHasher}
 use std.format.DebugWriter
+use std.hash_crc32_internal.{crc32_tables}
 
 # `Fnv1a`: 64-bit FNV-1a with no seed, whose digests are published
 # (spec/std/hash.md#fnv-1a-hasher). The state starts at the FNV offset
@@ -178,3 +181,73 @@ impl Hasher for DefaultHasher:
     @inline(.Always)
     fn write_i64(&mut self, value: i64) -> void:
         self.state.write_i64(value)
+
+# Slicing-by-8, as Go's hash/crc32/crc32_generic.go on Wasm: eight table
+# lookups per eight bytes, whose loads do not wait on each other, then a
+# byte at a time for the rest (simpleUpdate). The tables are static data
+# (std.hash_crc32_internal). cost: about 0.55 ns per byte in release.
+# A fold continues from `start` by complementing it first and last.
+## The CRC-32 of `bytes`, continuing from `start`: gzip's, zip's and PNG's checksum. `crc32(b, crc32(a))` equals `crc32(a + b)`.
+## See [std-hash.crc32.value](../../spec/std/hash.md#r-std-hash.crc32.value).
+pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
+    tables := crc32_tables
+    let crc = ~start
+    n := bytes.len()
+    let at: usize = 0
+    if n >= 16:
+        while n - at >= 8:
+            word := (
+                u32(bytes[at])
+                | (u32(bytes[at + 1]) << 8)
+                | (u32(bytes[at + 2]) << 16)
+                | (u32(bytes[at + 3]) << 24)
+            )
+            crc = crc ^ word
+            crc = (
+                tables[usize(bytes[at + 7])]
+                ^ tables[256 + usize(bytes[at + 6])]
+                ^ tables[512 + usize(bytes[at + 5])]
+                ^ tables[768 + usize(bytes[at + 4])]
+                ^ tables[1024 + usize(crc >> 24)]
+                ^ tables[1280 + usize((crc >> 16) & 255)]
+                ^ tables[1536 + usize((crc >> 8) & 255)]
+                ^ tables[1792 + usize(crc & 255)]
+            )
+            at += 8
+    while at < n:
+        crc = tables[usize((crc ^ u32(bytes[at])) & 255)] ^ (crc >> 8)
+        at += 1
+    ~crc
+
+# The two sums of RFC 1950, reduced modulo 65521 once per 5552 bytes, as
+# zlib's adler32.c NMAX: 5552 is the most bytes after which `b` still fits
+# 32 bits from sums below 65521, so no add overflows. cost: about 0.35 ns
+# per byte in release.
+## The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(b, adler32(a))` equals `adler32(a + b)`.
+## See [std-hash.adler32.value](../../spec/std/hash.md#r-std-hash.adler32.value).
+pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
+    let a = start & 65535
+    let b = start >> 16
+    n := bytes.len()
+    let at: usize = 0
+    while at < n:
+        let end = n
+        if n - at > 5552:
+            end = at + 5552
+        while end - at >= 4:
+            a = a + u32(bytes[at])
+            b = b + a
+            a = a + u32(bytes[at + 1])
+            b = b + a
+            a = a + u32(bytes[at + 2])
+            b = b + a
+            a = a + u32(bytes[at + 3])
+            b = b + a
+            at += 4
+        while at < end:
+            a = a + u32(bytes[at])
+            b = b + a
+            at += 1
+        a = a % 65521
+        b = b % 65521
+    (b << 16) | a

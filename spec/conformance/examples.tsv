@@ -1094,6 +1094,8 @@ std/crypto.md	5	type-fragment	-
 std/crypto.md	6	complete	std/crypto/streaming/digest-sha256-stream.hd
 std/crypto.md	7	type-fragment	-
 std/crypto.md	8	complete	std/crypto/hmac/digest-hmac.hd
+std/crypto.md	9	complete	std/crypto/md5-and-sha-1/sha1-fips-180-vectors.hd
+std/crypto.md	10	complete	std/crypto/md5-and-sha-1/hashers-are-write-sinks.hd
 std/encoding.md	1	complete	std/encoding/hex/encoding-hex-vectors.hd
 std/encoding.md	2	complete	std/encoding/hex/encoding-hex-vectors.hd
 std/encoding.md	3	type-fragment	-
@@ -1138,6 +1140,7 @@ std/hash.md	6	complete	std/hash/bytes-written/fnv1a-reference-values.hd
 std/hash.md	7	complete	std/hash/default-hasher/default-hasher.hd
 std/hash.md	8	complete	std/hash/fnv-1a-hasher/fnv1a-hasher.hd
 std/hash.md	9	complete	std/cmp/reference-equality/reference-eq-generic.hd
+std/hash.md	10	complete	std/hash/checksums/checksum-vectors.hd
 std/host.md	1	type-fragment	-
 std/host.md	2	complete	std/host/environment/host-env-as.hd
 std/host.md	3	type-fragment	-

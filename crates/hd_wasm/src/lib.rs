@@ -1070,10 +1070,14 @@ fn address_globals(
         for i in 0..b.len() {
             // Every thread reads the program's bindings, so a program that
             // starts threads keeps them on its shared heap; the runtime's
-            // are each instance's own (`fn.crossing.global.runtime`).
-            let global = if (session || input.collected.threads)
-                && matches!(b.tags[i], hd_tir::ir::Tag::Read | hd_tir::ir::Tag::Store)
-            {
+            // are each instance's own (`fn.crossing.global.runtime`). One
+            // that no code reads is seen by no thread: it stays a global,
+            // which the init constant fold can take.
+            let global = if match b.tags[i] {
+                hd_tir::ir::Tag::Read => session || input.collected.threads,
+                hd_tir::ir::Tag::Store => session,
+                _ => false,
+            } {
                 b.decode_place(b.data[i][0]).and_then(|p| match p.root {
                     hd_tir::ir::PlaceRoot::Global(def, ty)
                         if session || !runtime_item(&(input.path)(def)) =>

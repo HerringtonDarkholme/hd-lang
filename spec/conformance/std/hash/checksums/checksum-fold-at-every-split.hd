@@ -1,0 +1,42 @@
+# test: crc32 and adler32 fold: a value continued over the rest of the bytes equals the value of all of them, at every split
+# fixture-target: wasm32
+# Spec std Hash, Checksums: std-hash.checksum.fold, std-hash.crc32.value, std-hash.adler32.value.
+use std.hash.{adler32, crc32}
+
+fn bytes_of(n: usize) -> List[u8]:
+    [for i in 0..n => u8((i * 131 + 17) % 256)]
+
+fn crc_split(all: List[u8], at: usize) -> u32:
+    crc32(all.slice(at, all.len()), crc32(all.slice(0, at)))
+
+fn adler_split(all: List[u8], at: usize) -> u32:
+    adler32(all.slice(at, all.len()), adler32(all.slice(0, at)))
+
+tests:
+    use std.testing.{assert_equal}
+
+    it("every split of 40 bytes, across the 16-byte slicing cutoff"):
+        all := bytes_of(40)
+        whole_crc := crc32(all)
+        whole_adler := adler32(all)
+        for at in 0..41:
+            assert_equal(crc_split(all, at), whole_crc, reason="crc32 split at ${at}")
+            assert_equal(adler_split(all, at), whole_adler, reason="adler32 split at ${at}")
+
+    it("splits around adler32's 5552-byte reduction"):
+        all := bytes_of(12000)
+        whole_crc := crc32(all)
+        whole_adler := adler32(all)
+        for at in [1, 5551, 5552, 5553, 11104, 11999]:
+            assert_equal(crc_split(all, at), whole_crc, reason="crc32 split at ${at}")
+            assert_equal(adler_split(all, at), whole_adler, reason="adler32 split at ${at}")
+
+    it("three pieces fold as one"):
+        all := bytes_of(100)
+        let crc = crc32([])
+        let adler = adler32([])
+        for piece in [all.slice(0, 7), all.slice(7, 64), all.slice(64, 100)]:
+            crc = crc32(piece, crc)
+            adler = adler32(piece, adler)
+        assert_equal(crc, crc32(all), reason="crc32 over three pieces")
+        assert_equal(adler, adler32(all), reason="adler32 over three pieces")
