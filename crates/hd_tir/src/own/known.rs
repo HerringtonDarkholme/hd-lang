@@ -3,7 +3,7 @@
 //! owned value, whether it may hold a count. A place is empty before its
 //! first store, after a `move` of all of it, after a `Drop` of all of it,
 //! after the use that consumes it, and once the parts a `move` or a `Drop`
-//! took of it on the path cover every counted leaf ([`OwnCx::parts`]); it
+//! took of it on every path cover every counted leaf ([`OwnCx::parts`]); it
 //! may hold a count after a store or its definition. States join by union
 //! at the ends of branches and arms, and a loop's head runs to a fixed
 //! point.
@@ -103,9 +103,11 @@ pub(crate) struct Tables {
     nl: u32,
     nv: u32,
     /// The parts a `move` read or a `Drop` takes of a tracked place, keyed
-    /// by root bit, with items the instructions. A slot's
-    /// bit follows the values' bits; a root whose taken parts cover every
-    /// counted leaf is empty.
+    /// by root bit, with items the instructions. A slot's bit follows the
+    /// values' bits and says the part may still hold its count, so the
+    /// union at a join keeps a part taken on one path only (rustc's
+    /// `MaybeInitializedPlaces`); a root whose parts every path took
+    /// cover every counted leaf is empty.
     slots: Slots,
     /// Per bit: a place a cleanup suite touches, which nothing empties.
     sticky: Vec<bool>,
@@ -199,7 +201,7 @@ pub(crate) fn run(
         let st = arena.alloc(None);
         for l in 0..b.local_ty.len() {
             if t.entry[l] && t.lbit[l] != NONE {
-                arena.set(st, t.lbit[l], true);
+                t.refill(t.lbit[l], arena, st);
             }
         }
         if forward(b, topo, &mut flow, &mut walk, root, st) {
@@ -509,10 +511,15 @@ fn mark_dropped(b: &Body, t: &mut Tables, word: u32) {
 }
 
 impl Tables {
-    /// Empties `bit`, unless a cleanup suite touches its place.
+    /// Empties `bit`, unless a cleanup suite touches its place: a path
+    /// that holds nothing of the root holds none of its parts.
     fn clear(&self, s: &mut BitArena, st: usize, bit: u32) {
         if !self.sticky[bit as usize] {
             s.set(st, bit, false);
+            let first = self.nl + self.nv;
+            for k in self.slots.of_key(bit) {
+                s.set(st, first + k, false);
+            }
         }
     }
 
@@ -571,7 +578,7 @@ impl Tables {
             return;
         }
         let first = self.nl + self.nv;
-        s.set(st, first + slot, true);
+        s.set(st, first + slot, false);
         let base = if bit < self.nl {
             b.local_ty[self.locs[bit as usize] as usize]
         } else {
@@ -580,17 +587,18 @@ impl Tables {
         let arena = &*s;
         if !self
             .slots
-            .rest(b, cx, bit, base, |k, _| arena.get(st, first + k))
+            .rest(b, cx, bit, base, |k, _| !arena.get(st, first + k))
         {
             self.clear(s, st, bit);
         }
     }
 
-    /// The root with `bit` holds all of its value again: no part taken.
+    /// The root with `bit` holds all of its value again: every part may
+    /// hold its count.
     fn refill(&self, bit: u32, s: &mut BitArena, st: usize) {
         let first = self.nl + self.nv;
         for k in self.slots.of_key(bit) {
-            s.set(st, first + k, false);
+            s.set(st, first + k, true);
         }
         s.set(st, bit, true);
     }
