@@ -5,9 +5,11 @@
 # - level 1 is Go's fastEncL1 (level1.go over deflatefast.go's fastGen):
 #   one table of 5-byte hashes, no chains, skipping ahead through runs
 #   of literals;
-# - levels 2 to 6 search hash chains, as Go's deflate.go and zlib's
+# - levels 2 to 9 search hash chains, as Go's deflate.go and zlib's
 #   deflate.c do: greedy at 2 and 3 (zlib's deflate_fast), lazy from 4
-#   (deflate_slow), with zlib's good, lazy, nice and chain lengths.
+#   (deflate_slow), with zlib's good, lazy, nice and chain lengths;
+#   from level 7, Go's deflate.go also weighs each longer match by the
+#   bits it saves and tries a better match at the end of each one.
 # Each block is written as whichever of a dynamic Huffman block, the
 # fixed codes or stored bytes is shortest, as Go's writeBlock chooses.
 #
@@ -80,6 +82,10 @@ pub struct Deflater:
     # then of each 128 distances from there.
     length_codes: List[u8]
     distance_codes: List[u8]
+    # Levels 7 to 9: the bits a Huffman code of the coming bytes would
+    # spend on each byte value, at least 1, which weighs a match against
+    # the literals it replaces (Go's bitLengthRaw).
+    literal_bits: List[u8]
 
 impl !Copy for Deflater
 
@@ -113,7 +119,8 @@ impl Deflater:
             fixed: [],
             fixed_dist: [],
             length_codes: if level > 0: length_codes() else: [],
-            distance_codes: if level > 0: distance_codes() else: []
+            distance_codes: if level > 0: distance_codes() else: [],
+            literal_bits: [],
         }
 
     ## Adds `input` and encodes every block it completes.
@@ -242,13 +249,17 @@ impl Deflater:
         let (length, start, cur) = (best, 0usize, candidate)
         if length >= room:
             return (length, start)
+        # Go's findMatch from level 7: a longer match must also gain
+        # more bits than the best so far, starting from 4.
+        weigh := self.level >= 7
+        let mut gain: i64 = 4
         let scan_end = load_u8(base + at + length)
         first := load_u32(base + at)
         prev := self.prev
         while true:
             if load_u8(base + cur + length) == scan_end && load_u32(base + cur) == first:
                 n := 4 + match_length(base + cur + 4, base + at + 4, room - 4)
-                if n > length:
+                if n > length && (!weigh || self.gains(at, n, at - cur, &mut gain)):
                     length = n
                     start = cur
                     if n >= nice:
@@ -260,6 +271,39 @@ impl Deflater:
                 break
             cur = usize(next) - 1
         (length, start)
+
+    # Whether a match of `n` bytes at `at`, `distance` back, saves more
+    # bits than `best`, which it then becomes: the literal bits it
+    # replaces less its extra bits and 3, as Go's newGain.
+    fn gains(&self, at: usize, n: usize, distance: usize, best: &mut i64) -> bool:
+        base := self.window.at(at).address
+        let bits: i64 = 0
+        for k in 0..n:
+            bits += i64(self.literal_bits[usize(load_u8(base + k))])
+        dcode := distance_code(&self.distance_codes, distance - 1)
+        lcode := usize(self.length_codes[n - 3])
+        gain := bits - i64(distance_extra(dcode)) - 3 - i64(length_extra(lcode))
+        if gain <= *best:
+            return false
+        *best = gain
+        true
+
+    # The literal bits of the next 32 KiB of input (Go's deflateLazy).
+    fn weigh_literals(&mut self) -> void:
+        let mut counts: List[u32] = zeros(256)
+        base := self.window.at(0).address
+        let end = self.end
+        if end - self.at > HISTORY:
+            end = self.at + HISTORY
+        let p = self.at
+        while p < end:
+            counts[usize(load_u8(base + p))] += 1
+            p += 1
+        let mut bits = code_lengths(&counts, 15)
+        for k in 0..256:
+            if bits[k] == 0:
+                bits[k] = 1
+        self.literal_bits = bits
 
     # zlib's deflate_fast: the longest match at each position, taken at
     # once; a match no longer than `lazy` inserts every position it
@@ -295,6 +339,8 @@ impl Deflater:
     # next position is no longer; until then the byte waits as
     # `available`.
     fn lazy_search(&mut self, last: bool) -> void:
+        if self.level >= 7 && self.end > self.at:
+            self.weigh_literals()
         while true:
             room := self.end - self.at
             if room == 0 || (room < LOOKAHEAD && !last):
@@ -313,8 +359,18 @@ impl Deflater:
             if previous >= MIN_MATCH && self.match_length <= previous:
                 # The match at the previous byte wins: insert the bytes
                 # it covers and move past it.
-                self.add_match(previous, self.at - 1 - previous_start)
-                stop := self.at - 1 + previous
+                let (start, length, distance) = (
+                    self.at - 1,
+                    previous,
+                    self.at - 1 - previous_start,
+                )
+                if self.level >= 7:
+                    let (s, n, d) = self.better_at_end(start, length, distance)
+                    start = s
+                    length = n
+                    distance = d
+                self.add_match(length, distance)
+                stop := start + length
                 let p = self.at + 1
                 while p < stop:
                     if self.end - p >= MIN_MATCH:
@@ -334,6 +390,43 @@ impl Deflater:
         if last && self.available:
             self.literal(load_u8(self.window.at(self.at - 1).address))
             self.available = false
+
+    # Go's tryBetterMatchAtEnd (levels 7 to 9): the match of `length`
+    # bytes `distance` back from `start` may lose to a longer one that
+    # ends at the hash head of its last 4 bytes and starts up to 2 bytes
+    # later; the bytes it skips become literals. Returns the match to
+    # write.
+    fn better_at_end(
+        &mut self,
+        start: usize,
+        length: usize,
+        distance: usize,
+    ) -> (usize, usize, usize):
+        base := self.window.at(0).address
+        if length >= MAX_MATCH - 2 || start + length + 3 >= self.end:
+            return (start, length, distance)
+        let room = self.end - start - 1
+        if room > MAX_MATCH + 2:
+            room = MAX_MATCH + 2
+        head := usize(self.head[hash4(load_u32(base + start + length))])
+        if head <= length + 1:
+            return (start, length, distance)
+        other := head - 1 - length
+        first := if start + 1 > HISTORY: start + 1 - HISTORY else: 0
+        if other >= start || start - other == distance || other <= first + 2:
+            return (start, length, distance)
+        let n = match_length(base + start + 2, base + other + 2, room - 2)
+        if n <= length:
+            return (start, length, distance)
+        let i: usize = 2
+        while i > 0:
+            i -= 1
+            if n >= MAX_MATCH || load_u8(base + start + i) != load_u8(base + other + i):
+                for j in 0..i + 1:
+                    self.literal(load_u8(base + start + j))
+                return (start + i + 1, n, start - other)
+            n += 1
+        (start, n, start - other)
 
     # Go's fastEncL1 on the window bytes [self.at, stop): a 5-byte hash
     # table with no chains, a step that grows through runs of literals
@@ -632,6 +725,9 @@ fn config(level: u8) -> (usize, usize, usize, usize):
         4 => (4, 4, 16, 16)
         5 => (8, 16, 32, 32)
         6 => (8, 16, 128, 128)
+        7 => (8, 32, 128, 256)
+        8 => (32, 128, 258, 1024)
+        9 => (32, 258, 258, 4096)
         _ => (0, 0, 0, 0)
 
 fn zeros(count: usize) -> List[u32]:

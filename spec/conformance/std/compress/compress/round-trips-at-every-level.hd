@@ -61,12 +61,12 @@ tests:
 
     it("every level gives back every input"):
         for input in inputs():
-            for level in 0..7:
+            for level in 0..10:
                 assert(round_trip(input, u8(level)), "level $level, ${input.len()} bytes")
 
     it("pieces of any size, with and without flushes, give back the input"):
         input := sample()
-        for level in [0u8, 1, 2, 4, 6]:
+        for level in [0u8, 1, 2, 4, 6, 9]:
             assert(in_pieces(input, level, 1000, true), "level $level, 1000-byte pieces, flushed")
             assert(in_pieces(input, level, 70000, false), "level $level, 70,000-byte pieces")
         let short: List[u8] = "abcabcabcabc".bytes().collect()
@@ -77,9 +77,11 @@ tests:
         stored := compress(input, .Deflate, Level::new(0)).len()
         fast := compress(input, .Deflate, Level::fast()).len()
         default := compress(input, .Deflate).len()
+        best := compress(input, .Deflate, Level::best()).len()
         assert(stored > input.len(), "level 0 stores")
         assert(fast < input.len() / 20, "level 1 finds the repeats")
         assert(default <= fast, "level 6 is no larger than level 1")
+        assert(best <= default, "level 9 is no larger than level 6")
 
     it("an empty input is one empty block"):
         assert(
@@ -88,8 +90,8 @@ tests:
         )
         assert(compress([], .Deflate).len() <= 2, "a final empty fixed block")
 
-    it("a level past 6 panics", expect_panic="explicit-panic"):
-        _ := Level::new(7)
+    it("a level past 9 panics", expect_panic="explicit-panic"):
+        _ := Level::new(10)
 
     it("a finished compressor panics", expect_panic="explicit-panic"):
         let mut encoder = Compressor::new(.Deflate)

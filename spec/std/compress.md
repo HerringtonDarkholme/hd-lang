@@ -60,10 +60,10 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
     out
 ```
 
-1. r[std-compress.level] `Level` is a struct with a private `u8` field and `Debug` and `Eq`. `Level::new(value: u8) -> Level` returns level `value` for 0 to 6, and panics for a larger value. Panic: `explicit-panic`. `Level::fast()` is level 1, `Level::default()` level 6, and `value(&self) -> u8` the level's number.
+1. r[std-compress.level] `Level` is a struct with a private `u8` field and `Debug` and `Eq`. `Level::new(value: u8) -> Level` returns level `value` for 0 to 9, and panics for a larger value. Panic: `explicit-panic`. `Level::fast()` is level 1, `Level::best()` level 9, `Level::default()` level 6, and `value(&self) -> u8` the level's number.
 2. r[std-compress.compress] `compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]` returns one DEFLATE stream that encodes `bytes`.
 3. r[std-compress.compress.round-trip] For every `bytes` and `level`, `decompress(compress(bytes, .Deflate, level), .Deflate, bytes.len())` returns `.Ok(bytes)`. The bytes of the stream are not part of the contract: a later toolchain may encode the same input differently.
-4. r[std-compress.compress.levels] Level 0 writes stored blocks only. Levels 1 to 6 find repeated strings at most 32,768 bytes back, and a higher level may search longer for a longer match. Each block is a stored, fixed-code or dynamic-code block, whichever is shortest.
+4. r[std-compress.compress.levels] Level 0 writes stored blocks only. Levels 1 to 9 find repeated strings at most 32,768 bytes back, and a higher level may search longer for a longer match. Each block is a stored, fixed-code or dynamic-code block, whichever is shortest.
 5. r[std-compress.compress.cost] `compress` takes time linear in its input for each level. It holds a 96 KiB window, the match tables and the output.
 6. r[std-compress.compressor] `Compressor` is a struct with private fields. It is not `Copy`. `Compressor::new(format: Format, level: Level = Level::default()) -> Compressor` returns an encoder that has seen no input.
 7. r[std-compress.compressor.compress] `compress(&mut self, input: List[u8]) -> List[u8]` adds `input` and returns the stream bytes that are ready, often none.
@@ -72,8 +72,9 @@ fn messages(parts: List[List[u8]]) -> List[List[u8]]:
 10. r[std-compress.compressor.pieces] The bytes all calls return, in order, form one stream that decodes to all the input in order, however the input is split.
 
 > **Why.** The encoder follows Go and zlib. Level 1 is Go's
-> `fastEncL1`, one hash table with no chains. Levels 2 to 6 follow hash
-> chains with zlib's per-level limits.
+> `fastEncL1`, one hash table with no chains. Levels 2 to 9 follow hash
+> chains with zlib's per-level limits. From level 7 a longer match must
+> also save more bits, as in Go's `deflate.go`.
 
 ## Decompress
 
