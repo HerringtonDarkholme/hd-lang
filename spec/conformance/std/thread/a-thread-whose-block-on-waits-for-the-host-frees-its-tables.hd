@@ -1,0 +1,25 @@
+# test: a scoped thread whose block_on drives a task that suspends in background! waits for the host on its own stack, and ends with nothing leaked
+# Spec std/thread: std-thread.background.suspends, std-thread.join. Spec lang/10: module.rt.thread.heap.
+# expect-stdout: total 4096
+use std.task.block_on
+use std.thread.{Scope, background, scope}
+
+fn later!() -> u32:
+    background!(fn() -> u32:
+        let mut total: u32 = 0
+        for i in 0..4096u32:
+            total = total ^ i ^ (i + 1)
+        total
+    )
+
+fn on_thread() -> u32:
+    match block_on(later()):
+        .Completed(n) => n
+        _ => 0
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: on_thread())
+        first.join()
+    )
+    println("total $total")
