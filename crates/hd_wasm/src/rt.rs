@@ -736,6 +736,13 @@ pub enum Helper {
     },
     /// The immutable host path dialect, cached on first use.
     PathIsWindows,
+    /// New with one trailing candidate-slot word, only for cycle-capable
+    /// allocations in a program that starts threads. Payload offsets stay
+    /// unchanged; unused slots need no initialization before buffering.
+    NewCycle,
+    NewFixedCycle {
+        size: u32,
+    },
 }
 
 /// A list's element as the list glue sees it: its stride, its values in
@@ -2700,6 +2707,8 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::ToBuf
         | H::New
         | H::NewFixed { .. }
+        | H::NewCycle
+        | H::NewFixedCycle { .. }
         | H::CtxFind
         | H::CtxNew
         | H::ListTruncate { .. }
@@ -3070,8 +3079,10 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         }
         Helper::Alloc => alloc(m),
         Helper::StrEq => str_eq(m),
-        Helper::New => new_object(m, None),
-        Helper::NewFixed { size } => new_object(m, Some(*size)),
+        Helper::New => new_object(m, None, false),
+        Helper::NewFixed { size } => new_object(m, Some(*size), false),
+        Helper::NewCycle => new_object(m, None, true),
+        Helper::NewFixedCycle { size } => new_object(m, Some(*size), true),
         Helper::AllocClass { class, bytes } => alloc_class(m, *class, *bytes),
         Helper::FreeClass => free_class(m),
         Helper::FreeClassLoaded => free_class_loaded(m),
@@ -4035,6 +4046,16 @@ fn free_object(f: &mut Func, m: &Module, block: u32) {
     }
 }
 
+/// Selects the candidate-slot allocation protocol from existing link facts.
+pub(crate) fn new_helper(m: &Module, fixed: Option<u32>, cyclic: bool) -> Helper {
+    match (fixed, m.threads && cyclic) {
+        (Some(size), true) => Helper::NewFixedCycle { size },
+        (Some(size), false) => Helper::NewFixed { size },
+        (None, true) => Helper::NewCycle,
+        (None, false) => Helper::New,
+    }
+}
+
 /// [`Helper::New`]: a block of the header and the payload from std's
 /// `alloc`.
 ///
@@ -4042,16 +4063,18 @@ fn free_object(f: &mut Func, m: &Module, block: u32) {
 /// class, only on the class's slow path). An object whose descriptor has
 /// [`CYCLIC`] takes part in collections; the descriptor written here has
 /// its collector bits clear, black and no frame (§23.28).
-fn new_object(m: &Module, fixed: Option<u32>) -> Func {
+fn new_object(m: &Module, fixed: Option<u32>, indexed: bool) -> Func {
+    let overhead = HEADER + if indexed { 4 } else { 0 };
     let small = fixed.and_then(|size| {
         if m.runtime.checked.is_some() {
             return None;
         }
-        small_class(size.checked_add(HEADER)?)
+        small_class(size.checked_add(overhead)?)
     });
+    let prefix = if indexed { "rt:new/cycle" } else { "rt:new" };
     let name = small.map_or_else(
-        || "rt:new".into(),
-        |(class, _)| format!("rt:new/class-{class}"),
+        || prefix.into(),
+        |(class, _)| format!("{prefix}/class-{class}"),
     );
     let mut f = m.func(name, vec![Val::I32, Val::I32], vec![Val::I32]);
     let block = f.local(Val::I32);
@@ -4059,12 +4082,22 @@ fn new_object(m: &Module, fixed: Option<u32>) -> Func {
     if small.is_none() {
         collect_if_due(&mut f, m);
     }
+    if indexed && small.is_none() {
+        f.get(0);
+        f.u32(u32::MAX - overhead);
+        f.op(Instruction::I32GtU);
+        f.op(Instruction::If(BlockType::Empty));
+        f.helper(Helper::Panic(
+            "heap-exhausted: an object does not fit the heap".into(),
+        ));
+        f.op(Instruction::End);
+    }
     if let Some((class, bytes)) = small {
-        // The class's block holds the header and the payload.
+        // The class's block holds the header, payload, and optional slot.
         f.helper(Helper::AllocClass { class, bytes });
     } else {
         f.get(0);
-        f.u32(HEADER);
+        f.u32(overhead);
         f.op(Instruction::I32Add);
         f.call(Sym::Inst(m.runtime.alloc));
     }
@@ -4092,6 +4125,13 @@ fn collect(m: &mut Module) -> Func {
         return f;
     }
     let r = m.runtime;
+    // Cost: the inbox visits ended workers' candidate entries once. Select
+    // the hook at link time so no-thread programs retain identical code,
+    // including dev builds which do not fold general constant branches.
+    if m.threads {
+        f.call(Sym::Inst(r.cycle.adopt_deferred));
+        f.op(Instruction::Drop);
+    }
     // Each hook is a capture-free function value: its static object.
     for h in [Helper::CycleTrace, Helper::CycleRelease, Helper::CycleFree] {
         let k = m.fn_object(Sym::Helper(h));
@@ -4282,7 +4322,12 @@ fn dispatch_glue(f: &mut Func, glues: &[Sym], block: u32, slot: u32) {
 fn list_buf(m: &Module, elem: &Elem) -> Func {
     let mut f = m.func("rt:list_buf", vec![Val::I32], vec![Val::I32]);
     let b = f.local(Val::I32);
-    if let Some(most) = (u32::MAX - LIST_ELEMS - HEADER).checked_div(elem.size) {
+    let slot = if m.threads && elem.cyclic && elem.counted.counts() {
+        4
+    } else {
+        0
+    };
+    if let Some(most) = (u32::MAX - LIST_ELEMS - HEADER - slot).checked_div(elem.size) {
         f.get(0);
         f.u32(most);
         f.op(Instruction::I32GtU);
@@ -4299,8 +4344,9 @@ fn list_buf(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Add);
     let glue =
         (elem.counted.counts()).then(|| Sym::Helper(Helper::DropElems { elem: elem.clone() }));
+    let cyclic = elem.cyclic && glue.is_some();
     push_desc(&mut f, glue, elem.cyclic);
-    f.helper(Helper::New);
+    f.helper(new_helper(m, None, cyclic));
     f.set(b);
     f.get(b);
     if elem.size == 0 {
@@ -4310,7 +4356,7 @@ fn list_buf(m: &Module, elem: &Elem) -> Func {
         f.u32(HEADER);
         f.op(Instruction::I32Sub);
         f.call(Sym::Inst(m.runtime.block_bytes));
-        f.u32(HEADER + LIST_ELEMS);
+        f.u32(HEADER + LIST_ELEMS + slot);
         f.op(Instruction::I32Sub);
         f.u32(elem.size);
         f.op(Instruction::I32DivU);

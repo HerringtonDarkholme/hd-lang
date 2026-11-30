@@ -3374,6 +3374,9 @@ impl Em<'_, '_, '_> {
                 {
                     self.downcast(i, ct.args, args[0])
                 }
+                TargetKind::Intrinsic(key) if key == "crossing_unbuffer" => {
+                    self.crossing_unbuffer(ct.args, &args)
+                }
                 TargetKind::Intrinsic(key) if matches!(key.as_str(), "ptr_ref" | "ptr_mut") => {
                     self.ptr_ref(i, &args)
                 }
@@ -4266,6 +4269,37 @@ impl Em<'_, '_, '_> {
         }
         self.f.op(op);
         self.store(i)
+    }
+
+    /// The existing generated uniqueness walk supplies this operation at
+    /// each list/map leaf, after its temporary releases. Cycle analysis and
+    /// thread reachability are currently link facts; moving this decision
+    /// into TIR awaits sharing that analysis with the TIR generator.
+    fn crossing_unbuffer(&mut self, targs: TyList, args: &[u32]) -> StageResult<()> {
+        if !self.m.threads {
+            return Ok(());
+        }
+        // ruled out: the resolver validates this private intrinsic's one
+        // type argument and one reference argument.
+        let ty = self.pool().list_items(targs)[0];
+        let hd_types::TyData::Adt(AdtId::Declared(def), parts) = self.pool().get(ty) else {
+            return Ok(());
+        };
+        if !matches!(
+            self.env().std_kind(def),
+            hd_mono::layout::StdKind::List | hd_mono::layout::StdKind::Map
+        ) || !crate::cycle::holding(self.pool(), self.env(), self.pool().list_items(parts))
+        {
+            return Ok(());
+        }
+        // Cost: the existing cached type analysis and one indexed removal,
+        // with no additional value traversal or candidate scan.
+        self.comp(args[0], 0)?;
+        self.f.op(I::I32Load(mem(HEAP, 0, 2)));
+        self.f.call(Sym::Inst(self.m.runtime.block_of));
+        self.f.call(Sym::Inst(self.m.runtime.cycle.unregister));
+        self.f.op(I::Drop);
+        Ok(())
     }
 
     /// `std.rt.memory`'s typed intrinsics on the heap (`module.rt.ptr.*`).

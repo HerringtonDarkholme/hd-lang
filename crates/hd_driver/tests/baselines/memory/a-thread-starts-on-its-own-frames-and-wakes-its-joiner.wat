@@ -5,10 +5,13 @@
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
+  (import "fixture" "detach" (func $detach (result i32)))
+  (import "fixture" "adopt" (func $adopt (param i32) (result i32)))
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32) (result i32)))
   (import "fixture" "take[bool]" (func $"take[bool]" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "std/rt.alloc/init.init" (func $std/rt.alloc/init.init))
+  (import "fixture" "std/rt.cycle/init.init" (func $std/rt.cycle/init.init))
   (import "fixture" "std/rt.thread/init.init" (func $std/rt.thread/init.init))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
@@ -86,40 +89,69 @@
     local.get $t0
   )
   (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
+    block
     ;; (no span)
-    local.get $t0
-    i32.load $heap offset=20
-    local.get $t0
-    i32.const 48
-    i32.add
-    local.set $t1
-    local.tee $t2
-    i32.const 0
-    local.get $t2
-    i32.load $heap
-    call_indirect $table0 (param i32 i32) (result i32)
-    local.set $t3
-    local.get $t2
-    if
+      local.get $t0
+      i32.load $heap offset=20
+      local.get $t0
+      i32.const 48
+      i32.add
+      local.set $t1
+      local.tee $t2
+      i32.const 0
       local.get $t2
-      i32.const 8
-      i32.sub
       i32.load $heap
+      call_indirect $table0 (param i32 i32) (result i32)
+      local.set $t3
+      local.get $t2
       if
         local.get $t2
-        call $rt:release_ref
+        i32.const 8
+        i32.sub
+        i32.load $heap
+        if
+          local.get $t2
+          call $rt:release_ref
+        end
       end
+      local.get $t1
+      local.get $t3
+      i32.store8 $heap
+      br 0
     end
-    local.get $t1
-    local.get $t3
-    i32.store8 $heap
+    local.get $t0
+    i32.const 28
+    i32.add
+    i32.atomic.load $heap
+    i32.const 2
+    i32.eq
+    if
+      local.get $t0
+      call $detach
+      i32.store $heap offset=32
+      return
+    end
+    local.get $t0
+    call $detach
+    i32.store $heap offset=32
     local.get $t0
     i32.const 28
     i32.add
     i32.const 0
     i32.const 1
     i32.atomic.rmw.cmpxchg
-    drop
+    if
+      local.get $t0
+      i32.const 32
+      i32.add
+      i32.const 0
+      i32.atomic.rmw.xchg
+      call $adopt
+      drop
+      local.get $t0
+      call $detach
+      i32.store $heap offset=32
+    end
   )
   (func $run (result i32)
     ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
@@ -201,6 +233,7 @@
       i32.add
       global.set $forbid
       call $std/rt.alloc/init.init
+      call $std/rt.cycle/init.init
       call $std/rt.thread/init.init
       global.get $forbid
       i32.const -1

@@ -744,3 +744,16 @@ fn atomic_wait(address: usize, expected: u32, timeout: i64) -> u32:
 @intrinsic("mem_atomic_notify")
 fn atomic_notify(address: usize, count: u32) -> u32:
     panic("intrinsic")
+
+# Deferred candidate buffers from ended threads with no remaining joiner.
+# Registry record zero has no heap and its word 8 is otherwise unused.
+# Only the original instance consumes this inbox; another ending worker
+# must not claim buffers only to abandon them again. No-thread builds
+# fold the guard away without allocating a registry.
+pub fn orphan_candidates(consumer: bool) -> usize:
+    if !threaded():
+        return 0
+    at := usize(atomic_load(REGISTRY))
+    if at <= 1 || (consumer && me() != 1):
+        return 0
+    at + 8

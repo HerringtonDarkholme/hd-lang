@@ -51,8 +51,15 @@
 # them lost their last count to free them (then it only frees those),
 # and when the entry's poll answers, so at idle and before checked mode's
 # leak report.
-use std.rt.alloc.{alloc, block_of, free_block}
-use std.rt.memory.{copy, load_u32, store_u32}
+use std.rt.alloc.{alloc, block_bytes, block_of, free_block, orphan_candidates}
+use std.rt.memory.{
+    atomic_compare_exchange_u32,
+    atomic_load_u32,
+    atomic_swap_u32,
+    copy,
+    load_u32,
+    store_u32,
+}
 
 # The color bits of the descriptor word, and the mask of both.
 BLACK := 0
@@ -151,6 +158,8 @@ pub fn suspect(block: usize) -> void:
     if roots != 0 && length(roots) == usize(load_u32(roots + 4)) && candidates < length(roots):
         compact()
     roots = push(roots, block)
+    if threaded():
+        store_u32(slot(block), u32(length(roots)))
     candidates = candidates + 1
     store_u32(block + 4, u32(desc | BUFFERED))
 
@@ -340,6 +349,8 @@ fn sweep(free: fn(usize) -> void) -> void:
                 free(s)
             else:
                 set_item(roots, j, s)
+                if threaded():
+                    store_u32(slot(s), u32(j + 1))
                 j = j + 1
         i = i + 1
     if roots != 0:
@@ -355,6 +366,8 @@ fn compact() -> void:
         s := item(roots, i)
         if s != 0:
             set_item(roots, j, s)
+            if threaded():
+                store_u32(slot(s), u32(j + 1))
             j = j + 1
         i = i + 1
     if roots != 0:
@@ -420,3 +433,118 @@ fn clear(array: usize) -> void:
 # checked instrumentation calls this; ordinary collection is unchanged.
 pub fn freeing_cycles() -> bool:
     length(garbage) != 0
+
+## Detaches this instance's candidates after its synchronous collector has returned; the next owner adopts the returned buffer without clearing the objects' buffered bits.
+pub fn detach() -> usize:
+    buffer := roots
+    roots = 0
+    candidates = 0
+    dead = 0
+    sweep_only = false
+    threshold = FIRST
+    # A completed collection left these arrays empty. They are raw storage,
+    # not candidates, and no ended instance will reuse them.
+    release_array(stack)
+    release_array(garbage)
+    release_array(later)
+    release_array(rooms)
+    stack = 0
+    garbage = 0
+    later = 0
+    rooms = 0
+    buffer
+
+## Adopts an ended instance's candidate buffer and frees its raw storage; returns the number of buffer entries visited.
+pub fn adopt(buffer: usize) -> usize:
+    let i: usize = 0
+    # cost: one pass over the detached buffer's used entries, never its
+    # capacity or the heap; push grows geometrically. At thread end the
+    # synchronous collector has compacted every gap it made.
+    while i < length(buffer):
+        block := item(buffer, i)
+        if block != 0:
+            roots = push(roots, block)
+            if threaded():
+                store_u32(slot(block), u32(length(roots)))
+            candidates += 1
+            if load_u32(block) == 0:
+                dead += 1
+        i += 1
+    if i != 0:
+        sweep_only = false
+    release_array(buffer)
+    i
+
+fn release_array(array: usize) -> void:
+    if array != 0:
+        free_block(array)
+
+# An ended worker with no joiner publishes its detached
+# buffer, never traces objects from its exit path. The capacity word is
+# no longer needed by adopt, so it becomes an intrusive link. Empty
+# buffers are freed rather than making queue work depend on thread count.
+pub fn defer_candidates(buffer: usize) -> void:
+    if length(buffer) == 0:
+        release_array(buffer)
+        return
+    at := orphan_candidates(false)
+    while true:
+        head := atomic_load_u32(at)
+        store_u32(buffer + 4, head)
+        if atomic_compare_exchange_u32(at, head, u32(buffer)) == head:
+            return
+
+pub fn adopt_deferred() -> usize:
+    at := orphan_candidates(true)
+    if at == 0:
+        return 0
+    let visits: usize = 0
+    let buffer = usize(atomic_swap_u32(at, 0))
+    while buffer != 0:
+        next := usize(load_u32(buffer + 4))
+        visits += adopt(buffer)
+        buffer = next
+    visits
+
+# Nim ORC's RefHeader.rootIdx and unregisterCycle (lib/system/arc.nim,
+# lib/system/orc.nim) use a one-based dense-root index and swap removal.
+# hd puts its u32 index in a reserved allocator-block trailer so the
+# existing 8-byte counted header and payload offsets do not change.
+# The index is valid only while BUFFERED is set. Ordinary removal clears
+# that flag; suspect overwrites a stale slot before buffering again.
+# Buffering allocates roots before recording the slot, so this instance's
+# allocator is initialized: block_bytes does its constant-time page lookup,
+# never the first-allocation scan for a retired heap.
+fn slot(block: usize) -> usize:
+    block + block_bytes(block) - 4
+
+## Removes a live allocation from this instance's candidates before it crosses; returns one when it removed an entry, zero when it was not buffered.
+pub fn unregister(block: usize) -> usize:
+    if !threaded() || block == 0:
+        return 0
+    desc := usize(load_u32(block + 4))
+    if (desc & BUFFERED) == 0:
+        return 0
+    index := usize(load_u32(slot(block))) - 1
+    # cost: one indexed entry and at most one moved entry; no candidate
+    # scan, capacity scan, graph traversal or input-controlled recursion.
+    # A collector keeps stable scan indices until its final compaction.
+    if collecting:
+        drop_root(index, block)
+    else:
+        last := length(roots) - 1
+        moved := item(roots, last)
+        set_item(roots, index, moved)
+        if index != last && moved != 0:
+            store_u32(slot(moved), u32(index + 1))
+        store_u32(roots, u32(last))
+        candidates -= 1
+        store_u32(block + 4, u32(desc & ~BUFFERED))
+    store_u32(slot(block), 0)
+    if load_u32(block) == 0:
+        dead -= 1
+    1
+
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")

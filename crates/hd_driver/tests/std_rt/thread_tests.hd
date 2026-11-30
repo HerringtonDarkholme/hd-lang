@@ -6,14 +6,25 @@
 use std.collections.{UniqList, UniqMap}
 use std.core.{Eq, Hash}
 use std.meta.Send
-use std.rt.alloc.{alloc, block_of, free_block}
+use std.rt.alloc.{alloc, block_of, free_block, metadata, block_bytes}
+use std.rt.cycle.{adopt, adopt_deferred, defer_candidates, detach, pending, suspect, unregister}
+use std.rt.thread.{
+    abandon,
+    new_block,
+    run_here,
+    release as release_thread,
+    take as take_thread,
+    wait as wait_thread,
+}
 use std.rt.memory.{
     atomic_add_u32,
     atomic_load_u32,
     atomic_notify,
     atomic_wait_u32,
+    load_u16,
     load_u32,
     pages,
+    size_of,
     Ptr,
     store_u32,
     string_bytes,
@@ -178,7 +189,204 @@ fn changed(items: List[string], mark: string) -> List[string]:
 fn on_thread(s: &mut Scope, value: i32) -> i32:
     s.spawn(fn() -> i32: value + 1).join()
 
+# A cancellation probe waits for the actual allocator-retirement state,
+# not a notification sent while the worker still owns its candidates.
+CYCLE_GATE := alloc(4)
+CYCLE_HEAP := alloc(4)
+
+fn unjoined_ring() -> string:
+    scratch := alloc(16)
+    registry := usize(atomic_load_u32(12))
+    id := load_u16(registry + 32768 + 2 * (metadata() / 65536))
+    free_block(scratch)
+    store_u32(CYCLE_HEAP, u32(id))
+    _ := atomic_notify(CYCLE_HEAP, u32(0xffffffff))
+    opened(CYCLE_GATE)
+    dropped_ring()
+    "done"
+
+struct DroppedRing:
+    next: *mut DroppedRing?
+
+fn dropped_ring() -> void:
+    first := box(DroppedRing { next: .None })
+    second := box(DroppedRing { next: .Some(first) })
+    first.next = .Some(second)
+
+struct ResultRing:
+    data: List[string]
+    next: *mut ResultRing?
+
+fn shared_result() -> List[string]:
+    values := ["a".repeat(2)]
+    node := box(ResultRing { data: values, next: .None })
+    node.next = .Some(node)
+    values
+
+# Count queue adoption at two widths and twenty ended-buffer handoffs.
+# Raw probe blocks keep the test independent of tracing and timing.
+fn deferred_candidate_work(width: usize) -> void:
+    saved := detach()
+    count := 20 * width
+    addresses := alloc(4 * count)
+    for round in 0..20:
+        for i in 0..width:
+            block := alloc(16)
+            store_u32(block, 1)
+            store_u32(block + 4, 0x80000001)
+            store_u32(addresses + 4 * (round * width + i), u32(block))
+            suspect(block)
+        defer_candidates(detach())
+    assert(pending() == 0)
+    assert(adopt_deferred() == count, "one visit per deferred candidate")
+    assert(pending() == count)
+    assert(adopt_deferred() == 0, "the inbox is claimed once")
+    defer_candidates(0)
+    let removals: usize = 0
+    for i in 0..count:
+        block := usize(load_u32(addresses + 4 * i))
+        removals += unregister(block)
+        assert(pending() == count - i - 1)
+        assert(unregister(block) == 0)
+    assert(removals == count, "constant work for each adopted candidate")
+    free_block(detach())
+    for i in 0..count:
+        block := usize(load_u32(addresses + 4 * i))
+        assert(load_u32(block + block_bytes(block) - 4) == 0)
+        assert((load_u32(block + 4) & 0x40000000) == 0)
+        free_block(block)
+    free_block(addresses)
+    _ := adopt(saved)
+
 tests:
+    it("an inline result is separated from the current collector's garbage"):
+        block := new_block::[List[string]]()
+        Ptr::[fn() -> List[string]] { address: block + 20 }.write(shared_result)
+        run_here::[List[string]](block)
+        payload := usize(load_u32(block + 48))
+        assert(load_u32(payload - 8) == 1, "a movable result must own its buffer")
+        result := take_thread::[List[string]](block)
+        release_thread(block)
+        assert(result[0] == "aa")
+
+    it("cancellation claims a published collector before the worker ends"):
+        saved := detach()
+        dropped_ring()
+        amount := pending()
+        candidates := detach()
+        block := new_block::[usize]()
+        store_u32(block + 28, 1)
+        store_u32(block + 32, u32(candidates))
+        Ptr::[usize] { address: block + 48 }.write(7)
+        abandon::[usize](block)
+        assert(load_u32(block + 28) == 3)
+        assert(load_u32(block + 32) == 0)
+        assert(pending() == amount)
+        store_u32(block + 16, 5)
+        release_thread(block)
+        _ := adopt(saved)
+
+    it("a scope waiter leaves candidates for the actual result consumer"):
+        saved := detach()
+        dropped_ring()
+        amount := pending()
+        candidates := detach()
+        block := new_block::[usize]()
+        # Ended worker, with both scope and handle owners remaining.
+        store_u32(block + 16, 9)
+        store_u32(block + 28, 1)
+        store_u32(block + 32, u32(candidates))
+        Ptr::[usize] { address: block + 48 }.write(7)
+        assert(wait_thread(block))
+        assert(pending() == 0, "a waiter must not steal the result consumer's candidates")
+        release_thread(block)
+        assert(pending() == 0)
+        assert(take_thread::[usize](block) == 7)
+        assert(pending() == amount)
+        release_thread(block)
+        _ := adopt(saved)
+
+    it("a unique cycle-capable map loses its source candidate without copying"):
+        node := box(DroppedRing { next: .None })
+        node.next = .Some(node)
+        let mut entries: Map[usize, *mut DroppedRing] = { 1: node }
+        block := usize(load_u32(address_of(&entries))) - 8
+        assert((load_u32(block + 4) & 0x80000000) != 0)
+        assert(load_u32(block) == 1)
+        suspect(block)
+        unique(&mut entries)
+        assert(usize(load_u32(address_of(&entries))) == block + 8)
+        assert((load_u32(block + 4) & 0x40000000) == 0)
+        assert(load_u32(block + block_bytes(block) - 4) == 0)
+        assert(entries.len() == 1, "keep the owner live through metadata checks")
+
+    it("a unique cycle-capable buffer crosses without its source candidate"):
+        let mut items = [box(DroppedRing { next: .None })]
+        block := usize(load_u32(address_of(&items))) - 8
+        assert((load_u32(block + 4) & 0x80000000) != 0, "cycle-capable buffer")
+        assert(load_u32(block) == 1, "one owner before crossing")
+        before := pending()
+        suspect(block)
+        assert(pending() == before + 1, "new candidate was added")
+        unique(&mut items)
+        assert(usize(load_u32(address_of(&items))) == block + 8, "unique buffer is not copied")
+        assert(pending() == before, "source collector no longer owns the entry")
+        assert_equal(
+            (
+                pending(),
+                load_u32(block + 4) & 0x40000000,
+                load_u32(block + block_bytes(block) - 4),
+                block_of(block + 8),
+            ),
+            (before, 0u32, 0u32, block),
+        )
+        assert(items.len() == 1, "keep the typed owner alive through metadata checks")
+
+    it("a cycle-capable list keeps its candidate slot outside its capacity"):
+        let mut items = [box(DroppedRing { next: .None })]
+        items.reserve(4)
+        block := usize(load_u32(address_of(&items))) - 8
+        assert((load_u32(block + 4) & 0x80000000) != 0, "list is cycle capable")
+        suspect(block)
+        marker := block + block_bytes(block) - 4
+        index := load_u32(marker)
+        assert(index > 0, "candidate has a slot")
+        capacity := usize(load_u32(block + 8))
+        assert(
+            # Counted header (8), aligned list header (16), candidate slot (4).
+            capacity == (block_bytes(block) - 28) / size_of::[*mut DroppedRing](),
+            "list capacity excludes the candidate trailer",
+        )
+        while items.len() < capacity:
+            items.push(box(DroppedRing { next: .None }))
+        assert(usize(load_u32(address_of(&items))) == block + 8, "fills capacity in place")
+        assert(load_u32(marker) == index, "candidate slot remains intact")
+        items.push(box(DroppedRing { next: .None }))
+        assert(usize(load_u32(address_of(&items))) != block + 8, "growth reserves the trailer")
+        assert(load_u32(marker) == index, "candidate slot remains intact")
+        assert(items.len() == capacity + 1, "growth preserves elements")
+
+    it("deferred handoff visits 100 candidates per buffer at depth twenty"):
+        deferred_candidate_work(100)
+
+    it("deferred handoff visits 1000 candidates per buffer at depth twenty"):
+        deferred_candidate_work(1000)
+
+    it("the last owner of an ended block adopts candidates even without wait"):
+        before := pending()
+        dropped_ring()
+        amount := pending()
+        assert(amount > before)
+        candidates := detach()
+        block := new_block::[usize]()
+        # Internal thread-block ABI: ENDED plus its last OWNER, and the
+        # ended instance's candidate buffer in the spare handoff word.
+        store_u32(block + 16, 5)
+        store_u32(block + 32, u32(candidates))
+        assert(pending() == 0)
+        release_thread(block)
+        assert(pending() == amount)
+
     it("a thread's work has run when join returns"):
         store_u32(COUNTER, 0)
         scope(fn(s: &mut Scope) -> void:
@@ -389,11 +597,9 @@ tests:
         unique(&mut keyed)
         here := bytes_of(&word)
         assert(
-            (
-                bytes_of(&owned[0]) != here
-                && bytes_of(&keyed[word]) != here
-                && first_key(&keyed) != here
-            ),
+            bytes_of(&owned[0]) != here
+            && bytes_of(&keyed[word]) != here
+            && first_key(&keyed) != here,
         )
 
     it("background gives the value its thread's closure returned"):
@@ -416,3 +622,19 @@ tests:
 
     it("background of a thread that stopped panics", expect_panic="thread-stopped"):
         _ := background!(fn() -> i32: stop())
+
+    it("a cancelled background's dropped cycles survive until a collector adopts them"):
+        store_u32(CYCLE_GATE, 0)
+        store_u32(CYCLE_HEAP, 0)
+        won := race!(background(fn() -> string: unjoined_ring()), now("cancelled"))
+        assert_equal(won, "cancelled")
+        while atomic_load_u32(CYCLE_HEAP) == 0:
+            _ := atomic_wait_u32(CYCLE_HEAP, 0, -1)
+        registry := usize(atomic_load_u32(12))
+        record := registry + 32 * usize(atomic_load_u32(CYCLE_HEAP))
+        store_u32(CYCLE_GATE, 1)
+        _ := atomic_notify(CYCLE_GATE, u32(0xffffffff))
+        # Existing allocator ABI: 2 is retired. The checked entry's next
+        # collection must now free the worker's cyclic garbage.
+        while atomic_load_u32(record) != 2:
+            pass

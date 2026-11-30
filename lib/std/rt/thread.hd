@@ -4,7 +4,9 @@
 # (r-module.rt.thread.heap). A runtime module, so only std may use it
 # (spec/lang/10-modules.md#r-module.rt.std-only).
 use std.core.Copy
+use std.rt.unique
 use std.rt.alloc.{alloc, free_block, retire}
+use std.rt.cycle.{adopt, defer_candidates, detach}
 use std.rt.memory.{
     Ptr,
     atomic_add_u32,
@@ -12,6 +14,7 @@ use std.rt.memory.{
     atomic_load_u32,
     atomic_notify,
     atomic_sub_u32,
+    atomic_swap_u32,
     atomic_wait_u32,
     load_u32,
     size_of,
@@ -27,6 +30,7 @@ EXIT := 12
 STATE := 16
 WORK := 20
 HANDOFF := 28
+CANDIDATES := 32
 RESULT := 48
 
 # Each thread's frame region: 8 MiB, as the first thread's (#2396).
@@ -64,12 +68,17 @@ pub fn new_block[T < ?Copy]() -> usize:
     Ptr::[fn(usize) -> void] { address: block + EXIT }.write(exit)
     store_u32(block + STATE, 2 * OWNER)
     store_u32(block + HANDOFF, PENDING)
+    store_u32(block + CANDIDATES, 0)
     block
 
 ## Runs the work in `block` on this thread, as a thread that ended at once, for a host that starts no threads.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
 pub fn run_here[T < ?Copy](block: usize) -> void:
-    run::[T](block)
+    produce::[T](block)
+    isolate_result::[T](block)
+    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
+        discard::[T](block)
+    # The inline fallback keeps this instance's existing collector.
     end(block)
 
 ## Waits until the thread of `thread` ends: `true` when its work returned, `false` when the thread stopped first.
@@ -90,6 +99,8 @@ pub fn running(thread: usize) -> u32:
 ## The value the work of `thread` returned, once `wait` gave `true`; it is taken once.
 ## See [module.rt.thread.wait](../../../spec/lang/10-modules.md#r-module.rt.thread.wait).
 pub fn take[T < ?Copy](thread: usize) -> T:
+    # A scope may also wait, but only the result consumer owns its graph.
+    _ := adopt(usize(atomic_swap_u32(thread + CANDIDATES, 0)))
     store_u32(thread + HANDOFF, TAKEN)
     Ptr::[T] { address: thread + RESULT }.read()
 
@@ -97,7 +108,11 @@ pub fn take[T < ?Copy](thread: usize) -> T:
 ## See [module.rt.thread.abandon](../../../spec/lang/10-modules.md#r-module.rt.thread.abandon).
 pub fn abandon[T < ?Copy](thread: usize) -> void:
     if atomic_compare_exchange_u32(thread + HANDOFF, PENDING, ABANDONED) == STORED:
-        _ := Ptr::[T] { address: thread + RESULT }.read()
+        if atomic_compare_exchange_u32(thread + HANDOFF, STORED, TAKEN) == STORED:
+            # STORED publishes the detached collector as well as the value.
+            # No wait for ENDED: cancellation remains nonblocking.
+            _ := adopt(usize(atomic_swap_u32(thread + CANDIDATES, 0)))
+            discard::[T](thread)
 
 ## Adds an owner to the block of `thread`.
 ## See [module.rt.thread.release](../../../spec/lang/10-modules.md#r-module.rt.thread.release).
@@ -108,15 +123,41 @@ pub fn share(thread: usize) -> void:
 ## See [module.rt.thread.release](../../../spec/lang/10-modules.md#r-module.rt.thread.release).
 pub fn release(thread: usize) -> void:
     if atomic_sub_u32(thread + STATE, OWNER) == OWNER + ENDED:
-        free(thread)
+        free(thread, false)
 
 ## A new thread's work, which its instance runs on `block`: the call takes the closure's captures (fn.crossing.once), and its value goes to the block unless the block's owner gave it up first. The instance then frees its runtime's tables and calls the block's `exit`.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
 pub fn run[T < ?Copy](block: usize) -> void:
+    produce::[T](block)
+    if atomic_load_u32(block + HANDOFF) == ABANDONED:
+        discard::[T](block)
+        store_u32(block + CANDIDATES, u32(detach()))
+        return
+    store_u32(block + CANDIDATES, u32(detach()))
+    # Release publication: a consumer seeing STORED owns both the value
+    # and its detached candidates. The remaining table teardown is raw
+    # storage only (hd_wasm::rt::free_tables), with no counted releases.
+    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
+        # Cancellation raced detachment. Restore this collector before
+        # dropping the value; publish its resulting garbage for retirement.
+        _ := adopt(usize(atomic_swap_u32(block + CANDIDATES, 0)))
+        discard::[T](block)
+        store_u32(block + CANDIDATES, u32(detach()))
+
+# Returning from these helpers completes every owned temporary's drop
+# before run detaches or publishes this instance's candidate buffer.
+fn produce[T < ?Copy](block: usize) -> void:
     code := Ptr::[fn() -> T] { address: block + WORK }.read()
     Ptr::[T] { address: block + RESULT }.write(code())
-    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
-        _ := Ptr::[T] { address: block + RESULT }.read()
+
+# A refused host spawn leaves this instance alive. Separate the result
+# from aliases retained in its garbage before the handle can cross threads.
+# A real worker instead transfers its complete collector, with no result walk.
+fn isolate_result[T < ?Copy](block: usize) -> void:
+    unique(Ptr::[T] { address: block + RESULT }.as_mut())
+
+fn discard[T < ?Copy](block: usize) -> void:
+    _ := Ptr::[T] { address: block + RESULT }.read()
 
 # A thread's last step, once its work returned and its instance freed
 # every table of its runtime, which its start calls through the block:
@@ -124,6 +165,7 @@ pub fn run[T < ?Copy](block: usize) -> void:
 # (module.rt.thread.heap). Freeing before the end keeps the frees on a
 # heap and a frame region the thread still owns.
 fn exit(block: usize) -> void:
+    # run already detached the collector before publishing its value.
     end(block)
     retire()
 
@@ -136,8 +178,16 @@ fn end(block: usize) -> void:
     before := atomic_sub_u32(block + STATE, OWNER - ENDED)
     _ := atomic_notify(block + STATE, u32(0xffffffff))
     if before == OWNER:
-        free(block)
+        free(block, true)
 
-fn free(block: usize) -> void:
+fn free(block: usize, ending: bool) -> void:
+    # An ended background thread may lose its handle without a wait.
+    # Claim before freeing when no consumer took or dropped the result;
+    # a prior result consumer already zeroed the word.
+    buffer := usize(atomic_swap_u32(block + CANDIDATES, 0))
+    if ending:
+        defer_candidates(buffer)
+    else:
+        _ := adopt(buffer)
     free_block(usize(load_u32(block + LIMIT)))
     free_block(block)

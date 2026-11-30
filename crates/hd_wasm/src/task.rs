@@ -183,8 +183,9 @@ fn flags_any(f: &mut Func, t: u32, bits: i32) {
 /// takes part in cycle collection (`cyclic`, and glue) is tagged for the
 /// collector ([`Helper::Opaque`]), which enters it only while its saved
 /// slots are stable.
-pub fn new_zeroed(f: &mut Func, size: u32, drop: Option<Sym>, cyclic: bool) -> u32 {
-    new_zeroed_with(f, size, drop, cyclic, Helper::New)
+pub fn new_zeroed(f: &mut Func, m: &Module, size: u32, drop: Option<Sym>, cyclic: bool) -> u32 {
+    let new = crate::rt::new_helper(m, None, cyclic && drop.is_some());
+    new_zeroed_with(f, size, drop, cyclic, new)
 }
 
 /// [`new_zeroed`] through allocation helper `new`, [`Helper::New`] or
@@ -541,9 +542,9 @@ fn frame(key: Hash128, m: &Module) -> Func {
     // makes a frame, and every awaiter whose slots make one (#1707), pays
     // the class's free-list pop, not the generic allocator's size search.
     let new = if m.runtime.checked.is_none() && size + HEADER <= 2048 {
-        Helper::NewFixed { size }
+        crate::rt::new_helper(m, Some(size), true)
     } else {
-        Helper::New
+        crate::rt::new_helper(m, None, true)
     };
     let at = new_zeroed_with(&mut f, size, Some(Sym::Part(key, Part::Drop)), true, new);
     f.get(at);
@@ -1126,7 +1127,7 @@ fn waker_parent(m: &Module) -> Func {
 
 fn waker_new(m: &Module) -> Func {
     let mut f = m.func("rt:waker_new", vec![Val::I32], vec![Val::I32]);
-    let node = new_zeroed(&mut f, 12, Some(Sym::Helper(Helper::WakerDrop)), false);
+    let node = new_zeroed(&mut f, m, 12, Some(Sym::Helper(Helper::WakerDrop)), false);
     let (id, at) = (f.local(Val::I32), f.local(Val::I32));
     f.global_get(Global::NodeFree);
     f.set(id);
@@ -1353,7 +1354,13 @@ pub fn host_cold(m: &Module, leaf: &HostLeaf<'_>) -> Func {
     params.extend(args.iter().flat_map(HostArg::vals));
     let mut f = m.func(format!("rt:{module}/{method}"), params, vec![Val::I32]);
     // A leaf frame takes part as its arguments' types say.
-    let fr = new_zeroed(&mut f, LEAF_ARGS + area.size, leaf_drop(area), area.cyclic);
+    let fr = new_zeroed(
+        &mut f,
+        m,
+        LEAF_ARGS + area.size,
+        leaf_drop(area),
+        area.cyclic,
+    );
     init_host_leaf(&mut f, m, fr, leaf, false);
     f.get(fr);
     f
@@ -1955,7 +1962,13 @@ fn call_cancel(f: &mut Func, c: u32) {
 /// over `task`, which it holds as its child with a count of its own.
 fn cleanup_cold(m: &Module) -> Func {
     let mut f = m.func("rt:cleanup_cold", vec![Val::I32], vec![Val::I32]);
-    let fr = new_zeroed(&mut f, F_SAVED, Some(Sym::Helper(Helper::ChildDrop)), true);
+    let fr = new_zeroed(
+        &mut f,
+        m,
+        F_SAVED,
+        Some(Sym::Helper(Helper::ChildDrop)),
+        true,
+    );
     f.get(fr);
     f.table_slot(Sym::Helper(Helper::CleanupPoll));
     f.op(Instruction::I32Store(mem(HEAP, F_POLL, 2)));
@@ -2061,7 +2074,7 @@ fn cleanup_cancel(m: &Module) -> Func {
 /// for std's `timeout!`.
 pub fn pending_cold(m: &Module, results: &[Val]) -> Func {
     let mut f = m.func("rt:pending_cold", vec![], vec![Val::I32]);
-    let fr = new_zeroed(&mut f, F_SAVED, None, false);
+    let fr = new_zeroed(&mut f, m, F_SAVED, None, false);
     f.get(fr);
     f.table_slot(Sym::Helper(Helper::PendingPoll {
         results: results.to_vec(),
@@ -2104,7 +2117,7 @@ fn wait_cell(m: &Module) -> Func {
         }],
         parts: vec![(0, ADDRESS)],
     };
-    let cell = new_zeroed(&mut f, 8, Some(Sym::Helper(edges)), false);
+    let cell = new_zeroed(&mut f, m, 8, Some(Sym::Helper(edges)), false);
     f.get(cell);
     f
 }
@@ -2119,6 +2132,7 @@ fn wait_cold(m: &Module) -> Func {
     let mut f = m.func("rt:wait_cold", vec![Val::I32], vec![Val::I32]);
     let fr = new_zeroed(
         &mut f,
+        m,
         F_SAVED + 4,
         Some(Sym::Helper(Helper::ChildDrop)),
         false,
@@ -2417,7 +2431,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
         })),
         true,
     );
-    f.helper(Helper::New);
+    f.helper(crate::rt::new_helper(m, None, true));
     f.set(at);
     f.get(at);
     f.helper(Helper::Opaque);
@@ -3069,7 +3083,7 @@ fn race_cold(m: &Module, results: &[Val], counted: &crate::rt::Counted) -> Func 
         results: results.to_vec(),
         counted: counted.clone(),
     });
-    let fr = new_zeroed(&mut f, size, Some(drop), true);
+    let fr = new_zeroed(&mut f, m, size, Some(drop), true);
     let h = |k| Helper::Race {
         part: k,
         results: results.to_vec(),

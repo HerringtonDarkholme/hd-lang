@@ -84,6 +84,9 @@ pub fn unique_body(cx: &Cx<'_, '_>, item: DefId, ty: Ty) -> StageResult<Body> {
                 (false, false) => "own_map",
             };
             call(&mut g, (CROSSING, name), parts, s);
+            // The leaf's temporary releases have completed before the
+            // sender relinquishes this resulting buffer's candidate.
+            call(&mut g, (CROSSING, "unbuffer"), &[ty], s);
         }
         TyData::Adt(AdtId::Declared(d), args) if let Some(walk) = uniq(cx, d) => {
             if holds(ty) {

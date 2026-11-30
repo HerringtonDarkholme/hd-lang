@@ -64,3 +64,10 @@ fn list_truncate[T](items: &mut List[T], len: usize) -> void:
 @intrinsic("mem_ref_address")
 fn address_of[T < ?Copy](target: &T) -> usize:
     panic("intrinsic")
+
+# The generated uniqueness walk calls this after its list/map leaf has
+# returned, including the leaf's temporary releases. Clearing before the
+# leaf could simply buffer the allocation again during its cleanup.
+@intrinsic("crossing_unbuffer")
+fn unbuffer[T < ?Copy](value: &mut T) -> void:
+    panic("intrinsic")

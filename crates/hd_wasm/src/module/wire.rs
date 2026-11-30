@@ -718,6 +718,8 @@ wire_enum!(Helper {
         136 => RaceDrop { results, counted },
         137 => All { part, elem },
         138 => PathIsWindows,
+        139 => NewCycle,
+        140 => NewFixedCycle { size },
 });
 
 wire_enum!(Sym {
@@ -1194,7 +1196,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 7;
+const VERSION: u32 = 8;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose
