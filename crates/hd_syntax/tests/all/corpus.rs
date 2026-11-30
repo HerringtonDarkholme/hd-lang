@@ -42,6 +42,20 @@ fn corpus() -> Vec<PathBuf> {
 fn parse_reported() -> BTreeSet<String> {
     let root = repository_root();
     let cases = fs::read_to_string(root.join("spec/conformance/cases.tsv")).expect("cases.tsv");
+    // cost: two index passes, with O(log P) membership in P parse codes;
+    // no generated production phase map is needed by this corpus test.
+    let parse_codes: BTreeSet<&str> = cases
+        .lines()
+        .skip(1)
+        .filter_map(|row| {
+            let mut columns = row.split('\t');
+            columns.next()?;
+            if columns.next()? != "parse" {
+                return None;
+            }
+            columns.next()?.strip_prefix("reject:")
+        })
+        .collect();
     cases
         .lines()
         .skip(1)
@@ -54,8 +68,7 @@ fn parse_reported() -> BTreeSet<String> {
                         .strip_prefix("reject:")
                         .or_else(|| expected.strip_prefix("warn:"))
                 })
-                .and_then(Code::from_name)
-                .is_some_and(Code::is_syntax);
+                .is_some_and(|code| parse_codes.contains(code));
             syntax.then(|| columns[0].to_owned())
         })
         .collect()
