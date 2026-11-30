@@ -778,7 +778,7 @@ fn is_ascii(text: string) -> bool:
 
 # Appends the header blocks of `header`: a PAX record entry first when a
 # field does not fit ustar (Go's order), then the ustar block.
-fn encode_header(out: &mut List[u8], header: &Header):
+fn encode_header(out: &mut List[u8], header: &Header) -> void:
     let mut records: List[(string, string)] = []
     let name = header.name
     let prefix = ""
@@ -883,7 +883,7 @@ fn encode_block(
     uid: u64,
     gid: u64,
     seconds: u64,
-):
+) -> void:
     start := out.len()
     out.extend(zeros(BLOCK))
     put_text(out, start, name)
@@ -899,7 +899,7 @@ fn encode_block(
     out[start + 264] = 48
     set_checksum(out, start)
 
-fn put_text(out: &mut List[u8], at: usize, text: string):
+fn put_text(out: &mut List[u8], at: usize, text: string) -> void:
     let index = at
     for byte in text.to_utf8():
         out[index] = byte
@@ -907,7 +907,7 @@ fn put_text(out: &mut List[u8], at: usize, text: string):
 
 # `value` as zero-padded octal digits filling all but the field's last
 # byte, which stays NUL.
-fn put_octal(out: &mut List[u8], at: usize, length: usize, value: u64):
+fn put_octal(out: &mut List[u8], at: usize, length: usize, value: u64) -> void:
     let rest = value
     let index = at + length - 1
     while index > at:
@@ -916,7 +916,7 @@ fn put_octal(out: &mut List[u8], at: usize, length: usize, value: u64):
         rest = rest / 8
 
 # The checksum: six octal digits, NUL, space (Go's setFormat).
-fn set_checksum(out: &mut List[u8], start: usize):
+fn set_checksum(out: &mut List[u8], start: usize) -> void:
     for index in 148..156:
         out[start + index] = 32
     let sum: u64 = 0

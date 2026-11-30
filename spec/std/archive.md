@@ -9,7 +9,8 @@ over the language tier:
   its `Header` and `Kind`, `unpack!`, which writes an archive under a
   directory, and `Builder`, which writes one;
 - `std.archive.zip`, zip archives read through their central directory:
-  `Archive`, its `Entry` and `Method`, and `extract!`.
+  `Archive`, its `Entry` and `Method`, and `extract!`; and `Writer`,
+  which writes one as a stream.
 
 `std.archive` declares only its child modules. Code imports their
 items, as in `use std.archive.tar.Archive` or `use std.archive.zip`.
@@ -149,7 +150,7 @@ fn unzip!(file: Path, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
     archive.extract!(dest)
 ```
 
-1. r[std-archive.zip.import] `std.archive.zip` declares `Method`, `Entry`, `ZipError`, `Archive` and `EntryReader`. None is a prelude name.
+1. r[std-archive.zip.import] `std.archive.zip` declares `Method`, `Entry`, `FileOptions`, `ZipError`, `Archive`, `EntryReader` and `Writer`. None is a prelude name.
 2. r[std-archive.zip.method] `Method` is an enum with `Debug` and `Eq` and the variants `Stored` (method 0), `Deflated` (method 8) and `Other(code: u16)` for any other method number.
 3. r[std-archive.zip.entry] `Entry` is a struct with `Debug` and `Eq`, the public fields `name: string`, `method: Method`, `size: u64`, `compressed_size: u64`, `crc32: u32`, `modified: Timestamp` and `mode: u32?`, and private fields. `is_dir(&self) -> bool` is true when the name ends with `/`.
 4. r[std-archive.zip.entry.fields] An entry's fields are its central directory record's, Zip64 sizes and offset replacing the 32-bit ones that are all ones. The name is read as UTF-8, with U+FFFD for each bad sequence. `modified` is the extended timestamp's or the Unix extra field's time when present. Otherwise it is the MS-DOS date and time read as UTC, a month or day of 0 read as 1. `mode` holds the permission bits of the external attributes when the record was made on Unix or macOS, and is `.None` otherwise.
@@ -172,5 +173,35 @@ fn unzip!(file: Path, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
 21. r[std-archive.zip.extract.names] Names are read and refused as [Unpacking](#unpacking) reads and refuses them: a name that leaves `dest` is `.Err(.InsecurePath(name))` before anything of that entry is written.
 22. r[std-archive.zip.mode] A file whose entry has a `mode` gets `mode & 0o755`, as `unpack!` gives it. Times are not set.
 23. r[std-archive.zip.cost] `new!` makes one `size!` and two or three `read_at!` calls: the end record, the Zip64 end record when present, and the whole directory. It then takes O(n log n) time for n entries, to order them by offset. Reading an entry holds one chunk of compressed data and the decoder's window.
+
+## Writing Zips
+
+`zip.Writer` writes an archive as a stream, as Go's `zip.Writer` does:
+each entry's sizes and CRC-32 follow its data, so `inner` needs no
+seeking, and `finish!` writes the central directory.
+
+```text
+use std.archive.zip.{FileOptions, Writer, ZipError}
+use std.io.{Cursor, Write}
+use std.ops.Default
+
+fn packed!(files: List[(string, List[u8])]) -> Result[List[u8], ZipError]:
+    let mut writer = Writer::new(Cursor::new([]))
+    writer.add_directory!("data")?
+    for (name, bytes) in files:
+        writer.start_file!("data/$name", FileOptions::default())?
+        writer.write!(bytes)?
+    .Ok(writer.finish!()?.into_inner())
+```
+
+1. r[std-archive.zip.file-options] `FileOptions` is a struct with `Debug` and `Eq` and the public fields `method: Method`, `modified: Timestamp` and `mode: u32`. `FileOptions::default()` is `Deflated`, 1980-01-01T00:00:00Z and `0o644`, so an archive's bytes depend only on what is written.
+2. r[std-archive.zip.writer] `Writer[W < Write]` is a struct with private fields that implements `Write`. `Writer::new(inner: W) -> Writer[W]` returns a writer into `inner`.
+3. r[std-archive.zip.start-file] `start_file!(&mut self, name: string, options: FileOptions) -> Result[void, ZipError]` ends the current entry, if any, and writes the local header of an entry named `name`. `Method.Other(code)` is `.Err(.UnsupportedMethod(name, code))`.
+4. r[std-archive.zip.add-directory] `add_directory!(&mut self, name: string) -> Result[void, ZipError]` ends the current entry and writes an empty stored entry named `name` with a trailing `/` added when missing, mode `0o755`.
+5. r[std-archive.zip.write] `write!` adds bytes to the current entry, stored as they are or through the DEFLATE encoder at the default level. A `write!` before the first entry is `.Err(IoError.Other("zip: write before start_file"))`.
+6. r[std-archive.zip.writer.layout] Each local header records the method and the MS-DOS time, UTC and clamped to 1980 through 2107. It sets flag `0x800` for a name that is not ASCII, and adds the extended timestamp when the time is from 1970 to 2106. A file's data is followed by a data descriptor (flag 8) with its CRC-32 and sizes, 8 bytes each once either passes 32 bits. Directory records say they were made on Unix and hold the mode with its file type in the external attributes.
+7. r[std-archive.zip.writer.zip64] A size, compressed size or local offset of 2^32 - 1 or more is written as all ones with a Zip64 extra field that holds it. When the archive has 65,535 entries or more, or the directory's size or offset passes 32 bits, a Zip64 end record and its locator precede the end record, whose fields are then all ones.
+8. r[std-archive.zip.finish] `finish!(self) -> Result[W, ZipError]` ends the last entry, writes the central directory and the end records, flushes `inner`, and returns it.
+9. r[std-archive.zip.writer.cost] A `write!` is one CRC-32 pass and one `inner.write!` for the bytes it produces. The writer holds the directory records, about 60 bytes and the name for each entry, and the DEFLATE encoder of the current entry.
 
 See also: [Compress](compress.md), [Filesystem](fs.md), [IO](io.md).

@@ -1,0 +1,123 @@
+# test: zip.Writer streams stored and DEFLATE entries with data descriptors and a central directory that Archive reads back, and writes Zip64 end records past 65,534 entries
+# fixture-target: wasm32
+# Spec std Archive, Zip: std-archive.zip.writer, std-archive.zip.file-options, std-archive.zip.start-file,
+# std-archive.zip.add-directory, std-archive.zip.write, std-archive.zip.finish, std-archive.zip.writer.zip64,
+# std-archive.zip.writer.layout.
+use std.archive.zip.{Archive, Entry, FileOptions, Method, Writer, ZipError}
+use std.io.{Cursor, IoError, Write}
+use std.ops.Default
+use std.time.Timestamp
+
+fn text(count: usize) -> List[u8]:
+    [for i in 0..count => u8(97 + (i * 7 + i / 100) % 26)]
+
+fn stored(mode: u32, millis: i64) -> FileOptions:
+    FileOptions { method: .Stored, modified: Timestamp::from_unix_milliseconds(millis), mode }
+
+fn read_all!(archive: &Archive) -> List[(string, List[u8])]:
+    [for e in archive.entries() => (e.name, archive.read!(e, 1 << 20).unwrap())]
+
+# Whether `bytes` holds the four bytes of `signature`, little-endian.
+fn has_signature(bytes: &List[u8], signature: u32) -> bool:
+    for at in 0..(bytes.len() - 3):
+        word := (
+            u32(bytes[at])
+            | (u32(bytes[at + 1]) << 8)
+            | (u32(bytes[at + 2]) << 16)
+            | (u32(bytes[at + 3]) << 24)
+        )
+        if word == signature:
+            return true
+    false
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("every entry reads back as written"):
+        let mut writer = Writer::new(Cursor::new([]))
+        writer.add_directory!("docs").unwrap()
+        writer.start_file!("docs/a.txt", FileOptions::default()).unwrap()
+        writer.write!(text(70000)).unwrap()
+        writer.write!(text(30000)).unwrap()
+        writer.start_file!("run.sh", stored(0o755, 1700000000000)).unwrap()
+        writer.write!([35, 33]).unwrap()
+        writer.start_file!("café.txt", FileOptions::default()).unwrap()
+        writer.start_file!("empty", stored(0o600, 0)).unwrap()
+        bytes := writer.finish!().unwrap().into_inner()
+        archive := Archive::new!(box(Cursor::new(bytes))).unwrap()
+        let mut expected_a = text(70000)
+        expected_a.extend(text(30000))
+        assert_equal(
+            read_all!(&archive),
+            [
+                ("docs/", []),
+                ("docs/a.txt", expected_a),
+                ("run.sh", [35, 33]),
+                ("café.txt", []),
+                ("empty", []),
+            ],
+        )
+        entries := archive.entries()
+        assert_equal(entries[0].mode, .Some(0o755), reason="a directory's mode")
+        assert(
+            entries[1].method == Method.Deflated && entries[1].compressed_size < 2000,
+            reason="DEFLATE",
+        )
+        assert_equal(
+            entries[1].modified.unix_milliseconds(),
+            315532800000,
+            reason="1980-01-01 by default",
+        )
+        assert_equal(entries[1].mode, .Some(0o644))
+        assert_equal(entries[2].method, Method.Stored)
+        assert_equal(
+            entries[2].modified.unix_milliseconds(),
+            1700000000000,
+            reason="the extended timestamp",
+        )
+        assert_equal(entries[2].mode, .Some(0o755))
+        assert_equal(
+            entries[4].modified.unix_milliseconds(),
+            0,
+            reason="before 1980, kept by the extended timestamp",
+        )
+
+    it("writing before start_file! fails, and Other methods are refused"):
+        let mut writer = Writer::new(Cursor::new([]))
+        assert_equal(writer.write!([1]), .Err(IoError.Other("zip: write before start_file")))
+        assert_equal(
+            writer.start_file!(
+                "x",
+                FileOptions {
+                    method: .Other(12),
+                    modified: Timestamp::from_unix_milliseconds(0),
+                    mode: 0o644,
+                },
+            ),
+            .Err(ZipError.UnsupportedMethod("x", 12)),
+        )
+
+    it("an archive of no entries is one end record"):
+        bytes := Writer::new(Cursor::new([])).finish!().unwrap().into_inner()
+        assert_equal(bytes, [80, 75, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+        assert_equal(Archive::new!(box(Cursor::new(bytes))).unwrap().entries().len(), 0)
+
+    it("65,535 entries or more take Zip64 end records, which Archive reads"):
+        let mut writer = Writer::new(Cursor::new([]))
+        for i in 0..70000:
+            writer.start_file!("f$i", stored(0o644, 315532800000)).unwrap()
+            if i % 10000 == 0:
+                writer.write!([u8(i / 10000)]).unwrap()
+        bytes := writer.finish!().unwrap().into_inner()
+        assert(has_signature(&bytes, 0x06064b50), reason="a Zip64 end record")
+        assert(has_signature(&bytes, 0x07064b50), reason="its locator")
+        archive := Archive::new!(box(Cursor::new(bytes))).unwrap()
+        assert_equal(archive.entries().len(), 70000)
+        last := archive.by_name("f60000").unwrap()
+        assert_equal(archive.read!(last, 10), .Ok([6]))
+        let mut small = Writer::new(Cursor::new([]))
+        for i in 0..65534:
+            small.start_file!("f$i", stored(0o644, 315532800000)).unwrap()
+        plain := small.finish!().unwrap().into_inner()
+        assert(!has_signature(&plain, 0x06064b50), reason="65,534 entries fit the 16-bit count")
+        assert_equal(Archive::new!(box(Cursor::new(plain))).unwrap().entries().len(), 65534)

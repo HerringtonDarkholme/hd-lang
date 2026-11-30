@@ -1466,6 +1466,7 @@ lang/data/construction-and-access/data-fields-named-in-any-order.hd	runtime	acce
 lang/references/places-and-new-objects/mutable-data-paths-share-identity.hd	runtime	accept	lang/13-values-and-references.md#r-ref.place.alias
 lang/types/collection-values/indexed-replacement-list-and-map.hd	runtime	accept	lang/04-type-system.md#r-types.coll.map-value
 lang/functions/declarations/inferred-results-a-body-without-a-value-is-void.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
+lang/functions/declarations/inferred-results-a-void-body-pushing-through-a-reference-runs.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
 lang/functions/declarations/inferred-results-a-private-function-result-is-its-body-type.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
 lang/functions/declarations/inferred-results-a-private-method-infers-its-result.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
 lang/functions/declarations/inferred-results-function-values-join-to-the-union-row.hd	runtime	accept	lang/07-functions.md#r-fn.decl.result-inferred
@@ -7690,6 +7691,7 @@ std/archive/tar/unpack-stays-under-the-destination.hd	runtime	accept	std/archive
 std/archive/tar/builder-round-trips.hd	runtime	accept	std/archive.md#r-std-archive.tar.append.pax
 std/archive/zip/go-zip-vectors.hd	runtime	accept	std/archive.md#r-std-archive.zip.new
 std/archive/zip/python-zips-and-refusals.hd	runtime	accept	std/archive.md#r-std-archive.zip.overlap
+std/archive/zip/writer-round-trips.hd	runtime	accept	std/archive.md#r-std-archive.zip.writer.zip64
 std/compress/compress/round-trips-at-every-level.hd	runtime	accept	std/compress.md#r-std-compress.compress.round-trip
 std/compress/framing/zlib-and-gzip-containers.hd	runtime	accept	std/compress.md#r-std-compress.gzip.members
 std/compress/streams/encoder-and-decoder.hd	runtime	accept	std/compress.md#r-std-compress.decoder.invalid-data

@@ -66,6 +66,8 @@ std.archive.zip.Entry	std/archive.md#zip
 std.archive.zip.ZipError	std/archive.md#zip
 std.archive.zip.Archive	std/archive.md#zip
 std.archive.zip.EntryReader	std/archive.md#zip
+std.archive.zip.FileOptions	std/archive.md#writing-zips
+std.archive.zip.Writer	std/archive.md#writing-zips
 std.task.Backoff	std/task.md#retry-with-backoff
 std.task.timeout	std/task.md#r-std-task.policy.timeout.builder
 std.task.TimedOut	std/task.md#timeout
