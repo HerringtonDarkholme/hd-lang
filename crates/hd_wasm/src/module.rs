@@ -223,6 +223,11 @@ struct Shared {
 /// renumbers it ([`Symbols::absorb`]).
 const LOCAL: u32 = 1 << 31;
 
+/// The bit of a top-level binding literal's address until the link places
+/// it ([`Module::binding_literal`]): the bits below number it. Static data
+/// stays below this bit, as [`Module::static_end`] checks.
+pub(crate) const PENDING: u32 = 1 << 30;
+
 /// Entry `len` of a table: its id bits, `LOCAL` added in a local view.
 fn next_index(len: usize, local: u32) -> u32 {
     let index = u32::try_from(len)
@@ -1134,6 +1139,16 @@ impl Func {
         self.push(Ins::Static(at));
     }
 
+    /// Pushes top-level binding literal `at`, which the link places only
+    /// when code still pushes it once the init constants fold
+    /// ([`Module::binding_literal`]).
+    pub fn binding_static(&mut self, at: u32) {
+        if let Some(statics) = &mut self.statics {
+            statics.insert(at);
+        }
+        self.push(Ins::Static(at));
+    }
+
     pub fn address(&mut self, address: Address) {
         match address {
             Address::Static(at) => self.static_addr(at),
@@ -1146,7 +1161,9 @@ impl Func {
     pub fn resolve_statics(&mut self, base: Option<Global>) {
         if base.is_none() {
             for ins in &mut self.body {
-                if let Ins::Static(at) = *ins {
+                if let Ins::Static(at) = *ins
+                    && at & PENDING == 0
+                {
                     self.data_refs.push(at);
                     *ins = Ins::Op(Instruction::I32Const(at.cast_signed()));
                 }
@@ -1546,6 +1563,8 @@ enum Static {
     Slot(u32, u32),
     /// [`Module::label_static`] of a unit address.
     Label(String),
+    /// [`Module::binding_literal`]: the bytes and the pointer's offset.
+    Literal(Vec<u8>, u32),
 }
 
 /// An edit of a table that emission writes and never reads, applied in
@@ -1700,6 +1719,12 @@ pub struct Module {
     data_pointers: Vec<u32>,
     data_chunks: Vec<crate::static_data::Chunk>,
     data_roots: Vec<u32>,
+    /// Top-level binding literals, each placed once code still uses it
+    /// ([`Module::place_literals`]): its bytes, the pointer's offset, the
+    /// address once placed.
+    literals: Vec<(Vec<u8>, u32, Option<u32>)>,
+    /// Each literal's number by its bytes, so equal literals share one.
+    literal_at: hd_base::HashMap<Vec<u8>, u32>,
     /// Static vtables: each one's slots, then the vtables of its direct
     /// supertraits, then async and blocking drive slots (§23.39), after the data.
     vtables: Vec<VTable>,
@@ -1833,6 +1858,8 @@ impl Module {
             data_pointers: Vec::new(),
             data_chunks: Vec::new(),
             data_roots: Vec::new(),
+            literals: Vec::new(),
+            literal_at: hd_base::HashMap::default(),
             vtables: Vec::default(),
             vtable_at: hd_base::HashMap::default(),
             #[cfg(feature = "testing")]
@@ -2255,8 +2282,105 @@ impl Module {
     /// The static address just past the data so far: the next
     /// allocation's, before its alignment.
     fn static_end(&self) -> u32 {
-        // ruled out: static data fits a 32-bit Wasm memory.
-        STATIC_BASE + crate::emit::required(u32::try_from(self.data.len()).ok(), "static data")
+        // ruled out: static data is module bytes, and V8 and wasmtime
+        // refuse a module over 1 GiB, so it stays below `PENDING`.
+        STATIC_BASE
+            + crate::emit::required(
+                u32::try_from(self.data.len())
+                    .ok()
+                    .filter(|&len| len < PENDING - STATIC_BASE),
+                "static data",
+            )
+    }
+
+    /// The address a top-level binding's literal of constants pushes
+    /// (`emit/list.rs`): `bytes` from its header, the pointer `offset`
+    /// bytes in. The link gives it static data only when code still
+    /// pushes it after the init constants fold, so a binding no code
+    /// reads costs no bytes and moves no other address
+    /// ([`Module::place_literals`]). Until then it is [`PENDING`] and its
+    /// number; equal literals share one.
+    pub fn binding_literal(&mut self, bytes: &[u8], offset: u32) -> u32 {
+        if self.symbols.is_local() {
+            return self.unit_static(bytes.len(), Static::Literal(bytes.to_vec(), offset));
+        }
+        if let Some(&k) = self.literal_at.get(bytes) {
+            return PENDING | k;
+        }
+        // ruled out: each literal is at least one static byte, and static
+        // data stays below `PENDING` (`static_end`).
+        let k = crate::emit::required(
+            u32::try_from(self.literals.len())
+                .ok()
+                .filter(|&k| k < PENDING),
+            "binding literals",
+        );
+        self.literals.push((bytes.to_vec(), offset, None));
+        self.literal_at.insert(bytes.to_vec(), k);
+        PENDING | k
+    }
+
+    /// Places each binding literal that a function still pushes, or all
+    /// of them with `all`, after the static data so far, in their order,
+    /// and gives every push its address: resolved into an `i32.const`
+    /// and a data reference with `resolved`, as `resolve_statics` does.
+    /// Cost: one pass over the bodies, and one per literal.
+    fn place_literals(&mut self, all: bool, resolved: bool) {
+        if self.literals.is_empty() {
+            return;
+        }
+        let pending = |at: u32| at & PENDING != 0 && at & LOCAL == 0;
+        let mut live = vec![all; self.literals.len()];
+        for f in self.funcs.iter().flatten() {
+            for ins in &f.body {
+                if let Ins::Static(at) = *ins
+                    && pending(at)
+                {
+                    live[(at & !PENDING) as usize] = true;
+                }
+            }
+        }
+        let mut literals = std::mem::take(&mut self.literals);
+        for ((bytes, offset, placed), live) in literals.iter_mut().zip(live) {
+            if live && placed.is_none() {
+                let at = self.static_bytes(bytes, 8) + *offset;
+                self.label_static(at, "scalar-list-buffer");
+                // A later fold may forward it and delete its init.
+                self.data_roots.push(at);
+                *placed = Some(at);
+            }
+        }
+        self.literals = literals;
+        let literals = &self.literals;
+        let place = |at: u32| literals[(at & !PENDING) as usize].2;
+        hd_sched::par_each_mut(&mut self.funcs, |_, f| {
+            let Some(f) = f else { return };
+            for ins in &mut f.body {
+                if let Ins::Static(at) = *ins
+                    && pending(at)
+                    && let Some(placed) = place(at)
+                {
+                    if resolved {
+                        f.data_refs.push(placed);
+                        *ins = Ins::Op(Instruction::I32Const(placed.cast_signed()));
+                    } else {
+                        *ins = Ins::Static(placed);
+                    }
+                }
+            }
+            if let Some(statics) = &mut f.statics {
+                *statics = statics
+                    .iter()
+                    .map(|&at| {
+                        if pending(at) {
+                            place(at).unwrap_or(at)
+                        } else {
+                            at
+                        }
+                    })
+                    .collect();
+            }
+        });
     }
 
     /// The static address of an immutable record `bytes` whose words at
@@ -2356,6 +2480,7 @@ impl Module {
                     self.label_static(remap.addr(start | LOCAL), &label);
                     continue;
                 }
+                Static::Literal(bytes, offset) => self.binding_literal(&bytes, offset),
             };
             remap.statics.push((start, placed));
         }
@@ -2768,7 +2893,39 @@ impl Module {
         } else {
             &self.facts.init_insts
         };
-        crate::opt::constants(&mut self.funcs, &self.symbols, inits, arity)
+        let folded = crate::opt::constants(&mut self.funcs, &self.symbols, inits, arity);
+        self.forget_folded(&folded);
+        !folded.is_empty()
+    }
+
+    /// A folded binding holds a constant, a scalar or static data, which no
+    /// count covers: a checked build's teardown neither releases nor zeroes
+    /// it, so a program that never reads a std table pays no call for it at
+    /// exit. Only a binding whose every value folded leaves
+    /// [`Module::stored`]; the teardown is built again once, if emitted.
+    fn forget_folded(&mut self, folded: &[Global]) {
+        let mut values: hd_base::HashMap<Hash128, usize> = hd_base::HashMap::default();
+        for g in folded {
+            if let Global::Storage(h, ..) = g {
+                *values.entry(*h).or_default() += 1;
+            }
+        }
+        let before = self.stored.len();
+        self.stored.retain(|h, s| {
+            values
+                .get(h)
+                .is_none_or(|n| *n < s.vals.len() || s.slot.is_some())
+        });
+        if self.stored.len() == before {
+            return;
+        }
+        let id = self.symbols.intern(Sym::Helper(Helper::Teardown));
+        if self.funcs.get(id.idx()).is_some_and(Option::is_some) {
+            let mut f = crate::rt::helper(&Helper::Teardown, self);
+            f.resolve_statics(None);
+            f.rebuild_callees();
+            self.funcs[id.idx()] = Some(f);
+        }
     }
 
     /// The optimized pipeline's module-level rewrites after
@@ -2793,12 +2950,13 @@ impl Module {
             }
             if dropped || folded {
                 self.reach();
-                crate::opt::constants(
+                let folded = crate::opt::constants(
                     &mut self.funcs,
                     &self.symbols,
                     &self.facts.init_insts,
                     arity,
                 );
+                self.forget_folded(&folded);
             }
             self.skip_quiet_inits();
         }
@@ -3130,6 +3288,11 @@ impl Module {
         self.reach();
         let init_keys: hd_base::HashSet<_> = self.init_insts.iter().copied().collect();
         let base = previous.map(|_| Global::SessionData);
+        // Without the init constants fold, every binding literal stays.
+        let folds = !(session || self.open_world);
+        if !folds {
+            self.place_literals(true, false);
+        }
         hd_sched::par_each_mut(&mut self.funcs, |_, f| {
             if let Some(f) = f {
                 f.resolve_statics(base);
@@ -3151,9 +3314,19 @@ impl Module {
         // recursion 2,310 calls deep exhausts V8's stack.
         let arity = self.arities();
         let folded = self.fold_init_constants(session, &arity);
+        // The fold moved each literal's address into the reads of its
+        // binding; one no code pushes now gets no static data.
+        self.place_literals(false, true);
         if self.optimized {
             self.optimize(session, folded, &arity);
         } else {
+            // An init the fold emptied is never called, in dev as in
+            // release: a module that holds only constants costs a program
+            // that imports it no call. The optimized pipeline skips them
+            // after its second fold.
+            if !session && !self.open_world {
+                self.skip_quiet_inits();
+            }
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
                 if let Some(f) = f {
                     crate::opt::coalesce(f);

@@ -74,7 +74,7 @@
   )
   (func $top (result f64) (local $t0 i32) (local $t1 i32) (local $t2 f64)
     ;; 7 |     top_values[1]
-    i32.const 80
+    i32.const 288
     local.set $t0
     i32.const 1
     local.set $t1

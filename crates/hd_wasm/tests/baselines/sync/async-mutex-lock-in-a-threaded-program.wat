@@ -885,7 +885,7 @@
                 br_table 1 2 0
               end
               local.get $t1
-              i32.const 708 ;; &vtable[main#1]
+              i32.const 688 ;; &vtable[main#1]
               i32.store $heap offset=8
             end
             block
@@ -1348,19 +1348,19 @@
   )
   (func $init.init (local $t0 i64)
     ;; 17 | TOTAL := AsyncMutex::[u64]::new(0)
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     i32.store $heap
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=4
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=8
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     i32.const 0
     i32.store $heap offset=12
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     local.get $t0
     i64.store $heap offset=16
   )
@@ -1369,14 +1369,14 @@
     global.get $stack
     global.get $stack_limit
     i32.sub
-    i32.const 16
+    i32.const 16 ;; &TOTAL
     i32.lt_u
     if
       call $rt:panic
       unreachable
     end
     global.get $stack
-    i32.const 16
+    i32.const 16 ;; &TOTAL
     i32.sub
     local.tee $t0
     global.set $stack
@@ -1426,9 +1426,9 @@
           i32.eqz
           if
             local.get $t1
-            i32.const 32 ;; &TOTAL
+            i32.const 16 ;; &TOTAL
             i32.store $heap offset=8
-            i32.const 16
+            i32.const 16 ;; &TOTAL
             i32.const 0
             call $rt:new/class-2
             local.tee $t5
@@ -1589,7 +1589,7 @@
           i32.store $heap offset=12
         end
         local.get $t0
-        i32.const 16
+        i32.const 16 ;; &TOTAL
         i32.add
         global.set $stack
         return
@@ -1620,7 +1620,7 @@
         i32.store $heap offset=12
       end
       local.get $t0
-      i32.const 16
+      i32.const 16 ;; &TOTAL
       i32.add
       global.set $stack
       return
@@ -1651,7 +1651,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 16
+    i32.const 16 ;; &TOTAL
     i32.add
     global.set $stack
     return
@@ -1667,7 +1667,7 @@
       i32.store $heap offset=12
     end
     local.get $t0
-    i32.const 16
+    i32.const 16 ;; &TOTAL
     i32.add
     global.set $stack
   )

@@ -2,14 +2,17 @@
 
 Status: standard library specification draft.
 
-This chapter defines `std.crypto` and its child module `std.crypto.sha256`,
-which `lib/std` writes in ordinary hd
-over the language tier:
+This chapter defines `std.crypto` and its child modules `std.crypto.sha256`,
+`std.crypto.md5` and `std.crypto.sha1`, which `lib/std` writes in ordinary
+hd over the language tier:
 
 - `Digest`, the result of a hash, with constant-time equality;
 - `Sha256`, a SHA-256 computation that takes its input in pieces;
 - `Sha256::hmac`, the same hasher keyed for HMAC-SHA256;
-- `sha256`, the SHA-256 digest of bytes in one call.
+- `sha256`, the SHA-256 digest of bytes in one call;
+- `md5` and `sha1`, with `Md5` and `Sha1`, for digests other tools
+  publish, not for security;
+- each hasher as a `std.io.Write` sink.
 
 Nothing in it is language tier. The 32-bit word arithmetic uses the
 wrapping methods of [Num](num.md#wrapping-arithmetic) and the shifts of
@@ -99,7 +102,8 @@ fn same_content(left: List[u8], right: List[u8]) -> bool:
 
 > **Why.** SHA-256 covers what a script needs: checksums, content
 > addresses, and comparison with other tools. MD5 and SHA-1 are broken for
-> collisions and are left out.
+> collisions, so they are only for matching digests that other tools
+> publish ([MD5 And SHA-1](#md5-and-sha-1)).
 
 ## Streaming
 
@@ -175,4 +179,66 @@ fn signature_ok(secret: string, body: string, sent_hex: string) -> bool:
 > **Why.** Hashing `key || message` is not a MAC: an attacker who sees
 > the digest can extend it. HMAC's two nested hashes avoid that.
 
-See also: [Encoding](encoding.md), [Hash](hash.md).
+## MD5 And SHA-1
+
+`md5` and `sha1` compute the digests that other tools publish: an S3
+ETag, a `.md5` file beside a download, a git object id. They have the
+shape of `sha256`:
+
+```text
+use std.crypto.{Digest}
+use std.crypto.md5.md5
+use std.crypto.sha1.Sha1
+
+fn etag_matches(part: List[u8], etag: Digest) -> bool:
+    md5(part) == etag
+
+fn git_blob_id(content: List[u8]) -> string:
+    let header: List[u8] = "blob ${content.len()}\0".bytes().collect()
+    Sha1::new().update(header).update(content).finish().to_hex()
+```
+
+1. r[std-crypto.md5-sha1.import] `std.crypto.md5` declares `md5` and `Md5`, and `std.crypto.sha1` declares `sha1` and `Sha1`. `std.crypto` re-exports both modules; none is a prelude name.
+2. r[std-crypto.md5] `md5(bytes: List[u8]) -> Digest` is the MD5 digest of RFC 1321 of the message that `bytes` holds in order.
+3. r[std-crypto.md5.length] An MD5 digest holds 16 bytes: the four words of the final state in order, each written low byte first.
+4. r[std-crypto.sha1] `sha1(bytes: List[u8]) -> Digest` is the SHA-1 digest of FIPS 180-4 of the message that `bytes` holds in order.
+5. r[std-crypto.sha1.length] A SHA-1 digest holds 20 bytes: the five words of the final state in order, each written high byte first.
+6. r[std-crypto.md5.hasher] `Md5` has `new`, `update` and `finish` with the rules of `Sha256`'s, from [`decl-struct`](#r-std-crypto.sha256.decl-struct) to [`memory`](#r-std-crypto.sha256.memory), and gives MD5 digests.
+7. r[std-crypto.sha1.hasher] `Sha1` has `new`, `update` and `finish` with the same rules, and gives SHA-1 digests.
+8. r[std-crypto.md5-sha1.no-panic] `md5`, `sha1`, and the methods of `Md5` and `Sha1` do not panic.
+9. r[std-crypto.md5-sha1.not-security] MD5 and SHA-1 are broken for collisions: anyone can build two messages with one digest. A digest of either proves nothing about a message an adversary chose.
+
+| Message | `md5` | `sha1` |
+| --- | --- | --- |
+| `""` | `d41d8cd98f00b204e9800998ecf8427e` | `da39a3ee5e6b4b0d3255bfef95601890afd80709` |
+| `"abc"` | `900150983cd24fb0d6963f7d28e17f72` | `a9993e364706816aba3e25717850c26c9cd0d89d` |
+
+> **Why.** Go keeps both in `crypto`, documented as broken, and so do
+> Python's `hashlib` and Rust's RustCrypto. They return a `Digest` and
+> share `sha256`'s rules, so they live beside it. Use `sha256` for a new
+> format.
+
+## Hashers As Write Sinks
+
+`Md5`, `Sha1`, `Sha256` and `Sha512` are `std.io.Write` sinks, as Go's
+`hash.Hash` embeds `io.Writer`. So `io.copy!` streams any reader into a
+hasher one chunk at a time:
+
+```text
+use std.crypto.md5.Md5
+use std.io.{IoError, Read, copy}
+
+fn md5sum![R < Read](input: &mut R) -> Result[string, IoError]:
+    hasher := Md5::new()
+    _ := copy!(input, hasher)?
+    .Ok(hasher.finish().to_hex())
+```
+
+1. r[std-crypto.hasher.write] `Md5`, `Sha1`, `Sha256` and `Sha512` implement [`Write`](io.md#r-std-io.write.decl), so a `*mut` hasher passes where a `&mut W` with `W < Write` is wanted.
+2. r[std-crypto.hasher.write-update] `write!(bytes)` adds `bytes` to the message as `update` does. It never waits and returns `.Ok(())`; `flush!` returns `.Ok(())`.
+
+> **Why.** A shared digest trait, as Rust's `Digest`, would serve code
+> that picks an algorithm at run time. No program in scope does, and
+> `Write` already lets `copy!` feed every hasher.
+
+See also: [Encoding](encoding.md), [Hash](hash.md), [IO](io.md).

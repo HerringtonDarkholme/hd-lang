@@ -213,7 +213,6 @@ std/rt.checked/notify#0
 std/format/impl Debug for i32.debug#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
-std/rt.thread/init.init#0
 std/process/derive Eq for ProcessOutput.eq#0
 std/rt.alloc/joined#0
 std/format/escape_scalar#0
@@ -295,7 +294,6 @@ std/rt.bytes/signed_magnitude#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, string]
 std/process/ProcessError.structure handle 1 0#0
 std/format/impl DebugWriter.named_item#0
-std/time/init.init#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.path.Path?]
@@ -758,7 +756,6 @@ std/rt.bytes/signed_magnitude#0
 std/format/impl[S < ?Copy] Walker[S] for DebugFields[S].member#0 [std.process.ProcessOutput, string]
 std/process/ProcessError.structure handle 1 0#0
 std/format/impl DebugWriter.named_item#0
-std/time/init.init#0
 std/format/impl DebugTuple.part#0 [&std.process.ProcessOutput]
 std/rt.checked/init.init#0
 std/format/impl[T < ?Copy & Debug] Debug for &T.debug#0 [std.path.Path?]

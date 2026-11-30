@@ -80,7 +80,6 @@ std/rt.checked/notify#0
 std/url_internal/url_encoded_byte#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
-std/rt.thread/init.init#0
 std/url_internal/url_prepare_path#0
 std/rt.alloc/joined#0
 std/url_internal/message_form_parse#0
@@ -118,7 +117,6 @@ std/rt.checked/hold#0
 std/text/scalar_end#0
 std/rt.checked/release_known_acyclic#0
 std/url/header_ascii_lower#0
-std/time/init.init#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/url/impl Display for Url.to_string#0
@@ -322,7 +320,6 @@ std/rt.checked/skipped_tests#0
 std/text/byte_find#0
 std/rt.checked/hold#0
 std/rt.checked/release_known_acyclic#0
-std/time/init.init#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/text/impl string.from_utf8#0
@@ -359,7 +356,6 @@ rt:memory_fill/0/0
 rt:entry_init
 rt:entry_poll
 rt:checked_poll
-rt:teardown
 rt:panic#0
 rt:panic#1
 rt:panic#2
@@ -376,7 +372,6 @@ rt:new
 rt:str
 rt:release_ref#0
 rt:release_drain
-rt:retain_known
 rt:release_ref#1
 rt:release_fresh
 rt:retain_coll

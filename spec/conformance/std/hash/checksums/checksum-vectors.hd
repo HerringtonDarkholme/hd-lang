@@ -1,0 +1,67 @@
+# test: crc32 and adler32 give RFC 1952's and RFC 1950's values for short, empty and long inputs
+# fixture-target: wasm32
+# Spec std Hash, Checksums: std-hash.checksum.declarations, std-hash.crc32.value,
+# std-hash.adler32.value, std-hash.checksum.vectors.
+# Every expected value is Python's zlib.crc32 or zlib.adler32 of the same bytes,
+# computed outside any hd implementation.
+use std.hash.{adler32, crc32}
+
+fn text(value: string) -> List[u8]:
+    value.bytes().collect()
+
+# 100,000 bytes, so the slicing path runs 12,500 times and adler32 reduces
+# its sums across 18 blocks of 5552 bytes.
+fn pattern() -> List[u8]:
+    [for i in 0..100000 => u8((i * 31 + 7) % 251)]
+
+fn chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:
+    crc32(data, crc32(kind)) == stored
+
+fn check_values() -> (u32, u32):
+    let digits: List[u8] = "123456789".bytes().collect()
+    (crc32(digits), adler32(digits))
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("empty input gives the start value"):
+        assert_equal(crc32([]), u32(0), reason="crc32 of nothing")
+        assert_equal(adler32([]), u32(1), reason="adler32 of nothing")
+        assert_equal(crc32([], 0x12345678), u32(0x12345678), reason="crc32 keeps its start")
+        assert_equal(adler32([], 0x12345678), u32(0x12345678), reason="adler32 keeps its start")
+
+    it("short inputs give the published values"):
+        assert_equal(crc32(text("a")), u32(0xe8b7be43), reason="crc32 a")
+        assert_equal(crc32(text("abc")), u32(0x352441c2), reason="crc32 abc")
+        assert_equal(crc32(text("123456789")), u32(0xcbf43926), reason="the CRC-32 check value")
+        assert_equal(crc32(text("Wikipedia")), u32(0xadaac02e), reason="crc32 Wikipedia")
+        assert_equal(adler32(text("a")), u32(0x00620062), reason="adler32 a")
+        assert_equal(adler32(text("abc")), u32(0x024d0127), reason="adler32 abc")
+        assert_equal(adler32(text("123456789")), u32(0x091e01de), reason="adler32 digits")
+        assert_equal(adler32(text("Wikipedia")), u32(0x11e60398), reason="adler32 Wikipedia")
+        assert_equal(
+            check_values(),
+            (u32(0xcbf43926), u32(0x091e01de)),
+            reason="the chapter's example",
+        )
+
+    it("a 43-byte input crosses the slicing path and its tail"):
+        fox := text("The quick brown fox jumps over the lazy dog")
+        assert_equal(crc32(fox), u32(0x414fa339), reason="crc32 fox")
+        assert_equal(adler32(fox), u32(0x5bdc0fda), reason="adler32 fox")
+
+    it("long inputs give zlib's values"):
+        assert_equal(crc32(pattern()), u32(1746351868), reason="crc32 of the pattern")
+        assert_equal(adler32(pattern()), u32(2469184902), reason="adler32 of the pattern")
+        ones := [for _ in 0..100000 => u8(255)]
+        assert_equal(crc32(ones), u32(1757859524), reason="crc32 of 0xff bytes")
+        assert_equal(
+            adler32(ones),
+            u32(345649196),
+            reason="adler32 of 0xff bytes, the largest sums",
+        )
+
+    it("a PNG chunk's CRC covers its type and its data"):
+        kind := text("IEND")
+        assert(chunk_ok(kind, [], 0xae426082), reason="the IEND chunk's stored CRC")
+        assert(!chunk_ok(kind, [0], 0xae426082), reason="one more byte changes it")

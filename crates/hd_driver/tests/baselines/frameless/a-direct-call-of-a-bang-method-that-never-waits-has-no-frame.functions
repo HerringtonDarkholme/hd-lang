@@ -22,7 +22,6 @@ std/rt.alloc/claim#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
@@ -30,7 +29,6 @@ std/rt.alloc/free_block#0
 std/rt.alloc/init.init#0
 std/rt.alloc/publish#0
 app/main/impl Mem.close#0
-std/time/init.init#0
 std/rt.alloc/take#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1

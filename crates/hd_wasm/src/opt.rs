@@ -125,13 +125,16 @@ use crate::rt::Helper;
 /// Reads each top-level binding that one instruction writes, a constant
 /// stored by an init, as that constant, and drops the store. An init runs
 /// before any code that reads its bindings (`module.init.binding`), so every
-/// read sees the constant. Whether it folded any binding.
+/// read sees the constant. A checked build's teardown ([`Helper::Teardown`])
+/// zeroes each binding after the program ends; that store is not a write
+/// the program reads, so it does not keep a binding from folding. Returns
+/// the bindings it folded, whose teardown then has nothing to release.
 pub fn constants(
     funcs: &mut [Option<Func>],
     symbols: &Symbols,
     inits: &[Hash128],
     arity: &Arity,
-) -> bool {
+) -> Vec<Global> {
     // The init keys, indexed once: every key the caller and the entry
     // helpers name goes in one set, and each function asks it once, so
     // the pass costs the keys named plus the functions, not their product.
@@ -179,6 +182,9 @@ pub fn constants(
         .filter_map(|(i, f)| Some((i, f.as_ref()?)))
     {
         let id = SymId(u32::try_from(id).expect("symbols"));
+        if matches!(&*symbols.get(id), Sym::Helper(Helper::Teardown)) {
+            continue;
+        }
         let init = init_of(id);
         for (k, i) in f.body.iter().enumerate() {
             if let Ins::GlobalSet(g) = i {
@@ -191,12 +197,14 @@ pub fn constants(
                 e.1 = if init {
                     producer(&f.body, k, 0, arity, symbols).and_then(|(p, result)| {
                         match f.body[p] {
-                            c @ Ins::Op(
+                            c @ (Ins::Op(
                                 I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_),
-                            ) if result == 0
-                                && !f.body[p + 1..k]
-                                    .iter()
-                                    .any(|ins| matches!(ins, Ins::Op(I::LocalTee(_)))) =>
+                            )
+                            | Ins::Static(_))
+                                if result == 0
+                                    && !f.body[p + 1..k]
+                                        .iter()
+                                        .any(|ins| matches!(ins, Ins::Op(I::LocalTee(_)))) =>
                             {
                                 Some((id, k, p, c))
                             }
@@ -214,17 +222,28 @@ pub fn constants(
             .filter_map(|(g, (n, at))| (n == 1).then_some(at).flatten().map(|at| (g, at))),
     );
     if known.is_empty() {
-        return false;
+        return Vec::new();
     }
-    for f in funcs.iter_mut().flatten() {
-        for i in &mut f.body {
+    // A top-level binding's literal, still unplaced (`Ins::Static`, as no
+    // other static is by now), moves into each read: the link places it
+    // only if one remains (`Module::place_literals`). A read in the init
+    // ahead of its store, the release of the value before it, sees the
+    // global's start, 0, so it keeps no literal.
+    for (id, f) in funcs.iter_mut().enumerate() {
+        let Some(f) = f else { continue };
+        for (k, i) in f.body.iter_mut().enumerate() {
             if let Ins::GlobalGet(g) = i
-                && let Some((_, _, _, c)) = known.get(&symbols.global(*g))
+                && let Some(&(init, store, _, c)) = known.get(&symbols.global(*g))
             {
-                *i = *c;
+                *i = if matches!(c, Ins::Static(_)) && init.idx() == id && k < store {
+                    Ins::Op(I::I32Const(0))
+                } else {
+                    c
+                };
             }
         }
     }
+    let folded = known.keys().copied().collect();
     let mut drops = vec![Vec::new(); funcs.len()];
     for (id, store, producer, _) in known.into_values() {
         drops[id.idx()].extend([store, producer]);
@@ -237,7 +256,7 @@ pub fn constants(
             }
         }
     }
-    true
+    folded
 }
 
 /// Whether `ins` only reads and writes locals, tests an `i32` or
@@ -3157,6 +3176,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
                 | Ins::TableSlot(_)
                 | Ins::Glue(_)
                 | Ins::VTable(_)
+                | Ins::Static(_)
         );
         #[cfg(feature = "checked-report")]
         let pure = pure || matches!(p, Ins::Descriptor(..));
@@ -3774,7 +3794,7 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
 fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
     Some(match i {
         Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
-        Ins::Descriptor(..) => (0, 1),
+        Ins::Descriptor(..) | Ins::Static(_) => (0, 1),
         Ins::GlobalSet(_) => (1, 0),
         Ins::Call(id, _) => match &*symbols.get(*id) {
             Sym::Import(im) => (im.params.len(), im.results.len()),

@@ -89,6 +89,7 @@ mod track_caller_dependency;
 mod trials;
 mod type_depth;
 mod unlowered_intrinsic;
+mod unread_binding_literal;
 mod validate_pattern;
 mod warm_source_reads;
 

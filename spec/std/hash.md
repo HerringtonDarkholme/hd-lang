@@ -10,7 +10,8 @@ ordinary hd over the language tier:
 - how lists and results hash;
 - the bytes each standard implementation writes;
 - the standard hasher `DefaultHasher`, and `hash_of`;
-- the stable hasher `Fnv1a`.
+- the stable hasher `Fnv1a`;
+- the checksums `crc32` and `adler32`.
 
 The language tier keeps `Hash` and `Hasher`, which map keys require
 ([Hashing](../lang/09-traits.md#hashing)), and the `@derive` checks.
@@ -240,3 +241,42 @@ fn same_hash(a: &string, b: &string) -> bool:
 
 1. r[std-hash.reference.noncopy] `std.hash` implements `Hash` for each reference type, `*T`, `*mut T`, `&T`, and `&mut T`, when `T < ?Copy & Hash`. A reference writes the bytes of the value it refers to, so a reference and its value hash alike.
 2. r[std-hash.reference.derived] A derived `Hash` reaches this implementation for a reference field, as [`std-hash.derive.hash.references`](#r-std-hash.derive.hash.references) states.
+
+## Checksums
+
+`crc32` and `adler32` are the checksums that gzip and zip (CRC-32) and
+zlib (Adler-32) store. Each is a fold over bytes: the second argument
+continues an earlier result, so a stream is checked one piece at a time.
+
+```text
+use std.hash.{adler32, crc32}
+
+fn chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:
+    crc32(data, crc32(kind)) == stored  # a PNG chunk's CRC covers its type and data
+
+fn check_values() -> (u32, u32):
+    let digits: List[u8] = "123456789".bytes().collect()
+    (crc32(digits), adler32(digits))  # (0xcbf43926, 0x091e01de)
+```
+
+1. r[std-hash.checksum.declarations] `std.hash` declares `crc32(bytes: List[u8], start: u32 = 0) -> u32` and `adler32(bytes: List[u8], start: u32 = 1) -> u32`. Both are pure: no requirement, no `!`, and no failure.
+2. r[std-hash.crc32.value] `crc32(bytes, start)` is the CRC-32 of RFC 1952, section 8: the ISO 3309 CRC with the reflected polynomial `0xedb88320`. The register starts as the complement of `start` and takes each byte low bit first. The result is the register's complement. With `start` 0 it is the CRC-32 of `bytes` alone.
+3. r[std-hash.adler32.value] `adler32(bytes, start)` is the Adler-32 of RFC 1950, section 8.2. The sum `a` starts as `start & 0xffff` and `b` as `start >> 16`. Each byte adds to `a`, then `a` adds to `b`, both modulo 65521. The result is `(b << 16) | a`. With `start` 1 it is the Adler-32 of `bytes` alone.
+4. r[std-hash.checksum.fold] For byte lists `a` and `b`, `crc32(b, crc32(a))` equals `crc32(a + b)` and `adler32(b, adler32(a))` equals `adler32(a + b)`. Empty `bytes` returns `start`.
+5. r[std-hash.checksum.cost] Each call takes time linear in `bytes.len()` and allocates nothing.
+6. r[std-hash.checksum.vectors] The functions give these values:
+
+| Bytes | `crc32` | `adler32` |
+| --- | --- | --- |
+| none | `0` | `1` |
+| the UTF-8 bytes of `a` | `0xe8b7be43` | `0x00620062` |
+| the UTF-8 bytes of `abc` | `0x352441c2` | `0x024d0127` |
+| the UTF-8 bytes of `123456789` | `0xcbf43926` | `0x091e01de` |
+| the UTF-8 bytes of `Wikipedia` | `0xadaac02e` | `0x11e60398` |
+
+> **Why.** Both are folds, as Python's `zlib.crc32(data, value)` and Go's
+> `crc32.Update(crc, table, p)` are, so no hasher object is needed: a
+> stream passes the last value on. They check for accidents, not
+> attacks; use `std.crypto` for a digest an adversary cannot forge.
+> `crc32` uses Go's slicing-by-8 tables, static data that a program
+> which never calls it does not carry.

@@ -1054,6 +1054,7 @@ wire_enum!(Static {
     1 => Record(a, b, c),
     2 => Slot(a, b),
     3 => Label(a),
+    4 => Literal(a, b),
 });
 /// A package host interface goes in the module's contract once, by
 /// content: a unit that records one is emitted again each link.
@@ -1193,7 +1194,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 6;
+const VERSION: u32 = 7;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose
