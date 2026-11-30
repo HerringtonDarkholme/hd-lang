@@ -1,0 +1,17 @@
+# test: a struct and an enum that hold each other are Send through the cycle
+# Spec 10 Markers: module.marker.structural.
+use std.meta.Send
+
+struct A:
+    bs: List[B]
+
+enum B:
+    Done
+    More(A)
+
+fn share[T < Send](value: T) -> void:
+    pass
+
+fn demo(a: A, b: B) -> void:
+    share(a)
+    share(b)

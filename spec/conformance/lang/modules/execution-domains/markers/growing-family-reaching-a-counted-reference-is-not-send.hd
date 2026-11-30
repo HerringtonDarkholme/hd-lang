@@ -1,0 +1,17 @@
+# test: a growing recursive family whose parts reach a counted reference is not Send
+# Spec 10 Markers: module.marker.structural, module.marker.table.counted.
+use std.meta.Send
+
+struct Point:
+    x: i32
+
+enum Growth[T]:
+    Done
+    Leaf(T)
+    More(List[Growth[List[T]]])
+
+fn share[T < Send](value: T) -> void:
+    pass
+
+fn demo(g: Growth[*Point]) -> void:
+    share(g) # diagnostic: unsatisfied-trait-bound

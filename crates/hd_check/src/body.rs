@@ -26,8 +26,8 @@ use hd_tir::ir::{
     TirSink, VerifyError, local_flags,
 };
 use hd_types::solver::{
-    Answer, BodyMemo, BuiltinImpl, Evidence, GlobalMemo, Goal, ImplTable, ImplView, Impls,
-    ParamEnv, SolveCx, Solver, TraitRef,
+    Answer, BodyMemo, BuiltinImpl, Evidence, FailReason, GlobalMemo, Goal, ImplTable, ImplView,
+    Impls, ParamEnv, SolveCx, Solver, TraitRef,
 };
 use hd_types::{InferTable, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, holds};
 
@@ -161,6 +161,8 @@ pub(crate) enum ProofAnswer {
         learned: Vec<(InferVar, Ty)>,
     },
     Fails,
+    /// A marker's part grows past `TYPE_DEPTH` (`FailReason::TypeTooLarge`).
+    TooLarge,
     Stalled,
     Overflow,
 }
@@ -173,6 +175,7 @@ impl TryFrom<Answer> for ProofAnswer {
             Answer::Holds {
                 evidence, learned, ..
             } => Ok(Self::Holds { evidence, learned }),
+            Answer::Fails(info) if info.reason == FailReason::TypeTooLarge => Ok(Self::TooLarge),
             Answer::Fails(_) => Ok(Self::Fails),
             Answer::Stalled { .. } => Ok(Self::Stalled),
             Answer::Overflow => Ok(Self::Overflow),
@@ -3825,11 +3828,26 @@ impl Ck<'_, '_> {
                 });
                 Ok(None)
             }
+            ProofAnswer::TooLarge => {
+                self.marker_too_large(tref, at);
+                Ok(None)
+            }
             ProofAnswer::Overflow => {
                 self.bound_depth_error(tref, at);
                 Ok(None)
             }
         }
+    }
+
+    /// `types.limit.type-size.error`, for a marker whose part grows past
+    /// `TYPE_DEPTH` through a generic recursion (`sealed::declared`).
+    fn marker_too_large(&mut self, tref: TraitRef, at: NodeRef<'_>) {
+        let msg = format!(
+            "proving that {} implements {} needs a type that nests deeper than the compiler allows",
+            self.show(tref.self_ty),
+            self.cx.names.display_name(tref.trait_)
+        );
+        self.err(Code::TypeTooLarge, at, &msg);
     }
 
     /// `trait.bound.depth.limit`, for immediate and pending proofs alike.
@@ -4550,6 +4568,12 @@ impl Ck<'_, '_> {
                 Ok(true)
             }
             ProofAnswer::Stalled => Ok(false),
+            ProofAnswer::TooLarge => {
+                if report {
+                    self.marker_too_large(tref, node);
+                }
+                Ok(true)
+            }
             ProofAnswer::Overflow => {
                 if report {
                     self.bound_depth_error(tref, node);

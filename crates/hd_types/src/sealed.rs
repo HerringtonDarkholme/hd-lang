@@ -9,7 +9,7 @@
 //! and `from_i64`, so the impl tables answer them like any trait.
 
 use crate::{ANON_SUM, AdtId};
-use hd_base::{DefId, HashMap, InferVar};
+use hd_base::{DefId, HashMap, HashSet, InferVar};
 
 use crate::pool::{ParamRef, Prim, Ty, TyData, TyList, Types};
 use crate::solver::{BuiltinImpl, FailReason};
@@ -317,21 +317,19 @@ pub(crate) fn row(
             return Some(Row::Fails(FailReason::NoImpl));
         }
         let mut subs = Vec::new();
-        return Some(
-            if copy_parts(
-                pool,
-                decls,
-                Walk::Copy,
-                self_ty,
-                (&mut subs, &mut Vec::new()),
-                copies,
-                &|_, _| None,
-            ) {
-                Row::Holds(BuiltinImpl::Copy, subs)
-            } else {
-                Row::Fails(FailReason::NoImpl)
-            },
+        let walked = copy_parts(
+            pool,
+            decls,
+            Walk::Copy,
+            self_ty,
+            (&mut subs, &mut Vec::new()),
+            copies,
+            &|_, _| None,
         );
+        return Some(match walked {
+            Ok(()) => Row::Holds(BuiltinImpl::Copy, subs),
+            Err(r) => Row::Fails(r),
+        });
     }
     // `Send`, `Sync` and `Wire` are answered beside their explicit
     // impls, as a library marker is (`module.marker.explicit.only`).
@@ -447,14 +445,200 @@ pub(crate) fn row(
     })
 }
 
-/// The answers of earlier parts walks, by walk and type id: `None` for a
-/// type that fails, else the parameters and variables left for the
-/// environment, in walk order. A type's answer is a function of its
-/// interned content and the run's declarations alone, so an entry stays
-/// valid for as long as the type's pool does (a body's, `BodyMemo`). A
-/// marker's answer also reads which heads have an explicit impl,
-/// which are the same in every context of a run.
-pub(crate) type CopyMemo = HashMap<(Walk, Ty), Option<TyList>>;
+/// The answers of earlier parts walks. A type's answer is a function of
+/// its interned content and the run's declarations alone, so an entry
+/// stays valid for as long as the type's pool does (a body's,
+/// `BodyMemo`). A marker's answer also reads which heads have an
+/// explicit impl, which are the same in every context of a run.
+#[derive(Default, Debug)]
+pub(crate) struct CopyMemo {
+    /// By walk and type id: `None` for a type that fails, else the
+    /// parameters and variables left for the environment, in walk order.
+    parts: HashMap<(Walk, Ty), Option<TyList>>,
+    /// Each declaration's condition for a walk ([`declared`]).
+    decls: HashMap<(Walk, DefId), Cond>,
+}
+
+/// What a declaration needs for a parts walk, over its own parameters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Cond {
+    /// The parts left, each with the walk that asks it: parameters, and
+    /// parts an explicit impl answers. `Send` asks a shared reference's
+    /// referent's parts as `Sync` too.
+    Holds(Vec<(Walk, Ty)>),
+    Fails,
+    /// A part an explicit impl answers grows past `TYPE_DEPTH` through a
+    /// generic recursion (`types.limit.type-size.error`).
+    TooLarge,
+}
+
+/// Declaration `def`'s condition for parts walk `walk`, judged once with
+/// its parameters abstract (`module.marker.structural`, #2512); a use
+/// instantiates it at its arguments. A declaration met again on the way,
+/// itself or a mutual one, is assumed to hold, so the answer is the
+/// greatest fixed point (`annot.bound.recursive`).
+///
+/// rustc takes an ADT's field types at the instance as its auto-trait
+/// constituents (`instantiate_constituent_tys_for_auto_trait`) and an
+/// auto-trait cycle as holding (`TraitPredicate::is_coinductive`), so
+/// polymorphic recursion makes a deeper goal at each step until its
+/// recursion limit (E0275). Here a node is a declaration over its own
+/// parameters: a part `D2[A..]` takes `D2`'s parts at `A..`, and a
+/// parameter of `D2` becomes a subterm of `A..`, so a node's parts are
+/// finitely many. Only a part an explicit impl answers is instantiated
+/// and may grow; it stops at `TYPE_DEPTH`.
+///
+/// One work stack, no native recursion. A node sends each new part to its
+/// users once, so the cost is each node's parts once plus a substitution
+/// per part and use: O(declarations x markers) per body memo, then
+/// O(parameters) per use.
+fn declared(
+    pool: Types<'_>,
+    decls: &dyn Declarations,
+    walk: Walk,
+    def: DefId,
+    memo: &mut CopyMemo,
+    explicit: &dyn Fn(Walk, Ty) -> Option<bool>,
+) -> Cond {
+    struct Node {
+        def: DefId,
+        cond: Cond,
+        seen: HashSet<(Walk, Ty)>,
+        users: Vec<(usize, TyList)>,
+    }
+    /// Ends node `n` and every node that uses it, transitively.
+    fn stop(nodes: &mut [Node], n: usize, cond: &Cond) {
+        let mut stack = vec![n];
+        while let Some(x) = stack.pop() {
+            if matches!(nodes[x].cond, Cond::Holds(_)) {
+                nodes[x].cond = cond.clone();
+                stack.extend(nodes[x].users.iter().map(|&(u, _)| u));
+            }
+        }
+    }
+    if let Some(cond) = memo.decls.get(&(walk, def)) {
+        return cond.clone();
+    }
+    let s = *decls.sealed();
+    let (mut nodes, mut at) = (Vec::new(), HashMap::default());
+    // Parts to walk, each a type over its node's declaration's parameters.
+    let mut work: Vec<(usize, Walk, Ty)> = Vec::new();
+    let open = |nodes: &mut Vec<Node>, work: &mut Vec<_>, w: Walk, d: DefId| {
+        let n = nodes.len();
+        let (cond, seen) = (Cond::Holds(Vec::new()), HashSet::default());
+        nodes.push(Node {
+            def: d,
+            cond,
+            seen,
+            users: Vec::new(),
+        });
+        if let CopyDecl::Members(ms) | CopyDecl::NotCopy(ms) = decls.copy_decl(d) {
+            work.extend(ms.into_iter().rev().map(|m| (n, w, m)));
+        }
+        n
+    };
+    at.insert((walk, def), open(&mut nodes, &mut work, walk, def));
+    while let Some((n, w, t)) = work.pop() {
+        if !matches!(nodes[n].cond, Cond::Holds(_)) || !nodes[n].seen.insert((w, t)) {
+            continue;
+        }
+        crate::work::type_node();
+        let data = pool.get(t);
+        let (leaf, fails) = match explicit(w, t) {
+            _ if pool.depth(t) > hd_base::limits::TYPE_DEPTH => (false, Some(Cond::TooLarge)),
+            Some(true) => (true, None),
+            Some(false) => (false, Some(Cond::Fails)),
+            None => (matches!(data, TyData::Param(_) | TyData::Infer(_)), None),
+        };
+        let mut parts = Vec::new();
+        let fails = fails.or_else(|| match data {
+            _ if leaf => {
+                if let Cond::Holds(left) = &mut nodes[n].cond {
+                    left.push((w, t));
+                }
+                let d = nodes[n].def;
+                let users = nodes[n].users.iter();
+                work.extend(users.map(|&(u, args)| (u, w, instance(pool, t, d, args))));
+                None
+            }
+            TyData::Adt(AdtId::Sum | AdtId::Product { .. }, args)
+            | TyData::Closure { captures: args, .. } => {
+                parts.extend_from_slice(pool.list_items(args));
+                None
+            }
+            TyData::Adt(AdtId::Declared(d), args) => match decls.copy_decl(d) {
+                // `Copy` copies a collection's buffer and a pointer's
+                // address alone (`module.rt.ptr.copy`).
+                CopyDecl::NotCopy(_) if w == Walk::Copy => Some(Cond::Fails),
+                CopyDecl::Copies if w == Walk::Copy => None,
+                CopyDecl::Copies if d == s.list || d == s.map => {
+                    parts.extend_from_slice(pool.list_items(args));
+                    (w == Walk::Sync).then_some(Cond::Fails)
+                }
+                CopyDecl::Copies => {
+                    (decls.type_decl(d) == TypeDecl::Builtin).then_some(Cond::Fails)
+                }
+                CopyDecl::Members(_) | CopyDecl::NotCopy(_) => {
+                    if d == s.ptr && w != Walk::Copy {
+                        parts.extend_from_slice(pool.list_items(args));
+                    }
+                    // A finished declaration's condition, or the current
+                    // one of an open node, which sends this one the rest.
+                    let cond = memo.decls.get(&(w, d)).cloned().unwrap_or_else(|| {
+                        let m = *at
+                            .entry((w, d))
+                            .or_insert_with(|| open(&mut nodes, &mut work, w, d));
+                        nodes[m].users.push((n, args));
+                        nodes[m].cond.clone()
+                    });
+                    match cond {
+                        Cond::Holds(left) => {
+                            let left = left.into_iter().rev();
+                            work.extend(left.map(|(lw, l)| (n, lw, instance(pool, l, d, args))));
+                            None
+                        }
+                        cond => Some(cond),
+                    }
+                }
+            },
+            // Only a `&mut` held by value blocks a copy.
+            TyData::Ref {
+                mutable, counted, ..
+            } if w == Walk::Copy => (mutable && !counted).then_some(Cond::Fails),
+            _ if w == Walk::Copy => None,
+            // A shared reference is `Send` when its referent is `Send`
+            // and `Sync` (`module.marker.table.shared-sync`).
+            TyData::Ref {
+                mutable: false,
+                counted: false,
+                inner,
+                ..
+            } if w == Walk::Send => {
+                work.extend([(n, Walk::Send, inner), (n, Walk::Sync, inner)]);
+                None
+            }
+            _ => (!marker_leaf(pool, decls, w, &data, &mut parts)).then_some(Cond::Fails),
+        });
+        work.extend(parts.into_iter().rev().map(|p| (n, w, p)));
+        if let Some(cond) = fails {
+            stop(&mut nodes, n, &cond);
+        }
+    }
+    for (key, n) in at {
+        memo.decls.insert(key, nodes[n].cond.clone());
+    }
+    nodes.swap_remove(0).cond
+}
+
+/// `t`, over declaration `def`'s parameters, at arguments `args`.
+fn instance(pool: Types<'_>, t: Ty, def: DefId, args: TyList) -> Ty {
+    let items = pool.list_items(args);
+    pool.subst(t, &|p: ParamRef| {
+        (p.owner == def)
+            .then(|| items.get(usize::from(p.index)).copied())
+            .flatten()
+    })
+}
 
 /// Which trait a parts walk answers: `Copy`, a std marker, or a library
 /// marker (`module.marker.structural`). One walk serves them all; they
@@ -480,7 +664,7 @@ pub(crate) fn marker_row(
     explicit: &dyn Fn(Walk, Ty) -> Option<bool>,
 ) -> Row {
     let (mut subs, mut syncs) = (Vec::new(), Vec::new());
-    if copy_parts(
+    match copy_parts(
         pool,
         decls,
         walk,
@@ -489,13 +673,9 @@ pub(crate) fn marker_row(
         memo,
         explicit,
     ) {
-        if syncs.is_empty() {
-            Row::Holds(BuiltinImpl::Marker, subs)
-        } else {
-            Row::HoldsWithSync(BuiltinImpl::Marker, subs, syncs)
-        }
-    } else {
-        Row::Fails(FailReason::NoImpl)
+        Err(r) => Row::Fails(r),
+        Ok(()) if syncs.is_empty() => Row::Holds(BuiltinImpl::Marker, subs),
+        Ok(()) => Row::HoldsWithSync(BuiltinImpl::Marker, subs, syncs),
     }
 }
 
@@ -598,7 +778,7 @@ fn copy_parts(
     (subs, syncs): (&mut Vec<Ty>, &mut Vec<Ty>),
     memo: &mut CopyMemo,
     explicit: &dyn Fn(Walk, Ty) -> Option<bool>,
-) -> bool {
+) -> Result<(), FailReason> {
     /// What a node leaves for the environment, as far as the walk knows.
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Left {
@@ -696,7 +876,7 @@ fn copy_parts(
                     take(&mut open, left);
                     continue;
                 }
-                match memo.get(&(walk, t)) {
+                match memo.parts.get(&(walk, t)) {
                     Some(None) => return fails(memo, walk, root),
                     Some(Some(list)) => {
                         let list = *list;
@@ -763,8 +943,7 @@ fn copy_parts(
                     }
                 }
                 CopyDecl::Copies => {}
-                CopyDecl::Members(ms) | CopyDecl::NotCopy(ms) => {
-                    let items = pool.list_items(args);
+                CopyDecl::Members(_) | CopyDecl::NotCopy(_) => {
                     // A `Ptr[T]` reaches a `T` through an address its field
                     // does not name, so a marker walks `T` as its part
                     // (`module.marker.address`), as rustc's auto-trait walk
@@ -772,15 +951,25 @@ fn copy_parts(
                     // (`instantiate_constituent_tys_for_auto_trait`). `Copy`
                     // copies the address alone (`module.rt.ptr.copy`).
                     if walk != Walk::Copy && def == decls.sealed().ptr {
-                        stack.extend(items.iter().rev().map(|&a| Step::Enter(a)));
+                        stack.extend(pool.list_items(args).iter().rev().map(|&a| Step::Enter(a)));
                     }
-                    stack.extend(ms.iter().rev().map(|&m| {
-                        Step::Enter(pool.subst(m, &|p: ParamRef| {
-                            (p.owner == def)
-                                .then(|| items.get(usize::from(p.index)).copied())
-                                .flatten()
-                        }))
-                    }));
+                    // The declaration's condition at the arguments: each
+                    // part it leaves is an argument's part or a part an
+                    // explicit impl answers, so the walk never instantiates
+                    // the declaration's fields (#2512).
+                    let parts = match declared(pool, decls, walk, def, memo, explicit) {
+                        Cond::Holds(parts) => parts,
+                        Cond::Fails => return fails(memo, walk, root),
+                        Cond::TooLarge => return Err(FailReason::TypeTooLarge),
+                    };
+                    for &(w, p) in parts.iter().rev() {
+                        let p = instance(pool, p, def, args);
+                        if w == walk {
+                            stack.push(Step::Enter(p));
+                        } else if let Err(r) = sync_parts(pool, decls, p, syncs, memo, explicit) {
+                            return failed(memo, walk, root, r);
+                        }
+                    }
                 }
             },
             // `Copy`: only a `&mut` held by value blocks a copy; a
@@ -795,29 +984,16 @@ fn copy_parts(
             TyData::Param(_) | TyData::Infer(_) => {}
             _ if walk == Walk::Copy => {}
             // A shared reference is `Send` when its referent is `Sync` as
-            // well (`module.marker.table.shared-sync`): that walk's own,
-            // whose parameters are left as `Sync` subgoals. Its memo
-            // keeps the referent's answer, so each referent is walked once.
+            // well (`module.marker.table.shared-sync`).
             TyData::Ref {
                 mutable: false,
                 counted: false,
                 inner,
                 ..
             } if walk == Walk::Send => {
-                let mut left = Vec::new();
-                let sync = copy_parts(
-                    pool,
-                    decls,
-                    Walk::Sync,
-                    inner,
-                    (&mut left, &mut Vec::new()),
-                    memo,
-                    explicit,
-                );
-                if !sync {
-                    return fails(memo, walk, root);
+                if let Err(r) = sync_parts(pool, decls, inner, syncs, memo, explicit) {
+                    return failed(memo, walk, root, r);
                 }
-                syncs.extend(left);
                 stack.push(Step::Enter(inner));
             }
             // A marker judges every other node by its leaf rule.
@@ -833,10 +1009,10 @@ fn copy_parts(
     // A walk that left `Sync` subgoals keeps no answer: the memo holds
     // a node's subgoals on its own trait alone.
     if syncs.len() != synced {
-        return true;
+        return Ok(());
     }
     for t in closed {
-        memo.insert((walk, t), Some(TyList::EMPTY));
+        memo.parts.insert((walk, t), Some(TyList::EMPTY));
     }
     for (&t, &left) in &marks {
         if matches!(pool.get(t), TyData::Param(_) | TyData::Infer(_)) {
@@ -844,16 +1020,38 @@ fn copy_parts(
         }
         match left {
             Left::Nothing => {
-                memo.insert((walk, t), Some(TyList::EMPTY));
+                memo.parts.insert((walk, t), Some(TyList::EMPTY));
             }
             Left::List(list) => {
-                memo.insert((walk, t), Some(list));
+                memo.parts.insert((walk, t), Some(list));
             }
             Left::Unknown => {}
         }
     }
-    memo.insert((walk, root), Some(pool.list(&subs[start..])));
-    true
+    memo.parts
+        .insert((walk, root), Some(pool.list(&subs[start..])));
+    Ok(())
+}
+
+/// A `Send` walk's `Sync` parts of `t`, left in `syncs`: that walk's own.
+/// Its memo keeps the answer, so each referent is walked once.
+fn sync_parts(
+    pool: Types<'_>,
+    decls: &dyn Declarations,
+    t: Ty,
+    syncs: &mut Vec<Ty>,
+    memo: &mut CopyMemo,
+    explicit: &dyn Fn(Walk, Ty) -> Option<bool>,
+) -> Result<(), FailReason> {
+    copy_parts(
+        pool,
+        decls,
+        Walk::Sync,
+        t,
+        (syncs, &mut Vec::new()),
+        memo,
+        explicit,
+    )
 }
 
 /// Whether some instance of a declaration may be `Copy`
@@ -865,7 +1063,7 @@ fn copy_parts(
 /// Cost: the identity type's distinct nodes, once per asked declaration.
 #[must_use]
 pub fn may_copy(pool: Types<'_>, decls: &dyn Declarations, identity: Ty) -> bool {
-    copy_parts(
+    let walked = copy_parts(
         pool,
         decls,
         Walk::Copy,
@@ -873,7 +1071,8 @@ pub fn may_copy(pool: Types<'_>, decls: &dyn Declarations, identity: Ty) -> bool
         (&mut Vec::new(), &mut Vec::new()),
         &mut CopyMemo::default(),
         &|_, _| None,
-    )
+    );
+    walked.is_ok()
 }
 
 /// What the explicit impls answer for part `t` of marker walk `w`
@@ -907,9 +1106,17 @@ pub(crate) fn explicit_answer(
 /// [`copy_parts`]'s answer for a type with a part that does not copy:
 /// only the asked type is kept, since the walk stopped before its other
 /// parts were answered.
-fn fails(memo: &mut CopyMemo, walk: Walk, root: Ty) -> bool {
-    memo.insert((walk, root), None);
-    false
+fn fails(memo: &mut CopyMemo, walk: Walk, root: Ty) -> Result<(), FailReason> {
+    failed(memo, walk, root, FailReason::NoImpl)
+}
+
+/// [`fails`] for reason `r`. A type past `TYPE_DEPTH` keeps no answer
+/// here: its declaration's condition keeps it.
+fn failed(memo: &mut CopyMemo, walk: Walk, root: Ty, r: FailReason) -> Result<(), FailReason> {
+    if r == FailReason::NoImpl {
+        memo.parts.insert((walk, root), None);
+    }
+    Err(r)
 }
 
 /// Structural requirements of `ref.generic.static.no-local`. Qualifiers

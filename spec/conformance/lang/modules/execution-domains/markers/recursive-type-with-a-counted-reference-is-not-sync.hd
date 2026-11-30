@@ -1,0 +1,17 @@
+# test: a recursive enum with a counted reference on some path is not Sync
+# Spec 10 Markers: module.marker.structural, module.marker.sync.refs.
+use std.meta.Sync
+
+struct Point:
+    x: i32
+
+enum Chain['a]:
+    End
+    Leaf(*Point)
+    Link(&'a Chain['a])
+
+fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+    pass
+
+fn demo(c: Chain) -> void:
+    read_at_once(c) # diagnostic: unsatisfied-trait-bound

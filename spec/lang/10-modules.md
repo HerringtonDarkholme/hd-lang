@@ -2998,7 +2998,7 @@ fn demo(p: Point) -> void:
 2. r[module.marker.std] `std.meta` declares `Marker`, `Send` and `Wire`, and `Send` and `Wire` extend `Marker`. Code imports them where it writes them, as in `use std.meta.Wire`.
 3. r[module.marker.members] A trait that extends `Marker` and declares a member is an error, reported on the member. Error: `invalid-marker-trait`.
 4. r[module.marker.not-copy] A marker does not bound its `Self` by `Copy`, unlike [`ref.copy.trait.default`](13-values-and-references.md#r-ref.copy.trait.default). A type that is not `Copy` may have a marker.
-5. r[module.marker.structural] A struct, enum, tuple, union, optional, `Result`, `List`, `Map`, `Set` or newtype has a marker when every field, payload, member, element, key and base type has it.
+5. r[module.marker.structural] A struct, enum, tuple, union, optional, `Result`, `List`, `Map`, `Set` or newtype has a marker when every field, payload, member, element, key and base type has it. A recursive type has it when no path through its parts reaches a part that lacks it, so a cycle holds.
 6. r[module.marker.supplied] The compiler supplies those implementations, as it supplies `Copy`'s, by [`trait.sealed.supplied`](09-traits.md#r-trait.sealed.supplied). A generic type has a marker at each instance whose parts have it.
 7. r[module.marker.address] A [`Ptr[T]`](#r-module.rt.ptr.type) holds the value of `T` at its address, so `T` is one of its parts. So a type that keeps values behind a `Ptr` field, as [`Buffer[T]`](#r-module.rt.buffer.type) does, has a marker only when they do.
 8. r[module.marker.explicit] A type has a marker that rule 5 does not give it only through an explicit implementation. [Implementation Ownership](09-traits.md#implementation-ownership) places it beside the marker or beside the type.
@@ -3060,6 +3060,12 @@ fn demo(h: Holder) -> void:
 > read one buffer at once, and copy out of it, race on its count. `Sync`
 > rules that out as Rust's does: `&T` is `Send` only for a `Sync` `T`,
 > one with no counted buffer.
+
+> **Why.** A cycle holds for the same reason a derived bound's does
+> ([`annot.bound.recursive`](14-annotations.md#r-annot.bound.recursive)),
+> and as Rust's auto traits have it: only a part on some path can make a
+> value unsafe to cross. A type whose parts grow at each step, such as
+> `More(List[Grow[List[T]]])`, is decided the same way.
 
 > **Note.** `Wire` is not the host boundary's boundary-safe set
 > ([Boundary-Safe Values](#boundary-safe-values)). A box is boundary-safe

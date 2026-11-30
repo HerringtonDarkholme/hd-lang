@@ -1783,8 +1783,13 @@ pub struct ChainStep {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FailReason {
     NoImpl,
-    NotInspectable { arg: Ty },
+    NotInspectable {
+        arg: Ty,
+    },
     WrongCategory,
+    /// A marker's part grows past `TYPE_DEPTH` through a generic
+    /// recursion (`types.limit.type-size.error`, `sealed::declared`).
+    TypeTooLarge,
 }
 
 /// Why a goal failed: the root cause and the committed path (§10.1).

@@ -1,0 +1,14 @@
+# test: an enum whose payload holds it at a larger argument is Send, and checking it ends
+# Spec 10 Markers: module.marker.structural.
+use std.meta.Send
+
+enum SendGrowth[T]:
+    Done
+    More(List[SendGrowth[List[T]]])
+
+fn share[T < Send](value: T) -> void:
+    pass
+
+pub fn main() -> void:
+    let values: List[SendGrowth[i32]] = [.Done]
+    share(values)

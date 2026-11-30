@@ -1,0 +1,17 @@
+# test: a growing recursive family whose parts reach a counted reference is not Sync
+# Spec 10 Markers: module.marker.structural, module.marker.sync.refs.
+use std.meta.Sync
+
+struct Point:
+    x: i32
+
+enum Growth['a, T]:
+    Done
+    Leaf(T)
+    More(&'a Growth['a, (T, T)])
+
+fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+    pass
+
+fn demo(g: Growth[*Point]) -> void:
+    read_at_once(g) # diagnostic: unsatisfied-trait-bound

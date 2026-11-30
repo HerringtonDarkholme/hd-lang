@@ -7061,6 +7061,14 @@ lang/modules/execution-domains/markers/library-marker-part-without-marker.hd	typ
 lang/modules/execution-domains/markers/remote-reference-is-wire.hd	type	accept	lang/10-modules.md#r-module.marker.table.remote
 lang/modules/execution-domains/markers/remote-reference-is-not-send.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.remote.ref.not-send
 lang/modules/execution-domains/markers/other-trait-value-is-not-wire.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.marker.table.counted
+lang/modules/execution-domains/markers/recursive-type-is-send-through-a-cycle.hd	type	accept	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/recursive-type-with-a-counted-reference-is-not-send.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/mutually-recursive-types-are-send.hd	type	accept	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/growing-recursive-family-is-send.hd	type	accept	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/growing-family-reaching-a-counted-reference-is-not-send.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/recursive-types-are-sync-through-a-cycle.hd	type	accept	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/recursive-type-with-a-counted-reference-is-not-sync.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.marker.structural
+lang/modules/execution-domains/markers/growing-family-reaching-a-counted-reference-is-not-sync.hd	type	reject:unsatisfied-trait-bound	lang/10-modules.md#r-module.marker.structural
 lang/modules/execution-domains/remote-traits/remote-trait-declaration.hd	type	accept	lang/10-modules.md#r-module.remote.trait
 lang/modules/execution-domains/remote-traits/remote-method-not-bang.hd	type	reject:invalid-remote-method	lang/10-modules.md#r-module.remote.r1.bang
 lang/modules/execution-domains/remote-traits/remote-method-closure-parameter.hd	type	reject:invalid-remote-method	lang/10-modules.md#r-module.remote.r1.wire

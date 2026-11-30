@@ -1,0 +1,27 @@
+# test: recursive, mutually recursive and growing types are Sync through their cycles
+# Spec 10 Markers: module.marker.structural, module.marker.sync.structural, module.marker.sync.refs.
+use std.meta.Sync
+
+enum Chain['a]:
+    End
+    Link(&'a Chain['a])
+
+struct A['a]:
+    b: &'a B['a]
+
+enum B['a]:
+    Done
+    More(A['a])
+
+enum Growth['a, T]:
+    Done
+    Leaf(T)
+    More(&'a Growth['a, (T, T)])
+
+fn read_at_once[T < ?Copy & Sync](value: T) -> void:
+    pass
+
+fn demo(c: Chain, a: A, g: Growth[i32]) -> void:
+    read_at_once(c)
+    read_at_once(a)
+    read_at_once(g)

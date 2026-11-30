@@ -558,7 +558,7 @@ pub fn proof_answer(answer: Answer) -> StageResult<Proof> {
     use crate::body::ProofAnswer;
     Ok(match ProofAnswer::try_from(answer)? {
         ProofAnswer::Holds { evidence, learned } => Proof::Holds { evidence, learned },
-        ProofAnswer::Fails => Proof::Fails,
+        ProofAnswer::Fails | ProofAnswer::TooLarge => Proof::Fails,
         ProofAnswer::Stalled => Proof::Stalled,
         ProofAnswer::Overflow => Proof::Overflow,
     })

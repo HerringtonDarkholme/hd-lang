@@ -1,0 +1,13 @@
+# test: a recursive enum is Send when no path through its parts reaches a part that is not
+# Spec 10 Markers: module.marker.structural.
+use std.meta.Send
+
+enum Tree:
+    Leaf(i32)
+    Node(List[Tree])
+
+fn share[T < Send](value: T) -> void:
+    pass
+
+fn demo(t: Tree) -> void:
+    share(t)

@@ -2991,6 +2991,62 @@ fn marker_goals_walk_each_distinct_node_once() {
     });
 }
 
+/// A ring of `depth` enums, each with `width` variants that hold the next
+/// enum at a different wrapper of `T` (`module.marker.structural`, #2512),
+/// asked `Send` at `i32`, or at `*Point`, which its `Leaf` reaches.
+fn marker_growth(width: usize, depth: usize, bad: bool) -> String {
+    let mut s = String::from("use std.meta.Send\n\nstruct Point:\n    x: i32\n\n");
+    for k in 0..width {
+        let _ = writeln!(s, "struct W{k}[T]:\n    v: T\n");
+    }
+    for i in 0..depth {
+        let _ = writeln!(s, "enum G{i}[T]:\n    Done\n    Leaf(T)");
+        for k in 0..width {
+            let _ = writeln!(s, "    V{k}(List[G{}[W{k}[T]]])", (i + 1) % depth);
+        }
+        s.push('\n');
+    }
+    let arg = if bad { "*Point" } else { "i32" };
+    let _ = writeln!(
+        s,
+        "fn check_send[T < Send](value: T) -> void:\n    pass\n\nfn demo(g: G0[{arg}]) -> void:\n    check_send(g)"
+    );
+    s
+}
+
+// Types: #2512, a marker judges each declaration once with its parameters
+// abstract. Each step of the ring makes `width` new, deeper instances, so
+// a walk at the instance never ends; the declarations' conditions are
+// `depth` nodes of `width` parts each, and the work grows with the text.
+#[test]
+fn marker_goals_over_growing_families_judge_each_declaration_once() {
+    on_test_stack(|| {
+        let _ = compile(&marker_growth(2, 2, false), &Goal::Analyze);
+        for bad in [false, true] {
+            let mut base = 0;
+            for width in [100, 1000] {
+                let (out, nodes) = hd_types::work::count_type_nodes(|| {
+                    compile(&marker_growth(width, 20, bad), &Goal::Analyze)
+                });
+                let codes: Vec<&str> = out.diags.code.iter().map(|c| c.as_str()).collect();
+                let want: &[&str] = if bad {
+                    &["unsatisfied-trait-bound"]
+                } else {
+                    &[]
+                };
+                assert_eq!(codes, want, "{width} {bad}: {}", out.render());
+                if width == 100 {
+                    base = nodes;
+                }
+                assert!(
+                    base > 0 && nodes <= 10 * base * 5 / 4,
+                    "type nodes for widths 100 and {width} (bad {bad}): {base}, {nodes}"
+                );
+            }
+        }
+    });
+}
+
 /// A chain of `n` functions down to one that reads a top-level `let`,
 /// and `n` crossing closures, each calling the head of the chain
 /// (`fn.crossing.global`).

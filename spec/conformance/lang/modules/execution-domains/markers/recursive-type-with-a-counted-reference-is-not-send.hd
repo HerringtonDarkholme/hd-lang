@@ -1,0 +1,16 @@
+# test: a recursive enum with a counted reference on some path is not Send
+# Spec 10 Markers: module.marker.structural, module.marker.table.counted.
+use std.meta.Send
+
+struct Point:
+    x: i32
+
+enum Tree:
+    Leaf(*Point)
+    Node(List[Tree])
+
+fn share[T < Send](value: T) -> void:
+    pass
+
+fn demo(t: Tree) -> void:
+    share(t) # diagnostic: unsatisfied-trait-bound
