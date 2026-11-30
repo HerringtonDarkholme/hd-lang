@@ -12,6 +12,7 @@ use std.hash.{Hash, Hasher}
 use std.hash.{DefaultHasher, hash_of}
 use std.rt.hash.{hash_integer, hash_string, hash_key}
 use std.rt.map_hash_seed
+use std.hash_crc32_internal.{crc32_tables}
 
 struct StreamKey0: pass
 
@@ -422,3 +423,16 @@ tests:
             current := map_hash_seed()
             assert(current != previous)
             previous = current
+
+    it("crc32 tables follow the polynomial"):
+        tables := crc32_tables
+        assert_equal(tables.len(), 2048)
+        for i in 0..256:
+            let crc = u32(i)
+            for _ in 0..8:
+                crc = if (crc & 1) == 1: (crc >> 1) ^ 0xedb88320 else: crc >> 1
+            assert_equal(tables[i], crc)
+        for k in 1..8:
+            for i in 0..256:
+                previous := tables[256 * (k - 1) + i]
+                assert_equal(tables[256 * k + i], (previous >> 8) ^ tables[usize(previous & 255)])

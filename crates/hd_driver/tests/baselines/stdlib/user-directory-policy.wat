@@ -718,7 +718,7 @@
       i32.const 0
       local.set $t0
       local.get $values
-      i32.const 1404 ;; &vtable[rt:dyn_read]
+      i32.const 9624 ;; &vtable[rt:dyn_read]
       local.set $t0
       local.set $t1
       i32.const 0
@@ -785,7 +785,7 @@
       i32.const 0
       local.set $t1
       local.get $t0
-      i32.const 1408 ;; &vtable[rt:dyn_read]
+      i32.const 9628 ;; &vtable[rt:dyn_read]
       local.set $t1
       local.set $message.0'1
       i32.const 0
@@ -1817,9 +1817,9 @@
     ;; 9 |         println(home_dir().expect("home").expect("available home"))
     i32.const 0
     local.get $t1
-    i32.const 1408 ;; &vtable[rt:dyn_read]
+    i32.const 9628 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1404 ;; &vtable[rt:dyn_read]
+    i32.const 9624 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2
@@ -1875,9 +1875,9 @@
     end
     i32.const 1
     local.get $t1
-    i32.const 1408 ;; &vtable[rt:dyn_read]
+    i32.const 9628 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1404 ;; &vtable[rt:dyn_read]
+    i32.const 9624 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2
@@ -1933,9 +1933,9 @@
     end
     i32.const 2
     local.get $t1
-    i32.const 1408 ;; &vtable[rt:dyn_read]
+    i32.const 9628 ;; &vtable[rt:dyn_read]
     local.get $t0
-    i32.const 1404 ;; &vtable[rt:dyn_read]
+    i32.const 9624 ;; &vtable[rt:dyn_read]
     call $user_directory
     local.set $message.0
     local.set $t2

@@ -2,6 +2,7 @@
 (module
   (import "fixture" "impl string.repeat" (func $"impl string.repeat" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
+  (import "fixture" "std/hash_crc32_internal/init.init" (func $std/hash_crc32_internal/init.init))
   (import "fixture" "std/rt.thread/init.init" (func $std/rt.thread/init.init))
   (import "fixture" "std/time/init.init" (func $std/time/init.init))
   (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
@@ -47,6 +48,15 @@
   )
   (func $rt:entry_init
     ;; (no span)
+    global.get $forbid
+    i32.const 1
+    i32.add
+    global.set $forbid
+    call $std/hash_crc32_internal/init.init
+    global.get $forbid
+    i32.const -1
+    i32.add
+    global.set $forbid
     global.get $forbid
     i32.const 1
     i32.add

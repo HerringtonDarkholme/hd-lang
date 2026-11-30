@@ -44,6 +44,7 @@ std/rt.hash/hash_string#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].at#0 [u8]
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
@@ -177,6 +178,7 @@ std/rt.checked/unique_checks#0
 std/rt.hash/hash_string#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.memory/room#0

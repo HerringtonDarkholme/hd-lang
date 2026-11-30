@@ -189,6 +189,7 @@ std/format/impl DebugTuple.field#0 [&std.path.Path?]
 std/text/searcher#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/format/dbg_nested#adapter
+std/hash_crc32_internal/init.init#0
 std/format/impl DebugStruct.finish#0
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/format/impl DebugWriter.cut#0
@@ -672,6 +673,7 @@ std/text/searcher#0
 std/result/impl[T, E < Display] Result[T, E].expect#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/format/impl DebugTuple.part#0 [&std.path.Path?]
 std/format/dbg_nested#adapter
+std/hash_crc32_internal/init.init#0
 std/core/impl[T < ?Copy & Eq, E < ?Copy & Eq] Eq for Result[T, E].eq#0 [std.process.ProcessOutput, std.process.ProcessError]
 std/format/impl DebugWriter.cut#0
 std/process/ProcessError.structure handle 1 0#1

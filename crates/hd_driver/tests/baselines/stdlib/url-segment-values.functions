@@ -68,6 +68,7 @@ std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
 std/url_internal/url_ipv4#0
+std/hash_crc32_internal/init.init#0
 std/url_internal/url_subdelimiter#0
 std/format/impl[T < ?Copy & Display] Display for &T.write#0 [string]
 std/rt.entry/host_provider#0 [Console]
@@ -279,6 +280,7 @@ std/url_internal/url_decode_component#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
+std/hash_crc32_internal/init.init#0
 std/url_internal/url_subdelimiter#0
 std/format/impl[T < ?Copy & Display] Display for &T.write#0 [string]
 std/rt.entry/host_provider#0 [Console]

@@ -22,6 +22,7 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
@@ -105,6 +106,7 @@ std/rt.alloc/held#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -253,6 +255,7 @@ std/rt.alloc/unlink#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0

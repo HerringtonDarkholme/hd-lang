@@ -15,6 +15,7 @@ std/rt.alloc/adopted#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
@@ -69,6 +70,7 @@ std/rt.alloc/held#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
@@ -155,6 +157,7 @@ std/rt.alloc/unlink#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0

@@ -64,6 +64,7 @@ std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -293,6 +294,7 @@ std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll
@@ -714,6 +716,7 @@ std/collections.deque/impl[T] Deque[T].len#0 [i32]
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
+std/hash_crc32_internal/init.init#0
 std/task/channel#0 [i32]
 app/main/read_after#0
 app/main/read_after#0.poll

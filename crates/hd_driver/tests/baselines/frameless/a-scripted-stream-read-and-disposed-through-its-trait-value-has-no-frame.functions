@@ -43,6 +43,7 @@ std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
+std/hash_crc32_internal/init.init#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
@@ -230,6 +231,7 @@ std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
+std/hash_crc32_internal/init.init#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -570,6 +572,7 @@ std/rt.alloc/reclaim#0
 std/net/impl ScriptedNet.add_connection#0
 std/rt.alloc/claim#0
 std/collections.deque/impl[T] Deque[T].slot#0 [std.net.ScriptedConnection]
+std/hash_crc32_internal/init.init#0
 std/net/impl TcpStream for ScriptedStream.write#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
