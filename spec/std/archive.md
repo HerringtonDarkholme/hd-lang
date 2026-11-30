@@ -5,8 +5,9 @@ Status: standard library specification draft.
 This chapter defines `std.archive`, which `lib/std` writes in ordinary hd
 over the language tier:
 
-- `std.archive.tar`, tar streams read in order: `Archive`, its `Header`
-  and `Kind`, and `unpack!`, which writes an archive under a directory.
+- `std.archive.tar`, tar streams read and written in order: `Archive`,
+  its `Header` and `Kind`, `unpack!`, which writes an archive under a
+  directory, and `Builder`, which writes one.
 
 `std.archive` declares only its child modules. Code imports the items
 of `std.archive.tar`, as in `use std.archive.tar.Archive`.
@@ -47,7 +48,7 @@ fn first_body!(bytes: List[u8]) -> Result[List[u8], TarError]:
         .None => .Ok([])
 ```
 
-1. r[std-archive.tar.import] `std.archive.tar` declares `Kind`, `Header`, `TarError` and `Archive`. None is a prelude name.
+1. r[std-archive.tar.import] `std.archive.tar` declares `Kind`, `Header`, `TarError`, `Archive` and `Builder`. None is a prelude name.
 2. r[std-archive.tar.kind] `Kind` is an enum with `Debug` and `Eq` and the variants `File`, `Directory`, `Symlink(target: string)`, `HardLink(target: string)` and `Other(flag: u8)`. Type flags `0` and `7` are `File`, and `5` is `Directory`. Flag NUL is `Directory` for a name with a trailing `/` and `File` otherwise. `2` is `Symlink` and `1` is `HardLink`, each with the header's link name. Every other flag, a device, a FIFO or a sparse file among them, is `Other` with the flag's byte.
 3. r[std-archive.tar.header] `Header` is a struct with `Debug` and `Eq` and the public fields `name: string`, `kind: Kind`, `size: u64`, `mode: u32`, `modified: Timestamp`, `uid: u32` and `gid: u32`. `Header::new(name: string, kind: Kind, size: u64) -> Header` returns a header with mode `0o644` for a `File` and `0o755` otherwise, time 0 and owner 0.
 4. r[std-archive.tar.error] `TarError` is an `@error` enum with the variants `InvalidHeader(offset: u64)`, `UnexpectedEnd`, `InsecurePath(name: string)`, `SizeMismatch(name: string, expected: u64)`, `Io(error: IoError)` and `Fs(error: FsError)`, the last two converting from their errors. Their messages are `invalid tar header at byte {offset}`, `tar stream ends early`, ``entry `{name}` would be written outside the destination``, ``entry `{name}` body is not {expected} bytes``, and the wrapped error's.
@@ -91,5 +92,34 @@ fn install!(tarball: Path, dest: Path) -> Result[void, TarError] $ FsRead + FsWr
 > that unpacks safely on one host does so on all. Go's
 > reader checks names only under `GODEBUG=tarinsecurepath=0`, and only
 > names, not link targets.
+
+## Building
+
+```text
+use std.archive.tar.{Builder, Header, TarError}
+use std.fs.FsRead
+use std.io.Cursor
+use std.path.Path
+
+fn one_file!(name: string, body: List[u8]) -> Result[List[u8], TarError]:
+    let mut builder = Builder::new(Cursor::new([]))
+    let mut source = Cursor::new(body)
+    builder.append!(Header::new(name, .File, u64(body.len())), &mut source)?
+    .Ok(builder.finish!()?.into_inner())
+
+fn tree!(root: Path) -> Result[List[u8], TarError] $ FsRead:
+    let mut builder = Builder::new(Cursor::new([]))
+    builder.append_dir_all!("pkg", root)?
+    .Ok(builder.finish!()?.into_inner())
+```
+
+1. r[std-archive.tar.builder] `Builder[W < Write]` is a struct with private fields. `Builder::new(inner: W) -> Builder[W]` returns a builder that writes a tar stream into `inner`.
+2. r[std-archive.tar.append] `append![B < Read](&mut self, header: Header, body: &mut B) -> Result[void, TarError]` writes the header, then `header.size` bytes read from `body` for a `File` or an `Other` entry, padded with zeros to a block. Other kinds take no body.
+3. r[std-archive.tar.append.size] When `body` ends before `header.size` bytes, `append!` returns `.Err(.SizeMismatch(name, size))`. It reads no further than `header.size` bytes.
+4. r[std-archive.tar.append.ustar] The header is a ustar block, magic `ustar` and NUL, version `00`. A name longer than 100 bytes is split at a `/` into the 155-byte prefix and the 100-byte name when it can be, as Go splits it. Numbers are octal, and time is whole seconds, rounded toward the past.
+5. r[std-archive.tar.append.pax] A field ustar cannot hold is written as a PAX record in a type `x` entry before the block, as Go writes it. These are a name or link target that is not ASCII or does not fit, a time before 1970 or past 8^11 seconds, a size of 8 GiB or more, and an owner past `0o7777777`. The ustar field then holds 0 or nothing. `Archive` reads every such entry back as written.
+6. r[std-archive.tar.append-dir-all] `append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead` appends a `Directory` named `name` with a trailing `/`, unless `name` is empty or `.`, then each entry under `path`, depth first in name order as `list_dir!` lists them. Directory names end with `/`, files are streamed from `fs.open!`, and a symlink keeps its target. The provider's mode and time are kept when it reports them.
+7. r[std-archive.tar.finish] `finish!(self) -> Result[W, TarError]` writes the last padding and two zero blocks, flushes `inner`, and returns it.
+8. r[std-archive.tar.builder.cost] `append!` holds one chunk; a header, the first body chunk and the previous entry's padding go to `inner` in one `write!`, and each later chunk in one more.
 
 See also: [Compress](compress.md), [Filesystem](fs.md), [IO](io.md).

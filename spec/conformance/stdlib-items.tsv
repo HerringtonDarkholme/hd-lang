@@ -60,6 +60,7 @@ std.archive.tar.Kind	std/archive.md#tar
 std.archive.tar.Header	std/archive.md#tar
 std.archive.tar.TarError	std/archive.md#tar
 std.archive.tar.Archive	std/archive.md#tar
+std.archive.tar.Builder	std/archive.md#building
 std.task.Backoff	std/task.md#retry-with-backoff
 std.task.timeout	std/task.md#r-std-task.policy.timeout.builder
 std.task.TimedOut	std/task.md#timeout

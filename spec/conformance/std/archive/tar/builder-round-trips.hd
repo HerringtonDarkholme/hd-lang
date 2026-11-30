@@ -1,0 +1,115 @@
+# test: Builder writes ustar, with PAX records for what ustar cannot hold, and Archive reads every entry back as written; append_dir_all! archives a tree that unpack! restores
+# fixture-target: wasm32
+# Spec std Archive, Tar: std-archive.tar.builder, std-archive.tar.append, std-archive.tar.append.ustar,
+# std-archive.tar.append.pax, std-archive.tar.append.size, std-archive.tar.append-dir-all,
+# std-archive.tar.finish, std-archive.tar.header.
+use std.archive.tar.{Archive, Builder, Header, Kind, TarError}
+use std.fs
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.io.{Cursor, read_to_end}
+use std.path.Path
+use std.time.Timestamp
+
+fn text(count: usize) -> List[u8]:
+    [for i in 0..count => u8(97 + (i * 7 + i / 100) % 26)]
+
+fn build!(entries: List[(Header, List[u8])]) -> Result[List[u8], TarError]:
+    let mut builder = Builder::new(Cursor::new([]))
+    for (header, body) in entries:
+        let mut source = Cursor::new(body)
+        builder.append!(header, &mut source)?
+    .Ok(builder.finish!()?.into_inner())
+
+fn read_back!(bytes: List[u8]) -> List[(Header, List[u8])]:
+    let mut archive = Archive::new(Cursor::new(bytes))
+    let mut out: List[(Header, List[u8])] = []
+    while true:
+        match archive.next!():
+            .Some(found) =>
+                header := found.unwrap()
+                out.push((header, read_to_end!(&mut archive).unwrap()))
+            .None => break
+    out
+
+fn with_owner(header: Header, uid: u32, time: i64) -> Header:
+    let mut changed = header
+    changed.uid = uid
+    changed.gid = uid / 2
+    changed.modified = Timestamp::from_unix_milliseconds(time)
+    changed.mode = 0o600
+    changed
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("every entry reads back as written"):
+        long_path := "${"d".repeat(120)}/${"f".repeat(90)}.txt"
+        one_component := "n".repeat(200)
+        entries := [
+            (Header::new("small.txt", .File, 5), [104, 101, 108, 108, 111]),
+            (Header::new("dir/", .Directory, 0), []),
+            (Header::new("dir/big.bin", .File, 70000), text(70000)),
+            (Header::new("empty", .File, 0), []),
+            (Header::new(long_path, .File, 3), [1, 2, 3]),
+            (Header::new(one_component, .File, 1), [9]),
+            (Header::new("café/ü", .File, 2), [0, 255]),
+            (Header::new("link", .Symlink("small.txt"), 0), []),
+            (Header::new("far", .Symlink("t".repeat(150)), 0), []),
+            (Header::new("hard", .HardLink("small.txt"), 0), []),
+            (with_owner(Header::new("owned", .File, 0), 5000000, 1700000000123), []),
+            (with_owner(Header::new("past", .File, 0), 1, -86400000), []),
+            (with_owner(Header::new("future", .File, 0), 1, 9000000000000), []),
+        ]
+        bytes := build!(entries).unwrap()
+        assert_equal(bytes.len() % 512, 0, reason="whole blocks")
+        let mut expected = entries
+        # Times keep whole seconds.
+        expected[10]._0.modified = Timestamp::from_unix_milliseconds(1700000000000)
+        assert_equal(read_back!(bytes), expected)
+
+    it("a name that fits ustar takes no PAX record, and the stream ends with two zero blocks"):
+        bytes := build!([(Header::new("a.txt", .File, 1), [7])]).unwrap()
+        assert_equal(bytes.len(), 512 * 4, reason="header, body, two end blocks")
+        assert_equal(bytes[156], 48, reason="type flag 0")
+        assert_equal(bytes.slice(257, 263), [117, 115, 116, 97, 114, 0], reason="ustar magic")
+        long := build!([(Header::new("${"p".repeat(150)}/name", .File, 0), [])]).unwrap()
+        assert_equal(long.len(), 512 * 3, reason="a long name split into prefix and name")
+
+    it("a body shorter than its header's size is SizeMismatch"):
+        assert_equal(
+            build!([(Header::new("short", .File, 10), [1, 2, 3])]),
+            .Err(.SizeMismatch("short", 10)),
+        )
+
+    it("append_dir_all! archives a tree in name order and unpack! restores it"):
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            fs.create_dir_all!(Path("src/b/c")).unwrap()
+            fs.write_text!(Path("src/z.txt"), "last").unwrap()
+            fs.write_text!(Path("src/a.txt"), "first").unwrap()
+            fs.write_bytes!(Path("src/b/c/data"), text(100000)).unwrap()
+            fs.symlink!(Path("../a.txt"), Path("src/b/link")).unwrap()
+            let mut builder = Builder::new(Cursor::new([]))
+            builder.append_dir_all!("pkg", Path("src")).unwrap()
+            bytes := builder.finish!().unwrap().into_inner()
+            let names: List[string] = [for (header, _) in read_back!(bytes) => header.name]
+            assert_equal(
+                names,
+                [
+                    "pkg/",
+                    "pkg/a.txt",
+                    "pkg/b/",
+                    "pkg/b/c/",
+                    "pkg/b/c/data",
+                    "pkg/b/link",
+                    "pkg/z.txt",
+                ],
+            )
+            let mut archive = Archive::new(Cursor::new(bytes))
+            archive.unpack!(Path("out")).unwrap()
+            assert_equal(fs.read_text!(Path("out/pkg/z.txt")), .Ok("last"))
+            assert_equal(fs.read_bytes!(Path("out/pkg/b/c/data")), .Ok(text(100000)))
+            assert(
+                fs.read_link!(Path("out/pkg/b/link")) == .Ok(.Some(Path("../a.txt"))),
+                reason="the link",
+            )
