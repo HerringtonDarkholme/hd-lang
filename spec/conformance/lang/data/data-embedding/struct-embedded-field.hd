@@ -9,5 +9,5 @@ enum Unit:
 
 struct Pair:
     Vec2 # valid: an embedded struct
-    Unit # diagnostic: embedded-non-data
+    Unit # diagnostic: embedded-non-struct
     weight: f64

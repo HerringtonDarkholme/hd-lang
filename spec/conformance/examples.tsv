@@ -427,7 +427,7 @@ lang/06-control-flow.md	32	fragment	lang/data/matching-enums/enums.hd
 lang/06-control-flow.md	33	mixed	lang/control-flow/match-expressions/variant-pattern-missing-payload.hd|lang/control-flow/match-expressions/variant-pattern-unknown-field.hd
 lang/06-control-flow.md	34	complete	-
 lang/06-control-flow.md	35	fragment	lang/control-flow/match-expressions/data-pattern-colon-labels.hd
-lang/06-control-flow.md	36	mixed	lang/control-flow/match-expressions/data-pattern-unknown-field.hd|lang/control-flow/match-expressions/duplicate-data-pattern-field.hd
+lang/06-control-flow.md	36	mixed	lang/control-flow/match-expressions/data-pattern-unknown-field.hd|lang/control-flow/match-expressions/duplicate-pattern-field.hd
 lang/06-control-flow.md	37	complete	lang/control-flow/match-expressions/spread-patterns/spread-pattern.hd
 lang/06-control-flow.md	38	mixed	lang/control-flow/match-expressions/spread-patterns/spread-pattern-fixed-tuple.hd|lang/control-flow/match-expressions/spread-patterns/spread-pattern-required.hd|lang/control-flow/match-expressions/spread-patterns/spread-pattern-arity.hd
 lang/06-control-flow.md	39	complete	lang/control-flow/match-expressions/unit-pattern/unit-pattern-void-success.hd
@@ -544,7 +544,7 @@ lang/08-data-and-enums.md	16	complete	-
 lang/08-data-and-enums.md	17	fragment	lang/data/data-embedding/data-embedding.hd
 lang/08-data-and-enums.md	18	fragment	lang/data/data-embedding/data-embedding.hd
 lang/08-data-and-enums.md	19	mixed	lang/data/data-embedding/duplicate-generic-embedded-name.hd
-lang/08-data-and-enums.md	20	mixed	lang/data/data-embedding/embedded-non-data.hd|lang/data/data-embedding/embedded-collection-type.hd|lang/data/data-embedding/embedded-type-parameter.hd
+lang/08-data-and-enums.md	20	mixed	lang/data/data-embedding/embedded-non-struct.hd|lang/data/data-embedding/embedded-collection-type.hd|lang/data/data-embedding/embedded-type-parameter.hd
 lang/08-data-and-enums.md	21	error-fragment	lang/data/data-embedding/four-embedded-fields.hd
 lang/08-data-and-enums.md	22	mixed	lang/data/data-embedding/embedding-depth-four.hd
 lang/08-data-and-enums.md	23	mixed	lang/data/data-embedding/embedding-cycle-indirect.hd
@@ -1307,6 +1307,12 @@ std/serde.md	5	mixed	std/serde/map-keys/serde-regular-answers-per-type.hd
 std/serde.md	6	mixed	std/serde/standard-implementations/serde-map-key-not-implemented.hd
 std/sync.md	1	complete	-
 std/sync.md	2	complete	-
+std/sync.md	3	complete	-
+std/sync.md	4	complete	-
+std/sync.md	5	complete	-
+std/sync.md	6	complete	-
+std/sync.md	7	complete	-
+std/sync.md	8	complete	-
 std/thread.md	1	complete	-
 std/thread.md	2	complete	-
 std/thread.md	3	complete	-

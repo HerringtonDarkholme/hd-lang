@@ -11,7 +11,7 @@ error: main.hd:24:12: missing-let: ':=' binds one name; a pattern before it need
   fix (exact): bind the tuple pattern with `let`
     edit main.hd:24:5 342..342: "let "
     edit main.hd:24:12 349..351: "="
-error: main.hd:27:5: mutable-field-modifier: data fields express mutable access in their type rather than with a field modifier
+error: main.hd:27:5: mutable-field-modifier: struct fields express mutable access in their type rather than with a field modifier
 error: main.hd:30:5: mutable-field-modifier: an embedded field takes no 'mut': access to an embedded part follows its container
 error: main.hd:33:25: argument-order: positional arguments must precede named arguments
 error: main.hd:37:17: pattern-order: positional patterns must precede named patterns

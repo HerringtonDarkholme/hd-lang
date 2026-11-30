@@ -1024,13 +1024,21 @@ fn address_globals(
     previous: Option<&Session>,
 ) -> StageResult<()> {
     // The bindings a place writes: a store, a change in place or a `&mut`,
-    // through the binding or a read of it.
+    // through the binding or a read of it. An init's store of a whole
+    // binding is no such write: it runs before any reference to the
+    // binding exists, which is the binding's own init or a later one
+    // (`ref.excl.alias.global`). So an immutable binding is never an
+    // object, and threads that lend it, as every `std.sync` global, take
+    // no loan on it (#2503): a loan's count is a plain add on the slot's
+    // header, which threads would race on.
+    let inits: hd_base::HashSet<Hash128> = input.collected.inits.iter().copied().collect();
     let mut written = hd_base::HashSet::default();
     let mut storage = hd_base::HashMap::default();
     for id in input.order {
         let Some(b) = (input.body)(*id) else {
             continue;
         };
+        let init = (input.collected.table.key.get(id.idx())).is_some_and(|k| inits.contains(k));
         let roots = storage
             .entry(std::ptr::from_ref(b))
             .or_insert_with(|| emit::StorageRoots::new(b));
@@ -1041,6 +1049,10 @@ fn address_globals(
                 _ => false,
             };
             if let Some(p) = write.then(|| b.decode_place(b.data[i][0])).flatten()
+                && !(init
+                    && b.tags[i] == hd_tir::ir::Tag::Store
+                    && p.proj.is_empty()
+                    && matches!(p.root, hd_tir::ir::PlaceRoot::Global(..)))
                 && let Some((def, _)) = emit::global_root(roots, &p)
             {
                 written.insert(input.env.path_hash(def));

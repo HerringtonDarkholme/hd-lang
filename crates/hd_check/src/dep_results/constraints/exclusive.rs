@@ -535,10 +535,7 @@ impl Gen<'_, '_> {
         for (i, &u) in users.iter().enumerate() {
             let [a, d] = b.data[i];
             let (u, calls) = (u as usize, |t: Option<&Tag>| {
-                matches!(
-                    t,
-                    Some(Tag::Call | Tag::CallDyn | Tag::CallValue | Tag::Await)
-                )
+                matches!(t, Some(Tag::Call | Tag::CallValue | Tag::Await))
             });
             // The place, where it is written, and whether through a `&mut`.
             let (word, at, through) = match b.tags[i] {
@@ -712,10 +709,7 @@ impl Gen<'_, '_> {
     pub(super) fn call_loans(&mut self) {
         let b = self.s.b;
         for c in 0..b.tags.len() {
-            if !matches!(
-                b.tags[c],
-                Tag::Call | Tag::CallDyn | Tag::CallValue | Tag::Await
-            ) {
+            if !matches!(b.tags[c], Tag::Call | Tag::CallValue | Tag::Await) {
                 continue;
             }
             let mut args = Vec::new();
@@ -972,11 +966,7 @@ impl Gen<'_, '_> {
         };
         for c in 0..b.tags.len() {
             let receiver = elem_receiver(b, c);
-            if !(receiver.is_some()
-                || matches!(
-                    b.tags[c],
-                    Tag::Call | Tag::CallDyn | Tag::CallValue | Tag::Await
-                ))
+            if !(receiver.is_some() || matches!(b.tags[c], Tag::Call | Tag::CallValue | Tag::Await))
                 || b.syn[c] == NodeIdx::NONE
             {
                 continue;
@@ -1635,9 +1625,7 @@ impl Order<'_, '_, '_> {
         let (bx, by) = (cx[j - 1], cy[k - 1]);
         let b = self.b;
         match b.tags[lca as usize] {
-            Tag::If | Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => {
-                bx != by
-            }
+            Tag::If | Tag::SwitchTag | Tag::SwitchInt => bx != by,
             // A match's first block decides, and its arms follow it.
             Tag::Match => {
                 let first = b.record(b.data[lca as usize][1]).first().copied();
@@ -1662,10 +1650,8 @@ impl Order<'_, '_, '_> {
                         .skip(self.t.pos[c as usize] as usize + 1)
                         .any(|&s| {
                             let tag = b.tags.get(s as usize);
-                            matches!(
-                                tag,
-                                Some(Tag::Return | Tag::Continue | Tag::Call | Tag::CallDyn)
-                            ) && b.ty[s as usize] == Ty::NEVER
+                            matches!(tag, Some(Tag::Return | Tag::Continue | Tag::Call))
+                                && b.ty[s as usize] == Ty::NEVER
                         })
             })
     }

@@ -224,9 +224,10 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
                     let start = instance
                         .get_typed_func::<(i32, i32), ()>(&mut store, "hd.thread")
                         .map_err(|e| format!("{e:#}"))?;
-                    Ok((store, start))
+                    let held = instance.get_global(&mut store, "hd.held_locks");
+                    Ok((store, start, held))
                 });
-            let Ok((mut store, start)) = run else {
+            let Ok((mut store, start, held)) = run else {
                 // ruled out: the parent stopped waiting only when it ended.
                 let _ = tx.send(false);
                 return;
@@ -234,7 +235,16 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
             let _ = tx.send(true);
             // ruled out: a block is a heap address, below 2^32.
             let block = i32::try_from(block).unwrap_or_default();
-            if start.call(&mut store, (block, 0)).is_err() {
+            if let Err(error) = start.call(&mut store, (block, 0)) {
+                // `module.rt.thread.stop.held`: a thread that stops while it
+                // holds a lock stops every instance, with its report and
+                // the panic status, so no waiter on the lock hangs.
+                if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
+                    let host = store.data_mut();
+                    crate::instance::report_stop(host, &error);
+                    host.flush();
+                    std::process::exit(3);
+                }
                 // ruled out: a trap here leaves its waiters as they were.
                 let _ = start.call(&mut store, (block, 2));
             }

@@ -442,7 +442,7 @@ place while this one waits, and each point has a cancel block.
 
 ### Providers
 
-`With`, `ProviderGet`, `ContextNew`, `ContextFor`. A provider of a key
+`With`, `ProviderGet`, `ContextNew`. A provider of a key
 whose trait has a `&self` method is a trait value reference;
 `$.use(Mailer)` is `ProviderGet` then `Coerce ProviderAsRef`. A method
 call through it reads the trait value through the reference,

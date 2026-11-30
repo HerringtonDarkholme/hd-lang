@@ -5087,10 +5087,11 @@ impl Ck<'_, '_> {
 
     /// The bounds of the impl that supplies a selected inherent method,
     /// at the call `n` (`names.method-lookup.inherent.bounds`). Lookup
-    /// proved each bound whose type it knew, so only a bound on a type
-    /// that still holds inference variables is required here, and it waits
-    /// for the end of the body: in `[1.5, 0.5].sorted()` the element class
-    /// settles to `f64` only then, and fails `impl[T < Ord] List[T]`.
+    /// may leave a bound open before the call's arguments settle its type.
+    /// Require every selected impl bound after argument inference: a type
+    /// resolved by those arguments was not necessarily proved by lookup.
+    /// Goals still open wait for the end of the body, as in
+    /// `[1.5, 0.5].sorted()` settling to `f64` against `impl[T < Ord] List[T]`.
     pub(crate) fn impl_bounds_of(
         &mut self,
         impl_def: DefId,
@@ -5108,9 +5109,6 @@ impl Ck<'_, '_> {
                 continue;
             }
             let arg = self.infer.resolve(pool, arg);
-            if !pool.has_infer(arg) {
-                continue;
-            }
             let traits = g
                 .bounds
                 .iter()
@@ -5524,16 +5522,47 @@ impl Ck<'_, '_> {
                     self.infer.rollback(snap);
                     return None;
                 }
-                found = Some(format!(
+                let mut msg = format!(
                     "the method `{name}` of {} needs {} to satisfy {}",
                     self.show(t),
                     self.show(ty),
                     self.show(bound)
-                ));
+                );
+                if let Some(&hd_types::TyData::TraitValue { def, .. }) = Some(&pool.get(bound)) {
+                    msg.push_str(&self.marker_part(def, ty));
+                }
+                found = Some(msg);
             }
             self.infer.rollback(snap);
         }
         found
+    }
+
+    /// The note naming the field of `ty` that lacks the thread marker
+    /// `trait_` (`module.marker.unsatisfied.part`), or nothing.
+    pub(crate) fn marker_part(&mut self, trait_: DefId, ty: Ty) -> String {
+        let cx = self.cx;
+        let ty = self.resolved(self.infer.resolve(self.pool(), ty));
+        for (name, field) in
+            crate::marker_part::fields(&cx.names, cx.lookup, self.pool(), trait_, ty)
+        {
+            let tref = TraitRef {
+                trait_,
+                self_ty: field,
+                args: hd_types::TyList::EMPTY,
+            };
+            if matches!(self.solve(tref), Ok(Answer::Fails(_))) {
+                let shown = self.show(field);
+                return crate::marker_part::note(
+                    &cx.names,
+                    self.pool(),
+                    trait_,
+                    (&name, field),
+                    &shown,
+                );
+            }
+        }
+        crate::marker_part::leaf(&cx.names, self.pool(), trait_, ty).to_owned()
     }
 
     fn inherent_where(

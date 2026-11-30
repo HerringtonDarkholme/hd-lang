@@ -2719,7 +2719,7 @@ impl Em<'_, '_, '_> {
                 self.f.op(Instruction::Br(d));
             }
             Tag::SwitchTag if self.switch_to_arms(i, a)? => {}
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar => {
+            Tag::SwitchTag | Tag::SwitchInt => {
                 // Explicit cases precede one default. Scalar switches
                 // currently have one case; enum decisions can have many.
                 let r = self.rec(bw);
@@ -2879,9 +2879,8 @@ impl Em<'_, '_, '_> {
                 self.close();
             }
             tag => {
-                // ruled out: checked TIR has no Hole/Poison, CallDyn,
-                // CallHost, ContextFor, FlagSet/FlagClear or SwitchStr
-                // producer. items excludes structural Block instructions;
+                // ruled out: checked TIR has no Hole/Poison or remaining
+                // FlagSet/FlagClear producer. items excludes structural Block instructions;
                 // lower a block through its owner even if passed directly.
                 // CopyStruct expands before ownership: checked updates target
                 // structs and aggregate sources are instruction values, while
@@ -3857,6 +3856,15 @@ impl Em<'_, '_, '_> {
                 self.f.i32(i32::from(self.m.threads));
                 self.store(i)
             }
+            // `module.rt.thread.held`: the instance's held-locks word, a
+            // Wasm global of its own that the host reads at a stop.
+            "held_locks_add" => {
+                self.f.global_get(crate::module::Global::HeldLocks);
+                self.push(args[0])?;
+                self.f.op(I::I32Add);
+                self.f.global_set(crate::module::Global::HeldLocks);
+                Ok(())
+            }
             // `module.rt.thread.running`: a host leaf frame (`task.rs`)
             // whose `hd:rt` `thread_watch` waits, off this thread, for the
             // state word of the block, its fifth, to change from `seen`.
@@ -4162,6 +4170,19 @@ impl Em<'_, '_, '_> {
             "mem_atomic_add_u32" => I::I32AtomicRmwAdd(mem(HEAP, 0, 2)),
             "mem_atomic_sub_u32" => I::I32AtomicRmwSub(mem(HEAP, 0, 2)),
             "mem_atomic_cmpxchg_u32" => I::I32AtomicRmwCmpxchg(mem(HEAP, 0, 2)),
+            "mem_atomic_swap_u32" => I::I32AtomicRmwXchg(mem(HEAP, 0, 2)),
+            "mem_atomic_and_u32" => I::I32AtomicRmwAnd(mem(HEAP, 0, 2)),
+            "mem_atomic_or_u32" => I::I32AtomicRmwOr(mem(HEAP, 0, 2)),
+            "mem_atomic_xor_u32" => I::I32AtomicRmwXor(mem(HEAP, 0, 2)),
+            "mem_atomic_load_u64" => I::I64AtomicLoad(mem(HEAP, 0, 3)),
+            "mem_atomic_store_u64" => I::I64AtomicStore(mem(HEAP, 0, 3)),
+            "mem_atomic_add_u64" => I::I64AtomicRmwAdd(mem(HEAP, 0, 3)),
+            "mem_atomic_sub_u64" => I::I64AtomicRmwSub(mem(HEAP, 0, 3)),
+            "mem_atomic_cmpxchg_u64" => I::I64AtomicRmwCmpxchg(mem(HEAP, 0, 3)),
+            "mem_atomic_swap_u64" => I::I64AtomicRmwXchg(mem(HEAP, 0, 3)),
+            "mem_atomic_and_u64" => I::I64AtomicRmwAnd(mem(HEAP, 0, 3)),
+            "mem_atomic_or_u64" => I::I64AtomicRmwOr(mem(HEAP, 0, 3)),
+            "mem_atomic_xor_u64" => I::I64AtomicRmwXor(mem(HEAP, 0, 3)),
             "mem_atomic_fence" => I::AtomicFence,
             // `module.rt.memory.atomic.wait`: a wait traps on a heap no
             // thread shares, and a notify there wakes none.

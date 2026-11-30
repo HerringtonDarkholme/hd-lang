@@ -719,6 +719,33 @@ impl KnownItems {
     }
 }
 
+/// The sealed traits of std modules that are no language prerequisite
+/// (`trait.sealed.atomic-value`), by module and name. A known item's
+/// module is checked for every program ([`item_modules`]), so these are
+/// matched by path where an implementation is lowered instead: one
+/// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
+/// program that does not use it.
+pub const SEALED_BY_PATH: &[(&str, &str)] =
+    &[("std.sync", "AtomicValue"), ("std.sync", "AtomicInt")];
+
+impl KnownItems {
+    /// Whether `d` is sealed: a known sealed trait, or one of
+    /// [`SEALED_BY_PATH`].
+    #[must_use]
+    pub fn is_sealed_trait(&self, paths: &PathTable, d: DefId) -> bool {
+        self.is_sealed(d)
+            || SEALED_BY_PATH.iter().any(|&(m, n)| {
+                let mut segs = m.split('.');
+                let mut at = paths.find(PathId::NONE, PathKind::Package, segs.next().unwrap_or(""));
+                for s in segs {
+                    at = at.and_then(|p| paths.find(p, PathKind::Module, s));
+                }
+                at.and_then(|m| paths.find(m, PathKind::Item, n))
+                    .is_some_and(|p| p.raw() == d.raw())
+            })
+    }
+}
+
 /// The prelude (spec/lang/10-modules.md#prelude) as fixed uses: origin
 /// module and names. `lib/std/prelude.hd` re-exports exactly these; a test
 /// checks the two agree. The `std.testing` row is test code only.

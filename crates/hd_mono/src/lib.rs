@@ -4005,7 +4005,6 @@ pub fn default_needs_bracket(body: &Body) -> bool {
     (0..body.len()).any(|i| match body.tags[i] {
         Tag::Call
         | Tag::CallValue
-        | Tag::CallDyn
         | Tag::DefaultCall
         | Tag::Await
         | Tag::AwaitValue

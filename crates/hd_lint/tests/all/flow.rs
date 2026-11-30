@@ -1,8 +1,9 @@
 use hd_cache::MemoryStore;
+use hd_diag::Code;
 use hd_driver::{
     Executor, Goal, Host, NoClock, Output, Packages, build_packages, build_packages_with_analysis,
 };
-use hd_lint::{ANALYZER, Level, Policy, UNSIGNED_COMPARISON, UNUSED_BINDING};
+use hd_lint::{ANALYZER, Level, Policy};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -31,8 +32,12 @@ fn checked(source: &str, store: &MemoryStore, collect: bool, executor: Executor)
 
 fn policy() -> Policy {
     let mut policy = Policy::default();
-    policy.set(UNUSED_BINDING, Level::Allow).unwrap();
-    policy.set(UNSIGNED_COMPARISON, Level::Allow).unwrap();
+    policy
+        .set(Code::UnusedLocalBinding.as_str(), Level::Allow)
+        .unwrap();
+    policy
+        .set(Code::UnsignedComparisonAlways.as_str(), Level::Allow)
+        .unwrap();
     policy
 }
 

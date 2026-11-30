@@ -1,0 +1,69 @@
+# test: each Atomic method of each value type returns the value before and writes its result, wrapping an integer and keeping a 32-bit value apart from the cell's other half
+# Spec std/sync: std-sync.atomic.new, std-sync.atomic.load, std-sync.atomic.store, std-sync.atomic.swap, std-sync.atomic.compare-exchange, std-sync.atomic.bits, std-sync.atomic.add, std-sync.atomic.max, std-sync.atomic.into-inner, std-sync.ordering.
+# expect-stdout: i32 -1 2 -7 10 12 -4 ok err 5
+# expect-stdout: u32 4294967295 0 wraps 4294967295
+# expect-stdout: i64 -9223372036854775808 9223372036854775807
+# expect-stdout: u64 4294967296 4294967294 18446744073709551615
+# expect-stdout: usize 3 7 1
+# expect-stdout: bool false true false false true
+use std.sync.Atomic
+
+fn signed() -> void $ Console:
+    a := Atomic::[i32]::new(-1)
+    x := a.fetch_add(3, .Relaxed)
+    y := a.load(.Acquire)
+    a.store(-7, .Release)
+    z := a.swap(10, .AcqRel)
+    m := a.fetch_max(12, .SeqCst)
+    n := a.fetch_min(-4, .SeqCst)
+    low := a.load(.SeqCst)
+    first := if a.compare_exchange(-4, 5, .SeqCst, .Relaxed).is_ok(): "ok" else: "err"
+    second := match a.compare_exchange(-4, 6, .AcqRel, .Acquire):
+        .Ok(_) => "ok"
+        .Err(found) =>
+            if found == 5: "err" else: "wrong"
+    println("i32 $x $y $z $m $n $low $first $second ${a.into_inner()}")
+
+fn unsigned() -> void $ Console:
+    a := Atomic::[u32]::new(0)
+    before := a.fetch_sub(1, .Relaxed)
+    top := a.load(.Relaxed)
+    after := a.fetch_add(1, .Relaxed)
+    wrapped := if a.load(.Relaxed) == 0: "wraps" else: "stays"
+    println("u32 $top $before $wrapped ${after}")
+
+fn wide() -> void $ Console:
+    s := Atomic::[i64]::new(9223372036854775807)
+    _ := s.fetch_add(1, .Relaxed)
+    low := s.load(.Relaxed)
+    _ := s.fetch_sub(1, .Relaxed)
+    println("i64 $low ${s.into_inner()}")
+    u := Atomic::[u64]::new(4294967295)
+    _ := u.fetch_add(1, .Relaxed)
+    carried := u.load(.Relaxed)
+    _ := u.fetch_sub(2, .Relaxed)
+    kept := u.load(.Relaxed)
+    _ := u.fetch_xor(18446744073709551615 ^ kept, .Relaxed)
+    println("u64 $carried $kept ${u.into_inner()}")
+
+fn sizes() -> void $ Console:
+    a := Atomic::[usize]::new(3)
+    before := a.fetch_or(4, .Relaxed)
+    both := a.fetch_and(1, .Relaxed)
+    println("usize $before $both ${a.into_inner()}")
+
+fn flags() -> void $ Console:
+    b := Atomic::new(false)
+    first := b.fetch_or(true, .SeqCst)
+    second := b.fetch_xor(true, .SeqCst)
+    third := b.fetch_and(true, .SeqCst)
+    now := b.load(.SeqCst)
+    swapped := b.swap(true, .SeqCst)
+    println("bool $first $second $third $now ${b.into_inner() && !swapped}")
+
+pub fn main() -> void $ Console:
+    signed()
+    unsigned()
+    wide()
+    sizes()
+    flags()

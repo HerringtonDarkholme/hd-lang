@@ -274,7 +274,7 @@ fn value_place(b: &mut Body, v: u32) -> u32 {
 pub(crate) fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(), String> {
     for (i, &tag) in b.tags.iter().enumerate() {
         match tag {
-            Tag::CallDyn | Tag::ContextFor | Tag::Hole | Tag::Poison => {
+            Tag::Hole | Tag::Poison => {
                 return Err(format!("`{}` at %{i}", tag.name()));
             }
             Tag::Drop | Tag::IsUnique | Tag::FlagSet | Tag::FlagClear => {

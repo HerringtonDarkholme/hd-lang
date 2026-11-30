@@ -470,7 +470,7 @@ impl SyntaxKind {
     }
 }
 
-/// Any named declaration: function, data, enum, trait, type, or impl.
+/// Any named declaration: function, struct, enum, trait, type, or impl.
 #[derive(Clone, Copy)]
 pub struct Decl<'t>(NodeRef<'t>);
 

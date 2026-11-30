@@ -283,10 +283,7 @@ fn accesses(
             _ => {}
         }
         let target = cx.call(id, iu);
-        let is_call = matches!(
-            b.tags[i],
-            Tag::Call | Tag::CallDyn | Tag::CallValue | Tag::DefaultCall
-        );
+        let is_call = matches!(b.tags[i], Tag::Call | Tag::CallValue | Tag::DefaultCall);
         if is_call || target.as_ref().is_some_and(|c| c.default) {
             match target.and_then(|c| c.callees) {
                 Some(edges) => {

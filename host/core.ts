@@ -939,7 +939,7 @@ export const httpSettings = (result: Dynamic): DynamicRecord => {
 
 // The stable name of each setting a request changes from the host default,
 // in a fixed order (std-http.settings.unsupported-name).
-export const changedSettings = (settings: Dynamic): string[] =>
+const changedSettings = (settings: Dynamic): string[] =>
   (
     [
       ["resolver", settings?.dnsServers != null],

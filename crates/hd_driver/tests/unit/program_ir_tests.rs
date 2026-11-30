@@ -2,12 +2,12 @@
 use hd_driver::testing::{body_index, checked_entry};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
-use hd_types::{InternPool, Ty, TyList};
+use hd_types::{InternPool, Ty};
 
 use crate::support::warm_std_store;
 use hd_base::PathId;
 use hd_driver::*;
-use hd_tir::ir::{Body, BodyKind, Callee, Providers, Ref, Tag, TirBuilder, u32_of};
+use hd_tir::ir::{Body, BodyKind, Providers, Ref, Tag, TirBuilder, u32_of};
 
 const SOURCE: &str = include_str!("../cases/functions/shared-closure-records.hd");
 
@@ -213,37 +213,11 @@ fn call_records_preserve_program_arguments_across_provider_forms_and_bad_headers
     assert!(body.call_args(body.len()).is_empty());
     assert!(!body.set_call_providers(body.len(), Providers::None));
 
-    // Negative wire/record cases start with the real call's operands.
-    let mut host = body.clone();
-    host.tags[call] = Tag::CallHost;
-    host.data[call][1] = record(&mut host, &args);
-    assert_eq!(host.call_args(call), args);
-    assert!(
-        hd_tir::ir::verify_checked(&host)
-            .iter()
-            .any(|e| e.invariant == 9)
-    );
-
-    let target = match Callee::from_words(body.record(body.data[call][0])).expect("real callee") {
-        Callee::Item { def, .. } => def.raw(),
-        Callee::TraitMethod { .. } => panic!("program uses an item call"),
-    };
-    let mut dynamic = body.clone();
-    dynamic.tags[call] = Tag::CallDyn;
-    let mut words = vec![target, TyList::EMPTY.0, 0];
-    words.extend_from_slice(&args);
-    words.extend_from_slice(&[0, 0, 0]);
-    dynamic.data[call][1] = record(&mut dynamic, &words);
-    assert_eq!(dynamic.call_args(call), args);
-    let lists = std::cell::Cell::new(0);
-    hd_tir::ir::map_body_types(&mut dynamic, &|t| t, &|list| {
-        lists.set(lists.get() + 1);
-        list
-    });
-    assert!(lists.get() > 0);
-    for words in [&[0, 0, 0][..], &[target, 0, u32::MAX, 0, 0, 0][..]] {
-        dynamic.data[call][1] = record(&mut dynamic, words);
-        assert!(dynamic.call_args(call).is_empty());
+    // Malformed records of the same live call have no writable footer.
+    for words in [&[][..], &[0, 0][..]] {
+        body.data[call][1] = record(&mut body, words);
+        assert!(body.call_args(call).is_empty());
+        assert!(!body.set_call_providers(call, Providers::None));
     }
 }
 

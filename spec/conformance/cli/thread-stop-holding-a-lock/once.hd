@@ -1,0 +1,25 @@
+use std.sync.{Atomic, OnceLock}
+use std.thread.{Scope, scope}
+
+LIMIT := OnceLock::[u64]::new()
+STARTED := Atomic::[bool]::new(false)
+
+fn make() -> u64:
+    STARTED.store(true, .Release)
+    while STARTED.load(.Acquire):
+        panic("stopped inside init")
+    1
+
+fn wait_for_it() -> u64:
+    while !STARTED.load(.Acquire):
+        pass
+    *LIMIT.get_or_init(fn() -> u64: 2)
+
+pub fn main() -> void $ Console:
+    println("start")
+    total := scope(fn(s: &mut Scope) -> u64:
+        waiter := s.spawn(fn() -> u64: wait_for_it())
+        maker := s.spawn(fn() -> u64: *LIMIT.get_or_init(fn() -> u64: make()))
+        waiter.join() + maker.join()
+    )
+    println("unreachable $total")

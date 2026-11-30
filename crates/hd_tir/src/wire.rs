@@ -224,10 +224,7 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
                 id(IdWord::Ty(a as usize + 1 + 2 * k));
             }
         }
-        Tag::CallDyn => {
-            id(IdWord::Def(b.data[i][1] as usize + 1));
-            id(IdWord::List(b.data[i][1] as usize + 2));
-        }
+
         Tag::DefaultCall => {
             id(IdWord::Def(a as usize + 1));
             id(IdWord::List(a as usize + 2));
@@ -265,7 +262,6 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::LoanClose
         | Tag::OwnLoans => {}
         Tag::Prim
-        | Tag::CallHost
         | Tag::CallValue
         | Tag::AwaitValue
         | Tag::AwaitAll
@@ -293,8 +289,6 @@ fn tag_ids(b: &Body, i: usize, f: &mut dyn FnMut(Reach)) -> StageResult<()> {
         | Tag::Match
         | Tag::SwitchTag
         | Tag::SwitchInt
-        | Tag::SwitchChar
-        | Tag::SwitchStr
         | Tag::Guard
         | Tag::ToArm
         | Tag::Unreachable
@@ -917,7 +911,7 @@ pub fn read_body(
     b.phase = Phase::from_u8(r.u8())?;
     b.tags = col(&mut r)
         .into_iter()
-        .map(|x| Tag::ALL.get(x as usize).copied())
+        .map(Tag::from_u32)
         .collect::<Option<_>>()?;
     let data = col(&mut r);
     b.data = data

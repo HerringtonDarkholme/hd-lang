@@ -1,0 +1,14 @@
+# test: inferred Atomic constructors accept every AtomicValue and a bounded generic
+# Spec std/sync: std-sync.atomic.values, std-sync.atomic.new.
+use std.sync.{Atomic, AtomicValue}
+
+fn accepted() -> void:
+    _ := Atomic::new(true)
+    _ := Atomic::new(1i32)
+    _ := Atomic::new(1u32)
+    _ := Atomic::new(1i64)
+    _ := Atomic::new(1u64)
+    _ := Atomic::new(1usize)
+
+fn bounded[T < AtomicValue](value: T) -> Atomic[T]:
+    Atomic::new(value)

@@ -1841,7 +1841,7 @@ impl Parser<'_> {
                     // grammar: the copy-update spread comes first.
                     self.error(
                         Code::SyntaxError,
-                        "the copy-update spread '...base' comes first in a data expression",
+                        "the copy-update spread '...base' comes first in a struct expression",
                     );
                 }
                 let spread = self.start();
@@ -1850,7 +1850,7 @@ impl Parser<'_> {
                 self.complete(spread, SyntaxKind::SpreadExpr);
             } else {
                 let field = self.start();
-                self.expect_name("a data field name");
+                self.expect_name("a struct field name");
                 if self.eat(TokenKind::Colon) {
                     self.expr(Ctx::Expr);
                 }

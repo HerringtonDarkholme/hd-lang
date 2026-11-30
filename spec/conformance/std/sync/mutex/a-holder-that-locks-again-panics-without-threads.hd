@@ -1,0 +1,11 @@
+# test: in a program that starts no thread, the holder of a Mutex that locks it again panics
+# Spec std/sync: std-sync.mutex.reentry.
+use std.sync.Mutex
+
+pub fn main() -> void $ Console:
+    count := Mutex::new(0u32)
+    total := count.lock(fn(n: &mut u32) -> u32:
+        *n += 1
+        count.lock(fn(m: &mut u32) -> u32: *m) # panic: borrow-conflict
+    )
+    println("unreachable $total")

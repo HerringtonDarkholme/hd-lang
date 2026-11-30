@@ -343,7 +343,7 @@ def audit_own(text, emit):
                 used = uses.get(n, [])
                 if rest.startswith("copy") and used:
                     tags = [t for _, t in used]
-                    if "Drop" in tags and all(t in ("Drop", "Call", "CallValue", "CallDyn") for t in tags):
+                    if "Drop" in tags and all(t in ("Drop", "Call", "CallValue") for t in tags):
                         emit("ir-copy-only-lends", func, f"%{n} {rest[:60]}")
                 # The body's last value is its result, a use the dump doesn't print.
                 if not used and not rest.startswith("borrow") and n != order[-1]:

@@ -356,7 +356,7 @@ fn crlf_lines(source: &[u8], tokens: &TokenBuf) -> Vec<u8> {
     out
 }
 
-/// The starts of the lines that begin a `data`, `enum`, `trait`, `impl`
+/// The starts of the lines that begin a `struct`, `enum`, `trait`, `impl`
 /// or `type` declaration, in order.
 fn decl_line_starts(tokens: &TokenBuf) -> Vec<u32> {
     let mut out = Vec::new();
@@ -384,7 +384,7 @@ fn decl_line_starts(tokens: &TokenBuf) -> Vec<u32> {
 /// The api text hash (`crates/hd_syntax/DESIGN.md` §4.5): every token,
 /// with a marker per logical line and per indentation change, except
 /// function bodies, `tests:` blocks and top-level statements. A body or
-/// statement that declares a local `data`, `enum`, `trait`, `impl` or
+/// statement that declares a local `struct`, `enum`, `trait`, `impl` or
 /// `type` stays.
 fn api_hash(
     source: &str,

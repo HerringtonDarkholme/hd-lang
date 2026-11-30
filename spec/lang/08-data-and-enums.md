@@ -59,7 +59,7 @@ enum Unit:
 
 struct Pair:
     Vec2          # valid: an embedded struct
-    Unit          # error: embedded-non-data
+    Unit          # error: embedded-non-struct
     weight: f64
 
 struct Chain:
@@ -342,7 +342,7 @@ post := Post {
 ### Embedded Field Names
 
 1. r[data.embed.member] A bare type-name member embeds another struct, possibly with type arguments. The embedded field's name, and its key in a struct literal, is the type's final name without type arguments: `Box[T]` is the field `Box`.
-2. r[data.struct.embed.struct-only] A struct's embedded field must name a struct, a generic struct such as `Box[T]`, or a transparent alias that resolves to one. Embedding any other type is an error. That covers an enum, a newtype, a trait value type, `Any`, a builtin or collection type, a function type, and a type parameter. Error: `embedded-non-data`.
+2. r[data.struct.embed.struct-only] A struct's embedded field must name a struct, a generic struct such as `Box[T]`, or a transparent alias that resolves to one. Embedding any other type is an error. That covers an enum, a newtype, a trait value type, `Any`, a builtin or collection type, a function type, and a type parameter. Error: `embedded-non-struct`.
 3. r[data.embed.unique] The name must be unique among the outer struct's fields. A duplicate name that involves an embedded field is an error. Error: `duplicate-embedded-field`.
 
 ```text
@@ -359,9 +359,9 @@ enum JobStatus:
     Queued
 
 struct Holder[T]:
-    JobStatus  # error: embedded-non-data
-    List[i32]  # error: embedded-non-data
-    T          # error: embedded-non-data
+    JobStatus  # error: embedded-non-struct
+    List[i32]  # error: embedded-non-struct
+    T          # error: embedded-non-struct
 ```
 
 ### Embedding Limits
@@ -680,8 +680,8 @@ enum HttpStatus(code: i32, phrase: string, retryable: bool = false):
 12. r[data.shared.no-payload] The variant's payload parameters are not in scope in its constructor expression.
 13. r[data.shared.not-stored] Shared data is stored once per variant and never in an enum value, so it adds nothing to a value's size.
 14. r[data.shared.generic-copy] A generic enum's shared data has one copy per variant of the declaration, not one per instantiation: `Tagged[i32].A` and `Tagged[string].A` read the same copy.
-15. r[data.shared.type-parameter] A shared parameter whose type names a type parameter of the enum is an error, because one copy has no single type. Error: `shared-data-type-parameter`.
-16. r[data.shared.lifetime] A shared parameter whose type names a lifetime parameter of the enum is an error, as one naming a type parameter is. Shared data initializes at module start, so it never holds a reference to a local. Error: `shared-data-type-parameter`.
+15. r[data.shared.type-parameter] A shared parameter whose type names a type parameter of the enum is an error, because one copy has no single type. Error: `shared-enum-parameter`.
+16. r[data.shared.lifetime] A shared parameter whose type names a lifetime parameter of the enum is an error, as one naming a type parameter is. Shared data initializes at module start, so it never holds a reference to a local. Error: `shared-enum-parameter`.
 17. r[data.shared.type-parameter-scope] The enum's type parameters are not in scope in a variant's constructor expression or in a shared parameter's default. A use of one is an error. Error: `unknown-name`.
 
 > **Why.** Shared data describes a variant, like a Java or Kotlin enum

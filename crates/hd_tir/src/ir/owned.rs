@@ -1475,7 +1475,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             Tag::Call => {
                 super::Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| own.may_write(&c))
             }
-            Tag::CallValue | Tag::CallDyn | Tag::CallHost | Tag::DefaultCall | Tag::Hook => true,
+            Tag::CallValue | Tag::DefaultCall | Tag::Hook => true,
             Tag::Intrinsic => {
                 super::IntrinsicOp::from_u32(b.data[i][0]) == Some(super::IntrinsicOp::Item)
             }

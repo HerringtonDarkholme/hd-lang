@@ -1,0 +1,44 @@
+# test: three threads call get_or_init on an empty top-level OnceLock, one init runs, all see its value, and a later set gives its value back
+# Spec std/sync: std-sync.once.new, std-sync.once.get, std-sync.once.set, std-sync.once.get-or-init, std-sync.once.send, std-sync.once.into-inner.
+# expect-stdout: before true
+# expect-stdout: total 126 calls 1 kept 7 42
+# expect-stdout: name ann true true
+# expect-stdout: inner 5 empty true
+use std.sync.{Atomic, OnceLock}
+use std.thread.{Scope, scope}
+
+LIMIT := OnceLock::[u64]::new()
+CALLS := Atomic::[u32]::new(0)
+NAME := OnceLock::[string]::new()
+
+fn limit() -> u64:
+    *LIMIT.get_or_init(fn() -> u64:
+        _ := CALLS.fetch_add(1, .Relaxed)
+        42
+    )
+
+fn work() -> u64:
+    scope(fn(s: &mut Scope) -> u64:
+        a := s.spawn(fn() -> u64: limit())
+        b := s.spawn(fn() -> u64: limit())
+        c := s.spawn(fn() -> u64: limit())
+        a.join() + b.join() + c.join()
+    )
+
+pub fn main() -> void $ Console:
+    println("before ${LIMIT.get().is_none()}")
+    total := work()
+    lost := match LIMIT.set(7):
+        .Ok(_) => "stored"
+        .Err(v) => "kept $v"
+    stored := match LIMIT.get():
+        .Some(v) => *v
+        .None => 0
+    println("total $total calls ${CALLS.load(.SeqCst)} $lost $stored")
+    first := NAME.set("ann").is_ok()
+    second := NAME.set("bob").is_err()
+    println("name ${*NAME.get_or_init(fn() -> string: "zed")} $first $second")
+    cell := OnceLock::[u32]::new()
+    _ := cell.set(5)
+    empty := OnceLock::[u32]::new()
+    println("inner ${cell.into_inner().unwrap_or(0)} empty ${empty.into_inner().is_none()}")

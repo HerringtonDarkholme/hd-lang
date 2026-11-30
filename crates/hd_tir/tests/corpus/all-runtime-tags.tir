@@ -2,7 +2,7 @@
 body 1 Fn
 local 4 0 - 32
 sub 0 0 0 - 0
-labels 34
+labels 31
 caps
 modes
 extra 0
@@ -16,48 +16,43 @@ const 4 0
 %6 = Or 2147483648 0 : 4 @-
 %7 = Call 0 0 : 4 @-
 %8 = CallValue 2147483648 0 : 4 @-
-%9 = CallDyn 2147483648 0 : 4 @-
-%10 = Is 2147483648 2147483648 : 4 @-
-%11 = CallHost 0 0 : 4 @-
-%12 = Intrinsic 0 0 : 4 @-
-%13 = DefaultCall 0 0 : 4 @-
-%14 = Coerce 2147483648 0 : 4 @-
-%15 = Await 0 0 : 4 @-
-%16 = AwaitValue 2147483648 - : 4 @-
-%17 = AwaitAll - 0 : 4 @-
-%18 = AwaitRace 2147483648 - : 4 @-
-%19 = Hook 0 0 : 4 @-
-%20 = NewStruct - 0 : 4 @-
-%21 = CopyStruct 2147483648 0 : 4 @-
-%22 = NewVariant 0 0 : 4 @-
-%23 = NewTuple - 0 : 4 @-
-%24 = NewList - 0 : 4 @-
-%25 = NewMap - 0 : 4 @-
-%26 = Closure 0 0 : 4 @-
-%27 = With 0 0 : 4 @-
-%28 = ContextNew 0 - : 4 @-
-%29 = ContextFor 0 - : 4 @-
-%30 = Block 0 2147483648 : 4 @-
-%31 = Scope 0 0 : 4 @-
-%32 = Defer 0 - : 4 @-
-%33 = If 2147483648 0 : 4 @-
-%34 = Loop 0 0 : 4 @-
-%35 = Break 0 2147483648 : 4 @-
-%36 = Continue 0 - : 4 @-
-%37 = Return 2147483648 - : 4 @-
-%38 = Unreachable - - : 4 @-
-%39 = Match 2147483648 0 : 4 @-
-%40 = SwitchTag 2147483648 0 : 4 @-
-%41 = SwitchInt 2147483648 0 : 4 @-
-%42 = SwitchChar 2147483648 0 : 4 @-
-%43 = SwitchStr 2147483648 0 : 4 @-
-%44 = Guard 0 0 : 4 @-
-%45 = ToArm 0 - : 4 @-
-%46 = RefDyn 0 - : 4 @-
-%47 = RefIdentity 2147483648 - : 4 @-
-%48 = Read 2147483648 0 : 4 @-
-%49 = Store 2147483648 2147483648 : 4 @-
-%50 = Ref 2147483648 1 : 4 @-
-%51 = LoanBegin 50 0 : 4 @-
-%52 = LoanClose 51 - : 4 @-
-%53 = OwnLoans 2147483648 - : 4 @-
+%9 = Is 2147483648 2147483648 : 4 @-
+%10 = Intrinsic 0 0 : 4 @-
+%11 = DefaultCall 0 0 : 4 @-
+%12 = Coerce 2147483648 0 : 4 @-
+%13 = Await 0 0 : 4 @-
+%14 = AwaitValue 2147483648 - : 4 @-
+%15 = AwaitAll - 0 : 4 @-
+%16 = AwaitRace 2147483648 - : 4 @-
+%17 = Hook 0 0 : 4 @-
+%18 = NewStruct - 0 : 4 @-
+%19 = CopyStruct 2147483648 0 : 4 @-
+%20 = NewVariant 0 0 : 4 @-
+%21 = NewTuple - 0 : 4 @-
+%22 = NewList - 0 : 4 @-
+%23 = NewMap - 0 : 4 @-
+%24 = Closure 0 0 : 4 @-
+%25 = With 0 0 : 4 @-
+%26 = ContextNew 0 - : 4 @-
+%27 = Block 0 2147483648 : 4 @-
+%28 = Scope 0 0 : 4 @-
+%29 = Defer 0 - : 4 @-
+%30 = If 2147483648 0 : 4 @-
+%31 = Loop 0 0 : 4 @-
+%32 = Break 0 2147483648 : 4 @-
+%33 = Continue 0 - : 4 @-
+%34 = Return 2147483648 - : 4 @-
+%35 = Unreachable - - : 4 @-
+%36 = Match 2147483648 0 : 4 @-
+%37 = SwitchTag 2147483648 0 : 4 @-
+%38 = SwitchInt 2147483648 0 : 4 @-
+%39 = Guard 0 0 : 4 @-
+%40 = ToArm 0 - : 4 @-
+%41 = RefDyn 0 - : 4 @-
+%42 = RefIdentity 2147483648 - : 4 @-
+%43 = Read 2147483648 0 : 4 @-
+%44 = Store 2147483648 2147483648 : 4 @-
+%45 = Ref 2147483648 1 : 4 @-
+%46 = LoanBegin 45 0 : 4 @-
+%47 = LoanClose 46 - : 4 @-
+%48 = OwnLoans 2147483648 - : 4 @-

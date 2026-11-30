@@ -1,0 +1,19 @@
+# test: try_lock calls its body when the lock is free and gives .None inside a lock; get_mut and into_inner reach the value without a lock
+# Spec std/sync: std-sync.mutex.new, std-sync.mutex.try-lock, std-sync.mutex.get-mut, std-sync.mutex.into-inner.
+# expect-stdout: free 1 held true after 2 own 7
+use std.sync.Mutex
+
+pub fn main() -> void $ Console:
+    count := Mutex::new(0u32)
+    free := count.try_lock(fn(n: &mut u32) -> u32:
+        *n += 1
+        *n
+    )
+    held := count.lock(fn(n: &mut u32) -> bool:
+        *n += 1
+        count.try_lock(fn(m: &mut u32) -> u32: *m).is_none()
+    )
+    after := count.lock(fn(n: &mut u32) -> u32: *n)
+    let mut own = Mutex::new(6i32)
+    *own.get_mut() += 1
+    println("free ${free.unwrap_or(0)} held $held after $after own ${own.into_inner()}")

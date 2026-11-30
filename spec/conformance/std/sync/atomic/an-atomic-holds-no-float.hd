@@ -1,0 +1,6 @@
+# test: an Atomic holds only a bool or an integer, so no f64
+# Spec std/sync: std-sync.atomic.values.
+use std.sync.Atomic
+
+fn scale(ratio: Atomic[f64]) -> void: # diagnostic: unsatisfied-trait-bound
+    pass

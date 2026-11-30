@@ -729,7 +729,6 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                         Some(
                             Tag::Call
                                 | Tag::CallValue
-                                | Tag::CallHost
                                 | Tag::DefaultCall
                                 | Tag::NewList
                                 | Tag::NewMap
@@ -815,14 +814,11 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                         | Tag::Intrinsic
                         | Tag::Call
                         | Tag::CallValue
-                        | Tag::CallHost
                         | Tag::DefaultCall
                         | Tag::Await
                         | Tag::Match
                         | Tag::SwitchTag
                         | Tag::SwitchInt
-                        | Tag::SwitchChar
-                        | Tag::SwitchStr
                         | Tag::If
                         | Tag::Is
                         | Tag::With
@@ -966,7 +962,7 @@ fn receivers(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
     let mut ops = std::mem::take(&mut t.ops);
     for i in 0..b.len() {
         let call = match b.tags[i] {
-            Tag::Call | Tag::CallValue | Tag::CallHost | Tag::DefaultCall => true,
+            Tag::Call | Tag::CallValue | Tag::DefaultCall => true,
             Tag::Hook | Tag::Await => true,
             Tag::Intrinsic => IntrinsicOp::from_u32(b.data[i][0]) == Some(IntrinsicOp::Item),
             _ => false,
@@ -1270,7 +1266,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         t.effects[i].may = match tag {
             Tag::Call => Callee::from_words(b.record(a)).is_none_or(|c| cx.may_write(&c)),
             Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::Item),
-            Tag::CallValue | Tag::CallHost | Tag::DefaultCall | Tag::Hook | Tag::Await => true,
+            Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Await => true,
             _ => false,
         };
         if tag == Tag::CallValue {
@@ -1857,8 +1853,6 @@ fn lend_copied_parameters_with(
             Tag::Drop
                 | Tag::IsUnique
                 | Tag::CallValue
-                | Tag::CallDyn
-                | Tag::CallHost
                 | Tag::DefaultCall
                 | Tag::Hook
                 | Tag::NewStruct

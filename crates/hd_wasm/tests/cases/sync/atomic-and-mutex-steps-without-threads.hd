@@ -1,0 +1,24 @@
+# @dump: wat
+# @build: program release
+# Without a thread (module.rt.thread.reachable false), each std.sync step
+# is plain memory: `lock` one load and test of the word, a store before
+# the body and one after it, with no atomic instruction; a held word
+# panics `borrow-conflict`, since only re-entry can hold it.
+# expected: a body that captures `n` is a closure object, one allocation
+# per `lock` call, though the call to it is direct.
+use std.sync.{Atomic, Mutex}
+
+HITS := Atomic::[u64]::new(0)
+TOTAL := Mutex::[u64]::new(0)
+
+fn bump() -> u64:
+    HITS.fetch_add(1, .Relaxed)
+
+fn add(n: u64) -> u64:
+    TOTAL.lock(fn(t: &mut u64) -> u64:
+        *t += n
+        *t
+    )
+
+pub fn main() -> void $ Console:
+    println("${bump()} ${add(2)}")

@@ -1,21 +1,44 @@
-# std.sync: shared ownership across threads (spec/std/sync.md). The
-# compiler's own counts are never atomic (`module.marker.send.counts`),
-# so a value that several threads own at once is an `Arc`, whose counts
-# change by the atomic intrinsics of `std.rt.memory`. This is Rust's
-# `alloc::sync`; every Wasm atomic is sequentially consistent, so the
-# orderings Rust names (`Relaxed`, `Release`, `Acquire`) are all one here.
-use std.meta.{Send, Sync}
+# std.sync: shared ownership and shared state across threads
+# (spec/std/sync.md). The compiler's own counts are never atomic
+# (`module.marker.send.counts`), so a value that several threads own at
+# once is an `Arc`, whose counts change by the atomic intrinsics of
+# `std.rt.memory`. This is Rust's `alloc::sync` and `std::sync::atomic`.
+# Every Wasm atomic is sequentially consistent, so the orderings a caller
+# names are checked by type and kept for a backend with weaker ones.
+use std.meta.{Send, Sync, cold, inline}
+use std.num.Integer
 use std.rt.{Drop}
 use std.rt.{alloc, free_block}
 use std.rt.{
     Ptr,
+    address_of,
     atomic_add_u32,
+    atomic_add_u64,
+    atomic_and_u32,
+    atomic_and_u64,
     atomic_compare_exchange_u32,
+    atomic_compare_exchange_u64,
     atomic_fence,
     atomic_load_u32,
+    atomic_load_u64,
+    atomic_notify,
+    atomic_or_u32,
+    atomic_or_u64,
+    atomic_store_u32,
+    atomic_store_u64,
     atomic_sub_u32,
+    atomic_sub_u64,
+    atomic_swap_u32,
+    atomic_swap_u64,
+    atomic_wait_u32,
+    atomic_xor_u32,
+    atomic_xor_u64,
+    held_locks_add,
+    load_u32,
+    load_u64,
     size_of,
     store_u32,
+    store_u64,
 }
 
 # The block an `Arc` and its `Weak`s share: the strong count at its
@@ -170,3 +193,660 @@ fn release_weak(block: usize) -> void:
     if atomic_sub_u32(block + WEAK, 1) == 1:
         atomic_fence()
         free_block(block)
+
+## The ordering of an atomic load: `Relaxed`, `Acquire` or `SeqCst`, as Rust's `Ordering` for a load.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum LoadOrdering:
+    Relaxed
+    Acquire
+    SeqCst
+
+## The ordering of an atomic store: `Relaxed`, `Release` or `SeqCst`, as Rust's `Ordering` for a store.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum StoreOrdering:
+    Relaxed
+    Release
+    SeqCst
+
+## The ordering of an atomic read-modify-write: each of Rust's five.
+## See [std-sync.ordering](../../spec/std/sync.md#r-std-sync.ordering).
+pub enum UpdateOrdering:
+    Relaxed
+    Release
+    Acquire
+    AcqRel
+    SeqCst
+
+## A type an `Atomic` holds: `bool`, `i32`, `u32`, `i64`, `u64` and `usize`. Sealed: only std implements it.
+## See [std-sync.atomic.values](../../spec/std/sync.md#r-std-sync.atomic.values).
+pub trait AtomicValue < Copy:
+    ## The value's bits, as the low bits of a `u64`.
+    fn to_atomic_bits(self) -> u64
+    ## The value whose bits are the low bits of `bits`.
+    fn from_atomic_bits(bits: u64) -> Self
+
+## An `AtomicValue` that is an integer. Sealed: only std implements it.
+## See [std-sync.atomic.values](../../spec/std/sync.md#r-std-sync.atomic.values).
+pub trait AtomicInt < AtomicValue & Integer
+
+impl AtomicValue for bool:
+    fn to_atomic_bits(self) -> u64:
+        if self: 1 else: 0
+    fn from_atomic_bits(bits: u64) -> bool:
+        bits & 1 == 1
+
+impl AtomicValue for i32:
+    fn to_atomic_bits(self) -> u64:
+        u64(u32(self))
+    fn from_atomic_bits(bits: u64) -> i32:
+        i32(bits)
+
+impl AtomicValue for u32:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> u32:
+        u32(bits)
+
+impl AtomicValue for i64:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> i64:
+        i64(bits)
+
+impl AtomicValue for u64:
+    fn to_atomic_bits(self) -> u64:
+        self
+    fn from_atomic_bits(bits: u64) -> u64:
+        bits
+
+impl AtomicValue for usize:
+    fn to_atomic_bits(self) -> u64:
+        u64(self)
+    fn from_atomic_bits(bits: u64) -> usize:
+        usize(bits)
+
+impl AtomicInt for i32
+
+impl AtomicInt for u32
+
+impl AtomicInt for i64
+
+impl AtomicInt for u64
+
+impl AtomicInt for usize
+
+## A `T` that threads read and change in one step each.
+## See [std-sync.atomic.new](../../spec/std/sync.md#r-std-sync.atomic.new).
+pub struct Atomic[T < AtomicValue]:
+    # The value's bits: 8 bytes, 8-aligned, so either width's atomics
+    # reach it; a 4-byte `T` uses the low half (little-endian). Only the
+    # atomic calls below read or write it while a `&Atomic` is live
+    # (`module.rt.memory.store.shared`).
+    cell: u64
+
+impl[T < AtomicValue] !Copy for Atomic[T]
+
+## Every thread may hold and change an `Atomic`: it holds no counted buffer.
+## See [std-sync.atomic.send](../../spec/std/sync.md#r-std-sync.atomic.send).
+impl[T < AtomicValue] Send for Atomic[T]
+
+impl[T < AtomicValue] Sync for Atomic[T]
+
+# The read-modify-write operations, as `update` applies them.
+enum Rmw:
+    Swap
+    Add
+    Sub
+    And
+    Or
+    Xor
+
+impl[T < AtomicValue] Atomic[T]:
+    ## An atomic that holds `value`.
+    ## See [std-sync.atomic.new](../../spec/std/sync.md#r-std-sync.atomic.new).
+    @inline(.Always)
+    pub fn new(value: T) -> Atomic[T]:
+        Atomic::[T] { cell: value.to_atomic_bits() }
+
+    ## The value now.
+    ## See [std-sync.atomic.load](../../spec/std/sync.md#r-std-sync.atomic.load).
+    @inline(.Always)
+    pub fn load(&self, order: LoadOrdering) -> T:
+        T::from_atomic_bits(read::[T](address_of(&self.cell)))
+
+    ## Writes `value`.
+    ## See [std-sync.atomic.store](../../spec/std/sync.md#r-std-sync.atomic.store).
+    @inline(.Always)
+    pub fn store(&self, value: T, order: StoreOrdering) -> void:
+        write::[T](address_of(&self.cell), value.to_atomic_bits())
+
+    ## Writes `value` and returns the value before.
+    ## See [std-sync.atomic.swap](../../spec/std/sync.md#r-std-sync.atomic.swap).
+    @inline(.Always)
+    pub fn swap(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Swap, value)
+
+    ## Writes `new` when the value is `current`, as one step: `.Ok` of the value before, or `.Err` of the value found.
+    ## See [std-sync.atomic.compare-exchange](../../spec/std/sync.md#r-std-sync.atomic.compare-exchange).
+    @inline(.Always)
+    pub fn compare_exchange(
+        &self,
+        current: T,
+        new: T,
+        success: UpdateOrdering,
+        failure: LoadOrdering,
+    ) -> Result[T, T]:
+        at := address_of(&self.cell)
+        expected := current.to_atomic_bits()
+        bits := new.to_atomic_bits()
+        found := if !threaded():
+            before := read::[T](at)
+            if before == expected:
+                write::[T](at, bits)
+            before
+        else if wide::[T]():
+            atomic_compare_exchange_u64(at, expected, bits)
+        else:
+            u64(atomic_compare_exchange_u32(at, u32(expected), u32(bits)))
+        if found == expected: .Ok(current) else: .Err(T::from_atomic_bits(found))
+
+    ## Bitwise `&` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
+    pub fn fetch_and(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .And, value)
+
+    ## Bitwise `|` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
+    pub fn fetch_or(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Or, value)
+
+    ## Bitwise `^` with `value` (logical for `bool`); returns the value before.
+    ## See [std-sync.atomic.bits](../../spec/std/sync.md#r-std-sync.atomic.bits).
+    @inline(.Always)
+    pub fn fetch_xor(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Xor, value)
+
+    ## The value, with no other holder left.
+    ## See [std-sync.atomic.into-inner](../../spec/std/sync.md#r-std-sync.atomic.into-inner).
+    @inline(.Always)
+    pub fn into_inner(self) -> T:
+        T::from_atomic_bits(self.cell)
+
+impl[T < AtomicInt] Atomic[T]:
+    ## Adds `value`, wrapping as `wrapping_add` does; returns the value before.
+    ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    @inline(.Always)
+    pub fn fetch_add(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Add, value)
+
+    ## Subtracts `value`, wrapping as `wrapping_sub` does; returns the value before.
+    ## See [std-sync.atomic.add](../../spec/std/sync.md#r-std-sync.atomic.add).
+    @inline(.Always)
+    pub fn fetch_sub(&self, value: T, order: UpdateOrdering) -> T:
+        update::[T](address_of(&self.cell), .Sub, value)
+
+    ## Stores the larger of the value and `value`; returns the value before.
+    ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    @inline(.Always)
+    pub fn fetch_max(&self, value: T, order: UpdateOrdering) -> T:
+        let seen = self.load(.Relaxed)
+        while seen < value:
+            match self.compare_exchange(seen, value, .SeqCst, .Relaxed):
+                .Ok(_) => return seen
+                .Err(found) => seen = found
+        seen
+
+    ## Stores the smaller of the value and `value`; returns the value before.
+    ## See [std-sync.atomic.max](../../spec/std/sync.md#r-std-sync.atomic.max).
+    @inline(.Always)
+    pub fn fetch_min(&self, value: T, order: UpdateOrdering) -> T:
+        let seen = self.load(.Relaxed)
+        while seen > value:
+            match self.compare_exchange(seen, value, .SeqCst, .Relaxed):
+                .Ok(_) => return seen
+                .Err(found) => seen = found
+        seen
+
+# Whether `T` takes the 8-byte atomics: a constant of each instance.
+@inline(.Always)
+fn wide[T < AtomicValue]() -> bool:
+    size_of::[T]() == 8
+
+# Whether the program may start a thread, a constant of its build
+# (module.rt.thread.reachable). Without one, every operation below is a
+# plain load and store: no other thread can see a step in part.
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+# The cell at `at`, read as one step.
+@inline(.Always)
+fn read[T < AtomicValue](at: usize) -> u64:
+    if !threaded():
+        if wide::[T](): load_u64(at) else: u64(load_u32(at))
+    else if wide::[T]():
+        atomic_load_u64(at)
+    else:
+        u64(atomic_load_u32(at))
+
+# Writes `bits` to the cell at `at` as one step.
+@inline(.Always)
+fn write[T < AtomicValue](at: usize, bits: u64) -> void:
+    if !threaded():
+        if wide::[T]():
+            store_u64(at, bits)
+        else:
+            store_u32(at, u32(bits))
+    else if wide::[T]():
+        atomic_store_u64(at, bits)
+    else:
+        atomic_store_u32(at, u32(bits))
+
+# One read-modify-write of the cell at `at`, as one Wasm instruction of
+# `T`'s width; returns the value before.
+@inline(.Always)
+fn update[T < AtomicValue](at: usize, op: Rmw, value: T) -> T:
+    bits := value.to_atomic_bits()
+    if !threaded():
+        old := read::[T](at)
+        write::[T](
+            at,
+            match op:
+                .Swap => bits
+                .Add => old.wrapping_add(bits)
+                .Sub => old.wrapping_sub(bits)
+                .And => old & bits
+                .Or => old | bits
+                .Xor => old ^ bits
+        )
+        return T::from_atomic_bits(old)
+    before := if wide::[T]():
+        match op:
+            .Swap => atomic_swap_u64(at, bits)
+            .Add => atomic_add_u64(at, bits)
+            .Sub => atomic_sub_u64(at, bits)
+            .And => atomic_and_u64(at, bits)
+            .Or => atomic_or_u64(at, bits)
+            .Xor => atomic_xor_u64(at, bits)
+    else:
+        narrow := u32(bits)
+        u64(
+            match op:
+                .Swap => atomic_swap_u32(at, narrow)
+                .Add => atomic_add_u32(at, narrow)
+                .Sub => atomic_sub_u32(at, narrow)
+                .And => atomic_and_u32(at, narrow)
+                .Or => atomic_or_u32(at, narrow)
+                .Xor => atomic_xor_u32(at, narrow)
+        )
+    T::from_atomic_bits(before)
+
+## A `T` that one thread at a time reads and writes, inside `lock`. `T` holds no counted buffer: integers, `bool`, `char`, and structs and enums of them, `UniqList` and `UniqMap` among them.
+## See [std-sync.mutex.holds](../../spec/std/sync.md#r-std-sync.mutex.holds).
+pub struct Mutex[T < ?Copy & Send & Sync]:
+    # The lock word, as Drepper's three-state futex mutex and Rust's
+    # `sys::sync::mutex::futex`: 0 FREE, 1 HELD, or 2 WAITED when a thread
+    # waits on it. Only the atomic calls below read or write it, and only
+    # a holder writes `value`, through `lock`'s reference
+    # (`module.rt.memory.store.shared`).
+    state: u32
+    value: T
+
+impl[T < ?Copy & Send & Sync] !Copy for Mutex[T]
+
+## Threads may share a `Mutex` and move its value: it holds no counted buffer.
+## See [std-sync.mutex.send](../../spec/std/sync.md#r-std-sync.mutex.send).
+impl[T < ?Copy & Send & Sync] Send for Mutex[T]
+
+impl[T < ?Copy & Send & Sync] Sync for Mutex[T]
+
+# The lock word's states are literals below, so no load reads them:
+# 0 FREE, 1 HELD, 2 WAITED.
+
+impl[T < ?Copy & Send & Sync] Mutex[T]:
+    ## A mutex that owns `value`, unlocked.
+    ## See [std-sync.mutex.new](../../spec/std/sync.md#r-std-sync.mutex.new).
+    pub fn new(value: T) -> Mutex[T]:
+        Mutex::[T] { state: u32(0), value: value }
+
+    ## Waits until no thread holds the lock, then calls `body` with the value and returns its result. The lock ends when `body` returns.
+    ## See [std-sync.mutex.lock](../../spec/std/sync.md#r-std-sync.mutex.lock).
+    @inline(.Always)
+    pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+        at := address_of(&self.state)
+        if !threaded():
+            # No other thread exists, so a held word is this one's.
+            if load_u32(at) != u32(0):
+                panic_with("borrow-conflict", "the thread that holds this Mutex locks it again")
+            store_u32(at, u32(1))
+        else:
+            if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
+                lock_contended(at)
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        unlock(at)
+        result
+
+    ## Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
+    ## See [std-sync.mutex.try-lock](../../spec/std/sync.md#r-std-sync.mutex.try-lock).
+    @inline(.Always)
+    pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?:
+        at := address_of(&self.state)
+        if !threaded():
+            if load_u32(at) != u32(0):
+                return .None
+            store_u32(at, u32(1))
+        else:
+            if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
+                return .None
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        unlock(at)
+        .Some(result)
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## See [std-sync.mutex.get-mut](../../spec/std/sync.md#r-std-sync.mutex.get-mut).
+    pub fn get_mut(&mut self) -> &mut T:
+        &mut self.value
+
+    ## The value, with no lock.
+    ## See [std-sync.mutex.into-inner](../../spec/std/sync.md#r-std-sync.mutex.into-inner).
+    pub fn into_inner(self) -> T:
+        self.value
+
+# The slow path of `lock`: Rust's `lock_contended`. Spin while the word is
+# HELD; then mark it WAITED, which takes it when it was FREE, and wait
+# while it stays WAITED. Cost: up to 100 loads, then one wait per wake.
+@cold
+fn lock_contended(at: usize) -> void:
+    let state = spin(at)
+    if state == u32(0):
+        state = atomic_compare_exchange_u32(at, u32(0), u32(1))
+        if state == u32(0):
+            return
+    while true:
+        if state != u32(2) && atomic_swap_u32(at, u32(2)) == u32(0):
+            return
+        _ := atomic_wait_u32(at, u32(2), -1)
+        state = spin(at)
+
+# Reads the word until it is not HELD or 100 reads passed.
+fn spin(at: usize) -> u32:
+    let left = 100
+    while true:
+        state := atomic_load_u32(at)
+        if state != u32(1) || left == 0:
+            return state
+        left -= 1
+    u32(0)
+
+# Frees the word, and wakes one waiter when some thread waits.
+@inline(.Always)
+fn unlock(at: usize) -> void:
+    if !threaded():
+        store_u32(at, u32(0))
+    else:
+        held_locks_add(-1)
+        if atomic_swap_u32(at, u32(0)) == u32(2):
+            _ := atomic_notify(at, 1)
+
+@intrinsic("panic")
+fn panic_with(category: string, message: string) -> never:
+    panic("intrinsic")
+
+## A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
+## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
+pub struct OnceLock[T < ?Copy]:
+    # 0 EMPTY, 1 RUNNING while a `set` or an `init` fills the value, 2
+    # WAITED when a thread waits for that, 3 DONE. Only the atomic calls
+    # below touch it, and `value` is written once, before DONE, through
+    # a raw address (`module.rt.memory.store.shared`).
+    state: u32
+    value: T?
+
+impl[T < ?Copy] !Copy for OnceLock[T]
+
+## Threads may share a `OnceLock` when its value holds no counted buffer: they read it at once.
+## See [std-sync.once.send](../../spec/std/sync.md#r-std-sync.once.send).
+impl[T < ?Copy & Send & Sync] Send for OnceLock[T]
+
+impl[T < ?Copy & Send & Sync] Sync for OnceLock[T]
+
+impl[T < ?Copy] OnceLock[T]:
+    ## An empty cell.
+    ## See [std-sync.once.new](../../spec/std/sync.md#r-std-sync.once.new).
+    pub fn new() -> OnceLock[T]:
+        OnceLock::[T] { state: u32(0), value: .None }
+
+    ## The value, once a `set` or `get_or_init` stored one; it never changes after.
+    ## See [std-sync.once.get](../../spec/std/sync.md#r-std-sync.once.get).
+    pub fn get(&self) -> (&T)?:
+        if word(address_of(&self.state)) != u32(3):
+            return .None
+        self.stored()
+
+    ## Stores `value` when the cell is empty, and gives `.Ok`; else `.Err` gives `value` back. Waits while another thread's `get_or_init` runs.
+    ## See [std-sync.once.set](../../spec/std/sync.md#r-std-sync.once.set).
+    pub fn set(&self, value: T) -> Result[void, T]:
+        at := address_of(&self.state)
+        if !begin(at):
+            return .Err(value)
+        self.fill(value)
+        finish(at)
+        .Ok(())
+
+    ## The value, calling `init` first when the cell is empty. One caller runs `init`; the others wait for it.
+    ## See [std-sync.once.get-or-init](../../spec/std/sync.md#r-std-sync.once.get-or-init).
+    pub fn get_or_init(&self, init: fn() -> T) -> &T:
+        at := address_of(&self.state)
+        if word(at) != u32(3) && begin(at):
+            self.fill(init())
+            finish(at)
+        match self.stored():
+            .Some(value) => value
+            .None => panic_with("borrow-conflict", "a OnceLock is empty after its init")
+
+    ## The value, if one was stored.
+    ## See [std-sync.once.into-inner](../../spec/std/sync.md#r-std-sync.once.into-inner).
+    pub fn into_inner(self) -> T?:
+        self.value
+
+    # A reference to the stored value, which never moves or changes.
+    fn stored(&self) -> (&T)?:
+        match Ptr::[T?] { address: address_of(&self.value) }.as_ref():
+            .Some(value) => .Some(value)
+            .None => .None
+
+    # Writes the value once, while this thread holds the state RUNNING.
+    fn fill(&self, value: T) -> void:
+        Ptr::[T?] { address: address_of(&self.value) }.write(.Some(value))
+
+# The state word, read as one step.
+@inline(.Always)
+fn word(at: usize) -> u32:
+    if threaded(): atomic_load_u32(at) else: load_u32(at)
+
+# Takes an EMPTY state to RUNNING, and true; else waits until the state is
+# DONE, and false. The taker holds it as a lock (module.rt.thread.held),
+# so a stop before `finish` stops the program and no waiter hangs.
+fn begin(at: usize) -> bool:
+    if !threaded():
+        state := load_u32(at)
+        if state == u32(1):
+            panic_with("borrow-conflict", "a OnceLock's init uses the same OnceLock")
+        if state == u32(0):
+            store_u32(at, u32(1))
+            return true
+        return false
+    let state = atomic_compare_exchange_u32(at, u32(0), u32(1))
+    if state == u32(0):
+        held_locks_add(1)
+        return true
+    while state != u32(3):
+        if state == u32(2) || atomic_compare_exchange_u32(at, u32(1), u32(2)) != u32(3):
+            _ := atomic_wait_u32(at, u32(2), -1)
+        state = atomic_load_u32(at)
+    false
+
+# Marks the value DONE, and wakes every thread that waits for it.
+fn finish(at: usize) -> void:
+    if !threaded():
+        store_u32(at, u32(3))
+    else:
+        held_locks_add(-1)
+        if atomic_swap_u32(at, u32(3)) == u32(2):
+            _ := atomic_notify(at, u32(0xffffffff))
+
+## A value that `init` makes on the first `get`. One thread only: it keeps a function value, which no thread may take.
+## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
+pub struct LazyLock[T < ?Copy]:
+    cell: OnceLock[T]
+    init: fn() -> T
+
+impl[T < ?Copy] !Copy for LazyLock[T]
+
+impl[T < ?Copy] LazyLock[T]:
+    ## A cell whose first `get` calls `init`.
+    ## See [std-sync.lazy.new](../../spec/std/sync.md#r-std-sync.lazy.new).
+    pub fn new(init: fn() -> T) -> LazyLock[T]:
+        LazyLock::[T] { cell: OnceLock::[T]::new(), init: init }
+
+    ## The value, made by `init` on the first call.
+    ## See [std-sync.lazy.get](../../spec/std/sync.md#r-std-sync.lazy.get).
+    pub fn get(&self) -> &T:
+        self.cell.get_or_init(self.init)
+
+## A `T` that many threads read at once, or one thread writes.
+## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
+pub struct RwLock[T < ?Copy]:
+    # The readers that hold the lock, or WRITTEN (u32 max) while a writer
+    # does; the threads asleep on it; and the writers that wait, which
+    # new readers yield to, so readers never starve a writer. Only the
+    # atomic calls below touch them, and `value` is lent only under the
+    # lock (`module.rt.memory.store.shared`).
+    state: u32
+    sleepers: u32
+    writers: u32
+    value: T
+
+impl[T < ?Copy] !Copy for RwLock[T]
+
+## Threads may share a `RwLock` when its value holds no counted buffer: its readers read it at once.
+## See [std-sync.rwlock.send](../../spec/std/sync.md#r-std-sync.rwlock.send).
+impl[T < ?Copy & Send & Sync] Send for RwLock[T]
+
+impl[T < ?Copy & Send & Sync] Sync for RwLock[T]
+
+impl[T < ?Copy] RwLock[T]:
+    ## A lock that owns `value`, unlocked.
+    ## See [std-sync.rwlock.new](../../spec/std/sync.md#r-std-sync.rwlock.new).
+    pub fn new(value: T) -> RwLock[T]:
+        RwLock::[T] { state: u32(0), sleepers: u32(0), writers: u32(0), value: value }
+
+    ## Waits until no thread writes, then calls `body` with the value and returns its result; other readers run at the same time.
+    ## See [std-sync.rwlock.read](../../spec/std/sync.md#r-std-sync.rwlock.read).
+    @inline(.Always)
+    pub fn read[R < ?Copy](&self, body: fn(&T) -> R) -> R:
+        at := address_of(&self.state)
+        sleepers := address_of(&self.sleepers)
+        if !threaded():
+            state := load_u32(at)
+            if state == u32(0xffffffff):
+                panic_with("borrow-conflict", "the thread that writes this RwLock reads it")
+            store_u32(at, state + 1)
+        else:
+            state := atomic_load_u32(at)
+            if (
+                state >= u32(0xfffffffe)
+                || atomic_load_u32(address_of(&self.writers)) != u32(0)
+                || atomic_compare_exchange_u32(at, state, state + 1) != state
+            ):
+                read_contended(at, sleepers, address_of(&self.writers))
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_ref())
+        if !threaded():
+            store_u32(at, load_u32(at) - 1)
+        else:
+            held_locks_add(-1)
+            if atomic_sub_u32(at, u32(1)) == u32(1) && atomic_load_u32(sleepers) != u32(0):
+                _ := atomic_notify(at, u32(0xffffffff))
+        result
+
+    ## Waits until no thread reads or writes, then calls `body` with the value and returns its result.
+    ## See [std-sync.rwlock.write](../../spec/std/sync.md#r-std-sync.rwlock.write).
+    @inline(.Always)
+    pub fn write[R < ?Copy](&self, body: fn(&mut T) -> R) -> R:
+        at := address_of(&self.state)
+        sleepers := address_of(&self.sleepers)
+        if !threaded():
+            if load_u32(at) != u32(0):
+                panic_with("borrow-conflict", "the thread that holds this RwLock writes it")
+            store_u32(at, u32(0xffffffff))
+        else:
+            if atomic_compare_exchange_u32(at, u32(0), u32(0xffffffff)) != u32(0):
+                write_contended(at, sleepers, address_of(&self.writers))
+            held_locks_add(1)
+        result := body(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+        if !threaded():
+            store_u32(at, u32(0))
+        else:
+            held_locks_add(-1)
+            atomic_store_u32(at, u32(0))
+            if atomic_load_u32(sleepers) != u32(0):
+                _ := atomic_notify(at, u32(0xffffffff))
+        result
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## See [std-sync.rwlock.get-mut](../../spec/std/sync.md#r-std-sync.rwlock.get-mut).
+    pub fn get_mut(&mut self) -> &mut T:
+        &mut self.value
+
+    ## The value, with no lock.
+    ## See [std-sync.rwlock.get-mut](../../spec/std/sync.md#r-std-sync.rwlock.get-mut).
+    pub fn into_inner(self) -> T:
+        self.value
+
+# A reader's slow path: it joins the readers once no thread writes and no
+# writer waits, else sleeps until what stops it changes. While readers or
+# a writer hold the lock, that is the state; while it is free but a
+# writer waits to take it, the count of waiting writers, which the writer
+# lowers as it takes the lock. A sleeper counts itself first, so a change
+# that finds no sleeper came before the wait, which then returns at once.
+# Cost: one wait per change of what it waits for.
+@cold
+fn read_contended(at: usize, sleepers: usize, writers: usize) -> void:
+    while true:
+        state := atomic_load_u32(at)
+        waiting := atomic_load_u32(writers)
+        if state < u32(0xfffffffe) && waiting == u32(0):
+            if atomic_compare_exchange_u32(at, state, state + 1) == state:
+                return
+        else:
+            _ := atomic_add_u32(sleepers, u32(1))
+            if state == u32(0):
+                _ := atomic_wait_u32(writers, waiting, -1)
+            else:
+                _ := atomic_wait_u32(at, state, -1)
+            _ := atomic_sub_u32(sleepers, u32(1))
+
+# A writer's slow path: it counts itself as waiting, so new readers yield,
+# and takes the state from 0, sleeping while readers or a writer hold it.
+# Once it holds the lock it stops counting, and wakes the readers that
+# wait for that.
+@cold
+fn write_contended(at: usize, sleepers: usize, writers: usize) -> void:
+    _ := atomic_add_u32(writers, u32(1))
+    while true:
+        state := atomic_load_u32(at)
+        if state == u32(0):
+            if atomic_compare_exchange_u32(at, u32(0), u32(0xffffffff)) == u32(0):
+                _ := atomic_sub_u32(writers, u32(1))
+                if atomic_load_u32(sleepers) != u32(0):
+                    _ := atomic_notify(writers, u32(0xffffffff))
+                return
+        else:
+            _ := atomic_add_u32(sleepers, u32(1))
+            _ := atomic_wait_u32(at, state, -1)
+            _ := atomic_sub_u32(sleepers, u32(1))

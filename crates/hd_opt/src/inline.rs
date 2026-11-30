@@ -1655,10 +1655,7 @@ impl dyn InlineEnv + '_ {
                         && (copy.view(copy.data[i][x]).steps(copy))
                             .any(|s| matches!(s, Proj::Elem(_)))
                 });
-                let call = matches!(
-                    copy.tags[i],
-                    Tag::Call | Tag::CallValue | Tag::CallDyn | Tag::CallHost | Tag::DefaultCall
-                );
+                let call = matches!(copy.tags[i], Tag::Call | Tag::CallValue | Tag::DefaultCall);
                 !elem
                     && copy.tags[i] != Tag::Intrinsic
                     && (!call
@@ -1841,8 +1838,6 @@ fn entry_work(body: &Body, mut cost: impl FnMut(&Callee) -> usize) -> usize {
         let i = row as usize;
         if let Some(callee) = hd_tir::inline::known_call(body, i) {
             work = work.saturating_add(cost(&callee));
-        } else if body.tags[i] == Tag::CallHost {
-            work = work.saturating_add(AUTO_INLINE_LIMIT);
         }
         let (a, b) = body.tags[i].operands();
         if body.ty[i] == Ty::NEVER
@@ -2380,20 +2375,12 @@ mod tests {
     use super::{bottom_up, keep_parameter_kind};
 
     #[test]
-    fn entry_work_handles_empty_nonblock_and_host_roots() {
+    fn entry_work_handles_empty_and_nonblock_roots() {
         let mut body = Body::new(DefId::from_raw(1), BodyKind::Fn);
         assert_eq!(super::entry_work(&body, |_| panic!("no calls")), 0);
-        body.tags = vec![Tag::CallHost, Tag::Block];
-        body.data = vec![[0, 0], [0, 0]];
-        body.ty = vec![Ty::VOID; 2];
+        body.tags = vec![Tag::Return];
         body.sub_root = vec![0];
-        assert_eq!(super::entry_work(&body, |_| panic!("host call")), 0);
-        body.data[1][0] = body.push_record(&[0]);
-        body.sub_root[0] = 1;
-        assert_eq!(
-            super::entry_work(&body, |_| panic!("host call")),
-            super::AUTO_INLINE_LIMIT
-        );
+        assert_eq!(super::entry_work(&body, |_| panic!("no calls")), 0);
     }
 
     #[test]

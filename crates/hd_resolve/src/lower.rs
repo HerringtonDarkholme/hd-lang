@@ -5905,7 +5905,7 @@ impl Lower<'_, '_, '_> {
                 };
                 let msg = format!("the shared field `{name}` names {why}");
                 self.diags
-                    .error(Code::SharedDataTypeParameter, self.src.span(n), &msg);
+                    .error(Code::SharedEnumParameter, self.src.span(n), &msg);
             }
         }
     }
@@ -6629,7 +6629,7 @@ impl Lower<'_, '_, '_> {
         // Only the compiler and the standard library implement a sealed
         // trait (`trait.sealed.user-impl`). The rejected implementation
         // is left out, so nothing else is reported about it.
-        if self.names.known.is_sealed(trait_) && !self.in_std() {
+        if !self.in_std() && self.names.known.is_sealed_trait(self.names.paths, trait_) {
             self.sealed_impl_rejected(n, trait_);
             return;
         }

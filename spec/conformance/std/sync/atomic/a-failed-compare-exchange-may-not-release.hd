@@ -1,0 +1,6 @@
+# test: the ordering of a failed compare-exchange is a load's, so it may not be AcqRel
+# Spec std/sync: std-sync.ordering.invalid, std-sync.ordering.
+use std.sync.Atomic
+
+fn exchange(a: &Atomic[u32]) -> bool:
+    a.compare_exchange(0, 1, .SeqCst, .AcqRel).is_ok() # diagnostic: unknown-variant

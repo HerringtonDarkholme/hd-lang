@@ -4,7 +4,7 @@ use hd_diag::{Code, Severity};
 use hd_driver::{
     Executor, Goal, Host, NoClock, Packages, build_packages, build_packages_with_analysis,
 };
-use hd_lint::{ANALYZER, Level, Policy, UNUSED_DERIVATION};
+use hd_lint::{ANALYZER, Level, Policy};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -192,8 +192,12 @@ fn registered_module_and_derivation_findings_share_warm_checks() {
                     [Code::UnselectedMain, Code::UnusedDerivationFact]
                 );
                 let mut policy = Policy::default();
-                policy.set(hd_lint::UNSELECTED_MAIN, Level::Allow).unwrap();
-                policy.set(UNUSED_DERIVATION, Level::Deny).unwrap();
+                policy
+                    .set(Code::UnselectedMain.as_str(), Level::Allow)
+                    .unwrap();
+                policy
+                    .set(Code::UnusedDerivationFact.as_str(), Level::Deny)
+                    .unwrap();
                 let selected = policy.apply(&out.analysis_diags);
                 assert_eq!(selected.code, [Code::UnusedDerivationFact]);
                 assert_eq!(selected.severity, [Severity::Error]);

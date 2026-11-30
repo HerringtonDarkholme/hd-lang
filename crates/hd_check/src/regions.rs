@@ -99,8 +99,6 @@ pub enum Category {
     Box,
     /// A provider's value, into `'static`.
     Provider,
-    /// A host call's argument, into `'static`.
-    HostCall,
     /// A captured local into a struct field's capture slot.
     FieldCapture,
     /// What a suspension holds into a destination with no position for it,

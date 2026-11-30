@@ -505,7 +505,19 @@ Concurrent work uses `!` functions with `join!`, `race!` and `map_join!`. `std.t
 `s.spawn(fn() -> T: ...)` returns a `Handle`, `handle.join()` gives the value, and `background!(fn)` runs one
 closure and waits. A thread may borrow a `Sync` struct. A `List` is not `Sync` and cannot cross.
 `std.sync.Arc` shares an owned value between threads: `Arc::new(v)`, `a.clone()`, `a.get()`,
-`Arc::strong_count(&a)`, and `Weak` through `Arc::downgrade(&a)`.
+`Arc::strong_count(&a)`, and `Weak` through `Arc::downgrade(&a)`. `Atomic[T]` holds a `bool` or an integer that
+threads change through `&`: `Atomic::[u64]::new(0)`, `a.fetch_add(1, .Relaxed)`, `a.load(.Acquire)`,
+`a.store(v, .Release)`, `a.compare_exchange(old, new, .SeqCst, .Relaxed)`; a load takes no `.Release` and a store
+no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thread may reach.
+`Mutex[T]` holds plain data, integers and structs and enums of them, with a list or map as `UniqList` or
+`UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
+`try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field. A
+thread that panics inside a lock body stops the whole program, so no other thread waits on that lock forever.
+`OnceLock[T]` is set once and read in place: `CELL := OnceLock::[u64]::new()`, `*CELL.get_or_init(fn() -> u64: 7)`,
+`CELL.set(v)` gives `.Err(v)` back once it is set, `CELL.get()` is `(&T)?`; threads share one only of a value with no
+`List`, `Map` or `string`. `LazyLock::new(fn() -> T: ...)` makes its value on the first `get()`, on one thread only.
+`RwLock[T]` lets many threads read at once or one write: `l.read(fn(v: &T) -> R: ...)`, `l.write(fn(v: &mut T) -> R: ...)`;
+a waiting writer turns new readers away, and threads share one only of a value with no counted buffer.
 
 ```hd
 use std.sync.Arc

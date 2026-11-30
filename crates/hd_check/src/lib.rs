@@ -48,6 +48,7 @@ mod literals;
 mod local;
 mod local_refs;
 mod local_rows;
+mod marker_part;
 mod moves;
 pub use moves::{CopyAnswer, copy_answer};
 mod opaque;

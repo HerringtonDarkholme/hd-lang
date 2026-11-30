@@ -1,0 +1,12 @@
+# test: a program may not implement AtomicValue for its own type
+# Spec std/sync: std-sync.atomic.values. Spec lang/09 Sealed Traits: trait.sealed.atomic-value, trait.sealed.user-impl.
+use std.sync.AtomicValue
+
+struct Level:
+    raw: u8
+
+impl AtomicValue for Level: # diagnostic: sealed-trait-implementation
+    fn to_atomic_bits(self) -> u64:
+        u64(self.raw)
+    fn from_atomic_bits(bits: u64) -> Level:
+        Level { raw: u8(bits) }

@@ -1,0 +1,10 @@
+# test: a Mutex may not hold a struct with a List field; the error names the field
+# Spec std/sync: std-sync.mutex.holds. Spec lang/10 Markers: module.marker.unsatisfied.part.
+use std.sync.Mutex
+
+struct Visits:
+    count: u32
+    pages: List[string]
+
+fn total(visits: &Mutex[Visits]) -> u32: # diagnostic: unsatisfied-trait-bound
+    0

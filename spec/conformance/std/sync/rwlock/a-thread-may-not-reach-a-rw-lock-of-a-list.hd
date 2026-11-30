@@ -1,0 +1,15 @@
+# test: a crossing closure may not reach a top-level RwLock of a List, which readers would copy out of at once
+# Spec std/sync: std-sync.rwlock.send. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+use std.sync.RwLock
+use std.thread.{Scope, scope}
+
+NAMES := RwLock::new(["ann"])
+
+fn first() -> usize:
+    NAMES.read(fn(names: &List[string]) -> usize: names.len())
+
+fn count() -> usize:
+    scope(fn(s: &mut Scope) -> usize:
+        reader := s.spawn(fn() -> usize: first()) # diagnostic: crossing-top-level-binding
+        reader.join()
+    )

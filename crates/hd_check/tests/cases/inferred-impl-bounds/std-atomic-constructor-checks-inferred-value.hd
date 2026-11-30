@@ -1,0 +1,22 @@
+# @dump: diagnostics
+# @build: dev | checked | release
+# AtomicValue remains required after constructor argument inference (#2504).
+use std.sync.{Atomic, AtomicValue}
+
+fn unused_string() -> void:
+    _ := Atomic::new("x")
+
+fn used_string() -> string:
+    value := Atomic::new("x")
+    value.into_inner()
+
+fn inferred_values() -> void:
+    _ := Atomic::new(true)
+    _ := Atomic::new(1i32)
+    _ := Atomic::new(1u32)
+    _ := Atomic::new(1i64)
+    _ := Atomic::new(1u64)
+    _ := Atomic::new(1usize)
+
+fn bounded[T < AtomicValue](value: T) -> Atomic[T]:
+    Atomic::new(value)

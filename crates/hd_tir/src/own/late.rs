@@ -61,7 +61,6 @@ pub(crate) fn run(
             b.tags[i],
             Tag::Call
                 | Tag::CallValue
-                | Tag::CallHost
                 | Tag::Intrinsic
                 | Tag::NewStruct
                 | Tag::NewVariant
@@ -224,7 +223,7 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, reach: &mut Vec<u32>) -> 
                 ) => {}
                 _ => return false,
             },
-            Tag::Call | Tag::CallValue | Tag::CallHost => writes = true,
+            Tag::Call | Tag::CallValue => writes = true,
             t if crate::ir::is_suspension(t) => return false,
             _ => {}
         }
