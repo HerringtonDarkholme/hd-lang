@@ -52,7 +52,6 @@ app/main/read_tag_later#0
 app/main/read_tag_later#0.poll
 app/main/read_tag_later#0.drop
 app/main/read_tag_later#0
-std/hash_crc32_internal/init.init#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
@@ -61,7 +60,6 @@ app/main/both_later#0 [{open row}]
 app/main/both_later#0.poll
 app/main/both_later#0.cancel
 app/main/both_later#0.drop
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
@@ -72,7 +70,6 @@ std/rt.cycle/collection_due#0
 std/rt.cycle/drop_root#0
 app/main/plain#adapter
 std/rt.cycle/mark#0
-std/time/init.init#0
 std/rt.cycle/visit#0
 app/main/plain_later#0
 app/main/plain_later#0.poll

@@ -37,13 +37,11 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 app/main/adapt_keys#0 [&i32]
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
@@ -56,7 +54,6 @@ std/rt.cycle/collection_due#0
 app/main/discard#0 [&i32]
 std/rt.cycle/drop_root#0
 std/rt.cycle/mark#0
-std/time/init.init#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0
@@ -150,14 +147,12 @@ std/rt.cycle/sweep#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
 std/rt.alloc/alloc#0
 std/rt.checked/notify#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 app/main/adapt_keys#0 [&i32]
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
@@ -177,7 +172,6 @@ std/rt.checked/skipped_tests#0
 std/rt.cycle/drop_root#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
-std/time/init.init#0
 std/rt.checked/init.init#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.cycle/visit#0
@@ -351,7 +345,6 @@ std/rt.cycle/sweep#0
 std/rt.checked/unique_checks#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/hash_crc32_internal/init.init#0
 app/main/read#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.checked/released#0
@@ -361,7 +354,6 @@ std/rt.alloc/extend#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.checked/retain_known#0
 std/rt.checked/counted#0
 std/rt.checked/release#0
 std/rt.alloc/init.init#0
@@ -373,7 +365,6 @@ app/main/discard#0 [&i32]
 std/rt.checked/skipped_tests#0
 std/rt.checked/hold#0
 std/rt.cycle/mark#0
-std/time/init.init#0
 std/rt.checked/init.init#0
 app/main/adapt_keys#0 [&mut i32]
 std/rt.cycle/visit#0
@@ -388,7 +379,6 @@ rt:memory_fill/0/0
 rt:entry_init
 rt:entry_poll
 rt:checked_poll
-rt:teardown
 rt:collect
 rt:cycle_trace
 rt:cycle_release
@@ -406,7 +396,6 @@ rt:new
 rt:str
 rt:release_ref#0
 rt:release_drain
-rt:retain_known
 rt:release_ref#1
 rt:drop
 rt:list_buf

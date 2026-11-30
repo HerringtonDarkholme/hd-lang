@@ -2,9 +2,6 @@
 (module
   (import "fixture" "impl string.repeat" (func $"impl string.repeat" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "println[string]" (func $"println[string]" (param i32 i32 i32 i32)))
-  (import "fixture" "std/hash_crc32_internal/init.init" (func $std/hash_crc32_internal/init.init))
-  (import "fixture" "std/rt.thread/init.init" (func $std/rt.thread/init.init))
-  (import "fixture" "std/time/init.init" (func $std/time/init.init))
   (import "fixture" "std/rt.alloc/table" (global $std/rt.alloc/table (mut i32)))
   (import "fixture" "std/rt.alloc/capacity" (global $std/rt.alloc/capacity (mut i32)))
   (import "fixture" "std/rt.alloc/known" (global $std/rt.alloc/known (mut i32)))
@@ -29,7 +26,7 @@
       call $"println[string]"
     end
   )
-  (func $std/rt.alloc/init.init
+  (func $init.init
     ;; (no span)
     i32.const 0
     global.set $std/rt.alloc/table
@@ -52,34 +49,7 @@
     i32.const 1
     i32.add
     global.set $forbid
-    call $std/hash_crc32_internal/init.init
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    call $std/rt.alloc/init.init
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    call $std/rt.thread/init.init
-    global.get $forbid
-    i32.const -1
-    i32.add
-    global.set $forbid
-    global.get $forbid
-    i32.const 1
-    i32.add
-    global.set $forbid
-    call $std/time/init.init
+    call $init.init
     global.get $forbid
     i32.const -1
     i32.add

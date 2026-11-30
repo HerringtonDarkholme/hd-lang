@@ -22,11 +22,9 @@ std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/hash_crc32_internal/init.init#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
@@ -37,7 +35,6 @@ std/rt.alloc/init.init#0
 std/rt.alloc/publish#0
 std/rt.alloc/release_known_acyclic#0
 std/rt.bytes/signed_magnitude#0
-std/time/init.init#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 rt:memory_copy/0/0

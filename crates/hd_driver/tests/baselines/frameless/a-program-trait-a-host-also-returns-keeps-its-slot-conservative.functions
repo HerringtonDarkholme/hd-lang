@@ -37,12 +37,10 @@ std/rt.cycle/sweep#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
-std/hash_crc32_internal/init.init#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
 std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
-std/rt.thread/init.init#0
 std/rt.alloc/joined#0
 std/rt.alloc/foreign_block#0
 std/rt.alloc/start#0
@@ -60,7 +58,6 @@ app/main/first#0
 app/main/first#0.poll
 app/main/first#0.cancel
 app/main/first#0.drop
-std/time/init.init#0
 std/rt.entry/host_provider#0 [app.main.Store]
 std/rt.cycle/visit#0
 std/rt.cycle/collect#0

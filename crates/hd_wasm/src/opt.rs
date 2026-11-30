@@ -125,13 +125,16 @@ use crate::rt::Helper;
 /// Reads each top-level binding that one instruction writes, a constant
 /// stored by an init, as that constant, and drops the store. An init runs
 /// before any code that reads its bindings (`module.init.binding`), so every
-/// read sees the constant. Whether it folded any binding.
+/// read sees the constant. A checked build's teardown ([`Helper::Teardown`])
+/// zeroes each binding after the program ends; that store is not a write
+/// the program reads, so it does not keep a binding from folding. Returns
+/// the bindings it folded, whose teardown then has nothing to release.
 pub fn constants(
     funcs: &mut [Option<Func>],
     symbols: &Symbols,
     inits: &[Hash128],
     arity: &Arity,
-) -> bool {
+) -> Vec<Global> {
     // The init keys, indexed once: every key the caller and the entry
     // helpers name goes in one set, and each function asks it once, so
     // the pass costs the keys named plus the functions, not their product.
@@ -179,6 +182,9 @@ pub fn constants(
         .filter_map(|(i, f)| Some((i, f.as_ref()?)))
     {
         let id = SymId(u32::try_from(id).expect("symbols"));
+        if matches!(&*symbols.get(id), Sym::Helper(Helper::Teardown)) {
+            continue;
+        }
         let init = init_of(id);
         for (k, i) in f.body.iter().enumerate() {
             if let Ins::GlobalSet(g) = i {
@@ -216,7 +222,7 @@ pub fn constants(
             .filter_map(|(g, (n, at))| (n == 1).then_some(at).flatten().map(|at| (g, at))),
     );
     if known.is_empty() {
-        return false;
+        return Vec::new();
     }
     // A top-level binding's literal, still unplaced (`Ins::Static`, as no
     // other static is by now), moves into each read: the link places it
@@ -237,6 +243,7 @@ pub fn constants(
             }
         }
     }
+    let folded = known.keys().copied().collect();
     let mut drops = vec![Vec::new(); funcs.len()];
     for (id, store, producer, _) in known.into_values() {
         drops[id.idx()].extend([store, producer]);
@@ -249,7 +256,7 @@ pub fn constants(
             }
         }
     }
-    true
+    folded
 }
 
 /// Whether `ins` only reads and writes locals, tests an `i32` or

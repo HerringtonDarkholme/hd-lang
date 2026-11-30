@@ -2893,7 +2893,39 @@ impl Module {
         } else {
             &self.facts.init_insts
         };
-        crate::opt::constants(&mut self.funcs, &self.symbols, inits, arity)
+        let folded = crate::opt::constants(&mut self.funcs, &self.symbols, inits, arity);
+        self.forget_folded(&folded);
+        !folded.is_empty()
+    }
+
+    /// A folded binding holds a constant, a scalar or static data, which no
+    /// count covers: a checked build's teardown neither releases nor zeroes
+    /// it, so a program that never reads a std table pays no call for it at
+    /// exit. Only a binding whose every value folded leaves
+    /// [`Module::stored`]; the teardown is built again once, if emitted.
+    fn forget_folded(&mut self, folded: &[Global]) {
+        let mut values: hd_base::HashMap<Hash128, usize> = hd_base::HashMap::default();
+        for g in folded {
+            if let Global::Storage(h, ..) = g {
+                *values.entry(*h).or_default() += 1;
+            }
+        }
+        let before = self.stored.len();
+        self.stored.retain(|h, s| {
+            values
+                .get(h)
+                .is_none_or(|n| *n < s.vals.len() || s.slot.is_some())
+        });
+        if self.stored.len() == before {
+            return;
+        }
+        let id = self.symbols.intern(Sym::Helper(Helper::Teardown));
+        if self.funcs.get(id.idx()).is_some_and(Option::is_some) {
+            let mut f = crate::rt::helper(&Helper::Teardown, self);
+            f.resolve_statics(None);
+            f.rebuild_callees();
+            self.funcs[id.idx()] = Some(f);
+        }
     }
 
     /// The optimized pipeline's module-level rewrites after
@@ -2918,12 +2950,13 @@ impl Module {
             }
             if dropped || folded {
                 self.reach();
-                crate::opt::constants(
+                let folded = crate::opt::constants(
                     &mut self.funcs,
                     &self.symbols,
                     &self.facts.init_insts,
                     arity,
                 );
+                self.forget_folded(&folded);
             }
             self.skip_quiet_inits();
         }
@@ -3287,6 +3320,13 @@ impl Module {
         if self.optimized {
             self.optimize(session, folded, &arity);
         } else {
+            // An init the fold emptied is never called, in dev as in
+            // release: a module that holds only constants costs a program
+            // that imports it no call. The optimized pipeline skips them
+            // after its second fold.
+            if !session && !self.open_world {
+                self.skip_quiet_inits();
+            }
             hd_sched::par_each_mut(&mut self.funcs, |_, f| {
                 if let Some(f) = f {
                     crate::opt::coalesce(f);
