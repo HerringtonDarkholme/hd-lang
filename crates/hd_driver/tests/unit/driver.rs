@@ -76,6 +76,7 @@ mod cache_section_tests {
         program.insert("shop.hd", include_str!("programs/folder_layout/shop.hd"));
         let compile = |store: &MemoryStore| {
             let host = super::Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &program,
                 store,
@@ -109,12 +110,13 @@ mod cache_section_tests {
     }
 
     #[test]
-    fn a_partial_repl_build_publishes_complete_std_skims() {
-        use hd_cache::{CacheStore, MemoryStore};
+    fn native_manifest_needs_no_skim_cache_for_full_or_partial_builds() {
+        use hd_cache::MemoryStore;
         use hd_project::MemorySources;
 
         let compile = |store: &MemoryStore, sources: &MemorySources, goal: super::Goal| {
             let host = super::Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources,
                 store,
@@ -125,14 +127,14 @@ mod cache_section_tests {
             assert!(out.diags.is_empty(), "{}", out.render());
             assert!(out.wasm.is_some(), "the program builds");
         };
-        let std_pack = |store: &MemoryStore| {
-            let keys: Vec<_> = store
-                .drain_new()
-                .into_iter()
-                .filter(|(kind, _)| *kind == EntryKind::Depfiles)
-                .collect();
-            assert_eq!(keys.len(), 1, "a cold build publishes the std skim pack");
-            store.get(keys[0].0, &keys[0].1).expect("published pack")
+        let no_std_pack = |store: &MemoryStore| {
+            assert!(
+                store
+                    .drain_new()
+                    .into_iter()
+                    .all(|(kind, _)| kind != EntryKind::Depfiles),
+                "native std facts come from its manifest, without a skim cache record"
+            );
         };
 
         let full = MemoryStore::default();
@@ -145,19 +147,15 @@ mod cache_section_tests {
                 entry: "main".into(),
             },
         );
-        let expected = std_pack(&full);
+        no_std_pack(&full);
 
         let partial = MemoryStore::default();
         let mut repl = MemorySources::default();
         repl.insert(&hd_project::repl_file(1), "+1\n");
         compile(&partial, &repl, super::Goal::ReplInput { input: 1 });
-        let actual = std_pack(&partial);
-        assert!(
-            actual == expected,
-            "the same embedded std has one skim pack, including files the REPL never reads"
-        );
+        no_std_pack(&partial);
 
-        // A later test build shares the std pack with the partial build.
+        // A later test build also uses the supplied native manifest facts.
         let mut tests = MemorySources::default();
         tests.insert("tests/one.hd", include_str!("programs/lib/it_one.hd"));
         compile(
@@ -386,6 +384,7 @@ mod host_declaration_tests {
         files.insert("main.hd", "pub fn main() -> void: pass\n");
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -417,6 +416,7 @@ mod package_host_abi_tests {
         files.insert("src/main.hd", include_str!("programs/lib/host_abi_main.hd"));
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -581,6 +581,7 @@ mod package_host_inheritance_tests {
         );
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -688,6 +689,7 @@ mod package_host_reexport_tests {
         sdk.insert("src/lib.hd", include_str!("programs/lib/sdk_server.hd"));
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &app,
             store: &store,
             clock: &NoClock,
@@ -757,6 +759,7 @@ mod main_capability_tests {
         files.insert("src/main.hd", source);
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -788,6 +791,7 @@ mod main_capability_tests {
         files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -825,6 +829,7 @@ mod main_capability_tests {
         files.insert("tasks/report.hd", "println(\"report\")\n");
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -862,6 +867,7 @@ mod main_capability_tests {
             files.insert("tasks/probe.hd", source.as_str());
             let store = crate::support::warm_std_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 sources: &files,
                 store: &store,
                 clock: &NoClock,
@@ -928,6 +934,7 @@ mod main_capability_tests {
             files.insert("tasks/report.hd", &source);
             let store = crate::support::warm_std_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 sources: &files,
                 store: &store,
                 clock: &NoClock,
@@ -960,6 +967,7 @@ mod main_capability_tests {
         files.insert("src/main.hd", include_str!("programs/lib/private_main.hd"));
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -988,6 +996,7 @@ mod main_capability_tests {
         );
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -1022,6 +1031,7 @@ mod main_capability_tests {
         files.insert("src/lib.hd", include_str!("programs/lib/library_main.hd"));
         let store = crate::support::warm_std_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             sources: &files,
             store: &store,
             clock: &NoClock,
@@ -1107,6 +1117,7 @@ mod instantiation_chain_tests {
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     render_tir: &[],
                     sources: &sources,
                     store: &store,
@@ -1161,6 +1172,7 @@ mod instantiation_chain_tests {
                 let wasm = |executor| {
                     let store = MemoryStore::default();
                     let host = Host {
+                        std: hd_testkit::std_library(),
                         render_tir: &[],
                         sources,
                         store: &store,
@@ -1220,6 +1232,7 @@ mod instantiation_chain_tests {
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     render_tir: &[],
                     sources: &sources,
                     store: &store,
@@ -1264,6 +1277,7 @@ mod instantiation_chain_tests {
             sources.insert("main.hd", &source);
             let store = warm_std_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -1332,6 +1346,7 @@ mod instantiation_chain_tests {
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     render_tir: &[],
                     sources: &sources,
                     store: &store,
@@ -1386,6 +1401,7 @@ mod instantiation_chain_tests {
             sources.insert("main.hd", &source);
             let store = warm_std_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -1432,6 +1448,7 @@ mod instantiation_chain_tests {
             sources.insert("main.hd", &source);
             let store = warm_std_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -1507,6 +1524,7 @@ mod privacy_key_tests {
         let mut check = |shop: &str| {
             sources.insert("shop/mod.hd", shop);
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -1546,7 +1564,7 @@ mod std_runtime_boundary_tests {
     /// inside it (#2355). `std.rt` re-exports what the rest of std uses.
     #[test]
     fn std_outside_the_runtime_names_only_std_rt() {
-        let std = hd_driver::std_sources();
+        let std = hd_testkit::std_sources();
         let mut found = Vec::new();
         for entry in std.list().iter().filter(|e| !e.path.starts_with("rt/")) {
             let text = std.read(&entry.path).expect("listed file");

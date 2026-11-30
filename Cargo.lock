@@ -719,9 +719,6 @@ dependencies = [
 [[package]]
 name = "hd-lang"
 version = "0.0.6"
-dependencies = [
- "hd_command",
-]
 
 [[package]]
 name = "hd_base"
@@ -822,6 +819,7 @@ dependencies = [
  "hd_resolve",
  "hd_sched",
  "hd_syntax",
+ "hd_testkit",
  "hd_types",
 ]
 
@@ -951,6 +949,7 @@ dependencies = [
  "hd_resolve",
  "hd_sched",
  "hd_syntax",
+ "hd_testkit",
  "hd_types",
 ]
 

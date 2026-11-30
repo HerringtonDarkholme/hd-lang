@@ -81,7 +81,7 @@ pub fn compaction_steps_for_test() -> usize: object_compaction_steps
         .replace("pub fn alloc(size: usize) -> usize:\n", "pub fn alloc(size: usize) -> usize:\n    requested_bytes += u64(size)\n")
         .replace("pub fn alloc_class(size: usize, class: usize) -> usize:\n", "pub fn alloc_class(size: usize, class: usize) -> usize:\n    if class != 0:\n        requested_bytes += u64(size)\n")
         + "\npub fn requested_bytes_for_test() -> u64: requested_bytes\n";
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("encoding/json.hd", &instrumented_json);
     sources.insert("rt/alloc.hd", &instrumented_alloc);
     sources.insert(
@@ -90,6 +90,7 @@ pub fn compaction_steps_for_test() -> usize: object_compaction_steps
     );
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

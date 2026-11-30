@@ -148,7 +148,7 @@ pub(crate) fn key(
             k.str(e);
         }
         // A set without an identity has no last-run record either; the
-        // embedded std's files are the toolchain's.
+        // supplied std's files are identified by the toolchain.
         match p.sources.identity() {
             Some(id) => k.hash(id),
             None if std::ptr::eq(p, ins.last()?) => k.str("std"),

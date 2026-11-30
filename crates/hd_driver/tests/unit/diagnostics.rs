@@ -120,6 +120,7 @@ mod tests {
         sources.insert("param.hd", include_str!("programs/diagnostics/param.hd"));
         let store = crate::support::warm_std_store();
         let host = hd_driver::Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

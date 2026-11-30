@@ -8,7 +8,9 @@
 
 mod doctest;
 pub mod edit;
+pub mod file_skim;
 mod manifest;
+pub mod std_bundle;
 
 use hd_base::SliceSort as _;
 use std::collections::BTreeMap;
@@ -45,6 +47,15 @@ pub trait SourceSet: Sync {
     /// Every `.hd` file of the package, sorted by path bytes.
     fn list(&self) -> Vec<SourceEntry>;
     fn read(&self, path: &str) -> Option<Arc<[u8]>>;
+    /// Build-generated file facts for immutable source distributions.
+    fn precomputed_skim(&self, _path: &str) -> Option<Arc<file_skim::FileSkim>> {
+        None
+    }
+    /// UTF-8 text, cached by source providers that already own decoded text.
+    fn text(&self, path: &str) -> Option<Arc<str>> {
+        self.read(path)
+            .map(|bytes| Arc::from(String::from_utf8_lossy(&bytes).as_ref()))
+    }
     /// The name of this set across runs, which the driver keeps the set's
     /// last-run record under (`crates/hd_cache/DESIGN.md` §5.5): its
     /// files' stamps and skims. `None` keeps no record, so every run reads

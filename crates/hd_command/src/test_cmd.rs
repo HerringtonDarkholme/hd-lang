@@ -864,6 +864,7 @@ fn stored_build(
 ) -> Option<(hd_driver::ResultKey, hd_base::Hash128)> {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: program.std,
         render_tir: &[],
         sources: &program.sources,
         store,
@@ -1135,6 +1136,7 @@ fn prepare(
         let mut sources = program.sources.clone();
         sources.retain(|p| spec.keep.iter().any(|k| k == p));
         let host = Host {
+            std: program.std,
             render_tir: &[],
             sources: &sources,
             store,

@@ -8,14 +8,21 @@ the website: the website build emits it as static files at `playground/`,
 and the site's **Playground** page (`playground.html`) frames it.
 
 ```sh
-pnpm run build:web-compiler   # writes assets/hd_web.wasm (not committed)
+pnpm run build:web-compiler   # writes compiler and content-addressed std assets (not committed)
 pnpm run website:build        # writes website/dist/, with the playground at playground/
 pnpm run website:dev          # serves http://localhost:4173/playground/, rebuilt on change
 pnpm run website:e2e          # after a build: drives the site, then the playground
 ```
 
-The build needs `assets/hd_web.wasm`; `pnpm run build:web-compiler` builds
-it with the `web` cargo profile. Every URL in the playground build is
+The build needs `assets/hd_web.wasm`, `assets/hd-std.json`, and the
+content-addressed std bundle it names. `pnpm run build:web-compiler` builds
+them with the `web` cargo profile and pinned Binaryen's `-O1` plus duplicate
+function elimination. The worker fetches compiler and std in parallel;
+the bundle is cacheable independently of compiler code. Optimized compiler
+outputs are cached under `CARGO_TARGET_DIR` by linked input and tool options.
+
+With `HD_WEB_SIZE_REPORT=DIR`, attribution describes the pre-Binaryen link
+and records final download sizes separately. Every URL in the playground build is
 relative, so it works at `/` and under a sub-path such as
 `/hd-lang/playground/`. The e2e run serves the site under `/hd-lang/`, the
 GitHub Pages base. It needs a local Chrome, Edge, or Chromium; `CHROME_PATH`

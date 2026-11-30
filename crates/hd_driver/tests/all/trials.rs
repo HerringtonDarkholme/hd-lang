@@ -16,6 +16,7 @@ fn analyze(main: &str, render: &[&str]) -> Output {
     src.insert("main.hd", main);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: render,
         sources: &src,
         store: &store,

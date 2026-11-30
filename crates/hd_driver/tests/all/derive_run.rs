@@ -21,6 +21,7 @@ fn build_at(store: &MemoryStore, files: &[(&str, &str)], level: OptLevel) -> Out
         src.insert(name, text);
     }
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store,

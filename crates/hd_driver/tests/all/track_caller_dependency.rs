@@ -27,6 +27,7 @@ fn sources(path: &str, text: &str) -> MemorySources {
 fn build(store: &MemoryStore, fetched: bool) -> Output {
     let (root, place) = (sources("src/main.hd", MAIN), sources("src/lib.hd", PLACE));
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &root,
         store,

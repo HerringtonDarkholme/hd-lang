@@ -91,6 +91,7 @@ fn run(store: &MemoryStore, source: &str, sink: Option<&dyn AnalysisSink>) -> hd
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store,
@@ -196,6 +197,7 @@ fn fetched_debug_event_reuses_dependency_check_entries_without_body_rechecks() {
     );
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &root,
         store: &store,
@@ -376,6 +378,7 @@ fn changing_one_module_misses_only_its_lint_entry() {
         sources.insert("a.hd", include_str!("programs/analysis/a_pass.hd"));
         sources.insert("b.hd", &format!("pub fn b() -> void:\n{b_body}\n"));
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store,
@@ -442,6 +445,7 @@ fn ordinary_builds_do_not_run_analysis() {
     sources.insert("main.hd", include_str!("programs/analysis/main_pass.hd"));
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -479,6 +483,7 @@ fn module_findings_are_merged_in_source_table_order() {
         sources.insert("a.hd", include_str!("programs/analysis/a_pass.hd"));
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

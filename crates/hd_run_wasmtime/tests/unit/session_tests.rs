@@ -817,6 +817,7 @@ fn a_program_run_records_no_journal() {
     src.insert("main.hd", main);
     let store = hd_cache::MemoryStore::default();
     let host = hd_driver::Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -1853,6 +1854,7 @@ fn build_linked_input(
     number: u32,
 ) -> hd_driver::Output {
     let host = hd_driver::Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: files,
         store,

@@ -200,7 +200,7 @@ const REVIEWED: &[(&str, &str, &str)] = &[(
 
 #[test]
 fn std_drop_hooks_pass_the_pointer_write_screen() {
-    let sources = hd_driver::std_sources();
+    let sources = hd_testkit::std_sources();
     let mut hooks = 0;
     let mut used = vec![false; REVIEWED.len()];
     for entry in sources.list() {
@@ -350,10 +350,11 @@ fn run_checked_boundary(label: &str, source: &str) -> std::process::Output {
     };
     use hd_sched::SerialOrder;
 
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,

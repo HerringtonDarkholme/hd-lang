@@ -54,6 +54,7 @@ fn measure(source: &str) -> u64 {
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -140,6 +141,7 @@ fn checked_cells_share_one_body_census() {
         sources.insert("main.hd", &source);
         let store = crate::warm_store();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

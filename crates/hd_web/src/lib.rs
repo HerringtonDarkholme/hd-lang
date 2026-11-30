@@ -4,7 +4,7 @@
 //! playground's files and one in-memory cache store, kept across compiles
 //! so an edit recompiles only what it changed. Each compile is one serial
 //! driver run with a clock that reads zero, since `Instant::now()` panics
-//! on wasm32. On wasm32 the crate exports four functions over that session
+//! on wasm32. On wasm32 the crate exports five functions over that session
 //! (the `exports` module); [`wire`] holds their request and response format.
 //!
 //! A session also holds one REPL session: the playground's files as its
@@ -154,8 +154,8 @@ struct Repl {
 }
 
 /// One playground worker's state.
-#[derive(Default)]
 pub struct Session {
+    std: hd_driver::StandardLibrary,
     /// The files of the last compile.
     sources: MemorySources,
     store: MemoryStore,
@@ -165,8 +165,13 @@ pub struct Session {
 
 impl Session {
     #[must_use]
-    pub fn new() -> Session {
-        Session::default()
+    pub fn new(std: hd_driver::StandardLibrary) -> Session {
+        Session {
+            std,
+            sources: MemorySources::default(),
+            store: MemoryStore::default(),
+            repl: None,
+        }
     }
 
     /// Compiles `files`, each a playground path (`src/main.hd`) and its
@@ -234,6 +239,7 @@ impl Session {
         let mut built = Vec::new();
         for (file, sources, goal) in &builds {
             let host = Host {
+                std: &self.std,
                 render_tir: &[],
                 sources,
                 store: &self.store,
@@ -381,6 +387,7 @@ impl Session {
         let file = repl_file(number);
         repl.sources.insert(&file, text);
         let host = Host {
+            std: &self.std,
             render_tir: &[],
             sources: &repl.sources,
             store: &self.store,
@@ -483,7 +490,7 @@ mod pipeline_tests {
     #[test]
     fn every_build_is_for_the_browser_in_the_dev_pipeline() {
         let browser = (EngineTarget::Browser, OptLevel::Dev);
-        let mut session = Session::new();
+        let mut session = Session::new(crate::std_fixture::std().clone());
         let files = [(
             "main.hd",
             "pub fn main() -> void $ Console:\n    println(\"open\")\n\ntests:\n    it(\"runs\"):\n        pass\n",
@@ -501,3 +508,7 @@ mod pipeline_tests {
         assert_eq!(BUILT.take(), [browser]);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/all/std_fixture.rs"]
+mod std_fixture;

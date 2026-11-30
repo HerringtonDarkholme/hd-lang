@@ -600,6 +600,7 @@ fn build_session(
 ) {
     let clock = Wall(Instant::now());
     let host = Host {
+        std: program.std,
         render_tir: &[],
         sources: &program.sources,
         store,

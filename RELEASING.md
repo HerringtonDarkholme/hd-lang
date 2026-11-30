@@ -43,9 +43,14 @@ five native builds and archive smoke tests are what gate it.
 
 `.github/workflows/release.yml` builds the shipped `dist` profile on five
 native runners. The targets are Linux x86_64 and aarch64, macOS x86_64 and
-aarch64, and Windows x86_64 MSVC. Each runner packs its binary and
-`.node-version`, unpacks that archive, and runs `hd --version` and a
-hello-world program on Wasmtime. No cross-compilation is used.
+aarch64, and Windows x86_64 MSVC. Each runner packs its binary,
+`.node-version`, and the complete plain `lib/std` tree with its generated
+`hd-std.manifest`. It unpacks into a fresh directory and runs `hd --version`
+and a hello-world program on Wasmtime, with an empty `PATH` and no `HD_STD`
+override. This verifies the shipped SDK without Node or checkout sources.
+No cross-compilation is used. Branch host jobs reuse the same archive producer
+with their existing optimized `hd_command/dist` binary, verifying relocation
+on each host platform without another Rust build.
 
 The release receives five archives named `hd-TARGET.tar.gz` (`.zip` on
 Windows), plus SHA256SUMS. The publisher verifies each transferred archive
@@ -55,11 +60,14 @@ If that section exceeds GitHub's 125,000-character release-body limit,
 the complete text is attached as `CHANGELOG-vX.Y.Z.md`, included in
 SHA256SUMS, and linked from the body. No entries are truncated.
 
-For a pushed tag, the registry job first runs the package dry run, then
-`scripts/publish-crates.ts --publish`. The **owner** provides the repository
-secret `CARGO_REGISTRY_TOKEN`. Without it, the job emits a notice and skips
-both registry steps. Binary releases still work. No token is needed for a
-manual dry run.
+Cargo installation and compiler-library publishing are retired. The
+`hd-lang` crate is a dependency-free library containing only a retirement
+notice, with no executable. Other compiler crates are unpublished.
+For a pushed tag, `scripts/release-workflow.ts registry-notice` publishes
+only that notice if its version is not already on crates.io. The **owner**
+provides `CARGO_REGISTRY_TOKEN`; without it the registry job emits a notice
+and skips publication. Binary releases still work. Old published versions
+remain available and are not yanked.
 
 The workflow header records runner-minute estimates and hard job budgets.
 Build caches are target-specific; every archive still receives its own
@@ -98,9 +106,8 @@ CHANGELOG.md. Leave that test version local; do not push its tag.
   release and replaces assets by name, using GitHub CLI's documented
   [clobber behavior](https://cli.github.com/manual/gh_release_upload).
 - If a registry upload stopped, rerun that job after fixing the cause.
-  The publisher skips crate versions already on crates.io. It verifies
-  packaged sources before uploading; no workspace checkout is published by
-  accident. A first publication can wait for crates.io's new-crate rate limit.
+  The registry job skips a notice version already on crates.io; it never
+  publishes compiler libraries.
 
 Never move a published `vX.Y.Z` tag. A source fix gets a newer release.
 Only the setup action's convenience `v1` tag moves as that action is updated.

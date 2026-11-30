@@ -256,6 +256,7 @@ mod tests {
         executor: Executor,
     ) -> Vec<u8> {
         let host = Host {
+            std: crate::std_library(),
             render_tir: &[],
             sources: src,
             store,
@@ -325,3 +326,6 @@ mod tests {
         }
     }
 }
+
+mod stdlib;
+pub use stdlib::{std_library, std_sources};

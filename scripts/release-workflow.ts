@@ -10,11 +10,13 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { manifestVersion } from "./release.ts";
+import { prepareNativeStd } from "./std-assets.ts";
 
 export const targets = [
   "x86_64-unknown-linux-gnu",
@@ -118,20 +120,33 @@ export async function checksum(file: string): Promise<string> {
   return hash.digest("hex");
 }
 
-export async function pack(target: string): Promise<void> {
+function nativeTarget(requested: string | undefined): string {
+  const host = /^host: (.+)$/m.exec(command("rustc", ["-vV"]))?.[1];
+  const target = requested ?? host ?? "";
   if (!targets.includes(target as (typeof targets)[number])) {
     throw new Error(`unknown release target: ${target}`);
   }
-  const host = /^host: (.+)$/m.exec(command("rustc", ["-vV"]))?.[1];
   if (host !== target) {
     throw new Error(`native runner required: ${host} != ${target}`);
   }
+  return target;
+}
+
+export async function pack(
+  requested: string | undefined,
+  input?: { binary: string; buildLog: string },
+): Promise<void> {
+  const target = nativeTarget(requested);
   const version = manifestVersion(readFileSync("Cargo.toml", "utf8"));
   const work = resolve("target/release-assets");
   const bundle = join(work, target);
   mkdirSync(bundle, { recursive: true });
   const binary = target.includes("windows") ? "hd.exe" : "hd";
-  copyFileSync(join("target", target, "dist", binary), join(bundle, binary));
+  copyFileSync(input?.binary ?? join("target", target, "dist", binary), join(bundle, binary));
+  prepareNativeStd(
+    readFileSync(input?.buildLog ?? "target/hd-release-build.jsonl", "utf8"),
+    join(bundle, "lib/std"),
+  );
   for (const name of [".node-version"]) {
     copyFileSync(name, join(bundle, name));
   }
@@ -144,18 +159,29 @@ export async function pack(target: string): Promise<void> {
     process.platform === "win32"
       ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe")
       : "tar";
-  command(tar, [...options, archive, "-C", bundle, binary, ".node-version"]);
+  command(tar, [...options, archive, "-C", bundle, binary, ".node-version", "lib/std"]);
   const unpacked = join(work, `smoke-${target}`);
+  rmSync(unpacked, { recursive: true, force: true });
   mkdirSync(unpacked, { recursive: true });
   command(tar, ["-xf", archive, "-C", unpacked]);
   const executable = join(unpacked, binary);
-  const shown = command(executable, ["--version"]).trim();
+  const env: NodeJS.ProcessEnv = { ...process.env, PATH: "" };
+  delete env.HD_STD;
+  // cost: two fixed archive smoke processes per target, each capped at 60 seconds.
+  const runPackaged = (args: string[]): string =>
+    execFileSync(executable, args, {
+      cwd: unpacked,
+      env,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+  const shown = runPackaged(["--version"]).trim();
   if (shown !== `hd ${version}`) {
     throw new Error(`wrong binary version: ${shown} (expected ${version})`);
   }
   const source = join(unpacked, "hello.hd");
   writeFileSync(source, 'pub fn main() -> void $ Console:\n    println("hello from hd")\n');
-  const output = command(executable, ["--engine", "wasmtime", "--time-limit", "15s", source]);
+  const output = runPackaged(["--engine", "wasmtime", "--time-limit", "15s", source]);
   if (output.replaceAll("\r\n", "\n") !== "hello from hd\n") {
     throw new Error(`archive did not run hello-world: ${JSON.stringify(output)}`);
   }
@@ -300,6 +326,24 @@ export async function publish(): Promise<void> {
   );
 }
 
+/** Retire the old crates.io entry point without publishing compiler crates. */
+export async function publishRegistryNotice(): Promise<void> {
+  const version = manifestVersion(readFileSync("Cargo.toml", "utf8"));
+  const response = await fetch(`https://crates.io/api/v1/crates/hd-lang/${version}`, {
+    headers: { "User-Agent": "hd-lang-release (https://github.com/HerringtonDarkholme/hd-lang)" },
+    signal: AbortSignal.timeout(20_000),
+  });
+  await response.body?.cancel();
+  if (response.ok) {
+    console.log(`hd-lang ${version} is already published; existing versions stay untouched.`);
+    return;
+  }
+  if (response.status !== 404) {
+    throw new Error(`crates.io version lookup: HTTP ${response.status}`);
+  }
+  command("cargo", ["publish", "--locked", "-p", "hd-lang"], 15 * 60_000);
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   switch (process.argv[2]) {
     case "gate":
@@ -308,10 +352,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     case "pack":
       await pack(process.argv[3] ?? "");
       break;
+    case "smoke-native":
+      if (!process.argv[3]) {
+        throw new Error("smoke-native requires Cargo build JSONL");
+      }
+      await pack(undefined, {
+        binary: join("target", "release", process.platform === "win32" ? "hd.exe" : "hd"),
+        buildLog: process.argv[3],
+      });
+      break;
     case "publish":
       await publish();
       break;
+    case "registry-notice":
+      await publishRegistryNotice();
+      break;
     default:
-      throw new Error("usage: release-workflow.ts gate|pack TARGET|publish");
+      throw new Error(
+        "usage: release-workflow.ts gate|pack TARGET|smoke-native BUILD_JSON|publish|registry-notice",
+      );
   }
 }

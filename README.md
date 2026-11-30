@@ -146,17 +146,23 @@ track every target. The scripts are in [bench/metrics](bench/metrics/README.md).
 Every [release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
 has a prebuilt `hd` for macOS (Apple silicon and Intel), Linux (arm64 and x86-64)
 and Windows (x86-64), with a `SHA256SUMS` file. Download the archive for your
-machine and put `hd` on your `PATH`:
+machine and keep the complete installation on your `PATH`:
 
 ```sh
 # macOS on Apple silicon; the others are hd-x86_64-apple-darwin.tar.gz,
 # hd-aarch64-unknown-linux-gnu.tar.gz, hd-x86_64-unknown-linux-gnu.tar.gz
 # and hd-x86_64-pc-windows-msvc.zip.
 curl -fsSLO https://github.com/HerringtonDarkholme/hd-lang/releases/latest/download/hd-aarch64-apple-darwin.tar.gz
-tar -xzf hd-aarch64-apple-darwin.tar.gz hd
-mkdir -p ~/.local/bin && mv hd ~/.local/bin/
+mkdir -p ~/.local/hd
+tar -xzf hd-aarch64-apple-darwin.tar.gz -C ~/.local/hd
+export PATH="$HOME/.local/hd:$PATH"
 hd --version
 ```
+
+The archive includes `lib/std`, with readable source, documentation and tests,
+and a matching build manifest. Keep it beside `hd`; replace the whole
+installation when upgrading. `HD_STD` can select another matching std tree.
+There is no embedded std fallback.
 
 The binary runs programs on Wasmtime in process, so it needs no Node;
 `--engine node` selects Node, and packages with their own host traits select
@@ -172,9 +178,9 @@ downloads a release, checks it against `SHA256SUMS` and puts `hd` on `PATH`:
 - run: hd test
 ```
 
-**With Cargo,** `cargo install hd-lang` builds the same `hd` from
-[crates.io](https://crates.io/crates/hd-lang) into `~/.cargo/bin`. It needs Rust
-1.97 or newer ([rustup](https://rustup.rs)).
+**Cargo installation is retired.** New `hd-lang` crate versions contain only
+a retirement notice; install the complete SDK from a release or use setup-hd.
+Previously published versions remain available.
 
 **From a checkout,** you also need Node.js 26.13.1 (pinned in `.node-version`),
 which embeds the Node host during the build:
@@ -182,10 +188,12 @@ which embeds the Node host during the build:
 ```sh
 git clone https://github.com/HerringtonDarkholme/hd-lang
 cd hd-lang
-cargo install --path crates/hd-lang --profile dist
+cargo build -j 2 -p hd_command --features wasmtime
+target/debug/hd --engine wasmtime examples/core.hd
 ```
 
-Developer builds (`cargo build -p hd_command`) keep Node as their default.
+Developer builds use the checkout's `lib/std` and a generated manifest.
+They keep Node as their default; `--engine wasmtime` selects Wasmtime.
 
 ## Start
 

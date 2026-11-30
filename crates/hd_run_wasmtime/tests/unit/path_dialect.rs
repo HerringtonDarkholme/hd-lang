@@ -7,10 +7,11 @@ fn runtime_path_fact_is_the_native_dialect_without_grants() -> Result<(), Box<dy
     let source = include_str!(
         "../../../hd_driver/tests/cases/intrinsics/host-path-dialect-is-a-lazy-fact.hd"
     );
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         render_tir: &[],

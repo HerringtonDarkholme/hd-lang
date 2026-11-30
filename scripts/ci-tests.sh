@@ -23,6 +23,7 @@ fi
 pattern=$1
 shift
 root=$PWD
+export HD_STD="$root/target/tools/lib/std"
 # cargo makes the directory test binaries know as CARGO_TARGET_TMPDIR
 # before it runs them; tests write their scratch files there.
 mkdir -p target/tmp

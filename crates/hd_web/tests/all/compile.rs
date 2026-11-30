@@ -29,7 +29,7 @@ fn wasm(r: &CompileResult) -> &[u8] {
 
 #[test]
 fn an_example_runs_to_wasm() {
-    let mut s = Session::new();
+    let mut s = Session::new(crate::std_fixture::std().clone());
     let r = s.compile(
         [("src/main.hd", example("inventory.hd"))],
         "src/main.hd",
@@ -44,14 +44,19 @@ fn an_example_runs_to_wasm() {
 fn a_package_example_runs_to_wasm() {
     let files = ["src/main.hd", "src/models/mod.hd", "src/models/user.hd"]
         .map(|p| (p, example(&format!("package/{p}"))));
-    let r = Session::new().compile(files, "src/main.hd", Goal::Run);
+    let r =
+        Session::new(crate::std_fixture::std().clone()).compile(files, "src/main.hd", Goal::Run);
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
     wasm(&r);
 }
 
 #[test]
 fn a_file_without_main_runs_as_a_script() {
-    let r = Session::new().compile([("src/main.hd", "println(42)\n")], "src/main.hd", Goal::Run);
+    let r = Session::new(crate::std_fixture::std().clone()).compile(
+        [("src/main.hd", "println(42)\n")],
+        "src/main.hd",
+        Goal::Run,
+    );
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
     wasm(&r);
 }
@@ -61,7 +66,11 @@ fn a_file_without_main_runs_as_a_script() {
 #[test]
 fn a_broken_file_reports_what_hd_check_reports() {
     let text = include_str!("broken.hd");
-    let r = Session::new().compile([("broken.hd", text)], "broken.hd", Goal::Check);
+    let r = Session::new(crate::std_fixture::std().clone()).compile(
+        [("broken.hd", text)],
+        "broken.hd",
+        Goal::Check,
+    );
     let got: Vec<_> = r
         .diagnostics
         .iter()
@@ -89,7 +98,7 @@ fn a_broken_file_reports_what_hd_check_reports() {
 
 #[test]
 fn a_tests_block_lists_its_cases() {
-    let r = Session::new().compile(
+    let r = Session::new(crate::std_fixture::std().clone()).compile(
         [("src/main.hd", example("tests.hd"))],
         "src/main.hd",
         Goal::Test,
@@ -119,7 +128,7 @@ fn a_tests_block_lists_its_cases() {
 fn each_integration_test_file_is_its_own_program() {
     let lib = "pub fn add(a: i32, b: i32) -> i32:\n    a + b\n\ntests:\n    it(\"adds\"):\n        pass\n";
     let it = "use pkg.{add}\nuse std.testing.assert_equal\n\nit(\"sums\"):\n    assert_equal(add(1, 2), 3, reason=\"sum\")\n";
-    let r = Session::new().compile(
+    let r = Session::new(crate::std_fixture::std().clone()).compile(
         [("src/lib.hd", lib), ("tests/b.hd", it), ("tests/a.hd", it)],
         "src/lib.hd",
         Goal::Test,
@@ -145,7 +154,7 @@ fn each_integration_test_file_is_its_own_program() {
 
 #[test]
 fn a_body_edit_reuses_the_store() {
-    let mut s = Session::new();
+    let mut s = Session::new(crate::std_fixture::std().clone());
     let text = example("inventory.hd");
     let cold = s.compile([("src/main.hd", text.as_str())], "src/main.hd", Goal::Run);
     wasm(&cold);

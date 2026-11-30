@@ -25,6 +25,7 @@ fn codes(text: &str) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

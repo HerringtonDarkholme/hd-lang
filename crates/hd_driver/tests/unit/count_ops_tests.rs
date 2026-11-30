@@ -15,6 +15,7 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -96,6 +97,7 @@ fn the_checked_report_changes_only_a_build_that_asks_for_it() {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

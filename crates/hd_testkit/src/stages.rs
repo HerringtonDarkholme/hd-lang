@@ -529,7 +529,7 @@ pub fn parse(text: &str) -> Result<Case, String> {
         {
             return Err("`@std-module` requires only std diagnostic builds".to_owned());
         }
-        let std = hd_driver::std_sources();
+        let std = crate::std_sources();
         for file in
             std::iter::once(path.as_str()).chain(program.files.iter().map(|(p, _)| p.as_str()))
         {
@@ -779,6 +779,7 @@ fn shared_store() -> &'static hd_cache::MemoryStore {
 pub fn tir(p: &Program) -> String {
     let src = p.sources();
     let host = Host {
+        std: crate::std_library(),
         render_tir: &["app/*"],
         sources: &src,
         store: shared_store(),
@@ -940,11 +941,11 @@ pub fn diagnostics(p: &Program, build: Build) -> String {
     diagnostics::render(&check(p, build, &p.sources()))
 }
 
-/// The embedded std's sources with the case of `p` added as the std module
+/// The supplied std's sources with the case of `p` added as the std module
 /// [`own::STD_CASE`]: what a `std` build compiles, so the case may use the
 /// runtime modules (`module.rt.std-only`).
 fn std_with_case(p: &Program) -> hd_project::MemorySources {
-    let mut std = hd_driver::std_sources();
+    let mut std = crate::std_sources();
     if let Some(path) = &p.std_module {
         // Cost: one copy of each selected module, only for this fixture.
         // Keeping the case first preserves its diagnostic source offsets.
@@ -970,7 +971,7 @@ fn std_with_case(p: &Program) -> hd_project::MemorySources {
 /// The `diagnostics` view's build of `p` as `build`, from `src`: the
 /// case's own sources, or the `fixed` view's edited ones.
 /// A `std` build checks the case as std's module `rt_tests.stage_case`,
-/// beside the embedded std sources, so it may use the runtime modules
+/// beside the supplied std sources, so it may use the runtime modules
 /// (`module.rt.std-only`).
 fn check(p: &Program, build: Build, src: &hd_project::MemorySources) -> hd_driver::Output {
     let in_std;
@@ -981,6 +982,7 @@ fn check(p: &Program, build: Build, src: &hd_project::MemorySources) -> hd_drive
         (src, p.package_name())
     };
     let host = Host {
+        std: crate::std_library(),
         render_tir: &[],
         sources,
         store: shared_store(),
@@ -1009,6 +1011,7 @@ fn check(p: &Program, build: Build, src: &hd_project::MemorySources) -> hd_drive
 pub fn tests(p: &Program, at: Build) -> String {
     let src = p.sources();
     let host = Host {
+        std: crate::std_library(),
         render_tir: &[],
         sources: &src,
         store: shared_store(),
@@ -1140,6 +1143,7 @@ fn link(
         (&src, p.package_name())
     };
     let host = Host {
+        std: crate::std_library(),
         render_tir: &[],
         sources,
         store: shared_store(),

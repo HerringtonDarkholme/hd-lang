@@ -12,6 +12,7 @@ mod fetch;
 pub mod git;
 pub mod query;
 mod select;
+pub mod stdlib;
 pub mod sum;
 pub mod target;
 pub mod version;

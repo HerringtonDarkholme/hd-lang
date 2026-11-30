@@ -43,6 +43,7 @@ fn main() {
     let items: Vec<&str> = args.iter().skip(2).map(String::as_str).collect();
     let store = hd_cache::MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &items,
         sources: &sources,
         store: &store,

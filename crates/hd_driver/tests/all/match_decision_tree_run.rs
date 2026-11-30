@@ -39,6 +39,7 @@ fn tir_of_f(main: &str) -> String {
     src.insert("main.hd", main);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &["app/main/f"],
         sources: &src,
         store: &store,

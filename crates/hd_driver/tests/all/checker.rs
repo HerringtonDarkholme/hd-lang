@@ -44,6 +44,7 @@ fn analyze_std() -> Output {
     let src = std_sources();
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

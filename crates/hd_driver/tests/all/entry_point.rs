@@ -38,6 +38,7 @@ fn a_warm_cache_reports_the_same_errors() {
     src.insert("main.hd", include_str!("programs/entry_point/main_i32.hd"));
     let run = |store: &MemoryStore| {
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store,
@@ -60,6 +61,7 @@ fn naming_an_executable_changes_the_cached_check() {
     src.insert("src/tool.hd", include_str!("programs/entry_point/tool.hd"));
     let run = |entries: Vec<String>| {
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &src,
             store: &store,

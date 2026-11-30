@@ -320,6 +320,7 @@ async function runTests(
  */
 export function createRustRunner(
   bytes: Promise<BufferSource> | BufferSource,
+  std: Promise<BufferSource> | BufferSource,
   loadWat: () => Promise<BufferSource> = async () => {
     const response = await fetch(new URL("./hd_wat.wasm", import.meta.url));
     if (!response.ok) {
@@ -329,9 +330,9 @@ export function createRustRunner(
   },
 ): RustRunner {
   const printer = createWatPrinter(loadWat);
-  const compiler = Promise.resolve(bytes).then(
-    async (source) =>
-      (await instantiateCompiler(source)).instance.exports as unknown as CompilerExports,
+  const compiler = Promise.all([bytes, std]).then(
+    async ([source, bundle]) =>
+      (await instantiateCompiler(source, bundle)).instance.exports as unknown as CompilerExports,
   );
   const ready = compiler.then(
     () => undefined,

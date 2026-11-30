@@ -17,6 +17,8 @@ mod positions;
 #[cfg(not(target_arch = "wasm32"))]
 mod program_ir_tests;
 mod skims;
+mod std_bundle;
+mod stdlib_input;
 mod strip_comments;
 #[path = "../../src/strip_comments.rs"]
 mod strip_comments_src;

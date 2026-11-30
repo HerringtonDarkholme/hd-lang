@@ -57,9 +57,10 @@ fn path_dialect_is_queried_once_and_unused_code_queries_nothing()
                 } else {
                     used.replace("0..1000", &format!("0..{width}"))
                 };
-                let mut sources = hd_driver::std_sources();
+                let mut sources = hd_testkit::std_sources();
                 sources.insert("rt_tests/stage_case.hd", &source);
                 let host = Host {
+                    std: hd_testkit::std_library(),
                     sources: &sources,
                     store: &store,
                     clock: &NoClock,
@@ -173,6 +174,7 @@ fn path_methods_follow_the_runtime_fact_without_capability_imports()
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         sources: &sources,
         store: &store,
         clock: &NoClock,

@@ -64,6 +64,7 @@ fn measure(text: &str, emit: bool) -> u64 {
         "pub fn main() -> void $ Console:\n    println(+0)\n",
     );
     let bootstrap_host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &bootstrap_sources,
         store: &store,
@@ -80,6 +81,7 @@ fn measure(text: &str, emit: bool) -> u64 {
     assert!(!bootstrap.diags.has_errors(), "{}", bootstrap.render());
     assert!(bootstrap.wasm.is_some());
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

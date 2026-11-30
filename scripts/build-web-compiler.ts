@@ -21,9 +21,10 @@
 // the engine's own stack fails first on every shape. Cost: one more MiB of
 // initial memory per compiler instance; none at run time.
 //
-// No wasm-opt pass: -Oz made the gzip download larger (it optimizes raw
-// size), and the cheap passes that do help (-O1 and duplicate function
-// elimination, 56 KB) need a binaryen the repository does not declare.
+// Pinned Binaryen runs -O1 plus duplicate-function-elimination on hd_web.
+// The owner selected all-z plus these passes under fat LTO (#1558,
+// 2026-11-30), accepting slower cold compiles for the smaller download.
+// -Oz saved less gzip than -O1 on the measured mixed-profile module.
 //
 // A Node script rather than a shell one: it measures gzip with node:zlib on
 // every platform, and the smoke test (test-web-compiler.ts) imports its
@@ -33,16 +34,21 @@ import { execFileSync } from "node:child_process";
 import {
   closeSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
   readFileSync,
   rmSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { stdBuildOutput, writeStdAsset } from "./std-assets.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET_DIR = process.env.CARGO_TARGET_DIR
@@ -54,6 +60,64 @@ export const WAT_WASM = join(root, "website", "playground", "assets", "hd_wat.wa
 
 /** The compiler's linear-memory stack, in bytes (see the header). */
 const COMPILER_STACK = 2 * 1024 * 1024;
+
+const require = createRequire(import.meta.url);
+const WASM_OPT = require.resolve("binaryen/bin/wasm-opt");
+const BINARYEN_VERSION: string = require("binaryen/package.json").version;
+const WASM_OPT_PASSES = ["-O1", "--duplicate-function-elimination"] as const;
+// Match the pinned Rust wasm32 target's enabled features; do not grant the
+// optimizer newer proposals the browser compiler did not already require.
+const WASM_OPT_FEATURES = [
+  "--enable-bulk-memory",
+  "--enable-multivalue",
+  "--enable-mutable-globals",
+  "--enable-nontrapping-float-to-int",
+  "--enable-reference-types",
+  "--enable-sign-ext",
+] as const;
+
+function optimizeCompiler(bytes: Buffer, output: string): void {
+  // Like ccache, key the immutable input plus tool version and options. A hit
+  // cost: O(B) hashing/copying for B input bytes, with no cache-directory scan,
+  // independent of the number of cached builds. Target cleanup reclaims outputs.
+  const key = createHash("sha256")
+    .update(bytes)
+    .update(JSON.stringify([BINARYEN_VERSION, WASM_OPT_FEATURES, WASM_OPT_PASSES]))
+    .digest("hex");
+  const directory = join(TARGET_DIR, "web-compiler-opt");
+  const cached = join(directory, `${key}.wasm`);
+  if (existsSync(cached)) {
+    copyFileSync(cached, output);
+    console.log("hd_web Binaryen: cache hit");
+    return;
+  }
+  mkdirSync(directory, { recursive: true });
+  const input = join(directory, `${key}-${process.pid}.input.wasm`);
+  const optimized = join(directory, `${key}-${process.pid}.output.wasm`);
+  try {
+    // Snapshot the hashed bytes so another link cannot change our input.
+    writeFileSync(input, bytes);
+    // cost: one fixed Binaryen process on a changed linked module, capped at
+    // 180 seconds. Its O1 duplicate pass has one iteration per invocation.
+    execFileSync(
+      process.execPath,
+      [WASM_OPT, input, ...WASM_OPT_FEATURES, ...WASM_OPT_PASSES, "-o", optimized],
+      {
+        cwd: root,
+        env: { ...process.env, BINARYEN_CORES: "2" },
+        stdio: "inherit",
+        timeout: 180_000,
+      },
+    );
+    // Publish only complete results; concurrent identical keys may replace
+    // each other with the same deterministic output.
+    renameSync(optimized, cached);
+    copyFileSync(cached, output);
+  } finally {
+    rmSync(input, { force: true });
+    rmSync(optimized, { force: true });
+  }
+}
 
 /** Raw and gzip (level 9) byte counts of a file. */
 export function sizes(path: string): { raw: number; gzip: number } {
@@ -303,7 +367,12 @@ function report(label: string, { raw, gzip }: { raw: number; gzip: number }): vo
   console.log(`${label}: raw ${formatBytes(raw)}, gzip ${formatBytes(gzip)}`);
 }
 
-function recordAttribution(mapPath: string, bytes: Buffer, reportDir: string, gzipBytes: number) {
+function recordAttribution(
+  mapPath: string,
+  bytes: Buffer,
+  reportDir: string,
+  download: { raw: number; gzip: number },
+) {
   copyFileSync(mapPath, join(reportDir, "hd_web.map"));
   const demangled = join(reportDir, "hd_web.demangled.map");
   const input = openSync(mapPath, "r");
@@ -329,13 +398,30 @@ function recordAttribution(mapPath: string, bytes: Buffer, reportDir: string, gz
   );
   writeFileSync(
     join(reportDir, "hd_web.json"),
-    JSON.stringify({ ...attribution, gzipBytes }, null, 2) + "\n",
+    JSON.stringify(
+      {
+        stage: "linked-before-binaryen",
+        ...attribution,
+        gzipBytes: gzipSync(bytes, { level: 9 }).length,
+        download: {
+          rawBytes: download.raw,
+          gzipBytes: download.gzip,
+          binaryen: BINARYEN_VERSION,
+          passes: WASM_OPT_PASSES,
+        },
+      },
+      null,
+      2,
+    ) + "\n",
   );
+  console.log("Link attribution (before Binaryen):");
   console.table(attribution.crates);
 }
 
 function build() {
+  mkdirSync(TARGET_DIR, { recursive: true });
   for (const crate of ["hd_web", "hd_wat"]) {
+    const log = join(TARGET_DIR, `${crate}-web-build.jsonl`);
     const reportDir = crate === "hd_web" ? process.env.HD_WEB_SIZE_REPORT : undefined;
     if (reportDir) {
       mkdirSync(resolve(root, reportDir), { recursive: true });
@@ -345,40 +431,58 @@ function build() {
     const mapDir = reportDir ? mkdtempSync(join(resolve(root, reportDir), ".link-")) : undefined;
     const mapPath = mapDir ? join(mapDir, "hd_web.map") : undefined;
     try {
-      // cost: two fixed crates, one cargo process each, once per build.
-      execFileSync(
-        "cargo",
-        [
-          "rustc",
-          "-j",
-          "2",
-          "-p",
-          crate,
-          "--lib",
-          // The manifest also requests rlib for native tests. A combined
-          // rlib/cdylib build silently disables the web profile's requested LTO.
-          "--crate-type",
-          "cdylib",
-          "--target",
-          "wasm32-unknown-unknown",
-          "--profile",
-          "web",
-          "--",
-          "-C",
-          "link-arg=--compress-relocations",
-          ...(crate === "hd_web" ? ["-C", `link-arg=-zstack-size=${COMPILER_STACK}`] : []),
-          ...(mapPath ? ["-C", `link-arg=-Map=${mapPath}`] : []),
-        ],
-        { cwd: root, stdio: "inherit", timeout: 15 * 60_000 },
-      );
+      const outputLog = openSync(log, "w");
+      try {
+        // cost: two fixed crates, one cargo process each, once per build.
+        execFileSync(
+          "cargo",
+          [
+            "rustc",
+            "-j",
+            "2",
+            "-p",
+            crate,
+            "--lib",
+            // The manifest also requests rlib for native tests. A combined
+            // rlib/cdylib build silently disables the web profile's requested LTO.
+            "--crate-type",
+            "cdylib",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--profile",
+            "web",
+            "--message-format=json-render-diagnostics",
+            "--",
+            "-C",
+            "link-arg=--compress-relocations",
+            ...(crate === "hd_web" ? ["-C", `link-arg=-zstack-size=${COMPILER_STACK}`] : []),
+            ...(mapPath ? ["-C", `link-arg=-Map=${mapPath}`] : []),
+          ],
+          { cwd: root, stdio: ["ignore", outputLog, "inherit"], timeout: 15 * 60_000 },
+        );
+      } finally {
+        closeSync(outputLog);
+      }
       mkdirSync(dirname(COMPILER_WASM), { recursive: true });
       const output = crate === "hd_web" ? COMPILER_WASM : WAT_WASM;
-      copyFileSync(join(TARGET_DIR, "wasm32-unknown-unknown", "web", `${crate}.wasm`), output);
-      const bytes = readFileSync(output);
-      const size = { raw: bytes.length, gzip: gzipSync(bytes, { level: 9 }).length };
+      const linked = join(TARGET_DIR, "wasm32-unknown-unknown", "web", `${crate}.wasm`);
+      const linkedBytes = readFileSync(linked);
+      if (crate === "hd_web") {
+        optimizeCompiler(linkedBytes, output);
+      } else {
+        copyFileSync(linked, output);
+      }
+      const size = sizes(output);
       report(`${crate}.wasm`, size);
+      if (crate === "hd_web") {
+        const stdOutput = stdBuildOutput(readFileSync(log, "utf8"));
+        const asset = writeStdAsset(join(stdOutput, "hd-std.bundle"));
+        report("browser std bundle", sizes(asset));
+      }
       if (mapPath && reportDir) {
-        recordAttribution(mapPath, bytes, resolve(root, reportDir), size.gzip);
+        // LLD's map describes the linked module. Binaryen changes its function
+        // numbering and bodies; keep that attribution separate from download size.
+        recordAttribution(mapPath, linkedBytes, resolve(root, reportDir), size);
       }
     } finally {
       if (mapDir) {

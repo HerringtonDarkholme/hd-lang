@@ -25,6 +25,7 @@ fn codes(main: &str, fuel: u64) -> Vec<hd_diag::Code> {
     src.insert("main.hd", main);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,

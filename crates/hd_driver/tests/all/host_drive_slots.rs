@@ -15,6 +15,7 @@ fn linked_slots(
     let store = crate::warm_store();
     let out = hd_driver::build_packages(
         &Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -211,6 +212,7 @@ fn package_host_routes_with_provider(
     ] {
         let out = hd_driver::build_packages(
             &Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -377,7 +379,7 @@ export default {
 #[test]
 fn std_drop_host_arguments_cleanup_pending_ready_and_cancelled()
 -> Result<(), Box<dyn std::error::Error>> {
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert(
         "coverage/mod.hd",
         include_str!("cold_drop_host_argument.hd"),
@@ -398,6 +400,7 @@ fn std_drop_host_arguments_cleanup_pending_ready_and_cancelled()
     ] {
         let out = hd_driver::build_packages(
             &Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,

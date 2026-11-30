@@ -3,4 +3,5 @@
 
 mod compile;
 mod repl;
+mod std_fixture;
 mod thin_driver;

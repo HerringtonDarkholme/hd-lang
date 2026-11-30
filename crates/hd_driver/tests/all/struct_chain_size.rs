@@ -77,6 +77,7 @@ fn build_wasm_profile(source: &str, release: bool) -> Vec<u8> {
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -318,10 +319,11 @@ fn without_drop(source: &str) -> String {
 /// program from its `main`, so the linker drops unused wrappers; built
 /// optimized for release when `release`.
 fn std_build_bytes_at(source: &str, release: bool) -> usize {
-    let mut sources = hd_driver::std_sources();
+    let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/chain.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

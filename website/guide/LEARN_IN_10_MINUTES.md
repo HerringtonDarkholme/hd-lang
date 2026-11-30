@@ -14,7 +14,7 @@ them in a real program. Each topic links to its page of the
 
 To run the examples on your machine, download a prebuilt `hd` from the
 [latest release](https://github.com/HerringtonDarkholme/hd-lang/releases/latest)
-(macOS, Linux and Windows), or build it with `cargo install hd-lang`. Or press
+(macOS, Linux and Windows). Keep the archive's `lib/std` beside `hd`. Or press
 **Run** in the [tour](../tour/01-hello.md) to run them in your browser.
 
 ## Hello

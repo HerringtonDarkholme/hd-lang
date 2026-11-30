@@ -18,6 +18,7 @@ use hd_types::InternPool;
 
 fn run_with(src: &MemorySources, store: &MemoryStore, order: SerialOrder) -> Output {
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: src,
         store,
@@ -289,6 +290,7 @@ fn every_program_shares_stds_check_entries_under_one_profile() {
         sources.insert("main.hd", include_str!("programs/std_interfaces/one.hd"));
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -399,7 +401,7 @@ fn written_lifetimes_map_reference_slots() {
 fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
     let mut before = None;
     for (width, depth) in [(100, 2), (1000, 20)] {
-        let mut sources = hd_driver::std_sources();
+        let mut sources = hd_testkit::std_sources();
         sources.insert(
             "conformance/probe.hd",
             include_str!("programs/std_interfaces/hello.hd"),
@@ -414,6 +416,7 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
         }
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

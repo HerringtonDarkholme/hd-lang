@@ -46,6 +46,7 @@ fn run(
     sources.insert("app/main.hd", src);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,

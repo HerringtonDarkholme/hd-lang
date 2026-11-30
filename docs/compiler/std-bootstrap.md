@@ -1,15 +1,28 @@
 # Standard-Library Bootstrap
 
-Status: describes the code at 3209d690; the code and the spec win.
+Status: describes external std sources; the code and the spec win.
 
-How compiler-supplied names and `lib/std` reach programs, and what the std
-pack would hold. `hd_driver::std_sources` embeds `lib/std` at build time and
-adds one virtual module, `rt/entry/mod.hd` (`hd_driver::RT_SOURCE`). Every run checks
-std from these sources, with the cache in front.
+`hd_driver::Host` receives an explicit `StandardLibrary` source provider.
+No compiler binary embeds `lib/std`. Native distributions ship the original
+plain source tree, documentation and tests beside `hd`, plus a matching
+`hd-std.manifest`. `HD_STD` overrides that directory; development builds use
+the checkout and generated manifest.
 
-Planned, not built: a std pack, std's unit interface blobs by unit,
-written at build time and embedded in `hd_driver` in place of
-source-backed std interfaces.
+The native manifest stores precomputed content hashes and the existing
+lexical `FileSkim` facts. Loading decodes it without rehashing source files;
+only needed source text is read, once per file per process. These facts are
+not checked interfaces. Std interfaces and checked bodies still use the
+ordinary compiler cache.
+
+Browser builds emit a separate content-addressed source bundle, stripping
+comments, tests and native-only sections. The worker fetches that asset
+alongside the compiler and initializes its `StandardLibrary` before compiling.
+Both providers add the compiler's virtual `rt/entry/mod.hd` from
+`hd_driver::RT_SOURCE`; this compiler-generated glue remains embedded.
+
+Planned, not built: a prebuilt pack of std unit interface blobs. Such a pack
+would skip interface construction; the current manifest only skips lexical
+source scanning. Native installations retain the inspectable plain sources.
 
 ## Prelude
 

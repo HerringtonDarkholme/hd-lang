@@ -26,6 +26,7 @@ fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
     let store = MemoryStore::default();
     let host = Host {
         render_tir: &[],
+        std: hd_testkit::std_library(),
         sources: &src,
         store: &store,
         clock: &NoClock,

@@ -1,8 +1,8 @@
 # Tagged binaries only; no nightly or scheduled build.
 # Runner cost: expect ~100-150 native build minutes (five cold dist builds),
-# plus ~10 for package verification. Hard budgets: gate 5 + 5*60 builds +
-# publication 15 + optional registry upload 360 = 680 runner-minutes/run.
-# Registry's first publication can wait for crates.io's new-name rate limit.
+# plus archive smoke checks and notice publication. Hard budgets:
+# gate 5 + 5*60 builds + publication 15 + optional registry notice 20
+# = 340 runner-minutes/run. Compiler libraries are not published.
 name: Release
 
 on:
@@ -82,7 +82,9 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         shell: bash
-        run: cargo build --locked --profile dist -p hd_command --features dist --target "$TARGET"
+        run: |
+          mkdir -p target
+          cargo build -j 2 --locked --profile dist -p hd_command --features dist --target "$TARGET" --message-format=json-render-diagnostics > target/hd-release-build.jsonl
       - name: Package and smoke-test the unpacked native archive
         env:
           TARGET: ${{ matrix.target }}
@@ -127,11 +129,10 @@ jobs:
     needs: [gate, publish]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 20
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-      HD_CACHE: target/hd-publish-cache
     steps:
       - uses: actions/checkout@v5
         with:
@@ -143,11 +144,7 @@ jobs:
       - name: Skip publishing until the owner adds the registry token
         if: env.CARGO_REGISTRY_TOKEN == ''
         run: echo "::notice::CARGO_REGISTRY_TOKEN is absent; crates.io publishing skipped. The owner adds this repository secret."
-      - name: Dry run packages first
+      - name: Publish the retired registry entry point, skipping existing versions
         if: env.CARGO_REGISTRY_TOKEN != ''
-        timeout-minutes: 30
-        run: node scripts/publish-crates.ts
-      - name: Publish packages, skipping existing versions
-        if: env.CARGO_REGISTRY_TOKEN != ''
-        timeout-minutes: 330
-        run: node scripts/publish-crates.ts --publish
+        timeout-minutes: 15
+        run: node scripts/release-workflow.ts registry-notice

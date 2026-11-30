@@ -13,6 +13,7 @@ fn built(level: OptLevel) -> hd_driver::Output {
     sources.insert("main.hd", SOURCE);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &["app/*"],
         sources: &sources,
         store: &store,

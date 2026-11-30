@@ -470,7 +470,7 @@ mod tests {
 
     #[test]
     fn a_compile_answers_json_and_wasm() {
-        let mut session = Session::new();
+        let mut session = Session::new(crate::std_fixture::std().clone());
         let bytes = request(
             &[(
                 "src/main.hd",
@@ -489,7 +489,7 @@ mod tests {
 
     #[test]
     fn diagnostics_and_tests_encode() {
-        let mut session = Session::new();
+        let mut session = Session::new(crate::std_fixture::std().clone());
         let bad = request(&[("main.hd", "x := \"a\\b\" + 1\n")], "main.hd", 1);
         let r = respond(&mut session, &bad);
         assert_eq!(r.status, STATUS_ERRORS);
@@ -527,7 +527,10 @@ mod tests {
         let lib = "pub fn add(a: i32, b: i32) -> i32:\n    a + b\n\ntests:\n    it(\"adds\"):\n        pass\n";
         let it = "use pkg.{add}\nuse std.testing.assert_equal\n\nit(\"sums\"):\n    assert_equal(add(1, 2), 3, reason=\"sum\")\n";
         let files = [("src/lib.hd", lib), ("tests/sums.hd", it)];
-        let r = respond(&mut Session::new(), &request(&files, "src/lib.hd", 2));
+        let r = respond(
+            &mut Session::new(crate::std_fixture::std().clone()),
+            &request(&files, "src/lib.hd", 2),
+        );
         assert_eq!(r.status, STATUS_OK, "{}", r.json);
         let sizes: Vec<usize> = r
             .json
@@ -626,7 +629,7 @@ mod tests {
 
     #[test]
     fn a_repl_session_answers_modules_and_outcomes() {
-        let mut session = Session::new();
+        let mut session = Session::new(crate::std_fixture::std().clone());
         let refused = respond(&mut session, &repl_input("1\n"));
         assert_eq!(refused.status, STATUS_MALFORMED);
         assert_eq!(
@@ -692,7 +695,7 @@ mod tests {
 
     #[test]
     fn a_malformed_request_answers_an_error() {
-        let r = respond(&mut Session::new(), &[1]);
+        let r = respond(&mut Session::new(crate::std_fixture::std().clone()), &[1]);
         assert_eq!(r.status, STATUS_MALFORMED);
         assert_eq!(r.json, "{\"error\":\"request ends early\"}");
         assert!(r.wasm.is_empty());
@@ -700,10 +703,16 @@ mod tests {
 
     #[test]
     fn a_number_over_32_bits_answers_an_error() {
-        let r = respond(&mut Session::new(), &[1, 0xff, 0xff, 0xff, 0xff, 0x10]);
+        let r = respond(
+            &mut Session::new(crate::std_fixture::std().clone()),
+            &[1, 0xff, 0xff, 0xff, 0xff, 0x10],
+        );
         assert_eq!(r.status, STATUS_MALFORMED);
         assert_eq!(r.json, "{\"error\":\"number does not fit 32 bits\"}");
-        let r = respond(&mut Session::new(), &[1, 0xff, 0xff]);
+        let r = respond(
+            &mut Session::new(crate::std_fixture::std().clone()),
+            &[1, 0xff, 0xff],
+        );
         assert_eq!(r.json, "{\"error\":\"request ends early\"}");
     }
 }

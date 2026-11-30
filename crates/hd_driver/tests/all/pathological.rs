@@ -42,6 +42,7 @@ fn compile(source: &str, goal: &Goal) -> Output {
     src.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -3916,6 +3917,7 @@ fn many_trait_impls_called_from_many_modules_index_them_once() {
             let src = struct_of_many_traits_called_from_modules(n);
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -4030,6 +4032,7 @@ fn bound_dispatch_names_its_impls_once_per_module() {
             src.insert("main.hd", &bound_dispatch_impls(n));
             let store = hd_cache::MemoryStore::default();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -4096,6 +4099,7 @@ fn trait_value_dispatch_names_its_impls_once_per_module() {
             src.insert("main.hd", &trait_value_dispatch_impls(n));
             let store = hd_cache::MemoryStore::default();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -4482,6 +4486,7 @@ fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
     src.insert("main.hd", source);
     let store = crate::warm_store();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &src,
         store: &store,
@@ -4801,6 +4806,7 @@ fn moves_of_one_place_verify_in_linear_place_work() {
             src.insert("main.hd", &text);
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -5079,6 +5085,7 @@ fn modules_in_many_units_scan_their_view_once_per_head() {
             let src = modules_in_many_units_call_one_type(k);
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -5561,6 +5568,7 @@ fn suspending_test_entry_roots_use_linear_membership_work() {
             sources.insert("main_test.hd", &source);
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &sources,
                 store: &store,
@@ -5607,6 +5615,7 @@ fn the_constants_pass_probes_init_keys_once_per_function() {
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
             let store = hd_cache::MemoryStore::default();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -5644,6 +5653,7 @@ fn collect_roots_look_up_each_root_once() {
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
             let store = hd_cache::MemoryStore::default();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -5680,6 +5690,7 @@ fn the_init_order_is_built_once_per_collect() {
             let src = init_module_chain(n);
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,
@@ -5780,6 +5791,7 @@ fn a_joined_repl_build_deals_its_inits_in_one_pass() {
             let session = hd_driver::Session::linked();
             let store = crate::warm_store();
             let host = Host {
+                std: hd_testkit::std_library(),
                 render_tir: &[],
                 sources: &src,
                 store: &store,

@@ -22,6 +22,7 @@ fn warm_interface_and_check_hits_do_not_lose_or_cache_derivation_findings() {
     let store = MemoryStore::default();
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -68,6 +69,7 @@ fn selected_file_closure_collects_root_modules_but_not_dependencies_or_unreached
     remote.insert("src/lib.hd", &annotated);
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -121,6 +123,7 @@ fn cached_unit_facts_include_sibling_derive_identities() {
     sources.insert("src/helper.hd", include_str!("programs/derived_other.hd"));
     let store = MemoryStore::default();
     let host = Host {
+        std: hd_testkit::std_library(),
         render_tir: &[],
         sources: &sources,
         store: &store,
@@ -166,6 +169,7 @@ fn registered_module_and_derivation_findings_share_warm_checks() {
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {
         let store = MemoryStore::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,

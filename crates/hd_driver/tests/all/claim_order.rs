@@ -94,6 +94,7 @@ fn a_worker_publishes_its_check_before_waiting_for_an_unrelated_module() {
         sources.insert("main.hd", include_str!("programs/claim_order/main.hd"));
         let store = Claims::default();
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -135,6 +136,7 @@ fn a_rejected_parse_abandons_its_claim_before_the_next_query() {
             ..Claims::default()
         };
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
@@ -210,6 +212,7 @@ fn a_computation_that_stops_before_its_put_ends_its_claim() {
             stop,
         };
         let host = Host {
+            std: hd_testkit::std_library(),
             render_tir: &[],
             sources: &sources,
             store: &store,
