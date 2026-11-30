@@ -1,0 +1,15 @@
+# @dump: tir
+# The reductions, and the mask readers a loop calls most.
+use std.simd.{Mask, Simd}
+
+fn totals(v: Simd[i32, 8]) -> (i32, i32, i32):
+    (v.reduce_sum(), v.reduce_min(), v.reduce_max())
+
+fn scan(m: Mask[u8, 16]) -> (bool, bool, usize?, u64, usize, bool):
+    (m.any(), m.all(), m.first_set(), m.to_bitmask(), m.count(), m.test(3))
+
+fn walk(m: Mask[u8, 16]) -> usize:
+    let total = 0
+    for lane in m.set_lanes():
+        total += lane
+    total

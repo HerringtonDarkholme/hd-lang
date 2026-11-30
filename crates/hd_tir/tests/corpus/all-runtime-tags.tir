@@ -5,7 +5,7 @@ sub 0 0 0 - 0
 labels 31
 caps
 modes
-extra 0
+extra 0 0 0 1 2147483648
 const 4 0
 %0 = Block 0 2147483648 : 4 @-
 %1 = ItemRef 0 0 : 4 @-
@@ -56,3 +56,4 @@ const 4 0
 %46 = LoanBegin 45 0 : 4 @-
 %47 = LoanClose 46 - : 4 @-
 %48 = OwnLoans 2147483648 - : 4 @-
+%49 = Vector 0 3 : 4 @-

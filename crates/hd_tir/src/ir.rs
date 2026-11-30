@@ -218,6 +218,137 @@ tags! {
     // begins or closes or an access through it is checked, so the passes
     // keep the counter, and a suspending body's frame, until then.
     OwnLoans = 62: Place, None;
+    // A `std.simd` vector operation (docs/future-work/SIMD.md, "The
+    // Intrinsic Vocabulary"): a is its [`VecOp`], b its operands. A
+    // lane-wise operation is a `Prim` on vector operands instead.
+    Vector = 63: Meta, Values;
+}
+
+/// The operations of the `Vector` tag (the `Meta` word of a `Vector`
+/// instruction): each `std.simd` intrinsic that is no lane-wise `Prim`,
+/// one per `@intrinsic("simd_...")` key. Its operands are the intrinsic's
+/// arguments in order, the receiver first; its type is the call's
+/// result. Each has an hd reference body in `std.simd`; a backend maps it
+/// to an instruction or a fixed sequence, and decides nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u32)]
+pub enum VecOp {
+    /// `(T) -> Simd`: every lane the value. With `Lane` and `WithLane`,
+    /// the memory form itself: no reference body.
+    Splat,
+    /// `(Simd, usize) -> T`.
+    Lane,
+    /// `(Simd, usize, T) -> Simd`.
+    WithLane,
+    /// `(&UniqList[T], usize) -> Simd`: one bounds check, one load.
+    Load,
+    /// `(string, usize) -> Simd[u8, N]`.
+    LoadStr,
+    /// `(Simd, &mut UniqList[T], usize)`: one bounds check, one store.
+    Store,
+    /// `(T, ...) -> Simd`: a vector of `N` constant lanes.
+    Const,
+    /// `(Simd[u8, 16], Simd[u8, N]) -> Simd[u8, N]`.
+    Lookup16,
+    /// `(Simd, Simd[u8, N]) -> Simd`.
+    SwizzleDyn,
+    /// `(Simd) -> Simd`, indices made from `N`.
+    Reverse,
+    /// `(Simd, Simd) -> (Simd, Simd)`.
+    Interleave,
+    /// `(Simd[T, N]) -> Simd[U, M]` of the same size.
+    Bitcast,
+    /// `(Simd) -> T`, each as the halves tree.
+    ReduceSum,
+    ReduceMin,
+    ReduceMax,
+    /// `(Mask) -> bool`.
+    Any,
+    All,
+    /// `(Mask) -> usize?`.
+    FirstSet,
+    /// `(Mask) -> u64`.
+    ToBitmask,
+    /// `(Mask) -> usize`.
+    Count,
+    /// `(Mask) -> MaskLanes`.
+    SetLanes,
+    /// `(usize) -> Mask`.
+    FirstN,
+    /// `(bool) -> Mask`.
+    MaskSplat,
+    /// `(Mask, usize) -> bool`.
+    Test,
+    /// `(Mask[T, N]) -> Mask[U, N]`.
+    CastMask,
+    /// `(Simd[u8, 16]) -> Simd[u16, 8]`, `(Simd[u16, 8]) -> Simd[u32, 4]`.
+    SumPairs,
+    /// `(Simd[u8, 16]) -> (Simd[i16, 8], Simd[i16, 8])`.
+    Widen,
+    /// `(Simd[i16, 8], Simd[i16, 8]) -> Simd[i32, 4]`.
+    DotPairs,
+}
+
+impl VecOp {
+    /// Each operation with its `@intrinsic` key and its operand count
+    /// (`None` for `Const`, which has one operand per lane).
+    const TABLE: [(VecOp, &'static str, Option<u8>); 28] = [
+        (VecOp::Splat, "simd_splat", Some(1)),
+        (VecOp::Lane, "simd_lane", Some(2)),
+        (VecOp::WithLane, "simd_with_lane", Some(3)),
+        (VecOp::Load, "simd_load", Some(2)),
+        (VecOp::LoadStr, "simd_load_str", Some(2)),
+        (VecOp::Store, "simd_store", Some(3)),
+        (VecOp::Const, "simd_const", None),
+        (VecOp::Lookup16, "simd_lookup16", Some(2)),
+        (VecOp::SwizzleDyn, "simd_swizzle_dyn", Some(2)),
+        (VecOp::Reverse, "simd_reverse", Some(1)),
+        (VecOp::Interleave, "simd_interleave", Some(2)),
+        (VecOp::Bitcast, "simd_bitcast", Some(1)),
+        (VecOp::ReduceSum, "simd_reduce_sum", Some(1)),
+        (VecOp::ReduceMin, "simd_reduce_min", Some(1)),
+        (VecOp::ReduceMax, "simd_reduce_max", Some(1)),
+        (VecOp::Any, "simd_any", Some(1)),
+        (VecOp::All, "simd_all", Some(1)),
+        (VecOp::FirstSet, "simd_first_set", Some(1)),
+        (VecOp::ToBitmask, "simd_to_bitmask", Some(1)),
+        (VecOp::Count, "simd_count", Some(1)),
+        (VecOp::SetLanes, "simd_set_lanes", Some(1)),
+        (VecOp::FirstN, "simd_first_n", Some(1)),
+        (VecOp::MaskSplat, "simd_mask_splat", Some(1)),
+        (VecOp::Test, "simd_test", Some(2)),
+        (VecOp::CastMask, "simd_cast_mask", Some(1)),
+        (VecOp::SumPairs, "simd_sum_pairs", Some(1)),
+        (VecOp::Widen, "simd_widen", Some(1)),
+        (VecOp::DotPairs, "simd_dot_pairs", Some(2)),
+    ];
+
+    #[must_use]
+    pub fn from_u32(v: u32) -> Option<Self> {
+        Self::TABLE.get(v as usize).map(|row| row.0)
+    }
+
+    /// The operation an `@intrinsic(key)` declaration names: one prefix
+    /// test for any other intrinsic.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        key.starts_with("simd_")
+            .then(|| Self::TABLE.iter().find(|row| row.1 == key))
+            .flatten()
+            .map(|row| row.0)
+    }
+
+    /// The `@intrinsic` key, which the printers show without its `simd_`.
+    #[must_use]
+    pub fn key(self) -> &'static str {
+        Self::TABLE[self as usize].1
+    }
+
+    /// The operand count, `None` for `Const`.
+    #[must_use]
+    pub fn arity(self) -> Option<usize> {
+        Self::TABLE[self as usize].2.map(usize::from)
+    }
 }
 
 /// The kind word of a `LoanBegin`.
@@ -1849,7 +1980,8 @@ impl Body {
     #[must_use]
     pub fn value_operands(&self, i: usize) -> Option<Vec<u32>> {
         let outlined = match self.tags[i] {
-            Tag::Prim | Tag::NewStruct | Tag::NewVariant | Tag::NewMap | Tag::DefaultCall => true,
+            Tag::Prim | Tag::Vector | Tag::NewStruct | Tag::NewVariant | Tag::NewMap => true,
+            Tag::DefaultCall => true,
             Tag::Call | Tag::CallValue | Tag::Intrinsic | Tag::Is => true,
             Tag::Coerce | Tag::CopyStruct | Tag::NewTuple | Tag::ProviderGet | Tag::ItemRef => true,
             Tag::Read | Tag::Ref | Tag::IsUnique | Tag::Store => true,
@@ -2879,6 +3011,28 @@ pub fn verify(b: &Body) -> Vec<VerifyError> {
     errs
 }
 
+/// Invariant 9 for a `Vector` instruction of operation word `op` and
+/// operand record `ops`: the operation decodes, it has its operand count,
+/// and a `Const`'s operands, one per lane, are constants. Its types are
+/// the layout's to check (`types.simd.lane-count.instance`).
+fn vector_error(b: &Body, op: u32, ops: u32) -> Option<String> {
+    let Some(v) = VecOp::from_u32(op) else {
+        return Some(format!("unknown vector operation {op}"));
+    };
+    let args = if ops == NONE { &[][..] } else { b.record(ops) };
+    match v.arity() {
+        Some(n) if args.len() != n => Some(format!(
+            "vector `{}` with {} operands, not {n}",
+            v.key(),
+            args.len()
+        )),
+        None if args.is_empty() || args.iter().any(|&r| r & Ref::CONST_BIT == 0) => {
+            Some("a constant vector whose lanes are not all constants".into())
+        }
+        _ => None,
+    }
+}
+
 /// Invariant 22: the checker's TIR has no ownership
 /// (`docs/compiler/tir-v2.md`, "Invariants" 3): every `Read` has mode
 /// `use`, no `Ref` takes a count, and there is no ownership statement,
@@ -2960,6 +3114,11 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         if tag == Tag::Hole && a == NONE && w == NONE {
             errs.push(err(14, "reserved slot never filled".into()));
             continue;
+        }
+        if tag == Tag::Vector
+            && let Some(what) = vector_error(b, a, w)
+        {
+            errs.push(err(9, what));
         }
         let call = matches!(
             tag,
@@ -3960,6 +4119,56 @@ mod tests {
         assert_eq!(call([0, 0, 0], 70), 0);
     }
 
+    /// A body of `Vector` instructions: a valid `splat`, `lane` and
+    /// constant vector, then each operand list in `bad`.
+    fn vectors(bad: &[(u32, &[u32])]) -> super::Body {
+        use super::VecOp;
+        let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+        let n = NodeIdx::from_raw(1);
+        let blk = b.open_block();
+        let x = b.local(Ty::I32, Symbol::from_raw(0), super::local_flags::PARAM, n);
+        let one = b.const_value(Ty::I32, 1);
+        let g = b.get(x, Ty::I32, n);
+        let rec = b.refs_record(&[g]);
+        let v = b.emit(Tag::Vector, VecOp::Splat as u32, rec, Ty::I32, n);
+        let rec = b.refs_record(&[v, one]);
+        b.emit(Tag::Vector, VecOp::Lane as u32, rec, Ty::I32, n);
+        let rec = b.refs_record(&[one, one]);
+        b.emit(Tag::Vector, VecOp::Const as u32, rec, Ty::I32, n);
+        for &(op, ops) in bad {
+            let ops: Vec<super::Ref> = ops.iter().map(|&k| if k == 0 { one } else { g }).collect();
+            let rec = b.refs_record(&ops);
+            b.emit(Tag::Vector, op, rec, Ty::I32, n);
+        }
+        let root = b.close_block(blk, None, Ty::VOID, n);
+        b.finish_tolerating(root, &[], &[9])
+            .expect("only invariant 9 broken")
+    }
+
+    #[test]
+    fn vector_operations_verify_their_operation_and_operands_and_round_trip() {
+        use super::VecOp;
+        let good = vectors(&[]);
+        assert_eq!(invariants(&good), [] as [u8; 0]);
+        let back = parse(&print(&good)).expect("parses");
+        assert_eq!(back, good);
+        // A `lane` of one operand, an operation word past the table, and a
+        // constant vector with a lane that is no constant: `[1]` is the
+        // parameter's read, `[0]` the constant.
+        let bad = vectors(&[
+            (VecOp::Lane as u32, &[1]),
+            (99, &[1]),
+            (VecOp::Const as u32, &[0, 1]),
+        ]);
+        assert_eq!(invariants(&bad), [9, 9, 9]);
+        for op in 0..28 {
+            let v = VecOp::from_u32(op).expect("in the table");
+            assert_eq!(v as u32, op);
+            assert_eq!(VecOp::from_key(v.key()), Some(v));
+        }
+        assert_eq!(VecOp::from_u32(28), None);
+    }
+
     #[test]
     fn verifier_rejects_a_constant_without_a_row() {
         let mut b = sample();
@@ -4734,7 +4943,7 @@ mod tests {
         let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("ok");
         assert_eq!(body.len(), 1);
-        assert_eq!(Tag::ALL.len(), 58);
+        assert_eq!(Tag::ALL.len(), 59);
         assert!(
             [9, 11, 39, 52, 53, u32::MAX]
                 .into_iter()

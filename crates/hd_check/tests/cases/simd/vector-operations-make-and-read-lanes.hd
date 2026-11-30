@@ -1,0 +1,13 @@
+# @dump: tir
+# A `std.simd` intrinsic is one `Vector` instruction, never a call: the
+# three of the memory form (`splat`, `lane`, `with_lane`) and the mask
+# makers (`splat`, `first_n`).
+use std.simd.{Mask, Simd}
+
+fn lanes(byte: u8, at: usize) -> u8:
+    v := Simd::[u8, 16]::splat(byte)
+    w := v.with_lane(at, byte + 1)
+    w.lane(at)
+
+fn masks(on: bool, count: usize) -> (Mask[u32, 4], Mask[u32, 4]):
+    (Mask::[u32, 4]::splat(on), Mask::[u32, 4]::first_n(count))

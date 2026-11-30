@@ -75,6 +75,10 @@ const F64: Kind = Is(Ty::prim(Prim::F64));
 const LIST: Kind = Named("List");
 const SUSPEND: Kind = Named("Suspend");
 const PTR: Kind = Named("Ptr");
+/// A `std.simd` vector or mask; each `simd_` key is one `VecOp`
+/// (`hd_tir::ir::VecOp::from_key`).
+const SIMD: Kind = Named("Simd");
+const MASK: Kind = Named("Mask");
 const REF: Kind = Kind::Ref {
     mutable: false,
     counted: false,
@@ -236,6 +240,33 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("ref_identity", &[s(1, &[REF], Named("RefIdentity"))]),
     ("repl_write", &[s(0, &[STR], VOID)]),
     ("serve", &[s(1, &[REF_MUT, Named("Served")], LIST)]),
+    ("simd_all", &[s(0, &[MASK], BOOL)]),
+    ("simd_any", &[s(0, &[MASK], BOOL)]),
+    ("simd_bitcast", &[s(2, &[SIMD], SIMD)]),
+    ("simd_cast_mask", &[s(1, &[MASK], MASK)]),
+    ("simd_count", &[s(0, &[MASK], USIZE)]),
+    ("simd_dot_pairs", &[s(0, &[SIMD, SIMD], SIMD)]),
+    ("simd_first_n", &[s(0, &[USIZE], MASK)]),
+    ("simd_first_set", &[s(0, &[MASK], Opt)]),
+    ("simd_interleave", &[s(0, &[SIMD, SIMD], Tuple(2))]),
+    ("simd_lane", &[s(0, &[SIMD, USIZE], Any)]),
+    ("simd_load", &[s(0, &[REF, USIZE], SIMD)]),
+    ("simd_load_str", &[s(0, &[STR, USIZE], SIMD)]),
+    ("simd_lookup16", &[s(1, &[SIMD, SIMD], SIMD)]),
+    ("simd_mask_splat", &[s(0, &[BOOL], MASK)]),
+    ("simd_reduce_max", &[s(0, &[SIMD], Any)]),
+    ("simd_reduce_min", &[s(0, &[SIMD], Any)]),
+    ("simd_reduce_sum", &[s(0, &[SIMD], Any)]),
+    ("simd_reverse", &[s(0, &[SIMD], SIMD)]),
+    ("simd_set_lanes", &[s(0, &[MASK], Named("MaskLanes"))]),
+    ("simd_splat", &[s(0, &[Any], SIMD)]),
+    ("simd_store", &[s(0, &[SIMD, REF_MUT, USIZE], VOID)]),
+    ("simd_sum_pairs", &[s(0, &[SIMD], SIMD)]),
+    ("simd_swizzle_dyn", &[s(0, &[SIMD, SIMD], SIMD)]),
+    ("simd_test", &[s(0, &[MASK, USIZE], BOOL)]),
+    ("simd_to_bitmask", &[s(0, &[MASK], U64)]),
+    ("simd_widen", &[s(0, &[SIMD], Tuple(2))]),
+    ("simd_with_lane", &[s(0, &[SIMD, USIZE, Any], SIMD)]),
     ("snapshot_update", &[s(0, &[STR], BOOL)]),
     (
         "string_from_bytes",
