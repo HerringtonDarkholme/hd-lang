@@ -7,15 +7,7 @@ pub use buf::{CauseKind, DiagBuf, DiagMark, FixEdit, FixSafety, INTERNAL_ERROR, 
 
 mod codes;
 pub mod suggest;
-pub use codes::{Code, Phase};
-
-impl Code {
-    /// A lexical or grammar diagnostic, reported by `hd_syntax`.
-    #[must_use]
-    pub const fn is_syntax(self) -> bool {
-        matches!(self.phase(), Phase::Parse)
-    }
-}
+pub use codes::Code;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Severity {

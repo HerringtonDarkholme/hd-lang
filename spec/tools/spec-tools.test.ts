@@ -82,14 +82,9 @@ widget
 2. r[lex.gadget.two] A gadget is bad. Error: \`unlisted-code\`.
 `;
 
-test("diagnostic code generation keeps spellings and phases", () => {
-  const cases = `path\tphase\texpectation\tspecification
-parse/invalid/bad.hd\tparse\treject:bad-thing\tlang/01-lexical-structure.md#widgets
-`;
-  const generated = generateDiagnosticCodes(README, cases);
+test("diagnostic code generation keeps stable spellings", () => {
+  const generated = generateDiagnosticCodes(README);
   assert.match(generated, /BadThing,/);
-  assert.match(generated, /Self::BadThing => Phase::Parse/);
-  assert.match(generated, /Self::NeverNamed => Phase::Type/);
   assert.match(generated, /pub fn from_name\(name: &str\)/);
 });
 
