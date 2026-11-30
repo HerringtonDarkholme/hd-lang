@@ -182,6 +182,118 @@ Measured: a Rust `no_std` probe compiled to `wasm32` with `+atomics`,
 Apple M-series, minus a 1-iteration run. No per-run work scales with
 program state; a lock's cost scales only with what crosses it.
 
+## Suspending Lock
+
+Decision 3's second half, decided here (lane 366). `AsyncMutex[T]` sits
+in `std.sync` beside `Mutex[T]`, as `tokio::sync::Mutex` beside std's:
+
+```text
+use std.sync.AsyncMutex
+use std.time.{Clock, ms, sleep}
+
+struct Conn:
+    sent: u32
+
+LINE := AsyncMutex::[Conn]::new(Conn { sent: 0 })
+
+fn send!(frame: u32) -> u32 $ Clock:
+    LINE.lock!(fn!(c: &mut Conn) -> u32 $ Clock:
+        sleep!(ms(1))            # the body may suspend: the reason it exists
+        c.sent += frame
+        c.sent
+    )
+```
+
+| Item | Choice |
+| --- | --- |
+| Name | `AsyncMutex`: hd names a suspending twin with `Async`, as `AsyncDisposable` beside `Disposable`; tokio's own `Mutex` would clash with `std.sync.Mutex` |
+| Methods | `new`, `lock!(body)`, `try_lock!(body)`, `get_mut`, `into_inner`; `body: fn!(&mut T) -> R $ S`, and the call requires `S` |
+| `!` | only `lock!` and `try_lock!`, because the body may suspend and `lock!` may wait |
+| Capability, fake, `@error` | none: no host authority; one thread is deterministic; nothing fails (`try_lock!` gives `.None`) |
+| Holds | any `T`; `Send` and `Sync` when `T` is both, as `OnceLock` and `RwLock` (decision 7) |
+
+- **Waiting is FIFO.** The lock word is 0 free, 1 held, 2 held with
+  waiters. A waiter links a node at the tail of a doubly linked list. A
+  holder that finds waiters hands the lock to the first one and never
+  frees it, so no newcomer passes a waiter. This is tokio's semaphore
+  (a waiter list under a lock, permits assigned to the front) and
+  Kotlin's "suspended callers are resumed in first-in-first-out order".
+  Go's normal mode lets a newcomer barge and turns to hand-off after a
+  waiter waited 1 ms; a suspending body holds the lock for long spans,
+  so barging buys little and costs tail latency. Hand-off always.
+- **Cancelling a waiting `lock!`** unwinds it as any cancel does
+  ([`req.cancel.await`](../../spec/lang/11-requirements-and-suspension.md#r-req.cancel.await),
+  [`flow.using.cancel.v2`](../../spec/lang/06-control-flow.md#r-flow.using.cancel.v2)):
+  a synchronous cleanup unlinks the node, so the task loses its place
+  and the body never runs. When the lock was handed to it before the
+  cancel reached it, the cleanup hands it on. This is Kotlin's prompt
+  cancellation and tokio's `Acquire` drop. `abandon()` runs the same
+  cleanup, since it is synchronous
+  ([`req.abandon.registered-cleanup`](../../spec/lang/11-requirements-and-suspension.md#r-req.abandon.registered-cleanup)).
+- **Cancelling inside the body** runs the body's own cleanups, then
+  `lock!`'s, which releases the lock to the next waiter. Writes the body
+  made before the `!` where it was cancelled stay, as in tokio. A body
+  that must not leave a half update finishes it before its next `!`.
+- **Dropping** a started `lock!` without a cancel runs no cleanup
+  ([`req.discard.dropped`](../../spec/lang/11-requirements-and-suspension.md#r-req.discard.dropped)),
+  so its lock or place stays taken; a driver must cancel first
+  ([`req.discard.started`](../../spec/lang/11-requirements-and-suspension.md#r-req.discard.started)).
+- **Re-entry:** a task that holds the lock and calls `lock!` again waits
+  forever, as in tokio and Kotlin. No task identity is kept to detect it.
+- **Crossings.** A thread reaches an `AsyncMutex` by `&` (a top-level
+  binding or a scope's loan) only when `T < Send & Sync`; its holders on
+  each thread change the value, so rule 2 applies. The body never
+  crosses: it runs on the locking task's thread, so it may capture
+  anything and return any `R`. Tasks of one thread share it by `&`, in
+  `join!` or `race!`, with any `T`: counts change on that thread only.
+- **Decision 5.** A task that holds the lock, or waits in its queue,
+  counts one in its instance's `held_locks`. A thread whose instance
+  stops with one stops the program, so no waiter hangs on a lock whose
+  holder is gone, and no hand-off goes to a dead waiter. A cancel is no
+  stop: its cleanup releases. On one thread, any stop already ends the
+  program.
+- **Waking.** One thread: each waiter's node has a wait cell, and the
+  hand-off signals that one cell. Threads: the waiter suspends on its
+  node's word through the host wait `background!` uses
+  (`Atomics.waitAsync` on Node, a waiter thread on wasmtime), and the
+  hand-off stores the word and notifies it once. The intrinsic
+  `task_thread_frame` now takes the word's address instead of a thread
+  block's, so no new intrinsic or host function is needed.
+
+**Cost.** Unused: zero, a plain struct with no init and no allocation;
+the body runs in the caller's frame. Uncontended: one compare-exchange
+in and one compare-exchange out, no allocation, no guard; with no
+thread, one load and one store each way. The out-step is a
+compare-exchange, not Mutex's swap: a plain store cannot learn whether a
+waiter queued meanwhile, and a swap to free would let a newcomer pass
+the waiters. Contended, per waiting `lock!`: one 16-byte node, the
+queue guard twice (O(1) links, never across a `!`), and one host wait
+(a `waitAsync` promise on Node, one parked OS thread on wasmtime) or one
+wait cell with no thread; each hand-off wakes exactly one waiter. No
+step scales with the number of waiters. tokio's uncontended release
+takes its waiter list's lock each time; this one does not.
+
+**Prior art** (sources read for this section):
+
+- tokio 1.54.1 `src/sync/mutex.rs`: "Tokio's Mutex operates on a
+  guaranteed FIFO basis"; cancelling `lock` "makes you lose your place in
+  the queue". `batch_semaphore.rs`: `waiters: Mutex<Waitlist>` with an
+  intrusive `LinkedList`; `release` always locks it; `Acquire`'s `Drop`
+  unlinks the node and gives back permits already assigned.
+  `Mutex<T>` is `Sync` for `T: Send`.
+- Swift 6.4 (`swiftc` probe): `Mutex.withLock` rejects an `async` body
+  ("cannot pass function of type '(inout sending Int) async -> sending
+  ()' to parameter expecting synchronous function type"). An actor is no
+  lock across `await`: a probe of two calls to one actor method that
+  sleeps printed `a in, b in, b out, a out`.
+- kotlinx.coroutines `Mutex.kt` (master 7f4d6cf, 2026-11-18): "This
+  function is fair; suspended callers are resumed in first-in-first-out
+  order"; a "prompt cancellation guarantee" that releases a lock already
+  acquired; "non-reentrant".
+- Go 1.27.3 `src/internal/sync/mutex.go`: normal mode lets a woken
+  waiter compete with newcomers; `starvationThresholdNs = 1e6` switches
+  to hand-off.
+
 ## Appendix A. Stress Test
 
 Real code, rewritten. Probes ran `hd check` on the current build.
