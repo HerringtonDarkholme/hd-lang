@@ -376,27 +376,42 @@ fn written_path(line: &str) -> &str {
     path.split(" as ").next().unwrap_or(path).trim()
 }
 
-/// The hash of `text`'s attached documentation: each doc comment's text
-/// and the token it documents.
+/// The hash of `text`'s attached documentation: each documented token
+/// and its documentation's text.
 fn doc_hash(text: &str) -> Hash128 {
-    let mut key = hd_base::StableHasher::new("own-docs-v1");
+    doc_key(text).0
+}
+
+/// [`doc_hash`], with the bytes of documentation it hashed. Doc comments
+/// come in source order, so the lines above one token are a run: its
+/// documentation is read and hashed once, at the run's first line, not
+/// once per line (#2510). Cost: a binary search per doc comment, and the
+/// text of each documented token's block once.
+fn doc_key(text: &str) -> (Hash128, usize) {
+    let mut bytes = 0;
+    let mut key = hd_base::StableHasher::new("own-docs-v2");
     if text.contains("##") {
         let lexed = hd_syntax::lex(text.as_bytes());
         let toks = &lexed.tokens;
+        let mut last = None;
         for (i, kind) in toks.com_kind.iter().enumerate() {
             if *kind != hd_syntax::CommentKind::Doc {
                 continue;
             }
             let token = toks.start.partition_point(|start| *start < toks.com_end[i]);
             let token = u32::try_from(token).expect("token index");
+            if last.replace(token) == Some(token) {
+                continue;
+            }
             let doc = hd_syntax::doc_text(text, toks, hd_base::TokenIdx::from_raw(token));
             if !doc.is_empty() {
                 key.u32(token);
                 key.str(&doc);
+                bytes += doc.len();
             }
         }
     }
-    key.finish()
+    (key.finish(), bytes)
 }
 
 /// Whether a top-level function header declares `main` or `main!`, and if
@@ -423,6 +438,20 @@ fn main_visibility(header: &str) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use super::UseShape;
+
+    /// Each attached documentation block is hashed once: the bytes hashed
+    /// grow with the block, not with its square (#2510). The inputs are
+    /// the issue's: `n` lines of `## x` above one function.
+    #[test]
+    fn documentation_is_hashed_once_per_block() {
+        let hashed = |n: usize| {
+            let text = "## x\n".repeat(n) + include_str!("file_skim_documented.hd");
+            super::doc_key(&text).1
+        };
+        let (small, large) = (hashed(100), hashed(1_000));
+        // `x` joined by newlines: 2n - 1 bytes.
+        assert_eq!((small, large), (199, 1_999));
+    }
 
     fn names(line: &str) -> Vec<(String, String)> {
         let at = u32::try_from(line.find("use").expect("a use line")).expect("short");
