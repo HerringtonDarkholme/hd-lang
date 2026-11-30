@@ -787,10 +787,18 @@ impl Waiters:
 
     # The slow path of `release`, with the lock QUEUED: unlinks the first
     # node and hands it the lock, which stays held. Wakes that one waiter.
+    # On another thread, the last waiter may have left the line since the
+    # failed compare-exchange, marking the lock HELD: then this frees it,
+    # and no task but this holder changes the state under the guard.
     @cold
     fn hand_on(&self) -> void:
         if threaded():
             self.enter()
+            if load_u32(address_of(&self.head)) == u32(0):
+                atomic_store_u32(address_of(&self.state), u32(0))
+                self.exit()
+                held_locks_add(-1)
+                return
         node := usize(load_u32(address_of(&self.head)))
         after := usize(load_u32(node + 4))
         store_u32(address_of(&self.head), u32(after))

@@ -7459,6 +7459,7 @@ std/sync/async-mutex/an-uncontended-lock-runs-its-body-and-try-lock-takes-a-free
 std/sync/async-mutex/a-body-suspends-while-the-lock-is-held.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.lock.order
 std/sync/async-mutex/tasks-take-the-lock-in-the-order-they-began-to-wait.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.fifo
 std/sync/async-mutex/a-cancelled-waiter-leaves-the-line.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-wait
+std/sync/async-mutex/waiters-cancelled-while-a-thread-releases-lose-no-write.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-wait
 std/sync/async-mutex/a-cancelled-body-ends-the-lock.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-body
 std/sync/async-mutex/tasks-on-several-threads-share-an-async-mutex-without-losing-a-write.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.send
 std/sync/async-mutex/a-thread-may-not-reach-an-async-mutex-of-a-counted-value.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.async-mutex.send
