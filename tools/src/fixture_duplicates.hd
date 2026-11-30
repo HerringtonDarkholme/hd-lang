@@ -15,6 +15,7 @@ pub struct Patterns:
     trivial_main: Regex
     declared: List[Regex]
     words: Regex
+    type_words: Regex
     type_names: Regex
     keep: Map[string, bool]
 
@@ -40,6 +41,7 @@ impl Patterns:
                     pattern(r"(?m)^\s+([A-Za-z0-9_]+):\s")?,
                 ],
                 words: pattern(r"[A-Za-z_][A-Za-z0-9_]*")?,
+                type_words: pattern(r"[A-Z][A-Za-z0-9_]*")?,
                 type_names: pattern(
                     r"(?:^|[^A-Za-z0-9_])(?:struct|enum|trait|type)\s+([A-Z][A-Za-z0-9_]*)",
                 )?,
@@ -62,7 +64,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     # Builders append each original/replacement span once; no per-name replace.
     for found in patterns.words.find_all(text):
         word := found.text
-        first := word.to_utf8()[0]
+        first := word[0]
         if (
             !boundary(bytes, found.start)
             || patterns.keep.contains_key(word)
@@ -89,7 +91,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     value_bytes := values.to_utf8()
     result := StringBuilder::new()
     at = 0
-    for found in patterns.words.find_all(values):
+    for found in patterns.type_words.find_all(values):
         if !boundary(value_bytes, found.start):
             continue
         match types.get(found.text):
