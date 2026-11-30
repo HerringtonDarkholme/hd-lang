@@ -25,7 +25,6 @@ import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
 import { counts, countsReport, type CountsView } from "./spec-counts.ts";
 import { glossary, glossaryDuplicates, glossaryMarkdown, glossaryReport } from "./spec-glossary.ts";
-import { phaseAudit, phaseAuditReport } from "./phase-audit.ts";
 import { buildIndex, deadCitations, deadReport, historicalIds, refsReport } from "./spec-refs.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
 
@@ -128,19 +127,6 @@ export function run(
       } catch (error) {
         throw new UsageError((error as Error).message);
       }
-    },
-    "phase-audit": () => {
-      const options = parse(rest, ["--json"], []);
-      if (options.positional.length > 0) {
-        throw new UsageError("phase-audit takes no arguments");
-      }
-      const corpus = loadCorpus(roots.spec);
-      const cases = readFileSync(resolve(roots.spec, "conformance", "cases.tsv"), "utf8");
-      const result = phaseAudit(corpus.readme, corpus.controlFlow, cases);
-      return {
-        status: result.mismatches.length > 0 ? 1 : 0,
-        stdout: options.flags.has("--json") ? json(result) : phaseAuditReport(result),
-      };
     },
     refs: () => {
       const options = parse(rest, ["--dead", "--brief", "--all", "--json"], []);

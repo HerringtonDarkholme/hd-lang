@@ -22,7 +22,7 @@
     "fuzz:programs": "bash scripts/fuzz-programs.sh",
     "metrics": "node --experimental-strip-types bench/metrics/run.ts",
     "test:web-compiler": "pnpm run -s build:web-compiler && node scripts/test-web-compiler.ts",
-    "spec": "node --experimental-strip-types spec/tools/spec.ts",
+    "spec": "bash scripts/hd-tools.sh spec",
     "website:build": "node --experimental-strip-types website/build.ts",
     "website:dev": "node --experimental-strip-types website/serve.ts",
     "website:e2e": "node --experimental-strip-types website/e2e.ts",

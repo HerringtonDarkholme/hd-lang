@@ -7,7 +7,7 @@ source, so they serve any implementation.
 | File | Purpose |
 | --- | --- |
 | `spec.ts` | the `pnpm run spec` entry point: `counts`, `coverage`, `audit`, `phase-audit`, `refs`, `rewrite`, and `glossary` |
-| `phase-audit.ts` | fixture phase tags checked against the diagnostic phase table |
+| `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
 | `spec-glossary.ts` | the terms, the Markdown page, and the missing-term report of `glossary` |

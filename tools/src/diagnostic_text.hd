@@ -1,0 +1,76 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.r
+
+pub struct Patterns:
+    category: Regex
+    names: Regex
+    panics: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                category: pattern(
+                    r"^\| (Error[^|]*|Warning|Lint finding[^|]*|Boundary failure) \| (.*) \|$",
+                )?,
+                names: pattern(r"`([a-z0-9-]+)`")?,
+                panics: pattern(r"Stable panic categories are exactly([\s\S]*?)\.\s")?,
+            },
+        )
+
+## Read the same normative diagnostic tables and first panic-category list as the TS tools.
+pub fn codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, bool]:
+    let mut found: Map[string, bool] = {}
+    for line in readme.split("\n"):
+        match patterns.category.captures(line):
+            .Some(row) =>
+                for name in patterns.names.captures_all(group(row, 2)):
+                    found[group(name, 1)] = true
+            .None => pass
+    match patterns.panics.captures(flow):
+        .Some(list) =>
+            for name in patterns.names.captures_all(group(list, 1)):
+                found[group(name, 1)] = true
+        .None => pass
+    found
+
+## Keep parse ownership ahead of boundary/runtime ownership, then default to type.
+pub fn phases(
+    readme: string,
+    cases: string,
+    patterns: &Patterns,
+) -> Result[Map[string, string], ToolError]:
+    lines := cases.trim_end().split("\n")
+    header := lines.get(0).unwrap_or("").split("\t")
+    phase_at := header.iter().position(fn(field): field == "phase")
+    expectation_at := header.iter().position(fn(field): field == "expectation")
+    let (.Some(phase), .Some(expectation)) = (phase_at, expectation_at) else:
+        return .Err(.Host("cases.tsv lacks phase or expectation"))
+    let mut parse: Map[string, bool] = {}
+    for index in 1..lines.len():
+        fields := lines[index].split("\t")
+        if fields.get(phase) == .Some("parse"):
+            match fields.get(expectation).unwrap_or("").strip_prefix("reject:"):
+                .Some(code) => parse[code] = true
+                .None => pass
+    boundary := pattern(r"^\| Boundary failure \| (.*) \|$")?
+    let mut runtime: Map[string, bool] = {}
+    for line in readme.split("\n"):
+        match boundary.captures(line):
+            .Some(row) =>
+                for name in patterns.names.captures_all(group(row, 1)):
+                    runtime[group(name, 1)] = true
+            .None => pass
+    let mut found: Map[string, string] = {}
+    # cost: two table scans, one index pass, then constant-time phase lookups.
+    # This retains the original TS pass structure for the matched-work comparison.
+    for code in codes(readme, "", patterns).keys():
+        found[code] = if parse.contains_key(code):
+            "parse"
+        else if runtime.contains_key(code):
+            "runtime"
+        else:
+            "type"
+    .Ok(found)
