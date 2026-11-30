@@ -1,5 +1,2 @@
 path	issue	engine	reason
 std/thread/a-ring-a-thread-drops-is-collected-after-the-thread-ends.hd	#2508	@checked	count-audit: 2 blocks leaked: a thread's cycle candidates stay in its own candidate buffer when it ends, so no collection reaches cyclic garbage it dropped
-lang/names/name-categories/a-self-path-in-an-inherent-impl-calls-its-pub-and-private-functions.hd	#2518		private-member: `Self::f` in an impl resolves through the bounds of a type parameter, not as the target type, so every function is reported private
-lang/names/name-categories/a-self-path-in-a-generic-impl-calls-its-private-functions.hd	#2518		private-member: `Self::f` in an impl resolves through the bounds of a type parameter, not as the target type, so every function is reported private
-lang/names/name-categories/a-self-variant-in-an-enum-impl-names-the-targets-variant.hd	#2518		unknown-method, unknown-name: `Self.Variant` in an impl for an enum, called or as a value, does not name the target's variant

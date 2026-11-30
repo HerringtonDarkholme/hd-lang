@@ -4460,6 +4460,17 @@ impl Ck<'_, '_> {
             self.module_item(base)
         } else {
             let text = self.cx.src.text(self.cx.src.first(base)).to_owned();
+            // `Self.Variant` in an implementation for an enum names the
+            // target's variant (`names.self-type.impl`).
+            if text == "Self"
+                && let Some(t) = self.self_ty
+                && self.has_variants(t)
+            {
+                if let Some(v) = self.variant_fn_value(t, name, want, n) {
+                    return Ok(Some(v));
+                }
+                return Ok(Some(self.variant_by_name(t, name, &Args::empty(), n)?));
+            }
             self.scope_name(&text)
         };
         match named {
@@ -4674,8 +4685,17 @@ impl Ck<'_, '_> {
                 self.module_item(bnode)
             } else {
                 if let Some(p) = self.type_param(&text) {
+                    // `Self` in an impl names its target, and resolves as
+                    // the target's name does (`names.self-type.impl`):
+                    // its variants and its inherent functions. Only a type
+                    // parameter, a trait's `Self` included, resolves
+                    // through its bounds.
+                    let is_param = matches!(self.pool().get(p), TyData::Param(_));
+                    if !is_param && self.variant_fields(p, &name).is_some() {
+                        return self.variant_by_name(p, &name, args, n);
+                    }
                     self.method_targs = method_targs;
-                    return self.static_on_type(p, &name, args, (n, bang), true, want);
+                    return self.static_on_type(p, &name, args, (n, bang), is_param, want);
                 }
                 if let Some(p) = Prim::ALL.iter().find(|p| p.name() == text) {
                     self.method_targs = method_targs;
