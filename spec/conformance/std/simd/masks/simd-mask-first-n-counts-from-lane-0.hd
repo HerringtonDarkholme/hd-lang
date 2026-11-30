@@ -1,0 +1,10 @@
+# test: first_n sets the first count lanes, every lane from N up
+# Spec std/simd.md: std-simd.mask.first-n.
+# expect-stdout: 7 255 0
+use std.simd.Mask
+
+pub fn main() -> void $ Console:
+    three := Mask::[u16, 8]::first_n(3).to_bitmask()
+    all := Mask::[u16, 8]::first_n(100).to_bitmask()
+    none := Mask::[u16, 8]::first_n(0).to_bitmask()
+    println("${three} ${all} ${none}")

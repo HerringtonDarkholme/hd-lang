@@ -2117,6 +2117,9 @@ impl Cx<'_> {
         // `std.simd` intrinsic is the exception: a call is its `Vector`
         // operation, and its body, which a function value of it reaches, is
         // its reference body (SIMD.md, "The Intrinsic Vocabulary").
+        if self.env.intrinsic(def).as_deref() == Some("simd_bitcast") {
+            bitcast_size(self.pool, self.pool.list_items(args))?;
+        }
         if let Some(key) = self
             .env
             .intrinsic(def)
@@ -3355,8 +3358,12 @@ impl Cx<'_> {
         // instance shares its parent's, which made its environment. A
         // supplied method's or factory's instance body is its generated
         // body owned at the instance's arguments; any other intrinsic's
-        // source body is a placeholder, never asked for.
-        if (env.intrinsic(item).is_none() || supplied.is_some())
+        // source body is a placeholder, never asked for, but a `std.simd`
+        // intrinsic's, its reference body.
+        if (env
+            .intrinsic(item)
+            .is_none_or(|k| hd_tir::ir::VecOp::from_key(&k).is_some())
+            || supplied.is_some())
             && sub == Sub::Body(0)
             && !self.out.instance_bodies.contains_key(&id)
             && let Some(body) = self.item_body(item, args)?
@@ -4062,6 +4069,28 @@ pub fn default_needs_bracket(body: &Body) -> bool {
         ),
         _ => false,
     })
+}
+
+/// `std-simd.bitcast.size`: `Simd[T, N]::bitcast::[U, M]` at type
+/// arguments `[T, N, U, M]` keeps the vector's size, else
+/// `simd-bitcast-size`, found here once the arguments are known.
+fn bitcast_size(pool: &InternPool, args: &[Ty]) -> StageResult<()> {
+    let bytes = |lane, count| match (pool.get(lane), pool.get(count)) {
+        (TyData::Prim(p), TyData::Const(hd_types::ConstValue::Int { bits, .. })) => {
+            let width =
+                scalar::integer_type(p).map_or(if p == Prim::F64 { 64 } else { 32 }, |t| t.0);
+            Some(u64::from(width) / 8 * bits)
+        }
+        _ => None,
+    };
+    match args {
+        &[t, n, u, m] if bytes(t, n) != bytes(u, m) => Err(NotImplemented::limit(
+            Stage::Collect,
+            hd_base::Limit::BitcastSize,
+            "a `bitcast` keeps the vector's size, but this one changes it",
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// Marks in `out` each own parameter of `def` that `t` holds where its

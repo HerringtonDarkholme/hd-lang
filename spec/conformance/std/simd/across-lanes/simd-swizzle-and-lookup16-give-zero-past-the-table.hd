@@ -1,0 +1,16 @@
+# test: reverse, swizzle_dyn and lookup16, an index past the table giving zero
+# Spec std/simd.md: std-simd.swizzle-dyn.
+# expect-stdout: 100
+# expect-stdout: 40
+# expect-stdout: 0
+# expect-stdout: 50
+use std.simd.{Simd, lookup16}
+
+pub fn main() -> void $ Console:
+    v := Simd::[u8, 4]::from_list([10, 20, 30, 40])
+    println(v.reduce_sum())
+    println(v.reverse().lane(0))
+    picked := v.swizzle_dyn(Simd::[u8, 4]::from_list([3, 3, 9, 0]))
+    println(picked.lane(2))
+    digits := Simd::[u8, 16]::from_fn(fn(i): u8(i) + 48)
+    println(lookup16(digits, Simd::[u8, 4]::from_list([1, 2, 16, 0])).lane(1))

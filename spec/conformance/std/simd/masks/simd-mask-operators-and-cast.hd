@@ -1,0 +1,12 @@
+# test: mask & | ~ are lane-wise, and cast_mask keeps the lanes
+# Spec std/simd.md: std-simd.mask.ops.
+# expect-stdout: 2 11 12 3
+use std.simd.Mask
+
+pub fn main() -> void $ Console:
+    a := Mask::[u8, 4]::first_n(2)
+    b := Mask::[u8, 4]::first_n(4) & ~Mask::[u8, 4]::first_n(1)
+    c := a & b
+    println(
+        "${c.to_bitmask()} ${(a | b).to_bitmask() - 4} ${(~a).to_bitmask()} ${a.cast_mask::[u64]().to_bitmask()}",
+    )

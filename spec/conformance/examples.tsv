@@ -1034,6 +1034,8 @@ std/archive.md	4	complete	std/archive/zip/python-zips-and-refusals.hd
 std/archive.md	5	complete	std/archive/zip/writer-round-trips.hd
 std/arena.md	1	complete	std/arena/accounts-opened-through-a-helper-are-written-together.hd
 std/simd.md	1	complete	-
+std/simd.md	2	complete	std/simd/making-vectors/simd-from-fn-and-splat-make-lanes.hd
+std/simd.md	3	complete	std/simd/across-lanes/simd-swizzle-and-lookup16-give-zero-past-the-table.hd
 std/cli.md	1	complete	std/cli/parsing/cli-parse-args.hd
 std/cli.md	2	complete	std/cli/declaring-arguments/cli-required-and-many.hd
 std/cli.md	3	complete	std/cli/parsing/cli-parse-args.hd

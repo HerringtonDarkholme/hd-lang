@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: dev | release
+# `std-simd.from-fn.constant`: a `from_fn` closure that reads only the lane
+# index is evaluated when building, in dev too. Each vector is its words as
+# constants: no call of `from_fn` and no lane loop (the closure's own code
+# stays, unused). The third overflows `u8` at lane 3, so it stays a call,
+# which panics there in dev and wraps in release.
+use std.simd.Simd
+
+fn ramp() -> Simd[u8, 16]:
+    Simd::[u8, 16]::from_fn(fn(i): u8(i) * 3 + 1)
+
+fn signs() -> Simd[i32, 4]:
+    Simd::[i32, 4]::from_fn(fn(i):
+        if i % 2 == 0: -1 else: i32(i)
+    )
+
+fn overflowing() -> Simd[u8, 4]:
+    Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)

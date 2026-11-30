@@ -1,0 +1,12 @@
+# test: a shift count is taken modulo the lane width, so no count is invalid
+# Spec std/simd.md: std-simd.shift.
+# expect-stdout: [2, 64]
+# expect-stdout: [-1, 8]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u8, 2]::from_list([1, 32])
+    println(debug(a << 9))
+    b := Simd::[i32, 2]::from_list([-8, 64])
+    println(debug(b >> 33 >> 2))

@@ -1,0 +1,10 @@
+# @dump: stdout
+# @build: dev | release
+# `std-simd.from-fn.constant-panic`: `u8(i) * 100` overflows at lane 3, so
+# the call is not evaluated when building. It runs: a dev build panics at
+# that lane, and a release build wraps it to 44.
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    println(debug(Simd::[u8, 4]::from_fn(fn(i): u8(i) * 100)))

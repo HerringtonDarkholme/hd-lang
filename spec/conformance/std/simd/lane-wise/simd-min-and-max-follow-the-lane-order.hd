@@ -1,0 +1,12 @@
+# test: simd_min and simd_max take each smaller and larger lane, signed or not
+# Spec std/simd.md: std-simd.min-max.
+# expect-stdout: [-5, 3]
+# expect-stdout: [251, 3]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[i8, 2]::from_list([-5, 9])
+    b := Simd::[i8, 2]::from_list([4, 3])
+    println(debug(a.simd_min(b)))
+    println(debug(a.cast::[u8]().simd_max(b.cast::[u8]()).simd_min(Simd::from_list([255, 3]))))

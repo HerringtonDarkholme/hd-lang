@@ -1,0 +1,14 @@
+# test: any, all, count and first_set read the lanes
+# Spec std/simd.md: std-simd.mask.any-all.
+# expect-stdout: true false 2 1
+# expect-stdout: false false 0 none
+use std.simd.{Mask, Simd}
+
+pub fn main() -> void $ Console:
+    m := Simd::[i64, 4]::from_list([0, 5, 0, 7]).simd_ne(Simd::splat(0))
+    println("${m.any()} ${m.all()} ${m.count()} ${m.first_set().unwrap_or(9)}")
+    e := Mask::[i64, 4]::splat(false)
+    first := match e.first_set():
+        .Some(lane) => "${lane}"
+        .None => "none"
+    println("${e.any()} ${e.all()} ${e.count()} ${first}")

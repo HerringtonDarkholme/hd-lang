@@ -1,0 +1,14 @@
+# test: sum_pairs adds adjacent lanes into a wider lane, with no overflow
+# Spec std/simd.md: std-simd.sum-pairs.
+# expect-stdout: [510, 5, 9, 13, 17, 21, 25, 29]
+# expect-stdout: [131070, 7]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    bytes := Simd::[u8, 16]::from_fn(fn(i): u8(i))
+    words := bytes.with_lane(0, 255).with_lane(1, 255).sum_pairs()
+    println(debug(words))
+    w := Simd::[u16, 8]::from_list([65535, 65535, 3, 4, 0, 0, 0, 0])
+    sums := w.sum_pairs()
+    println(debug([sums.lane(0), sums.lane(1)]))

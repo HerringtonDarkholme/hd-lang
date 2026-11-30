@@ -1,0 +1,11 @@
+# test: select takes each lane from the first vector where the mask is true
+# Spec std/simd.md: std-simd.select.
+# expect-stdout: [1, 20, 3, 40]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    small := Simd::[u32, 4]::from_list([1, 2, 3, 4])
+    big := Simd::[u32, 4]::from_list([10, 20, 30, 40])
+    odd := (small & Simd::splat(1)).simd_eq(Simd::splat(1))
+    println(debug(odd.select(small, big)))

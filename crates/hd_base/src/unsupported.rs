@@ -110,6 +110,9 @@ pub enum Limit {
     /// A `std.simd` vector's lane count is not a power of two from 1 to
     /// 64: `simd-lane-count` (`types.simd.lane-count`).
     LaneCount,
+    /// A `std.simd` `bitcast` between vectors of different sizes:
+    /// `simd-bitcast-size` (`std-simd.bitcast.size`).
+    BitcastSize,
 }
 
 impl NotImplemented {

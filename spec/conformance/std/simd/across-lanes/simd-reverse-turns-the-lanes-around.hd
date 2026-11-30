@@ -1,0 +1,10 @@
+# test: reverse puts lane N - 1 - i in lane i
+# Spec std/simd.md: std-simd.reverse.
+# expect-stdout: [4, 3, 2, 1]
+# expect-stdout: [9]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    println(debug(Simd::[i16, 4]::from_list([1, 2, 3, 4]).reverse()))
+    println(debug(Simd::[u8, 1]::splat(9).reverse()))

@@ -1,0 +1,21 @@
+# test: a from_fn closure of the lane index gives the same lanes as its loop
+# Spec std/simd.md: std-simd.from-fn.constant.
+# expect-stdout: [-1, 1, -1, 3]
+# expect-stdout: 31 30
+use std.format.debug
+use std.simd.Simd
+
+fn by_loop() -> Simd[u8, 16]:
+    let out = Simd::[u8, 16]::splat(0)
+    for i in 0..16:
+        out = out.with_lane(i, u8(i) ^ 15 | 16)
+    out
+
+pub fn main() -> void $ Console:
+    signs := Simd::[i32, 4]::from_fn(fn(i):
+        if i % 2 == 0: -1 else: i32(i)
+    )
+    println(debug(signs))
+    folded := Simd::[u8, 16]::from_fn(fn(i): u8(i) ^ 15 | 16)
+    if folded == by_loop():
+        println("${folded.lane(0)} ${folded.lane(1)}")

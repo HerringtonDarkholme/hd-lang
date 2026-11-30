@@ -1,0 +1,13 @@
+# test: Simd[i32, 2] division truncates toward zero, and MIN / -1 wraps
+# Spec std/simd.md: std-simd.arith.divide.
+# expect-stdout: [-3, -3]
+# expect-stdout: [-2147483648, 0]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[i32, 2]::from_list([-7, 7])
+    b := Simd::[i32, 2]::from_list([2, -2])
+    println(debug(a / b))
+    least := Simd::[i32, 2]::from_list([-2147483648, 0])
+    println(debug(least / Simd::splat(-1)))

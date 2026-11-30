@@ -2494,6 +2494,7 @@ impl InlineEnv for Env<'_> {
         let mut fresh =
             hd_tir::wire::read_body(entry.get(at.clone())?, &run.pool, &run.paths, &run.syms)?;
         run.checked_room_calls(&mut fresh, Hash128::default());
+        run.simd_reference_calls(&mut fresh, Hash128::default(), Some(&self.p.items));
         // A fetched package's call-site records keep the cleared
         // root-package bit `decode` gave them (`fn.caller.root-package`), so
         // its `dbg` calls print nothing (`module.dbg.dependency`).
@@ -3122,9 +3123,13 @@ impl Env<'_> {
         // A compiler-supplied method's or factory's instance runs its
         // generated body at the instance's arguments; an intrinsic with
         // none has no instance body here (its source body is a
-        // placeholder, and collection supplies a `dbg` body itself).
+        // placeholder, and collection supplies a `dbg` body itself). A
+        // `std.simd` intrinsic's body is its reference body.
         let supplied = self.supplied_member((def, args));
-        if supplied.is_none() && ProgramEnv::intrinsic(self, def).is_some() {
+        if supplied.is_none()
+            && ProgramEnv::intrinsic(self, def)
+                .is_some_and(|k| hd_tir::ir::VecOp::from_key(&k).is_none())
+        {
             return Ok(None);
         }
         let walk = supplied.is_some() && self.supplied_walk_family((def, args)).is_some();

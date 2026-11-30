@@ -1,0 +1,11 @@
+# test: store writes every lane over the items from at
+# Spec std/simd.md: std-simd.store.
+# expect-stdout: [0, 7, 8, 9, 10, 0]
+use std.collections.UniqList
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    let mut items = UniqList::[i16]::filled(6, 0)
+    Simd::[i16, 4]::from_list([7, 8, 9, 10]).store(&mut items, 1)
+    println(debug(items.to_list()))

@@ -1,0 +1,351 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
+# SIMD stage 3 (docs/future-work/SIMD.md, Appendix E): every operation of
+# `std.simd` on random integer lanes, each lane type at every lane count,
+# checked against a scalar oracle: plain code over a list of the lanes,
+# written apart from the reference bodies. Every offset and tail of a
+# `UniqList` is loaded and stored, and `Simd[u64, 64]` runs every
+# operation. A line names the first lane that differs.
+use std.collections.UniqList
+use std.simd.{IntLane, Mask, Simd}
+
+# SplitMix64: the same lanes on every run.
+struct Rng:
+    state: u64
+
+impl Rng:
+    fn next(&mut self) -> u64:
+        self.state = self.state.wrapping_add(0x9e3779b97f4a7c15)
+        let z = self.state
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9)
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb)
+        z ^ (z >> 31)
+
+    # A lane value, one time in four an edge: 0, 1, all ones, the least or the greatest.
+    fn lane[T < IntLane](&mut self) -> T:
+        pick := self.next()
+        if pick % 4 != 0:
+            return T::from_lane_bits(self.next())
+        match pick / 4 % 5:
+            0 => T::zero()
+            1 => T::one()
+            2 => ~T::zero()
+            3 => T::min_value()
+            _ => T::max_value()
+
+    fn lanes[T < IntLane](&mut self, count: usize) -> List[T]:
+        let mut out: List[T] = []
+        for _ in 0..count:
+            out.push(self.lane::[T]())
+        out
+
+# The oracle: plain scalar code over a list of lanes, written apart from
+# std.simd's reference bodies.
+fn width[T < IntLane]() -> u32:
+    T::zero().leading_zeros()
+
+fn wrapped_div[T < IntLane](a: T, b: T) -> T:
+    match a.checked_div(b):
+        .Some(q) => q
+        .None => a.wrapping_mul(b)
+
+fn saturated_add[T < IntLane](a: T, b: T) -> T:
+    if b > T::zero() && a > T::max_value() - b:
+        return T::max_value()
+    if b < T::zero() && a < T::min_value() - b:
+        return T::min_value()
+    a + b
+
+fn saturated_sub[T < IntLane](a: T, b: T) -> T:
+    if b < T::zero() && a > T::max_value() + b:
+        return T::max_value()
+    if b > T::zero() && a < T::min_value() + b:
+        return T::min_value()
+    a - b
+
+fn bits_of(flags: List[bool]) -> u64:
+    let out: u64 = 0
+    for i in 0..flags.len():
+        if flags[i]:
+            out = out | u64(1) << u32(i)
+    out
+
+struct Tally:
+    name: string
+    failed: usize
+    checked: usize
+    notes: List[string]
+
+impl Tally:
+    fn lane[T < IntLane, N < const usize](
+        &mut self,
+        what: string,
+        v: Simd[T, N],
+        want: List[T],
+    ) -> void:
+        for i in 0..want.len():
+            self.checked += 1
+            if v.lane(i) != want[i]:
+                self.failed += 1
+                self.notes.push("${self.name} ${what}: lane ${i} is ${v.lane(i)}, want ${want[i]}")
+
+    fn mask[T < IntLane, N < const usize](
+        &mut self,
+        what: string,
+        m: Mask[T, N],
+        want: List[bool],
+    ) -> void:
+        self.checked += 1
+        if m.to_bitmask() != bits_of(want):
+            self.failed += 1
+            self.notes.push("${self.name} ${what}: mask ${m.to_bitmask()}, want ${bits_of(want)}")
+
+    fn same(&mut self, what: string, ok: bool) -> void:
+        self.checked += 1
+        if !ok:
+            self.failed += 1
+            self.notes.push("${self.name} ${what} differs")
+
+## Every operation of `Simd[T, N]` on `rounds` sets of random lanes,
+## each against the oracle.
+pub fn check[T < IntLane, N < const usize](name: string, seed: u64, rounds: usize) -> string:
+    let mut rng = Rng { state: seed }
+    let mut t = Tally { name: name, failed: 0, checked: 0, notes: [] }
+    n := Simd::[T, N]::lanes()
+    for _ in 0..rounds:
+        xs := rng.lanes::[T](n)
+        ys := rng.lanes::[T](n)
+        a := Simd::[T, N]::from_list(xs)
+        b := Simd::[T, N]::from_list(ys)
+        let mut divisors: List[T] = []
+        for y in ys:
+            divisors.push(if y == T::zero(): T::one() else: y)
+        d := Simd::[T, N]::from_list(divisors)
+        count := u32(rng.next() % 200)
+        let mut add: List[T] = []
+        let mut sub: List[T] = []
+        let mut mul: List[T] = []
+        let mut div: List[T] = []
+        let mut neg: List[T] = []
+        let mut and: List[T] = []
+        let mut or: List[T] = []
+        let mut xor: List[T] = []
+        let mut not: List[T] = []
+        let mut shl: List[T] = []
+        let mut shr: List[T] = []
+        let mut sat_add: List[T] = []
+        let mut sat_sub: List[T] = []
+        let mut lo: List[T] = []
+        let mut hi: List[T] = []
+        let mut eq: List[bool] = []
+        let mut ne: List[bool] = []
+        let mut lt: List[bool] = []
+        let mut le: List[bool] = []
+        let mut gt: List[bool] = []
+        let mut ge: List[bool] = []
+        let mut to_u8: List[u8] = []
+        let mut to_i64: List[i64] = []
+        for i in 0..n:
+            x := xs[i]
+            y := ys[i]
+            add.push(x.wrapping_add(y))
+            sub.push(x.wrapping_sub(y))
+            mul.push(x.wrapping_mul(y))
+            div.push(wrapped_div(x, divisors[i]))
+            neg.push(T::zero().wrapping_sub(x))
+            and.push(x & y)
+            or.push(x | y)
+            xor.push(x ^ y)
+            not.push(~x)
+            shl.push(x << count % width::[T]())
+            shr.push(x >> count % width::[T]())
+            sat_add.push(saturated_add(x, y))
+            sat_sub.push(saturated_sub(x, y))
+            lo.push(if y < x: y else: x)
+            hi.push(if y > x: y else: x)
+            eq.push(x == y)
+            ne.push(x != y)
+            lt.push(x < y)
+            le.push(x <= y)
+            gt.push(x > y)
+            ge.push(x >= y)
+            to_u8.push(u8(x))
+            to_i64.push(i64(x))
+        t.lane("+", a + b, add)
+        t.lane("-", a - b, sub)
+        t.lane("*", a * b, mul)
+        t.lane("/", a / d, div)
+        t.lane("&", a & b, and)
+        t.lane("|", a | b, or)
+        t.lane("^", a ^ b, xor)
+        t.lane("~", ~a, not)
+        t.lane("<<", a << count, shl)
+        t.lane(">>", a >> count, shr)
+        t.lane("saturating_add", a.saturating_add(b), sat_add)
+        t.lane("saturating_sub", a.saturating_sub(b), sat_sub)
+        t.lane("simd_min", a.simd_min(b), lo)
+        t.lane("simd_max", a.simd_max(b), hi)
+        t.mask("simd_eq", a.simd_eq(b), eq)
+        t.mask("simd_ne", a.simd_ne(b), ne)
+        t.mask("simd_lt", a.simd_lt(b), lt)
+        t.mask("simd_le", a.simd_le(b), le)
+        t.mask("simd_gt", a.simd_gt(b), gt)
+        t.mask("simd_ge", a.simd_ge(b), ge)
+        t.lane("cast u8", a.cast::[u8](), to_u8)
+        t.lane("cast i64", a.cast::[i64](), to_i64)
+        # Reductions, over the lanes left to right.
+        let sum = T::zero()
+        let least = xs[0]
+        let most = xs[0]
+        for x in xs:
+            sum = sum.wrapping_add(x)
+            least = if x < least: x else: least
+            most = if x > most: x else: most
+        t.same("reduce_sum", a.reduce_sum() == sum)
+        t.same("reduce_min", a.reduce_min() == least)
+        t.same("reduce_max", a.reduce_max() == most)
+        # Across lanes.
+        let mut reversed: List[T] = []
+        let mut zipped: List[T] = []
+        for i in 0..n:
+            reversed.push(xs[n - 1 - i])
+        for i in 0..n:
+            zipped.push(xs[i])
+            zipped.push(ys[i])
+        let (first, second) = a.interleave(b)
+        t.lane("reverse", a.reverse(), reversed)
+        t.lane("interleave 0", first, zipped.slice(0, n))
+        t.lane("interleave 1", second, zipped.slice(n, 2 * n))
+        let mut picks: List[u8] = []
+        for _ in 0..n:
+            picks.push(u8(rng.next() % u64(3 * n)))
+        indices := Simd::[u8, N]::from_list(picks)
+        let mut swizzled: List[T] = []
+        let mut shuffled: List[T] = []
+        for k in picks:
+            at := usize(k)
+            swizzled.push(if at < n: xs[at] else: T::zero())
+            shuffled.push(if at < n: xs[at] else if at < 2 * n: ys[at - n] else: T::zero())
+        t.lane("swizzle_dyn", a.swizzle_dyn(indices), swizzled)
+        t.lane("shuffle_dyn", a.shuffle_dyn(b, indices), shuffled)
+        # Masks.
+        m := a.simd_lt(b)
+        k := a.simd_ge(Simd::splat(T::zero()))
+        let mut chosen: List[T] = []
+        let mut both: List[bool] = []
+        let mut either: List[bool] = []
+        let mut flipped: List[bool] = []
+        let mut set: List[usize] = []
+        for i in 0..n:
+            chosen.push(if lt[i]: xs[i] else: ys[i])
+            both.push(lt[i] && xs[i] >= T::zero())
+            either.push(lt[i] || xs[i] >= T::zero())
+            flipped.push(!lt[i])
+            if lt[i]:
+                set.push(i)
+        t.lane("select", m.select(a, b), chosen)
+        t.mask("mask &", m & k, both)
+        t.mask("mask |", m | k, either)
+        t.mask("mask ~", ~m, flipped)
+        t.same("any", m.any() == (set.len() > 0))
+        t.same("all", m.all() == (set.len() == n))
+        t.same("count", m.count() == set.len())
+        t.same("first_set", m.first_set() == (if set.len() > 0: .Some(set[0]) else: .None))
+        let mut walked: List[usize] = []
+        for lane in m.set_lanes():
+            walked.push(lane)
+        t.same("set_lanes", walked == set)
+        t.same("cast_mask", m.cast_mask::[u8]().to_bitmask() == bits_of(lt))
+        cut := usize(rng.next() % u64(n + 2))
+        let mut prefix: List[bool] = []
+        for i in 0..n:
+            prefix.push(i < cut)
+        t.mask("first_n", Mask::[T, N]::first_n(cut), prefix)
+        t.same("== self", a == a)
+        t.same("== changed lane", !(a == a.with_lane(n - 1, ~xs[n - 1])))
+        t.same("mask ==", m == m && (n == 0 || !(m == ~m)))
+        # Memory: every offset, and every tail.
+        size := n + usize(rng.next() % 3)
+        let mut items = UniqList::[T]::filled(size + n, T::zero())
+        for i in 0..items.len():
+            items[i] = rng.lane::[T]()
+        fill := rng.lane::[T]()
+        for at in 0..items.len() + 2:
+            let mut want_or: List[T] = []
+            for i in 0..n:
+                want_or.push(if at + i < items.len(): items[at + i] else: fill)
+            t.lane("load_or", Simd::[T, N]::load_or(&items, at, fill), want_or)
+            if at + n <= items.len():
+                t.lane("load", Simd::[T, N]::load(&items, at), want_or)
+            let mut stored = UniqList::from_list(items.to_list())
+            let mut want_stored = items.to_list()
+            for i in 0..n:
+                if at + i < want_stored.len() && lt[i]:
+                    want_stored[at + i] = xs[i]
+            a.store_select(&mut stored, at, m)
+            t.same("store_select", stored.to_list() == want_stored)
+            if at + n <= items.len():
+                let mut whole = UniqList::from_list(items.to_list())
+                a.store(&mut whole, at)
+                t.same("store", Simd::[T, N]::load(&whole, at) == a)
+    if t.failed > 0:
+        return "${t.notes[0]} (${t.failed} failed)"
+    "${name}: ${t.checked} checks, all equal"
+
+pub fn main() -> void $ Console:
+    println(check::[u8, 1]("u8 x 1", 1, 4))
+    println(check::[u8, 2]("u8 x 2", 2, 4))
+    println(check::[u8, 4]("u8 x 4", 3, 4))
+    println(check::[u8, 8]("u8 x 8", 4, 4))
+    println(check::[u8, 16]("u8 x 16", 5, 4))
+    println(check::[u8, 32]("u8 x 32", 6, 4))
+    println(check::[u8, 64]("u8 x 64", 7, 4))
+    println(check::[i8, 1]("i8 x 1", 8, 4))
+    println(check::[i8, 2]("i8 x 2", 9, 4))
+    println(check::[i8, 4]("i8 x 4", 10, 4))
+    println(check::[i8, 8]("i8 x 8", 11, 4))
+    println(check::[i8, 16]("i8 x 16", 12, 4))
+    println(check::[i8, 32]("i8 x 32", 13, 4))
+    println(check::[i8, 64]("i8 x 64", 14, 4))
+    println(check::[u16, 1]("u16 x 1", 15, 4))
+    println(check::[u16, 2]("u16 x 2", 16, 4))
+    println(check::[u16, 4]("u16 x 4", 17, 4))
+    println(check::[u16, 8]("u16 x 8", 18, 4))
+    println(check::[u16, 16]("u16 x 16", 19, 4))
+    println(check::[u16, 32]("u16 x 32", 20, 4))
+    println(check::[u16, 64]("u16 x 64", 21, 4))
+    println(check::[i16, 1]("i16 x 1", 22, 4))
+    println(check::[i16, 2]("i16 x 2", 23, 4))
+    println(check::[i16, 4]("i16 x 4", 24, 4))
+    println(check::[i16, 8]("i16 x 8", 25, 4))
+    println(check::[i16, 16]("i16 x 16", 26, 4))
+    println(check::[i16, 32]("i16 x 32", 27, 4))
+    println(check::[i16, 64]("i16 x 64", 28, 4))
+    println(check::[u32, 1]("u32 x 1", 29, 4))
+    println(check::[u32, 2]("u32 x 2", 30, 4))
+    println(check::[u32, 4]("u32 x 4", 31, 4))
+    println(check::[u32, 8]("u32 x 8", 32, 4))
+    println(check::[u32, 16]("u32 x 16", 33, 4))
+    println(check::[u32, 32]("u32 x 32", 34, 4))
+    println(check::[u32, 64]("u32 x 64", 35, 4))
+    println(check::[i32, 1]("i32 x 1", 36, 4))
+    println(check::[i32, 2]("i32 x 2", 37, 4))
+    println(check::[i32, 4]("i32 x 4", 38, 4))
+    println(check::[i32, 8]("i32 x 8", 39, 4))
+    println(check::[i32, 16]("i32 x 16", 40, 4))
+    println(check::[i32, 32]("i32 x 32", 41, 4))
+    println(check::[i32, 64]("i32 x 64", 42, 4))
+    println(check::[u64, 1]("u64 x 1", 43, 4))
+    println(check::[u64, 2]("u64 x 2", 44, 4))
+    println(check::[u64, 4]("u64 x 4", 45, 4))
+    println(check::[u64, 8]("u64 x 8", 46, 4))
+    println(check::[u64, 16]("u64 x 16", 47, 4))
+    println(check::[u64, 32]("u64 x 32", 48, 4))
+    println(check::[u64, 64]("u64 x 64", 49, 4))
+    println(check::[i64, 1]("i64 x 1", 50, 4))
+    println(check::[i64, 2]("i64 x 2", 51, 4))
+    println(check::[i64, 4]("i64 x 4", 52, 4))
+    println(check::[i64, 8]("i64 x 8", 53, 4))
+    println(check::[i64, 16]("i64 x 16", 54, 4))
+    println(check::[i64, 32]("i64 x 32", 55, 4))
+    println(check::[i64, 64]("i64 x 64", 56, 4))

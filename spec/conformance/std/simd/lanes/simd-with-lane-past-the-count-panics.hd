@@ -1,0 +1,9 @@
+# test: with_lane at index N panics
+# Spec std/simd.md: std-simd.lane.write.
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    v := Simd::[u64, 64]::splat(1)
+    let at: usize = 64
+    w := v.with_lane(at, 2) # panic: index-out-of-bounds
+    println(w.lane(0))

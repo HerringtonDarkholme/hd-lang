@@ -1,0 +1,9 @@
+# test: load with fewer than N items left panics
+# Spec std/simd.md: std-simd.load.
+use std.collections.UniqList
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    items := UniqList::[u8]::filled(20, 1)
+    v := Simd::[u8, 16]::load(&items, 5) # panic: index-out-of-bounds
+    println(v.lane(0))

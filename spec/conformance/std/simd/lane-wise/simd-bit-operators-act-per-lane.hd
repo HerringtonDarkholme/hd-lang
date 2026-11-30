@@ -1,0 +1,10 @@
+# test: & | ^ ~ are the lane type's bitwise operators
+# Spec std/simd.md: std-simd.bits.
+# expect-stdout: [8, 14, 6, 65527]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    a := Simd::[u16, 2]::from_list([12, 8])
+    b := Simd::[u16, 2]::from_list([10, 6])
+    println(debug([(a & b).lane(1) | 8, (a | b).lane(0), (a ^ b).lane(0), (~a).lane(1)]))

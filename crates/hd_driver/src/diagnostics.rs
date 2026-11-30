@@ -328,6 +328,7 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
         let code = match limit {
             hd_base::Limit::ValueSize => Code::TypeTooLarge,
             hd_base::Limit::LaneCount => Code::SimdLaneCount,
+            hd_base::Limit::BitcastSize => Code::SimdBitcastSize,
         };
         diags.error(code, span, what);
     } else {

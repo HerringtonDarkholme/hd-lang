@@ -1,0 +1,13 @@
+# test: dot_pairs with every lane -32768 wraps each sum to -2147483648
+# Spec std/simd.md: std-simd.dot-pairs.
+# expect-stdout: [-2147483648, -2147483648, -2147483648, -2147483648]
+# expect-stdout: [11, 25, 0, -2]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    least := Simd::[i16, 8]::splat(-32768)
+    println(debug(least.dot_pairs(least)))
+    a := Simd::[i16, 8]::from_list([1, 2, 3, 4, 0, 0, -1, 1])
+    b := Simd::[i16, 8]::from_list([3, 4, 3, 4, 9, 9, 1, -1])
+    println(debug(a.dot_pairs(b)))
