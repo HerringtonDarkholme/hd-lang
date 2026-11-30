@@ -389,7 +389,7 @@ the baseline emission without any pass is defined there too.
 | trivial inlining: the walk descends into a callee of at most 8 instructions with no loop, no suspension point and no closure | yes | yes | planned, not built |
 | bounded inlining: callees up to a size budget, and closures passed to a known callee, such as iterator adapters (budgets in §12.8) | no | yes | planned, not built |
 | scalar replacement: a non-escaping closure, cell, box or data value after inlining becomes locals, mutable data included; an escape analysis in the analysis passes of §12.1, before emission | no | yes | planned, not built |
-| known-vtable devirtualization: a `CallDyn` on a value whose vtable is a constant global becomes a direct call | no | yes | planned, not built (vtables are not globals) |
+| known-vtable devirtualization: a trait-value `Call` on a value whose vtable is a constant global becomes a direct call | no | yes | planned, not built (vtables are not globals) |
 | known closure calls: `devirt_known` (A1), `closure_spec` (A2; [details](../hd_opt/DESIGN.md#calling-known-closures-directly-53)) | no | yes | yes |
 | proposed iterator-chain schedule: inline, scalar-replace, devirtualize, repeated (below) | no | yes | unbuilt proposal, separate from A2 |
 | overflow and shift checks | by profile | by profile | yes |
@@ -427,7 +427,7 @@ per stage of a chain:
    literal.
 3. **`devirt-closure`:** a `call_indirect` whose target is a known closure
    literal becomes a direct call of that body, with the environment
-   fields as locals; **`devirt-vtable`** does the same for a `CallDyn` on
+   fields as locals; **`devirt-vtable`** does the same for a trait-value `Call` on
    a known vtable.
 4. **`inline-bounded`** that body, then `scalar-replace` its environment
    and cells.
@@ -603,7 +603,7 @@ A worklist walk, as rustc's collector does:
 7. For each `Closure`, push the closure body with the parent's
    arguments.
 8. Record every type whose layout an operation needs, and every fact
-   getter the instance calls (§12.3). Checked TIR rejects `CallHost`;
+   getter the instance calls (§12.3). Host provider bodies lower directly to Wasm;
    host calls are emitted through their collected call targets.
 9. Repeat until the worklist is empty.
 
@@ -1460,7 +1460,7 @@ A child vtable holds its own methods' slots plus one vtable field
 per direct supertrait (the `Supertrait` coercion already reads "the
 parent's vtable field from the child's vtable"). A supertrait method
 call through a `dyn Sub` value is two loads — parent vtable, then
-slot — and one `call_indirect`, reusing the `CallDyn` shape. No flattening: parent
+slot — and one `call_indirect`, reusing the ordinary trait-method call shape. No flattening: parent
 method code is referenced once per (type, declaring trait), not once
 per child trait.
 

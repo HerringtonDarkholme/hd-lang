@@ -442,8 +442,6 @@ impl<'t> Walk<'t> {
                 | Tag::Guard
                 | Tag::SwitchTag
                 | Tag::SwitchInt
-                | Tag::SwitchChar
-                | Tag::SwitchStr
         )
     }
 

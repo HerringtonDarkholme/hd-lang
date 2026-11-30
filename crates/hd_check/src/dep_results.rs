@@ -1608,8 +1608,6 @@ const ELEM_MSG: &str =
     "a local reference captured by this function value never escapes to a collection element";
 const PROVIDER_MSG: &str =
     "a local reference captured by this function value never escapes to a provider";
-const HOST_MSG: &str =
-    "a local reference captured by this function value never escapes through a host call";
 const HELD_MSG: &str = "a suspension that holds a local reference never escapes to a box, a provider, a host call, a top-level binding, or a field that names no lifetime for it, as `Suspend[R, 'a]` does";
 const CALLER_PLACE_MSG: &str = "a local reference never escapes to a place the caller owns, unless the type of that place names the reference's lifetime";
 
@@ -2576,11 +2574,6 @@ fn intrinsic_ops(b: &Body, i: usize) -> &[u32] {
 /// The value call `i` passes for parameter `k`, a trait value's receiver
 /// included.
 fn source_arg(b: &Body, i: usize, k: usize) -> Option<u32> {
-    let k = match (b.tags[i], k) {
-        (Tag::CallDyn, 0) => return Some(b.data[i][0]),
-        (Tag::CallDyn, k) => k - 1,
-        (_, k) => k,
-    };
     let mut found = None;
     let want = Word::Value(Role::Arg(w(k)));
     slots(b, i, |_, v, word| {
@@ -3020,16 +3013,15 @@ impl Ck<'_, '_> {
     ) -> Option<(CallSig, Vec<(Key, Var)>)> {
         let (pool, tag, names) = (ls.pool, b.tags[i], &self.cx.names);
         let (mut holds, mut held) = (ls.holds(b.ty[i]), false);
-        let receiver = (tag == Tag::CallDyn).then(|| b.data[i][0]);
         // The caller's own lifetime of each slot of each trait argument, by
         // the bound a call through a type parameter's or an associated
         // type's bound uses.
         let (mut bound_ids, mut through_bound): (Vec<Vec<u32>>, bool) = (Vec::new(), false);
         slots(b, i, |_, v, word| {
             let arg = matches!(word, Word::Value(Role::Arg(_)));
-            if (arg || receiver == Some(v)) && arg_ty(b, v).is_some_and(|t| ls.holds(t)) {
+            if arg && arg_ty(b, v).is_some_and(|t| ls.holds(t)) {
                 holds = true;
-                held |= arg && ls.holds(b.ty[v as usize]);
+                held |= ls.holds(b.ty[v as usize]);
             }
         });
         if !holds {
@@ -3066,20 +3058,7 @@ impl Ck<'_, '_> {
                     (Some(method), Some(trait_), slots)
                 }
             },
-            Tag::CallDyn => {
-                let method = DefId::from_raw(*b.record(b.data[i][1]).first()?);
-                let Some(ItemData::Method { owner, .. }) =
-                    self.cx.lookup.item(method).map(|m| &m.data)
-                else {
-                    return None;
-                };
-                let t = source_arg(b, i, 0).and_then(|a| arg_ty(b, a))?;
-                (
-                    Some(method),
-                    Some(*owner),
-                    vec![self.trait_value_self_slots(ls, *owner, t)],
-                )
-            }
+
             Tag::CallValue => (None, None, Vec::new()),
             _ => return None,
         };
@@ -4862,10 +4841,8 @@ impl Ck<'_, '_> {
         let mut through = !statics.is_empty() || !markers.is_empty();
         let (mut last_write, mut first_elem_ref) = (None, u32::MAX);
         for i in 0..body.tags.len() {
-            if matches!(
-                body.tags[i],
-                Tag::Call | Tag::Await | Tag::CallDyn | Tag::CallValue
-            ) && let Some((mut sig, took)) = self.call_sig(ls, body, i, &values)
+            if matches!(body.tags[i], Tag::Call | Tag::Await | Tag::CallValue)
+                && let Some((mut sig, took)) = self.call_sig(ls, body, i, &values)
             {
                 let statics = self.call_proof_statics(
                     ls,
@@ -4893,10 +4870,7 @@ impl Ck<'_, '_> {
             }
             // A call that takes a reference beside another argument
             // (`ref.excl.args`, `ref.excl.args.shared`).
-            if matches!(
-                body.tags[i],
-                Tag::Call | Tag::Await | Tag::CallDyn | Tag::CallValue
-            ) {
+            if matches!(body.tags[i], Tag::Call | Tag::Await | Tag::CallValue) {
                 let (mut n, mut m) = (0, false);
                 slots(body, i, |_, v, word| {
                     if matches!(word, Word::Value(_)) && (v as usize) < i {
@@ -5001,9 +4975,7 @@ impl Ck<'_, '_> {
                 | Tag::Or
                 | Tag::Call
                 | Tag::CallValue
-                | Tag::CallDyn
                 | Tag::Is
-                | Tag::CallHost
                 | Tag::DefaultCall
                 | Tag::Coerce
                 | Tag::Await
@@ -5027,7 +4999,6 @@ impl Ck<'_, '_> {
                 | Tag::Box
                 | Tag::With
                 | Tag::ContextNew
-                | Tag::ContextFor
                 | Tag::Block
                 | Tag::Scope
                 | Tag::Defer
@@ -5040,8 +5011,6 @@ impl Ck<'_, '_> {
                 | Tag::Match
                 | Tag::SwitchTag
                 | Tag::SwitchInt
-                | Tag::SwitchChar
-                | Tag::SwitchStr
                 | Tag::Guard
                 | Tag::ToArm
                 | Tag::LoanEnd
@@ -5234,7 +5203,7 @@ impl Ck<'_, '_> {
                     Some(Callee::TraitMethod { method, .. }) => Some(method),
                     _ => None,
                 },
-                Tag::CallDyn => (b.record(b.data[i][1]).first()).map(|&m| DefId::from_raw(m)),
+
                 _ => None,
             };
             let names = &self.cx.names;
@@ -5856,9 +5825,7 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
             | Tag::Or
             | Tag::Call
             | Tag::CallValue
-            | Tag::CallDyn
             | Tag::Is
-            | Tag::CallHost
             | Tag::Intrinsic
             | Tag::DefaultCall
             | Tag::Coerce
@@ -5885,7 +5852,6 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
             | Tag::Box
             | Tag::With
             | Tag::ContextNew
-            | Tag::ContextFor
             | Tag::Block
             | Tag::Scope
             | Tag::Defer
@@ -5897,8 +5863,6 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
             | Tag::Guard
             | Tag::ToArm
             | Tag::LoanEnd
@@ -6097,7 +6061,7 @@ fn site(b: &Body, has: &dyn Fn(u32, Origin) -> bool, v: u32, o: Origin) -> NodeI
             }
         } else if !matches!(
             b.tags[v as usize],
-            Tag::Read | Tag::Ref | Tag::Call | Tag::Await | Tag::CallDyn
+            Tag::Read | Tag::Ref | Tag::Call | Tag::Await
         ) {
             slots(b, v as usize, |_, w, word| {
                 if inner.is_none()

@@ -2085,8 +2085,8 @@ units the asking context sees. Two units may both ask
   A module's bodies in the test role use `test_closure(m)`, which adds
   the units its `tests:` block uses (crates/hd_sched/DESIGN.md §6.1).
 - **The id is part of the key of every goal that may read the
-  directory** (`MemoKey::universe_for`): `Instantiations` and `Methods`
-  always, and an `Implements` goal with an open argument.
+  directory** (`MemoKey::universe_for`): `Instantiations`, including those
+  asked by `Methods`, and an `Implements` goal with an open argument.
 - **Scoped answers.** A memo record notes whether its subtree read the
   directory or unowned rows (`scoped`). A global entry that did is
   published under its key with the universe filled in.
@@ -2938,7 +2938,7 @@ nested proof only in the memo, for `FailInfo`.
 | --- | --- | --- |
 | a trait method call with a known self type or a bound | `Call` with a `TraitMethod` callee | the choice: `Impl`, `Bound`, `TraitValue` or `Builtin` (`ChoiceKind`) |
 | a conversion to a trait value reference | `Coerce` of kind `RefToTraitValue` (or `Supertrait` from a child trait value) inside the new reference's `get` (`dynref.rs`) | the source and trait value types; the record holds no evidence word |
-| a call through a trait value | `CallDyn` | none: its method-level bounds are proven at the call and reach the erased body through the type witness (section 9.2) |
+| a call through a trait value | `Call` or `Await`, with a trait-method callee | none: its method-level bounds are proven at the call and reach the erased body through the type witness (section 9.2) |
 
 A tuple template instance is an `Impl` choice and needs none of its own.
 
@@ -3073,8 +3073,7 @@ it (rule TS-1).
 pub struct FailInfo {
     pub leaf: CanonGoal,        // the deepest failing goal on the committed path: the root cause
     pub chain: Vec<ChainStep>,  // the committed impls from the asked goal down to the leaf
-    pub reason: FailReason,     // NoImpl, Binding, NotMutable, NotInspectable, WrongCategory, Sealed
-    pub near: Vec<NearMiss>,    // OtherInstantiation, NotAvailable, Derivable
+    pub reason: FailReason,    // NoImpl, NotInspectable, WrongCategory
 }
 pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOrigin }
 ```
@@ -3082,8 +3081,8 @@ pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOri
 Because of rule TS-2, the failing path is unique: one chain from the
 asked goal to one leaf.
 
-Planned, not built: the solver fills no `near` entry yet, so the near-miss
-messages of section 10.3 have no input.
+The payload contains only information the solver produces; it stores no
+reserved near-miss vector.
 
 ### 10.2 Which Code
 

@@ -1237,12 +1237,7 @@ fn addresses(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
                         ops.push(v);
                     }
                 }
-                Tag::Prim
-                | Tag::Block
-                | Tag::Call
-                | Tag::CallValue
-                | Tag::CallHost
-                | Tag::Intrinsic
+                Tag::Prim | Tag::Block | Tag::Call | Tag::CallValue | Tag::Intrinsic
                     if t.addr[i] =>
                 {
                     value_operands(i, &mut ops);
@@ -1539,7 +1534,7 @@ fn step_val(
         // What a frame cell's closure is passed to may keep it.
         for op in ops.iter() {
             let kept = match (tag, op.role) {
-                (Tag::Intrinsic | Tag::CallHost, _) => true,
+                (Tag::Intrinsic, _) => true,
                 (Tag::Call | Tag::CallValue, Role::Arg(k)) => super::keeps_arg(b, cx, i, k),
                 _ => false,
             };
@@ -1590,7 +1585,7 @@ fn step_val(
         }
     }
     if !cx.holds_ref(b.ty[i]) {
-        let call = matches!(tag, Tag::Call | Tag::CallValue | Tag::CallHost | Tag::Drop);
+        let call = matches!(tag, Tag::Call | Tag::CallValue | Tag::Drop);
         return (!call && grow(&mut t.out, consumed)) | changed;
     }
     slots(b, i, |_, x, word| {

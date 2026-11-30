@@ -1962,13 +1962,6 @@ pub fn num_width(pool: &InternPool, t: Ty) -> (NumWidth, bool, bool) {
     }
 }
 
-/// The numeric view with its width in bits, for existing arithmetic callers.
-#[inline]
-pub fn num(pool: &InternPool, t: Ty) -> (u8, bool, bool) {
-    let (width, signed, float) = num_width(pool, t);
-    (width.bits(), signed, float)
-}
-
 #[cfg(test)]
 mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -2003,7 +1996,6 @@ mod tests {
         }
         for ty in [Ty::NEVER, Ty::POISON, Ty::VOID] {
             assert_eq!(num_width(&pool, ty), (NumWidth::W32, false, false));
-            assert_eq!(num(&pool, ty), (32, false, false));
         }
     }
 

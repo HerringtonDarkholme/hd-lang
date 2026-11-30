@@ -632,9 +632,7 @@ is readonly; `Read [@g]` has the binding's type.
 | `And`, `Or` | a: left, b: right `Block` | `bool`; the right block runs only when needed |
 | `Call` | a: `[callee]`, b: `[arguments, providers]` | the callee's result, substituted; `Suspend[T]` when the callee suspends and the call is plain (a cold call) |
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
-| `CallDyn` | a: trait value, b: `[method, type arguments, evidence, arguments, providers]` | the method's result, substituted. The type arguments are the method's own. `evidence` holds one `Evidence` value per method-level bound, in the method's bound order, chosen by the checker at the call. Codegen does not read it: a generic method gets a type witness built from the type arguments (crates/hd_mono/DESIGN.md §13.5.1), so dropping the operand is a frontend cleanup |
 | `Is` | a: left, b: right | `bool`. Only on two operands whose types implement `AnyRef` (`&T`, `&mut T`, an `AnyRef` type parameter), or on trait values and `Any`. `is` on a struct, list, map, enum, optional, `Result`, tuple, primitive, string or function value is `identity-requires-references` before TIR ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand)); codegen lowers it by layout (crates/hd_wasm/DESIGN.md §15.2) |
-| `CallHost` | a: host method, b: `[arguments]` | the method's result; only in std's provider bodies |
 | `Intrinsic` | a: intrinsic, b: `[type arguments, arguments]` | the intrinsic's declared result |
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
@@ -711,12 +709,12 @@ a kind and a full 32-bit value.
 | --- | --- | --- |
 | `Impl` | the impl's `DefId` | a written, derived, delegated, generated, numeric-family or tuple-template impl |
 | `Bound` | the bound's index in the parameter environment | dispatch through a bound in scope; static in every instance |
-| `TraitValue` | the trait's `DefId` | the self type is a trait value of this trait or a subtrait: a vtable call, as `CallDyn` |
+| `TraitValue` | the trait's `DefId` | the self type is a trait value of this trait or a subtrait: a vtable call, through `Call` or `Await` |
 | `Builtin` | a `BuiltinImpl` number | a sealed trait answered from the type's form: `Any`, `AnyVal`, `AnyRef`, `Inspectable`, `Tuple`, `Num`, `Integer`, `Float`, `Suspend` |
 
 These are the solver's `Evidence` values
 ([crates/hd_check/DESIGN.md (trait solver) §8.1](../hd_check/DESIGN.md#81-what-a-holds-answer-carries))
-written into TIR. A `CallDyn` evidence operand uses the same encoding.
+written into TIR.
 Tuple `Eq`, `Ord`, `Hash` and `Debug` are `Impl` choices of std's tuple
 templates, not `Builtin`. A `Builtin` callee has no TIR body: collection
 maps `(BuiltinImpl, concrete self type)` to a body that D2 generates per
@@ -863,7 +861,6 @@ The unused `live` and reserved `regions` columns were removed (#2141).
 | --- | --- | --- |
 | `With` | a: `[(key, provider value)]`, b: body `Block` | the block's type (`$.with`). Each value is a trait value of its key; a pair whose key is a context type spreads that context value |
 | `ContextNew` | a: `[(key, provider value)]`, as for `With` | the reusable context's type (`$.context`) |
-| `ContextFor` | a: a row | the context passed to a row-polymorphic callee, built from the providers in scope |
 
 **Control flow and cleanup**
 
@@ -891,8 +888,7 @@ record). Ordinary cleanup and cancellation therefore share one source.
 | --- | --- | --- |
 | `Match` | a: scrutinee, b: `[decision Block, arm Blocks]` | the join of the arms |
 | `SwitchTag` | a: an enum or `Option` value, b: `[(variant declaration index, Block) cases, default Block or NONE]` | `never`: inside a decision tree, every path ends in `ToArm` or `Unreachable` |
-| `SwitchInt`, `SwitchChar` | a: value, b: `[(constant or range, Block) cases, default]` | as `SwitchTag` |
-| `SwitchStr` | a: value, b: `[(constant, Block) cases, default]` | as `SwitchTag` |
+| `SwitchInt` | a: value, b: `[(constant or range, Block) cases, default]` | as `SwitchTag` |
 | `Guard` | a: condition `Block`, b: `[arm, fail Block]` | `never`; the fail block continues with the remaining rows |
 | `ToArm` | a: arm number | `never`; the leaf has already bound the arm's locals with `Store`s |
 
@@ -1078,7 +1074,7 @@ The verifier checks each of these:
 8. Every projected call key has checked borrowed provider evidence.
    Identity entries use exact-key lookup; open tails use the invocation
    context, never a trait search in the emitter.
-9. `CallHost` occurs only in std's provider bodies; an `Intrinsic` only
+9. An `Intrinsic` only
    where it is declared.
 10. A `Closure`'s captures name locals of its enclosing sub-bodies, and
     after `finish` every capture has a mode.
@@ -1092,7 +1088,6 @@ The verifier checks each of these:
 15. A `DefaultCall`'s operands are the `Ref`s its call passes for the
     earlier parameters, in order, and it precedes the call in the block.
 16. (Unused.)
-17. A `CallDyn` has one evidence operand per method-level bound.
 18. (Unused.)
 19. (Unused.)
 20. Every place operand is well formed: it decodes, a local root names a
@@ -1130,7 +1125,7 @@ The verifier checks each of these:
     item's arguments followed by its own; an instance body makes a bound
     one a plain sub-body and empties an open one, so it holds none.
 
-Implementation differs: `verify` checks invariants 1 to 6, 8 to 15, 17
+Implementation differs: `verify` checks invariants 1 to 6, 8 to 15
 and 20 to 22 (`CHECKED_INVARIANTS`), several in part, and `verify_owned` the
 same with 23 in place of 22, for a body after the ownership passes.
 On an instance body `verify_owned` checks 24 too, wherever it runs:
@@ -1143,10 +1138,10 @@ verify by default. The verifier combines structural `verify` with
 context-free record checks (host calls, intrinsic IDs, switch defaults and
 pending providers). Its switches
 always have defaults, call provider contexts are constructed from their rows,
-and trait evidence comes from the solver; it does not emit `CallDyn`.
+and trait evidence comes from the solver.
 The raw corruption corpus additionally checks contextual relationships with
 independent synthetic facts (`tests/support/context.rs`), including malformed
-switches, provider pairs, builtin evidence and dynamic method-bound records.
+switches, provider pairs and builtin evidence.
 Those test-only queries do not require a second checker-facing fact API.
 - **Partial checks.**
   - 1 and 20: only def-before-use.
@@ -1221,26 +1216,20 @@ Those test-only queries do not require a second checker-facing fact API.
 - **8.** The verifier rejects pending provider packets, malformed pair
   ranges and providers of the wrong reference kind. Explicit pairs may
   cover only projected keys: remaining keys retain exact lookup.
-- **9.** Std's provider bodies are generated in Wasm (`hd_wasm`), never
-  TIR, so a `CallHost` in any TIR body is rejected. An `Intrinsic` must
-  name a known `IntrinsicOp`.
+- **9.** An `Intrinsic` must name a known `IntrinsicOp`. Std's provider
+  bodies are generated in Wasm (`hd_wasm`), outside TIR.
 - **11.** A `SwitchTag` with no default must have a case for every
-  variant of its scrutinee's enum or optional. A `SwitchInt`,
-  `SwitchChar` or `SwitchStr` must have a default. Its cases are
-  `(constant Ref, Block)` pairs, and a range is not encoded; no checker
-  code emits these three switches.
+  variant of its scrutinee's enum or optional. A `SwitchInt` must have a
+  default. Its cases are `(constant Ref, Block)` pairs, and a range is not
+  encoded; the structure generator emits this switch.
 - **13.** A `Builtin` choice's value is the `BuiltinImpl` plus one
   (`choice_of`), 0 when the solver answered with none, or `u32::MAX` or
   `u32::MAX - 1` while the checker still holds it. A named impl must
   answer the callee's trait.
-- **17.** A `CallDyn` record is `[method, type arguments, evidence count,
-  evidence..., arguments, providers]`. The evidence count must be the
-  method's number of method-level bounds. No checker code emits
-  `CallDyn`.
 - **Cost.** It runs on every `finish` of a builder that verifies: the
   checker turns it on in debug compilers, count-audit builds and under
   `HD_VERIFY=1`, and a direct builder client verifies by default. The
-  context checks read one item per call, switch or dynamic call.
+  context checks read one item per call or switch.
 
 ##### Lifetime And The `tir` Entry
 

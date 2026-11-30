@@ -376,7 +376,7 @@ impl<A: Forward> Ahead<'_, A> {
             Tag::RefDyn => self.enter(x, st).valued(p, st),
             Tag::Loop => self.enter(x, st).repeat(x, st),
             Tag::Match => self.enter(x, st).decide(x, st),
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => {
+            Tag::SwitchTag | Tag::SwitchInt => {
                 let blks = cases(b, w).filter(|&c| b.tags.get(c as usize) == Some(&Tag::Block));
                 self.enter(x, st).any(blks, st, |this, blk, st| {
                     this.a.case(b, x, blk, &mut this.s.arena, st);

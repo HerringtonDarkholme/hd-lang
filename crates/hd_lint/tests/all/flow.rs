@@ -1,34 +1,9 @@
+use super::checked;
 use hd_cache::MemoryStore;
 use hd_diag::Code;
-use hd_driver::{
-    Executor, Goal, Host, NoClock, Output, Packages, build_packages, build_packages_with_analysis,
-};
-use hd_lint::{ANALYZER, Level, Policy};
-use hd_project::MemorySources;
+use hd_driver::Executor;
+use hd_lint::{Level, Policy};
 use hd_sched::SerialOrder;
-
-fn checked(source: &str, store: &MemoryStore, collect: bool, executor: Executor) -> Output {
-    let mut sources = MemorySources::default();
-    sources.insert("main.hd", source);
-    let host = Host {
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor,
-    };
-    if collect {
-        build_packages_with_analysis(
-            &host,
-            "app",
-            &Packages::default(),
-            &Goal::Analyze,
-            Some(&ANALYZER),
-        )
-    } else {
-        build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
-    }
-}
 
 fn policy() -> Policy {
     let mut policy = Policy::default();

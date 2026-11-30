@@ -1,0 +1,14 @@
+# test: using a result does not postpone an inferred impl-bound error
+# Spec 09: trait.bound.unsatisfied; Spec 07: fn.generic.call-list.
+use std.num.Integer
+
+struct B[T < Integer]:
+    v: T
+
+impl[T < Integer] B[T]:
+    fn new(v: T) -> B[T]:
+        B::[T] { v: v }
+
+fn bad() -> string:
+    value := B::new("x") # diagnostic: unsatisfied-trait-bound
+    value.v

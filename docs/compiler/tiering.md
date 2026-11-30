@@ -280,7 +280,7 @@ instance's body (§2.2).
 
 ### 6.2 A Pass Declaration
 
-`hd_opt::passes::PassSpec` holds a pass's name, version, level, the facts
+`hd_opt::passes::PassSpec` holds a pass's name, version, the facts
 it reads and writes, its gate bits, whether it is required, its run
 function (per body or per instance), and its knobs with their allowed
 ranges. A `Pipeline` holds its passes in order, its link passes, and a

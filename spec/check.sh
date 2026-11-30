@@ -98,8 +98,8 @@ node --experimental-strip-types "$spec_dir/check-spec-style.ts" "$spec_dir"
 node --experimental-strip-types "$spec_dir/tools/diagnostic-codes.ts" --check ||
     fail "compiler diagnostic codes are stale"
 
-# A fixture's phase must agree with the stable diagnostic phase that also
-# generates the compiler's Code::phase table.
+# A fixture's phase must agree with its diagnostic's ownership, derived
+# from the conformance index and the specified boundary failures.
 node --experimental-strip-types "$spec_dir/tools/spec.ts" phase-audit ||
     fail "a fixture's phase disagrees with its diagnostic code"
 

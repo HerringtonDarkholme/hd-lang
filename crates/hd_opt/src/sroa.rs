@@ -568,12 +568,7 @@ impl<'a> Cold<'a> {
             } else {
                 match self.b.tags[owner as usize] {
                     Tag::Loop => break false,
-                    Tag::If
-                    | Tag::Match
-                    | Tag::SwitchTag
-                    | Tag::SwitchInt
-                    | Tag::SwitchChar
-                    | Tag::SwitchStr
+                    Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt
                         if !self.others_leave(owner as usize, at) =>
                     {
                         break true;

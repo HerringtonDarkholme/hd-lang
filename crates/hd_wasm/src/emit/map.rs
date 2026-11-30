@@ -326,13 +326,7 @@ impl Em<'_, '_, '_> {
                 .record(self.b.data[k][1])
                 .iter()
                 .all(|&block| self.block_preserves_map_probe(block, map)),
-            Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
-            | Tag::ToArm
-            | Tag::Break
-            | Tag::Unreachable => true,
+            Tag::SwitchTag | Tag::SwitchInt | Tag::ToArm | Tag::Break | Tag::Unreachable => true,
             Tag::Intrinsic => matches!(
                 IntrinsicOp::from_u32(self.b.data[k][0]),
                 Some(
