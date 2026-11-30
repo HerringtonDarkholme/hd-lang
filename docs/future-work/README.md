@@ -32,6 +32,7 @@ is closed. The execution-boundaries design (serializable closures, formerly #166
 - [Execution Boundaries Plan](EXECUTION_BOUNDARIES_PLAN.md): the staged compiler plan for #2288, stages 1 to 6 with sites, line prices and per-run costs, and the readings stage 0 wrote into the spec for the owner to confirm.
 - [Sync Primitives](STD_SYNC.md): accepted 2026-11-29 with owner changes (#2474 tier 2, design 1, PR #2497): `OnceLock`, `LazyLock` (one thread), `Mutex`/`RwLock` holding no non-atomic count (shared lists go in as `UniqList`/`UniqMap`), a blocking lock plus a suspending lock type, `Atomic[T]` with Rust's five orderings, a thread that stops holding a lock stops the program, no new global form.
 - [Format Specs In Interpolation](FORMAT_SPEC.md): accepted 2026-11-29, every question as recommended (#2474 tier 2, design 2, PR #2502): `${x:>8.2}` in Rust's grammar plus `,`, checked against the type at compile time; `$w` widths; padding for any `Display`; `${x}` unchanged.
+- [Compression, Archives And Hashes](STD_COMPRESS.md): proposal, 2026-11-30, not accepted (#2474 tier 2, design 4): one `std.compress` for DEFLATE, zlib and gzip as pure whole-buffer and piecewise calls plus `Read`/`Write` streams; `std.archive.tar` over a stream and `std.archive.zip` over a new `std.io.ReadAt`; `md5`, `sha1`, `crc32`, `adler32`; a caller-given `max_size` against bombs; seven questions.
 - [Standard Library](STDLIB.md): the #350 bar and shared module convention, and the std decisions not yet in `lib/std`.
 
 ### Tooling

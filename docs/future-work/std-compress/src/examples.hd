@@ -1,0 +1,281 @@
+# Usage of every proposed item, each a realistic task. `hd check` checks
+# them; running needs the real std, since the types here are stubs. In std
+# the imports read `std.compress`, `std.archive.tar`, `std.archive.zip`,
+# `std.crypto.md5`, `std.crypto.sha1`, `std.hash.{crc32, adler32}` and
+# `std.io.ReadAt`.
+use std.crypto.{Digest}
+use std.encoding.hex.hex_decode
+use std.fs.{FsRead, FsWrite, FsError, open, create, read_bytes}
+use std.http.{Headers, HeaderName}
+use std.io.{Cursor, IoError, Read, Write, copy, read_to_end}
+use std.ops.Default
+use std.path.Path
+use pkg.compress.{
+    CompressError,
+    Compressor,
+    Decoder,
+    Decompressor,
+    Encoder,
+    Format,
+    Level,
+    compress,
+    decompress,
+}
+use pkg.hash.{adler32, crc32}
+use pkg.io.ReadAt
+use pkg.md5.{Md5, md5}
+use pkg.sha1.{Sha1, sha1}
+use pkg.tar
+use pkg.zip
+use pkg.zip.{FileOptions, Method, ZipError}
+
+# ---- Whole buffers: pure, no `!`, no capability ----
+
+## An HTTP client's response body, decoded by its `Content-Encoding`. The bound is the caller's: a 10 KiB hostile body cannot become 10 GiB.
+pub fn decode_body(headers: &Headers, body: List[u8]) -> Result[List[u8], string]:
+    format := match headers.get(HeaderName.ContentEncoding):
+        .Some("gzip") => Format.Gzip
+        .Some("deflate") => Format.Zlib
+        .None => return .Ok(body)
+        .Some(other) => return .Err("unsupported encoding ${other}")
+    match decompress(body, format, 64 * 1024 * 1024):
+        .Ok(bytes) => .Ok(bytes)
+        .Err(.TooLarge(limit)) => .Err("body larger than ${limit} bytes")
+        .Err(error) => .Err("bad body: ${error}")
+
+## A cache entry stored small: level 9 once, read many times.
+pub fn pack_cache_entry(json: string) -> List[u8]:
+    compress(json.bytes().collect(), .Zlib, Level::best())
+
+## A server's response body, compressed fast because it is made per request.
+pub fn gzip_response(body: List[u8]) -> List[u8]:
+    compress(body, .Gzip, Level::fast())
+
+## A content-addressed store whose level comes from its config file.
+pub fn store_blob(bytes: List[u8], level: u8) -> List[u8]:
+    compress(bytes, .Zlib, Level::new(level))
+
+# ---- Pieces: the same machines, fed by the caller ----
+
+## WebSocket permessage-deflate (RFC 7692): raw DEFLATE, a sync flush per message, and the flush's last four bytes cut.
+pub fn deflate_message(stream: &mut Compressor, message: List[u8]) -> List[u8]:
+    let mut out = stream.compress(message)
+    out.extend(stream.flush())
+    out.slice(0, out.len() - 4)
+
+## The receiving side: the four bytes put back, the message decoded with its size bounded.
+pub fn inflate_message(
+    stream: &mut Decompressor,
+    payload: List[u8],
+    max_message: usize,
+) -> Result[List[u8], CompressError]:
+    let mut input = payload
+    input.extend([0, 0, 255, 255])
+    message := stream.decompress(input, max_message)?
+    if !stream.needs_input():
+        return .Err(.TooLarge(max_message))
+    .Ok(message)
+
+## A new connection's two streams, both raw DEFLATE.
+pub fn websocket_streams() -> (Compressor, Decompressor):
+    (Compressor::new(.Deflate), Decompressor::new(.Deflate))
+
+## One object of a git packfile: a zlib stream with no length before it. `eof` marks its end and `unused_data` is the next object's start.
+pub fn read_pack_object(pack: List[u8], size: usize) -> Result[(List[u8], List[u8]), CompressError]:
+    let mut stream = Decompressor::new(.Zlib)
+    object := stream.decompress(pack, size)?
+    if !stream.eof():
+        return .Err(.UnexpectedEnd)
+    .Ok((object, stream.unused_data()))
+
+## A log line appended to an open gzip stream, kept in memory until rotation.
+pub fn log_to_gzip(stream: &mut Compressor, line: string) -> List[u8]:
+    stream.compress(line.bytes().collect())
+
+## Rotation: the end of the stream, ready to write.
+pub fn rotate(stream: &mut Compressor) -> List[u8]:
+    stream.finish()
+
+# ---- Streams: `!` because the file waits, not the codec ----
+
+## `gzip FILE`: memory is one chunk and the window, whatever the file's size.
+pub fn gzip_file!(path: Path) -> Result[u64, CompressError] $ FsRead + FsWrite:
+    using! source = open!(path).map_err(fs_error)?
+    using! target = create!(Path("${path}.gz")).map_err(fs_error)?
+    let mut encoder = Encoder::new(target, .Gzip)
+    let mut input = source
+    copied := copy!(&mut input, &mut encoder)?
+    _ := encoder.finish!()?
+    .Ok(copied)
+
+## `gunzip -c FILE | wc -c`: the decoder is a `Read`, so `copy!` drives it.
+pub fn gunzip_size!(path: Path, sink: &mut Cursor) -> Result[u64, CompressError] $ FsRead:
+    using! source = open!(path).map_err(fs_error)?
+    let mut decoder = Decoder::new(source, .Gzip)
+    copied := copy!(&mut decoder, sink)?
+    _ := decoder.into_inner()
+    .Ok(copied)
+
+fn fs_error(error: FsError) -> IoError:
+    IoError.Other("${error}")
+
+# ---- tar ----
+
+## `tar tzf release.tar.gz`: names and sizes, the bodies skipped.
+pub fn list_release!(path: Path) -> Result[List[string], tar.TarError] $ FsRead:
+    using! file = open!(path).map_err(fs_error)?
+    let mut archive = tar.Archive::new(Decoder::new(file, .Gzip))
+    let mut lines: List[string] = []
+    while true:
+        let .Some(entry) = archive.next!() else:
+            break
+        header := entry?
+        line := match header.kind:
+            .Directory => "${header.name}/"
+            .Symlink(target) => "${header.name} -> ${target}"
+            .HardLink(target) => "${header.name} link to ${target}"
+            .File => "${header.name} ${header.size}"
+            .Other(flag) => "${header.name} (type ${flag})"
+        lines.push(line)
+    .Ok(lines)
+
+## Reads one file, `package.json`, out of an npm tarball without unpacking it.
+pub fn package_manifest!(tarball: List[u8]) -> Result[string?, tar.TarError]:
+    let mut archive = tar.Archive::new(Decoder::new(Cursor::new(tarball), .Gzip))
+    while true:
+        let .Some(entry) = archive.next!() else:
+            break
+        if entry?.name == "package/package.json":
+            bytes := read_to_end!(&mut archive)?
+            return .Ok(string::from_utf8(bytes).ok())
+    .Ok(.None)
+
+## Installs a downloaded release; a hostile archive with `../` names stops with a clear error.
+pub fn install!(tarball: Path, dest: Path) -> Result[void, string] $ FsRead + FsWrite:
+    using! file = open!(tarball).map_err(fn(error: FsError) -> string: "${error}")?
+    let mut archive = tar.Archive::new(Decoder::new(file, .Gzip))
+    match archive.unpack!(dest):
+        .Ok(()) => .Ok(())
+        .Err(.InsecurePath(name)) => .Err("refusing ${name}: it leaves ${dest}")
+        .Err(error) => .Err("${error}")
+
+## `tar czf dist.tar.gz dist/` plus a generated VERSION file; returns the gzip bytes.
+pub fn pack_dist!(dist: Path, version: string) -> Result[List[u8], tar.TarError] $ FsRead:
+    let mut builder = tar.Builder::new(Encoder::new(Cursor::new([]), .Gzip))
+    builder.append_dir_all!("dist", dist)?
+    let stamp: List[u8] = version.bytes().collect()
+    header := tar.Header::new("dist/VERSION", .File, u64(stamp.len()))
+    builder.append!(header, &mut Cursor::new(stamp))?
+    let mut link = tar.Header::new("dist/latest", .Symlink("VERSION"), 0)
+    link.mode = 0o777
+    builder.append!(link, &mut Cursor::new([]))?
+    encoder := builder.finish!()?
+    .Ok(encoder.finish!()?.into_inner())
+
+# ---- zip: random access through `ReadAt` ----
+
+## The `[Content_Types].xml` of a .docx file: one entry read, the others never touched.
+pub fn docx_content_types!(path: Path) -> Result[string, ZipError] $ FsRead:
+    using! archive = zip.Archive::open!(path)?
+    match archive.by_name("[Content_Types].xml"):
+        .Some(entry) =>
+            bytes := archive.read!(entry, 1024 * 1024)?
+            .Ok(string::from_utf8(bytes).unwrap_or(""))
+        .None => .Err(.NotZip)
+
+## A downloaded zip, already in memory: `Cursor` is a `ReadAt`.
+pub fn list_download!(bytes: List[u8]) -> Result[List[string], ZipError]:
+    let source: *mut dyn ReadAt = box(Cursor::new(bytes))
+    total := source.size!()?
+    archive := zip.Archive::new!(source)?
+    let mut names: List[string] = []
+    for entry in archive.entries():
+        if !entry.is_dir():
+            names.push("${entry.name} ${entry.size}/${total}")
+    .Ok(names)
+
+## Hashes a large entry as it streams: the entry reader is a `Read`, the hasher a `Write`.
+pub fn entry_sha1!(archive: &zip.Archive, name: string) -> Result[Digest?, ZipError]:
+    match archive.by_name(name):
+        .Some(entry) =>
+            hasher := Sha1::new()
+            let mut reader = archive.reader(entry)
+            _ := copy!(&mut reader, hasher)?
+            .Ok(.Some(hasher.finish()))
+        .None => .Ok(.None)
+
+## `unzip -d dest plugin.zip`.
+pub fn install_plugin!(path: Path, dest: Path) -> Result[void, ZipError] $ FsRead + FsWrite:
+    using! archive = zip.Archive::open!(path)?
+    for entry in archive.entries():
+        if entry.method == Method.Deflated && entry.size > 1 << 30:
+            return .Err(.TooLarge(entry.name, 1 << 30))
+        if entry.mode.unwrap_or(0) & 0o4000 != 0:
+            return .Err(.InsecurePath(entry.name))
+    archive.extract!(dest)
+
+## An export bundle: a JSON report compressed, a PNG stored as is (it is compressed already).
+pub fn export_bundle!(report: string, chart: List[u8]) -> Result[List[u8], ZipError]:
+    let mut writer = zip.Writer::new(Cursor::new([]))
+    writer.add_directory!("charts")?
+    writer.start_file!("report.json", FileOptions::default())?
+    writer.write!(report.bytes().collect())?
+    let mut stored = FileOptions::default()
+    stored.method = .Stored
+    stored.mode = 0o600
+    _ := stored.modified
+    writer.start_file!("charts/latency.png", stored)?
+    writer.write!(chart)?
+    .Ok(writer.finish!()?.into_inner())
+
+# ---- Hashes and checksums: pure, no capability ----
+
+## An S3 upload's `Content-MD5`-style check of a downloaded part.
+pub fn part_matches(part: List[u8], etag_hex: string) -> bool:
+    match hex_decode(etag_hex):
+        .Ok(sent) => md5(part) == Digest { bytes: sent }
+        .Err(_) => false
+
+## `md5sum FILE`, one chunk in memory at a time.
+pub fn md5sum!(path: Path) -> Result[string, IoError] $ FsRead:
+    using! file = open!(path).map_err(fs_error)?
+    hasher := Md5::new()
+    let mut input = file
+    _ := copy!(&mut input, hasher)?
+    .Ok(hasher.finish().to_hex())
+
+## A git blob id: SHA-1 of `blob <size>\0` and the content.
+pub fn git_blob_id(content: List[u8]) -> string:
+    let header: List[u8] = "blob ${content.len()}\0".bytes().collect()
+    Sha1::new().update(header).update(content).finish().to_hex()
+
+## A quick content fingerprint for a cache key that interoperates with a SHA-1 tool.
+pub fn fingerprint(bytes: List[u8]) -> string:
+    sha1(bytes).to_hex()
+
+## A PNG chunk's CRC: the type, then the data, folded without joining them.
+pub fn png_chunk_ok(kind: List[u8], data: List[u8], stored: u32) -> bool:
+    crc32(data, crc32(kind)) == stored
+
+## A zlib stream's trailer checked by hand, as a zlib-compatible tool does on pieces.
+pub fn adler_of_pieces(pieces: List[List[u8]]) -> u32:
+    let sum = adler32([])
+    for piece in pieces:
+        sum = adler32(piece, sum)
+    sum
+
+## A download checked against the CRC a zip directory declares.
+pub fn crc_matches!(path: Path, expected: u32) -> Result[bool, FsError] $ FsRead:
+    .Ok(crc32(read_bytes!(path)?) == expected)
+
+## The default level, named where a config prints it.
+pub fn default_level() -> Level:
+    Level::default()
+
+## A writer that streams compressed output into any sink, flushed per record so a reader sees each record at once.
+pub fn write_records![W < Write](sink: W, records: List[string]) -> Result[W, IoError]:
+    let mut encoder = Encoder::new(sink, .Zlib, Level::fast())
+    for record in records:
+        encoder.write!(record.bytes().collect())?
+        encoder.flush!()?
+    encoder.finish!()

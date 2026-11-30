@@ -1,0 +1,14 @@
+# Proposed `std.hash` additions (docs/future-work/STD_COMPRESS.md): the two
+# checksums DEFLATE's wrappers use, beside `Fnv1a`, as Go keeps them in
+# hash/crc32 and hash/adler32. Bodies are stubs.
+
+# Slicing-by-8 over an 8 KiB table built on first use, as Go's
+# crc32_generic.go on Wasm. cost: about 1 ns per byte.
+## The CRC-32 (IEEE 802.3 polynomial, as gzip, zip and PNG use) of `bytes`, continuing from `start`: `crc32(b, crc32(a))` equals `crc32(a + b)`.
+pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
+    panic("todo")
+
+# Two sums, reduced modulo 65521 once per 5552 bytes, as Go's adler32.go.
+## The Adler-32 (RFC 1950) of `bytes`, continuing from `start`: `adler32(b, adler32(a))` equals `adler32(a + b)`.
+pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
+    panic("todo")

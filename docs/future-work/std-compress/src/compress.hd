@@ -1,0 +1,174 @@
+# Proposed `std.compress` (docs/future-work/STD_COMPRESS.md): DEFLATE and
+# its zlib and gzip wrappers, in one module over one `Format` value.
+# Bodies are stubs.
+#
+# Three layers over one algorithm, as Go's compress/flate:
+# - `compress` and `decompress`: whole buffers, pure, no `!`;
+# - `Compressor` and `Decompressor`: the same state machines fed in pieces,
+#   pure, no `!` (Python's `zlib.compressobj` and `bz2.BZ2Decompressor`);
+# - `Encoder[W]` and `Decoder[R]`: those machines behind `std.io.Write` and
+#   `std.io.Read`; they wait only because their sink or source does.
+use std.io.{Read, Write, IoError}
+use std.ops.Default
+
+## The container around the DEFLATE data: none, zlib (RFC 1950) or gzip (RFC 1952).
+@derive(Debug, Eq)
+pub enum Format:
+    # Raw DEFLATE (RFC 1951): no header and no checksum. Zip entries and
+    # WebSocket's permessage-deflate use it.
+    Deflate
+    # A 2-byte header and an Adler-32 trailer: PNG, git objects, HTTP `deflate`.
+    Zlib
+    # A 10-byte header and a CRC-32 and size trailer: `.gz` files and HTTP `gzip`.
+    # Decoding reads every member of a concatenated file, as `gzip -d` does.
+    Gzip
+
+## How hard the encoder looks for matches: 0 stores, 1 is fastest, 9 is smallest. The default is 6, as in zlib, Go and Python.
+@derive(Debug, Eq)
+pub struct Level:
+    value: u8
+
+impl Level:
+    ## The level `value`, from 0 to 9. A larger value panics, as an index past the end does.
+    pub fn new(value: u8) -> Level:
+        panic("todo")
+
+    ## Level 1: Go's `BestSpeed`.
+    pub fn fast() -> Level:
+        panic("todo")
+
+    ## Level 9: Go's `BestCompression`.
+    pub fn best() -> Level:
+        panic("todo")
+
+impl Default for Level:
+    fn default() -> Level:
+        panic("todo")
+
+## Why compressed data could not be decoded or encoded.
+@error
+@derive(Debug)
+pub enum CompressError:
+    @error("invalid ${format} header")
+    InvalidHeader(format: string)
+    # The DEFLATE data breaks a rule of RFC 1951 at this input offset, as
+    # Go's `flate.CorruptInputError`.
+    @error("corrupt compressed data at byte $offset")
+    Corrupt(offset: u64)
+    @error("checksum mismatch")
+    ChecksumMismatch
+    @error("compressed data ends early")
+    UnexpectedEnd
+    # The output would pass the caller's `max_size`.
+    @error("decompressed data exceeds $limit bytes")
+    TooLarge(limit: usize)
+    @error("$error")
+    Io(
+        @from
+        error: IoError,
+    )
+
+# cost: one pass; output at most the input plus 5 bytes per 64 KiB stored
+# block, plus the header and trailer.
+## `bytes` compressed in `format` at `level`.
+pub fn compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]:
+    panic("todo")
+
+# cost: one pass over the input; stops at `max_size` output bytes, so a
+# small hostile input cannot grow past the caller's bound.
+## `bytes` decompressed from `format`; `.Err(.TooLarge)` once the output would pass `max_size` bytes. Input after the end of the stream is an error, except more gzip members.
+pub fn decompress(
+    bytes: List[u8],
+    format: Format,
+    max_size: usize,
+) -> Result[List[u8], CompressError]:
+    panic("todo")
+
+## A DEFLATE encoder fed in pieces. Each call returns the compressed bytes it could finish; nothing waits.
+pub struct Compressor:
+    state: usize
+
+impl Compressor:
+    ## An encoder that has seen no input.
+    pub fn new(format: Format, level: Level = Level::default()) -> Compressor:
+        panic("todo")
+
+    ## Adds `input` and returns the compressed bytes ready so far, often none.
+    pub fn compress(&mut self, input: List[u8]) -> List[u8]:
+        panic("todo")
+
+    ## Returns every byte owed for the input so far, ending on a byte boundary (zlib's `Z_SYNC_FLUSH`), so the reader can decode all of it now.
+    pub fn flush(&mut self) -> List[u8]:
+        panic("todo")
+
+    ## Ends the stream: the last block, then the zlib or gzip trailer. A later call panics.
+    pub fn finish(&mut self) -> List[u8]:
+        panic("todo")
+
+## A DEFLATE decoder fed in pieces. It keeps input it has not used yet, and returns at most `max` bytes per call; nothing waits.
+pub struct Decompressor:
+    state: usize
+
+impl Decompressor:
+    ## A decoder that has seen no input. It decodes one stream: one gzip member.
+    pub fn new(format: Format) -> Decompressor:
+        panic("todo")
+
+    ## Adds `input` and returns up to `max` decoded bytes. Call again with `[]` while `needs_input()` is false.
+    pub fn decompress(&mut self, input: List[u8], max: usize) -> Result[List[u8], CompressError]:
+        panic("todo")
+
+    ## Whether every byte given so far is decoded, so only more input gives more output.
+    pub fn needs_input(&self) -> bool:
+        panic("todo")
+
+    ## Whether the end of the stream, its trailer checked, was reached.
+    pub fn eof(&self) -> bool:
+        panic("todo")
+
+    ## The input bytes after the end of the stream.
+    pub fn unused_data(&self) -> List[u8]:
+        panic("todo")
+
+## A `Write` sink that compresses into `inner`. `finish!` ends the stream and returns `inner`; dropped unfinished, the stream is truncated and every decoder rejects it.
+pub struct Encoder[W < Write]:
+    inner: W
+    compressor: Compressor
+
+impl[W < Write] Encoder[W]:
+    ## A sink that writes `format` data at `level` into `inner`.
+    pub fn new(inner: W, format: Format, level: Level = Level::default()) -> Encoder[W]:
+        panic("todo")
+
+    ## Writes the end of the stream, flushes `inner`, and returns it.
+    pub fn finish!(self) -> Result[W, IoError]:
+        panic("todo")
+
+# cost: one `inner.write!` per 64 KiB of output, plus one per `flush!`.
+impl[W < Write] Write for Encoder[W]:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        panic("todo")
+
+    # A sync flush of the compressor, then `inner.flush!`.
+    fn flush!(&mut self) -> Result[void, IoError]:
+        panic("todo")
+
+## A `Read` source that decompresses `inner`. A decode failure is a read error.
+pub struct Decoder[R < Read]:
+    inner: R
+    decompressor: Decompressor
+
+impl[R < Read] Decoder[R]:
+    ## A source of the bytes `inner` holds in `format`.
+    pub fn new(inner: R, format: Format) -> Decoder[R]:
+        panic("todo")
+
+    ## Returns `inner`; input the decoder read ahead is dropped.
+    pub fn into_inner(self) -> R:
+        panic("todo")
+
+# cost: one `inner.read!` per 64 KiB of input; memory is the 32 KiB
+# window plus one chunk, whatever the stream's length.
+impl[R < Read] Read for Decoder[R]:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        panic("todo")
