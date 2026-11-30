@@ -1540,7 +1540,10 @@ impl Parser<'_> {
         let at = self.pos();
         let (lo, hi) = self.token_span(at);
         let text = self.nth_text(0);
-        if let Err((offset, message)) = crate::format_spec::parse(&text[1..]) {
+        // A spec the lexer left unterminated was reported there.
+        if let Err((offset, message)) = crate::format_spec::parse(&text[1..])
+            && !self.lexed_covers(lo)
+        {
             let lo = lo + 1 + u32_of(offset);
             self.item_errored = true;
             self.push_error(super::diag(

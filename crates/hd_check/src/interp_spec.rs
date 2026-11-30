@@ -9,13 +9,15 @@
 //! run-time template interpreter.
 
 use hd_base::Span;
+use hd_base::StageResult;
 use hd_diag::Code;
-use hd_syntax::format_spec::{Count, FormatSpec};
+use hd_syntax::format_spec::{Align, Count, FormatSpec, Letter};
 use hd_syntax::{NodeRef, TokenKind};
-use hd_tir::ir::Ref;
+use hd_tir::ir::{Callee, PrimOp, Providers, Ref, TirSink};
 use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::Ck;
+use crate::expr::{Interpolation, InterpolationPiece};
 
 /// The column of the type table a value's type falls in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +37,12 @@ pub(crate) struct Spec {
     pub fields: FormatSpec,
     pub span: Span,
     pub text: String,
+}
+
+/// The counts of a spec, read after its value.
+pub(crate) struct Counts {
+    pub width: Option<Ref>,
+    pub precision: Option<Ref>,
 }
 
 impl Ck<'_, '_> {
@@ -118,12 +126,15 @@ impl Ck<'_, '_> {
 
     /// Reads the spec's width, then its precision, after the value: a
     /// literal is a `usize` constant, and `$name` reads a `usize` binding
-    /// (`expr.interp.spec.count`). False after a count's error.
-    pub(crate) fn spec_counts(&mut self, spec: &Spec, n: NodeRef<'_>) -> bool {
-        [spec.fields.width, spec.fields.precision]
-            .into_iter()
-            .flatten()
-            .all(|count| self.spec_count(spec, count, n).is_some())
+    /// (`expr.interp.spec.count`). `None` after a count's error.
+    pub(crate) fn spec_counts(&mut self, spec: &Spec, n: NodeRef<'_>) -> Option<Counts> {
+        let read = |me: &mut Self, count: Option<Count>| match count {
+            None => Some(None),
+            Some(count) => me.spec_count(spec, count, n).map(Some),
+        };
+        let width = read(self, spec.fields.width)?;
+        let precision = read(self, spec.fields.precision)?;
+        Some(Counts { width, precision })
     }
 
     fn spec_count(&mut self, spec: &Spec, count: Count, n: NodeRef<'_>) -> Option<Ref> {
@@ -174,5 +185,247 @@ impl Ck<'_, '_> {
         );
         self.diags.error(Code::TypeMismatch, span, &message);
         None
+    }
+
+    /// The pieces of one spec'd value (`expr.interp.spec.lowering`): its
+    /// text measured and written as the type table says, with fill pieces
+    /// around it. Each piece keeps its byte width, so the result is still
+    /// one allocation; a number's text is ASCII, so its bytes count its
+    /// scalars.
+    pub(crate) fn spec_pieces(
+        &mut self,
+        (r, t, held): (Ref, Ty, bool),
+        spec: &Spec,
+        column: Column,
+        counts: &Counts,
+        n: NodeRef<'_>,
+    ) -> StageResult<Vec<(InterpolationPiece, Ref)>> {
+        let f = spec.fields;
+        let numeric = matches!(column, Column::Int | Column::Float);
+        let usize_ty = Ty::prim(Prim::Usize);
+        let u32_ty = Ty::prim(Prim::U32);
+        let zero = self.b.const_value(usize_ty, 0);
+        // `0` pads a number with zeros after its sign, up to the width,
+        // in place of any fill (`expr.interp.spec.zero`).
+        let zeros = match counts.width {
+            Some(width) if f.zero && numeric => width,
+            _ => zero,
+        };
+        let padded = counts.width.filter(|_| !(f.zero && numeric));
+        let flags = u32::from(f.plus)
+            | u32::from(f.alternate) << 1
+            | u32::from(f.group) << 2
+            | u32::from(f.letter == Some(Letter::UpperHex)) << 3;
+        let flags = self.b.const_value(u32_ty, u64::from(flags));
+        let (piece, bytes, chars) = match column {
+            Column::Int => {
+                let (value, ty) = self.spec_value(r, t, held, n);
+                let radix = f.letter.map_or(10, Letter::radix);
+                let pool = self.pool();
+                let open = matches!(
+                    self.infer.kind_of(pool, ty),
+                    Some(VarKind::IntLit | VarKind::SignedIntLit)
+                );
+                let signed = open || matches!(pool.get(ty), TyData::Prim(p) if !p.is_unsigned());
+                // A signed value in a radix is its type's bit pattern; an
+                // open class settles before `bit_pattern` is instantiated.
+                let (value, signed) = if radix != 10 && signed {
+                    let def = self.string_builder_helper("bit_pattern")?;
+                    self.note_call(def);
+                    let callee = Callee::Item {
+                        def,
+                        targs: pool.list(&[ty]),
+                    };
+                    let bits = Ty::prim(Prim::U64);
+                    let r = self
+                        .b
+                        .call(&callee, &[value], Providers::None, bits, n.index());
+                    (r, false)
+                } else {
+                    let wide = Ty::prim(if signed { Prim::I64 } else { Prim::U64 });
+                    let r = self.b.prim(PrimOp::Conv as u32, &[value], wide, n.index());
+                    if open {
+                        self.open_integer_writes.push((ty, r, None));
+                    }
+                    (r, signed)
+                };
+                let open = (open && radix == 10).then_some(ty);
+                let radix = self.b.const_value(u32_ty, u64::from(radix));
+                let measure = if signed { "int_len" } else { "uint_len" };
+                let len = self.interpolation_internal(
+                    measure,
+                    &[value, radix, flags, zeros],
+                    usize_ty,
+                    n,
+                )?;
+                if let Some(ty) = open {
+                    let unsigned = self.unsigned_form("uint_len")?;
+                    self.open_integer_writes.push((ty, len, Some(unsigned)));
+                }
+                let piece = InterpolationPiece::Int {
+                    value,
+                    signed,
+                    radix,
+                    flags,
+                    len,
+                    open,
+                };
+                (piece, len, len)
+            }
+            Column::Float => {
+                let text = if let Some(digits) = counts.precision {
+                    let (value, ty) = self.spec_value(r, t, held, n);
+                    let f64_ty = Ty::prim(Prim::F64);
+                    // `f32` widens exactly; an open class may still settle to it.
+                    let value = if ty == f64_ty {
+                        value
+                    } else {
+                        self.b
+                            .prim(PrimOp::Conv as u32, &[value], f64_ty, n.index())
+                    };
+                    self.interpolation_internal("fixed_text", &[value, digits], Ty::STRING, n)?
+                } else {
+                    let receiver = self.eq_operand_ref((r, t, held), n);
+                    let display = self.cx.names.known.display;
+                    self.trait_call_args(display, "to_string", receiver, t, &[], n)?
+                        .0
+                };
+                if f.plus || f.group || f.zero {
+                    let len = self.interpolation_internal(
+                        "float_len",
+                        &[text, flags, zeros],
+                        usize_ty,
+                        n,
+                    )?;
+                    (InterpolationPiece::Float { text, flags, len }, len, len)
+                } else {
+                    let len = self.interpolation_helper("text_width", &[text], n)?;
+                    (InterpolationPiece::Text(text), len, len)
+                }
+            }
+            Column::Str if counts.precision.is_some() => {
+                let (text, _) = self.spec_value(r, t, held, n);
+                let mut count = counts.precision.unwrap_or(zero);
+                // A `$p` above the limit panics (`expr.interp.spec.precision-max`).
+                if matches!(f.precision, Some(Count::Name(..))) {
+                    count = self.interpolation_helper("spec_precision", &[count], n)?;
+                }
+                let text =
+                    self.interpolation_internal("char_prefix", &[text, count], Ty::STRING, n)?;
+                let bytes = self.interpolation_helper("text_width", &[text], n)?;
+                let chars = self.spec_chars(padded, &InterpolationPiece::Text(text), n)?;
+                (InterpolationPiece::Text(text), bytes, chars)
+            }
+            Column::Str | Column::Other => {
+                // Today's piece for the value, then its scalars.
+                let mut one = Interpolation::default();
+                self.prepare_interpolation_value(&mut one, (r, t, held), n)?;
+                let Some((piece, bytes)) = one.pieces.pop() else {
+                    return Ok(Vec::new());
+                };
+                let chars = self.spec_chars(padded, &piece, n)?;
+                (piece, bytes, chars)
+            }
+        };
+        let Some(width) = padded else {
+            return Ok(vec![(piece, bytes)]);
+        };
+        let pad = self.interpolation_helper("pad_len", &[width, chars], n)?;
+        let fill = f.fill.unwrap_or(' ');
+        let align = f
+            .align
+            .unwrap_or(if numeric { Align::Right } else { Align::Left });
+        let fills = |me: &mut Self, count: Ref| {
+            let c =
+                me.b.const_value(Ty::prim(Prim::Char), u64::from(u32::from(fill)));
+            let size = if fill.len_utf8() == 1 {
+                count
+            } else {
+                let k = me.b.const_value(usize_ty, fill.len_utf8() as u64);
+                me.b.prim(PrimOp::Mul as u32, &[count, k], usize_ty, n.index())
+            };
+            (InterpolationPiece::Fill(c, count), size)
+        };
+        Ok(match align {
+            Align::Left => vec![(piece, bytes), fills(self, pad)],
+            Align::Right => vec![fills(self, pad), (piece, bytes)],
+            Align::Center => {
+                // Rust's split: the odd fill goes after.
+                let two = self.b.const_value(usize_ty, 2);
+                let before = self
+                    .b
+                    .prim(PrimOp::Div as u32, &[pad, two], usize_ty, n.index());
+                let after = self
+                    .b
+                    .prim(PrimOp::Sub as u32, &[pad, before], usize_ty, n.index());
+                vec![fills(self, before), (piece, bytes), fills(self, after)]
+            }
+        })
+    }
+
+    /// Writes a spec'd piece: `value_*` at `[result, offset]` of the sized
+    /// result, or `push_*` onto the builder `[receiver]`. An open class
+    /// that settles unsigned turns the call into its `uint` form.
+    pub(crate) fn write_spec_piece(
+        &mut self,
+        dest: &[Ref],
+        piece: InterpolationPiece,
+        n: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let prefix = if dest.len() == 1 { "push" } else { "value" };
+        let (form, args, open) = match piece {
+            InterpolationPiece::Int {
+                value,
+                signed,
+                radix,
+                flags,
+                len,
+                open,
+            } => {
+                let form = if signed { "int" } else { "uint" };
+                (form, vec![value, radix, flags, len], open)
+            }
+            InterpolationPiece::Float { text, flags, len } => {
+                ("float", vec![text, flags, len], None)
+            }
+            InterpolationPiece::Fill(fill, count) => ("fill", vec![fill, count], None),
+            // ruled out: the callers write the plain pieces themselves.
+            _ => unreachable!("a plain interpolation piece is no spec piece"),
+        };
+        let args = [dest, &args].concat();
+        let call = self.interpolation_internal(&format!("{prefix}_{form}"), &args, Ty::VOID, n)?;
+        if let Some(ty) = open {
+            let unsigned = self.unsigned_form(&format!("{prefix}_uint"))?;
+            self.open_integer_writes.push((ty, call, Some(unsigned)));
+        }
+        Ok(())
+    }
+
+    /// The value behind any reference, for a primitive's helpers.
+    fn spec_value(&mut self, r: Ref, t: Ty, held: bool, n: NodeRef<'_>) -> (Ref, Ty) {
+        let (mut r, mut rt) = if held { (r, self.b.ty_of(r)) } else { (r, t) };
+        while self.ref_of(rt).is_some() {
+            (r, rt) = self.emit_deref(r, rt, n.index());
+        }
+        (r, self.resolved(self.infer.resolve(self.pool(), rt)))
+    }
+
+    /// The scalars of a text or char piece, when a width needs them.
+    fn spec_chars(
+        &mut self,
+        padded: Option<Ref>,
+        piece: &InterpolationPiece,
+        n: NodeRef<'_>,
+    ) -> StageResult<Ref> {
+        let usize_ty = Ty::prim(Prim::Usize);
+        Ok(match (padded, piece) {
+            (None, _) => self.b.const_value(usize_ty, 0),
+            (Some(_), InterpolationPiece::Text(text)) => {
+                self.interpolation_helper("text_chars", &[*text], n)?
+            }
+            // A char, or a number's ASCII text: one scalar per byte.
+            (Some(_), InterpolationPiece::Char(_)) => self.b.const_value(usize_ty, 1),
+            (Some(_), _) => self.b.const_value(usize_ty, 0),
+        })
     }
 }

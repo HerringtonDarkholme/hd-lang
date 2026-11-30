@@ -51,17 +51,18 @@ pub(crate) use hd_resolve::literal::{Piece, decode_piece, normalize_line_endings
 /// An interpolation being lowered: evaluated pieces for a value, or an
 /// existing streaming builder, and the text read since the last value.
 #[derive(Default)]
-struct Interpolation {
+pub(crate) struct Interpolation {
     builder: Option<InterpolationBuilder>,
     text: String,
     reserved: bool,
-    pieces: Vec<(InterpolationPiece, Ref)>,
+    pub(crate) pieces: Vec<(InterpolationPiece, Ref)>,
 }
 
 /// Evaluated pieces of a value interpolation. Only primitive writes can be
 /// deferred: user Display calls run once, at their source position, and their
 /// text is retained for the final allocation.
-enum InterpolationPiece {
+#[derive(Clone, Copy)]
+pub(crate) enum InterpolationPiece {
     Text(Ref),
     Signed(Ref, Ref),
     Unsigned(Ref, Ref),
@@ -69,6 +70,25 @@ enum InterpolationPiece {
     /// to `i64` until the class settles: the value, the class, the width.
     OpenInteger(Ref, Ty, Ref),
     Char(Ref),
+    /// A spec'd integer (`expr.interp.spec.lowering`): the widened value,
+    /// the `radix` and `flags` constants, its measured length, and the
+    /// literal class still open, whose unsigned settling swaps the write.
+    Int {
+        value: Ref,
+        signed: bool,
+        radix: Ref,
+        flags: Ref,
+        len: Ref,
+        open: Option<Ty>,
+    },
+    /// A spec'd float's text, written with its sign, zeros and commas.
+    Float {
+        text: Ref,
+        flags: Ref,
+        len: Ref,
+    },
+    /// `count` copies of the fill character constant.
+    Fill(Ref, Ref),
 }
 
 #[derive(Clone, Copy)]
@@ -544,6 +564,7 @@ impl Ck<'_, '_> {
                         n,
                     )?;
                 }
+                piece => self.write_spec_piece(&[result, offset], piece, n)?,
             }
         }
         Ok(result)
@@ -752,8 +773,21 @@ impl Ck<'_, '_> {
         if !self.check_spec(spec, column, value.1) {
             return self.interpolate_value(out, value, e, n);
         }
-        self.spec_counts(spec, n);
-        self.interpolate_value(out, value, e, n)
+        let Some(counts) = self.spec_counts(spec, n) else {
+            return self.interpolate_value(out, value, e, n);
+        };
+        let Some(builder) = out.builder else {
+            self.prepare_pending_text(out);
+            let pieces = self.spec_pieces(value, spec, column, &counts, e)?;
+            out.pieces.extend(pieces);
+            return Ok(());
+        };
+        self.reserve_interpolation(out, builder, e, n)?;
+        self.push_pending_text(out, builder, e)?;
+        for (piece, _) in self.spec_pieces(value, spec, column, &counts, e)? {
+            self.push_spec_piece(builder, piece, e)?;
+        }
+        Ok(())
     }
 
     /// Whether the interpolated expression `e` passes its address to
@@ -813,6 +847,24 @@ impl Ck<'_, '_> {
         let Some(builder) = out.builder else {
             return self.prepare_interpolation_value(out, (r, t, held), n);
         };
+        self.reserve_interpolation(out, builder, n, source)?;
+        self.push_pending_text(out, builder, n)?;
+        let display = self.cx.names.known.display;
+        let value_receiver = self.eq_operand_ref((r, t, held), n);
+        let receiver = self.interpolation_ref(builder, n);
+        let bt = self.b.ty_of(receiver);
+        self.trait_call_args(display, "write", value_receiver, t, &[(receiver, bt, n)], n)?;
+        Ok(())
+    }
+
+    /// The first value of a streamed literal reserves its literal bytes.
+    fn reserve_interpolation(
+        &mut self,
+        out: &mut Interpolation,
+        builder: InterpolationBuilder,
+        n: NodeRef<'_>,
+        source: NodeRef<'_>,
+    ) -> StageResult<()> {
         if !out.reserved {
             let size = self.interpolation_capacity(source);
             if size != 0 {
@@ -822,12 +874,37 @@ impl Ck<'_, '_> {
             }
             out.reserved = true;
         }
-        self.push_pending_text(out, builder, n)?;
-        let display = self.cx.names.known.display;
-        let value_receiver = self.eq_operand_ref((r, t, held), n);
-        let receiver = self.interpolation_ref(builder, n);
-        let bt = self.b.ty_of(receiver);
-        self.trait_call_args(display, "write", value_receiver, t, &[(receiver, bt, n)], n)?;
+        Ok(())
+    }
+
+    /// Pushes one spec'd piece into the existing builder: the sized
+    /// form's measure, then a push in place of the write
+    /// (`expr.interp.builder.push`).
+    fn push_spec_piece(
+        &mut self,
+        builder: InterpolationBuilder,
+        piece: InterpolationPiece,
+        n: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let recv = self.interpolation_ref(builder, n);
+        match piece {
+            InterpolationPiece::Text(text) => {
+                self.builder_call("push", &[recv, text], n)?;
+            }
+            InterpolationPiece::Char(value) => {
+                self.builder_call("push_char", &[recv, value], n)?;
+            }
+            piece @ (InterpolationPiece::Int { .. }
+            | InterpolationPiece::Float { .. }
+            | InterpolationPiece::Fill(..)) => self.write_spec_piece(&[recv], piece, n)?,
+            // ruled out: `spec_pieces` widens a spec'd integer into `Int`;
+            // only a plain `${n}` makes these, and it streams through `write`.
+            InterpolationPiece::Signed(..)
+            | InterpolationPiece::Unsigned(..)
+            | InterpolationPiece::OpenInteger(..) => {
+                unreachable!("a spec'd value makes no plain integer piece")
+            }
+        }
         Ok(())
     }
 
@@ -863,7 +940,7 @@ impl Ck<'_, '_> {
         Ok(InterpolationBuilder::Local(local))
     }
 
-    fn prepare_pending_text(&mut self, out: &mut Interpolation) {
+    pub(crate) fn prepare_pending_text(&mut self, out: &mut Interpolation) {
         if !out.text.is_empty() {
             let text = std::mem::take(&mut out.text);
             let width = self.b.const_value(Ty::prim(Prim::Usize), text.len() as u64);
@@ -875,7 +952,7 @@ impl Ck<'_, '_> {
     /// The `StringBuilder` helper `name` that an open integer's signed
     /// call turns into if its class settles unsigned. Its call is noted
     /// now: the body's calls are recorded before it settles.
-    fn unsigned_form(&mut self, name: &str) -> StageResult<DefId> {
+    pub(crate) fn unsigned_form(&mut self, name: &str) -> StageResult<DefId> {
         let def = self.string_builder_helper(name)?;
         self.note_call(def);
         Ok(def)
@@ -902,7 +979,7 @@ impl Ck<'_, '_> {
     }
 
     /// A call to an ordinary private runtime helper, with no new intrinsic.
-    fn interpolation_helper(
+    pub(crate) fn interpolation_helper(
         &mut self,
         name: &str,
         args: &[Ref],
@@ -914,7 +991,7 @@ impl Ck<'_, '_> {
     /// Private methods are named in the inherent index but do not export
     /// signatures. These desugaring helpers have fixed, compiler-owned call
     /// shapes; their bodies are still checked as ordinary std code.
-    fn interpolation_internal(
+    pub(crate) fn interpolation_internal(
         &mut self,
         name: &str,
         args: &[Ref],
@@ -936,7 +1013,7 @@ impl Ck<'_, '_> {
     /// Snapshot primitives at their segment position. User writes also run at
     /// that position, once; their resulting bytes are the measurement. Neither
     /// phase reads an earlier place again after a later expression mutates it.
-    fn prepare_interpolation_value(
+    pub(crate) fn prepare_interpolation_value(
         &mut self,
         out: &mut Interpolation,
         (r, t, held): (Ref, Ty, bool),
