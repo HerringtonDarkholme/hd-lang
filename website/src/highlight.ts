@@ -321,6 +321,23 @@ function scanString(
   return index;
 }
 
+/** The index of the closing quote of the string literal opening at `start`. */
+function stringClose(line: string, start: number): number {
+  let index = start + 1;
+  while (index < line.length && line[index] !== '"') {
+    index += line[index] === "\\" ? 2 : 1;
+  }
+  return index;
+}
+
+/** How a character changes the bracket depth: `(` and `[` open, `)` and `]` close. */
+function bracketDelta(character: string): number {
+  if (character === "(" || character === "[") {
+    return 1;
+  }
+  return character === ")" || character === "]" ? -1 : 0;
+}
+
 /**
  * The end of an interpolation's code at its closing `}`, and where its
  * format spec starts: the first `:` at bracket depth 0 that is neither
@@ -330,14 +347,10 @@ function scanString(
 function interpolationEnd(line: string, start: number): { spec: number; end: number } {
   let braces = 0;
   let brackets = 0;
-  let index = start;
-  while (index < line.length) {
+  for (let index = start; index < line.length; index += 1) {
     const character = line[index]!;
     if (character === '"') {
-      index += 1;
-      while (index < line.length && line[index] !== '"') {
-        index += line[index] === "\\" ? 2 : 1;
-      }
+      index = stringClose(line, index);
     } else if (character === "{") {
       braces += 1;
     } else if (character === "}") {
@@ -345,18 +358,14 @@ function interpolationEnd(line: string, start: number): { spec: number; end: num
         return { spec: index, end: index };
       }
       braces -= 1;
-    } else if (character === "(" || character === "[") {
-      brackets += 1;
-    } else if (character === ")" || character === "]") {
-      brackets = Math.max(0, brackets - 1);
     } else if (character === ":" && line[index + 1] === ":") {
       index += 1;
     } else if (character === ":" && braces === 0 && brackets === 0 && line[index + 1] !== "=") {
       const close = line.indexOf("}", index);
-      const end = close < 0 ? line.length : close;
-      return { spec: index, end };
+      return { spec: index, end: close < 0 ? line.length : close };
+    } else {
+      brackets = Math.max(0, brackets + bracketDelta(character));
     }
-    index += 1;
   }
   return { spec: line.length, end: line.length };
 }
