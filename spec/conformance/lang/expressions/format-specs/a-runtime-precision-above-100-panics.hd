@@ -1,0 +1,9 @@
+# test: a '$p' above 100 panics, on a float and on a string
+# Spec 05 Format Specs: expr.interp.spec.precision-max.
+
+fn shown(x: f64, p: usize) -> string:
+    "${x:.$p}" # panic: explicit-panic
+
+tests:
+    it("rejects 101 digits"):
+        _ := shown(1.0, 101)

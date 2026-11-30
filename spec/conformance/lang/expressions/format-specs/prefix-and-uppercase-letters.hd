@@ -1,0 +1,7 @@
+# test: '#' writes 0x, 0o or 0b, lowercase even with 'X', and 'X' writes uppercase digits; '#' in decimal writes nothing
+# Spec 05 Format Specs: expr.interp.spec.prefix.
+# expect-stdout: [0xff] [0xFF] [0o10] [0b11] [255]
+
+pub fn main() -> void $ Console:
+    n := 255
+    println("[${n:#x}] [${n:#X}] [${8:#o}] [${3:#b}] [${n:#}]")

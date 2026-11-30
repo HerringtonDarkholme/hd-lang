@@ -1,0 +1,5 @@
+# test: ',' groups decimal digits only, so ',' with a radix letter is an error
+# Spec 05 Format Specs: expr.interp.spec.types, expr.interp.spec.group.
+
+fn shown(n: u32) -> string:
+    "${n:,x}" # diagnostic: format-spec-type

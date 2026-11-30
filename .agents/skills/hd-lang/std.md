@@ -513,6 +513,10 @@ no `.Acquire`. A top-level `HITS := Atomic::[u64]::new(0)` is a global every thr
 `UniqMap`: `m.lock(fn(v: &mut T) -> R: ...)` blocks until it holds the lock and returns the body's result;
 `try_lock` gives `.None` when another thread holds it. A `List` or `string` field is rejected, naming the field. A
 thread that panics inside a lock body stops the whole program, so no other thread waits on that lock forever.
+`AsyncMutex[T]` is the lock for tasks whose body waits: `m.lock!(fn!(v: &mut T) -> R $ Clock: ...)` suspends the
+task (not its thread) until it holds the lock, the body may call `!` functions, waiters take it in arrival order,
+and `try_lock!` gives `.None` when it is held. A cancel while waiting leaves the line; one inside the body releases.
+On one thread it holds any value; threads share one only of plain data.
 `OnceLock[T]` is set once and read in place: `CELL := OnceLock::[u64]::new()`, `*CELL.get_or_init(fn() -> u64: 7)`,
 `CELL.set(v)` gives `.Err(v)` back once it is set, `CELL.get()` is `(&T)?`; threads share one only of a value with no
 `List`, `Map` or `string`. `LazyLock::new(fn() -> T: ...)` makes its value on the first `get()`, on one thread only.

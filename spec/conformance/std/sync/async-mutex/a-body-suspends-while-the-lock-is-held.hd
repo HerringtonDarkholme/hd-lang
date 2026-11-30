@@ -1,0 +1,27 @@
+# test: a lock! body suspends while it holds the lock: another task's try_lock! gives .None and its lock! waits, then sees every write the body made
+# Spec std/sync: std-sync.async-mutex.lock, std-sync.async-mutex.lock.order, std-sync.async-mutex.try-lock.
+# expect-stdout: holder 3 tried true waiter 3
+use std.sync.AsyncMutex
+use std.task.join
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+fn holder!(m: &AsyncMutex[u32]) -> u32 $ Clock:
+    m.lock!(fn!(n: &mut u32) -> u32 $ Clock:
+        *n = 1
+        sleep!(ms(5))
+        *n += 2
+        *n
+    )
+
+fn waiter!(m: &AsyncMutex[u32]) -> (bool, u32) $ Clock:
+    sleep!(ms(1))
+    tried := m.try_lock!(fn!(n: &mut u32) -> u32: *n).is_none()
+    seen := m.lock!(fn!(n: &mut u32) -> u32: *n)
+    (tried, seen)
+
+pub fn main!() -> void $ Console:
+    m := AsyncMutex::new(0u32)
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        let (held, (tried, seen)) = join!(holder(&m), waiter(&m))
+        println("holder $held tried $tried waiter $seen")

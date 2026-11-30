@@ -1,0 +1,52 @@
+# test: tasks on the main thread wait for a top-level AsyncMutex that a background thread and the main thread's suspending holder hold in turn, scoped threads share a lent one, and no write is lost
+# Spec std/sync: std-sync.async-mutex.send, std-sync.async-mutex.lock, std-sync.async-mutex.lock.order, std-sync.async-mutex.try-lock. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+# expect-stdout: count 2003000 lent 4000
+use std.sync.AsyncMutex
+use std.task.{BlockOn, block_on, join}
+use std.thread.{Scope, background, scope}
+use std.time.{Clock, ms, sleep}
+
+COUNT := AsyncMutex::[u64]::new(0)
+
+fn bump!(m: &AsyncMutex[u64], times: u64, by: u64) -> void:
+    for _ in 0..times:
+        m.lock!(fn!(n: &mut u64) -> void: *n += by)
+
+fn two!(m: &AsyncMutex[u64], times: u64, by: u64) -> void:
+    _ := join!(bump(m, times, by), bump(m, times, by))
+
+# A thread's tasks take the lock with `try_lock!` alone, so the thread
+# never waits for the host.
+fn spin!(m: &AsyncMutex[u64], times: u64, by: u64) -> void:
+    for _ in 0..times:
+        while m.try_lock!(fn!(n: &mut u64) -> void: *n += by).is_none():
+            pass
+
+fn on_thread(m: &AsyncMutex[u64], times: u64, by: u64) -> void:
+    match block_on(spin(m, times, by)):
+        .Completed(_) => pass
+        _ => panic("the drive did not complete")
+
+fn holder!() -> void $ Clock:
+    COUNT.lock!(fn!(n: &mut u64) -> void $ Clock:
+        sleep!(ms(5))
+        *n += 1000
+    )
+
+fn helper!() -> void:
+    background!(fn() -> void: on_thread(&COUNT, 2000, 1000))
+
+fn spread(lent: &AsyncMutex[u64]) -> void:
+    scope(fn(s: &mut Scope) -> void:
+        first := s.spawn(fn() -> void: on_thread(lent, 2000, 1))
+        second := s.spawn(fn() -> void: on_thread(lent, 2000, 1))
+        first.join()
+        second.join()
+    )
+
+pub fn main!() -> void $ Console + Clock:
+    _ := join!(holder(), helper(), two(&COUNT, 1000, 1))
+    lent := AsyncMutex::new(0u64)
+    spread(&lent)
+    count := COUNT.lock!(fn!(n: &mut u64) -> u64: *n)
+    println("count $count lent ${lent.into_inner()}")

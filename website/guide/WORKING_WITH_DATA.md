@@ -272,6 +272,68 @@ tests:
                 assert_equal(load_with_timeout!(), "fake-user", reason="the lookup wins")
 ```
 
+## Sharing State: `Mutex` Or `AsyncMutex`
+
+Two locks hold a value that only one holder changes at a time. Pick by
+what the holder does while it holds the lock. `Mutex` is for threads and
+short bodies: `lock` blocks its thread until the lock is free, and its
+body cannot wait. It holds plain data, with a list or map as `UniqList`
+or `UniqMap`. `AsyncMutex` is for tasks whose body must wait while it
+holds the lock, such as frames written to one connection: `lock!`
+suspends the task instead of its thread, the body may call `!`
+functions, and waiting tasks take the lock in the order they asked for
+it. Cancelling a task that waits takes it out of line; cancelling one
+inside the body ends the lock. On one thread it holds any value. The
+rules are in [Sync](../../spec/std/sync.md#asyncmutex).
+
+```hd
+use std.sync.{AsyncMutex, Mutex}
+use std.task.join
+use std.thread.{Scope, scope}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+struct Totals:
+    hits: u64
+
+# Threads count into a Mutex: each body is short and never waits.
+TOTALS := Mutex::[Totals]::new(Totals { hits: 0 })
+
+fn count_in_threads(rounds: u64) -> u64:
+    scope(fn(s: &mut Scope) -> void:
+        for _ in 0..2:
+            _ := s.spawn(fn() -> void:
+                for _ in 0..rounds:
+                    TOTALS.lock(fn(t: &mut Totals) -> void: t.hits += 1)
+            )
+    )
+    TOTALS.lock(fn(t: &mut Totals) -> u64: t.hits)
+
+# Tasks share one connection through an AsyncMutex: each holds it across a wait.
+struct Conn:
+    log: List[string]
+
+fn send!(conn: &AsyncMutex[Conn], frame: string) -> void $ Clock:
+    conn.lock!(fn!(c: &mut Conn) -> void $ Clock:
+        c.log.push("$frame start")
+        sleep!(ms(5))
+        c.log.push("$frame end")
+    )
+
+tests:
+    it("threads lose no count"):
+        assert_equal(count_in_threads(1000), 2000, reason="every lock counted")
+
+    it("frames do not interleave"):
+        conn := AsyncMutex::new(Conn { log: [] })
+        $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+            _ := join!(send(&conn, "a"), send(&conn, "b"))
+        assert_equal(
+            conn.into_inner().log,
+            ["a start", "a end", "b start", "b end"],
+            reason="in order",
+        )
+```
+
 ## Composing Reusable Policies
 
 A policy is configuration for one operation: retry it, set a deadline,

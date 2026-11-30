@@ -1,0 +1,8 @@
+# test: to_radix and pad_start are unchanged: to_radix writes a negative value with its sign, while a spec writes the bit pattern
+# Spec std/format Format Specs: std-format.spec.unchanged.
+# expect-stdout: -5 fffffffb 0042 0042
+
+pub fn main() -> void $ Console:
+    let n: i32 = -5
+    let m: i32 = 42
+    println("${n.to_radix(16)} ${n:x} ${m.to_string().pad_start(4, '0')} ${m:04}")

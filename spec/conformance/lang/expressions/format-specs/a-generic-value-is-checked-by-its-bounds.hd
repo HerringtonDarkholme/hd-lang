@@ -1,0 +1,5 @@
+# test: a generic T bounded by Display takes padding only, never per instance
+# Spec 05 Format Specs: expr.interp.spec.static.
+
+fn shown[T < Display](t: T) -> string:
+    "${t:>6} ${t:+}" # diagnostic: format-spec-type

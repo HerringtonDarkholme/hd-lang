@@ -190,7 +190,6 @@ mod proof_answer_tests {
                 trait_: DefId::from_raw(1),
                 self_ty: Ty::I32,
                 args: TyList::EMPTY,
-                extra: 0,
             },
             chain: Vec::new(),
             reason: FailReason::NoImpl,

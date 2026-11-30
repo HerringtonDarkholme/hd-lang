@@ -1,0 +1,25 @@
+use std.sync.AsyncMutex
+use std.task.{BlockOn, block_on, join}
+use std.thread.{Scope, scope}
+
+fn bump!(m: &AsyncMutex[u64], times: u64) -> void:
+    for _ in 0..times:
+        m.lock!(fn!(n: &mut u64) -> void: *n += 1)
+
+fn on_thread(m: &AsyncMutex[u64], times: u64) -> void:
+    match block_on(bump(m, times)):
+        .Completed(_) => pass
+        _ => panic("the drive did not complete")
+
+fn spread(lent: &AsyncMutex[u64]) -> void:
+    scope(fn(s: &mut Scope) -> void:
+        first := s.spawn(fn() -> void: on_thread(lent, 20000))
+        second := s.spawn(fn() -> void: on_thread(lent, 20000))
+        first.join()
+        second.join()
+    )
+
+pub fn main() -> void $ Console:
+    lent := AsyncMutex::new(0u64)
+    spread(&lent)
+    println("lent ${lent.into_inner()}")

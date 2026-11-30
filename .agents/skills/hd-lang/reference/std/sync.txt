@@ -41,6 +41,12 @@ std.sync.Mutex.lock  pub fn lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R  
 std.sync.Mutex.try_lock  pub fn try_lock[R < ?Copy](&self, body: fn(&mut T) -> R) -> R?  -- Calls `body` as `lock` does when no thread holds the lock; else `.None` at once, without calling it.
 std.sync.Mutex.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
 std.sync.Mutex.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.
+std.sync.AsyncMutex  pub struct AsyncMutex[T < ?Copy]  -- A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend. A waiting task suspends, and the waiters take the lock in the order they asked for it.
+std.sync.AsyncMutex.new  pub fn new(value: T) -> AsyncMutex[T]  -- A lock that owns `value`, unlocked.
+std.sync.AsyncMutex.lock  pub fn lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S  -- Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
+std.sync.AsyncMutex.try_lock  pub fn try_lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S  -- Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
+std.sync.AsyncMutex.get_mut  pub fn get_mut(&mut self) -> &mut T  -- The value, with no lock: `&mut self` already rules out every other holder.
+std.sync.AsyncMutex.into_inner  pub fn into_inner(self) -> T  -- The value, with no lock.
 std.sync.OnceLock  pub struct OnceLock[T < ?Copy]  -- A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.
 std.sync.OnceLock.new  pub fn new() -> OnceLock[T]  -- An empty cell.
 std.sync.OnceLock.get  pub fn get(&self) -> (&T)?  -- The value, once a `set` or `get_or_init` stored one; it never changes after.

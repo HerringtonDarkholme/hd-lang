@@ -328,3 +328,30 @@ fn exhausted_parser_recovery_terminates_without_consuming_tokens() {
     assert_eq!(parser.pos(), 0);
     assert!(parser.errors.is_empty());
 }
+
+/// `lex.interp.spec.grammar`: a spec is checked in the parser, its error
+/// spanning from the first byte the grammar rejects; an inline `if`
+/// whose `:` started a spec gets the parentheses fix-it, and nothing
+/// else in that interpolation is reported.
+#[test]
+fn a_format_spec_error_and_an_inline_if_spec() {
+    let codes = |source: &str| {
+        parse(source.as_bytes())
+            .diagnostics
+            .into_iter()
+            .map(|d| (d.code, d.primary.lo, d.fixes.len()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        codes("fn f(x: i32) -> string: \"${x:>8.2} ${x:+#010x}\"\n"),
+        []
+    );
+    // The error starts at the `q`, byte 31.
+    let source = "fn f(x: i32) -> string: \"${x:>8q}\"\n";
+    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, 31, 0)]);
+    // The error stands at the `if`, byte 31, with the one fix-it.
+    let source = "fn f(ok: bool) -> string: \"a ${if ok: \"y\" else: \"n\"} b\"\n";
+    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, 31, 1)]);
+    let fixed = "fn f(ok: bool) -> string: \"a ${(if ok: \"y\" else: \"n\"):>3} b\"\n";
+    assert_eq!(codes(fixed), []);
+}

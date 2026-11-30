@@ -1,0 +1,18 @@
+# test: '+', '0', ',' and the radix letters on integers of each width
+# Spec 05 Format Specs: expr.interp.spec.numeric.
+# expect-stdout: [+7] [-007] [0255] [1,000] [-32,768] [2,147,483,647] [9,223,372,036,854,775,807]
+# expect-stdout: [7] [3E8] [0o377] [101] [0x00ff] [18,446,744,073,709,551,615] [+0042] [ffffffff]
+
+pub fn main() -> void $ Console:
+    let a: i8 = 7
+    let b: i8 = -7
+    let c: u8 = 255
+    let d: u16 = 1000
+    let e: i16 = -32768
+    let f: i32 = 2147483647
+    let g: i64 = 9223372036854775807
+    let h: u64 = 18446744073709551615
+    let i: usize = 42
+    let j: u32 = 4294967295
+    println("[${a:+}] [${b:04}] [${c:04}] [${d:,}] [${e:,}] [${f:,}] [${g:,}]")
+    println("[${a:x}] [${d:X}] [${c:#o}] [${5:b}] [${c:#06x}] [${h:,}] [${i:+05}] [${j:x}]")

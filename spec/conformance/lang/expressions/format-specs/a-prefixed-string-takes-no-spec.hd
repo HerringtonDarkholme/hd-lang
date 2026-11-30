@@ -1,0 +1,10 @@
+# test: a prefixed string's function receives values, not text, so a spec in it is an error
+# Spec 05 Format Specs: expr.interp.spec.template.
+use std.ops.{Template, str_prefix}
+
+@str_prefix
+fn sql(t: Template[i32]) -> List[i32]:
+    t.values
+
+fn by_id(id: i32) -> List[i32]:
+    sql"select ${id:>4}" # diagnostic: format-spec-in-template

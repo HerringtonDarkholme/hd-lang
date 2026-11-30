@@ -66,7 +66,9 @@ pub fn background![T < ?Copy & Send](code: fn() -> T + Send) -> T:
 fn ended!(thread: usize) -> void:
     let seen = running(thread)
     while seen != 0:
-        let changed: Suspend[void] = watch(thread, seen)
+        # The block's state word is its fifth (`std.rt.thread`'s STATE),
+        # a literal, so no load reads it.
+        let changed: Suspend[void] = watch(thread + 16, seen)
         changed!()
         seen = running(thread)
 
@@ -105,8 +107,8 @@ fn start_thread[T < ?Copy & Send](
     panic("intrinsic")
 
 @intrinsic("task_thread_frame")
-# A suspension that completes at once when the state word of `thread`'s
-# block no longer holds `seen`, and else once a notify there wakes the
-# host's wait for it; a cancel ends that wait (module.rt.thread.running).
-fn watch(thread: usize, seen: u32) -> Suspend[void]:
+# A suspension that completes at once when the word at `word` no longer
+# holds `seen`, and else once a notify there wakes the host's wait for
+# it; a cancel ends that wait (module.rt.thread.running).
+fn watch(word: usize, seen: u32) -> Suspend[void]:
     panic("intrinsic")

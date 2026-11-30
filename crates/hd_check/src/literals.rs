@@ -255,6 +255,13 @@ impl Ck<'_, '_> {
                 && let Some(ip) = kids.next()
                 && let Some(e) = ip.children().next()
             {
+                // `expr.interp.spec.template`: the prefix function gets
+                // values, not text, so there is nothing to format.
+                if let Some(spec) = self.interpolation_spec(ip) {
+                    let message = "a prefixed string takes no format spec: its function receives the values, not their text";
+                    self.diags
+                        .error(Code::FormatSpecInTemplate, spec.span, message);
+                }
                 pieces.push(self.b.const_str(&std::mem::take(&mut cur)));
                 let (r, ty) = self.expr(e, Some(elem))?;
                 let ty = self.default_literal(ty, elem);

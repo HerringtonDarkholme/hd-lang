@@ -1,0 +1,5 @@
+# test: the spec's parts come in the grammar's order; a letter before the width is an error
+# Spec 01 Interpolation: lex.interp.spec.grammar.
+
+fn shown(n: i32) -> string:
+    "${n:x8}"  # diagnostic: invalid-format-spec

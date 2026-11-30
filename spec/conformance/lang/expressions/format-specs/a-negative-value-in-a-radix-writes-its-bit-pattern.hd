@@ -1,0 +1,12 @@
+# test: a negative signed integer in hex, octal or binary writes its type's bit pattern, in each width, while decimal keeps the sign
+# Spec 05 Format Specs: expr.interp.spec.radix.
+# expect-stdout: [ff] [fffe] [fffffffd] [fffffffffffffffc] [11111011] [177773] [-5]
+
+pub fn main() -> void $ Console:
+    let a: i8 = -1
+    let b: i16 = -2
+    let c: i32 = -3
+    let d: i64 = -4
+    let e: i8 = -5
+    let f: i16 = -5
+    println("[${a:x}] [${b:x}] [${c:x}] [${d:x}] [${e:b}] [${f:o}] [${e}]")

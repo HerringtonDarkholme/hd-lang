@@ -1,0 +1,34 @@
+# test: a task cancelled while its lock! body suspends ends the lock, so the next waiter takes it and sees the writes the body made before the cancel
+# Spec std/sync: std-sync.async-mutex.cancel-body.
+# expect-stdout: timer 1
+# expect-stdout: x in, y in, y out
+use std.sync.AsyncMutex
+use std.task.{join, race}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+fn hold!(m: &AsyncMutex[List[string]], name: string, wait: i64) -> string $ Clock:
+    m.lock!(fn!(log: &mut List[string]) -> string $ Clock:
+        log.push("${name} in")
+        sleep!(ms(wait))
+        log.push("${name} out")
+        name
+    )
+
+fn timer!(wait: i64) -> string $ Clock:
+    sleep!(ms(wait))
+    "timer"
+
+fn next!(m: &AsyncMutex[List[string]]) -> usize $ Clock:
+    sleep!(ms(1))
+    seen := m.lock!(fn!(log: &mut List[string]) -> usize: log.len())
+    _ := hold!(m, "y", 1)
+    seen
+
+pub fn main!() -> void $ Console:
+    m := AsyncMutex::[List[string]]::new([])
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        # x holds from 0 ms and is cancelled at 2 ms; the next task waits from 1 ms.
+        let (first, seen) = join!(race(hold(&m, "x", 50), timer(2)), next(&m))
+        println("$first $seen")
+    println(m.into_inner().join(", "))

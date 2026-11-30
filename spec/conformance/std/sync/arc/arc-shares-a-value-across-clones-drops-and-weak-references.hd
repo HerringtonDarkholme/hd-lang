@@ -48,7 +48,7 @@ pub fn main() -> void $ Console:
     match Arc::get_mut(&mut only):
         .Some(p) => p.width = 9
         .None => pass
-    println("unique ${if unique: "some" else: "none"} then ${only.get().width}")
+    println("unique ${(if unique: "some" else: "none")} then ${only.get().width}")
 
     shared := only.clone()
     back := match Arc::try_unwrap(only):

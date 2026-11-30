@@ -289,6 +289,55 @@ fn render(value: Secret) -> string:
     "secret=$value"  # error: unsatisfied-trait-bound
 ```
 
+#### Format Specs
+
+A format spec after a value, `${x:>8.2}`, sets how that value's text is
+padded and how a number is written. Its grammar is in
+[Format Specs](01-lexical-structure.md#format-specs).
+
+```hd
+fn report(name: string, width: usize, mean_ms: f64, bytes: u64) -> string:
+    "${name:<$width} ${mean_ms:>8.2} ms ${bytes:>14,} B"
+```
+
+1. r[expr.interp.spec.static] A spec is checked at its use against the value's static type, through any reference. A generic `T` is checked against its bounds, never per instance, so it takes the last column below.
+2. r[expr.interp.spec.types] Each option applies to the types this table names. Any other is an error. Error: `format-spec-type`.
+
+| Option | Built-in integers | `f32`, `f64` | `string` | Any other `Display` |
+| --- | --- | --- | --- | --- |
+| r[expr.interp.spec.pad] Fill, align, width | yes, default `>` | yes, default `>` | yes, default `<` | yes, default `<` |
+| r[expr.interp.spec.numeric] `+`, `0`, `,` | yes | yes | no | no |
+| r[expr.interp.spec.precision] `.precision` | no | digits after the point | r[expr.interp.spec.precision.string] the first that many scalars | no |
+| r[expr.interp.spec.radix] `#`, a letter | yes; a negative value writes its type's bit pattern | no | no | no |
+
+3. r[expr.interp.spec.width] A width counts scalars. A shorter text gets fill, one space by default, and a longer text is not cut.
+4. r[expr.interp.spec.center] Centring puts half the fill before the text, rounded down, and the rest after it.
+5. r[expr.interp.spec.zero] `0` writes zeros after the sign and the prefix, up to the width, in place of any fill and align. The zeros are not grouped.
+6. r[expr.interp.spec.group] `,` writes a comma between groups of three digits of the integer part, in decimal only. With a letter it is an error. Error: `format-spec-type`.
+7. r[expr.interp.spec.prefix] `+` writes a sign on a value that is not negative. `#` writes `0x`, `0o` or `0b` before the digits, and `X` writes uppercase digits.
+8. r[expr.interp.spec.open-class] An integer literal class still open at the spec is written as the type it settles to.
+9. r[expr.interp.spec.count] `$name` as a width or precision reads that binding once, after the value and before the next piece.
+10. r[expr.interp.spec.count.usize] Its type must be `usize`, and an open integer literal class settles to `usize`. Error: `type-mismatch`.
+11. r[expr.interp.spec.precision-max] A `$name` precision above 100 panics. Panic: `explicit-panic`.
+12. r[expr.interp.spec.template] A prefixed string takes no spec, since its function receives values, not text. Error: `format-spec-in-template`.
+13. r[expr.interp.spec.lowering] A spec changes only how its piece is measured and written. The string still allocates its result once, as [`expr.interp.builder.sized`](#r-expr.interp.builder.sized) says, and nothing parses at run time.
+14. r[expr.interp.spec.builder] Under [`expr.interp.builder.push`](#r-expr.interp.builder.push), a spec'd piece is measured the same way and pushed onto the receiver.
+15. r[expr.interp.spec.plain] A value without a spec is written as if no spec existed in the language.
+16. r[expr.interp.spec.no-debug] A spec has no `?` form, and no function formats by a spec at run time. Debug text pads as `${debug(x):<20}`.
+
+```text
+fn shown(n: i64, x: f64, s: string, w: i32) -> string:
+    "${n:.2}"  # error: format-spec-type
+    "${x:x}"  # error: format-spec-type
+    "${s:+}"  # error: format-spec-type
+    "${n:>$w}"  # error: type-mismatch
+```
+
+> **Why.** Checking at compile time makes a wrong option a build error,
+> as Rust's `format_args!` does, with no run-time interpreter. Any
+> `Display` pads, unlike Rust, where a type pads only if its `fmt` calls
+> `pad`; numeric options stay with the built-in numbers.
+
 #### Literal Suffixes
 
 A [suffixed literal](01-lexical-structure.md#literal-suffixes) or a

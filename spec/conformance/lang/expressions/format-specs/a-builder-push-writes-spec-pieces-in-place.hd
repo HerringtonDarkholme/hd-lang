@@ -1,0 +1,23 @@
+# test: a spec'd literal pushed onto a builder writes each padded, signed, grouped or cut piece onto the builder, in order
+# Spec 05 Format Specs: expr.interp.spec.builder, expr.interp.builder.push.
+# expect-stdout: start<  255|0xff|+2.50|  ab   |P(3)  |1,000|hé|x   |+3>
+use std.text.StringBuilder
+
+struct P:
+    x: i32
+
+impl Display for P:
+    fn to_string(&self) -> string:
+        "P(${self.x})"
+
+fn row(b: &mut StringBuilder, n: i32, x: f64, s: string, p: P, w: usize) -> void:
+    big := 1000
+    word := "héllo"
+    c := 'x'
+    b.push("<${n:>5}|${n:#x}|${x:+.2}|${s:^7}|${p:<6}|${big:,}|${word:.2}|${c:$w}|${p.x:+}>")
+
+pub fn main() -> void $ Console:
+    b := StringBuilder::new()
+    b.push("start")
+    row(b, 255, 2.5, "ab", P { x: 3 }, 4)
+    println(b.build())

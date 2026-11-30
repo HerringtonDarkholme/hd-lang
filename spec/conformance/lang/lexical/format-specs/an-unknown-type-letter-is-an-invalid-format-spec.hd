@@ -1,0 +1,5 @@
+# test: a spec letter outside x, X, o and b is an invalid format spec
+
+fn main() -> string:
+    n := 5
+    "${n:e}"  # diagnostic: invalid-format-spec
