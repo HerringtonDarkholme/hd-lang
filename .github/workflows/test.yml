@@ -363,7 +363,20 @@ jobs:
       # the exports, with the size gate (crates/hd_web/DESIGN.md §7, W3).
       - name: Web compiler smoke test and size gate
         if: ${{ !cancelled() }}
-        run: pnpm run -s test:web-compiler
+        env:
+          HD_WEB_SIZE_REPORT: target/web-size
+        run: |
+          export LLVM_CXXFILT="$(clang --print-prog-name=llvm-cxxfilt)"
+          pnpm run -s test:web-compiler
+
+      # The same link emits a map; no second compiler build or unstripped download.
+      - name: Store web compiler size attribution
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-size
+          path: target/web-size/
+          retention-days: 7
 
       # The specification's own check. It runs no compiler: the spec and doc examples
       # are checked by the conformance test binary in the Rust tests job.
