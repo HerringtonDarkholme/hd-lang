@@ -1,0 +1,22 @@
+use std.task.{BlockOn, block_on}
+use std.thread.{Scope, background, scope}
+
+fn later!() -> u32:
+    background!(fn() -> u32:
+        let mut total: u32 = 0
+        for i in 0..8388608u32:
+            total = total ^ i ^ (i + 1)
+        total
+    )
+
+fn on_thread() -> u32:
+    match block_on(later()):
+        .Completed(n) => n
+        _ => 0
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: on_thread())
+        first.join()
+    )
+    println("total $total")

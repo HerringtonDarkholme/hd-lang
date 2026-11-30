@@ -1,0 +1,28 @@
+# test: an uncontended lock! runs its body at once; try_lock! takes a free lock and gives .None inside a lock!; get_mut and into_inner reach the value without a lock
+# Spec std/sync: std-sync.async-mutex.new, std-sync.async-mutex.lock, std-sync.async-mutex.try-lock, std-sync.async-mutex.get-mut.
+# expect-stdout: first 1 free 2 held true after 3 own 7
+use std.sync.AsyncMutex
+
+fn bump!(count: &AsyncMutex[u32]) -> u32:
+    count.lock!(fn!(n: &mut u32) -> u32:
+        *n += 1
+        *n
+    )
+
+pub fn main!() -> void $ Console:
+    count := AsyncMutex::new(0u32)
+    first := bump!(&count)
+    free := count.try_lock!(fn!(n: &mut u32) -> u32:
+        *n += 1
+        *n
+    )
+    held := count.lock!(fn!(n: &mut u32) -> bool:
+        *n += 1
+        count.try_lock!(fn!(m: &mut u32) -> u32: *m).is_none()
+    )
+    after := count.lock!(fn!(n: &mut u32) -> u32: *n)
+    let mut own = AsyncMutex::new(6i32)
+    *own.get_mut() += 1
+    println(
+        "first $first free ${free.unwrap_or(0)} held $held after $after own ${own.into_inner()}",
+    )

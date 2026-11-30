@@ -17,3 +17,10 @@ run: hd once.hd
 exit: 3
 stdout: start
 stderr: panic: explicit-panic: stopped inside init
+# std-sync.async-mutex.stop: a thread whose task panics while it holds an
+# AsyncMutex stops the program, so the task waiting on it on another
+# thread does not hang.
+run: hd async.hd
+exit: 3
+stdout: start
+stderr: panic: explicit-panic: stopped while holding the async lock

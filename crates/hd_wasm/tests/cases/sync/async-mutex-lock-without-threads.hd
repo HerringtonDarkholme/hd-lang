@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: program release
+# @helper: std/sync/impl[T < ?Copy] AsyncMutex[T].lock
+# The per-operation cost of `AsyncMutex` in a program that starts no
+# thread (module.rt.thread.reachable): every step is a plain load and
+# store, no held-locks count is kept, and no guard is taken. A waiter
+# waits on a wait cell of its own, which the hand-off (`Waiters.hand_on`)
+# signals.
+# expected: the release is a call of `Waiters.dispose`, not inlined. In
+# `lock!`'s body the `threaded()` test folds, yet the inlined `take`
+# keeps its atomic arm after the branches that leave the block: dead
+# code that the non-suspending `Mutex.lock` does not keep.
+use std.sync.AsyncMutex
+
+TOTAL := AsyncMutex::[u64]::new(0)
+
+fn add!(n: u64) -> u64:
+    TOTAL.lock!(fn!(t: &mut u64) -> u64:
+        *t += n
+        *t
+    )
+
+pub fn main!() -> void $ Console:
+    total := add!(2)
+    println("$total")

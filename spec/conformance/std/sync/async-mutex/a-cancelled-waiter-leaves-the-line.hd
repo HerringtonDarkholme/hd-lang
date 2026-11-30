@@ -1,0 +1,40 @@
+# test: a task cancelled while it waits in lock! leaves the line and its body never runs; one cancelled just after the lock was handed to it passes the lock to the next waiter
+# Spec std/sync: std-sync.async-mutex.cancel-wait, std-sync.async-mutex.fifo. Spec lang/11 Cooperative Scheduling: req.schedule.race-order.
+# expect-stdout: a timer c / b timer d
+# expect-stdout: a in, a out, c in, c out, b in, b out, d in, d out
+use std.sync.AsyncMutex
+use std.task.{join, race}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+fn hold!(m: &AsyncMutex[List[string]], name: string, wait: i64) -> string $ Clock:
+    m.lock!(fn!(log: &mut List[string]) -> string $ Clock:
+        log.push("${name} in")
+        sleep!(ms(wait))
+        log.push("${name} out")
+        name
+    )
+
+fn timer!(wait: i64) -> string $ Clock:
+    sleep!(ms(wait))
+    "timer"
+
+# Waits from 1 ms; the timer wins at `1 + wait` ms.
+fn impatient!(m: &AsyncMutex[List[string]], wait: i64) -> string $ Clock:
+    sleep!(ms(1))
+    race!(timer(wait), hold(m, "w", 1))
+
+fn patient!(m: &AsyncMutex[List[string]], name: string) -> string $ Clock:
+    sleep!(ms(2))
+    hold!(m, name, 1)
+
+pub fn main!() -> void $ Console:
+    m := AsyncMutex::[List[string]]::new([])
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        # a holds until 10 ms; w is cancelled at 4 ms while it waits; c waits from 2 ms.
+        let (a, w, c) = join!(hold(&m, "a", 10), impatient(&m, 3), patient(&m, "c"))
+        # b holds until 10 ms after it starts, and its end hands the lock to
+        # w; the timer that ends then cancels w first, so d takes it.
+        let (b, v, d) = join!(hold(&m, "b", 10), impatient(&m, 9), patient(&m, "d"))
+        println("$a $w $c / $b $v $d")
+    println(m.into_inner().join(", "))

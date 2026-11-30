@@ -1,0 +1,47 @@
+# test: main-thread tasks wait for a top-level AsyncMutex that a background thread takes and releases, and each wait races a timer that may cancel it before or just after the lock is handed to it; no write is lost and no hand-off goes to a cancelled waiter
+# Spec std/sync: std-sync.async-mutex.cancel-wait, std-sync.async-mutex.send, std-sync.async-mutex.try-lock.
+# expect-stdout: consistent true
+use std.sync.{AsyncMutex, Atomic}
+use std.task.{BlockOn, block_on, join, race}
+use std.thread.background
+use std.time.{Clock, ms, sleep}
+
+COUNT := AsyncMutex::[u64]::new(0)
+DONE := Atomic::[bool]::new(false)
+
+fn spin!(times: u64) -> u64:
+    for _ in 0..times:
+        while COUNT.try_lock!(fn!(n: &mut u64) -> void: *n += 1).is_none():
+            pass
+    DONE.store(true, .Release)
+    times
+
+fn on_thread(times: u64) -> u64:
+    match block_on(spin(times)):
+        .Completed(n) => n
+        _ => 0
+
+fn locked!() -> bool:
+    COUNT.lock!(fn!(n: &mut u64) -> bool:
+        *n += 1
+        true
+    )
+
+fn gave_up!() -> bool $ Clock:
+    sleep!(ms(0))
+    false
+
+fn impatient!() -> u64 $ Clock:
+    let won: u64 = 0
+    while !DONE.load(.Acquire):
+        if race!(locked(), gave_up()):
+            won += 1
+    won
+
+fn helper!() -> u64:
+    background!(fn() -> u64: on_thread(20000))
+
+pub fn main!() -> void $ Console + Clock:
+    let (spun, won) = join!(helper(), impatient())
+    total := COUNT.lock!(fn!(n: &mut u64) -> u64: *n)
+    println("consistent ${total == spun + won}")

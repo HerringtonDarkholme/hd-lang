@@ -1,0 +1,22 @@
+# test: tasks of one thread that wait for a held AsyncMutex take it in the order they began to wait, not in their join! order, and each suspending body runs alone
+# Spec std/sync: std-sync.async-mutex.fifo, std-sync.async-mutex.lock, std-sync.async-mutex.lock.order.
+# expect-stdout: a in, a out, c in, c out, d in, d out, b in, b out
+use std.sync.AsyncMutex
+use std.task.join
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+fn worker!(m: &AsyncMutex[List[string]], name: string, start: i64) -> void $ Clock:
+    sleep!(ms(start))
+    m.lock!(fn!(log: &mut List[string]) -> void $ Clock:
+        log.push("${name} in")
+        sleep!(ms(10))
+        log.push("${name} out")
+    )
+
+pub fn main!() -> void $ Console:
+    m := AsyncMutex::[List[string]]::new([])
+    clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+    $.with(Clock=clock):
+        # a holds from 0 ms; c, d and b begin to wait at 1, 2 and 3 ms.
+        _ := join!(worker(&m, "a", 0), worker(&m, "b", 3), worker(&m, "c", 1), worker(&m, "d", 2))
+    println(m.into_inner().join(", "))

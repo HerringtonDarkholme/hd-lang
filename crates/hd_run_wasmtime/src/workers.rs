@@ -242,7 +242,10 @@ pub(crate) fn start_thread(spawn: &Spawn, heap: wasmtime::SharedMemory, block: i
                 if held.is_some_and(|g| g.get(&mut store).i32().is_some_and(|n| n > 0)) {
                     let host = store.data_mut();
                     crate::instance::report_stop(host, &error);
-                    host.flush();
+                    // The trapped run's end: it flushes, then waits until
+                    // the output writer has given every accepted byte,
+                    // the report too, to the OS before the process exits.
+                    let _ = host.control(crate::host::Control::Trap { close: true });
                     std::process::exit(3);
                 }
                 // ruled out: a trap here leaves its waiters as they were.
