@@ -9,6 +9,7 @@ From the repository root:
 ```sh
 bash scripts/lane-gate.sh --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-spec
+bash scripts/hd-tools.sh diagnostic-codes --check
 bash scripts/hd-tools.sh spec phase-audit --json
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
@@ -78,9 +79,13 @@ log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
 entry points. It preserves their order and diagnostics, reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
 The existing pointer-matrix generator, formatter, rule-reference/glossary
-commands, diagnostic generator and fuzzer import gate still run
+commands and fuzzer import gate still run
 in their original positions; their ports are separate batches.
 
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
 subcommands retain their direct TypeScript route until their migration batch,
 so routing through the shared launcher adds no intermediate hd process.
+
+`diagnostic-codes [--check]` generates or verifies `crates/hd_diag/src/codes.rs`
+from the normative diagnostic table. The website keeps its small TS selector
+for parse diagnostic names; it imports no tooling generator.

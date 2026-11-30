@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 
 import { instantiateCompilerModule } from "../playground/src/compiler-host.ts";
 
-import { diagnosticCodePhases } from "../../spec/tools/diagnostic-codes.ts";
+import { syntaxDiagnosticCodes } from "./syntax-diagnostics.ts";
 import {
   compileRequest,
   type CompilerExports,
@@ -32,12 +32,9 @@ function load(): { exports: CompilerExports; syntax: ReadonlySet<string> } {
     const module = new WebAssembly.Module(readFileSync(COMPILER_WASM));
     compiler = instantiateCompilerModule(module, readCompilerStd())
       .exports as unknown as CompilerExports;
-    const phases = diagnosticCodePhases(
+    syntaxCodes = syntaxDiagnosticCodes(
       readFileSync(join(REPO_DIR, "spec/README.md"), "utf8"),
       readFileSync(join(REPO_DIR, "spec/conformance/cases.tsv"), "utf8"),
-    );
-    syntaxCodes = new Set(
-      [...phases].filter(([, phase]) => phase === "parse").map(([code]) => code),
     );
   }
   return { exports: compiler, syntax: syntaxCodes! };

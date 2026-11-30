@@ -30,7 +30,6 @@ import {
 } from "./spec-glossary.ts";
 import { failures, rewrite, rewriteSummary } from "./spec-rewrite.ts";
 import { run } from "./spec.ts";
-import { generateDiagnosticCodes } from "./diagnostic-codes.ts";
 
 /** Whether this checkout's history holds `rev`; a shallow clone may not. */
 function hasCommit(rev: string): boolean {
@@ -72,12 +71,6 @@ widget
 1. r[lex.gadget.one] A widget may be round and must sit on the left of the gadget line.
 2. r[lex.gadget.two] A gadget is bad. Error: \`unlisted-code\`.
 `;
-
-test("diagnostic code generation keeps stable spellings", () => {
-  const generated = generateDiagnosticCodes(README);
-  assert.match(generated, /BadThing,/);
-  assert.match(generated, /pub fn from_name\(name: &str\)/);
-});
 
 const STD_ITER = `# std.iter
 

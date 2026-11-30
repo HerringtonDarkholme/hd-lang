@@ -1,4 +1,5 @@
 use pkg.doc_files.{ToolError, repository_root}
+use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
 use pkg.fixture_index.{check as check_fixtures}
 use pkg.spec_anchors.{check as check_anchors}
@@ -130,14 +131,12 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
         eprintln("specification style failures:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
     println("specification style passed (${style.count} rule IDs)")
-    status = script!(
-        root,
-        "spec/tools/diagnostic-codes.ts",
-        ["--check"],
-        "compiler diagnostic codes are stale",
-    )?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
+    if !check_diagnostics!(root)?:
+        eprintln(
+            "generated diagnostic codes are stale; run bash scripts/hd-tools.sh diagnostic-codes",
+        )
+        eprintln("spec check failed: compiler diagnostic codes are stale")
+        return .Ok(ExitCode(1))
     phases := audit_phases!(root.join("spec"))?
     print(phase_report(phases))
     if !phases.mismatches.is_empty():
