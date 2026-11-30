@@ -8,13 +8,6 @@ pub use document::MAX_COLUMNS;
 
 use hd_diag::Diagnostic;
 
-/// The green tree reproduces its source byte for byte (syntax slice 1).
-#[must_use]
-pub fn round_trip(source: &str) -> String {
-    let p = hd_syntax::parse(source.as_bytes());
-    p.tree.reconstruct(&p.tokens, source)
-}
-
 /// Formats one file, or returns its syntax diagnostics: a file that does
 /// not parse is left untouched (`cli.fmt.syntax-error`).
 pub fn format(source: &str) -> Result<String, Vec<Diagnostic>> {

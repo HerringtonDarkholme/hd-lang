@@ -6,8 +6,8 @@
 //! [`build`] makes one whole program's module from collection's output:
 //! every instance's TIR body becomes one function (`emit`), the runtime
 //! pieces the compiler generates are helpers (`rt`), and `module` numbers
-//! and encodes them. There is no per-instance code cache yet: the driver
-//! calls [`build`] once per program, at link.
+//! and encodes them. An optional `UnitStore` reuses emitted instance units;
+//! [`build`] still links one whole program at a time.
 
 /// Counts one emitter decision under a key (`tools/tasks/ledger.hd`): `"key"`
 /// or a `format!` key, `if cond => key`, or `"key" += n`. Without the

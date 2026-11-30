@@ -2085,8 +2085,8 @@ units the asking context sees. Two units may both ask
   A module's bodies in the test role use `test_closure(m)`, which adds
   the units its `tests:` block uses (crates/hd_sched/DESIGN.md §6.1).
 - **The id is part of the key of every goal that may read the
-  directory** (`MemoKey::universe_for`): `Instantiations` and `Methods`
-  always, and an `Implements` goal with an open argument.
+  directory** (`MemoKey::universe_for`): `Instantiations`, including those
+  asked by `Methods`, and an `Implements` goal with an open argument.
 - **Scoped answers.** A memo record notes whether its subtree read the
   directory or unowned rows (`scoped`). A global entry that did is
   published under its key with the universe filled in.
@@ -3073,8 +3073,7 @@ it (rule TS-1).
 pub struct FailInfo {
     pub leaf: CanonGoal,        // the deepest failing goal on the committed path: the root cause
     pub chain: Vec<ChainStep>,  // the committed impls from the asked goal down to the leaf
-    pub reason: FailReason,     // NoImpl, Binding, NotMutable, NotInspectable, WrongCategory, Sealed
-    pub near: Vec<NearMiss>,    // OtherInstantiation, NotAvailable, Derivable
+    pub reason: FailReason,    // NoImpl, NotInspectable, WrongCategory
 }
 pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOrigin }
 ```
@@ -3082,8 +3081,8 @@ pub struct ChainStep { pub impl_row: ImplRef, pub step: u16, pub origin: ImplOri
 Because of rule TS-2, the failing path is unique: one chain from the
 asked goal to one leaf.
 
-Planned, not built: the solver fills no `near` entry yet, so the near-miss
-messages of section 10.3 have no input.
+The payload contains only information the solver produces; it stores no
+reserved near-miss vector.
 
 ### 10.2 Which Code
 

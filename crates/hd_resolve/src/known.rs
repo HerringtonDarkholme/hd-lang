@@ -122,12 +122,8 @@ pub struct KnownItems {
     /// The `Fn[I, O, $R]` trait. In a type position the same declaration
     /// remains the compiler's `Fn[I, O, $R]` function type constructor.
     pub fn_trait: DefId,
-    /// `Fn.call`, which the checker lowers to a function-value call.
-    pub fn_call: DefId,
     /// The `FnMut[I, O, $R]` trait, `Fn`'s supertrait.
     pub fn_mut_trait: DefId,
-    /// `FnMut.call_mut`, lowered as `Fn.call` is.
-    pub fn_mut_call: DefId,
     pub tuple: DefId,
     // std.meta
     pub structure: DefId,
@@ -347,7 +343,6 @@ pub struct KnownItems {
     /// function are compiled (`annot.inline.recognized`).
     pub inline: DefId,
     pub cold: DefId,
-    pub testing_module: PathId,
     /// The test registration functions besides `it`
     /// (`module.testing.reg.calls-ref`), and the private std bodies that their
     /// test cases run, which take the generics of the registration
@@ -538,9 +533,7 @@ impl KnownItems {
             ops_module: module(OPS_MODULE),
             core_module: module(CORE_MODULE),
             fn_trait,
-            fn_call: trait_method(fn_trait, "call"),
             fn_mut_trait,
-            fn_mut_call: trait_method(fn_mut_trait, "call_mut"),
             tuple,
             structure,
             union_type,
@@ -652,7 +645,6 @@ impl KnownItems {
             annotate: item(META_MODULE, "annotate"),
             inline: item("std.rt.hint", "inline"),
             cold: item("std.rt.hint", "cold"),
-            testing_module: module(TESTING_MODULE),
             hd_run: item(TESTING_MODULE, "hd_run"),
             case_timeout: item(TESTING_MODULE, "case_timeout"),
             it_each: item(TESTING_MODULE, "it_each"),

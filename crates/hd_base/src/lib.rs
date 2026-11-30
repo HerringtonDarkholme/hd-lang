@@ -198,10 +198,6 @@ impl Fuel {
     pub const fn spent(self) -> u64 {
         self.spent
     }
-    #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.left == 0
-    }
 }
 
 #[cfg(test)]
@@ -219,7 +215,7 @@ mod tests {
         let mut f = Fuel::new(5);
         assert!(f.charge(3));
         assert!(!f.charge(3));
-        assert!(f.is_empty());
+        assert_eq!(f.left(), 0);
         assert_eq!(f.spent(), 6);
     }
 }
