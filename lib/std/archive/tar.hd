@@ -8,6 +8,7 @@ use std.collections.Set
 use std.fs
 use std.fs.{EntryKind, FsError, FsRead, FsWrite}
 use std.io.{Cursor, IoError, Read, Write}
+use std.archive.names.{local_parts, make_parent, rooted, under}
 use std.path.Path
 use std.time.Timestamp
 
@@ -617,29 +618,6 @@ fn parse_pax(bytes: List[u8], start: u64) -> Result[Map[string, string], TarErro
         at = end
     .Ok(records)
 
-# `name`'s components when it stays under the destination, read the same
-# on every host: `/` and `\` both separate, and `.` and empty components
-# are dropped; a rooted name, a drive (`C:`), `..` or a NUL is `.None`.
-fn local_parts(name: string) -> List[string]?:
-    if rooted(name):
-        return .None
-    let mut parts: List[string] = []
-    for piece in name.replace("\\", "/").split("/"):
-        if piece == "..":
-            return .None
-        if !piece.is_empty() && piece != ".":
-            parts.push(piece)
-    .Some(parts)
-
-# Whether `text` starts at a root or a drive, or holds a NUL.
-fn rooted(text: string) -> bool:
-    if text.starts_with("/") || text.starts_with("\\") || text.contains("\u{0}"):
-        return true
-    first := match text.replace("\\", "/").split_once("/"):
-        .Some((head, _)) => head
-        .None => text
-    first.contains(":")
-
 # Whether a symlink at `parts` pointing at `target` stays under the
 # destination: the target read from the link's directory, through no
 # symlink this archive made, never above the destination.
@@ -670,17 +648,6 @@ fn through_link(parts: &List[string], links: &Set[string]) -> bool:
         if links.contains(&prefix):
             return true
     false
-
-fn under(dest: Path, parts: &List[string]) -> Path:
-    let path = dest
-    for piece in parts:
-        path = path.join(piece)
-    path
-
-fn make_parent!(dest: Path, parts: &List[string]) -> Result[void, FsError] $ FsWrite:
-    if parts.len() > 1:
-        fs.create_dir_all!(under(dest, &parts.slice(0, parts.len() - 1)))?
-    .Ok(())
 
 # Streams the current body to a new file at `path`, a chunk at a time.
 fn write_file![R < Read](archive: &mut Archive[R], path: Path) -> Result[void, TarError] $ FsWrite:

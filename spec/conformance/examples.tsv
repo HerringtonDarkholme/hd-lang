@@ -1028,6 +1028,7 @@ lang/14-annotations.md	63	complete	lang/annotations/error-derivation/error-gener
 std/archive.md	1	complete	std/archive/tar/go-tar-vectors.hd|std/archive/tar/unpack-stays-under-the-destination.hd
 std/archive.md	2	complete	std/archive/tar/unpack-stays-under-the-destination.hd
 std/archive.md	3	complete	std/archive/tar/builder-round-trips.hd
+std/archive.md	4	complete	std/archive/zip/python-zips-and-refusals.hd
 std/arena.md	1	complete	std/arena/accounts-opened-through-a-helper-are-written-together.hd
 std/cli.md	1	complete	std/cli/parsing/cli-parse-args.hd
 std/cli.md	2	complete	std/cli/declaring-arguments/cli-required-and-many.hd

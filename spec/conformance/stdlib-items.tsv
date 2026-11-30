@@ -61,6 +61,11 @@ std.archive.tar.Header	std/archive.md#tar
 std.archive.tar.TarError	std/archive.md#tar
 std.archive.tar.Archive	std/archive.md#tar
 std.archive.tar.Builder	std/archive.md#building
+std.archive.zip.Method	std/archive.md#zip
+std.archive.zip.Entry	std/archive.md#zip
+std.archive.zip.ZipError	std/archive.md#zip
+std.archive.zip.Archive	std/archive.md#zip
+std.archive.zip.EntryReader	std/archive.md#zip
 std.task.Backoff	std/task.md#retry-with-backoff
 std.task.timeout	std/task.md#r-std-task.policy.timeout.builder
 std.task.TimedOut	std/task.md#timeout
