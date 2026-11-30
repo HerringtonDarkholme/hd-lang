@@ -7683,6 +7683,8 @@ std/hash/checksums/checksum-vectors.hd	runtime	accept	std/hash.md#r-std-hash.che
 std/hash/checksums/checksum-fold-at-every-split.hd	runtime	accept	std/hash.md#r-std-hash.checksum.fold
 std/compress/decompress/go-flate-stream-vectors.hd	runtime	accept	std/compress.md#r-std-compress.decompress.corrupt
 std/compress/decompress/decompress-in-pieces.hd	runtime	accept	std/compress.md#r-std-compress.decompressor.pieces
+std/archive/tar/go-tar-vectors.hd	runtime	accept	std/archive.md#r-std-archive.tar.next
+std/archive/tar/unpack-stays-under-the-destination.hd	runtime	accept	std/archive.md#r-std-archive.tar.unpack.names
 std/compress/compress/round-trips-at-every-level.hd	runtime	accept	std/compress.md#r-std-compress.compress.round-trip
 std/compress/framing/zlib-and-gzip-containers.hd	runtime	accept	std/compress.md#r-std-compress.gzip.members
 std/compress/streams/encoder-and-decoder.hd	runtime	accept	std/compress.md#r-std-compress.decoder.invalid-data

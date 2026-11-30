@@ -56,6 +56,10 @@ std.compress.compress	std/compress.md#compress
 std.compress.Compressor	std/compress.md#compress
 std.compress.Encoder	std/compress.md#streams
 std.compress.Decoder	std/compress.md#streams
+std.archive.tar.Kind	std/archive.md#tar
+std.archive.tar.Header	std/archive.md#tar
+std.archive.tar.TarError	std/archive.md#tar
+std.archive.tar.Archive	std/archive.md#tar
 std.task.Backoff	std/task.md#retry-with-backoff
 std.task.timeout	std/task.md#r-std-task.policy.timeout.builder
 std.task.TimedOut	std/task.md#timeout

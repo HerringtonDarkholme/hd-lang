@@ -1,0 +1,181 @@
+# test: unpack! writes files, directories, links and long names under the destination, and refuses names and link targets that leave it
+# fixture-target: wasm32
+# Spec std Archive, Tar: std-archive.tar.unpack, std-archive.tar.unpack.names,
+# std-archive.tar.unpack.links, std-archive.tar.unpack.modes, std-archive.tar.pax,
+# std-archive.tar.gnu-long.
+# The archives are Python 3's tarfile output (PAX, and GNU for `gnu`),
+# gzipped and in base64.
+use std.archive.tar.{Archive, TarError}
+use std.compress.{Decoder, Format}
+use std.encoding.base64.Base64
+use std.fs
+use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs}
+use std.io.Cursor
+use std.path.Path
+
+fn archive(name: string) -> List[u8]:
+    parts := match name:
+        "tree" =>
+            [
+                "H4sIAAAAAAAC/+3Zy06DQBQG4Fn7FBj3zIW5uDF16dJXGAVKUwRCaYKP5Du464s5xY2lqbWL",
+                "mZrM/21ouiHk75lzDu3WS0o8Y45Raro68+v0mUslpDFMTt9rZRhJFAlguxls725J4tS5/G06",
+                "jIPn/PVx7j/y17P8jcoUSRjy987WXWVvCERc//22STeV1/p3pW1O1z8X8/o3mUT9h3B3S19W",
+                "Dd1UOAOirf961ax9z39ayr/Pf5xJbkgifA8mqP8p/23nf/6/LH/OmXD5pyn1Pp8if1rZPv9v",
+                "+Wu3//EQy0nk+ac0pY/PdnwqbF70/vJnv+x/mdQHvwV3/gvh8h8x/3knMpZ0dqge8qLo6Hgl",
+                "9N2b/fGB2fakELGfPf/n+1+muDDY/0Ko22aZNPatQI2g/1+p/zOhjvq/OxLQ/0P0f/7d/l9t",
+                "ufugu0+0y7i43Bd04XfHOr//qaP/fxRH/w/y+EN5j3qPuf/n7eBmAJ+99nz9y3n9C5Wh/oPs",
+                "fy3afczKVdn6vsfF73+Z1vv+r1H/AAAAAAAAAAAAAAAAAAAAAAAAAAAAB74Aljxl+ABQAAA=",
+            ]
+        "gnu" =>
+            [
+                "H4sIAAAAAAAC/+3VvQ6CMBiF4W/2KnoF0D/o6i434USMpCYqi1dvCQmJicSpSOB9ljbf0qE9",
+                "PUVZlMfmFtvmEq+Shx7Nrdo6M+3HeQiVEdXIAvrH83xXSnaqLeMqCTZz/0Ooa+9n86+NEeMr",
+                "60PQfpg7Z60Tpcl//vuPverS938gCrtUrKD/TfjS/yn/J/Kf3etPSN5a+r/LfsbP/k/7z/6v",
+                "rUn5t0s8xJ3nHwAAAAAAAAAAANvyBhJ/r7cAKAAA",
+            ]
+        "parent" =>
+            [
+                "H4sIAAAAAAAC/+3NPQrCQBSF0beUrCBO9MVZTwoLwco/snyHKdNHEM9pPrjNHcfD5X29xZ5K",
+                "c87sbbZtpphyPmatJfteSz3FUOILXo/ncm+X8Z/WAAAAAAAAAAAA4Bd9AH15gK8AKAAA",
+            ]
+        "absolute" =>
+            [
+                "H4sIAAAAAAAC/+3NPQrCQBSF0bcUd5CZ8OKsRySFYJUfcfkOKe0VxHOaD25zh3m7DvPjdo/P",
+                "Kd0582j33q5GzWnM1koee5vqGKcSX7Cv22Xpl/GfngEAAAAAAAAAAMAvegH0R+RmACgAAA==",
+            ]
+        "backslash" =>
+            [
+                "H4sIAAAAAAAC/+3NMQrCQBRF0b8UVxBm5CezGZsUFoKVJsHlO6RMryCe01x4zRuGy3W73eOT",
+                "Sjdl7u2O7WrUHM/ZWsl9b3UscSrxBetzmR/9Mv7TKwAAAAAAAAAAAPhFb6glSh4AKAAA",
+            ]
+        "drive" =>
+            [
+                "H4sIAAAAAAAC/+3NMQrCQBRF0b+ULGEifxxI60osLASrmIjLz5AyvYJ4TnPhNe8y3V73R3xU",
+                "6c6Ze7tjuzHGrKdsreS+t1JrDCW+YH0u17lfxn96BwAAAAAAAAAAAL9oA55rtusAKAAA",
+            ]
+        "inner-parent" =>
+            [
+                "H4sIAAAAAAAC/+3NMQrCQBQE0H+UnCBuwk/2PCksBCtNxOO7SWmvIL7HwMA0s5z6fs/5cbnG",
+                "h5Rmzjy6ee9miCGnMWsteex1GufoSnzBdl+XW7uM//QMAAAAAAAAAAAAftEL0UpXFAAoAAA=",
+            ]
+        "link-absolute" =>
+            [
+                "H4sIAAAAAAAC/+3OsQ2EMBAEQJdCB/jhHteDEBkRmP7fcvg5AdJMsqdN9o70vNwsET2b/+z3",
+                "J75TlJKj90uZcxqmca/b08/dV13PNpkAAAAAAAAAAADgPX6VV1zEACgAAA==",
+            ]
+        "link-up" =>
+            [
+                "H4sIAAAAAAAC/+3OOwqAQAwFwD2KJ/BHdM8jYmfl5/4uW9pbCDME3iNNsnR7+lpfzBE1i3fW",
+                "PsQ0Rs591H2ehpyasW27Mtu1fvjcfV7LUU4mAAAAAAAAAAAA+I8HQzl6+wAoAAA=",
+            ]
+        "through-link" =>
+            [
+                "H4sIAAAAAAAC/+3RwQ2AIAyF4Y7CBgJWmAfjAEY0Or6EI3cxxv+7vKaXNnlJnmeLoFqzaLPO",
+                "TievMVqt+zBaFePnDs8deU9bOSn/lIY15Xwu7/bvmv6jqhfTpZOf938JAAAAAAAAAAAAAAAA",
+                "gK+6ATD6TkAAKAAA",
+            ]
+        "link-through-link" =>
+            [
+                "H4sIAAAAAAAC/+3ROw7DIBAEUI7iE4CNCZzHPVU+Uo4fQpnUliLlvWZW02wxR+o5nGwdaikz",
+                "h8+c91YuubS2ltnXuu1hyTGG0z1u9+M6Xob/dKS+/97+7R1L7jnFmJ72BwAAAAAAAAAA+PYC",
+                "5J4O7wAoAAA=",
+            ]
+        "link-drive" =>
+            [
+                "H4sIAAAAAAAC/+3OOwqAMBAE0BzFI2hYI9h6EnsrP+DxDSntLYT3mlmmmd3S9/qqRLSs3tnu",
+                "IcYc09RH68sYOXV5me/Pn7uOc93rZAIAAAAAAAAAAID/eACn0Ka0ACgAAA==",
+            ]
+        "hard-up" =>
+            [
+                "H4sIAAAAAAAC/+3OMQ6CQBQE0D2KJ4Bd+cJ5iJpYEhfC9V0p7SlM3mtmMtW80vlyM0Yc2fzm",
+                "0UvcrjFNOb57ycOY06V0Xf9c7/0y17o/Tjq31XV+tysJAAAAAAAAAAAA/scHHfz0UQAoAAA=",
+            ]
+        "pax-parent" =>
+            [
+                "H4sIAAAAAAAC/+3TsQrCMBCA4Zt9ij5BchejmQRHR18hYEBRUGqVPr61glvHtoj/x0FClhvC",
+                "77zz231udyUfSi2j0I+hU4PZ996/mwZNUrUygce9yXW3Xv6TLVN1y81xcz175+aZ8jxdFoI5",
+                "TPHt76jXMQ72r2picRViShr7/lMIXf9K/6NrSQAAAAAAAAAAAAAAAOCnvQCKM/GuACgAAA==",
+            ]
+        _ => panic("no archive $name")
+    Base64.Standard.decode(parts.join("")).unwrap()
+
+fn unpack!(name: string, files: *mut MemoryFs) -> Result[void, TarError]:
+    $.with(FsRead=files, FsWrite=files):
+        let mut reader = Archive::new(Decoder::new(Cursor::new(archive(name)), .Gzip))
+        reader.unpack!(Path("out"))
+
+# Every entry under `out`, as `path kind mode` and a file's text or a
+# link's target.
+fn tree!(files: *mut MemoryFs) -> List[string]:
+    let mut lines: List[string] = []
+    $.with(FsRead=files):
+        for entry in fs.walk!(Path("out")).unwrap():
+            mode := match entry.mode:
+                .Some(bits) => "${bits:o}"
+                .None => "-"
+            what := match entry.kind:
+                .File => fs.read_text!(entry.path).unwrap()
+                .Directory => "dir"
+                .Symlink => "-> ${fs.read_link!(entry.path).unwrap().unwrap()}"
+            lines.push("${entry.path} $mode $what")
+    lines
+
+tests:
+    use std.testing.{assert, assert_equal}
+
+    it("a tree unpacks with its links, modes and long names"):
+        files := MemoryFs::new()
+        assert_equal(unpack!("tree", files), .Ok(()))
+        deep := "out/deep/${"x".repeat(120)}"
+        assert_equal(
+            tree!(files),
+            [
+                "out/café 755 dir",
+                "out/café/ü.txt 644 utf8\n",
+                "out/deep 755 dir",
+                "$deep 755 dir",
+                "$deep/${"y".repeat(90)}.txt 644 long name\n",
+                "out/dot 755 dir",
+                "out/dot/x 644 dot\n",
+                "out/pkg 755 dir",
+                "out/pkg/a.txt 600 alpha\n",
+                "out/pkg/hard 644 alpha\n",
+                "out/pkg/link 777 -> a.txt",
+                "out/pkg/run.sh 755 #!/bin/sh\n",
+                "out/pkg/up 777 -> ../pkg/a.txt",
+            ],
+            reason="the FIFO is skipped; setuid and group or other write bits are cleared",
+        )
+
+    it("GNU long names and link targets unpack"):
+        files := MemoryFs::new()
+        assert_equal(unpack!("gnu", files), .Ok(()))
+        assert_equal(
+            tree!(files),
+            [
+                "out/g 755 dir",
+                "out/g/l 777 -> ${"z".repeat(120)}",
+                "out/g/${"n".repeat(150)} 644 gnu long\n",
+            ],
+        )
+
+    it("a name or link that leaves the destination stops unpack! before it is written"):
+        for (name, entry) in [
+            ("parent", "../evil"),
+            ("absolute", "/etc/evil"),
+            ("backslash", "..\\evil"),
+            ("drive", "C:evil"),
+            ("inner-parent", "a/../../evil"),
+            ("link-absolute", "l"),
+            ("link-up", "a/l"),
+            ("through-link", "a/passwd"),
+            ("link-through-link", "a/l3"),
+            ("link-drive", "l"),
+            ("hard-up", "h"),
+        ]:
+            files := MemoryFs::new()
+            assert_equal(unpack!(name, files), .Err(.InsecurePath(entry)), reason=name)
+            assert(tree!(files).len() <= 2, reason="only what came before: $name")
+        files := MemoryFs::new()
+        result := unpack!("pax-parent", files)
+        assert(result.is_err(), reason="a PAX path with `..`")

@@ -141,6 +141,7 @@ or list index, so reordering a list or a chapter renumbers nothing.
 | `std/crypto.md` | `std-crypto` |
 | `std/crypto-sha512.md` | `std-crypto-sha512` |
 | `std/compress.md` | `std-compress` |
+| `std/archive.md` | `std-archive` |
 | `std/crypto-aes.md` | `std-crypto-aes` |
 | `std/crypto-cipher.md` | `std-crypto-cipher` |
 | `std/crypto-rand.md` | `std-crypto-rand` |

@@ -1,0 +1,3 @@
+# std.archive: archive formats (spec/std/archive.md): tar streams, read and
+# written in order.
+pub use std.archive.{tar}
