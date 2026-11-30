@@ -124,11 +124,14 @@ fn source!(
     path: string,
     cache: &mut Map[string, Source],
     patterns: &Patterns,
+    loaded: Map[string, string?],
 ) -> Result[Source, ToolError] $ FsRead:
     match cache.get(path):
         .Some(found) => .Ok(found)
         .None =>
-            text := read!(directory.join(path))?
+            text := match loaded.get(path):
+                .Some(.Some(found)) => found
+                _ => read!(directory.join(path))?
             imports := imported(text, patterns)
             let mut index = Index {}
             for path in imports:
@@ -141,7 +144,10 @@ fn source!(
             .Ok(found)
 
 ## Validate language-tier fixture imports and the explicitly recorded crossings.
-pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
+pub fn check!(
+    specification: Path,
+    loaded: Map[string, string?] = {},
+) -> Result[List[string], ToolError] $ FsRead:
     directory := specification.join("conformance")
     patterns := Patterns::new()?
     rows := tsv!(directory, "cases.tsv", "path\tphase\texpectation\tspecification")?
@@ -181,7 +187,7 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
             continue
         if chapter.starts_with("std/"):
             problems.push("tier-crossings.tsv: $path is stdlib tier now; delete its row")
-        source := source!(directory, path, &mut cache, &patterns)?
+        source := source!(directory, path, &mut cache, &patterns, loaded)?
         let mut accepted = Index {}
         for item_text in crossing[1].split(","):
             item := item_text.trim()
@@ -199,13 +205,14 @@ pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
                     "tier-crossings.tsv: $path lists $item, which stdlib-items.tsv does not list; a language-tier item is no crossing, so drop it, or list a stdlib-tier item there",
                 )
         allowed[path] = accepted
-    # cost: each fixture is read and scanned once; trie queries cost its
+    # cost: each fixture is scanned once; reuse loaded contents when supplied.
+    # Otherwise read it once; trie queries cost its
     # path bytes, independent of the number of listed stdlib items.
     for path in order:
         chapter := cases[path]
         if chapter.starts_with("std/"):
             continue
-        source := source!(directory, path, &mut cache, &patterns)?
+        source := source!(directory, path, &mut cache, &patterns, loaded)?
         permitted := allowed.get(path).unwrap_or(Index {})
         for name in source.imports:
             let .Some(index) = listed.overlap(name) else:
@@ -289,3 +296,16 @@ tests:
                     expected,
                 ],
             )
+
+    it("tiers reuse supplied fixture text without reading the missing file"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs):
+            patterns := Patterns::new().expect("patterns")
+            let mut cache: Map[string, Source] = {}
+            let loaded: Map[string, string?] = { "case.hd": .Some("use std.time.now\n") }
+            found := source!(Path("/absent"), "case.hd", &mut cache, &patterns, loaded)
+                .expect("supplied fixture")
+            assert_equal(found.imports, ["std.time.now"])
+            again := source!(Path("/absent"), "case.hd", &mut cache, &patterns, {})
+                .expect("analysis cache")
+            assert_equal(again.imports, found.imports)

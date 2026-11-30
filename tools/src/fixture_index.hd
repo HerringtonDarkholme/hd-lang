@@ -228,8 +228,13 @@ fn example_failures!(
             failures.push("unknown example classification '$classification'")
     .Ok(())
 
+## Inventory failures and fixture contents available to subsequent checks.
+pub struct Checked:
+    pub failures: List[string]
+    pub fixtures: Map[string, string?]
+
 ## Validate the fixture, CLI and example inventories, retaining original failure order.
-pub fn check!(spec: Path) -> Result[List[string], ToolError] $ FsRead:
+pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
     let mut context = Context { spec, conformance: spec.join("conformance") }
     let mut indexed: List[Fixture] = []
     let mut entries: Map[string, usize] = {}
@@ -274,7 +279,7 @@ pub fn check!(spec: Path) -> Result[List[string], ToolError] $ FsRead:
         failures.extend(duplicate_trees(trees))
     cli_failures!(&mut context, &mut failures)?
     example_failures!(&mut context, &mut failures)?
-    .Ok(failures)
+    .Ok(Checked { failures, fixtures: context.fixtures })
 
 tests:
     use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
@@ -313,7 +318,7 @@ tests:
                 "# test: a valid binding\nlet value = +1\n",
             )
                 .expect("fixture")
-            assert_equal(check!(Path("/spec")).expect("check"), [])
+            assert_equal(check!(Path("/spec")).expect("check").failures, [])
 
     it("fixture inventory rejects warning markers and expectations in original order"):
         fs := MemoryFs::new()
@@ -330,7 +335,7 @@ tests:
             )
                 .expect("fixture")
             assert_equal(
-                check!(Path("/spec")).expect("check"),
+                check!(Path("/spec")).expect("check").failures,
                 [
                     "fixture lang/x/a.hd declares a # warning: marker; test a lint in its cli/lint-* case",
                     "fixture lang/x/a.hd expects a warning; test a lint in its cli/lint-* case",
