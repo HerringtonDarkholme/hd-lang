@@ -3169,7 +3169,10 @@ impl Module {
             || seen.iter().any(|s| {
                 matches!(
                     &*self.symbols.get(s),
-                    Sym::Helper(crate::rt::Helper::NewFixed { .. })
+                    Sym::Helper(
+                        crate::rt::Helper::NewFixed { .. }
+                            | crate::rt::Helper::NewFixedCycle { .. }
+                    )
                 )
             });
         self.wakers = session

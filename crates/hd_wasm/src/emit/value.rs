@@ -186,15 +186,17 @@ impl Em<'_, '_, '_> {
     ) -> u32 {
         let at = self.f.local(Val::I32);
         self.f.u32(size);
+        let indexed = cyclic && glue.is_some();
         crate::rt::push_desc_recursive(&mut self.f, glue, cyclic, recursive);
         if self.input.runtime.checked.is_none()
             && size
                 .checked_add(crate::module::HEADER)
                 .is_some_and(|n| n <= 2048)
         {
-            self.f.helper(Helper::NewFixed { size });
+            self.f
+                .helper(crate::rt::new_helper(self.m, Some(size), indexed));
         } else {
-            self.f.helper(Helper::New);
+            self.f.helper(crate::rt::new_helper(self.m, None, indexed));
         }
         self.f.set(at);
         at

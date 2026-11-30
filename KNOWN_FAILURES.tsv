@@ -1,2 +1,1 @@
 path	issue	engine	reason
-std/thread/a-ring-a-thread-drops-is-collected-after-the-thread-ends.hd	#2508	@checked	count-audit: 2 blocks leaked: a thread's cycle candidates stay in its own candidate buffer when it ends, so no collection reaches cyclic garbage it dropped

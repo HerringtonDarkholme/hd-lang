@@ -399,7 +399,15 @@ pub const CHECKED_METRICS_FNS: [&str; 5] = [
 /// The cycle collector (`crates/hd_wasm/DESIGN.md` §23.28), which both
 /// runtimes link: `collect`, `due`, `opaque` and `visit`.
 pub const CYCLE_MODULE: &str = "std.rt.cycle";
-pub const CYCLE_FNS: [&str; 5] = ["collect", "due", "opaque", "visit", "marking"];
+pub const CYCLE_FNS: [&str; 7] = [
+    "collect",
+    "due",
+    "opaque",
+    "visit",
+    "marking",
+    "adopt_deferred",
+    "unregister",
+];
 
 /// The ordinary std implementations of floating operators absent from Wasm.
 /// Collection reaches each through a corresponding operator or source call.
@@ -515,10 +523,15 @@ pub struct Acyclic {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cycle {
     pub collect: Hash128,
+    /// Claims ended workers' unjoined candidates before collection, only
+    /// in a program whose reachable code starts threads.
+    pub adopt_deferred: Hash128,
     pub due: Hash128,
     pub opaque: Hash128,
     pub visit: Hash128,
     pub marking: Hash128,
+    /// Removes a buffer from the sender's candidate roots at a crossing.
+    pub unregister: Hash128,
 }
 
 /// The checked runtime's audit functions (`crates/hd_wasm/DESIGN.md`
@@ -618,7 +631,16 @@ impl Runtime {
             }
             _ => return None,
         };
-        let [collect, due, opaque, visit, marking] = *rest else {
+        let [
+            collect,
+            due,
+            opaque,
+            visit,
+            marking,
+            adopt_deferred,
+            unregister,
+        ] = *rest
+        else {
             return None;
         };
         let [
@@ -647,10 +669,12 @@ impl Runtime {
             },
             cycle: Cycle {
                 collect,
+                adopt_deferred,
                 due,
                 opaque,
                 visit,
                 marking,
+                unregister,
             },
             acyclic: Acyclic {
                 free: acyclic_free,

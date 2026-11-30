@@ -401,7 +401,14 @@ pub fn seed(m: &Module) -> Func {
 pub fn table(m: &Module, entry: &Entry) -> Func {
     let mut f = m.func("rt:map_table", vec![Val::I32, Val::I64], vec![Val::I32]);
     let t = f.local(Val::I32);
-    if let Some(most) = (u32::MAX - INDEX - HEADER).checked_div(INDEX_PER_CAP + 4 + entry.size) {
+    let slot = if m.threads && entry.cyclic && entry.has_glue() {
+        4
+    } else {
+        0
+    };
+    if let Some(most) =
+        (u32::MAX - INDEX - HEADER - slot).checked_div(INDEX_PER_CAP + 4 + entry.size)
+    {
         f.get(0);
         f.u32(most);
         f.op(I::I32GtU);
@@ -413,7 +420,11 @@ pub fn table(m: &Module, entry: &Entry) -> Func {
     }
     table_bytes(&mut f, 0, entry.size);
     descriptor(&mut f, entry);
-    f.helper(Helper::New);
+    f.helper(crate::rt::new_helper(
+        m,
+        None,
+        entry.cyclic && entry.has_glue(),
+    ));
     f.set(t);
     for at in [LIVE, USED, GROWN] {
         store_u32(&mut f, t, at, &|f| f.i32(0));
@@ -1188,7 +1199,11 @@ pub fn unique(entry: &Entry, m: &Module) -> Func {
     f.set(cap);
     table_bytes(&mut f, cap, entry.size);
     descriptor(&mut f, entry);
-    f.helper(Helper::New);
+    f.helper(crate::rt::new_helper(
+        m,
+        None,
+        entry.cyclic && entry.has_glue(),
+    ));
     f.set(nt);
     f.get(nt);
     f.get(t);

@@ -1,0 +1,29 @@
+# @dump: diagnostics
+# A counted box cannot cross, including inside a collection or composite:
+# module.marker.table.counted, module.marker.structural, fn.crossing.captures.
+# Buffering by a prior release never changes these type rules.
+use std.thread.{Scope, scope}
+
+struct Cell:
+    value: i32
+
+struct Envelope:
+    item: *mut Cell
+
+fn direct() -> void:
+    value := box(Cell { value: 7 })
+    scope(fn(s: &mut Scope) -> void:
+        _ := s.spawn(fn() -> i32: value.value)
+    )
+
+fn collection() -> void:
+    values := [box(Cell { value: 7 })]
+    scope(fn(s: &mut Scope) -> void:
+        _ := s.spawn(fn() -> usize: values.len())
+    )
+
+fn composite() -> void:
+    value := Envelope { item: box(Cell { value: 7 }) }
+    scope(fn(s: &mut Scope) -> void:
+        _ := s.spawn(fn() -> i32: value.item.value)
+    )

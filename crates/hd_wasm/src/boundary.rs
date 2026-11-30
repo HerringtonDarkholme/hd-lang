@@ -2644,6 +2644,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
                     parts: vec![(0, o.elem.counted.clone())],
                 })
             });
+            let cyclic = o.elem.cyclic && glue.is_some();
             crate::rt::push_desc_recursive(f, glue, o.elem.cyclic, o.recursive);
             if m.runtime.checked.is_none()
                 && o.elem
@@ -2651,9 +2652,9 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
                     .checked_add(crate::module::HEADER)
                     .is_some_and(|n| n <= 2048)
             {
-                f.helper(Helper::NewFixed { size: o.elem.size });
+                f.helper(crate::rt::new_helper(m, Some(o.elem.size), cyclic));
             } else {
-                f.helper(Helper::New);
+                f.helper(crate::rt::new_helper(m, None, cyclic));
             }
             f.set(obj);
             f.store_locals(obj, &o.elem.leaves, vals.iter().copied());

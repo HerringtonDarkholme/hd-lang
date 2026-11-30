@@ -426,6 +426,7 @@ assert.deepEqual(finished, [h1, h3, h1 + 0x100000, h2 + 0x200000]);
         hd_wasm::testing::task::all_for(&mut f, 0, |f, index| {
             let child = hd_wasm::testing::task::new_zeroed(
                 f,
+                &m,
                 hd_wasm::testing::task::F_SAVED + 4,
                 None,
                 false,

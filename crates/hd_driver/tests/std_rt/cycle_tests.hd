@@ -5,8 +5,8 @@
 # file to std as `std.rt_tests.cycle_tests`, as it does count_tests.hd.
 use std.collections.UniqList
 use std.rt.alloc.{alloc, block_size, free_block, metadata}
-use std.rt.cycle.{collect, opaque, pending, suspect}
-use std.rt.memory.{pages, store_u32}
+use std.rt.cycle.{adopt, collect, detach, due, keep, opaque, pending, suspect}
+use std.rt.memory.{load_u32, pages, store_u32}
 use std.rt.checked.{live, released}
 use std.testing.assert
 
@@ -132,7 +132,64 @@ fn unexpected_release(address: usize) -> void:
 fn unexpected_free(block: usize) -> void:
     panic("a live probe frame must not be freed")
 
+let transferred_freed: usize = 0
+
+fn free_transferred(block: usize) -> void:
+    transferred_freed += 1
+    free_block(block)
+
+# Count work at two widths and twenty ownership transfers, independently
+# of allocator page count or timing. Keep the pre-existing roots aside so
+# the fake trace callback sees only these raw one-count probe blocks.
+fn transfer_candidates(width: usize) -> void:
+    saved := detach()
+    addresses := alloc(4 * width)
+    for i in 0..width:
+        block := alloc(16)
+        store_u32(block, 1)
+        store_u32(block + 4, 0x80000001)
+        store_u32(addresses + 4 * i, u32(block))
+        suspect(block)
+    let visits: usize = 0
+    for _ in 0..20:
+        moved := detach()
+        assert(pending() == 0)
+        visits += adopt(moved)
+        assert(pending() == width)
+    assert(visits == 20 * width, "one entry visit per transferred candidate")
+    collect(trace_probe, unexpected_release, unexpected_free)
+    for i in 0..width:
+        free_block(usize(load_u32(addresses + 4 * i)))
+    free_block(addresses)
+    _ := adopt(saved)
+
 tests:
+    it("candidate handoff visits 100 entries once per transfer at depth twenty"):
+        transfer_candidates(100)
+
+    it("candidate handoff visits 1000 entries once per transfer at depth twenty"):
+        transfer_candidates(1000)
+
+    it("a handoff rebases zero-count candidates so their sweep becomes due"):
+        saved := detach()
+        for _ in 0..100:
+            block := alloc(16)
+            store_u32(block, 1)
+            store_u32(block + 4, 0x80000001)
+            suspect(block)
+            assert(keep(block))
+        moved := detach()
+        assert(pending() == 0)
+        assert(adopt(moved) == 100)
+        assert(pending() == 100)
+        assert(due(), "adopted zero-count blocks make a sweep due")
+        transferred_freed = 0
+        collect(trace_probe, unexpected_release, free_transferred)
+        assert(transferred_freed == 100)
+        assert(pending() == 0)
+        assert(adopt(0) == 0)
+        _ := adopt(saved)
+
     it("a running frame remains a candidate until its saved slots are stable"):
         block := alloc(64)
         probe = block

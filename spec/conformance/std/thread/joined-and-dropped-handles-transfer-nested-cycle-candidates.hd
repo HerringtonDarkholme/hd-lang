@@ -1,0 +1,32 @@
+# test: joining and dropping scoped handles preserves cycle candidates through nested threads and the joiner's existing buffer
+# Spec std/thread: std-thread.join. Spec lang/10: module.rt.thread.alloc.adopt.
+# expect-stdout: total 1100
+use std.thread.{Scope, scope}
+
+struct Stop:
+    next: *mut Stop?
+
+fn rings(count: usize) -> usize:
+    for _ in 0..count:
+        first := box(Stop { next: .None })
+        second := box(Stop { next: .Some(first) })
+        first.next = .Some(second)
+    count
+
+fn nested() -> usize:
+    _ := rings(1)
+    scope(fn(s: &mut Scope) -> usize:
+        first := s.spawn(fn() -> usize: rings(100))
+        _ := s.spawn(fn() -> usize: rings(100))
+        first.join()
+    )
+
+pub fn main() -> void $ Console:
+    _ := rings(1)
+    total := scope(fn(s: &mut Scope) -> usize:
+        outer := s.spawn(fn() -> usize: nested())
+        many := s.spawn(fn() -> usize: rings(1000))
+        _ := s.spawn(fn() -> usize: rings(100))
+        outer.join() + many.join()
+    )
+    println("total $total")
