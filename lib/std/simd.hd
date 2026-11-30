@@ -12,7 +12,7 @@ use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
 use std.num.Num
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Shl, Shr, Sub}
-use std.rt.bytes.bytes_at
+use std.rt.{bytes_at}
 
 ## A type a vector lane holds: an `IntLane` or a `FloatLane`. Sealed: std's impls are all, and another is `sealed-trait-implementation`.
 pub trait Lane < Num

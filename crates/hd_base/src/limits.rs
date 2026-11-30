@@ -98,7 +98,7 @@ pub const fn simd_lanes(n: u64) -> bool {
 }
 
 /// The `simd-lane-count` message for `n` lanes of `ty`
-/// (`types.simd.lane-count.error`).
+/// (`types.simd.lane-count`).
 #[must_use]
 pub fn simd_lane_count_message(ty: &str, n: u64) -> String {
     format!("`{ty}` has {n} lanes, but a lane count is 1, 2, 4, 8, 16, 32 or 64")

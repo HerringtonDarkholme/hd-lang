@@ -108,7 +108,7 @@ pub enum Limit {
     /// `type-too-large` (`types.limit.value-size.error`).
     ValueSize,
     /// A `std.simd` vector's lane count is not a power of two from 1 to
-    /// 64: `simd-lane-count` (`types.simd.lane-count.error`).
+    /// 64: `simd-lane-count` (`types.simd.lane-count`).
     LaneCount,
 }
 
