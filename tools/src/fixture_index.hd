@@ -1,0 +1,338 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.fixture_duplicates.{
+    Patterns as DuplicatePatterns,
+    PackageTree,
+    fixtures as duplicates,
+    trees as duplicate_trees,
+}
+use pkg.fixture_guards.{Fixture, check as guards}
+use pkg.panic_marker.{Patterns as PanicPatterns, marker_on_call}
+use pkg.spec_rules.{group, pattern}
+use std.fs.{FsRead, EntryKind, list_dir, read_bytes, read_text, stat}
+use std.path.Path
+use std.text.r
+
+struct Context:
+    spec: Path
+    conformance: Path
+    exists_cache: Map[string, bool] = {}
+    fixtures: Map[string, string?] = {}
+
+impl Context:
+    fn exists!(&mut self, path: Path) -> Result[bool, ToolError] $ FsRead:
+        key := string(path)
+        match self.exists_cache.get(key):
+            .Some(found) => .Ok(found)
+            .None =>
+                found := stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some()
+                self.exists_cache[key] = found
+                .Ok(found)
+
+    fn fixture!(&mut self, path: string) -> Result[string?, ToolError] $ FsRead:
+        match self.fixtures.get(path):
+            .Some(text) => .Ok(text)
+            .None =>
+                file := self.conformance.join(path)
+                let text: string? = if self.exists!(file)?: .Some(load!(file)?) else: .None
+                self.fixtures[path] = text
+                .Ok(text)
+
+fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
+    read_text!(path).map_err(fn(error): ToolError.Host("$error"))
+
+fn rows!(path: Path) -> Result[List[List[string]], ToolError] $ FsRead:
+    .Ok(load!(path)?.split("\n").filter(fn(line): !line.is_empty()).map(fn(line): line.split("\t")))
+
+fn relative(root: Path, file: Path) -> string:
+    string(file.strip_prefix(root).unwrap_or(file))
+
+# Index every backtick-delimited candidate, irrespective of Markdown parity:
+# the original checker tests literal `code` substrings, not parsed spans.
+fn inline_names(text: string) -> Map[string, bool]:
+    parts := text.split("`")
+    let mut names: Map[string, bool] = {}
+    if parts.len() > 1:
+        for index in 1..parts.len() - 1:
+            names[parts[index]] = true
+    names
+
+fn case_failures!(
+    context: &mut Context,
+    readme: string,
+    control: string,
+    indexed: &mut List[Fixture],
+    entries: &mut Map[string, usize],
+    failures: &mut List[string],
+) -> Result[void, ToolError] $ FsRead:
+    marker := pattern(r"# (diagnostic|panic): [a-z0-9-]+[ \t]*$")?
+    warning := pattern(r"# warning: [a-z0-9-]+[ \t]*$")?
+    panic_patterns := PanicPatterns::new()?
+    error_names := inline_names(readme)
+    panic_names := inline_names(control)
+    rows := rows!(context.conformance.join("cases.tsv"))?
+    if rows.get(0).unwrap_or([]).join("\t") != "path\tphase\texpectation\tspecification":
+        failures.push("malformed conformance/cases.tsv")
+    # cost: one cached text read and constant scans per fixture. Duplicate
+    # manifest rows and example references share the same path cache.
+    for row in rows.iter().skip(1):
+        if row.len() != 4 || row.any(fn(field): field.is_empty()):
+            failures.push("malformed conformance/cases.tsv")
+            continue
+        path := row[0]
+        phase := row[1]
+        expectation := row[2]
+        section := row[3]
+        entries[path] = entries.get(path).unwrap_or(0) + 1
+        let .Some(text) = context.fixture!(path)? else:
+            failures.push("missing fixture $path")
+            continue
+        indexed.push(Fixture { path, phase, expectation, text, specification: section })
+        lines := text.split("\n")
+        count := lines.iter().filter(fn(line): marker.is_match(*line)).count()
+        if lines.any(fn(line): warning.is_match(*line)):
+            failures.push(
+                "fixture $path declares a # warning: marker; test a lint in its cli/lint-* case",
+            )
+        if !["parse", "type", "runtime"].contains(&phase):
+            failures.push("unknown phase '$phase' for $path")
+        if expectation == "accept":
+            if count != 0:
+                failures.push("accept fixture $path declares an error marker")
+        else if expectation.starts_with("reject:") || expectation.starts_with("panic:"):
+            if count != 1:
+                failures.push("fixture $path must declare exactly one expectation marker")
+        else if expectation.starts_with("warn:"):
+            failures.push("fixture $path expects a warning; test a lint in its cli/lint-* case")
+        else:
+            failures.push("unknown expectation '$expectation' for $path")
+        runtime_accept := phase == "runtime" && expectation == "accept"
+        if lines.any(fn(line): line.starts_with("# expect-stdout:")) && !runtime_accept:
+            failures.push("fixture $path uses # expect-stdout: outside a runtime accept case")
+        if lines.any(fn(line): line.starts_with("# expect-empty-stdout:")):
+            if !runtime_accept:
+                failures.push(
+                    "fixture $path uses # expect-empty-stdout: outside a runtime accept case",
+                )
+            if !lines.contains(&"# expect-empty-stdout: true"):
+                failures.push("fixture $path: # expect-empty-stdout: takes the value true")
+        spec_file := section.split("#")[0]
+        if !context.exists!(context.spec.join(spec_file))?:
+            failures.push("missing specification $spec_file for $path")
+        match expectation.split_once(":"):
+            .Some((kind, code)) =>
+                if kind == "reject" || kind == "panic":
+                    directive := if kind == "reject": "diagnostic" else: "panic"
+                    category := if kind == "reject": "error" else: "panic"
+                    names := if kind == "reject": error_names else: panic_names
+                    if !text.contains("# $directive: $code"):
+                        failures.push("fixture $path does not declare $directive $code")
+                    if !names.contains_key(code):
+                        failures.push("fixture $path uses unknown $category category $code")
+                    if kind == "panic":
+                        match marker_on_call(text, &panic_patterns):
+                            .Some(callee) =>
+                                failures.push(
+                                    "fixture $path marks a call of its own function $callee; the panic marker belongs on the line in $callee that raises it",
+                                )
+                            .None => pass
+            .None => pass
+    .Ok(())
+
+fn cli_failures!(
+    context: &mut Context,
+    failures: &mut List[string],
+) -> Result[void, ToolError] $ FsRead:
+    rule := pattern(r"(?:^|[^A-Za-z0-9_])r\[(cli\.[^\]]+)\]")?
+    name_pattern := pattern(r"^[a-z0-9][a-z0-9-]*$")?
+    let mut rules: Map[string, bool] = {}
+    for found in rule.captures_all(load!(context.spec.join("cli/command-line.md"))?):
+        rules[group(found, 1)] = true
+    rows := rows!(context.conformance.join("cli-cases.tsv"))?
+    if rows.get(0).unwrap_or([]).join("\t") != "case\trules":
+        failures.push("malformed conformance/cli-cases.tsv")
+    let mut named: Map[string, bool] = {}
+    for row in rows.iter().skip(1):
+        name := row.get(0).unwrap_or("")
+        cited := row.get(1).unwrap_or("")
+        if row.len() != 2 || !name_pattern.is_match(name) || cited.is_empty():
+            failures.push("malformed conformance/cli-cases.tsv row ${row.join("\t")}")
+            continue
+        if named.contains_key(name):
+            failures.push("cli case $name has two rows")
+        named[name] = true
+        if !context.exists!(context.conformance.join("cli").join(name).join("expect.txt"))?:
+            failures.push("cli case $name has no expect.txt")
+        for cited in cited.split(","):
+            if !rules.contains_key(cited):
+                failures.push("cli case $name cites $cited, which cli/command-line.md lacks")
+    entries := list_dir!(context.conformance.join("cli"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    for entry in entries.sorted_by_key(fn(entry): entry.path.file_name().unwrap_or("")):
+        name := entry.path.file_name().unwrap_or("")
+        if entry.kind == .Directory && !named.contains_key(name):
+            failures.push("cli case directory $name has no cli-cases.tsv row")
+    .Ok(())
+
+fn example_failures!(
+    context: &mut Context,
+    failures: &mut List[string],
+) -> Result[void, ToolError] $ FsRead:
+    examined := ["complete", "known-failure", "fragment", "mixed", "error-fragment"]
+    fragments := [
+        "lexical-inventory",
+        "type-relation",
+        "type-fragment",
+        "pattern-fragment",
+        "expression-fragment",
+        "filesystem-layout",
+        "illustrative-pseudocode",
+    ]
+    for row in rows!(context.conformance.join("examples.tsv"))?.iter().skip(1):
+        specification := row.get(0).unwrap_or("")
+        block := row.get(1).unwrap_or("undefined")
+        classification := row.get(2).unwrap_or("")
+        fixtures := row.get(3).unwrap_or("")
+        if !context.exists!(context.spec.join(specification))?:
+            failures.push("missing example specification $specification")
+        if examined.contains(&classification):
+            if fixtures == "-" && (classification == "mixed" || classification == "error-fragment"):
+                failures.push(
+                    "$classification entry must name its fixtures for $specification block $block",
+                )
+            if fixtures != "-":
+                for path in fixtures.split("|"):
+                    if !context.exists!(context.conformance.join(path))?:
+                        failures.push(
+                            "missing example fixture $path for $specification block $block",
+                        )
+        else if fragments.contains(&classification):
+            if fixtures != "-":
+                failures.push("$classification entry must use '-' for $specification block $block")
+        else:
+            failures.push("unknown example classification '$classification'")
+    .Ok(())
+
+## Inventory failures and fixture contents available to subsequent checks.
+pub struct Checked:
+    pub failures: List[string]
+    pub fixtures: Map[string, string?]
+
+## Validate the fixture, CLI and example inventories, retaining original failure order.
+pub fn check!(spec: Path) -> Result[Checked, ToolError] $ FsRead:
+    let mut context = Context { spec, conformance: spec.join("conformance") }
+    let mut indexed: List[Fixture] = []
+    let mut entries: Map[string, usize] = {}
+    let mut failures: List[string] = []
+    case_failures!(
+        &mut context,
+        load!(spec.join("README.md"))?,
+        load!(spec.join("lang/06-control-flow.md"))?,
+        &mut indexed,
+        &mut entries,
+        &mut failures,
+    )?
+    all := files!(
+        context.conformance,
+        ["lang/packages", "lang/trees", "std/packages", "std/trees", "cli"],
+    )?
+    names := all.map(fn(file): relative(context.conformance, *file)).sorted()
+    for path in names:
+        if path.ends_with(".hd"):
+            count := entries.get(path).unwrap_or(0)
+            if count != 1:
+                failures.push("fixture $path has $count manifest entries")
+    failures.extend(duplicates(indexed, &DuplicatePatterns::new()?))
+    failures.extend(guards(indexed)?)
+    for tier in ["lang", "std"]:
+        root := context.conformance.join(tier).join("trees")
+        listed := list_dir!(root).map_err(fn(error): ToolError.Host("$error"))?
+        let mut trees: List[PackageTree] = []
+        for entry in listed.sorted_by_key(fn(entry): entry.path.file_name().unwrap_or("")):
+            if entry.kind != .Directory:
+                continue
+            let mut tree_files: List[(string, List[u8])] = []
+            for file in files!(entry.path)?:
+                bytes := read_bytes!(file).map_err(fn(error): ToolError.Host("$error"))?
+                tree_files.push((relative(entry.path, file), bytes))
+            trees.push(
+                PackageTree {
+                    name: "$tier/trees/${entry.path.file_name().unwrap_or("")}",
+                    files: tree_files,
+                },
+            )
+        failures.extend(duplicate_trees(trees))
+    cli_failures!(&mut context, &mut failures)?
+    example_failures!(&mut context, &mut failures)?
+    .Ok(Checked { failures, fixtures: context.fixtures })
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    fn seed!() -> void $ FsWrite:
+        for directory in [
+            "/spec/lang",
+            "/spec/cli",
+            "/spec/conformance/lang/x",
+            "/spec/conformance/lang/trees",
+            "/spec/conformance/std/trees",
+            "/spec/conformance/cli",
+        ]:
+            create_dir_all!(Path(directory)).expect("directory")
+        for (path, text) in [
+            ("README.md", "| Error | `type-mismatch` |\n"),
+            ("lang/06-control-flow.md", ""),
+            ("lang/04-type-system.md", ""),
+            ("cli/command-line.md", ""),
+            ("conformance/cli-cases.tsv", "case\trules\n"),
+            ("conformance/examples.tsv", "specification\tblock\tclassification\tfixture\n"),
+        ]:
+            write_text!(Path("/spec").join(path), text).expect("file")
+
+    it("fixture inventory accepts a complete small corpus"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            seed!()
+            write_text!(
+                Path("/spec/conformance/cases.tsv"),
+                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\taccept\tlang/04-type-system.md\n",
+            )
+                .expect("index")
+            write_text!(
+                Path("/spec/conformance/lang/x/a.hd"),
+                "# test: a valid binding\nlet value = +1\n",
+            )
+                .expect("fixture")
+            assert_equal(check!(Path("/spec")).expect("check").failures, [])
+
+    it("fixture inventory rejects warning markers and expectations in original order"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            seed!()
+            write_text!(
+                Path("/spec/conformance/cases.tsv"),
+                "path\tphase\texpectation\tspecification\nlang/x/a.hd\ttype\twarn:unused-import\tlang/04-type-system.md\nlang/x/b.hd\ttype\taccept\tlang/04-type-system.md\nlang/x/c.hd\ttype\treject:type-mismatch\tlang/04-type-system.md\n",
+            )
+                .expect("index")
+            write_text!(
+                Path("/spec/conformance/lang/x/a.hd"),
+                "# test: a lint finding\nuse std.num.Integer # warning: unused-import\n",
+            )
+                .expect("fixture")
+            write_text!(
+                Path("/spec/conformance/lang/x/b.hd"),
+                "let value = +1 # warning: unused-import\n",
+            )
+                .expect("fixture")
+            write_text!(
+                Path("/spec/conformance/lang/x/c.hd"),
+                "let value: i32 = \"\" # diagnostic: type-mismatch\n",
+            )
+                .expect("fixture")
+            assert_equal(
+                check!(Path("/spec")).expect("check").failures,
+                [
+                    "fixture lang/x/a.hd declares a # warning: marker; test a lint in its cli/lint-* case",
+                    "fixture lang/x/a.hd expects a warning; test a lint in its cli/lint-* case",
+                    "fixture lang/x/b.hd declares a # warning: marker; test a lint in its cli/lint-* case",
+                ],
+            )

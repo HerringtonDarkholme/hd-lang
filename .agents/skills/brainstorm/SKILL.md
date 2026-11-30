@@ -105,7 +105,7 @@ section.
 - The survey, every option, the comparison table, the recommendation, and
   the questions are present, and every hd block parses or is marked
   `# hypothetical syntax`.
-- `docs/future-work/README.md` links the record, and `bash spec/check.sh` and
+- `docs/future-work/README.md` links the record, and `bash scripts/hd-tools.sh check-spec` and
   `pnpm run website:build` pass.
 - The final message to the caller gives the file path, the options in one
   line each, and the recommendation.

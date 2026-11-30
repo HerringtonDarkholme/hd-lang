@@ -1,0 +1,438 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.r
+
+## An indexed fixture and the text already read by the index checker.
+pub struct Fixture:
+    pub path: string
+    pub phase: string
+    pub expectation: string
+    pub text: string
+    pub specification: string = ""
+
+struct Patterns:
+    title: Regex
+    rejected_title: Regex
+    private_main: Regex
+    public_main: Regex
+    runs_without_main: Regex
+    fake_directive: Regex
+    assert_true: Regex
+    assert_same: Regex
+    tests_assertions: Regex
+
+impl Patterns:
+    fn new() -> Result[Patterns, ToolError]:
+        literal := "(?:true|false|[+-]?[0-9][0-9_.]*|\"[^\"\\\\\$]*\"|'[^'\\\\]')"
+        .Ok(
+            Patterns {
+                title: pattern(r"(?m)^# test: (.*?)\s*$")?,
+                rejected_title: pattern(
+                    r"(?i)(?:^|[^A-Za-z0-9_])(?:is (?:an|one) error|is rejected|is invalid|is misplaced|is nonlocal|is unknown|is not allowed)(?:$|[^A-Za-z0-9_])",
+                )?,
+                private_main: pattern(r"(?m)^fn main!?\(")?,
+                public_main: pattern(r"(?m)^pub fn main!?\(")?,
+                runs_without_main: pattern(
+                    r"(?m)^(?:tests:|## |# fixture-test-layout:|# fixture-package-tree:|# fixture-runtime-scenario:)",
+                )?,
+                fake_directive: pattern(
+                    r"(?i)(?:^|\s)#\s*(prints?|outputs?|expected|expects?|stdout|expect-[a-z-]+|result|returns)\s*:",
+                )?,
+                assert_true: pattern(r"(?:^|=>\s*)assert\(\s*true\s*[,)]")?,
+                assert_same: pattern("^assert_equal\\(\\s*($literal)\\s*,\\s*($literal)\\s*[,)]")?,
+                tests_assertions: pattern(
+                    r"^lang/10-modules\.md#(?:standard-testing|r-module\.testing\.|r-module\.prelude\.test-assertions$)",
+                )?,
+            },
+        )
+
+fn folder(path: string) -> string:
+    match path.rfind("/"):
+        .Some(index) => path.slice(0, index + 1)
+        .None => ""
+
+## Keep the original checker order: per-case guards, then accept/reject title twins.
+pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
+    patterns := Patterns::new()?
+    directives := [
+        "test",
+        "expect",
+        "expect-stdout",
+        "expect-empty-stdout",
+        "fixture-runtime-profile",
+        "fixture-runtime-scenario",
+        "fixture-runtime-pending-function",
+        "fixture-package-role",
+        "fixture-test-layout",
+        "fixture-package-tree",
+        "fixture-target",
+    ]
+    let mut rejects: Map[string, string] = {}
+    let mut accepts: List[(string, string, string)] = []
+    let mut failures: List[string] = []
+    # cost: each fixture's text is scanned a constant number of times;
+    # reject titles are indexed once, then each accept title has one lookup.
+    for fixture in fixtures:
+        match patterns.title.captures(fixture.text):
+            .Some(found) =>
+                named := group(found, 1)
+                directory := folder(fixture.path)
+                key := "$directory\0$named"
+                if fixture.expectation.starts_with("reject:"):
+                    if !rejects.contains_key(key):
+                        rejects[key] = fixture.path
+                else if fixture.expectation == "accept":
+                    accepts.push((fixture.path, named, key))
+                    if fixture.phase != "runtime" && patterns.rejected_title.is_match(named):
+                        failures.push(
+                            "accept fixture ${fixture.path} has a title that says it is rejected: $named",
+                        )
+            .None => pass
+        lines := fixture.text.split("\n").map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
+        for index in 0..lines.len():
+            match patterns.fake_directive.captures(lines[index]):
+                .Some(found) =>
+                    directive := group(found, 1)
+                    if !directives.contains(&directive.lower()):
+                        failures.push(
+                            "fixture ${fixture.path} line ${index + 1}: # $directive: is no directive, so the runner never checks it; use # expect-stdout: or an assert",
+                        )
+                .None => pass
+        if fixture.phase != "runtime":
+            continue
+        if (
+            patterns.private_main.is_match(fixture.text)
+            && !patterns.public_main.is_match(fixture.text)
+            && !patterns.runs_without_main.is_match(fixture.text)
+        ):
+            failures.push(
+                "runtime fixture ${fixture.path} declares a private main and registers no test, so nothing runs; make main pub or move its body into tests:",
+            )
+        if patterns.tests_assertions.is_match(fixture.specification):
+            continue
+        for index in 0..lines.len():
+            statement := lines[index].trim()
+            same := patterns.assert_same.captures(statement)
+            equal := match same:
+                .Some(found) => group(found, 1) == group(found, 2)
+                .None => false
+            if patterns.assert_true.is_match(statement) || equal:
+                failures.push(
+                    "runtime fixture ${fixture.path} line ${index + 1} asserts a literal that cannot fail; check a value the rule under test computes",
+                )
+    for (path, _named, key) in accepts:
+        match rejects.get(key):
+            .Some(twin) =>
+                failures.push(
+                    "accept fixture $path keeps the title of reject fixture $twin; title what it accepts",
+                )
+            .None => pass
+    .Ok(failures)
+
+tests:
+    it("fixture guards keep line diagnostics before title twins"):
+        cases := [
+            Fixture {
+                path: "topic/reject.hd",
+                phase: "type",
+                expectation: "reject:x",
+                text: "# test: x is rejected\n",
+            },
+            Fixture {
+                path: "topic/accept.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: x is rejected\n# prints: ok\n",
+            },
+        ]
+        result := check(cases).expect("guards")
+        assert_equal(result.len(), 3)
+        assert(result[0].starts_with("accept fixture topic/accept.hd has a title"))
+        assert(result[1].contains("line 2: # prints:"))
+        assert(result[2].contains("keeps the title of reject fixture topic/reject.hd"))
+
+    it("fixture runtime guards reject inert literal assertions and private main"):
+        fixture := Fixture {
+            path: "runtime.hd",
+            phase: "runtime",
+            expectation: "accept",
+            text: "fn main():\n    assert(true)\n    assert_equal(\"same\", \"same\")\n    assert_equal(\"left\", \"right\")\n",
+        }
+        result := check([fixture]).expect("guards")
+        assert_equal(result.len(), 3)
+        assert(result[0].contains("private main"))
+        assert(result[1].contains("line 2 asserts a literal"))
+        assert(result[2].contains("line 3 asserts a literal"))
+
+    it("fixture guards recognize runtime runners and intentional assertion tests"):
+        fixture := Fixture {
+            path: "assertions.hd",
+            phase: "runtime",
+            expectation: "accept",
+            specification: "lang/10-modules.md#standard-testing",
+            text: "fn main():\n    assert(true)\ntests:\n    pass\n# expect-stdout: yes\n",
+        }
+        assert_equal(check([fixture]).expect("guards"), [])
+
+    it("fixture guards preserve the full reference neighbours and failure order"):
+        cases := [
+            Fixture {
+                path: "a/dup.hd",
+                phase: "type",
+                expectation: "reject:duplicate-binding",
+                text: "# test: a duplicate name\nx := 1\nx := 2 # diagnostic: duplicate-binding\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "a/dup-legal.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a duplicate name\nx := 1\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "a/dup-crlf.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a duplicate name\r\nx := 1\r\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "b/dup-legal.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a duplicate name\nx := 1\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "a/renamed.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a shadowing name is accepted\nx := 1\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "c/said.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a shadowed name is rejected\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "c/parse.hd",
+                phase: "parse",
+                expectation: "accept",
+                text: "# test: a tab Is Invalid here\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "c/value.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "# test: an unset variable is an error value\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "c/negated.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# test: a shadowed name is not an error\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/private.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/private-bang.hd",
+                phase: "runtime",
+                expectation: "panic:explicit-panic",
+                text: "fn main!() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/private-crlf.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "\r\nfn main() -> void:\r\n    pass\r\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/public.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "pub fn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/tests.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "tests:\n    it(\"x\"):\n        pass\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/doc.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "## Doc.\n## ```hd\n## ```\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/layout.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "# fixture-test-layout: test-module\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/tree.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "# fixture-package-tree: t/tests/a.hd\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/scenario.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "# fixture-runtime-scenario: x\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "d/typed.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "\nfn main() -> void:\n    pass\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "e/prints.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "x := 1 # prints: 1\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "e/output.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# Output: 1\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "e/real.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "# expect-stdout: 1\n# fixture-target: wasm32\n# expect: parse\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/true.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/arm.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    .None => assert(true, reason=\"r\")\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/same.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert_equal(1, 1, reason=\"r\")\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/text.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert_equal(\"a\", \"a\")\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/char.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert_equal('a', 'a')\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/differ.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert_equal(1, 2)\n    assert(x)\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/computed.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert_equal(f(1), f(1))\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/typed.hd",
+                phase: "type",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/03-names-and-scopes.md#use-declarations",
+            },
+            Fixture {
+                path: "f/harness.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/10-modules.md#standard-testing",
+            },
+            Fixture {
+                path: "f/rule.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/10-modules.md#r-module.testing.uses-eq",
+            },
+            Fixture {
+                path: "f/prelude.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/10-modules.md#r-module.prelude.test-assertions",
+            },
+            Fixture {
+                path: "f/other.hd",
+                phase: "runtime",
+                expectation: "accept",
+                text: "    assert(true)\n",
+                specification: "lang/10-modules.md#r-module.prelude.same-use",
+            },
+        ]
+        assert_equal(
+            check(cases).expect("guards"),
+            [
+                "accept fixture c/said.hd has a title that says it is rejected: a shadowed name is rejected",
+                "accept fixture c/parse.hd has a title that says it is rejected: a tab Is Invalid here",
+                "runtime fixture d/private.hd declares a private main and registers no test, so nothing runs; make main pub or move its body into tests:",
+                "runtime fixture d/private-bang.hd declares a private main and registers no test, so nothing runs; make main pub or move its body into tests:",
+                "runtime fixture d/private-crlf.hd declares a private main and registers no test, so nothing runs; make main pub or move its body into tests:",
+                "fixture e/prints.hd line 1: # prints: is no directive, so the runner never checks it; use # expect-stdout: or an assert",
+                "fixture e/output.hd line 1: # Output: is no directive, so the runner never checks it; use # expect-stdout: or an assert",
+                "runtime fixture f/true.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "runtime fixture f/arm.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "runtime fixture f/same.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "runtime fixture f/text.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "runtime fixture f/char.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "runtime fixture f/other.hd line 1 asserts a literal that cannot fail; check a value the rule under test computes",
+                "accept fixture a/dup-legal.hd keeps the title of reject fixture a/dup.hd; title what it accepts",
+                "accept fixture a/dup-crlf.hd keeps the title of reject fixture a/dup.hd; title what it accepts",
+            ],
+        )

@@ -1,0 +1,314 @@
+use pkg.doc_files.ToolError
+use pkg.prose_inline.{spans, without_code}
+use pkg.removed_forms.preview
+use pkg.spec_rules.{
+    Block,
+    Kind,
+    ProsePatterns,
+    group,
+    pattern,
+    prose_blocks,
+    rule_markers,
+    strip_marker,
+}
+use std.encoding.json.{decode, encode}
+use std.fs.{FsRead, list_dir, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+struct Patterns:
+    prose: ProsePatterns
+    footnote: Regex
+    definition: Regex
+    link: Regex
+    word: Regex
+    sentence: Regex
+    hole: Regex
+    error: Regex
+    codes: Regex
+    category: Regex
+    panics: Regex
+
+impl Patterns:
+    fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                prose: ProsePatterns::new()?,
+                footnote: pattern(r"\[\^[^\]]+\]:?")?,
+                definition: pattern(r"^\[\^[^\]]+\]:")?,
+                link: pattern(r"!?\[([^\]]*)\]\([^)]*\)")?,
+                word: pattern(r"[\p{L}\p{N}]")?,
+                sentence: pattern("([.!?][\"')\\]]?)(\\s+)([\\p{Lu}\\p{N}`\"(\\[*])")?,
+                hole: pattern(r"([0-9]+)")?,
+                error: pattern(r"(?m)#\s*error:\s*([a-z0-9-]+)\s*$")?,
+                codes: pattern(r"`([a-z0-9-]+)`")?,
+                category: pattern(
+                    r"(?m)^\| (Error[^|]*|Warning|Lint finding[^|]*|Boundary failure) \| (.*) \|$",
+                )?,
+                panics: pattern(r"Stable panic categories are exactly([\s\S]*?)\.\s")?,
+            },
+        )
+
+# ECMAScript WhiteSpace and LineTerminator, including BOM but excluding NEL.
+fn space(character: char) -> bool:
+    code := character.to_u32()
+    (
+        (code >= 9 && code <= 13)
+        || code == 32
+        || code == 160
+        || code == 5760
+        || (code >= 8192 && code <= 8202)
+        || code == 8232
+        || code == 8233
+        || code == 8239
+        || code == 8287
+        || code == 12288
+        || code == 65279
+    )
+
+fn plain_emphasis(text: string) -> string:
+    characters := text.char_indices().collect::[List[(usize, char)]]()
+    output := StringBuilder::new()
+    let index: usize = 0
+    let start: usize = 0
+    while index < characters.len():
+        current := characters[index]._1
+        if current != '*' && current != '_':
+            index += 1
+            continue
+        first := index
+        while (
+            index < characters.len()
+            && (characters[index]._1 == '*' || characters[index]._1 == '_')
+        ):
+            index += 1
+        before := first == 0 || space(characters[first - 1]._1)
+        after := index == characters.len() || space(characters[index]._1)
+        if index - first > 1 || !before || !after:
+            output.push(text.slice(start, characters[first]._0))
+            start = if index == characters.len(): text.len() else: characters[index]._0
+    output.push(text.slice(start, text.len()))
+    output.build()
+
+fn normalized(text: string) -> string:
+    output := StringBuilder::new()
+    let started = false
+    let gap = false
+    for character in text.chars():
+        if space(character):
+            gap = started
+        else:
+            if gap:
+                output.push(" ")
+            output.push_char(character)
+            started = true
+            gap = false
+    output.build()
+
+fn readable(text: string, patterns: &Patterns) -> string:
+    code := strip_marker(without_code(text), &patterns.prose)
+    notes := patterns.footnote.replace_all(code, "")
+    links := patterns.link.replace_all(notes, "\$1")
+    normalized(plain_emphasis(links))
+
+fn words(text: string, patterns: &Patterns) -> usize:
+    readable(text, patterns).split(" ").filter(fn(word): patterns.word.is_match(*word)).len()
+
+struct Mask:
+    text: string
+    values: List[string]
+
+fn masked(text: string) -> Mask:
+    output := StringBuilder::new()
+    let mut values: List[string] = []
+    let start: usize = 0
+    for span in spans(text):
+        output.push(text.slice(start, span.start))
+        output.push("${values.len()}")
+        values.push(text.slice(span.start, span.end))
+        start = span.end
+    output.push(text.slice(start, text.len()))
+    Mask { text: output.build(), values }
+
+fn restored(text: string, values: List[string], patterns: &Patterns) -> string:
+    output := StringBuilder::new()
+    let start: usize = 0
+    for found in patterns.hole.captures_all(text):
+        whole := found.get(0).expect("a successful regex has group zero")
+        output.push(text.slice(start, whole.start))
+        index := group(found, 1).parse::[usize]().ok()
+        value := index.and_then(fn(at): values.get(at)).unwrap_or("undefined")
+        output.push(value)
+        start = whole.end
+    output.push(text.slice(start, text.len()))
+    output.build()
+
+fn sentences(text: string, patterns: &Patterns) -> List[string]:
+    mask := masked(text)
+    source := strip_marker(mask.text, &patterns.prose)
+    let mut parts: List[string] = []
+    let start: usize = 0
+    # The regex consumes the punctuation and one following non-punctuation
+    # scalar. Consecutive boundaries cannot overlap, so no lookaround is needed.
+    for found in patterns.sentence.captures_all(source):
+        gap := found.get(2).expect("the sentence pattern has group two")
+        part := restored(source.slice(start, gap.start), mask.values, patterns).trim()
+        if !part.is_empty():
+            parts.push(part)
+        start = gap.end
+    tail := restored(source.slice(start, source.len()), mask.values, patterns).trim()
+    if !tail.is_empty():
+        parts.push(tail)
+    parts
+
+fn known_codes(readme: string, flow: string, patterns: &Patterns) -> Map[string, bool]:
+    let mut codes: Map[string, bool] = {}
+    for row in patterns.category.captures_all(readme):
+        for found in patterns.codes.captures_all(group(row, 2)):
+            codes[group(found, 1)] = true
+    match patterns.panics.captures(flow):
+        .Some(list) =>
+            for found in patterns.codes.captures_all(group(list, 1)):
+                codes[group(found, 1)] = true
+        .None => pass
+    codes
+
+fn self_check(patterns: &Patterns) -> List[string]:
+    sample := "1. r[data.good.one] A rule. Error: `x`.\n2. r[Data.Bad] A malformed ID.\nA paragraph that mentions r[data.stray] mid-sentence, and `r[data.quoted]` in code.\n\n| Rule | Text |\n| --- | --- |\n| r[data.good.cell] Cell | text |\n\n```text\n1. r[data.in.fence] not a marker\n```"
+    scan := rule_markers(prose_blocks(sample, &patterns.prose, true), &patterns.prose)
+    found := scan.markers.map(fn(marker): marker.id).join(",")
+    let mut failures: List[string] = []
+    if found != "data.good.one,data.good.cell":
+        failures.push("self-check found markers $found")
+    expected := ["malformed rule ID r[Data.Bad]", "r[data.stray] must open"]
+    let same = scan.problems.len() == expected.len()
+    if same:
+        for index in 0..expected.len():
+            if !scan.problems[index].contains(expected[index]):
+                same = false
+    if !same:
+        failures.push("self-check problems: ${scan.problems.join("; ")}")
+    split := sentences("Use `a. B` here. Then stop.", patterns)
+    if split.len() != 2:
+        failures.push("self-check split ${encode(split)}")
+    failures
+
+fn warnings(blocks: List[Block], name: string, patterns: &Patterns) -> List[string]:
+    let mut warnings: List[string] = []
+    for block in blocks:
+        if block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote:
+            continue
+        if !patterns.definition.is_match(block.text):
+            count := words(block.text, patterns)
+            if count > 90:
+                warnings.push(
+                    "spec/$name:${block.line}: warning: paragraph has $count words (limit 90)",
+                )
+    for block in blocks:
+        if block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote:
+            continue
+        for sentence in sentences(block.text, patterns):
+            count := words(sentence, patterns)
+            if count > 35:
+                text := preview(readable(sentence, patterns), 60)
+                warnings.push(
+                    "spec/$name:${block.line}: warning: sentence has $count words (limit 35): $text...",
+                )
+    warnings
+
+## The style check's ordered output streams and number of unique rules.
+pub struct StyleResult:
+    pub output: List[string]
+    pub failures: List[string]
+    pub count: usize
+
+fn read!(path: Path) -> Result[string, ToolError] $ FsRead:
+    read_text!(path).map_err(fn(error): ToolError.Host("$error"))
+
+## Validate markers and error examples; retain the original prose warning text.
+pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, ToolError] $ FsRead:
+    patterns := Patterns::new()?
+    metadata := read!(specification.join("tools/chapter-prefixes.json"))?
+    chapters := decode::[Map[string, string]](metadata)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    codes := known_codes(
+        read!(specification.join("README.md"))?,
+        read!(specification.join("lang/06-control-flow.md"))?,
+        &patterns,
+    )
+    let mut names: List[string] = []
+    for tier in [".", "lang", "std", "cli"]:
+        entries := list_dir!(specification.join(tier)).unwrap_or([])
+        let mut markdown: List[string] = []
+        for entry in entries:
+            name := entry.path.file_name().unwrap_or("")
+            if name.ends_with(".md"):
+                markdown.push(name)
+        for name in markdown.sorted():
+            names.push(if tier == ".": name else: "$tier/$name")
+    let mut failures = self_check(&patterns)
+    let mut seen: Map[string, string] = {}
+    let mut details: List[string] = []
+    let mut summaries: List[string] = []
+    for name in names:
+        text := read!(specification.join(name))?
+        blocks := prose_blocks(text, &patterns.prose, true)
+        scan := rule_markers(blocks, &patterns.prose)
+        for problem in scan.problems:
+            failures.push("spec/$name:$problem")
+        prefix := chapters.get(name)
+        for marker in scan.markers:
+            location := "spec/$name:${marker.line}"
+            let .Some(required) = prefix else:
+                failures.push("$location: rule ID ${marker.id} outside a chapter")
+                continue
+            if marker.id.split(".")[0] != required:
+                failures.push(
+                    "$location: rule ID ${marker.id} must start with this chapter's prefix $required.",
+                )
+            match seen.get(marker.id):
+                .Some(previous) =>
+                    failures.push("$location: duplicate rule ID ${marker.id}, first at $previous")
+                .None => seen[marker.id] = location
+        if prefix.is_none():
+            continue
+        for block in blocks:
+            if block.kind != .Code:
+                continue
+            for found in patterns.error.captures_all(block.text):
+                code := group(found, 1)
+                if !codes.contains_key(code):
+                    failures.push(
+                        "spec/$name:${block.line}: error example names unknown code $code",
+                    )
+        notes := warnings(blocks, name, &patterns)
+        if notes.is_empty():
+            continue
+        if all || !scan.markers.is_empty():
+            for note in notes:
+                details.push(note)
+        else:
+            summaries.push("$name ${notes.len()}")
+    if !summaries.is_empty():
+        details.push(
+            "style warnings in chapters not yet restyled (--all lists them): ${summaries.join(", ")}",
+        )
+    .Ok(StyleResult { output: details, failures, count: seen.len() })
+
+tests:
+    it("style scanner self-check retains markers and masks inline punctuation"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(self_check(&patterns), [])
+        assert_equal(
+            sentences("Use `a. B` here. Then stop.", &patterns),
+            ["Use `a. B` here.", "Then stop."],
+        )
+
+    it("style readable counts code once and strips links, emphasis and footnotes"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(
+            readable("r[flow.test] **Hello** [world](target) `a b`[^note]", &patterns),
+            "Hello world CODE",
+        )
+        assert_equal(plain_emphasis("one * two ** three *** four"), "one * two  three  four")

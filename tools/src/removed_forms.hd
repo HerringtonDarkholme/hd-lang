@@ -74,13 +74,14 @@ fn source_path_exists!(root: Path, file: string, target: string) -> bool $ FsRea
 
 # The old checker prints the first100 UTF-16 units. Match its diagnostic
 # bytes, including replacement of a high surrogate cut by that boundary.
-fn preview(text: string) -> string:
+## Match a JavaScript diagnostic preview measured in UTF-16 code units.
+pub fn preview(text: string, limit: usize = 100) -> string:
     output := StringBuilder::new()
     let units = 0
     for character in text.trim().chars():
         width := if character.to_u32() > 65535: 2 else: 1
-        if units + width > 100:
-            if units < 100:
+        if units + width > limit:
+            if units < limit:
                 output.push_char('\u{fffd}')
             break
         output.push_char(character)

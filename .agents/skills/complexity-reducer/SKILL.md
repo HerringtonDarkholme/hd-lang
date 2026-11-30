@@ -113,7 +113,7 @@ File: `docs/future-work/<AREA>_SIMPLIFICATION.md`, linked from
 - Every cut has before and after examples that parse, an absorbing rule, a
   cost, a soundness verdict, and a complete accounting table.
 - The summary ranks all cuts, and each cut ends with one question.
-- `docs/future-work/README.md` links the report, and `bash spec/check.sh` and
+- `docs/future-work/README.md` links the report, and `bash scripts/hd-tools.sh check-spec` and
   `pnpm run website:build` pass.
 - The final message to the caller gives the report path and the top cuts
   with their soundness verdicts.

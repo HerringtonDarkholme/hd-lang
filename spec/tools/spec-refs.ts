@@ -13,7 +13,7 @@ import { basename, relative, resolve } from "node:path";
 import { allRules, type Corpus } from "./spec-corpus.ts";
 import { CHAPTER_HISTORY_PATHS } from "./spec-prose.ts";
 
-/** Where a citation lives; the first four are gated by spec/check.sh. */
+/** Where a citation lives; the first four are gated by check-spec. */
 type Area = "spec" | "fixtures" | "guide" | "lib-std" | "records" | "crates";
 const GATED_AREAS: ReadonlySet<Area> = new Set(["spec", "fixtures", "guide", "lib-std"]);
 const AREAS: readonly Area[] = ["spec", "fixtures", "guide", "lib-std", "records", "crates"];
@@ -305,7 +305,7 @@ function retiredLabel(index: RefIndex, id: string): string {
 
 interface DeadCitation extends Citation {
   readonly reason: string;
-  /** spec/check.sh fails on this one: a gated area and not history. */
+  /** check-spec fails on this one: a gated area and not history. */
   readonly failing: boolean;
 }
 

@@ -1,0 +1,187 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.{group, pattern, ascii_boundary_before as boundary_before}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.r
+
+struct Patterns:
+    examples: Regex
+    identifier: Regex
+    quoted: Regex
+    comment: Regex
+    declared: Regex
+    member: Regex
+    associated: Regex
+    capital: Regex
+    stop: Map[string, bool]
+
+impl Patterns:
+    fn new() -> Result[Patterns, ToolError]:
+        let mut stop: Map[string, bool] = {}
+        for word in "fn let mut pub data enum trait impl type use as for in if else match while return break continue pass true false self Self is string bool void i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 List Map list map Option Some None Result Ok Err Any".split(
+            " ",
+        ):
+            stop[word] = true
+        .Ok(
+            Patterns {
+                examples: pattern(r"(?ms)^```(?:hd|text)\n(.*?)^```")?,
+                # JavaScript's /u without /i keeps \w ASCII, unlike hd's \w.
+                identifier: pattern(r"[A-Za-z_][A-Za-z0-9_]*")?,
+                quoted: pattern("\"(?:\\\\.|[^\"\\\\])*\"")?,
+                comment: pattern(r"(?m)#.*$")?,
+                declared: pattern(
+                    r"(?:fn|data|enum|trait|impl|type)\s+(?:\[[^\]]+\]\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+                )?,
+                member: pattern(r"\.([A-Za-z_][A-Za-z0-9_]*)\s*(?:\[|\()")?,
+                associated: pattern(r"::([A-Za-z_][A-Za-z0-9_]*)\s*\(")?,
+                capital: pattern(r"[A-Z][A-Za-z0-9_]*")?,
+                stop,
+            },
+        )
+
+fn identifiers(text: string, patterns: &Patterns) -> Map[string, bool]:
+    let mut result: Map[string, bool] = {}
+    for found in patterns.identifier.find_all(text):
+        if found.text.len() >= 3 && !patterns.stop.contains_key(found.text):
+            result[found.text] = true
+    result
+
+fn salient(text: string, patterns: &Patterns) -> Map[string, bool]:
+    source := patterns.comment.replace_all(patterns.quoted.replace_all(text, "\"\""), "")
+    all := identifiers(source, patterns)
+    bytes := source.to_utf8()
+    let mut result: Map[string, bool] = {}
+    for found in patterns.declared.captures_all(source):
+        let .Some(whole) = found.get(0) else:
+            continue
+        id := group(found, 1)
+        if boundary_before(bytes, whole.start) && all.contains_key(id):
+            result[id] = true
+    for expression in [patterns.member, patterns.associated]:
+        for found in expression.captures_all(source):
+            id := group(found, 1)
+            if all.contains_key(id):
+                result[id] = true
+    for found in patterns.capital.find_all(source):
+        if boundary_before(bytes, found.start) && all.contains_key(found.text):
+            result[found.text] = true
+    if result.is_empty(): all else: result
+
+fn examined(classification: string, fixtures: string) -> bool:
+    (
+        fixtures != "-"
+        && ["complete", "known-failure", "fragment", "mixed", "error-fragment"].contains(
+            &classification,
+        )
+    )
+
+fn failure(
+    specification: string,
+    block: string,
+    fixtures: string,
+    ids: Map[string, bool],
+    covered: Map[string, bool],
+) -> string?:
+    if ids.is_empty():
+        return .None
+    let mut missing: List[string] = []
+    for (id, _) in ids:
+        if !covered.contains_key(*id):
+            missing.push(*id)
+    overlap := ids.len() - missing.len()
+    coverage := f64(overlap) / f64(ids.len())
+    if coverage >= 0.6:
+        return .None
+    percent := usize((coverage * 100.0 + 0.5).floor())
+    .Some(
+        "$specification block $block covers $overlap/${ids.len()} salient identifiers ($percent%) with $fixtures; missing ${missing.sorted().join(", ")}",
+    )
+
+## Check example identifiers against their named fixtures, retaining inventory order.
+pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolError] $ FsRead:
+    patterns := Patterns::new()?
+    text := read_text!(index).map_err(fn(error): ToolError.Host("$error"))?
+    let mut blocks: Map[string, List[string]] = {}
+    let mut fixtures: Map[string, Map[string, bool]] = {}
+    let mut failures: List[string] = []
+    # cost: each source file is read and scanned once. Each inventory row
+    # compares its example's identifiers with the named fixtures' cached sets.
+    for row in text.split("\n").iter().skip(1):
+        line := row.strip_suffix("\r").unwrap_or(row)
+        if line.is_empty():
+            continue
+        fields := line.split("\t")
+        name := fields.get(0).unwrap_or("")
+        block := fields.get(1).unwrap_or("")
+        classification := fields.get(2).unwrap_or("")
+        fixture_text := fields.get(3).unwrap_or("")
+        if !examined(classification, fixture_text):
+            continue
+        examples := match blocks.get(name):
+            .Some(cached) => cached
+            .None =>
+                source := read_text!(specification.join(name))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                parsed := patterns.examples.captures_all(source).map(fn(found): group(*found, 1))
+                blocks[name] = parsed
+                parsed
+        number := block.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
+        example := examples.get(number - 1).ok_or(ToolError.Host("$name has no block $block"))?
+        ids := salient(example, &patterns)
+        if ids.is_empty():
+            continue
+        let mut covered: Map[string, bool] = {}
+        for file in fixture_text.split("|"):
+            values := match fixtures.get(file):
+                .Some(cached) => cached
+                .None =>
+                    source := read_text!(specification.join("conformance").join(file))
+                        .map_err(fn(error): ToolError.Host("$error"))?
+                    parsed := identifiers(source, &patterns)
+                    fixtures[file] = parsed
+                    parsed
+            for (id, _) in values:
+                covered[*id] = true
+        match failure(name, block, fixture_text, ids, covered):
+            .Some(message) => failures.push(message)
+            .None => pass
+    .Ok(failures)
+
+tests:
+    it("overlap retains declared names and methods, excluding literal and comment decoys"):
+        patterns := Patterns::new().expect("patterns")
+        source := "fn render(x: string) -> void: x.trimmed() # Ignored\n\"Quoted\""
+        ids := salient(source, &patterns).keys().collect::[List[string]]().sorted()
+        assert_equal(ids, ["render", "trimmed"])
+
+    it("overlap uses ASCII identifier boundaries and removes language names"):
+        patterns := Patterns::new().expect("patterns")
+        ids := identifiers("café 123Widget _hidden List fn", &patterns)
+            .keys()
+            .collect::[List[string]]()
+            .sorted()
+        assert_equal(ids, ["Widget", "_hidden", "caf"])
+        assert_equal(
+            salient("123Widget small_name", &patterns),
+            identifiers("123Widget small_name", &patterns),
+        )
+
+    it("overlap reports sorted missing names and accepts exactly sixty percent"):
+        ids := { "alpha": true, "bravo": true, "charlie": true, "delta": true, "echo": true }
+        assert(
+            failure(
+                "chapter",
+                "2",
+                "fixture",
+                ids,
+                { "alpha": true, "bravo": true, "charlie": true },
+            )
+                .is_none(),
+        )
+        assert_equal(
+            failure("chapter", "2", "fixture", ids, { "alpha": true }),
+            .Some(
+                "chapter block 2 covers 1/5 salient identifiers (20%) with fixture; missing bravo, charlie, delta, echo",
+            ),
+        )

@@ -3,7 +3,7 @@
 // The targets are STYLE.md's "Writing Rules" (25-word sentences, 90-word
 // paragraphs), its section template (an example near the rules), unique rule
 // text, the rule ID syntax and prefix table, and the README Diagnostics table.
-// spec/check-spec-style.ts enforces the hard failures; this audit reports the
+// tools/src/spec_style.hd enforces the hard failures; this audit reports the
 // softer targets for a cleanup pass.
 import {
   CHAPTER_PREFIXES,

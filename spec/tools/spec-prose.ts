@@ -1,7 +1,7 @@
 import chapterPrefixes from "./chapter-prefixes.json" with { type: "json" };
 
 // Shared reading of specification Markdown for the style lint
-// (spec/check-spec-style.ts) and the rule inventory (spec/tools/rule-inventory.ts).
+// (tools/src/spec_style.hd) and the rule inventory (spec/tools/rule-inventory.ts).
 //
 // It is a small line-based block scanner, not a full Markdown parser: it knows
 // the constructs the chapters use (headings, fences, paragraphs, list items,

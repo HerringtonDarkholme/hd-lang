@@ -170,10 +170,10 @@ blocks.forEach((m, i) => {
   history.
 - Commit only when the task or the skill asks for it. End the message with
   the `Co-Authored-By:` line the session gives you.
-- Before a push that touches Markdown, run `bash spec/check.sh` and
+- Before a push that touches Markdown, run `bash scripts/hd-tools.sh check-spec` and
   `pnpm run website:build`.
 - Run only the checks a change needs. A spec-, docs-, or fixture-only
-  change needs `bash spec/check.sh` and `pnpm run website:build`, not the
+  change needs `bash scripts/hd-tools.sh check-spec` and `pnpm run website:build`, not the
   full `pnpm run check`. A change to `crates/` or `lib/std/` adds
   `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and
   `cargo test`. A change to `crates/`, `lib/std/`, `host/` or `website/`

@@ -1,0 +1,311 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.spec_rules.pattern
+use std.fs.{EntryKind, FsRead, list_dir, read_text, stat}
+use std.path.Path
+use std.text.r
+
+## A shell-style failure, with grep's matching lines printed before its message.
+pub struct Failure:
+    pub message: string
+    pub output: List[string] = []
+
+fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
+    read_text!(path).map_err(fn(error): ToolError.Host("$error"))
+
+fn failed(message: string, output: List[string] = []) -> Failure?:
+    .Some(Failure { message, output })
+
+fn location(path: Path, index: usize, text: string) -> string:
+    "$path:${index + 1}:$text"
+
+fn fences(text: string) -> bool:
+    let count: usize = 0
+    for line in text.split("\n"):
+        if line.starts_with("```"):
+            count += 1
+    count % 2 == 0
+
+## Match the original shell's five nonrecursive Markdown globs, in order.
+pub fn opening!(spec: Path) -> Result[Failure?, ToolError] $ FsRead:
+    for folder in ["", "lang", "std", "cli", "conformance"]:
+        directory := if folder.is_empty(): spec else: spec.join(folder)
+        entries := list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?
+        for entry in entries.sorted_by_key(fn(entry): string(entry.path)):
+            if entry.kind == .File && string(entry.path).ends_with(".md"):
+                if !fences(load!(entry.path)?):
+                    return .Ok(failed("unbalanced code fence in ${entry.path}"))
+    .Ok(.None)
+
+fn package(path: string) -> string?:
+    for root in ["lang/packages", "lang/trees", "std/packages", "std/trees"]:
+        if path.starts_with("$root/"):
+            return .Some(root)
+    .None
+
+## Check fixture headers in one scan, then report the shell's first failing category.
+pub fn headers!(spec: Path, loaded: Map[string, string?]) -> Result[Failure?, ToolError] $ FsRead:
+    root := spec.join("conformance")
+    legacy := pattern(r"^# expect-(error|warning|panic):")?
+    header := pattern(r"^# [a-z][a-z-]*:")?
+    accepted := pattern(
+        r"^# (test|expect|fixture-runtime-profile|fixture-runtime-scenario|fixture-runtime-pending-function|fixture-package-role|fixture-test-layout|fixture-package-tree|fixture-target|expect-stdout|expect-empty-stdout): ",
+    )?
+    marker := pattern(r"# (diagnostic|warning|panic): ")?
+    expectation := pattern(r"^# expect: (parse|accept|test)\s*$")?
+    let mut old: List[string] = []
+    let mut unknown: List[string] = []
+    let mut packages: Map[string, List[string]] = {}
+    let mut targets: List[string] = []
+    let mut expectations: List[string] = []
+    let mut trees: List[(string, string)] = []
+    # cost: one directory walk and one line scan, with a fixed set of regexes.
+    # Indexed contents from fixture validation avoid re-reading those files.
+    for file in files!(root)?:
+        if !string(file).ends_with(".hd"):
+            continue
+        path := string(file.strip_prefix(root).unwrap_or(file))
+        text := match loaded.get(path):
+            .Some(.Some(found)) => found
+            _ => load!(file)?
+        let mut tree_values: List[string] = []
+        lines := text.split("\n")
+        for index in 0..lines.len():
+            line := lines[index]
+            is_header := header.is_match(line)
+            if legacy.is_match(line):
+                old.push(location(file, index, line))
+            if is_header && !accepted.is_match(line) && line != "# expect-stdout:":
+                unknown.push(location(file, index, line))
+            match package(path):
+                .Some(directory) =>
+                    if is_header || marker.is_match(line):
+                        packages.get_or_insert(directory, []).push(location(file, index, line))
+                .None => pass
+            if line.starts_with("# fixture-package-tree: "):
+                tree_values.push(line.slice("# fixture-package-tree: ".len(), line.len()))
+            if line.starts_with("# fixture-target: ") && line != "# fixture-target: wasm32":
+                targets.push(location(file, index, line))
+            if line.starts_with("# expect: ") && !expectation.is_match(line):
+                expectations.push(location(file, index, line))
+        if !tree_values.is_empty():
+            trees.push((path, tree_values.join("\n")))
+    if !old.is_empty():
+        return .Ok(failed("legacy file-level fixture expectations found", old))
+    if !unknown.is_empty():
+        return .Ok(
+            failed("fixture uses a header directive not defined in conformance/README.md", unknown),
+        )
+    for directory in ["lang/packages", "lang/trees", "std/packages", "std/trees"]:
+        found := packages.get(directory).unwrap_or([])
+        if !found.is_empty():
+            return .Ok(
+                failed(
+                    "package sources under conformance/$directory must not carry fixture directives",
+                    found,
+                ),
+            )
+    for (path, value) in trees.sorted_by_key(fn(pair): pair._0):
+        tier := path.split("/")[0]
+        tree := value.split("/")[0]
+        directory := root.join(tier).join("trees")
+        metadata := stat!(directory.join(tree)).map_err(fn(error): ToolError.Host("$error"))?
+        exists := match metadata:
+            .Some(found) => found.kind == .Directory
+            .None => false
+        if !exists:
+            return .Ok(failed("fixture $path names a missing package tree $tree"))
+        if stat!(directory.join(value)).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+            return .Ok(failed("fixture $path takes $value, which the tree already holds"))
+    if !targets.is_empty():
+        return .Ok(failed("fixture names a target other than wasm32", targets))
+    if !expectations.is_empty():
+        return .Ok(failed("fixture uses an undefined # expect: value", expectations))
+    .Ok(.None)
+
+fn examples(text: string) -> bool:
+    let mut seen: Map[string, bool] = {}
+    lines := text.split("\n")
+    # awk accepts an empty input, but otherwise checks every row including
+    # blank rows; a single trailing newline is a separator, not another row.
+    for index in 0..lines.len():
+        if index + 1 == lines.len() && lines[index].is_empty():
+            break
+        if index == 0:
+            if lines[index] != "specification\tblock\tclassification\tfixture":
+                return false
+            continue
+        fields := lines[index].split("\t")
+        if fields.len() != 4 || fields.any(fn(field): field.is_empty()):
+            return false
+        digits := fields[1].to_utf8()
+        if digits[0] < 49 || digits[0] > 57:
+            return false
+        for digit in digits:
+            if digit < 48 || digit > 57:
+                return false
+        key := "${fields[0]}\t${fields[1]}"
+        if seen.contains_key(key):
+            return false
+        seen[key] = true
+    true
+
+fn grammar(text: string) -> Result[Failure?, ToolError]:
+    if !text.contains("```ebnf"):
+        return .Ok(failed("02-grammar.md does not contain consolidated EBNF"))
+    for name in [
+        "data_decl",
+        "use_decl",
+        "requirement_clause",
+        "context_scope",
+        "decorated_decl",
+        "enum_variant",
+        "generic_parameter",
+    ]:
+        expression := pattern("(?m)^$name\\s*=")?
+        if !expression.is_match(text):
+            return .Ok(failed("02-grammar.md is missing $name"))
+    if pattern(r"(?m)^struct_decl\s*=")?.is_match(text):
+        return .Ok(failed("02-grammar.md still defines the old struct declaration"))
+    .Ok(.None)
+
+fn numbered(path: string) -> bool:
+    parts := path.split("/")
+    if parts.len() != 2:
+        return false
+    if parts[0] == "std" || parts[0] == "cli":
+        return true
+    if parts[0] != "lang":
+        return false
+    bytes := parts[1].to_utf8()
+    (
+        bytes.len() >= 3
+        && bytes[0] >= 48
+        && bytes[0] <= 57
+        && bytes[1] >= 48
+        && bytes[1] <= 57
+        && bytes[2] == 45
+    )
+
+## Check example rows, grammar inventory, stale folders, and spec/guide markers.
+pub fn closing!(root: Path) -> Result[Failure?, ToolError] $ FsRead:
+    spec := root.join("spec")
+    if !examples(load!(spec.join("conformance/examples.tsv"))?):
+        return .Ok(failed("malformed or duplicate conformance/examples.tsv entry"))
+    match grammar(load!(spec.join("lang/02-grammar.md"))?)?:
+        .Some(problem) => return .Ok(.Some(problem))
+        .None => pass
+    for (path, message) in [
+        ("provisional", "accepted language chapters must not remain under spec/provisional"),
+        ("conformance/provisional", "accepted conformance fixtures must not remain provisional"),
+    ]:
+        metadata := stat!(spec.join(path)).map_err(fn(error): ToolError.Host("$error"))?
+        match metadata:
+            .Some(found) =>
+                if found.kind == .Directory:
+                    return .Ok(failed(message))
+            .None => pass
+    labels := pattern(r"(^|[^\p{L}\p{N}_])(v1|MVP|provisional)([^\p{L}\p{N}_]|$)")?
+    unresolved := pattern(r"^## (Open|Unresolved)|remains? (open|unresolved)|not yet specified")?
+    let mut versioned: List[string] = []
+    let mut open: List[string] = []
+    paths := files!(spec)?
+    let mut markdown = paths.filter(fn(path): string(*path).ends_with(".md"))
+    for name in ["OVERVIEW.md", "WORKING_WITH_DATA.md", "LEARN_IN_10_MINUTES.md"]:
+        markdown.push(root.join("website/guide").join(name))
+    # cost: each Markdown document is read and scanned once; the same scan
+    # collects both checks, while their failure precedence remains unchanged.
+    for path in markdown:
+        relative := string(path.strip_prefix(spec).unwrap_or(path))
+        chapter := numbered(relative)
+        lines := load!(path)?.split("\n")
+        for index in 0..lines.len():
+            if labels.is_match(lines[index]):
+                versioned.push(location(path, index, lines[index]))
+            if chapter && unresolved.is_match(lines[index]):
+                open.push(location(path, index, lines[index]))
+    if !versioned.is_empty():
+        return .Ok(failed("versioned or provisional language labels found", versioned))
+    if !open.is_empty():
+        return .Ok(failed("specification chapter contains an unresolved design marker", open))
+    .Ok(.None)
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("shell header categories retain precedence and exact matching lines"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(Path("/spec/conformance")).expect("directory")
+            for (text, message) in [
+                ("# expect-error: x\n# odd: x\n", "legacy file-level fixture expectations found"),
+                (
+                    "# odd: x\n# fixture-target: native\n",
+                    "fixture uses a header directive not defined in conformance/README.md",
+                ),
+                (
+                    "# fixture-target: native\n# expect: nope\n",
+                    "fixture names a target other than wasm32",
+                ),
+                ("# expect: nope\n", "fixture uses an undefined # expect: value"),
+                (
+                    "# fixture-package-tree: missing/case.hd\n",
+                    "fixture case.hd names a missing package tree missing",
+                ),
+            ]:
+                write_text!(Path("/spec/conformance/case.hd"), text).expect("fixture")
+                assert_equal(
+                    headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                    message,
+                )
+            write_text!(Path("/spec/conformance/case.hd"), "# expect-error: x\n").expect("fixture")
+            problem := headers!(Path("/spec"), {}).expect("headers").expect("failure")
+            assert_equal(problem.output, ["/spec/conformance/case.hd:1:# expect-error: x"])
+            write_text!(
+                Path("/spec/conformance/case.hd"),
+                "# expect-stdout:\n# expect: accept\t\n# fixture-target: wasm32\n",
+            )
+                .expect("fixture")
+            assert(headers!(Path("/spec"), {}).expect("headers").is_none())
+
+    it("shell package guards and tree occupancy use the fixture tier"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            create_dir_all!(Path("/spec/conformance/std/trees/tree")).expect("directory")
+            file := Path("/spec/conformance/std/trees/tree/body.hd")
+            write_text!(file, "fn f() -> i32: +1 # diagnostic: x\n").expect("source")
+            assert_equal(
+                headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                "package sources under conformance/std/trees must not carry fixture directives",
+            )
+            write_text!(file, "fn f() -> i32: +1\n").expect("source")
+            write_text!(
+                Path("/spec/conformance/std/case.hd"),
+                "# fixture-package-tree: tree/body.hd\n",
+            )
+                .expect("fixture")
+            assert_equal(
+                headers!(Path("/spec"), {}).expect("headers").expect("failure").message,
+                "fixture std/case.hd takes tree/body.hd, which the tree already holds",
+            )
+            write_text!(
+                Path("/spec/conformance/std/case.hd"),
+                "# fixture-package-tree: tree/free.hd\n",
+            )
+                .expect("fixture")
+            assert(headers!(Path("/spec"), {}).expect("headers").is_none())
+
+    it("shell checks preserve fence, example-index and grammar rules"):
+        assert(fences("```hd\ncode\n```\n"))
+        assert(!fences("```hd\ncode\n"))
+        header := "specification\tblock\tclassification\tfixture\n"
+        assert(examples(header + "lang/x.md\t1\tcomplete\tx.hd\n"))
+        assert(!examples(header + "lang/x.md\t01\tcomplete\tx.hd\n"))
+        assert(!examples(header + "lang/x.md\t1\tcomplete\tx.hd\nlang/x.md\t1\tfragment\t-\n"))
+        assert(!examples(header + "\n"))
+        assert_equal(
+            grammar("```ebnf\n").expect("patterns").expect("failure").message,
+            "02-grammar.md is missing data_decl",
+        )
+        assert(numbered("lang/02-grammar.md"))
+        assert(!numbered("lang/README.md"))
+        assert(!numbered("lang/nested/02-grammar.md"))

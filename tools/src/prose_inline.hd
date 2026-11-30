@@ -1,0 +1,162 @@
+use std.text.StringBuilder
+
+## The half-open byte range of an inline code span.
+pub struct Span:
+    pub start: usize
+    pub end: usize
+
+struct Run:
+    at: usize
+    length: usize
+    line: usize
+    base: usize = 0
+    maximum: usize = 0
+
+# cmark's src/inlines.c caches backtick positions by delimiter width.
+# https://github.com/commonmark/cmark/blob/master/src/inlines.c
+# This unbounded table follows the old JS regex's partial-run semantics,
+# rather than CommonMark's exact-width delimiters or cmark's width cap.
+## Locate the same spans as /(`+)(?:(?!\1).)+?\1/g without backtracking.
+pub fn spans(text: string) -> List[Span]:
+    bytes := text.to_utf8()
+    let mut runs: List[Run] = []
+    let at: usize = 0
+    let line: usize = 0
+    while at < bytes.len():
+        if bytes[at] == 96:
+            start := at
+            while at < bytes.len() && bytes[at] == 96:
+                at += 1
+            runs.push(Run { at: start, length: at - start, line })
+            continue
+        if (
+            bytes[at] == 10
+            || bytes[at] == 13
+            || (
+                at + 2 < bytes.len()
+                && bytes[at] == 226
+                && bytes[at + 1] == 128
+                && (bytes[at + 2] == 168 || bytes[at + 2] == 169)
+            )
+        ):
+            line += 1
+        at += 1
+    let mut next: Map[usize, usize] = {}
+    let mut closers: List[usize] = []
+    let maximum: usize = 0
+    let index = runs.len()
+    # cost: each delimiter contributes exactly its width in table entries
+    # and updates. Their total is bounded by the input's backtick bytes.
+    while index > 0:
+        index -= 1
+        if index + 1 == runs.len() || runs[index].line != runs[index + 1].line:
+            next = {}
+            maximum = 0
+        width := runs[index].length
+        runs[index].base = closers.len()
+        runs[index].maximum = maximum
+        for size in 1..=width:
+            closers.push(next.get(size).unwrap_or(runs.len()))
+        for size in 1..=width:
+            next[size] = index
+        if width > maximum:
+            maximum = width
+    let mut result: List[Span] = []
+    index = 0
+    let offset: usize = 0
+    while index < runs.len():
+        run := runs[index]
+        if run.maximum == 0:
+            index += 1
+            offset = 0
+            continue
+        width := if run.length - offset < run.maximum: run.length - offset else: run.maximum
+        # A backtracked opener can leave fewer than width ticks as body.
+        # Otherwise that body starts with the forbidden backreference, so
+        # the regex resumes at the first viable position inside this run.
+        remaining := run.length - offset
+        if remaining - width >= width:
+            offset += remaining - width - width + 1
+        closing := closers[run.base + width - 1]
+        result.push(Span { start: run.at + offset, end: runs[closing].at + width })
+        index = closing
+        offset = width
+        if offset == runs[index].length:
+            index += 1
+            offset = 0
+    result
+
+## Replace inline code with a one-word placeholder for prose checks.
+pub fn without_code(text: string) -> string:
+    output := StringBuilder::new()
+    let start: usize = 0
+    for span in spans(text):
+        output.push(text.slice(start, span.start))
+        output.push("CODE")
+        start = span.end
+    output.push(text.slice(start, text.len()))
+    output.build()
+
+tests:
+    it("inline spans preserve regex partial runs and do not cross line terminators"):
+        assert_equal(without_code("Use `a. B` here. Then stop."), "Use CODE here. Then stop.")
+        assert_equal(without_code("```alpha`` tail"), "CODE tail")
+        assert_equal(without_code("````alpha` tail"), "```CODE tail")
+        assert_equal(without_code("`a\nb`"), "`a\nb`")
+        assert_equal(without_code("`a\rb`"), "`a\rb`")
+        assert_equal(without_code("plain ```"), "plain ```")
+
+    it("inline spans match the original regex across delimiter widths"):
+        for (source, expected) in [
+            ("`x` tail", "CODE tail"),
+            ("`x`` tail", "CODE` tail"),
+            ("`x``` tail", "CODE`` tail"),
+            ("`x```` tail", "CODE``` tail"),
+            ("`x````` tail", "CODE```` tail"),
+            ("`x`````` tail", "CODE````` tail"),
+            ("``x` tail", "`CODE tail"),
+            ("``x`` tail", "CODE tail"),
+            ("``x``` tail", "CODE` tail"),
+            ("``x```` tail", "CODE`` tail"),
+            ("``x````` tail", "CODE``` tail"),
+            ("``x`````` tail", "CODE```` tail"),
+            ("```x` tail", "``CODE tail"),
+            ("```x`` tail", "CODE tail"),
+            ("```x``` tail", "CODE tail"),
+            ("```x```` tail", "CODE` tail"),
+            ("```x````` tail", "CODE`` tail"),
+            ("```x`````` tail", "CODE``` tail"),
+            ("````x` tail", "```CODE tail"),
+            ("````x`` tail", "`CODE tail"),
+            ("````x``` tail", "CODE tail"),
+            ("````x```` tail", "CODE tail"),
+            ("````x````` tail", "CODE` tail"),
+            ("````x`````` tail", "CODE`` tail"),
+            ("`````x` tail", "````CODE tail"),
+            ("`````x`` tail", "``CODE tail"),
+            ("`````x``` tail", "CODE tail"),
+            ("`````x```` tail", "CODE tail"),
+            ("`````x````` tail", "CODE tail"),
+            ("`````x`````` tail", "CODE` tail"),
+            ("``````x` tail", "`````CODE tail"),
+            ("``````x`` tail", "```CODE tail"),
+            ("``````x``` tail", "`CODE tail"),
+            ("``````x```` tail", "CODE tail"),
+            ("``````x````` tail", "CODE tail"),
+            ("``````x`````` tail", "CODE tail"),
+            ("`a` ``b`` ```c```", "CODE CODE CODE"),
+            ("``a`b``", "CODE"),
+            ("`a\nb`", "`a\nb`"),
+            ("`a\rb`", "`a\rb`"),
+            ("`a\u{2028}b`", "`a\u{2028}b`"),
+            ("`a\u{2029}b`", "`a\u{2029}b`"),
+            ("````a``b`c```", "CODE"),
+            ("a```b``c````d``", "aCODECODE`"),
+        ]:
+            assert_equal(without_code(source), expected)
+
+    it("inline spans accept wide delimiters across twenty adjacent spans"):
+        for width in [100, 1000]:
+            ticks := "`".repeat(width)
+            text := (ticks + "body" + ticks + " ").repeat(20)
+            assert_equal(without_code(text), "CODE ".repeat(20))

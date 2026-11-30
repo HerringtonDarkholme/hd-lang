@@ -47,7 +47,7 @@ Parser and type-checker cases live in
 specification checks with:
 
 ```sh
-spec/check.sh
+bash scripts/hd-tools.sh check-spec
 ```
 
 ## Conformance Language
