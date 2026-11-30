@@ -1929,7 +1929,7 @@ A goal is canonicalized before any memo lookup (`canonicalize`):
 2. **Number the variables.** Inference variables are replaced by
    placeholders `Canon(0)`, `Canon(1)`, ... in order of first occurrence:
    self type first, then trait arguments left to right. `CanonVars` keeps
-   each variable and its kind.
+   the variables for replaying the answer.
 3. **Pick the key's scope.**
 
 ```rust
@@ -1937,7 +1937,6 @@ pub struct CanonGoal {
     pub kind: GoalKind, pub mut_: bool,
     pub n_vars: u8,          // placeholders; a goal with 255 or more is asked, never memoized
     pub trait_: DefId, pub self_ty: Ty, pub args: TyList,
-    pub extra: u32,
 }
 ```
 
@@ -1955,9 +1954,8 @@ A goal that may read the candidate directory adds the context's
 `ImplUniverseId` (section 3.2). `Methods` is not memoized; its
 `Instantiations` goals are.
 
-Placeholders keep their kind only in `CanonVars`, not in the key, so a
-literal placeholder and a general one share a key; literal-kind
-canonicalization is not built yet; see #40.
+Canonical replay carries only the variable map. Variable kinds stay in
+its caller's inference table, outside the canonical key.
 
 **Why parameters may go global.** With the `EnvKey` in the key, a goal
 that mentions `T` is still a pure function of its key, and the members of
@@ -2588,21 +2586,10 @@ and reports nothing (section 3.5). The program fails on
 
 ### 6.1 Depth First, On An Explicit Stack
 
-```rust
-pub struct Frame {   // 24 bytes, asserted
-    pub goal: u32, pub impl_row: u32, pub step: u16, pub depth: u8,
-    pub height: u8, pub heads: u32, pub subst: u32, pub seen: u32,
-}
-```
-
-**Rule TS-9. No unbounded native recursion in the solver.** The design
-keeps goals as frames on a vector, so the deepest stack is bounded by the
-depth limit and never overflows the native stack, including in the
-browser. As built, `Search::goal` recurses natively through `commit` and
-`supplied`, and the stack of open goals (`Search::stack`) holds their
-keys for cycle detection; the depth limit of 64 bounds the recursion, so
-the native stack holds at most about 64 nested goals. This is equal to
-the design in what it bounds, and simpler.
+**Rule TS-9. No unbounded native recursion in the solver.**
+`Search::goal` recurses through `commit` and `supplied`, bounded by the
+trait-resolution depth limit of 64. `Search::stack` holds open goals'
+memo keys for cycle detection; there is no separate frame record.
 
 ### 6.2 The Search Graph
 
@@ -2803,7 +2790,7 @@ pub struct BodyMemo {                      // per body; lent per call; never rol
     met: HashSet<MemoKey>,                 // goals this body has been charged for (7.4)
 }
 #[repr(C)]
-pub struct MemoEntry { answer: u32, children: u32, height: u8, kind: MemoKind, heads: u16 } // 12 bytes
+pub struct MemoEntry { answer: u32, height: u8, kind: MemoKind, heads: u16 } // 8 bytes
 ```
 
 - **First writer wins** in the global memo. Two threads that compute one
@@ -3160,8 +3147,7 @@ and environments are frozen and read through `&`.
 | `UnitImpls` (`arg_impls`, `unowned`) | per unit, built on first use | the run |
 | `UniverseImpls` (unowned rows, directory) | per impl universe | the run |
 | `ParamEnv` | per item, interned by `EnvKey` | the body; keys for the run |
-| `MemoEntry` (12 B) and `MemoRecord` | global or body memo | global: the run; body: the body |
-| `Frame` (24 B) | defined but unused; the search keeps a stack of memo keys | one `solve` call |
+| `MemoEntry` (8 B) and `MemoRecord` | global or body memo | global: the run; body: the body |
 | tuple-template plans | per template, cached by the driver | the run |
 
 ## 13. Performance Targets And Pathological Cases

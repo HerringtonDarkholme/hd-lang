@@ -14,7 +14,7 @@ use std.meta.Location
 @track_caller
 fn here() -> void:
     at := Location::caller()
-    println("${at.line}:${at.column} ${if at.in_root_package(): "root" else: "fetched"}")
+    println("${at.line}:${at.column} ${(if at.in_root_package(): "root" else: "fetched")}")
 
 @track_caller
 fn outer() -> void:

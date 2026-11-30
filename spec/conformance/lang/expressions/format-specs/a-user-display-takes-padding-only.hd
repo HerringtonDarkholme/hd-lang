@@ -1,0 +1,12 @@
+# test: a user Display type takes fill, align and width, and a precision on it is an error
+# Spec 05 Format Specs: expr.interp.spec.types.
+
+struct Tag:
+    pass
+
+impl Display for Tag:
+    fn to_string(&self) -> string:
+        "tag"
+
+fn shown(t: Tag) -> string:
+    "${t:>6} ${t:.2}" # diagnostic: format-spec-type

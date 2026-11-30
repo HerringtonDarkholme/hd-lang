@@ -22,6 +22,20 @@ The language tier keeps what the compiler knows by name
 | `@derive(Debug)` | a derivation through a [template](../lang/14-annotations.md#templates) |
 | `dbg` | a prelude function with a compiler-supplied body ([`module.prelude.dbg`](../lang/10-modules.md#r-module.prelude.dbg)), which prints through `Debug` where a type implements it |
 
+## Format Specs
+
+[Format Specs](../lang/05-expressions.md#format-specs) in interpolation
+lower to private `StringBuilder` helpers of `std.text`; `std` adds no public
+formatting function.
+
+```hd
+fn code_point(c: char) -> string:
+    "U+${c.to_u32():04X}"
+```
+
+1. r[std-format.spec.unchanged] `pad_start`, `pad_end`, `to_fixed`, and `to_radix` are unchanged. `to_radix` writes `-5` for a negative value, while `${n:x}` writes the bit pattern.
+2. r[std-format.spec.float-text] A float's text under a spec is its `Display` text without a precision, and the text of `to_fixed` with one.
+
 ## Debug Text
 
 1. r[std-format.debug.render] The prelude function `debug(value)` returns the text that `Debug` writes for `value`: stable, field by field, multi-line, and consistently indented.

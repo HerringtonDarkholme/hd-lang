@@ -1,0 +1,5 @@
+# test: a spec ends at its line, so a quote inside it closes nothing and the string is unterminated
+# Spec 01 Interpolation: lex.interp.spec.raw.
+
+fn shown(n: i32) -> string:
+    "${n:>8"  # diagnostic: unterminated-string

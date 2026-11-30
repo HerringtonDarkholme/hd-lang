@@ -1,0 +1,9 @@
+# test: '0' writes zeros after the sign and prefix up to the width, ignoring fill and align, and does not group the zeros
+# Spec 05 Format Specs: expr.interp.spec.zero.
+# expect-stdout: [-0042] [+0x002a] [00001,234] [-0042]
+
+pub fn main() -> void $ Console:
+    n := -42
+    m := 42
+    k := 1234
+    println("[${n:05}] [${m:+#07x}] [${k:09,}] [${n:*<05}]")

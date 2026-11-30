@@ -1,0 +1,5 @@
+# test: '{' cannot be a fill character
+# Spec 01 Interpolation: lex.interp.spec.fill.
+
+fn shown(n: i32) -> string:
+    "${n:{<8}"  # diagnostic: invalid-format-spec

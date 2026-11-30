@@ -1,0 +1,28 @@
+# @dump: wat
+# @build: program release
+# @helper: std/sync/impl[T < ?Copy] AsyncMutex[T].lock
+# The per-operation cost of `AsyncMutex` in a program that starts threads
+# (module.rt.thread.reachable). An uncontended `lock!` takes the lock
+# with one `i32.atomic.rmw.cmpxchg` and one add to the held-locks global
+# (module.rt.thread.held), calls the body, and its `using` binding, a
+# reference to the lock's own words, releases with one
+# `i32.atomic.rmw.cmpxchg` and one subtract. `lock!` runs on the stack
+# and makes no frame or object unless it suspends. The waiting path
+# (`Waiters.wait!`) and the hand-off (`Waiters.hand_on`) are calls, made
+# only when a task waits.
+# expected: the release is a call of `Waiters.dispose`, not inlined.
+use std.sync.AsyncMutex
+use std.thread.background
+
+TOTAL := AsyncMutex::[u64]::new(0)
+
+fn add!(n: u64) -> u64:
+    TOTAL.lock!(fn!(t: &mut u64) -> u64:
+        *t += n
+        *t
+    )
+
+pub fn main!() -> void $ Console:
+    extra := background!(fn() -> u64: 2)
+    total := add!(extra)
+    println("$total")

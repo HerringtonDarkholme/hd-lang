@@ -1,0 +1,18 @@
+# test: an AsyncMutex of a List is not Sync, so a background thread may not reach a top-level one; the tasks of one thread share it
+# Spec std/sync: std-sync.async-mutex.send. Spec lang/07 Crossing Closures: fn.crossing.global.send.
+use std.sync.AsyncMutex
+use std.thread.background
+
+PAGES := AsyncMutex::[List[string]]::new([])
+
+fn visit!(page: string) -> usize:
+    PAGES.lock!(fn!(pages: &mut List[string]) -> usize:
+        pages.push(page)
+        pages.len()
+    )
+
+fn held(pages: &AsyncMutex[List[string]]) -> bool:
+    true
+
+fn elsewhere!() -> bool:
+    background!(fn() -> bool: held(&PAGES)) # diagnostic: crossing-top-level-binding

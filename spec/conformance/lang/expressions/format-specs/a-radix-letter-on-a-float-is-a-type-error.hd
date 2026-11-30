@@ -1,0 +1,5 @@
+# test: a radix letter on a float is an error
+# Spec 05 Format Specs: expr.interp.spec.types.
+
+fn shown(x: f64) -> string:
+    "${x:x}" # diagnostic: format-spec-type

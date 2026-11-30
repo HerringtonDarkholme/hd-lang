@@ -1,0 +1,11 @@
+# test: '$w' and '$p' read usize bindings after the value, and a literal binding settles to usize
+# Spec 05 Format Specs: expr.interp.spec.count.
+# expect-stdout: [name      |] [   3.142] [abc] [  7]
+
+pub fn main() -> void $ Console:
+    let w: usize = 10
+    let p: usize = 3
+    name := "name"
+    x := 3.14159
+    k := 3
+    println("[${name:<$w}|] [${x:>8.$p}] [${"abcdef":.$p}] [${7:$k}]")

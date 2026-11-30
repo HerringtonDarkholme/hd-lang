@@ -1,0 +1,8 @@
+# @dump: tir
+# A spec'd literal pushed onto a builder (expr.interp.spec.builder): each
+# piece is measured as in the sized form, then pushed with `push_int`,
+# `push_fill` or `push_float`; no result string is allocated.
+use std.text.StringBuilder
+
+fn row(b: &mut StringBuilder, n: i32, x: f64, w: usize) -> void:
+    b.push("${n:>8} ${x:+.2} ${n:$w}")

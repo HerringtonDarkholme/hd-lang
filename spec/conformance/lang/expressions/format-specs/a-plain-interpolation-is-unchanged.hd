@@ -1,0 +1,10 @@
+# test: values without a spec write as before, beside spec'd ones, and the values and counts are read in order
+# Spec 05 Format Specs: expr.interp.spec.plain.
+# expect-stdout: 1 [  2] 3 3
+
+pub fn main() -> void $ Console:
+    let mut n = 0
+    let mut next = fn() -> i32:
+        n += 1
+        n
+    println("${next()} [${next():>3}] ${next()} $n")

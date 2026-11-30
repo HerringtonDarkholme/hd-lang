@@ -1509,8 +1509,15 @@ impl Parser<'_> {
         self.bump(); // head
         loop {
             let part = self.start();
-            if !self.at(TokenKind::StrMid) && !self.at(TokenKind::StrTail) {
+            if self.at(TokenKind::KwIf)
+                && let Some(end) = self.inline_if_spec()
+            {
+                self.inline_if_needs_parentheses(end);
+            } else if !self.at(TokenKind::StrMid) && !self.at(TokenKind::StrTail) {
                 self.expr(Ctx::Expr);
+            }
+            if self.at(TokenKind::FormatSpec) {
+                self.format_spec();
             }
             if !matches!(self.current(), Some(TokenKind::StrMid | TokenKind::StrTail)) {
                 self.expected("the end of an interpolation expression");
@@ -1524,6 +1531,75 @@ impl Parser<'_> {
             break;
         }
         self.complete(marker, SyntaxKind::StringExpr)
+    }
+
+    /// The spec token after an interpolated value, checked against its
+    /// grammar (`lex.interp.spec`); an error spans from the first byte the
+    /// grammar rejects to the spec's end.
+    fn format_spec(&mut self) {
+        let at = self.pos();
+        let (lo, hi) = self.token_span(at);
+        let text = self.nth_text(0);
+        // A spec the lexer left unterminated was reported there.
+        if let Err((offset, message)) = crate::format_spec::parse(&text[1..])
+            && !self.lexed_covers(lo)
+        {
+            let lo = lo + 1 + u32_of(offset);
+            self.item_errored = true;
+            self.push_error(super::diag(
+                Code::InvalidFormatSpec,
+                lo.min(hi),
+                hi,
+                message,
+            ));
+        }
+        self.bump();
+    }
+
+    /// The index of the token ending an interpolation that starts with
+    /// `if` and holds a spec at its own level: the `if`'s `:` started the
+    /// spec (`lex.interp.spec.inline-if`). One scan to the end of the
+    /// interpolation, counting nested interpolated strings.
+    fn inline_if_spec(&mut self) -> Option<usize> {
+        let mut depth = 0_u32;
+        let mut spec = false;
+        for at in self.pos().. {
+            // Only string boundaries and specs move the scan; as the
+            // declaration scan in `names.rs` does, other tokens pass.
+            let kind = *self.toks.kind.get(at)?;
+            if kind == TokenKind::StrHead {
+                depth += 1;
+            } else if depth == 0 && matches!(kind, TokenKind::StrMid | TokenKind::StrTail) {
+                return spec.then_some(at);
+            } else if kind == TokenKind::StrTail {
+                depth -= 1;
+            } else if depth == 0 && kind == TokenKind::FormatSpec {
+                spec = true;
+            }
+        }
+        None
+    }
+
+    /// Skips an inline `if` whose `:` started a spec, with the fix-it that
+    /// wraps it in parentheses.
+    fn inline_if_needs_parentheses(&mut self, end: usize) {
+        let at = self.pos();
+        let (lo, _) = self.token_span(at);
+        let (close, _) = self.token_span(end);
+        self.error_fixed(
+            (
+                Code::InvalidFormatSpec,
+                at,
+                "an inline 'if' inside '${...}' needs parentheses: its ':' starts a format spec",
+            ),
+            "wrap the 'if' in parentheses",
+            &[(lo, lo, "("), (close, close, ")")],
+        );
+        let marker = self.start();
+        while self.pos() < end && self.current().is_some() {
+            self.bump();
+        }
+        self.complete(marker, SyntaxKind::Error);
     }
 
     /// `()`, `(e)`, `(e, ...)`, with a spread last.

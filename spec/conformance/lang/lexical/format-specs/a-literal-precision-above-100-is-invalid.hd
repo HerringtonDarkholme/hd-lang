@@ -1,0 +1,5 @@
+# test: a literal precision above 100 is an error; 100 is accepted
+# Spec 01 Interpolation: lex.interp.spec.precision-max.
+
+fn shown(x: f64) -> string:
+    "${x:.100} ${x:.101}"  # diagnostic: invalid-format-spec

@@ -1,0 +1,12 @@
+# test: an integer literal class still open at the spec formats as the type it settles to: u8 here, and the default i32
+# Spec 05 Format Specs: expr.interp.spec.open-class, expr.interp.spec.radix.
+# expect-stdout: [  200] [c8] [fffffffb]
+
+fn take(v: u8) -> u8:
+    v
+
+pub fn main() -> void $ Console:
+    k := 200
+    m := -5
+    println("[${k:>5}] [${k:x}] [${m:x}]")
+    _ := take(k)

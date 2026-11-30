@@ -20,6 +20,8 @@ program that uses them.
 | the first answer wins | `race!` |
 | hand items from one task to another | `channel` |
 | CPU work in parallel | `std.thread`: `scope`, or `background!` from a task |
+| threads change one value, body never waits | `Mutex` (`lock` blocks the thread) |
+| tasks change one value and wait while holding it | `AsyncMutex` (`lock!` suspends the task, FIFO) |
 | test any of this without waiting | install `ManualClock` ([testing](testing.md)) |
 
 ## Bang functions, `join!` and `race!`
@@ -273,3 +275,63 @@ pub fn main!() -> void $ Console:
 
 `Arc` also has `get_mut` (when no other holder exists), `try_unwrap`,
 `ptr_eq` and `downgrade` to a `Weak`. Run `hd doc std.sync` in a package.
+
+Pick a lock by what the holder does while it holds it. `Mutex` is for
+threads with short bodies: `lock` blocks the thread, its body cannot
+wait, and it holds plain data (a list or map as `UniqList` or `UniqMap`).
+`AsyncMutex` is for tasks whose body waits while it holds the lock, such
+as frames written to one connection: `lock!` suspends the task, not its
+thread, the body is a `fn!` that may call `!` functions, and waiters take
+the lock first come, first served. A task cancelled while it waits
+leaves the line; one cancelled inside the body releases the lock, keeping
+what the body wrote so far. On one thread it holds any value; across
+threads, only plain data, as `Mutex`. A task that locks it again waits
+forever.
+
+```hd
+use std.sync.{AsyncMutex, Mutex}
+use std.task.join
+use std.thread.{Scope, scope}
+use std.time.{Clock, ManualClock, Timestamp, ms, sleep}
+
+struct Totals:
+    hits: u64
+
+# Threads count into a Mutex: each body is short and never waits.
+TOTALS := Mutex::[Totals]::new(Totals { hits: 0 })
+
+fn count_in_threads(rounds: u64) -> u64:
+    scope(fn(s: &mut Scope) -> void:
+        for _ in 0..2:
+            _ := s.spawn(fn() -> void:
+                for _ in 0..rounds:
+                    TOTALS.lock(fn(t: &mut Totals) -> void: t.hits += 1)
+            )
+    )
+    TOTALS.lock(fn(t: &mut Totals) -> u64: t.hits)
+
+# Tasks share one connection through an AsyncMutex: each holds it across a wait.
+struct Conn:
+    log: List[string]
+
+fn send!(conn: &AsyncMutex[Conn], frame: string) -> void $ Clock:
+    conn.lock!(fn!(c: &mut Conn) -> void $ Clock:
+        c.log.push("$frame start")
+        sleep!(ms(5))
+        c.log.push("$frame end")
+    )
+
+tests:
+    it("threads lose no count"):
+        assert_equal(count_in_threads(1000), 2000, reason="every lock counted")
+
+    it("frames do not interleave"):
+        conn := AsyncMutex::new(Conn { log: [] })
+        $.with(Clock=ManualClock::new(Timestamp::from_unix_milliseconds(0))):
+            _ := join!(send(&conn, "a"), send(&conn, "b"))
+        assert_equal(
+            conn.into_inner().log,
+            ["a start", "a end", "b start", "b end"],
+            reason="in order",
+        )
+```

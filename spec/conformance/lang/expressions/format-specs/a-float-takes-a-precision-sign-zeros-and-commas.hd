@@ -1,0 +1,15 @@
+# test: a precision gives fixed digits after the point, rounding ties to even, with '+', '0' and ',' on f64 and f32
+# Spec 05 Format Specs: expr.interp.spec.precision.
+# expect-stdout: [3.14] [    3.14] [+2.2] [-0003.1] [1,234,567.50] [2.500] [0.1] [NaN] [00000NaN]
+
+pub fn main() -> void $ Console:
+    x := 3.14159
+    y := 2.25
+    z := -3.14
+    big := 1234567.5
+    let f: f32 = 2.5
+    let tenth: f32 = 0.1
+    nan := 0.0 / 0.0
+    println(
+        "[${x:.2}] [${x:>8.2}] [${y:+.1}] [${z:07.1}] [${big:,.2}] [${f:.3}] [$tenth] [$nan] [${nan:08.2}]",
+    )

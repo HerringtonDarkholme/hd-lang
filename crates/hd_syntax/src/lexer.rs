@@ -76,6 +76,9 @@ pub enum TokenKind {
     StrMid,
     /// From the last interpolation's `}` through the closing quote.
     StrTail,
+    /// A format spec, from its `:` up to the interpolation's `}`
+    /// (`lex.interp.spec`), scanned raw.
+    FormatSpec,
     KwSelfType,
     KwBreak,
     KwContinue,
@@ -1000,19 +1003,44 @@ impl<'s> Lexer<'s> {
     }
 
     /// Lexes code tokens inside `${...}` up to the matching `}`, which is
-    /// left unconsumed. False at end of input.
+    /// left unconsumed. False at end of input. The first `:` token at
+    /// bracket depth 0 starts a format spec (`lex.interp.spec`); `::` and
+    /// `:=` are other tokens.
     fn interpolation(&mut self) -> bool {
         let mut braces = 0_u32;
+        let mut brackets = 0_u32;
         while self.pos < self.bytes.len() {
             match self.bytes[self.pos] {
                 b'{' => braces += 1,
                 b'}' if braces == 0 => return true,
                 b'}' => braces -= 1,
+                b'(' | b'[' => brackets += 1,
+                b')' | b']' => brackets = brackets.saturating_sub(1),
+                b':' if braces == 0
+                    && brackets == 0
+                    && !matches!(self.peek_byte(1), Some(b':' | b'=')) =>
+                {
+                    return self.format_spec();
+                }
                 _ => {}
             }
             self.step();
         }
         false
+    }
+
+    /// The raw spec from its `:` to the `}`, left unconsumed. A spec
+    /// never crosses a line: false at a line end or the end of input.
+    fn format_spec(&mut self) -> bool {
+        let start = self.pos;
+        let end = self.bytes[start..]
+            .iter()
+            .position(|b| matches!(b, b'}' | b'\n' | b'\r'))
+            .map_or(self.bytes.len(), |n| start + n);
+        self.pos = end;
+        self.tokens
+            .push(TokenKind::FormatSpec, start, end, self.line);
+        self.bytes.get(end) == Some(&b'}')
     }
 
     /// `lex.lifetime.form`: an apostrophe and an identifier with no closing
@@ -1568,6 +1596,41 @@ mod tests {
                 TokenKind::Eq
             ]
         );
+    }
+
+    #[test]
+    fn the_first_colon_at_bracket_depth_zero_starts_a_raw_format_spec() {
+        let spec = |source: &str| {
+            let lexed = lex(source.as_bytes());
+            assert!(
+                lexed.diagnostics.is_empty(),
+                "{source}: {:?}",
+                lexed.diagnostics
+            );
+            assert_eq!(lexed.tokens.reconstruct(source), source);
+            (0..lexed.tokens.len())
+                .filter(|&i| lexed.tokens.kind[i] == TokenKind::FormatSpec)
+                .map(|i| {
+                    source[lexed.tokens.start[i] as usize..lexed.tokens.end[i] as usize].to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spec("\"${x:>8.2} ${y:#x}\""), [":>8.2", ":#x"]);
+        // `#` and `"` in a spec are text; the nested string has its own spec.
+        assert_eq!(spec("\"${f(\"${a:<3}\"):\"^9}\""), [":<3", ":\"^9"]);
+        assert_eq!(spec("\"${x:::>8}\""), [":>8"]);
+        for none in [
+            "\"${T::zero()}\"",
+            "\"${f(fn(x): x + 1)}\"",
+            "\"${xs[a.b(fn(): 1)]}\"",
+            "\"${P { x: 1 }}\"",
+            "\"$host:$port\"",
+            "\"a: ${b}\"",
+        ] {
+            assert_eq!(spec(none), Vec::<String>::new(), "{none}");
+        }
+        // A spec never crosses a line.
+        assert!(!lex(b"\"${x:>8\n}\"").diagnostics.is_empty());
     }
 
     #[test]

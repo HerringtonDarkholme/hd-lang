@@ -87,7 +87,7 @@ pub fn listing(tasks: List[Task]) -> string:
     if tasks.is_empty():
         return "nothing to do"
     lines := [for (index, task) in tasks.iter().enumerate()
-              => "${index + 1}. [${if task.done: "x" else: " "}] ${task.title}"]
+              => "${index + 1}. [${(if task.done: "x" else: " ")}] ${task.title}"]
     lines.join("\n")
 
 tests:

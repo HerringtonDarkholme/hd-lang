@@ -1,0 +1,19 @@
+# test: fill, align and width pad integers, floats, strings, chars, bools and a user Display; numbers default right, other values left
+# Spec 05 Format Specs: expr.interp.spec.pad.
+# expect-stdout: [      42] [42      ] [   42   ] [**42***]
+# expect-stdout: [     2.5] [ab      ] [      ab] [c   ] [true  ] [WARN ] [ WARN]
+
+enum Level:
+    Warn
+
+impl Display for Level:
+    fn to_string(&self) -> string:
+        "WARN"
+
+pub fn main() -> void $ Console:
+    n := 42
+    x := 2.5
+    s := "ab"
+    level := Level.Warn
+    println("[${n:8}] [${n:<8}] [${n:^8}] [${n:*^7}]")
+    println("[${x:8}] [${s:8}] [${s:>8}] [${'c':4}] [${true:6}] [${level:<5}] [${level:>5}]")
