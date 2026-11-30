@@ -73,7 +73,7 @@ interface StackSwitching {
   promising(call: ProviderFunction): ProviderFunction;
 }
 
-function blockingStack(module: WebAssembly.Module | undefined): StackSwitching | null {
+export function blockingStack(module: WebAssembly.Module | undefined): StackSwitching | null {
   const api = WebAssembly as typeof WebAssembly & Partial<StackSwitching>;
   // Inspect this input module once; other programs keep the synchronous
   // entry path, and no history or other module is searched.
