@@ -2,13 +2,27 @@
 
 Status: proposal, 2026-11-30; domain: `std.compress`, `std.archive.tar`,
 `std.archive.zip`, `std.crypto.md5`, `std.crypto.sha1`, `std.hash`, `std.io`
-(stdlib tier); not accepted. It answers #2474 tier 2, design 4, and checks
+(stdlib tier); **accepted by the owner, 2026-11-30**, with every recommendation below. It answers #2474 tier 2, design 4, and checks
 each module against the hd-way checklist of the
 [2026-11-29T00:57 comment](https://github.com/HerringtonDarkholme/hd-lang/issues/2474).
 Records under review: [spec/std/io.md](../../spec/std/io.md),
 [spec/std/crypto.md](../../spec/std/crypto.md),
 [spec/std/hash.md](../../spec/std/hash.md),
 [spec/std/fs.md](../../spec/std/fs.md). Logging is out of scope (#2475).
+
+## Owner Decisions
+
+Owner, 2026-11-30: "Approve all", all seven [questions](#questions-for-the-owner) as recommended.
+
+1. One `std.compress` module, with a `Format` value.
+2. `decompress` and zip's `read!` require `max_size`, with no default.
+3. A decode failure read through `Read` is a new `IoError.InvalidData(message)`.
+4. Zip reads through a new `std.io.ReadAt`, which `fs.File` gains through `pread`.
+5. Hashers implement `Write`, with no shared digest trait.
+6. MD5 and SHA-1 live in `std.crypto`, marked not for security.
+7. The spec does not fix the encoder's output bytes.
+
+Implementation follows the [phases](#phases-each-about-one-to-two-hours-each-with-its-test) in Appendix E.
 
 ## The Proposal
 
