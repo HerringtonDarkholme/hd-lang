@@ -1,0 +1,387 @@
+# Usage of every proposed item, each a task std or a package has today.
+# `hd check` checks them; running needs the real std, since the types in
+# simd.hd are stubs. Each kernel keeps its scalar loop for the tail. Memory
+# operations take a `UniqList` or a string; a caller holding a `List`
+# converts once, outside the SIMD calls (`hex_of_list`). Loop bounds are
+# written `size - at >= 16`, which cannot overflow, since `at <= size`.
+use pkg.simd.{Mask, Simd, byte_at, lookup16}
+use pkg.uniq.{filled, into_list}
+use std.collections.UniqList
+
+type Bytes16 = Simd[u8, 16]
+
+# ---- A byte scan, as std's `bytes_index` (crates/hd_wasm/src/scan.rs) ----
+
+## The offset of the first `byte` at or after `from` in `text`, else its length. 16 bytes per step, then the last 16 once, overlapping.
+pub fn index_of_byte(text: string, from: usize, byte: u8) -> usize:
+    size := text.len()
+    if from >= size:
+        return size
+    needle := Bytes16::splat(byte)
+    let at = from
+    while size - at >= 16:
+        match Bytes16::load_str(text, at).simd_eq(needle).first_set():
+            .Some(lane) => return at + lane
+            .None => pass
+        at += 16
+    if size >= 16 && at < size:
+        # The last 16 bytes; the lanes already scanned are masked off.
+        start := size - 16
+        seen := Mask::[u8, 16]::first_n(at - start)
+        hits := Bytes16::load_str(text, start).simd_eq(needle) & ~seen
+        return match hits.first_set():
+            .Some(lane) => start + lane
+            .None => size
+    # Fewer than 16 bytes in all: lanes past the end hold a byte that never matches.
+    tail := Bytes16::load_str_or(text, at, byte ^ 1).simd_eq(needle)
+    match tail.first_set():
+        .Some(lane) => at + lane
+        .None => size
+
+## Lines in a log chunk: `count` per 16 bytes.
+pub fn count_lines(text: string) -> usize:
+    newline := Bytes16::splat(10)
+    let (at, lines) = (0usize, 0usize)
+    while text.len() - at >= 16:
+        lines += Bytes16::load_str(text, at).simd_eq(newline).count()
+        at += 16
+    tail := Bytes16::load_str_or(text, at, 0)
+    lines + tail.simd_eq(newline).count()
+
+## Whether `bytes` is all ASCII: every byte below 128.
+pub fn is_ascii(bytes: &UniqList[u8]) -> bool:
+    limit := Bytes16::splat(128)
+    let at = 0usize
+    while bytes.len() - at >= 16:
+        if !Bytes16::load(bytes, at).simd_lt(limit).all():
+            return false
+        at += 16
+    Bytes16::load_or(bytes, at, 0).simd_lt(limit).all()
+
+## Whether a JSON string needs escaping: a control byte, `"` or `\`.
+pub fn needs_escape(text: string) -> bool:
+    let at = 0usize
+    while at < text.len():
+        v := Bytes16::load_str_or(text, at, 32)
+        control := v.simd_lt(Bytes16::splat(32))
+        quote := v.simd_eq(Bytes16::splat(34)) | v.simd_eq(Bytes16::splat(92))
+        if (control | quote).any():
+            return true
+        at += 16
+    false
+
+# ---- The regex literal prefilter, as `bytes_index_pair` ----
+
+## Every offset where `needle` (two bytes or more) occurs in `text`: test the first and last byte at 16 offsets per step, then confirm each candidate.
+pub fn find_all(text: string, needle: string) -> List[usize]:
+    let mut found: List[usize] = []
+    gap := needle.len() - 1
+    first := Bytes16::splat(byte_at(needle, 0))
+    last := Bytes16::splat(byte_at(needle, gap))
+    let at = 0usize
+    while text.len() - at >= gap + 16:
+        hits := (
+            Bytes16::load_str(text, at).simd_eq(first)
+            & Bytes16::load_str(text, at + gap).simd_eq(last)
+        )
+        for lane in hits.set_lanes():
+            if text.slice(at + lane, at + lane + gap + 1) == needle:
+                found.push(at + lane)
+        at += 16
+    while at + gap < text.len():
+        if text.slice(at, at + gap + 1) == needle:
+            found.push(at)
+        at += 1
+    found
+
+# ---- The two hardest #428 scans: `bytes_index_set` and `utf8_valid_len` ----
+
+## The offset of the first byte at or after `from` in the 256-bit set `w0` to `w3` (byte `b` is bit `b % 64` of word `b / 64`), else the length, as std's `bytes_index_set`. Per 16 bytes: three `lookup16`, a shift, two masks and `first_set`. A string under 16 bytes takes one step.
+pub fn index_in_set(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize:
+    size := text.len()
+    # Byte `k` of the set's 32-byte bit table holds its bytes `8k` to `8k + 7`. Little-endian lanes make that the words' bytes in order.
+    low := Simd::[u64, 2]::splat(w0).with_lane(1, w1).bitcast::[u8, 16]()
+    high := Simd::[u64, 2]::splat(w2).with_lane(1, w3).bitcast::[u8, 16]()
+    bit := Bytes16::from_list([1, 2, 4, 8, 16, 32, 64, 128, 0, 0, 0, 0, 0, 0, 0, 0])
+    let at = from
+    while at < size:
+        v := Bytes16::load_str_or(text, at, 0)
+        row := v >> 3
+        # A row below 16 wraps past 239 in `row - 16`, and `lookup16` gives zero there.
+        entry := lookup16(low, row) | lookup16(high, row - Bytes16::splat(16))
+        found := (entry & lookup16(bit, v & Bytes16::splat(7))).simd_ne(Bytes16::splat(0))
+        match (found & Mask::[u8, 16]::first_n(size - at)).first_set():
+            .Some(lane) => return at + lane
+            .None => pass
+        at += 16
+    size
+
+## The length of the longest prefix of `bytes` that is well-formed UTF-8 and ends at a character boundary, as std's `utf8_valid_len`. ASCII goes 64 bytes per step. Then each 16-byte block is checked by three `lookup16` of nibbles (Keiser and Lemire), with the three bytes before it loaded again, overlapping. At an error or the end, std's scalar decoder runs from the last character start.
+pub fn utf8_valid_len(bytes: &UniqList[u8]) -> usize:
+    size := bytes.len()
+    # Error classes by the previous byte's high nibble, its low nibble, and this byte's high nibble.
+    first_high := Bytes16::from_list([2, 2, 2, 2, 2, 2, 2, 2, 128, 128, 128, 128, 33, 1, 21, 73])
+    first_low := Bytes16::from_list(
+        [231, 163, 131, 131, 139, 203, 203, 203, 203, 203, 203, 203, 203, 219, 203, 203],
+    )
+    second_high := Bytes16::from_list([1, 1, 1, 1, 1, 1, 1, 1, 230, 174, 186, 186, 1, 1, 1, 1])
+    let at = 0usize
+    # Four 128-bit pieces on Wasm and NEON, one zmm on AVX-512.
+    while size - at >= 64 && Simd::[u8, 64]::load(bytes, at).simd_lt(Simd::splat(128)).all():
+        at += 64
+    while size - at >= 16:
+        if at < 3:
+            # Too near the start for three bytes behind the block: one character as std decodes it.
+            next := utf8_char_end(bytes, at)
+            if next == at:
+                return at
+            at = next
+            continue
+        v := Bytes16::load(bytes, at)
+        split := bytes[at - 1] >= 192 || bytes[at - 2] >= 224 || bytes[at - 3] >= 240
+        if v.simd_lt(Bytes16::splat(128)).all() && !split:
+            at += 16
+            continue
+        before := Bytes16::load(bytes, at - 1)
+        special := (
+            lookup16(first_high, before >> 4)
+            & lookup16(first_low, before & Bytes16::splat(15))
+            & lookup16(second_high, v >> 4)
+        )
+        # 128 where this byte must continue a three- or four-byte character.
+        third := Bytes16::load(bytes, at - 2).saturating_sub(Bytes16::splat(96))
+        fourth := Bytes16::load(bytes, at - 3).saturating_sub(Bytes16::splat(112))
+        must := (third | fourth) & Bytes16::splat(128)
+        if (special ^ must).simd_ne(Bytes16::splat(0)).any():
+            break
+        at += 16
+    # Back up to the first byte of the character before `at`: the bytes before it are valid.
+    let start = at
+    if start > 0:
+        start -= 1
+        while start > 0 && (bytes[start] & 192) == 128:
+            start -= 1
+    while start < size:
+        next := utf8_char_end(bytes, start)
+        if next == start:
+            return start
+        start = next
+    size
+
+# The end of the character std's decoder reads at `index`, or `index` when it is malformed.
+fn utf8_char_end(bytes: &UniqList[u8], index: usize) -> usize:
+    lead := i32(bytes[index])
+    if lead < 128:
+        return index + 1
+    let width: usize = if lead >= 240: 4 else if lead >= 224: 3 else: 2
+    # Lowest scalar of each width; a lead below 194 or above 244 is never valid.
+    lowest := if width == 4: 65536 else if width == 3: 2048 else: 128
+    if lead < 194 || lead > 244:
+        return index
+    let point = lead - (if width == 4: 240 else if width == 3: 224 else: 192)
+    for at in 1..width:
+        if index + at >= bytes.len() || (bytes[index + at] & 192) != 128:
+            return index
+        point = point * 64 + i32(bytes[index + at]) - 128
+    if point < lowest || (point >= 55296 && point <= 57343) || point > 1114111:
+        return index
+    index + width
+
+# ---- DEFLATE's match length (lib/std/compress/deflate.hd) ----
+
+## The number of equal bytes of `window` from `a` and from `b`, at most `limit`: 16 per step.
+pub fn match_length(window: &UniqList[u8], a: usize, b: usize, limit: usize) -> usize:
+    let n = 0usize
+    while limit - n >= 16:
+        differ := Bytes16::load(window, a + n).simd_ne(Bytes16::load(window, b + n))
+        match differ.first_set():
+            .Some(lane) => return n + lane
+            .None => pass
+        n += 16
+    while n < limit && window[a + n] == window[b + n]:
+        n += 1
+    n
+
+# ---- Hex and base64 (std.encoding) ----
+
+HEX_DIGITS := "0123456789abcdef"
+
+## Lower-case hex of `bytes`: two `lookup16` and one interleave per 16 bytes, two `store`s. The tail is the same step, with `load_or` and `store_select` skipping lanes past the end. The output is built in place and handed over once.
+pub fn hex_encode(bytes: &UniqList[u8]) -> string:
+    digits := Bytes16::load_str(HEX_DIGITS, 0)
+    size := bytes.len()
+    let mut out = filled(size * 2, 0u8)
+    let at = 0usize
+    while size - at >= 16:
+        let (low, high) = hex_digits(digits, Bytes16::load(bytes, at))
+        low.store(&mut out, 2 * at)
+        high.store(&mut out, 2 * at + 16)
+        at += 16
+    if at < size:
+        let (low, high) = hex_digits(digits, Bytes16::load_or(bytes, at, 0))
+        every := Mask::[u8, 16]::splat(true)
+        low.store_select(&mut out, 2 * at, every)
+        high.store_select(&mut out, 2 * at + 16, every)
+    string::from_utf8(into_list(out)).expect("hex digits are ASCII")
+
+# The 32 hex digits of 16 bytes, in order: high digit, then low, per byte.
+fn hex_digits(digits: Bytes16, v: Bytes16) -> (Bytes16, Bytes16):
+    lookup16(digits, v >> 4).interleave(lookup16(digits, v & Bytes16::splat(15)))
+
+## A caller that holds a `List` converts once, before any SIMD call.
+pub fn hex_of_list(bytes: List[u8]) -> string:
+    hex_encode(&UniqList::from_list(bytes))
+
+## Base64 of `bytes`, 12 input bytes to 16 output bytes per step (Muła and Lemire's method); the last group and its padding are scalar.
+pub fn base64_encode(bytes: &UniqList[u8]) -> List[u8]:
+    # Bytes 3k..3k+2 into lane k of four u32 lanes, big end first.
+    spread := Bytes16::from_list([2, 1, 0, 0, 5, 4, 3, 3, 8, 7, 6, 6, 11, 10, 9, 9])
+    # The offset that maps each 6-bit index range to its ASCII run.
+    offsets := Bytes16::from_list(
+        [71, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252, 237, 240, 65, 0, 0],
+    )
+    six := Simd::[u32, 4]::splat(63)
+    let mut out = filled((bytes.len() + 2) / 3 * 4, 0u8)
+    let (at, to) = (0usize, 0usize)
+    while bytes.len() - at >= 16:
+        w := lookup16(Bytes16::load(bytes, at), spread).bitcast::[u32, 4]()
+        index := (
+            ((w >> 18) & six)
+            | ((w >> 12) & six) << 8
+            | ((w >> 6) & six) << 16
+            | (w & six) << 24
+        )
+        i := index.bitcast::[u8, 16]()
+        range := i.simd_lt(Bytes16::splat(26))
+            .select(Bytes16::splat(13), i.saturating_sub(Bytes16::splat(51)))
+        (i + lookup16(offsets, range)).store(&mut out, to)
+        at += 12
+        to += 16
+    encode_rest(bytes, at, &mut out, to)
+    into_list(out)
+
+B64_TABLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+# The groups SIMD left, one 3-byte group at a time, then `=` padding.
+fn encode_rest(bytes: &UniqList[u8], from: usize, out: &mut UniqList[u8], to: usize) -> void:
+    let table: List[u8] = B64_TABLE.bytes().collect()
+    let (at, put) = (from, to)
+    while at < bytes.len():
+        left := bytes.len() - at
+        b1 := if left > 1: u32(bytes[at + 1]) else: 0
+        b2 := if left > 2: u32(bytes[at + 2]) else: 0
+        group := (u32(bytes[at]) << 16) | (b1 << 8) | b2
+        out[put] = table[usize(group >> 18)]
+        out[put + 1] = table[usize((group >> 12) & 63)]
+        out[put + 2] = if left > 1: table[usize((group >> 6) & 63)] else: 61
+        out[put + 3] = if left > 2: table[usize(group & 63)] else: 61
+        at += 3
+        put += 4
+
+# ---- adler32 (lib/std/hash.hd) ----
+
+## Adler-32 of `bytes`: per 16 bytes, the byte sum in four lanes and the weighted sum by `dot_pairs`, reduced once per 5552 bytes.
+pub fn adler32(bytes: &UniqList[u8]) -> u32:
+    weights_high := Simd::[i16, 8]::from_list([16, 15, 14, 13, 12, 11, 10, 9])
+    weights_low := Simd::[i16, 8]::from_list([8, 7, 6, 5, 4, 3, 2, 1])
+    let (a, b) = (1u64, 0u64)
+    let at = 0usize
+    while at < bytes.len():
+        end := if bytes.len() - at > 5552: at + 5552 else: bytes.len()
+        let sums = Simd::[u32, 4]::splat(0)
+        let weighted = Simd::[i32, 4]::splat(0)
+        let before = Simd::[u32, 4]::splat(0)
+        blocks := (end - at) / 16
+        for _ in 0..blocks:
+            v := Bytes16::load(bytes, at)
+            before = before + sums
+            sums = sums + v.sum_pairs().sum_pairs()
+            let (low, high) = v.widen()
+            weighted = weighted + low.dot_pairs(weights_high) + high.dot_pairs(weights_low)
+            at += 16
+        b += 16 * (u64(blocks) * a + u64(before.reduce_sum())) + u64(weighted.reduce_sum())
+        a += u64(sums.reduce_sum())
+        while at < end:
+            a += u64(bytes[at])
+            b += a
+            at += 1
+        a = a % 65521
+        b = b % 65521
+    u32((b << 16) | a)
+
+# ---- Plain number crunching: min, max, division (floats are stage two) ----
+
+## Stage two, float lanes. The largest reading, or `.None` for no readings. Lanes past the end repeat the first reading, so they change nothing.
+pub fn peak(readings: &UniqList[f32]) -> f32?:
+    if readings.is_empty():
+        return .None
+    let best = Simd::[f32, 8]::splat(readings[0])
+    let at = 0usize
+    while at < readings.len():
+        best = best.simd_max(Simd::[f32, 8]::load_or(readings, at, readings[0]))
+        at += 8
+    .Some(best.reduce_max())
+
+## The coldest of a day's 24 hourly readings: 32 lanes, the last 8 filled with the largest `i32`, so they never win.
+pub fn coldest(hours: &UniqList[i32]) -> i32:
+    Simd::[i32, 32]::load_or(hours, 0, 2147483647).reduce_min()
+
+## A gain applied to 8 samples, clamped: lane-wise multiply and saturating add.
+pub fn mix(samples: Simd[i16, 8], gain: i16, bias: Simd[i16, 8]) -> Simd[i16, 8]:
+    (samples * Simd::[i16, 8]::splat(gain)).saturating_add(bias)
+
+## The first two words of `words` and `other`, alternated (lanes 0, 4, 1, 5 of the pair); and `words` in reverse lane order.
+pub fn mix_words(words: Simd[u32, 4], other: Simd[u32, 4]) -> (Simd[u32, 4], Simd[u32, 4]):
+    let picks: Simd[u8, 4] = Simd::from_list([0, 4, 1, 5])
+    low := words.shuffle_dyn(other, picks)
+    (low, words.reverse())
+
+## Readings scaled down and negated: lane-wise `/` and unary `-`. A zero lane in `divisor` panics `integer-division-by-zero`.
+pub fn scale_down(readings: Simd[i32, 8], divisor: Simd[i32, 8]) -> Simd[i32, 8]:
+    -(readings / divisor)
+
+## A pixel row brightened where it is dark: compare, select, then read lane 0 as a spot check.
+pub fn brighten(row: Simd[u8, 32], level: u8) -> (Simd[u8, 32], u8, u64):
+    dark := row.simd_le(Simd::splat(level)) & ~row.simd_ge(Simd::splat(250))
+    bright := dark.select(row.saturating_add(Simd::splat(40)), row)
+    (bright.with_lane(0, row.lane(0)), bright.lane(31), dark.to_bitmask())
+
+## Every pixel of `pixels` darker than `level` brightened by 40, held at 255, in place: 32 per step and the tail by `store_select`.
+pub fn brighten_in_place(pixels: &mut UniqList[u8], level: u8) -> void:
+    size := pixels.len()
+    let at = 0usize
+    while size - at >= 32:
+        lighter(Simd::[u8, 32]::load(pixels, at), level).store(pixels, at)
+        at += 32
+    if at < size:
+        row := lighter(Simd::[u8, 32]::load_or(pixels, at, 255), level)
+        row.store_select(pixels, at, Mask::[u8, 32]::splat(true))
+
+fn lighter(row: Simd[u8, 32], level: u8) -> Simd[u8, 32]:
+    row.simd_lt(Simd::splat(level)).select(row.saturating_add(Simd::splat(40)), row)
+
+## A pixel row clamped to `low..=high`, and how many pixels were too bright.
+pub fn clamp_row(row: Simd[u8, 32], low: u8, high: u8) -> (Simd[u8, 32], usize):
+    clamped := row.simd_max(Simd::splat(low)).simd_min(Simd::splat(high))
+    (clamped, row.simd_gt(Simd::splat(high)).count())
+
+## A brightness ramp for a test pattern: lane `i` is `16 i`.
+pub fn ramp() -> Bytes16:
+    Bytes16::from_fn(fn(i: usize) -> u8: u8(i * 16))
+
+## The lane count of a type, for sizing a loop.
+pub fn step_of() -> usize:
+    Bytes16::lanes() + Simd::[u8, 32]::lanes()
+
+## Any flag of 16 set, a mask from bits, and 16 lanes' bit pattern.
+pub fn flags(values: Bytes16) -> (bool, u64, bool):
+    nonzero := values.simd_ne(Bytes16::splat(0))
+    (
+        Mask::[u8, 16]::splat(true).all() && nonzero.any(),
+        nonzero.to_bitmask(),
+        (nonzero | Mask::[u8, 16]::splat(false)).any(),
+    )
+
+## Sensor deltas as offset bytes: `-` in 16-bit lanes, `cast` to the low byte, then `^ 128` to center them.
+pub fn deltas(now: Simd[u16, 16], before: Simd[u16, 16]) -> Simd[u8, 16]:
+    (now - before).cast::[u8]() ^ Bytes16::splat(128)
