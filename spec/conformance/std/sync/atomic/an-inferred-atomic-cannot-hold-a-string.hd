@@ -1,0 +1,6 @@
+# test: an inferred Atomic constructor enforces AtomicValue even when unused
+# Spec std/sync: std-sync.atomic.values.
+use std.sync.Atomic
+
+fn rejected() -> void:
+    _ := Atomic::new("x") # diagnostic: unsatisfied-trait-bound
