@@ -194,7 +194,6 @@ mod proof_answer_tests {
             },
             chain: Vec::new(),
             reason: FailReason::NoImpl,
-            near: Vec::new(),
         }));
         assert!(matches!(proof_answer(failure), Ok(Proof::Fails)));
         assert!(matches!(

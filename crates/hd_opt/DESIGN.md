@@ -92,8 +92,8 @@ runs an instance pass.
 
 ### 2.1 Units and declarations
 
-`PassSpec` has `name`, `version`, `level` (`TirAnalysis`, `TirDecision`,
-`WasmModule`), `reads` and `writes` (facts), `gate` (summary bits),
+`PassSpec` has `name`, `version`, `reads` and `writes` (facts),
+`gate` (summary bits),
 `required_by`, `run` and `params`. `run` is `Run::Body(fn(&BodyCx,
 &mut BodyFacts, &mut Fuel))` for a pass per generic body, before and
 during collection, or the `Run::Instance` declaration marker for work

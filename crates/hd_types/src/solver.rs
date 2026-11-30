@@ -216,7 +216,6 @@ pub enum Goal {
 pub enum GoalKind {
     Implements,
     Instantiations,
-    Methods,
 }
 
 /// A canonical goal (§2.2): variables numbered as placeholders.
@@ -1185,12 +1184,11 @@ pub struct MemoKey {
     pub goal: CanonGoal,
     pub env: EnvKey,
     pub universe: Option<ImplUniverseId>,
-    pub avail: u32,
 }
 
 impl MemoKey {
     /// The universe part of a goal's key (§2.2, §3.2): every
-    /// `Instantiations` and `Methods` goal, and every goal with an open
+    /// `Instantiations` goal, and every goal with an open
     /// trait argument or a projection to normalize, may read the candidate
     /// directory, so its answer depends on the asking context's universe.
     /// Other goals key without it.
@@ -1202,7 +1200,7 @@ impl MemoKey {
         universe: ImplUniverseId,
     ) -> Option<ImplUniverseId> {
         let reads = match kind {
-            GoalKind::Instantiations | GoalKind::Methods => true,
+            GoalKind::Instantiations => true,
             GoalKind::Implements => pool
                 .list_items(args)
                 .iter()
@@ -1213,18 +1211,11 @@ impl MemoKey {
 
     /// A canonical goal's key in a context (§7.1).
     #[must_use]
-    pub fn new(
-        pool: Types<'_>,
-        goal: CanonGoal,
-        env: EnvKey,
-        universe: ImplUniverseId,
-        avail: u32,
-    ) -> MemoKey {
+    pub fn new(pool: Types<'_>, goal: CanonGoal, env: EnvKey, universe: ImplUniverseId) -> MemoKey {
         MemoKey {
             goal,
             env,
             universe: Self::universe_for(pool, goal.kind, goal.args, universe),
-            avail,
         }
     }
 }
@@ -1818,18 +1809,8 @@ pub struct ChainStep {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FailReason {
     NoImpl,
-    Binding { name: Symbol, found: Ty },
-    NotMutable,
     NotInspectable { arg: Ty },
     WrongCategory,
-    Sealed,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NearMiss {
-    OtherInstantiation(ImplRef),
-    NotAvailable(DefId),
-    Derivable { trait_: DefId, target: DefId },
 }
 
 /// Why a goal failed: the root cause and the committed path (§10.1).
@@ -1838,7 +1819,6 @@ pub struct FailInfo {
     pub leaf: CanonGoal,
     pub chain: Vec<ChainStep>,
     pub reason: FailReason,
-    pub near: Vec<NearMiss>,
 }
 
 /// A solver answer.
@@ -2211,9 +2191,7 @@ fn canon_answer(pool: Types<'_>, a: &Answer, vars: &CanonVars) -> Option<CanonAn
         Answer::Fails(info) => {
             // The leaf is canonical already; a reason's type is global.
             let global = match &info.reason {
-                FailReason::Binding { found: t, .. } | FailReason::NotInspectable { arg: t } => {
-                    !pool.has_infer(*t)
-                }
+                FailReason::NotInspectable { arg: t } => !pool.has_infer(*t),
                 _ => true,
             };
             if !global {
@@ -2872,7 +2850,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let params = pool.has_param(cg.self_ty)
             || pool.list_items(cg.args).iter().any(|a| pool.has_param(*a));
         let env = if params { self.env } else { EnvKey::EMPTY };
-        let key = MemoKey::new(pool, cg, env, self.cx.universe, 0);
+        let key = MemoKey::new(pool, cg, env, self.cx.universe);
         let global = cg.n_vars == 0;
         // Rule TS-7: a goal that meets itself on the stack is a cycle;
         // every frame from it up answers `Overflow`, at any depth.
@@ -3352,7 +3330,6 @@ impl<'s, 'a> Search<'s, 'a> {
                 leaf: cg,
                 chain: vec![],
                 reason: FailReason::NoImpl,
-                near: vec![],
             }));
             return Ok((Outcome::leaf(fails), heads));
         }
@@ -3396,7 +3373,6 @@ impl<'s, 'a> Search<'s, 'a> {
                     leaf: cg,
                     chain: vec![],
                     reason: FailReason::NoImpl,
-                    near: vec![],
                 }));
                 return self.leaf(key, root, fails);
             }
@@ -3435,7 +3411,6 @@ impl<'s, 'a> Search<'s, 'a> {
                         leaf: cg,
                         chain: vec![],
                         reason: FailReason::NoImpl,
-                        near: vec![],
                     })),
                 }
             }
@@ -3443,7 +3418,6 @@ impl<'s, 'a> Search<'s, 'a> {
                 leaf: cg,
                 chain: vec![],
                 reason: FailReason::NoImpl,
-                near: vec![],
             })),
         };
         self.leaf(key, root, answer)
@@ -3469,7 +3443,6 @@ impl<'s, 'a> Search<'s, 'a> {
                     leaf: cg,
                     chain: vec![],
                     reason,
-                    near: vec![],
                 }));
                 return Ok(self.leaf(key, root, fails));
             }
@@ -4076,7 +4049,6 @@ impl Search<'_, '_> {
                 leaf,
                 chain: vec![],
                 reason: FailReason::NoImpl,
-                near: vec![],
             })));
         }
         done(Answer::Candidates(out))
@@ -5199,7 +5171,6 @@ mod tests {
             goal: cg,
             env: super::EnvKey::EMPTY,
             universe: None,
-            avail: 0,
         };
         // The solve published its completed, context-free answer.
         let i = global.lookup(&key).expect("published");
@@ -5465,7 +5436,7 @@ mod tests {
                 .solve(&mut cx, &goal, &mut Fuel::new(100))
                 .expect("solves");
             let (cg, _) = canonicalize(p, GoalKind::Implements, tref, false, None);
-            (answer, MemoKey::new(p, cg, EnvKey::EMPTY, universe, 0))
+            (answer, MemoKey::new(p, cg, EnvKey::EMPTY, universe))
         };
         let a = || match ask(&[0, 1, 2]) {
             (
@@ -5643,7 +5614,7 @@ mod tests {
             let (cg, _) = canonicalize(p, GoalKind::Implements, tref, false, None);
             (
                 answer,
-                MemoKey::new(p, cg, EnvKey::EMPTY, universe, 0),
+                MemoKey::new(p, cg, EnvKey::EMPTY, universe),
                 universe,
             )
         };
@@ -6553,7 +6524,7 @@ mod tests {
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |tref, env| {
             let (cg, _) = canonicalize(g, GoalKind::Implements, tref, false, None);
-            MemoKey::new(g, cg, env, universe, 0)
+            MemoKey::new(g, cg, env, universe)
         };
         for bounded_first in [true, false] {
             let global = GlobalMemo::default();
@@ -6803,7 +6774,7 @@ mod tests {
         let (universe, _) = ImplUniverses::default().intern(&[]);
         for (s, x) in [(Ty::I32, Ty::BOOL), (Ty::BOOL, Ty::I32)] {
             let (cg, _) = canonicalize(g, GoalKind::Implements, goal(s, x), false, None);
-            let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe, 0);
+            let key = MemoKey::new(g, cg, EnvKey::EMPTY, universe);
             let e = global.get(&key).expect("memoized");
             assert_eq!((e.kind, e.height), (MemoKind::Overflow, u8::MAX));
         }
@@ -7168,7 +7139,7 @@ mod tests {
         let (universe, _) = ImplUniverses::default().intern(&[]);
         let key = |t| {
             let (cg, _) = canonicalize(p, GoalKind::Implements, on(2, t), false, None);
-            MemoKey::new(p, cg, super::EnvKey::EMPTY, universe, 0)
+            MemoKey::new(p, cg, super::EnvKey::EMPTY, universe)
         };
         for t in [mile, Ty::I32] {
             let k = key(t);
