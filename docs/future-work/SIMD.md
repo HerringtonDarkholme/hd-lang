@@ -4,7 +4,7 @@ Status: proposal, 2026-11-30, revised the same day for three external
 reviews and a second pass over the first revision;
 domain: `std.simd` (stdlib tier), plus two std-only compiler-known types,
 sealed lane traits and one TIR operation family (language tier and
-compiler); **not accepted**. It answers #875's 2026-11-28 direction and the
+compiler); **accepted by the owner, 2026-11-30**, every question as recommended (see Owner Decisions). It answers #875's 2026-11-28 direction and the
 2026-11-30 order, including the owner's note that the design "may also need
 to handle future native backend". Records under review:
 [Const Generic Parameters](../../spec/lang/04-type-system.md#const-generic-parameters),
@@ -12,6 +12,29 @@ to handle future native backend". Records under review:
 [Intrinsic Methods](../../spec/lang/09-traits.md#intrinsic-methods),
 [Standard Library Primitives](../../spec/std/README.md#standard-library-primitives),
 [CONST_VALUES.md](CONST_VALUES.md), [BACKEND_NEUTRAL_TIR.md](BACKEND_NEUTRAL_TIR.md).
+
+
+## Owner Decisions
+
+Owner, 2026-11-30: "Approve all", every question as recommended. Before that, the
+owner set two rules: SIMD stores write a `UniqList` ("use UniqList so you don't
+need to handle CoW"), and the SIMD design has no copy-on-write concept at all
+("i basically don't want CoW concept mixed with Simd").
+
+1. `Simd[T, N]` and `Mask[T, N]` on the const generics already built.
+2. `N` is fixed in the source: a power of two from 1 to 64, the same on every target.
+3. `widen`, `sum_pairs` and `dot_pairs` only for 128-bit shapes for now.
+4. Integer lanes wrap.
+5. `swizzle_dyn` / `shuffle_dyn` now; a constant-index form later, under its own name.
+6. One CPU baseline per native build, with no runtime dispatch yet.
+7. A `bitcast` between different total sizes is the error `simd-bitcast-size`.
+8. std's scans move to `Simd` and `scan.rs` is deleted, gated on hd's own benchmarks.
+9. The x86 default baseline is x86-64-v2.
+10. Float `simd_min`/`simd_max` follow the symmetric scalar rule, with `-0.0` below `0.0`.
+11. `UniqList::into_list` copies once for now; no buffer-layout change.
+12. `from_list(List)` stays, as a constructor for constant literals.
+
+Implementation follows the stages in this document, integer lanes first.
 
 ## The Proposal
 
