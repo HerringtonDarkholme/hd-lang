@@ -6,7 +6,7 @@ source, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `spec.ts` | the `pnpm run spec` entry point: `counts`, `coverage`, `audit`, `phase-audit`, `refs`, `rewrite`, and `glossary` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts` and `phase-audit`; other commands temporarily route to `spec.ts` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
@@ -44,7 +44,7 @@ pnpm run spec coverage --uncovered 08
 
 ## Counting Rules
 
-`counts` counts numbered rules, the `r[...]` markers that `rule-inventory.ts`
+`counts` runs `tools/src/spec_counts.hd` and counts numbered rules, the `r[...]` markers that the shared prose scanner
 finds. Use it for every rule count in a batch report.
 
 ```sh

@@ -23,7 +23,6 @@ import { fileURLToPath } from "node:url";
 import { audit, auditReport, auditTotals } from "./spec-audit.ts";
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { counts, countsReport, type CountsView } from "./spec-counts.ts";
 import { glossary, glossaryDuplicates, glossaryMarkdown, glossaryReport } from "./spec-glossary.ts";
 import { buildIndex, deadCitations, deadReport, historicalIds, refsReport } from "./spec-refs.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
@@ -36,8 +35,6 @@ const USAGE = `usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
        spec.ts refs --dead [--brief] [--all] [--json]
        spec.ts rewrite BASE [HEAD] [--json] [--fail-on lost-codes,lost-examples,reused-ids]
        spec.ts glossary [--markdown] [--json]`;
-
-const VIEWS: readonly CountsView[] = ["chapter", "prefix", "topic", "kind"];
 
 class UsageError extends Error {}
 
@@ -82,18 +79,6 @@ export function run(
 ): { status: number; stdout: string } {
   const [command, ...rest] = args;
   const handlers: Record<string, () => { status: number; stdout: string }> = {
-    counts: () => {
-      const options = parse(rest, ["--json"], ["--by"]);
-      const view = (options.values.get("--by") ?? "chapter") as CountsView;
-      if (!VIEWS.includes(view) || options.positional.length > 0) {
-        throw new UsageError(`unknown counts view ${view}`);
-      }
-      const result = counts(loadCorpus(roots.spec));
-      return {
-        status: 0,
-        stdout: options.flags.has("--json") ? json(result) : countsReport(result, view),
-      };
-    },
     audit: () => {
       const options = parse(rest, ["--strict", "--list", "--json"], []);
       if (options.positional.length > 0) {

@@ -11,6 +11,7 @@ bash scripts/lane-gate.sh --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh diagnostic-codes --check
 bash scripts/hd-tools.sh spec phase-audit --json
+bash scripts/hd-tools.sh spec counts --by kind
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
@@ -82,6 +83,8 @@ The existing pointer-matrix generator, formatter, rule-reference/glossary
 commands and fuzzer import gate still run
 in their original positions; their ports are separate batches.
 
+`spec counts [--by chapter|prefix|topic|kind] [--json]` counts rule markers in hd,
+sharing the prose scanner and preserving JSON member order.
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
 subcommands retain their direct TypeScript route until their migration batch,
 so routing through the shared launcher adds no intermediate hd process.

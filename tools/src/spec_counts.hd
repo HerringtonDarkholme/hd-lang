@@ -1,0 +1,376 @@
+use pkg.doc_files.ToolError
+use pkg.diagnostic_text.{Patterns as DiagnosticPatterns, codes}
+use pkg.spec_rules.{ProsePatterns, pattern, prose_blocks, rule_markers}
+use pkg.spec_style.{Patterns as StylePatterns, display}
+use std.encoding.json.{Json, JsonObject, decode, to_json}
+use std.fs.{FsRead, list_dir, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+KINDS := ["syntax", "semantic", "intrinsic", "core-library", "tooling"]
+TIERS := ["language", "std", "cli"]
+
+struct Counter:
+    order: List[string] = []
+    values: Map[string, usize] = {}
+
+impl Counter:
+    fn add(&mut self, key: string, count: usize = 1) -> void:
+        if !self.values.contains_key(key):
+            self.order.push(key)
+        self.values[key] = self.values.get(key).unwrap_or(0) + count
+
+    fn json(&self) -> Json:
+        let mut fields = JsonObject::new()
+        for key in self.order:
+            fields.set(key, to_json(self.values[key]))
+        .Object(fields)
+
+fn initialized(names: List[string]) -> Counter:
+    let mut result = Counter {}
+    for name in names:
+        result.add(name, 0)
+    result
+
+struct Chapter:
+    name: string
+    tier: string
+    prefix: string
+    rules: usize
+    kinds: Counter
+
+pub struct Counts:
+    chapters: List[Chapter] = []
+    prefixes: Counter = Counter {}
+    topics: Counter = Counter {}
+    tiers: Counter
+    kinds: Counter
+    total: usize = 0
+
+impl Counts:
+    pub fn new() -> Counts:
+        Counts { tiers: initialized(TIERS), kinds: initialized(KINDS) }
+
+    pub fn json(&self) -> Json:
+        let mut fields = JsonObject::new()
+        let mut chapters: List[Json] = []
+        for chapter in self.chapters:
+            let mut row = JsonObject::new()
+            row.set("chapter", .Text(chapter.name))
+            row.set("tier", .Text(chapter.tier))
+            row.set("prefix", .Text(chapter.prefix))
+            row.set("rules", to_json(chapter.rules))
+            row.set("kinds", chapter.kinds.json())
+            chapters.push(.Object(row))
+        fields.set("chapters", .Array(chapters))
+        fields.set("prefixes", self.prefixes.json())
+        fields.set("topics", self.topics.json())
+        fields.set("tiers", self.tiers.json())
+        fields.set("kinds", self.kinds.json())
+        fields.set("total", to_json(self.total))
+        .Object(fields)
+
+pub struct Patterns:
+    prose: ProsePatterns
+    style: StylePatterns
+    syntax: Regex
+    intrinsic: Regex
+    segment: Regex
+    syntax_code: Regex
+    language: Regex
+
+struct Heading:
+    level: usize
+    syntax: bool = false
+    intrinsic: bool = false
+    tail: string = ""
+    truncated: bool = false
+
+fn heading(level: usize, title: string, parent: Heading?, patterns: &Patterns) -> Heading:
+    previous := parent.unwrap_or(Heading { level: 0 })
+    # The longest heading phrase is "known by name" (13 ASCII bytes).
+    # Keep one preceding byte for its word boundary. This is regex context,
+    # not an input limit; the complete new title is always scanned.
+    joined := if parent.is_some():
+        "${(if previous.truncated: "a" else: "")}${previous.tail} $title"
+    else:
+        title
+    let start = if joined.len() > 14: joined.len() - 14 else: 0
+    while start < joined.len() && joined[start] >= 128 && joined[start] < 192:
+        start += 1
+    Heading {
+        level,
+        syntax: previous.syntax || patterns.syntax.is_match(title),
+        intrinsic: previous.intrinsic || patterns.intrinsic.is_match(joined),
+        tail: joined.slice(start, joined.len()),
+        truncated: start > 0 || previous.truncated,
+    }
+
+# Non-Unicode ECMAScript /i does not fold non-ASCII scalars into ASCII.
+fn ascii_case(body: string) -> string:
+    output := StringBuilder::new()
+    for character in body.chars():
+        if character >= 'a' && character <= 'z':
+            output.push("[$character${("$character").upper()}]")
+        else:
+            output.push_char(character)
+    output.build()
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        # ASCII word boundaries match ECMAScript's non-Unicode regexes.
+        boundary := "(?:^|[^A-Za-z0-9_])"
+        end := "(?:$|[^A-Za-z0-9_])"
+        .Ok(
+            Patterns {
+                prose: ProsePatterns::new()?,
+                style: StylePatterns::new()?,
+                syntax: pattern(
+                    "$boundary(?:${ascii_case("syntax|grammar|spellings?|tokens?|layout|lexical")})$end",
+                )?,
+                intrinsic: pattern(
+                    "$boundary(?:${ascii_case("intrinsics?|lang items?|prelude|known by name")})$end",
+                )?,
+                segment: pattern(r"^(?:intrinsics?|lang-items?|prelude)$")?,
+                syntax_code: pattern(r"`syntax-error`")?,
+                language: pattern(r"^\d\d-.*\.md$")?,
+            },
+        )
+
+## Add a chapter in source order, merging headings and markers in one walk.
+pub fn add(
+    result: &mut Counts,
+    name: string,
+    prefix: string,
+    text: string,
+    patterns: &Patterns,
+    syntax_known: bool = true,
+) -> void:
+    tier := if name.starts_with("std/"):
+        "std"
+    else if name.starts_with("cli/"):
+        "cli"
+    else:
+        "language"
+    blocks := prose_blocks(text, &patterns.prose, true)
+    markers := rule_markers(blocks, &patterns.prose).markers
+    lines := text.split("\n")
+    let mut stack: List[Heading] = []
+    let block_at: usize = 0
+    let syntax = false
+    let intrinsic = false
+    let mut own = initialized(KINDS)
+    # cost: blocks and markers are source ordered. Each heading is pushed
+    # and popped once; Markdown heading depth is at most six. There is no
+    # section search per rule (the old sectionAt used findLast).
+    for marker in markers:
+        while block_at < blocks.len() && blocks[block_at].line <= marker.line:
+            block := blocks[block_at]
+            if block.kind == .Heading:
+                raw := lines[block.line - 1]
+                let level: usize = 0
+                while level < raw.len() && raw[level] == 35:
+                    level += 1
+                while !stack.is_empty() && stack[stack.len() - 1].level >= level:
+                    _ := stack.pop()
+                context := heading(level, block.text.trim(), stack.last(), patterns)
+                syntax = context.syntax
+                intrinsic = context.intrinsic
+                stack.push(context)
+            block_at += 1
+        segments := marker.id.split(".")
+        first := segments[0]
+        topic := segments.slice(0, if segments.len() < 2: segments.len() else: 2).join(".")
+        result.prefixes.add(first)
+        result.topics.add(topic)
+        kind := if tier == "std":
+            "core-library"
+        else if tier == "cli":
+            "tooling"
+        else if (
+            first == "lex"
+            || first == "grammar"
+            || syntax
+            || (syntax_known && patterns.syntax_code.is_match(marker.text))
+        ):
+            "syntax"
+        else if (
+            intrinsic
+            || segments.any(fn(segment): patterns.segment.is_match(*segment))
+            || patterns.intrinsic.is_match(display(marker.text, &patterns.style))
+        ):
+            "intrinsic"
+        else:
+            "semantic"
+        own.add(kind)
+        result.kinds.add(kind)
+    result.tiers.add(tier, markers.len())
+    result.total += markers.len()
+    result.chapters.push(Chapter { name, tier, prefix, rules: markers.len(), kinds: own })
+
+pub fn load!(spec: Path) -> Result[Counts, ToolError] $ FsRead:
+    prefixes := decode::[Map[string, string]](
+        read_text!(spec.join("tools/chapter-prefixes.json")).unwrap_or("{}"),
+    )
+        .map_err(fn(error): ToolError.Host("$error"))?
+    readme := read_text!(spec.join("README.md")).unwrap_or("")
+    # syntax-error is recognized only if the normative diagnostic table names it.
+    diagnostics := DiagnosticPatterns::new()?
+    flow := read_text!(spec.join("lang/06-control-flow.md")).unwrap_or("")
+    known := codes(readme, flow, &diagnostics).contains_key("syntax-error")
+    patterns := Patterns::new()?
+    let mut result = Counts::new()
+    for directory in ["lang", "std", "cli"]:
+        entries := list_dir!(spec.join(directory)).unwrap_or([])
+        names := entries.map(fn(entry): entry.path.file_name().unwrap_or("")).sorted()
+        for name in names:
+            if (
+                !name.ends_with(".md")
+                || name == "README.md"
+                || (directory == "lang" && !patterns.language.is_match(name))
+            ):
+                continue
+            path := "$directory/$name"
+            add(
+                &mut result,
+                path,
+                prefixes.get(path).unwrap_or("-"),
+                read_text!(spec.join(path)).unwrap_or(""),
+                &patterns,
+                known,
+            )
+    .Ok(result)
+
+fn width(text: string) -> usize:
+    # Preserve JS table widths. std.text padding counts Unicode scalars,
+    # so it cannot substitute for UTF-16 widths when a name contains emoji.
+    text.chars()
+        .map(fn(character):
+            (if character.to_u32() > 65535: 2 else: 1)
+        )
+        .sum()
+
+fn table(header: List[string], rows: List[List[string]], numeric_from: usize) -> List[string]:
+    let mut widths = header.map(fn(cell): width(*cell))
+    for row in rows:
+        for at in 0..header.len():
+            size := width(row[at])
+            if size > widths[at]:
+                widths[at] = size
+    let mut output: List[string] = []
+    for index in 0..=rows.len():
+        row := if index == 0: header else: rows[index - 1]
+        let mut cells: List[string] = []
+        for at in 0..header.len():
+            padding := " ".repeat(widths[at] - width(row[at]))
+            cells.push(
+                if index > 0 && at >= numeric_from: padding + row[at] else: row[at] + padding
+            )
+        output.push(cells.join("  ").trim_end())
+        if index == 0:
+            output.push(widths.map(fn(size): "-".repeat(*size)).join("  "))
+    output
+
+pub fn report(result: Counts, view: string = "chapter") -> string:
+    let mut out: List[string] = []
+    if view == "prefix" || view == "topic":
+        source := if view == "prefix": result.prefixes else: result.topics
+        rows := source.values.entries()
+            .sorted_by_key(fn(entry): entry._0)
+            .map(fn(entry): [entry._0, "${entry._1}"])
+        out.extend(table([if view == "prefix": "Prefix" else: "Topic", "Rules"], rows, 1))
+    else if view == "kind":
+        out.push("Kind is a heuristic guess (tools/src/spec_counts.hd, add), not a classification.")
+        out.push("")
+        header := ["Chapter", "Rules", KINDS.map(fn(kind): "$kind (heuristic)")...]
+        rows := result.chapters.map(fn(row):
+            [row.name, "${row.rules}", KINDS.map(fn(kind): "${row.kinds.values[*kind]}")...]
+        )
+        out.extend(table(header, rows, 1))
+        out.push("")
+        out.extend(
+            table(
+                ["Kind (heuristic)", "Rules"],
+                KINDS.map(fn(kind): [*kind, "${result.kinds.values[*kind]}"]),
+                1,
+            )
+        )
+    else:
+        out.extend(
+            table(
+                ["Chapter", "Tier", "Prefix", "Rules"],
+                result.chapters.map(fn(row): [row.name, row.tier, row.prefix, "${row.rules}"]),
+                3,
+            )
+        )
+    out.push("")
+    out.push("Language tier: ${result.tiers.values["language"]}")
+    out.push("Stdlib tier: ${result.tiers.values["std"]}")
+    out.push("CLI tier: ${result.tiers.values["cli"]}")
+    out.push("Total: ${result.total}")
+    out.join("\n") + "\n"
+
+tests:
+    it("counts heading context preserves cross-heading phrases without rescanning ancestors"):
+        patterns := Patterns::new().expect("patterns")
+        for titles in [["known", "by", "name"], ["lang", "item"], ["", "PRELUDE"]]:
+            let parent: Heading? = .None
+            for title in titles:
+                parent = .Some(heading(1, title, parent, &patterns))
+            assert(parent.expect("heading").intrinsic)
+        for size in [100, 1000]:
+            parent := heading(1, "z".repeat(size) + "prelude", .None, &patterns)
+            assert(!parent.intrinsic)
+            assert(parent.tail.len() <= 14)
+            for _repeat in 0..size:
+                child := heading(2, "ordinary", .Some(parent), &patterns)
+                assert(!child.intrinsic)
+                assert(child.tail.len() <= 14)
+
+    it("counts headings use ASCII case folding and respect diagnostic membership"):
+        patterns := Patterns::new().expect("patterns")
+        let mut result = Counts::new()
+        add(
+            &mut result,
+            "lang/04-types.md",
+            "types",
+            "# ſyntax\n\nr[types.normal] Plain.\n\nr[types.code] `syntax-error`.\n\n## SYNTAX\n\nr[types.upper] Plain.\n",
+            &patterns,
+            false,
+        )
+        assert_equal(result.kinds.values["syntax"], 1)
+        assert_equal(result.kinds.values["semantic"], 2)
+
+    it("counts preserve tier precedence, heading scope, inline code and first-key order"):
+        patterns := Patterns::new().expect("patterns")
+        let mut result = Counts::new()
+        add(
+            &mut result,
+            "lang/04-types.md",
+            "types",
+            "# Types\n\nr[types.normal] Plain.\n\n## Syntax\n\nr[types.syntax] Plain.\n\n## Prelude\n\nr[types.intrinsic] Plain.\n\n## Values\n\nr[types.text] The **lang item** applies.\n\nr[types.link] [Ordinary](intrinsic) text.\n\nr[types.code] A `syntax-error` occurs.\n",
+            &patterns,
+        )
+        add(
+            &mut result,
+            "std/text.md",
+            "std-text",
+            "r[std-text.syntax] `syntax-error`.\n",
+            &patterns,
+        )
+        add(&mut result, "cli/command-line.md", "cli", "r[cli.syntax] `syntax-error`.\n", &patterns)
+        assert_equal(result.total, 8)
+        assert_equal(result.kinds.values["syntax"], 2)
+        assert_equal(result.kinds.values["intrinsic"], 2)
+        assert_equal(result.kinds.values["semantic"], 2)
+        assert_equal(result.kinds.values["core-library"], 1)
+        assert_equal(result.kinds.values["tooling"], 1)
+        assert_equal(result.prefixes.order, ["types", "std-text", "cli"])
+        assert_equal(result.tiers.values["language"], 6)
+
+    it("counts tables align UTF-16 widths and keep numeric columns right aligned"):
+        assert_equal(
+            table(["Name", "N"], [["😀", "12"], ["abcde", "1"]], 1),
+            ["Name   N", "-----  --", "😀     12", "abcde   1"],
+        )
