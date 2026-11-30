@@ -72,10 +72,6 @@ enum Layout {
     /// (0), `(key, value)` pairs in an `extra` range (1), or a context
     /// value (2).
     Call,
-    /// A dynamic call's record: method, type arguments, evidence count,
-    /// evidence operands, arguments, then the same three provider words as
-    /// [`Layout::Call`].
-    DynCall,
     /// A record of `(key, value)` pairs.
     Pairs(Word),
     /// A switch's record: `(key, Block)` cases, then a default or `NONE`.
@@ -88,10 +84,11 @@ enum Layout {
 /// The layout of each tag, by its number, made at compile time as LLVM's
 /// `TableGen` makes its operand tables: [`slots`] runs per instruction in
 /// every pass, so it reads the table rather than matching the tag again.
-const LAYOUTS: [[Layout; 2]; Tag::ALL.len()] = {
-    let mut out = [[L::Opaque; 2]; Tag::ALL.len()];
+/// cost: O(catalog entries) at compile time; O(1) lookup per instruction.
+const LAYOUTS: [[Layout; 2]; Tag::TABLE_LEN] = {
+    let mut out = [[L::Opaque; 2]; Tag::TABLE_LEN];
     let mut k = 0;
-    while k < out.len() {
+    while k < Tag::ALL.len() {
         let tag = Tag::ALL[k];
         let ops = [tag.operands().0, tag.operands().1];
         let mut plain = [L::Opaque; 2];
@@ -120,12 +117,12 @@ const LAYOUTS: [[Layout; 2]; Tag::ALL.len()] = {
             Tag::Call | Tag::Await | Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall => {
                 [a, L::Call]
             }
-            Tag::CallDyn => [a, L::DynCall],
+
             Tag::NewStruct | Tag::NewVariant | Tag::NewMap | Tag::NewList => [a, L::Each(consume)],
             Tag::NewTuple => [L::One(consume), L::Each(consume)],
             Tag::CopyStruct => [a, L::Pairs(consume)],
             Tag::With | Tag::ContextNew => [L::Pairs(Word::Provider), b],
-            Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => [a, L::Cases],
+            Tag::SwitchTag | Tag::SwitchInt => [a, L::Cases],
             Tag::Intrinsic => [a, L::Stored],
             // A defer suite and Hook instruction sit in metadata words.
             Tag::Defer => [L::One(Word::Block), b],
@@ -139,8 +136,8 @@ const LAYOUTS: [[Layout; 2]; Tag::ALL.len()] = {
 
 /// Whether [`slots`] can give an instruction of each tag a
 /// [`Word::Block`], by tag number: no override in [`slots`] makes one.
-pub(crate) const RUNS_BLOCKS: [bool; Tag::ALL.len()] = {
-    let mut out = [false; Tag::ALL.len()];
+pub(crate) const RUNS_BLOCKS: [bool; Tag::TABLE_LEN] = {
+    let mut out = [false; Tag::TABLE_LEN];
     let mut k = 0;
     while k < out.len() {
         let [a, b] = LAYOUTS[k];
@@ -214,16 +211,9 @@ pub fn slots(b: &Body, i: usize, mut f: impl FnMut(Loc, u32, Word)) {
                     put(rec + x, Word::Value(role));
                 }
             }
-            L::DynCall | L::Call => {
-                let head = if layouts[k] == L::DynCall {
-                    let evidence = at(rec + 2).min(n.saturating_sub(6));
-                    (0..evidence).for_each(|x| put(rec + 3 + x, Word::Value(Role::Lend)));
-                    3 + evidence
-                } else {
-                    0
-                };
+            L::Call => {
                 let args = super::u32_of(b.call_args(i).len());
-                (0..args).for_each(|x| put(rec + head + x, Word::Value(Role::Arg(x))));
+                (0..args).for_each(|x| put(rec + x, Word::Value(Role::Arg(x))));
                 if let Some(p) = b.call_footer(i) {
                     let p = super::u32_of(p);
                     match b.call_providers(i) {
@@ -275,38 +265,5 @@ pub(super) fn place_words(b: &Body, at: u32, mut f: impl FnMut(u32, Loc)) {
         } else {
             x += 1;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use hd_base::DefId;
-    use hd_types::Ty;
-
-    use super::{Role, Word, slots};
-    use crate::ir::{Body, BodyKind, Tag};
-
-    #[test]
-    fn dynamic_call_exposes_evidence_arguments_and_providers() {
-        let mut body = Body::new(DefId::from_raw(1), BodyKind::Fn);
-        // `[method, type arguments, evidence count, evidence, arguments...,
-        // provider kind, provider value, provider length]`.
-        body.extra = vec![9, 10, 20, 1, 2, 3, 4, 2, 5, 0];
-        body.tags.push(Tag::CallDyn);
-        body.data.push([1, 0]);
-        body.ty.push(Ty::VOID);
-        body.syn.push(hd_base::NodeIdx::NONE);
-        let mut found = Vec::new();
-        slots(&body, 0, |_, value, word| found.push((value, word)));
-        assert_eq!(
-            found,
-            [
-                (1, Word::Value(Role::Lend)),
-                (2, Word::Value(Role::Lend)),
-                (3, Word::Value(Role::Arg(0))),
-                (4, Word::Value(Role::Arg(1))),
-                (5, Word::Provider),
-            ]
-        );
     }
 }

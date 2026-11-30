@@ -301,8 +301,6 @@ impl Lists<'_> {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
             | Tag::Guard
             | Tag::ToArm
             | Tag::NewStruct
@@ -324,7 +322,7 @@ impl Lists<'_> {
             }),
             // A callee whose write summary says it writes nothing its
             // caller reaches (#2374). A `dyn` or function value call is
-            // `CallDyn` or `CallValue`: any code may run.
+            // A function-value call can run any code.
             Tag::Call => {
                 let s = u32_of(i);
                 !(self.calls_panic(s) || self.intrinsic(s).is_some_and(|n| PURE.contains(&&*n)))

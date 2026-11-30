@@ -82,7 +82,7 @@ fn operand_blocks(b: &Body, i: u32) -> Vec<u32> {
         Tag::If | Tag::Match => rec(bw),
         Tag::Loop => vec![a],
         Tag::Scope | Tag::Guard => [vec![a], rec(bw)].concat(),
-        Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => {
+        Tag::SwitchTag | Tag::SwitchInt => {
             let record = rec(bw);
             let mut blocks: Vec<_> = record.iter().skip(1).step_by(2).copied().collect();
             blocks.extend(record.last().copied());

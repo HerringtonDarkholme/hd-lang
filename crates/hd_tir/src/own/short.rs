@@ -708,8 +708,6 @@ impl Pass<'_> {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
             | Tag::ToArm
             | Tag::Unreachable => true,
             Tag::Read => self.b.data[k][1] != ReadMode::Move as u32 || !on_path(p.root),

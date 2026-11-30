@@ -453,8 +453,6 @@ fn lending_tag(tag: Tag) -> bool {
             | Tag::Match
             | Tag::SwitchTag
             | Tag::SwitchInt
-            | Tag::SwitchChar
-            | Tag::SwitchStr
     )
 }
 

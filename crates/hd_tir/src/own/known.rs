@@ -291,7 +291,7 @@ fn arm_blocks(b: &Body, branch: usize) -> Option<impl Iterator<Item = u32> + '_>
     let (start, step, with_default) = match tag {
         Tag::If => (0, 1, false),
         Tag::Match => (1, 1, false),
-        Tag::SwitchTag | Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr => (1, 2, true),
+        Tag::SwitchTag | Tag::SwitchInt => (1, 2, true),
         _ => return None,
     };
     let row = b.record(b.data[branch][1]);

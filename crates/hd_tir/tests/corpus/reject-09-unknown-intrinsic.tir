@@ -4,4 +4,4 @@ labels
 caps
 modes
 extra 0
-%0 = CallHost 0 0 : 4 @-
+%0 = Intrinsic 4294967295 0 : 4 @-

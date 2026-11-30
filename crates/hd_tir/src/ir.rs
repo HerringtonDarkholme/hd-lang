@@ -69,14 +69,27 @@ impl Ref {
 }
 
 macro_rules! tags {
-    ($( $tag:ident : $a:ident, $b:ident ;)*) => {
+    ($( $tag:ident = $code:literal : $a:ident, $b:ident ;)*) => {
         /// The instruction catalog (§4.13.11, "Instruction Catalog").
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
-        pub enum Tag { $($tag,)* }
+        pub enum Tag { $($tag = $code,)* }
 
         impl Tag {
             pub const ALL: &'static [Tag] = &[$(Tag::$tag,)*];
+            // Explicit codes follow LLVM's Instruction.def: removing an
+            // operation does not renumber a live operation's wire encoding.
+            const TABLE_LEN: usize = {
+                let mut end = 0;
+                $(if $code >= end { end = $code + 1; })*
+                end
+            };
+            pub(crate) const fn from_u32(code: u32) -> Option<Self> {
+                match code {
+                    $($code => Some(Self::$tag),)*
+                    _ => None,
+                }
+            }
             #[must_use]
             pub const fn name(self) -> &'static str {
                 match self { $(Tag::$tag => stringify!($tag),)* }
@@ -114,87 +127,82 @@ pub enum Op {
 
 tags! {
     // values: a local or a top-level binding is read with `Read`
-    ItemRef: Meta, Record;
-    ProviderGet: Meta, None;
-    Hole: Meta, None;
-    Poison: None, None;
+    ItemRef = 0: Meta, Record;
+    ProviderGet = 1: Meta, None;
+    Hole = 2: Meta, None;
+    Poison = 3: None, None;
     // operators and calls
-    Prim: Meta, Values;
-    And: Value, Block;
-    Or: Value, Block;
-    Call: Record, Values;
-    CallValue: Value, Values;
-    CallDyn: Value, Record;
-    Is: Value, Value;
-    CallHost: Meta, Values;
-    Intrinsic: Meta, Record;
-    DefaultCall: Record, Values;
-    Coerce: Value, Record;
+    Prim = 4: Meta, Values;
+    And = 5: Value, Block;
+    Or = 6: Value, Block;
+    Call = 7: Record, Values;
+    CallValue = 8: Value, Values;
+    Is = 10: Value, Value;
+    Intrinsic = 12: Meta, Record;
+    DefaultCall = 13: Record, Values;
+    Coerce = 14: Value, Record;
     // suspension and hooks
-    Await: Record, Values;
-    AwaitValue: Value, Values;
-    AwaitAll: None, Values;
-    AwaitRace: Value, None;
-    Hook: Meta, Meta;
+    Await = 15: Record, Values;
+    AwaitValue = 16: Value, Values;
+    AwaitAll = 17: None, Values;
+    AwaitRace = 18: Value, None;
+    Hook = 19: Meta, Meta;
     // data and closures
-    NewStruct: None, Values;
-    CopyStruct: Value, Record;
-    NewVariant: Meta, Values;
-    NewTuple: Value, Values;
-    NewList: Record, Record;
-    NewMap: None, Values;
-    Closure: Meta, Record;
+    NewStruct = 20: None, Values;
+    CopyStruct = 21: Value, Record;
+    NewVariant = 22: Meta, Values;
+    NewTuple = 23: Value, Values;
+    NewList = 24: Record, Record;
+    NewMap = 25: None, Values;
+    Closure = 26: Meta, Record;
     // references (`crates/hd_tir/DESIGN.md` §4.13.11, "References"): a
     // reference converted to a trait value reference, which its block
     // builds, and a reference's identity
-    RefDyn: Block, None;
-    RefIdentity: Value, None;
+    RefDyn = 27: Block, None;
+    RefIdentity = 28: Value, None;
     // places (`crates/hd_tir/DESIGN.md` §4.13.11, "Places"): a is a place
     // word
-    Read: Place, Meta;
-    Store: Place, Value;
-    Ref: Place, Meta;
+    Read = 29: Place, Meta;
+    Store = 30: Place, Value;
+    Ref = 31: Place, Meta;
     // ownership (`docs/compiler/tir-v2.md`, "Ownership statements"): the
     // ownership passes write these after decoding, never the checker; a
     // is a place word. `FlagSet` and `FlagClear` set and clear the drop
     // flag local in b of the move path in a (`own::drop_flags`). `Box`
     // makes local a's cell where its scope starts, b a [`box_word`].
-    Drop: Place, None;
-    IsUnique: Place, Meta;
-    FlagSet: Place, Meta;
-    FlagClear: Place, Meta;
-    Box: Meta, Meta;
+    Drop = 32: Place, None;
+    IsUnique = 33: Place, Meta;
+    FlagSet = 34: Place, Meta;
+    FlagClear = 35: Place, Meta;
+    Box = 36: Meta, Meta;
     // providers
-    With: Record, Block;
-    ContextNew: Record, None;
-    ContextFor: Meta, None;
+    With = 37: Record, Block;
+    ContextNew = 38: Record, None;
     // control flow and cleanup
-    Block: Record, Value;
-    Scope: Block, Blocks;
-    Defer: Meta, None;
-    If: Value, Blocks;
-    Loop: Block, Block;
-    Break: Label, Value;
-    Continue: Label, None;
-    Return: Value, Meta;
-    Unreachable: None, None;
+    Block = 40: Record, Value;
+    Scope = 41: Block, Blocks;
+    Defer = 42: Meta, None;
+    If = 43: Value, Blocks;
+    Loop = 44: Block, Block;
+    Break = 45: Label, Value;
+    Continue = 46: Label, None;
+    Return = 47: Value, Meta;
+    Unreachable = 48: None, None;
     // matching
-    Match: Value, Blocks;
-    SwitchTag: Value, Record;
-    SwitchInt: Value, Record;
-    SwitchChar: Value, Record;
-    SwitchStr: Value, Record;
-    Guard: Block, Blocks;
-    ToArm: Meta, None;
+    Match = 49: Value, Blocks;
+    SwitchTag = 50: Value, Record;
+    SwitchInt = 51: Value, Record;
+    Guard = 54: Block, Blocks;
+    ToArm = 55: Meta, None;
     // ownership: a pointer loan's end, at the last use of a reference that
-    // counts nothing; a is the holder's place word. Append ownership tags
-    // so that existing tags keep their numeric encodings.
-    LoanEnd: Place, None;
+    // counts nothing; a is the holder's place word. The compiler build key
+    // keeps the cached encoding paired with its instruction catalog.
+    LoanEnd = 56: Place, None;
     // Counts: target instruction identity plus one shared descriptor.
-    Retain: Inst, Record;
-    Release: Inst, Record;
+    Retain = 57: Inst, Record;
+    Release = 58: Inst, Record;
     // A deferred operation's uniqueness action, with the same descriptor.
-    MakeUnique: Inst, Record;
+    MakeUnique = 59: Inst, Record;
     // Run-time pointer loans (`docs/compiler/ownership.md`, "Pointer
     // Loans"), which the checker places from its lifetime regions:
     // `LoanBegin` takes the loans of site a (a `Ref` or a lent argument),
@@ -202,13 +210,13 @@ tags! {
     // as a use; b a [`loan_word`];
     // `LoanClose` ends the loans of the `LoanBegin` a names, after the
     // last use of every value and local whose region holds them.
-    LoanBegin: Inst, Meta;
-    LoanClose: Inst, None;
+    LoanBegin = 60: Inst, Meta;
+    LoanClose = 61: Inst, None;
     // `OwnLoans` uses the own-loan counter local its place a names
     // ([`loan_word::COUNTER_SHIFT`]) where a loan through its pointer
     // begins or closes or an access through it is checked, so the passes
     // keep the counter, and a suspending body's frame, until then.
-    OwnLoans: Place, None;
+    OwnLoans = 62: Place, None;
 }
 
 /// The kind word of a `LoanBegin`.
@@ -1304,34 +1312,17 @@ impl Body {
                 })
     }
 
-    /// The explicit arguments of any call form. Dynamic calls retain their
-    /// method/type/evidence header; host calls have no provider footer.
+    /// The explicit arguments of any call form, before its provider footer.
     /// Noncalls and empty argument records have no arguments.
     #[must_use]
     pub fn call_args(&self, i: usize) -> &[u32] {
-        let Some(&tag) = self.tags.get(i) else {
-            return &[];
-        };
-        if tag == Tag::CallHost {
-            return self.record(self.data[i][1]);
-        }
         let Some(footer) = self.call_footer(i) else {
             return &[];
         };
         let start = self.data[i][1] as usize + 1;
         // call_footer validated the complete record and its three-word
         // footer, so this prefix is in bounds even for malformed headers.
-        let record = &self.extra[start..footer];
-        if tag == Tag::CallDyn {
-            // Split before indexing evidence: no header-length addition can
-            // overflow on malformed records, including on a 32-bit host.
-            let Some((&evidence, tail)) = record.get(2..).and_then(|r| r.split_first()) else {
-                return &[];
-            };
-            tail.get(evidence as usize..).unwrap_or(&[])
-        } else {
-            record
-        }
+        &self.extra[start..footer]
     }
 
     /// The provider footer of any call form; noncalls and empty records
@@ -1367,12 +1358,7 @@ impl Body {
     pub(crate) fn call_footer(&self, i: usize) -> Option<usize> {
         if !matches!(
             self.tags.get(i)?,
-            Tag::Call
-                | Tag::Await
-                | Tag::CallValue
-                | Tag::AwaitValue
-                | Tag::DefaultCall
-                | Tag::CallDyn
+            Tag::Call | Tag::Await | Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall
         ) {
             return None;
         }
@@ -1643,12 +1629,7 @@ impl Body {
         for _ in 0..BUDGET {
             let i = Ref(head).as_inst()?.0 as usize;
             match *self.tags.get(i)? {
-                Tag::If
-                | Tag::Match
-                | Tag::SwitchTag
-                | Tag::SwitchInt
-                | Tag::SwitchChar
-                | Tag::SwitchStr => {
+                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt => {
                     found = true;
                     break;
                 }
@@ -1689,12 +1670,7 @@ impl Body {
                         return None;
                     }
                 }
-                Tag::If
-                | Tag::Match
-                | Tag::SwitchTag
-                | Tag::SwitchInt
-                | Tag::SwitchChar
-                | Tag::SwitchStr => {
+                Tag::If | Tag::Match | Tag::SwitchTag | Tag::SwitchInt => {
                     // The schema visits every arm. Bound its record before
                     // visiting it, so a wide switch cannot multiply scans.
                     if self.record(self.data[i][1]).len() > BUDGET {
@@ -2196,8 +2172,7 @@ impl TirBuilder {
         self.record(words)
     }
 
-    /// The common argument/footer record of a call. A dynamic call embeds
-    /// its contents after its method, type arguments and evidence header.
+    /// The common argument/footer record of a call.
     pub fn call_args_record(&mut self, args: &[Ref], prov: Providers) -> u32 {
         let mut words = Self::refs(args);
         words.extend(match prov {
@@ -2209,7 +2184,7 @@ impl TirBuilder {
     }
 
     /// A record of values or blocks in `extra` (the `Values`/`Blocks`
-    /// operand of `If`, `CallHost` and others).
+    /// operand of `If` and others).
     pub fn refs_record(&mut self, refs: &[Ref]) -> u32 {
         let words: Vec<u32> = refs.iter().map(|r| r.0).collect();
         self.record(&words)
@@ -2684,12 +2659,12 @@ impl VerifyError {
 
 /// Invariants this verifier checks, some in part (`crates/hd_tir/DESIGN.md`
 /// §4.13.11, "Implementation differs"). The raw corpus supplies independent
-/// facts for 8, 11, 13 and 17; the checker constructs those relationships.
+/// facts for 8, 11 and 13; the checker constructs those relationships.
 /// 3's `Hole` and `Poison` half needs the module's errors ([`poison_sites`]),
 /// and 23 holds after ownership ([`verify_owned`]) where 22 holds before;
 /// 24 holds on an instance body, which [`verify_owned`] checks too.
 pub const CHECKED_INVARIANTS: &[u8] = &[
-    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 17, 20, 21, 22, 23, 24,
+    1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24,
 ];
 
 /// Verifies a checked body, including record rules that need no external facts.
@@ -2708,13 +2683,10 @@ pub fn verify_checked(b: &Body) -> Vec<VerifyError> {
             });
         };
         match tag {
-            Tag::CallHost => err(9, "a host call in a TIR body".into()),
             Tag::Intrinsic if IntrinsicOp::from_u32(a).is_none() => {
                 err(9, format!("unknown intrinsic {a}"));
             }
-            Tag::SwitchInt | Tag::SwitchChar | Tag::SwitchStr
-                if b.record(w).last().is_none_or(|d| *d == NONE) =>
-            {
+            Tag::SwitchInt if b.record(w).last().is_none_or(|d| *d == NONE) => {
                 err(11, format!("{} without a default", tag.name()));
             }
             _ => {}
@@ -2819,7 +2791,7 @@ pub fn inst_record_type_words(b: &Body, i: usize, f: &mut dyn FnMut(usize, TypeW
             }
         }
         Tag::ItemRef => f(w as usize + 1, TypeWord::List),
-        Tag::CallDyn => f(w as usize + 2, TypeWord::List),
+
         Tag::DefaultCall => f(a as usize + 2, TypeWord::List),
         Tag::Closure if b.is_instantiation(i) => {
             f(w as usize + 4, TypeWord::List);
@@ -2989,12 +2961,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
         }
         let call = matches!(
             tag,
-            Tag::Call
-                | Tag::Await
-                | Tag::CallValue
-                | Tag::AwaitValue
-                | Tag::DefaultCall
-                | Tag::CallDyn
+            Tag::Call | Tag::Await | Tag::CallValue | Tag::AwaitValue | Tag::DefaultCall
         );
         for (word, op) in [(a, tag.operands().0), (w, tag.operands().1)] {
             match op {
@@ -3062,15 +3029,6 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                         };
                         if !valid {
                             errs.push(err(8, "malformed call provider footer".into()));
-                        }
-                        if tag == Tag::CallDyn {
-                            let start = w as usize + 1;
-                            if b.extra
-                                .get(start + 2)
-                                .is_none_or(|&count| start + 3 + count as usize > at)
-                            {
-                                errs.push(err(17, "malformed dynamic call header".into()));
-                            }
                         }
                     }
                     None => errs.push(err(8, "missing call provider footer".into())),
@@ -3834,8 +3792,7 @@ mod tests {
     }
 
     /// The checker's facts for the context checks: enum type 77 has three
-    /// variants, builtin impl 3 answers trait 50, method 60 has two
-    /// bounds, item 70's row has one key, and item 71's row has two.
+    /// variants, builtin impl 3 answers trait 50, item 70's row has one key, and item 71's row has two.
     struct Facts;
 
     impl VerifyCx for Facts {
@@ -3845,9 +3802,7 @@ mod tests {
         fn builtin_trait(&self, index: u32) -> Option<DefId> {
             (index == 3).then_some(DefId::from_raw(50))
         }
-        fn method_bounds(&self, method: DefId) -> Option<u32> {
-            (method == DefId::from_raw(60)).then_some(2)
-        }
+
         fn row_keys(&self, callee: &Callee) -> Option<u32> {
             match callee {
                 Callee::Item { def, .. } if *def == DefId::from_raw(70) => Some(1),
@@ -3902,7 +3857,6 @@ mod tests {
             [u32::try_from(b.len() - 1).expect("i")]
         );
         // 9: no host call in TIR, and only known intrinsics.
-        assert_eq!(context_findings(Tag::CallHost, 0, Some(&[])), [9]);
         assert_eq!(context_findings(Tag::Intrinsic, 9999, Some(&[])), [9]);
         assert!(context_findings(Tag::Intrinsic, 0, Some(&[])).is_empty());
         // 11: a tag switch without a default covers every variant; the
@@ -3959,12 +3913,6 @@ mod tests {
         assert_eq!(builtin(50, 4), 0);
         assert_eq!(builtin(51, 4), 1);
         assert_eq!(builtin(51, 0), 0, "no impl named");
-        // 17: one evidence operand per method-level bound.
-        assert_eq!(
-            context_findings(Tag::CallDyn, k(0), Some(&[60, 0, 1])),
-            [17]
-        );
-        assert!(context_findings(Tag::CallDyn, k(0), Some(&[60, 0, 2])).is_empty());
     }
 
     #[test]
@@ -4784,7 +4732,12 @@ mod tests {
         let root = b.close_block(blk, Some(one), Ty::I32, NodeIdx::NONE);
         let body = b.finish(root, &[]).expect("ok");
         assert_eq!(body.len(), 1);
-        assert_eq!(Tag::ALL.len(), 63);
+        assert_eq!(Tag::ALL.len(), 58);
+        assert!(
+            [9, 11, 39, 52, 53, u32::MAX]
+                .into_iter()
+                .all(|n| Tag::from_u32(n).is_none())
+        );
         assert_eq!(Tag::Release as usize, 58);
         assert_eq!(Tag::MakeUnique as usize, 59);
         assert_eq!(
@@ -4794,7 +4747,8 @@ mod tests {
         assert!(
             Tag::ALL
                 .iter()
-                .all(|t| Tag::from_name(t.name()) == Some(*t))
+                .all(|t| Tag::from_name(t.name()) == Some(*t)
+                    && Tag::from_u32(*t as u32) == Some(*t))
         );
     }
 }

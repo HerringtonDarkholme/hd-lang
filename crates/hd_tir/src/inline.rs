@@ -144,7 +144,6 @@ pub fn copyable(c: &Body) -> bool {
                 | Tag::Hook
                 | Tag::Defer
                 | Tag::Closure
-                | Tag::ContextFor
                 | Tag::ContextNew
                 | Tag::Hole
                 | Tag::Poison
@@ -190,8 +189,6 @@ pub fn inlinable(c: &Body, limit: usize) -> bool {
             tag,
             Tag::Call
                 | Tag::CallValue
-                | Tag::CallDyn
-                | Tag::CallHost
                 | Tag::DefaultCall
                 | Tag::Await
                 | Tag::AwaitValue
@@ -224,8 +221,6 @@ pub fn leaf(c: &Body) -> bool {
             t,
             Tag::Call
                 | Tag::CallValue
-                | Tag::CallDyn
-                | Tag::CallHost
                 | Tag::DefaultCall
                 | Tag::Await
                 | Tag::AwaitValue
@@ -1307,7 +1302,7 @@ mod tests {
     }
 
     #[test]
-    fn switches_dynamic_calls_and_host_calls_are_copyable() {
+    fn switches_are_copyable() {
         let make = |tag, data, extra| {
             let mut body = Body::new(DefId::from_raw(1), BodyKind::Fn);
             body.tags = vec![tag, Tag::Block];
@@ -1319,15 +1314,11 @@ mod tests {
             body
         };
         let switch = make(Tag::SwitchInt, [0, 0], vec![1, 1]);
-        let dynamic = make(Tag::CallDyn, [0, 0], vec![6, 10, 20, 0, 0, 0, 0]);
-        let host = make(Tag::CallHost, [0, 0], vec![0]);
         assert!(copyable(&switch));
-        assert!(copyable(&dynamic));
-        assert!(copyable(&host));
     }
 
     #[test]
-    fn copies_switch_dynamic_and_host_callees() {
+    fn copies_switch_callees() {
         let copies = |copy: Body, tag| {
             let mut body = caller();
             inline_call(&mut body, 1, copy).expect("inlines");
@@ -1348,40 +1339,6 @@ mod tests {
         switch.tags[at] = Tag::SwitchInt;
         switch.data[at][1] = cases;
         copies(switch, Tag::SwitchInt);
-
-        let mut dynamic = callee();
-        let record = dynamic.push_record(&[8, 0, 0, Ref::konst(0).0, 0, 0, 0]);
-        dynamic.tags[0] = Tag::CallDyn;
-        dynamic.data[0] = [Ref::konst(0).0, record];
-        copies(dynamic, Tag::CallDyn);
-
-        let mut host = callee();
-        let record = host.push_record(&[Ref::konst(0).0]);
-        host.tags[0] = Tag::CallHost;
-        host.data[0] = [Ref::konst(0).0, record];
-        copies(host, Tag::CallHost);
-    }
-
-    #[test]
-    fn a_dynamic_call_in_the_caller_does_not_block_a_copy() {
-        let mut body = caller();
-        let receiver = body.record(body.data[0][1])[0];
-        let record = u32_of(body.extra.len());
-        body.extra.extend([6, 8, 0, 0, 0, 0, 0]);
-        body.tags[0] = Tag::CallDyn;
-        body.data[0] = [receiver, record];
-        assert_eq!(
-            inline_calls(
-                &mut body,
-                vec![Site {
-                    call: 1,
-                    copy: callee(),
-                    by_value: 0,
-                    by_ref: 0,
-                }]
-            ),
-            Ok(vec![true])
-        );
     }
 
     #[test]

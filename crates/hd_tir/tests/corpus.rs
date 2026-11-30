@@ -20,8 +20,7 @@ mod context {
 use context::{VerifyCx, verify_in};
 
 /// The checker's facts the rejection cases assume: type 77 is an enum of
-/// three variants, builtin impl 3 answers trait 50, method 60 has two
-/// bounds, and item 70's row has one key.
+/// three variants, builtin impl 3 answers trait 50, item 70's row has one key.
 struct CorpusFacts;
 
 impl VerifyCx for CorpusFacts {
@@ -31,9 +30,7 @@ impl VerifyCx for CorpusFacts {
     fn builtin_trait(&self, index: u32) -> Option<DefId> {
         (index == 3).then_some(DefId::from_raw(50))
     }
-    fn method_bounds(&self, method: DefId) -> Option<u32> {
-        (method == DefId::from_raw(60)).then_some(2)
-    }
+
     fn row_keys(&self, callee: &Callee) -> Option<u32> {
         matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(70)).then_some(1)
     }
