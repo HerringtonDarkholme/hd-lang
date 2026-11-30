@@ -1512,6 +1512,7 @@ lang/references/moves/suspending-call-argument-keeps-a-field-list-unchanged.hd	r
 lang/references/moves/struct-field-stored-from-a-parameter-keeps-its-copy.hd	runtime	accept	lang/13-values-and-references.md#copy
 lang/references/moves/a-bang-body-with-no-point-frees-its-cell.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
 lang/references/moves/a-field-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.field
+lang/references/moves/a-new-list-moved-on-one-path-only-is-released-on-the-others.hd	runtime	accept	lang/13-values-and-references.md#r-ref.move.sites
 std/time/clock/a-reference-to-a-captured-copy-outlives-the-closure-that-suspended.hd	runtime	accept	std/time.md#r-std-time.clock.sleep
 lang/data/construction-and-access/copy-update-evaluation-order.hd	runtime	accept	lang/08-data-and-enums.md#copy-update-literals
 lang/data/construction-and-access/copy-update-source-type-mismatch.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.assign.mismatch
@@ -3712,6 +3713,7 @@ std/iter/iterator-adapters/iterator-chain-iterator-arg.hd	type	reject:unsatisfie
 std/iter/iterator-adapters/iterator-flat-map.hd	runtime	accept	std/iter.md#r-std-iter.adapter.flat-map.fn-mut-noncopy
 std/iter/iterator-adapters/iterator-search-count.hd	runtime	accept	std/iter.md#r-std-iter.adapter.stop-early.borrowed
 std/iter/iterator-adapters/all-in-a-short-circuit-operand-captures-a-local.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
+std/iter/iterator-adapters/predicates-in-a-short-circuit-operand-capture-each-place-form.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/iterator-any-callback-row.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.callback-row.more
 lang/modules/prelude/println-console-closed.hd	runtime	panic:explicit-panic	lang/10-modules.md#r-module.console.println-write-error.single
 lang/expressions/postfix-expressions/indexing/list-index-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.arith.checked

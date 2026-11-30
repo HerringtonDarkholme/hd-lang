@@ -1,0 +1,75 @@
+# test: a predicate capturing a local, a field, an element or a reference runs in the right operand of `&&` and `||`
+# Spec std/iter More Adapters: std-iter.adapter.all.fn-mut and .any, in the right operand of `&&` and `||` (expr.logic.short-circuit), whose list moves on one path only.
+# expect-stdout: true true false true true true true true true true true false
+struct Bag:
+    items: List[string]
+
+fn prefixes(found: List[string], skip: bool) -> bool:
+    expected := ["fir", "sec"]
+    skip || expected.iter().enumerate().all(fn(pair): found[pair._0].contains(pair._1))
+
+fn both(found: List[string], go: bool) -> bool:
+    expected := ["first", "second"]
+    (
+        go
+        && expected.iter()
+            .all(fn(word):
+                found.iter().any(fn(item): item == word)
+            )
+    )
+
+fn field(bag: Bag, skip: bool) -> bool:
+    expected := ["first", "second"]
+    skip || expected.iter().all(fn(word): bag.items.contains(word))
+
+fn element(rows: List[List[string]], skip: bool) -> bool:
+    expected := ["first"]
+    skip || expected.iter().all(fn(word): rows[0].contains(word))
+
+fn through(found: &List[string], skip: bool) -> bool:
+    expected := ["first"]
+    skip || expected.iter().all(fn(word): found.contains(word))
+
+# Nested adapters, and a predicate stored in a `let` inside the operand.
+fn lengths(skip: bool) -> bool:
+    expected := ["fir", "sec"]
+    skip || expected.iter().map(fn(word): word.len()).all(fn(n): n == 3)
+
+fn filtered(found: List[string], go: bool) -> bool:
+    expected := ["", "first"]
+    go && expected.iter().filter(fn(word): word.len() > 0).any(fn(word): found.contains(word))
+
+fn stored(found: List[string], skip: bool) -> bool:
+    expected := ["first", "second"]
+    (
+        skip
+        || (if found.len() > 0:
+            test := fn(word: &string) -> bool: found.contains(word)
+            expected.iter().all(test)
+        else:
+            false)
+    )
+
+# A suspending call in the operand.
+fn all_later!(items: List[string], found: List[string]) -> bool:
+    items.iter().all(fn(word): found.contains(word))
+
+fn later!(found: List[string], skip: bool) -> bool:
+    expected := ["first"]
+    skip || all_later!(expected, found)
+
+pub fn main!() -> void $ Console:
+    found := ["first", "second"]
+    a := prefixes(found, false) && prefixes(found, true)
+    b := both(found, true)
+    c := both(found, false)
+    d := field(Bag { items: found }, false)
+    e := element([found], false)
+    f := through(&found, false)
+    g := lengths(false) && lengths(true)
+    h := filtered(found, true)
+    i := stored(found, false) && stored(found, true)
+    j := later!(found, false) && later!(found, true)
+    k := found.len() == 2
+    m := both(["x"], true)
+    println("$a $b $c $d $e $f $g $h $i $j $k $m")

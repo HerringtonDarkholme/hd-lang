@@ -1,3 +1,2 @@
 path	issue	engine	reason
 std/thread/a-ring-a-thread-drops-is-collected-after-the-thread-ends.hd	#2508	@checked	count-audit: 2 blocks leaked: a thread's cycle candidates stay in its own candidate buffer when it ends, so no collection reaches cyclic garbage it dropped
-std/iter/iterator-adapters/all-in-a-short-circuit-operand-captures-a-local.hd	#2517		memory access out of bounds: the list literal moved in the right operand of || is freed again by its Drop at the join, which frees with no null test (drop_word::FRESH)

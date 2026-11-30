@@ -1,0 +1,83 @@
+# test: a new list or map moved on one path only is released on the paths that left it
+# Spec lang/13 ref.move.sites: the binding moves on one path only, so the value it still holds on the others is released once.
+# expect-stdout: true true false true 2 0 2 1 0 true true long 2 true true 1
+enum Pick:
+    First
+    Second
+    Third
+
+fn count(items: List[string]) -> usize:
+    items.len()
+
+fn count_later!(items: List[string]) -> usize:
+    items.len()
+
+fn size(table: Map[string, i32]) -> usize:
+    table.len()
+
+fn checked(items: List[string], limit: usize) -> Result[usize, string]:
+    if items.len() > limit: .Err("long") else: .Ok(items.len())
+
+# The right operand of `||` and `&&` moves the list; the other path drops it.
+fn either(skip: bool) -> bool:
+    words := ["a", "b"]
+    skip || count(words) == 2
+
+fn both(go: bool) -> bool:
+    words := ["a", "b"]
+    go && count(words) == 2
+
+# One arm of an `if` and of a three-arm `match` moves it.
+fn arm(take: bool) -> usize:
+    words := ["a", "b"]
+    if take: count(words) else: 0
+
+fn arms(pick: Pick) -> usize:
+    words := ["a", "b"]
+    match pick:
+        .First => count(words)
+        .Second => 1
+        .Third => 0
+
+# A `?` inside the operand leaves with the list moved.
+fn early(skip: bool, limit: usize) -> Result[bool, string]:
+    words := ["a", "b"]
+    .Ok(skip || checked(words, limit)? == 2)
+
+# A suspending call in the operand, a map, and a list made each round.
+fn later!(skip: bool) -> bool:
+    words := ["a", "b"]
+    skip || count_later!(words) == 2
+
+fn sized(skip: bool) -> bool:
+    table := { "a": 1 }
+    skip || size(table) == 1
+
+fn rounds(n: i32) -> usize:
+    let mut total: usize = 0
+    for i in 0..n:
+        words := ["a", "b"]
+        if i % 2 == 0 || count(words) == 2:
+            total += 1
+    total
+
+pub fn main!() -> void $ Console:
+    a := either(false)
+    b := either(true)
+    c := both(false)
+    d := both(true)
+    e := arm(true)
+    f := arm(false)
+    g := arms(.First)
+    h := arms(.Second)
+    i := arms(.Third)
+    j := early(true, 0).unwrap_or(false)
+    k := early(false, 2).unwrap_or(false)
+    m := match early(false, 1):
+        .Ok(_) => "short"
+        .Err(why) => why
+    n := rounds(2)
+    o := later!(false) && later!(true)
+    p := sized(false) && sized(true)
+    q := count(["x"])
+    println("$a $b $c $d $e $f $g $h $i $j $k $m $n $o $p $q")

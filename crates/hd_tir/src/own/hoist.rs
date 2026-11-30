@@ -94,6 +94,7 @@ use std::ops::Range;
 use hd_base::SliceSort as _;
 use hd_types::Ty;
 
+use super::flow::{BitArena, Flow, Forward, Suites, forward};
 use super::splice;
 use super::{Operand, OwnCx, Role, fill, operands};
 use crate::ir::{
@@ -1098,6 +1099,128 @@ pub(crate) fn fresh_buffers(b: &Body, cx: &dyn OwnCx) -> Vec<u8> {
         }
     }
     level
+}
+
+/// Marks `drop_word::FRESH` each `Drop` of all of an [`OWNED`] buffer
+/// that holds it on every path reaching the drop, so it frees with no null
+/// test. A drop at a join that a path reaches with the place empty (moved
+/// on one arm or one operand of `&&` and `||`, dropped, or never stored)
+/// keeps the tested release, which reads the zero a move leaves (#2517).
+/// This is rustc's `ElaborateDrops` split over `MaybeUninitializedPlaces`:
+/// a static drop where the place is surely held, a conditional one
+/// elsewhere, the null test being hd's drop flag. Known-null's forward
+/// walk per sub-body, one bit per buffer such a drop names: O(N × W) per
+/// round for N instructions and W words of bits, a loop running to its
+/// fixed point as there, the bits only growing; nothing without such a
+/// drop.
+pub(crate) fn mark_fresh_drops(b: &mut Body, cx: &dyn OwnCx, topo: &Topology) {
+    let fresh = fresh_buffers(b, cx);
+    let n = b.len();
+    let drops: Vec<usize> = (0..n)
+        .filter(|&i| b.tags[i] == Tag::Drop && fresh_level(b, &fresh, b.data[i][0]) == OWNED)
+        .collect();
+    if drops.is_empty() {
+        return;
+    }
+    let locals = b.local_ty.len();
+    let mut walk = MaybeEmpty {
+        locals,
+        bit: vec![NONE; locals + n],
+        unsure: vec![false; n],
+    };
+    let mut bits = 0;
+    for &i in &drops {
+        let k = walk.key(b.view(b.data[i][0]).root);
+        if walk.bit[k] == NONE {
+            walk.bit[k] = bits;
+            bits += 1;
+        }
+    }
+    let mut s = Flow::default();
+    s.arena.words = (bits as usize).div_ceil(64);
+    for &root in &b.sub_root {
+        // A local holds nothing before its first store; a value nothing
+        // before it is made.
+        let st = s.arena.alloc(None);
+        s.arena.row_mut(st).fill(!0);
+        forward(b, topo, &mut s, &mut walk, root, st);
+        s.arena.free(st);
+    }
+    for i in drops {
+        if !walk.unsure[i] {
+            b.data[i][1] |= crate::ir::drop_word::FRESH;
+        }
+    }
+}
+
+/// [`mark_fresh_drops`]' walk: per buffer, whether a path reaches the
+/// point with its place empty; per `Drop`, whether one reached it so.
+struct MaybeEmpty {
+    locals: usize,
+    /// Per local, then per value: its bit, or `NONE`.
+    bit: Vec<u32>,
+    unsure: Vec<bool>,
+}
+
+impl MaybeEmpty {
+    fn key(&self, root: Root) -> usize {
+        match root {
+            Root::Local(l) => l as usize,
+            Root::Value(v) => self.locals + v as usize,
+            _ => usize::MAX,
+        }
+    }
+
+    fn bit_of(&self, root: Root) -> u32 {
+        self.bit.get(self.key(root)).copied().unwrap_or(NONE)
+    }
+}
+
+impl Forward for MaybeEmpty {
+    const SUITES: Suites = Suites::FromEnd { union: true };
+    const ALL_ROUNDS: bool = true;
+
+    fn stmt(&mut self, b: &Body, x: u32, s: &mut BitArena, st: usize) {
+        let i = x as usize;
+        let tag = b.tags[i];
+        if matches!(
+            tag,
+            Tag::Read | Tag::Store | Tag::Ref | Tag::Drop | Tag::LoanEnd
+        ) {
+            let p = b.view(b.data[i][0]);
+            let bit = self.bit_of(p.root);
+            if bit != NONE {
+                if tag == Tag::Drop && s.get(st, bit) {
+                    self.unsure[i] = true;
+                }
+                let empties = match tag {
+                    Tag::Read => b.data[i][1] == ReadMode::Move as u32,
+                    Tag::Ref => b.data[i][1] & ref_word::TAKES != 0,
+                    Tag::Store => {
+                        if p.whole() {
+                            s.set(st, bit, false);
+                        }
+                        false
+                    }
+                    _ => true,
+                };
+                if empties {
+                    s.set(st, bit, true);
+                }
+            }
+        }
+        self.leave(b, x, s, st);
+    }
+
+    fn enter(&mut self, _: &Body, _: u32, _: &mut BitArena, _: usize) {}
+
+    /// `x`'s value is made: a new buffer, or one a move took.
+    fn leave(&mut self, _: &Body, x: u32, s: &mut BitArena, st: usize) {
+        let bit = self.bit_of(Root::Value(x));
+        if bit != NONE {
+            s.set(st, bit, false);
+        }
+    }
 }
 
 /// Whether a kept value of `ty` may share a buffer or reach a place: it

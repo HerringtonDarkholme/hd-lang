@@ -14,8 +14,9 @@
 //!   types' counted leaves from [`OwnCx`]. A `move` read of a whole value
 //!   consumes it; a `move` read or a `Drop` of a part of one takes that
 //!   part, after which only more parts or a `Drop` of the rest may follow;
-//! - no `Read` or `IsUnique` of a place follows its `move` or its
-//!   `Drop` on any path without a `Store` in between that refills it;
+//! - no `Read`, `IsUnique` or freeing (`FRESH`) `Drop` of a place follows
+//!   its `move` or its `Drop` on any path without a `Store` in between
+//!   that refills it;
 //! - no `borrow` value is live across a write to an overlapping place (a
 //!   `Store`, a `Drop`, a `move` read, an `IsUnique` or a mutable `Ref`)
 //!   or a suspension point, where a borrow is live while anything that
@@ -1270,6 +1271,11 @@ impl Forward for Empties<'_> {
         let st = s.row_mut(st);
         match b.tags[x as usize] {
             Tag::Read | Tag::IsUnique => {
+                self.check(x, st);
+                self.empty(x, st);
+            }
+            // A freeing `Drop` has no null test: its buffer is held.
+            Tag::Drop if super::drop_word::fresh(b.data[x as usize][1]) => {
                 self.check(x, st);
                 self.empty(x, st);
             }

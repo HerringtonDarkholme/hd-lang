@@ -9,7 +9,10 @@
 # may be the static empty buffer. A body's literal of constants is a buffer
 # of its own too (only a top-level binding's is static data): `literal`'s
 # element store needs no uniqueness check (`rt:list_unique`), and its drop
-# frees it.
+# frees it. A drop that a path reaches with the buffer moved out keeps the
+# tested release, which reads the zero the move left (#2517): `either`
+# moves its list in the right operand of `||` only. `refilled` moves `xs`
+# on one arm and stores a new list there, so both drops still free.
 use std.meta.inline
 
 @inline(.Never)
@@ -56,5 +59,20 @@ fn literal(n: i32) -> usize:
     xs[0] = n
     xs.len()
 
+@inline(.Never)
+fn either(n: i32, skip: bool) -> bool:
+    xs := [n]
+    skip || count(xs) == 1
+
+@inline(.Never)
+fn refilled(n: i32, keep: bool) -> usize:
+    let mut xs = [n]
+    let mut ys = [n]
+    if keep:
+        ys = xs
+        xs = [n, n]
+    xs.len() + ys.len()
+
 pub fn main() -> void $ Console:
     println("${pushed(1)} ${aliased(2)} ${map(3)} ${lent(4)} ${copied(5)} ${empty()} ${literal(6)}")
+    println("${either(7, false)} ${either(8, true)} ${refilled(9, true)} ${refilled(10, false)}")

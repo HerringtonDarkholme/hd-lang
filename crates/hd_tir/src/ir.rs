@@ -940,8 +940,9 @@ pub mod unique_word {
 /// A `Drop`'s data word b: its reason (`own::Reason::from_word`) and flags.
 pub mod drop_word {
     /// Of all of a buffer this body allocated that nothing else holds
-    /// (`own::hoist::fresh_buffers`, #2201): it frees it with no test, as
-    /// Swift's SIL ends an unshared `alloc_ref` in `dealloc_ref`.
+    /// (`own::hoist::fresh_buffers`, #2201), held on every path reaching
+    /// the drop (`own::hoist::mark_fresh_drops`, #2517): it frees it with
+    /// no test, as Swift's SIL ends an unshared `alloc_ref` in `dealloc_ref`.
     pub const FRESH: u32 = 1 << 4;
     /// Whether word `w`, which may be `NONE`, has [`FRESH`].
     #[must_use]
