@@ -1,16 +1,47 @@
 # std.compress: DEFLATE (RFC 1951) data in whole buffers and in pieces
-# (spec/std/compress.md). `decompress` decodes a whole buffer under the
-# caller's size bound; `Decompressor` is the same state machine fed in
-# pieces, as Python's `zlib.decompressobj`. Both are pure and never wait.
-# The decoder itself is std.compress.inflate.
+# (spec/std/compress.md). `compress` and `decompress` take whole
+# buffers, `decompress` under the caller's size bound; `Compressor` and
+# `Decompressor` are the same state machines fed in pieces, as Python's
+# `zlib.compressobj` and `decompressobj`. All are pure and never wait.
+# The decoder is std.compress.inflate, the encoder std.compress.deflate.
+use std.compress.deflate.Deflater
 use std.compress.inflate.{Inflater, Stop}
 use std.num.Integer
+use std.ops.Default
 
 ## The container around the DEFLATE data: raw DEFLATE (RFC 1951), with no header and no checksum, as zip entries and WebSocket's permessage-deflate use it.
 ## See [std-compress.format](../../spec/std/compress.md#r-std-compress.format).
 @derive(Debug, Eq)
 pub enum Format:
     Deflate
+
+## How hard the encoder looks for matches: 0 stores, 1 is fastest, 6 is the default, as in zlib, Go and Python.
+## See [std-compress.level](../../spec/std/compress.md#r-std-compress.level).
+@derive(Debug, Eq)
+pub struct Level:
+    value: u8
+
+impl Level:
+    ## The level `value`, from 0 to 6. A larger value panics, as an index past the end does.
+    ## See [std-compress.level](../../spec/std/compress.md#r-std-compress.level).
+    pub fn new(value: u8) -> Level:
+        if value > 6:
+            panic("compression level $value is not from 0 to 6")
+        Level { value }
+
+    ## Level 1: Go's `BestSpeed`.
+    ## See [std-compress.level](../../spec/std/compress.md#r-std-compress.level).
+    pub fn fast() -> Level:
+        Level { value: 1 }
+
+    ## The level's number.
+    ## See [std-compress.level](../../spec/std/compress.md#r-std-compress.level).
+    pub fn value(&self) -> u8:
+        self.value
+
+impl Default for Level:
+    fn default() -> Level:
+        Level { value: 6 }
 
 ## Why compressed data could not be decoded.
 ## See [std-compress.error](../../spec/std/compress.md#r-std-compress.error).
@@ -26,6 +57,16 @@ pub enum CompressError:
     # The output would pass the caller's `max_size`.
     @error("decompressed data exceeds $limit bytes")
     TooLarge(limit: usize)
+
+# cost: one pass, and memory for the 96 KiB window, the match tables and
+# the output.
+## `bytes` compressed in `format` at `level`. The output is not fixed: only `decompress` of it giving `bytes` back is.
+## See [std-compress.compress](../../spec/std/compress.md#r-std-compress.compress).
+pub fn compress(bytes: List[u8], format: Format, level: Level = Level::default()) -> List[u8]:
+    let mut encoder = Compressor::new(format, level)
+    let mut out = encoder.compress(bytes)
+    out.extend(encoder.finish())
+    out
 
 # cost: one pass over the input, and memory for the input and at most
 # `max_size` output bytes, so a small hostile input cannot grow past the
@@ -106,3 +147,44 @@ impl Decompressor:
     ## See [std-compress.decompressor.unused-data](../../spec/std/compress.md#r-std-compress.decompressor.unused-data).
     pub fn unused_data(&self) -> List[u8]:
         if self.inflater.done(): self.inflater.unused() else: []
+
+## A DEFLATE encoder fed in pieces. Each call returns the compressed bytes it could finish; nothing waits.
+## See [std-compress.compressor](../../spec/std/compress.md#r-std-compress.compressor).
+pub struct Compressor:
+    deflater: Deflater
+    finished: bool
+
+impl !Copy for Compressor
+
+impl Compressor:
+    ## An encoder that has seen no input.
+    ## See [std-compress.compressor.new](../../spec/std/compress.md#r-std-compress.compressor).
+    pub fn new(format: Format, level: Level = Level::default()) -> Compressor:
+        Compressor { deflater: Deflater::new(level.value), finished: false }
+
+    # cost: the bytes encoded, plus one copy of `input` into the window.
+    ## Adds `input` and returns the compressed bytes ready so far, often none.
+    ## See [std-compress.compressor.compress](../../spec/std/compress.md#r-std-compress.compressor.compress).
+    pub fn compress(&mut self, input: List[u8]) -> List[u8]:
+        self.check_open()
+        self.deflater.write(&input)
+        self.deflater.take()
+
+    ## Returns every byte owed for the input so far, ending on a byte boundary (zlib's `Z_SYNC_FLUSH`), so the reader can decode all of it now.
+    ## See [std-compress.compressor.flush](../../spec/std/compress.md#r-std-compress.compressor.flush).
+    pub fn flush(&mut self) -> List[u8]:
+        self.check_open()
+        self.deflater.flush()
+        self.deflater.take()
+
+    ## Ends the stream with its last block. A later call panics.
+    ## See [std-compress.compressor.finish](../../spec/std/compress.md#r-std-compress.compressor.finish).
+    pub fn finish(&mut self) -> List[u8]:
+        self.check_open()
+        self.finished = true
+        self.deflater.finish()
+        self.deflater.take()
+
+    fn check_open(&self) -> void:
+        if self.finished:
+            panic("the compressor has finished")

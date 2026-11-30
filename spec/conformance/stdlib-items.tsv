@@ -51,6 +51,9 @@ std.compress.Format	std/compress.md#compress
 std.compress.CompressError	std/compress.md#compress
 std.compress.decompress	std/compress.md#decompress
 std.compress.Decompressor	std/compress.md#decompressor
+std.compress.Level	std/compress.md#compress
+std.compress.compress	std/compress.md#compress
+std.compress.Compressor	std/compress.md#compress
 std.task.Backoff	std/task.md#retry-with-backoff
 std.task.timeout	std/task.md#r-std-task.policy.timeout.builder
 std.task.TimedOut	std/task.md#timeout

@@ -1,0 +1,12 @@
+# @dump: wat
+# @helper: std/compress.deflate/impl Deflater.longest_match
+# @build: release
+# expected: the chain walk of std.compress's encoder. Per link: one byte
+# compare at the current best length and one 4-byte compare before any
+# longer compare, one chain load with its bounds test, and no call; a
+# candidate's length is compared 8 bytes a step (i64.load, i64.xor).
+use std.compress.{Level, compress}
+
+pub fn main() -> void $ Console:
+    let text: List[u8] = "abcabcabcabd abcabcabcabd".bytes().collect()
+    println(compress(text, .Deflate, Level::new(6)).len())
