@@ -70,6 +70,14 @@ pub(crate) enum InterpolationPiece {
     /// to `i64` until the class settles: the value, the class, the width.
     OpenInteger(Ref, Ty, Ref),
     Char(Ref),
+    /// A spec'd write (`expr.interp.spec.lowering`).
+    Spec(SpecWrite),
+}
+
+/// A spec'd piece's write: a `value_*` call into the sized result, or a
+/// `push_*` call onto a builder (`expr.interp.builder.push`).
+#[derive(Clone, Copy)]
+pub(crate) enum SpecWrite {
     /// A spec'd integer (`expr.interp.spec.lowering`): the widened value,
     /// the `radix` and `flags` constants, its measured length, and the
     /// literal class still open, whose unsigned settling swaps the write.
@@ -82,11 +90,7 @@ pub(crate) enum InterpolationPiece {
         open: Option<Ty>,
     },
     /// A spec'd float's text, written with its sign, zeros and commas.
-    Float {
-        text: Ref,
-        flags: Ref,
-        len: Ref,
-    },
+    Float { text: Ref, flags: Ref, len: Ref },
     /// `count` copies of the fill character constant.
     Fill(Ref, Ref),
 }
@@ -564,7 +568,9 @@ impl Ck<'_, '_> {
                         n,
                     )?;
                 }
-                piece => self.write_spec_piece(&[result, offset], piece, n)?,
+                InterpolationPiece::Spec(write) => {
+                    self.write_spec_piece(&[result, offset], write, n)?;
+                }
             }
         }
         Ok(result)
@@ -894,15 +900,19 @@ impl Ck<'_, '_> {
             InterpolationPiece::Char(value) => {
                 self.builder_call("push_char", &[recv, value], n)?;
             }
-            piece @ (InterpolationPiece::Int { .. }
-            | InterpolationPiece::Float { .. }
-            | InterpolationPiece::Fill(..)) => self.write_spec_piece(&[recv], piece, n)?,
-            InterpolationPiece::Signed(..)
-            | InterpolationPiece::Unsigned(..)
-            | InterpolationPiece::OpenInteger(..) => {
-                // ruled out: `spec_pieces` widens a spec'd integer into `Int`;
-                // only a plain `${n}` makes these, and it streams through `write`.
-                unreachable!("a spec'd value makes no plain integer piece")
+            InterpolationPiece::Spec(write) => self.write_spec_piece(&[recv], write, n)?,
+            // A plain integer pushes as the decimal spec write it equals.
+            InterpolationPiece::Signed(value, len) => {
+                let write = self.decimal_write(value, true, len, None);
+                self.write_spec_piece(&[recv], write, n)?;
+            }
+            InterpolationPiece::Unsigned(value, len) => {
+                let write = self.decimal_write(value, false, len, None);
+                self.write_spec_piece(&[recv], write, n)?;
+            }
+            InterpolationPiece::OpenInteger(value, ty, len) => {
+                let write = self.decimal_write(value, true, len, Some(ty));
+                self.write_spec_piece(&[recv], write, n)?;
             }
         }
         Ok(())

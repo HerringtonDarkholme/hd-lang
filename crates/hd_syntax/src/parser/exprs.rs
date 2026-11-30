@@ -1564,14 +1564,17 @@ impl Parser<'_> {
         let mut depth = 0_u32;
         let mut spec = false;
         for at in self.pos().. {
-            match self.toks.kind.get(at)? {
-                TokenKind::StrHead => depth += 1,
-                TokenKind::StrMid | TokenKind::StrTail if depth == 0 => {
-                    return spec.then_some(at);
-                }
-                TokenKind::StrTail => depth -= 1,
-                TokenKind::FormatSpec if depth == 0 => spec = true,
-                _ => {}
+            // Only string boundaries and specs move the scan; as the
+            // declaration scan in `names.rs` does, other tokens pass.
+            let kind = *self.toks.kind.get(at)?;
+            if kind == TokenKind::StrHead {
+                depth += 1;
+            } else if depth == 0 && matches!(kind, TokenKind::StrMid | TokenKind::StrTail) {
+                return spec.then_some(at);
+            } else if kind == TokenKind::StrTail {
+                depth -= 1;
+            } else if depth == 0 && kind == TokenKind::FormatSpec {
+                spec = true;
             }
         }
         None

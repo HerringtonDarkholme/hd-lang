@@ -17,7 +17,7 @@ use hd_tir::ir::{Callee, PrimOp, Providers, Ref, TirSink};
 use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::Ck;
-use crate::expr::{Interpolation, InterpolationPiece};
+use crate::expr::{Interpolation, InterpolationPiece, SpecWrite};
 
 /// The column of the type table a value's type falls in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,14 +262,14 @@ impl Ck<'_, '_> {
                     let unsigned = self.unsigned_form("uint_len")?;
                     self.open_integer_writes.push((ty, len, Some(unsigned)));
                 }
-                let piece = InterpolationPiece::Int {
+                let piece = InterpolationPiece::Spec(SpecWrite::Int {
                     value,
                     signed,
                     radix,
                     flags,
                     len,
                     open,
-                };
+                });
                 (piece, len, len)
             }
             Column::Float => {
@@ -297,7 +297,11 @@ impl Ck<'_, '_> {
                         usize_ty,
                         n,
                     )?;
-                    (InterpolationPiece::Float { text, flags, len }, len, len)
+                    (
+                        InterpolationPiece::Spec(SpecWrite::Float { text, flags, len }),
+                        len,
+                        len,
+                    )
                 } else {
                     let len = self.interpolation_helper("text_width", &[text], n)?;
                     (InterpolationPiece::Text(text), len, len)
@@ -344,7 +348,7 @@ impl Ck<'_, '_> {
                 let k = me.b.const_value(usize_ty, fill.len_utf8() as u64);
                 me.b.prim(PrimOp::Mul as u32, &[count, k], usize_ty, n.index())
             };
-            (InterpolationPiece::Fill(c, count), size)
+            (InterpolationPiece::Spec(SpecWrite::Fill(c, count)), size)
         };
         Ok(match align {
             Align::Left => vec![(piece, bytes), fills(self, pad)],
@@ -369,12 +373,12 @@ impl Ck<'_, '_> {
     pub(crate) fn write_spec_piece(
         &mut self,
         dest: &[Ref],
-        piece: InterpolationPiece,
+        piece: SpecWrite,
         n: NodeRef<'_>,
     ) -> StageResult<()> {
         let prefix = if dest.len() == 1 { "push" } else { "value" };
         let (form, args, open) = match piece {
-            InterpolationPiece::Int {
+            SpecWrite::Int {
                 value,
                 signed,
                 radix,
@@ -385,12 +389,8 @@ impl Ck<'_, '_> {
                 let form = if signed { "int" } else { "uint" };
                 (form, vec![value, radix, flags, len], open)
             }
-            InterpolationPiece::Float { text, flags, len } => {
-                ("float", vec![text, flags, len], None)
-            }
-            InterpolationPiece::Fill(fill, count) => ("fill", vec![fill, count], None),
-            // ruled out: the callers write the plain pieces themselves.
-            _ => unreachable!("a plain interpolation piece is no spec piece"),
+            SpecWrite::Float { text, flags, len } => ("float", vec![text, flags, len], None),
+            SpecWrite::Fill(fill, count) => ("fill", vec![fill, count], None),
         };
         let args = [dest, &args].concat();
         let call = self.interpolation_internal(&format!("{prefix}_{form}"), &args, Ty::VOID, n)?;
@@ -399,6 +399,26 @@ impl Ck<'_, '_> {
             self.open_integer_writes.push((ty, call, Some(unsigned)));
         }
         Ok(())
+    }
+
+    /// The decimal spec write of a plain integer of measured length `len`:
+    /// radix 10 and no flags, so its text is what `${n}` writes.
+    pub(crate) fn decimal_write(
+        &mut self,
+        value: Ref,
+        signed: bool,
+        len: Ref,
+        open: Option<Ty>,
+    ) -> SpecWrite {
+        let u32_ty = Ty::prim(Prim::U32);
+        SpecWrite::Int {
+            value,
+            signed,
+            radix: self.b.const_value(u32_ty, 10),
+            flags: self.b.const_value(u32_ty, 0),
+            len,
+            open,
+        }
     }
 
     /// The value behind any reference, for a primitive's helpers.
