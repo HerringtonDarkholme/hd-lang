@@ -9,10 +9,10 @@
   (import "fixture" "metadata" (func $metadata (result i32)))
   (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $run (param $n i32) (result i32)
     ;; 14 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: n > 0).join())
-    i32.const 3
+    i32.const 4
     local.get $n
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
@@ -42,7 +42,7 @@
     i32.const 0
     call $rt:new/class-1
     local.tee $s
-    i32.const 4
+    i32.const 5
     i32.store $heap
     local.get $s
     local.get $env
@@ -57,7 +57,7 @@
       i32.const 14
       i32.const 170 ;; &"a thread stopped before its closure returned"
       i32.const 44
-      i32.const 1
+      i32.const 2
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

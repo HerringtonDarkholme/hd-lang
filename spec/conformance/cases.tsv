@@ -7469,6 +7469,9 @@ std/thread/a-place-a-thread-borrows-is-not-written-before-its-scope-returns.hd	t
 std/thread/a-handle-is-never-wire.hd	type	reject:unsatisfied-trait-bound	std/thread.md#r-std-thread.handle.send
 std/thread/a-background-closure-may-not-borrow.hd	type	reject:local-reference-escapes	std/thread.md#r-std-thread.background
 std/thread/a-thread-whose-block-on-waits-for-the-host-frees-its-tables.hd	runtime	accept	std/thread.md#r-std-thread.background.suspends
+std/thread/a-thread-whose-block-on-never-waits-for-the-host-ends-with-nothing-leaked.hd	runtime	accept	std/thread.md#r-std-thread.join
+std/thread/threads-whose-block-on-waits-for-the-host-many-times-end-with-nothing-leaked.hd	runtime	accept	std/thread.md#r-std-thread.background.suspends
+std/thread/a-thread-that-panics-while-its-block-on-waits-for-the-host-stops-its-scope.hd	runtime	panic:thread-stopped	std/thread.md#r-std-thread.background.stopped
 std/iter/double-ended-cursors/noncopy-rev-without-trait-import.hd	runtime	accept	std/iter.md#r-std-iter.double-ended.concrete-rev
 std/text/joining-and-building/display-list-join.hd	runtime	accept	std/text.md#r-std-text.join.list-home
 std/text/joining-and-building/non-display-list-join.hd	type	reject:unsatisfied-trait-bound	std/text.md#r-std-text.join.list-home

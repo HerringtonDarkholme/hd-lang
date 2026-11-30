@@ -1567,8 +1567,12 @@ pub fn entry(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
 /// take the region whose top and limit are the block's first two words;
 /// the runtime modules' inits give the instance its own runtime storage
 /// (`fn.crossing.global.runtime`); then it calls the function value in the
-/// third word, `thread_spawn`'s `run`, on the block, which ends the
-/// thread in the block's fifth word, its state (`std.rt.thread`).
+/// third word, `thread_spawn`'s `run`, on the block. Once the work
+/// returned, it frees the instance's runtime tables ([`free_tables`]) and
+/// calls the function value in the fourth word, std's `exit`, which ends
+/// the thread in the block's fifth word, its state, and retires its heap
+/// (`std.rt.thread`): the tables are freed while the instance still owns
+/// its heap and its frame region.
 /// When the instance stopped instead (a panic or a trap), the host calls
 /// it again with `stopped` 2, which only sets the state's ended and
 /// stopped bits and wakes its waiters; the stopped thread keeps its owner
@@ -1598,15 +1602,20 @@ fn thread_start(m: &Module) -> Func {
     }
     // A function value's call: its closure object, the block, the context
     // of its empty row, then the code at the object's offset 0
-    // (`emit/closure.rs`).
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
-    f.get(0);
-    f.i32(0);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.call_indirect(vec![Val::I32, Val::I32, Val::I32], vec![]);
+    // (`emit/closure.rs`): `run`'s, then `exit`'s.
+    let call = |f: &mut Func, at: u64| {
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, at, 2)));
+        f.get(0);
+        f.i32(0);
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, at, 2)));
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.call_indirect(vec![Val::I32, Val::I32, Val::I32], vec![]);
+    };
+    call(&mut f, 8);
+    free_tables(&mut f, m);
+    call(&mut f, 12);
     f.op(Instruction::Else);
     // A thread that stopped never ended, so its two low bits are clear.
     f.get(0);
@@ -2134,43 +2143,15 @@ fn checked_end(f: &mut Func, m: &Module, status: u32, reinit: &[Hash128]) {
     f.i32(-1);
     f.op(Instruction::I32Ne);
     f.op(Instruction::If(BlockType::Empty));
-    // The wake table is the runtime's own, grown on demand: no handle
-    // waits once the root has ended.
-    f.global_get(Global::WakeTab);
-    f.op(Instruction::If(BlockType::Empty));
-    // A raw block, never a counted object: the free that skips the
-    // collector's candidate test.
-    f.global_get(Global::WakeTab);
-    f.call(Sym::Inst(r.acyclic.free));
-    f.i32(0);
-    f.global_set(Global::WakeTab);
-    f.i32(0);
-    f.global_set(Global::WakeCap);
-    f.op(Instruction::End);
     f.helper(Helper::Teardown);
     // The bindings are gone, so a cycle they held is garbage now, and a
     // handle leaked inside one is still reported (§23.28).
     if !m.acyclic {
         f.helper(Helper::Collect);
     }
-    // Nodes invalidate their weak slots during teardown/collection, so
-    // keep the registry until both have completed.
-    if m.wakers {
-        f.global_get(Global::NodeTab);
-        f.op(Instruction::If(BlockType::Empty));
-        f.global_get(Global::NodeTab);
-        f.call(Sym::Inst(r.acyclic.free));
-        for g in [
-            Global::NodeTab,
-            Global::NodeCap,
-            Global::NodeLen,
-            Global::NodeFree,
-        ] {
-            f.i32(0);
-            f.global_set(g);
-        }
-        f.op(Instruction::End);
-    }
+    // Nodes invalidate their weak slots during teardown/collection, and a
+    // dropped frame leaves the wake table, so both stay until then.
+    free_tables(f, m);
     f.i32(0);
     f.call(Sym::Inst(c.audit));
     for k in reinit.iter().filter(|k| !m.quiet_inits.contains(k)) {
@@ -2181,6 +2162,36 @@ fn checked_end(f: &mut Func, m: &Module, status: u32, reinit: &[Hash128]) {
         f.helper(Helper::Collect);
     }
     f.op(Instruction::End);
+}
+
+/// Frees this instance's runtime tables, which it grows on demand and
+/// which no entry or thread end frees otherwise, and zeroes their globals:
+/// the wake table, and the wakers' registry when the program has wakers.
+/// The one owner of both: a checked entry's end once its root ended and
+/// its teardown and collection ran, and a thread's start once its work
+/// returned, before its heap retires with every block in it
+/// (`module.rt.thread.alloc.adopt`). The loan spill map frees itself with
+/// its last entry, so none is left. Each is a raw block, never a counted
+/// object: the free that skips the collector's candidate test. Cost: O(1).
+fn free_tables(f: &mut Func, m: &Module) {
+    let wakers: &[Global] = &[
+        Global::NodeTab,
+        Global::NodeCap,
+        Global::NodeLen,
+        Global::NodeFree,
+    ];
+    let tables = [&[Global::WakeTab, Global::WakeCap][..], wakers];
+    for globals in &tables[..if m.wakers { 2 } else { 1 }] {
+        f.global_get(globals[0]);
+        f.op(Instruction::If(BlockType::Empty));
+        f.global_get(globals[0]);
+        f.call(Sym::Inst(m.runtime.acyclic.free));
+        for g in *globals {
+            f.i32(0);
+            f.global_set(*g);
+        }
+        f.op(Instruction::End);
+    }
 }
 
 /// [`Helper::Teardown`]: each binding [`Module::stored`] names releases

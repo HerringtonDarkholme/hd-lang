@@ -14,7 +14,7 @@
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "held_locks" (global $held_locks (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 11 funcref))
+  (import "fixture" "table0" (table $table0 12 funcref))
   (func $main#2 (param $env i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     i32.const 16 ;; &HITS
@@ -91,7 +91,7 @@
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i64) (local $t1 i32) (local $t3 i32) (local $t2 i32)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
-    i32.const 5
+    i32.const 6
     call $"scope[u64, main#closure1]"
     ;; 38 |     println("$total")
     local.tee $t0
@@ -144,7 +144,7 @@
     i32.const 0
     call $rt:new/class-2
     local.tee $body
-    i32.const 6
+    i32.const 7
     i32.store $heap
     local.get $body
     local.get $n
@@ -156,7 +156,7 @@
       i32.atomic.rmw.cmpxchg
       if
         i32.const 56
-        i32.const 7
+        i32.const 8
         call_indirect $table0 (param i32)
       end
       global.get $held_locks
@@ -220,7 +220,7 @@
   (func $main#1 (param $env i32) (param $s i32) (param $ctx i32) (result i64)
     ;; 37 |     total := scope(fn(s: &mut Scope) -> u64: s.spawn(fn() -> u64: bump() + u64(seen()) + add(2)).join())
     local.get $s
-    i32.const 704 ;; &vtable[main#2]
+    i32.const 716 ;; &vtable[main#2]
     call $"impl['s] Scope['s].spawn[u64]"
     local.tee $env
     call $wait
@@ -230,7 +230,7 @@
       i32.const 14
       i32.const 330 ;; &"a thread stopped before its closure returned"
       i32.const 44
-      i32.const 4
+      i32.const 5
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end

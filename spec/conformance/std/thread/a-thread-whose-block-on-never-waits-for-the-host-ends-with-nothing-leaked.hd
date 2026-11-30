@@ -1,0 +1,23 @@
+# test: a scoped thread whose block_on drives a task that completes without waiting for the host ends with nothing leaked
+# Spec std/thread: std-thread.join. Spec lang/10: module.rt.thread.alloc.adopt.
+# expect-stdout: total 6
+use std.task.block_on
+use std.thread.{Scope, scope}
+
+fn sum!(n: u32) -> u32:
+    let mut total: u32 = 0
+    for i in 0..n + 1:
+        total = total + i
+    total
+
+fn on_thread() -> u32:
+    match block_on(sum(3)):
+        .Completed(n) => n
+        _ => 0
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: on_thread())
+        first.join()
+    )
+    println("total $total")

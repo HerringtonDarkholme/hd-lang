@@ -19,10 +19,11 @@ use std.rt.memory.{
 }
 
 # A thread's block, as `start_thread` reads it: the top and the limit of
-# its frame region, `run`'s closure object and a free word, the state
-# word, the work's closure object and a free word; then the hand-off word
-# and, 16-aligned, the value the work returns.
+# its frame region, `run`'s closure object and `exit`'s, the state word,
+# the work's closure object and a free word; then the hand-off word and,
+# 16-aligned, the value the work returns.
 LIMIT := 4
+EXIT := 12
 STATE := 16
 WORK := 20
 HANDOFF := 28
@@ -60,6 +61,7 @@ pub fn new_block[T < ?Copy]() -> usize:
     block := alloc(RESULT + size_of::[T]())
     store_u32(block, u32(frames + FRAMES))
     store_u32(block + LIMIT, u32(frames))
+    Ptr::[fn(usize) -> void] { address: block + EXIT }.write(exit)
     store_u32(block + STATE, 2 * OWNER)
     store_u32(block + HANDOFF, PENDING)
     block
@@ -67,7 +69,7 @@ pub fn new_block[T < ?Copy]() -> usize:
 ## Runs the work in `block` on this thread, as a thread that ended at once, for a host that starts no threads.
 ## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
 pub fn run_here[T < ?Copy](block: usize) -> void:
-    work::[T](block)
+    run::[T](block)
     end(block)
 
 ## Waits until the thread of `thread` ends: `true` when its work returned, `false` when the thread stopped first.
@@ -108,10 +110,20 @@ pub fn release(thread: usize) -> void:
     if atomic_sub_u32(thread + STATE, OWNER) == OWNER + ENDED:
         free(thread)
 
-## A new thread's code, which its instance runs on `block`: the work, the thread's end, then its heap retires for the next thread to adopt.
-## See [module.rt.thread.heap](../../../spec/lang/10-modules.md#r-module.rt.thread.heap).
+## A new thread's work, which its instance runs on `block`: the call takes the closure's captures (fn.crossing.once), and its value goes to the block unless the block's owner gave it up first. The instance then frees its runtime's tables and calls the block's `exit`.
+## See [module.rt.thread.spawn](../../../spec/lang/10-modules.md#r-module.rt.thread.spawn).
 pub fn run[T < ?Copy](block: usize) -> void:
-    work::[T](block)
+    code := Ptr::[fn() -> T] { address: block + WORK }.read()
+    Ptr::[T] { address: block + RESULT }.write(code())
+    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
+        _ := Ptr::[T] { address: block + RESULT }.read()
+
+# A thread's last step, once its work returned and its instance freed
+# every table of its runtime, which its start calls through the block:
+# the thread's end, then its heap retires for the next thread to adopt
+# (module.rt.thread.heap). Freeing before the end keeps the frees on a
+# heap and a frame region the thread still owns.
+fn exit(block: usize) -> void:
     end(block)
     retire()
 
@@ -129,12 +141,3 @@ fn end(block: usize) -> void:
 fn free(block: usize) -> void:
     free_block(usize(load_u32(block + LIMIT)))
     free_block(block)
-
-# Runs the work in `block`, which the block owns: the call takes its
-# captures (fn.crossing.once), and the value goes to the block unless its
-# owner gave it up first.
-fn work[T < ?Copy](block: usize) -> void:
-    code := Ptr::[fn() -> T] { address: block + WORK }.read()
-    Ptr::[T] { address: block + RESULT }.write(code())
-    if atomic_compare_exchange_u32(block + HANDOFF, PENDING, STORED) != PENDING:
-        _ := Ptr::[T] { address: block + RESULT }.read()

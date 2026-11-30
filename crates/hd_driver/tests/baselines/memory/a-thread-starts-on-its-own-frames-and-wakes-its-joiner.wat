@@ -4,19 +4,20 @@
   (import "fixture" "hd:rt/thread_spawn" (func $hd:rt/thread_spawn (param i32) (result i32)))
   (import "fixture" "run_here[bool]" (func $"run_here[bool]" (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
-  (import "fixture" "work[bool]" (func $"work[bool]" (param i32)))
-  (import "fixture" "end" (func $end (param i32)))
-  (import "fixture" "retire" (func $retire))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "scope[bool, std.rt_tests.stage_case.run#closure1]" (func $"scope[bool, std.rt_tests.stage_case.run#closure1]" (param i32) (result i32)))
   (import "fixture" "take[bool]" (func $"take[bool]" (param i32) (result i32)))
   (import "fixture" "rt:release_spilled" (func $rt:release_spilled (param i32)))
   (import "fixture" "std/rt.alloc/init.init" (func $std/rt.alloc/init.init))
   (import "fixture" "std/rt.thread/init.init" (func $std/rt.thread/init.init))
+  (import "fixture" "free_block" (func $free_block (param i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "forbid" (global $forbid (mut i32)))
+  (import "fixture" "wake_tab" (global $wake_tab (mut i32)))
+  (import "fixture" "wake_cap" (global $wake_cap (mut i32)))
   (import "fixture" "heap" (memory $heap 1 65536 shared))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 8 funcref))
   (func $"impl['s] Scope['s].spawn[bool]" (param $t3 i32) (param $t2 i32) (result i32) (local $t0 i32) (local $t1 i32)
     block
     ;; (no span)
@@ -63,7 +64,7 @@
     i32.eq
     if
       local.get $t2
-      i32.const 3
+      i32.const 4
       call_indirect $table0 (param i32) (result i32)
       local.set $t2
       local.get $t3
@@ -84,17 +85,45 @@
     i32.store $heap offset=4
     local.get $t0
   )
-  (func $"run[bool]" (param $t0 i32)
+  (func $"run[bool]" (param $t0 i32) (local $t1 i32) (local $t2 i32) (local $t3 i32)
     ;; (no span)
     local.get $t0
-    call $"work[bool]"
+    i32.load $heap offset=20
     local.get $t0
-    call $end
-    call $retire
+    i32.const 48
+    i32.add
+    local.set $t1
+    local.tee $t2
+    i32.const 0
+    local.get $t2
+    i32.load $heap
+    call_indirect $table0 (param i32 i32) (result i32)
+    local.set $t3
+    local.get $t2
+    if
+      local.get $t2
+      i32.const 8
+      i32.sub
+      i32.load $heap
+      if
+        local.get $t2
+        call $rt:release_ref
+      end
+    end
+    local.get $t1
+    local.get $t3
+    i32.store8 $heap
+    local.get $t0
+    i32.const 28
+    i32.add
+    i32.const 0
+    i32.const 1
+    i32.atomic.rmw.cmpxchg
+    drop
   )
   (func $run (result i32)
-    ;; 19 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
-    i32.const 4
+    ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
+    i32.const 5
     call $"scope[bool, std.rt_tests.stage_case.run#closure1]"
   )
   (func $wait (param $t0 i32) (result i32) (local $t1 i32)
@@ -131,13 +160,13 @@
     i32.eqz
   )
   (func $run#2 (param $env i32) (param $ctx i32) (result i32)
-    ;; 19 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
+    ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     i32.const 1
   )
   (func $run#1 (param $env i32) (param $s i32) (param $ctx i32) (result i32)
-    ;; 19 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
+    ;; 20 |     scope(fn(s: &mut Scope) -> bool: s.spawn(fn() -> bool: true).join())
     local.get $s
-    i32.const 440 ;; &vtable[run#2]
+    i32.const 452 ;; &vtable[run#2]
     call $"impl['s] Scope['s].spawn[bool]"
     local.tee $env
     call $wait
@@ -147,7 +176,7 @@
       i32.const 14
       i32.const 170 ;; &"a thread stopped before its closure returned"
       i32.const 44
-      i32.const 2
+      i32.const 3
       call_indirect $table0 (param i32 i32 i32 i32)
       unreachable
     end
@@ -183,6 +212,23 @@
       i32.const 0
       local.get $t1
       i32.load $heap offset=8
+      i32.load $heap
+      call_indirect $table0 (param i32 i32 i32)
+      global.get $wake_tab
+      if
+        global.get $wake_tab
+        call $free_block
+        i32.const 0
+        global.set $wake_tab
+        i32.const 0
+        global.set $wake_cap
+      end
+      local.get $t1
+      i32.load $heap offset=12
+      local.get $t1
+      i32.const 0
+      local.get $t1
+      i32.load $heap offset=12
       i32.load $heap
       call_indirect $table0 (param i32 i32 i32)
     else

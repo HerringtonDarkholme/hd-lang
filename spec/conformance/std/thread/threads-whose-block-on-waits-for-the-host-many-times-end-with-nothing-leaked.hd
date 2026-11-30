@@ -1,0 +1,33 @@
+# test: threads one after another, each a block_on whose task awaits background! many times and which blocks on again, end with nothing leaked, and each next thread adopts a retired heap
+# Spec std/thread: std-thread.background.suspends, std-thread.join. Spec lang/10: module.rt.thread.alloc.adopt.
+# expect-stdout: total 60
+use std.task.block_on
+use std.thread.{Scope, background, scope}
+
+fn later!(n: u32) -> u32:
+    background!(fn() -> u32: n)
+
+fn waits!(times: u32) -> u32:
+    let mut total: u32 = 0
+    for i in 0..times:
+        total = total + later!(i)
+    total
+
+fn on_thread() -> u32:
+    let mut total: u32 = 0
+    for _ in 0..2:
+        match block_on(waits(5)):
+            .Completed(n) => total = total + n
+            _ => pass
+    total
+
+pub fn main() -> void $ Console:
+    let mut total: u32 = 0
+    for _ in 0..3:
+        got := scope(fn(s: &mut Scope) -> u32:
+            first := s.spawn(fn() -> u32: on_thread())
+            first.join()
+        )
+        total = total + got
+    # 3 threads, 2 block_on calls each, of 0 + 1 + 2 + 3 + 4.
+    println("total $total")

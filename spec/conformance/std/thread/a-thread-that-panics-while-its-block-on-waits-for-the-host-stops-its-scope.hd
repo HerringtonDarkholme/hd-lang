@@ -1,0 +1,19 @@
+# test: a scoped thread whose block_on awaits a background! thread that panics stops, and its scope panics thread-stopped
+# Spec std/thread: std-thread.background.stopped, std-thread.scope.stopped.
+use std.task.block_on
+use std.thread.{Scope, background, scope}
+
+fn later!() -> u32:
+    background!(fn() -> u32: panic("the background thread stops"))
+
+fn on_thread() -> u32:
+    match block_on(later()):
+        .Completed(n) => n
+        _ => 0
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: on_thread())
+        first.join() # panic: thread-stopped
+    )
+    println("total $total")
