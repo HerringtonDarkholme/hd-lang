@@ -80,8 +80,8 @@ pub fn index_of_byte(text: string, from: usize, byte: u8) -> usize:
 On Wasm the loop body is `v128.load`, `i8x16.eq`, `i8x16.bitmask` and
 `i32.ctz`. On x86 the probes give `pcmpeqb`, `pmovmskb`, `tzcnt`. On NEON
 the lowering asked here is `cmeq`, `shrn`, `rbit`, `clz`. The full API is
-the checked package [simd/](simd/); run `hd check` and `hd fmt --check` in
-that folder.
+std's [`std.simd`](../../lib/std/simd.hd) (stage 1), used by the checked
+package [simd/](simd/); run `hd check` and `hd fmt --check` in that folder.
 
 ## Answers To Review
 
@@ -348,7 +348,7 @@ why `lookup16`, with its 16-byte table, is the lookup kernels use.
 
 An intrinsic is one TIR operation with an hd reference body, a lane loop.
 Everything else in `std.simd` is hd over the intrinsics, and ships as the
-body written in [simd.hd](simd/src/simd.hd).
+body written in [simd.hd](../../lib/std/simd.hd).
 
 | Kind | Operations |
 | --- | --- |

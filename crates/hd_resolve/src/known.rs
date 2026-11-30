@@ -39,6 +39,12 @@ pub const OPTION_MODULE: &str = "std.option";
 pub const RESULT_MODULE: &str = "std.result";
 pub const TEXT_MODULE: &str = "std.text";
 pub const NUM_MODULE: &str = "std.num";
+/// `std.simd`, whose `Simd` and `Mask` are compiler-known types
+/// (`types.simd.known`). No language rule needs it, so it is no
+/// prerequisite of every program ([`item_modules`] leaves it out): a
+/// program that does not use it never builds it, and its known ids then
+/// match nothing.
+pub const SIMD_MODULE: &str = "std.simd";
 
 /// A built-in constructor whose inherent implementations have one home.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,6 +93,7 @@ pub fn item_modules() -> &'static [String] {
             .map(PathId::from_raw)
             .filter(|&id| paths.kind(id) == PathKind::Module)
             .map(|id| paths.display(id).to_string().replace('/', "."))
+            .filter(|m| m != SIMD_MODULE)
             .collect()
     });
     &MODULES
@@ -301,6 +308,10 @@ pub struct KnownItems {
     /// `std.rt.memory.Buffer`, raw memory whose room holds values of its
     /// type argument (`module.rt.buffer.type`).
     pub buffer: DefId,
+    /// `std.simd.Simd` and `std.simd.Mask`, the vector types whose memory
+    /// form the compiler lays out (`types.simd.known`).
+    pub simd: DefId,
+    pub mask: DefId,
     /// `std.rt.memory.Ptr`, an address that may point into what a
     /// reference reaches (`module.rt.ptr.as-ref`).
     pub ptr: DefId,
@@ -514,6 +525,8 @@ impl KnownItems {
             list_is_empty: inherent_method(LIST_MODULE, "impl[T] List[T]", "is_empty"),
             map: item(CORE_MODULE, "Map"),
             buffer: item("std.rt.memory", "Buffer"),
+            simd: item(SIMD_MODULE, "Simd"),
+            mask: item(SIMD_MODULE, "Mask"),
             ptr: item("std.rt.memory", "Ptr"),
             drop_trait,
             drop_method: trait_method(drop_trait, "drop"),
@@ -711,14 +724,47 @@ impl KnownItems {
     }
 }
 
+impl KnownItems {
+    /// The `simd-lane-count` message for the written `def[args]` when
+    /// `def` is `Simd` or `Mask` and its known count `args[1]` is no lane
+    /// count (`types.simd.lane-count.type`); `None` otherwise, after two
+    /// comparisons for any other type. A count that is a const parameter
+    /// is checked where generic code is instantiated.
+    #[must_use]
+    pub fn lane_count_error(
+        &self,
+        def: DefId,
+        count: impl FnOnce() -> Option<hd_types::TyData>,
+        shown: impl FnOnce() -> String,
+    ) -> Option<String> {
+        if def == DefId::NONE || def != self.simd && def != self.mask {
+            return None;
+        }
+        match count()? {
+            hd_types::TyData::Const(hd_types::ConstValue::Int { bits, .. })
+                if !hd_base::limits::simd_lanes(bits) =>
+            {
+                Some(hd_base::limits::simd_lane_count_message(&shown(), bits))
+            }
+            _ => None,
+        }
+    }
+}
+
 /// The sealed traits of std modules that are no language prerequisite
-/// (`trait.sealed.atomic-value`), by module and name. A known item's
+/// (`trait.sealed.atomic-value`, `trait.sealed.lane`), by module and name. A known item's
 /// module is checked for every program ([`item_modules`]), so these are
 /// matched by path where an implementation is lowered instead: one
 /// comparison per `impl` of a trait, and `std.sync` stays unbuilt in a
 /// program that does not use it.
-pub const SEALED_BY_PATH: &[(&str, &str)] =
-    &[("std.sync", "AtomicValue"), ("std.sync", "AtomicInt")];
+pub const SEALED_BY_PATH: &[(&str, &str)] = &[
+    ("std.sync", "AtomicValue"),
+    ("std.sync", "AtomicInt"),
+    (SIMD_MODULE, "Lane"),
+    (SIMD_MODULE, "IntLane"),
+    (SIMD_MODULE, "FloatLane"),
+    (SIMD_MODULE, "SignedLane"),
+];
 
 impl KnownItems {
     /// Whether `d` is sealed: a known sealed trait, or one of

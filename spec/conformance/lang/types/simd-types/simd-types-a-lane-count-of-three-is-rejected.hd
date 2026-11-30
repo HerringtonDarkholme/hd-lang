@@ -1,0 +1,5 @@
+# test: a lane count of three is no power of two
+use std.simd.Simd
+
+fn widen(v: Simd[u8, 3]) -> void:
+    pass # diagnostic: simd-lane-count

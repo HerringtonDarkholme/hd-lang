@@ -1,0 +1,16 @@
+# @dump: stdout
+# A const parameter as the lane count is checked once generic code is
+# instantiated (types.simd.lane-count.instance): `count::[3]` makes
+# `Simd[u8, 3]`, which `hd check` cannot see and the build reports.
+# expected: the error on `count::[3]`; today a list's element shim lays the
+# type out first, with no source position, as for `type-too-large`.
+use std.simd.Simd
+
+fn count[N < const usize](items: List[Simd[u8, N]]) -> usize:
+    items.len()
+
+fn three() -> usize:
+    count::[3]([])
+
+pub fn main() -> void $ Console:
+    println("${count::[4]([])} ${three()}")

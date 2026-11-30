@@ -850,7 +850,7 @@ impl Em<'_, '_, '_> {
     /// Copies a literal once at its existing Memory boundary.
     fn write_constant(&mut self, r: u32, base: u32, off: u32) -> hd_base::StageResult<bool> {
         let layout = crate::layout::layout(self.pool(), self.env(), self.ty(r))?;
-        if matches!(layout.repr, crate::layout::Repr::Memory)
+        if layout.by_address()
             && let Some(at) = constant::allocation(self, r)?
         {
             address(&mut self.f, base, off);

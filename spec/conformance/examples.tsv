@@ -287,6 +287,8 @@ lang/04-type-system.md	114	complete	-
 lang/04-type-system.md	115	mixed	lang/types/opaque-result-types/impl-trait-recursive.hd
 lang/04-type-system.md	116	complete	-
 lang/04-type-system.md	117	mixed	lang/types/opaque-result-types/impl-trait-borrows-nothing.hd|lang/types/opaque-result-types/impl-trait-borrow-outlives-local.hd|lang/types/opaque-result-types/impl-trait-borrow-box.hd
+lang/04-type-system.md	118	complete	lang/types/simd-types/simd-types-every-lane-count-names-a-vector.hd
+lang/04-type-system.md	119	mixed	lang/types/simd-types/simd-types-a-lane-count-of-24-is-rejected.hd|lang/types/simd-types/simd-types-a-zero-lane-count-is-rejected.hd
 lang/05-expressions.md	1	complete	-
 lang/05-expressions.md	2	complete	-
 lang/05-expressions.md	3	complete	-
@@ -1031,6 +1033,7 @@ std/archive.md	3	complete	std/archive/tar/builder-round-trips.hd
 std/archive.md	4	complete	std/archive/zip/python-zips-and-refusals.hd
 std/archive.md	5	complete	std/archive/zip/writer-round-trips.hd
 std/arena.md	1	complete	std/arena/accounts-opened-through-a-helper-are-written-together.hd
+std/simd.md	1	complete	-
 std/cli.md	1	complete	std/cli/parsing/cli-parse-args.hd
 std/cli.md	2	complete	std/cli/declaring-arguments/cli-required-and-many.hd
 std/cli.md	3	complete	std/cli/parsing/cli-parse-args.hd

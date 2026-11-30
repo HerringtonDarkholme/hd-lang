@@ -1,0 +1,5 @@
+# test: a lane count of 24 is no power of two, though 24 lanes of i32 fill 96 bytes
+use std.simd.Simd
+
+type Bytes16 = Simd[u8, 16]
+type Odd = Simd[i32, 24] # diagnostic: simd-lane-count

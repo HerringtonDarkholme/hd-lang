@@ -977,7 +977,7 @@ fn locate_layout_error(
     error: hd_base::NotImplemented,
     source: impl FnOnce() -> Option<hd_base::Span>,
 ) -> hd_base::NotImplemented {
-    if error.too_large
+    if error.limit.is_some()
         && error.span.is_none()
         && let Some(span) = source()
     {

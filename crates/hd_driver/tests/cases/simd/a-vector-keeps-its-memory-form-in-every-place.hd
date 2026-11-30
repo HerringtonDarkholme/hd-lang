@@ -1,0 +1,62 @@
+# @dump: stdout wat
+# @build: std | std,release
+# A vector's memory form (types.simd.layout): `N * size_of(T)` bytes,
+# aligned to the smaller of that and 16, the same in a struct field, a
+# list element, a closure capture and a suspension's frame. Until stage 3
+# gives `std.simd` its bodies, the vector is read from bytes in memory.
+use std.rt.memory.{Ptr, address_of, align_of, load_u8, room, size_of, store_u8}
+use std.simd.{Mask, Simd}
+
+type Bytes16 = Simd[u8, 16]
+
+struct Mixed:
+    tag: u8
+    bytes: Bytes16
+    pair: Simd[u32, 2]
+    four: Simd[u8, 4]
+    mask: Mask[f64, 4]
+    wide: Simd[u64, 64]
+    tail: u16
+
+fn sized[T]() -> string:
+    "${size_of::[T]()}/${align_of::[T]()}"
+
+# Bytes `seed`, `seed + 1`, ... read as one vector.
+fn counting(seed: u8) -> Bytes16:
+    at := room(1, 16)
+    for i in 0..16:
+        store_u8(at + i, seed + u8(i))
+    Ptr::[Bytes16] { address: at }.read()
+
+fn shown(v: Bytes16) -> string:
+    at := room(1, 16)
+    Ptr::[Bytes16] { address: at }.write(v)
+    let text = ""
+    for i in 0..16:
+        text = text + " ${load_u8(at + i)}"
+    text
+
+# The wat view: a vector element moves as its two 8-byte words.
+# expected: one `v128.load` once stage 4 gives vectors a register form.
+fn second(items: &List[Bytes16]) -> Bytes16:
+    # subject
+    items[1]
+
+fn later!(round: usize) -> usize:
+    round
+
+fn held!(v: Bytes16) -> Bytes16:
+    n := later!(1)
+    if n == 1: v else: counting(0)
+
+pub fn main!() -> void $ Console:
+    println("sizes ${sized::[Simd[u8, 1]]()} ${sized::[Simd[u8, 4]]()} ${sized::[Bytes16]()} ${sized::[Simd[u64, 64]]()} ${sized::[Mask[u8, 32]]()} ${sized::[Mixed]()}")
+    v := counting(1)
+    w := counting(100)
+    items := [v, w, v]
+    stride := address_of(&items[2]) - address_of(&items[1])
+    println("list stride ${stride}:${shown(items[1])}")
+    capture := fn() -> Bytes16: w
+    println("capture:${shown(capture())}")
+    println("frame:${shown(held!(v))}")
+    println("second:${shown(second(&items))}")

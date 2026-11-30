@@ -1,0 +1,5 @@
+# test: a lane count of 128, written as a closed const expression, is a power of two past 64
+use std.simd.Simd
+
+struct Pixels:
+    rows: Simd[u8, 64 * 2] # diagnostic: simd-lane-count

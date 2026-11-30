@@ -2758,3 +2758,65 @@ fn shown(first: bool) -> string:
 > value borrows, even where it does not.
 
 See also: [Opaque Results](07-functions.md#opaque-results).
+
+## SIMD Types
+
+`std.simd` declares two **vector types** the compiler knows:
+`Simd[T, N]`, `N` lanes of `T` operated on together, and `Mask[T, N]`,
+one `bool` per lane. Their operations are the stdlib chapter
+[`std.simd`](../std/simd.md).
+
+```text
+use std.simd.{Mask, Simd}
+
+type Bytes16 = Simd[u8, 16]
+type Hits = Mask[u8, 16]
+type Words = Simd[u32, 4]
+```
+
+1. r[types.simd.known] `std.simd.Simd` and `std.simd.Mask` are compiler-known value types: `std.simd` declares them, and the compiler gives their memory form.
+2. r[types.simd.std-only] Only the standard library declares a vector type. A type another package declares with the same name is an ordinary type.
+3. r[types.simd.lane] A vector's lane type `T` implements the sealed trait `std.simd.Lane` ([`trait.sealed.lane`](09-traits.md#r-trait.sealed.lane)).
+4. r[types.simd.value] A vector is a value with no reference in it, copied like a number. It implements `Copy`.
+
+### Lane Count
+
+A vector's **lane count** `N` is a `usize` const argument.
+
+1. r[types.simd.lane-count] A lane count is a power of two from 1 to 64: 1, 2, 4, 8, 16, 32 or 64. It is the same on every target.
+2. r[types.simd.lane-count.type] A written vector type whose lane count is a closed const expression outside those is an error, reported on the count. Error: `simd-lane-count`.
+3. r[types.simd.lane-count.instance] A lane count may be a const parameter. When building the program lays out a vector type whose instantiated count is outside those, it is an error. Error: `simd-lane-count`.
+
+```text
+use std.simd.{Mask, Simd}
+
+type Bytes16 = Simd[u8, 16]
+type Odd = Simd[i32, 24]  # error: simd-lane-count
+type Empty = Mask[u8, 0]  # error: simd-lane-count
+```
+
+> **Why.** The cap is Rust's `SupportedLaneCount`. A shuffle index then
+> fits a `u8` and a mask's bits a `u64`, and the code for one vector stays
+> small. A count that is the same on every target keeps a program's
+> results and layouts the same everywhere.
+
+### Vector Memory Layout
+
+A vector's **memory form** is the same on every target.
+
+| Rule | `Simd[T, N]` | `Mask[T, N]` |
+| --- | --- | --- |
+| r[types.simd.layout.bytes] Bytes | lane `i` at byte `i * size_of(T)`, little-endian | as `Simd` of the signed integer of `T`'s width, each lane 0 or all ones |
+| r[types.simd.layout.size] Size | `N * size_of(T)`, from 1 to 512 bytes, with no padding | the same |
+| r[types.simd.layout.align] Alignment | the smaller of the size and 16 | the same |
+
+1. r[types.simd.layout.place] A vector in a struct, a tuple, an enum payload, a list, a closure's captures or a suspension's frame is an ordinary part of that size and alignment.
+2. r[types.simd.layout.registers] Which registers hold a vector is the target's choice, and no program observes it.
+
+> **Why.** Alignment stops at 16, so a list of `Simd[u8, 64]` needs no
+> 64-byte padding, and the layout does not depend on the target. Rust
+> aligns `Simd<u8, 64>` to 64; hd gives up the rare cache-line split.
+
+See also: [Sealed Traits](09-traits.md#sealed-traits),
+[Const Generic Parameters](#const-generic-parameters),
+[`std.simd`](../std/simd.md).

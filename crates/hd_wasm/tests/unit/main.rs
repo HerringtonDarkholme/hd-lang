@@ -31,7 +31,7 @@ mod layout_error_location_tests {
             lo: 17,
             hi: 24,
         };
-        let error = NotImplemented::too_large(Stage::Emit, "large value");
+        let error = NotImplemented::limit(Stage::Emit, hd_base::Limit::ValueSize, "large value");
         assert_eq!(
             locate_layout_error(error.clone(), || Some(span)),
             error.clone().at(span)

@@ -1,12 +1,13 @@
 # Usage of every proposed item, each a task std or a package has today.
-# `hd check` checks them; running needs the real std, since the types in
-# simd.hd are stubs. Each kernel keeps its scalar loop for the tail. Memory
+# `hd check` checks them against std's `std.simd`, whose intrinsic bodies
+# land in stage 3. Each kernel keeps its scalar loop for the tail. Memory
 # operations take a `UniqList` or a string; a caller holding a `List`
 # converts once, outside the SIMD calls (`hex_of_list`). Loop bounds are
 # written `size - at >= 16`, which cannot overflow, since `at <= size`.
-use pkg.simd.{Mask, Simd, byte_at, lookup16}
+use pkg.text.byte_at
 use pkg.uniq.{filled, into_list}
 use std.collections.UniqList
+use std.simd.{Mask, Simd, lookup16}
 
 type Bytes16 = Simd[u8, 16]
 

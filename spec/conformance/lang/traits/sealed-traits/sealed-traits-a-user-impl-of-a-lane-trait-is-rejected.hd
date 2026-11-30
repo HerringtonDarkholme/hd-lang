@@ -1,0 +1,7 @@
+# test: a package cannot make its own type a vector lane
+use std.simd.Lane
+
+struct Fixed:
+    raw: i32
+
+impl Lane for Fixed # diagnostic: sealed-trait-implementation

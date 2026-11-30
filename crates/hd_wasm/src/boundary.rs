@@ -512,6 +512,14 @@ fn of_at(
                     matches!(layout::kind(pool, env, s), layout::Kind::Value),
                     "a boxed enum at the host boundary"
                 );
+                if env.vector(def).is_some() {
+                    // gap: #875: a vector's boundary form waits for its
+                    // serialization (SIMD.md, Appendix E).
+                    return Err(hd_base::NotImplemented::new(
+                        hd_base::Stage::Emit,
+                        "a `std.simd` vector at the host boundary",
+                    ));
+                }
                 return data_of(input, m, s, def, args, path, at);
             }
         },

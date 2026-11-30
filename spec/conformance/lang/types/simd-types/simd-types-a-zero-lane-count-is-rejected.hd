@@ -1,0 +1,4 @@
+# test: a vector of zero lanes is rejected on its count
+use std.simd.Mask
+
+type Empty = Mask[u8, 0] # diagnostic: simd-lane-count

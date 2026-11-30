@@ -324,8 +324,12 @@ pub(crate) fn report_stop(diags: &mut DiagBuf, s: Stage, e: &NotImplemented) {
             span,
             &format!("the compiler hit a bug in stage {name} ({what}); please report it"),
         );
-    } else if e.too_large {
-        diags.error(Code::TypeTooLarge, span, what);
+    } else if let Some(limit) = e.limit {
+        let code = match limit {
+            hd_base::Limit::ValueSize => Code::TypeTooLarge,
+            hd_base::Limit::LaneCount => Code::SimdLaneCount,
+        };
+        diags.error(code, span, what);
     } else {
         diags.error(
             Code::Unsupported,
