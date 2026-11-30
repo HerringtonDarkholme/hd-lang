@@ -1,0 +1,11 @@
+# test: a generic Display value is padded, and a reference formats as its referent with every numeric option
+# Spec 05 Format Specs: expr.interp.spec.static.
+# expect-stdout: [    42] [hi    ] [0x00ff]
+
+fn shown[T < Display](t: T) -> string:
+    "[${t:>6}]"
+
+pub fn main() -> void $ Console:
+    n := 255
+    r := &n
+    println(shown(42) + " " + "[${"hi":6}]" + " [${r:#06x}]")

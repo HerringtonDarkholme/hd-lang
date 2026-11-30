@@ -1,0 +1,7 @@
+# test: a parenthesised inline if inside ${} is one value, and may take a spec
+# Spec 01 Interpolation: lex.interp.spec.inline-if.
+# expect-stdout: [  y]
+
+pub fn main() -> void $ Console:
+    ok := true
+    println("[${(if ok: "y" else: "n"):>3}]")

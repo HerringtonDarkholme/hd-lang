@@ -1,0 +1,9 @@
+# test: a float's spec'd text is its Display text without a precision, and to_fixed's text with one
+# Spec std/format Format Specs: std-format.spec.float-text.
+# expect-stdout: [  0.1] [ 0.10] [+1e+21] [0.30000000000000004] [0.30]
+
+pub fn main() -> void $ Console:
+    x := 0.1
+    big := 1e21
+    sum := 0.1 + 0.2
+    println("[${x:>5}] [${x:>5.2}] [${big:+}] [${sum:<5}] [${sum:.2}]")

@@ -1,0 +1,5 @@
+# test: the ':' of an inline if inside ${} starts a spec, so the if needs parentheses
+# Spec 01 Interpolation: lex.interp.spec.inline-if.
+
+fn label(ok: bool) -> string:
+    "${if ok: "y" else: "n"}"  # diagnostic: invalid-format-spec

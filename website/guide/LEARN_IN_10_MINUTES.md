@@ -383,6 +383,18 @@ fn csv(cells: List[string]) -> string:
 
 `cells.join(";")` builds the same text without the trailing separator.
 
+A format spec after a `:` pads and formats one interpolated value, in Rust's
+grammar: fill, align and width for any value, `+`, `0` and `,` for numbers,
+`.N` digits after a float's point or a string's first N characters, and
+`x`, `X`, `o`, `b` for integers. `$w` takes the width from a `usize`. A wrong
+option is a build error, and an inline `if` inside `${}` needs parentheses
+([format specs](../../spec/lang/05-expressions.md#format-specs)).
+
+```hd
+fn row(name: string, width: usize, ms: f64, size: u64) -> string:
+    "${name:<$width} ${ms:>8.2} ms ${size:>12,} B"
+```
+
 ## Format And Lint
 
 `hd fmt` has one canonical style, like `gofmt`: four-space indentation, a

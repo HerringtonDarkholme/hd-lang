@@ -1,0 +1,10 @@
+# test: an @error message is an interpolated string, so its values take specs
+# Spec 05 Format Specs: expr.interp.spec.lowering.
+# expect-stdout: took   12.3 ms
+
+@error("took ${ms:>6.1} ms")
+struct Slow:
+    ms: f64
+
+pub fn main() -> void $ Console:
+    println(Slow { ms: 12.345 }.to_string())

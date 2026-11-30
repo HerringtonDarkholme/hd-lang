@@ -1,0 +1,9 @@
+# test: a '$p' above 100 on a string panics too
+# Spec 05 Format Specs: expr.interp.spec.precision-max.
+
+fn shown(s: string, p: usize) -> string:
+    "${s:.$p}" # panic: explicit-panic
+
+tests:
+    it("rejects 101 scalars"):
+        _ := shown("abc", 101)

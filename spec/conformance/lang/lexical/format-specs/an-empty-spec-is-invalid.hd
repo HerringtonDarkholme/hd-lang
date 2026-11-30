@@ -1,0 +1,5 @@
+# test: an empty spec is an error: write the interpolation without ':'
+# Spec 01 Interpolation: lex.interp.spec.empty.
+
+fn shown(n: i32) -> string:
+    "${n:}"  # diagnostic: invalid-format-spec

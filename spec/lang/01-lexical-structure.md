@@ -914,6 +914,48 @@ price := "costs $5"  # valid: `$5` is text
 > interpolation, so it has one reading. Kotlin, whose templates hd follows,
 > keeps it as text. A prefixed and a plain string follow the same rule.
 
+#### Format Specs
+
+r[lex.interp.spec] Inside `${...}`, the first `:` token at bracket depth 0 ends the expression and starts a format spec, as in `"${x:>8.2}"`.
+
+```hd
+fn row(name: string, width: usize, ms: f64) -> string:
+    "${name:<$width} ${ms:>8.2} ms"
+```
+
+1. r[lex.interp.spec.tokens] `::` and `:=` are tokens of their own, so `${T::make()}` holds no spec.
+2. r[lex.interp.spec.raw] The spec is raw text from the `:` to the interpolation's `}`: `#` starts no comment and `"` ends no string. It never crosses a line end. Error: `unterminated-string`.
+3. r[lex.interp.spec.name-form] `$name` takes no spec, so `"$host:$port"` is text between two names.
+4. r[lex.interp.spec.inline-if] An inline `if` inside `${...}` needs parentheses, since its `:` starts a spec. Error: `invalid-format-spec`.
+5. r[lex.interp.spec.grammar] A spec follows the grammar below, its parts in that order. Error: `invalid-format-spec`.
+6. r[lex.interp.spec.fill] A fill is any scalar but `{` and `}`, and only an align after it makes it a fill. Error: `invalid-format-spec`.
+7. r[lex.interp.spec.empty] An empty spec, `${x:}`, is an error: write `${x}`. Error: `invalid-format-spec`.
+8. r[lex.interp.spec.count] A literal width or precision must fit in 32 bits. Error: `invalid-format-spec`.
+9. r[lex.interp.spec.precision-max] A literal precision is at most 100, the limit of [`to_fixed`](../std/num.md#r-std-num.to-fixed.digits-max). Error: `invalid-format-spec`.
+
+```ebnf
+spec      = [[fill] align] ["+"] ["#"] ["0"] [width] [","] ["." precision] [letter]
+fill      = any scalar but "{" or "}"
+align     = "<" | "^" | ">"
+width     = digits | "$" identifier
+precision = digits | "$" identifier
+letter    = "x" | "X" | "o" | "b"
+```
+
+```text
+fn label(ok: bool, n: i32) -> string:
+    "${if ok: "y" else: "n"}"  # error: invalid-format-spec
+    "${n:}"  # error: invalid-format-spec
+    "${n:x8}"  # error: invalid-format-spec
+```
+
+> **Why.** One reading wins: the first `:` always starts the spec, as
+> Python's f-strings read a lambda. Rust's grammar is kept whole, so a spec
+> reads the same in both languages.
+
+See also: [Format Specs](05-expressions.md#format-specs) for what each part
+does and which types take it.
+
 #### Raw Strings
 
 > **Note.** hd has no built-in raw string literal. `r"..."` is an

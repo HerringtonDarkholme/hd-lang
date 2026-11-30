@@ -1,0 +1,5 @@
+# test: a precision on an integer is an error, as is a radix letter on a float
+# Spec 05 Format Specs: expr.interp.spec.types.
+
+fn shown(n: i64) -> string:
+    "${n:.2}" # diagnostic: format-spec-type

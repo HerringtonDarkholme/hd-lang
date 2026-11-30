@@ -1,0 +1,7 @@
+# test: a precision on a string keeps its first scalars, then the width pads what is kept
+# Spec 05 Format Specs: expr.interp.spec.precision.string.
+# expect-stdout: [hél] [héllo] [] [hé   |]
+
+pub fn main() -> void $ Console:
+    s := "héllo"
+    println("[${s:.3}] [${s:.9}] [${s:.0}] [${s:<5.2}|]")

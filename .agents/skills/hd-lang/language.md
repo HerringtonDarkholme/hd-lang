@@ -121,6 +121,29 @@ fn make() -> Record:
     Record { count: 1 }
 ```
 
+A format spec after a `:` pads and formats one value, in Rust's grammar
+`[[fill]align][+][#][0][width][,][.precision][x|X|o|b]`. Fill, align and
+width pad any `Display` (numbers right, the rest left); `+`, `0` and `,` are
+for numbers; `.N` is digits after a float's point or a string's first N
+characters; `#` and `x X o b` are for integers. `$w` and `$p` take a width or
+precision from a `usize` binding. A wrong option is a build error
+(`format-spec-type`). An inline `if` inside `${}` needs parentheses, since
+its `:` starts a spec. `$name` takes no spec, so `"$host:$port"` is text.
+
+```hd
+name := "parse"
+let width: usize = 8
+ms := 12.3456
+let bytes: u64 = 1048576
+let id: i32 = 42
+ok := true
+println("[${name:<$width}] [${ms:>8.2}] [${bytes:,}] [${id:#06x}] [${(if ok: "y" else: "n"):^3}]")
+```
+
+```output
+[parse   ] [   12.35] [1,048,576] [0x002a] [ y ]
+```
+
 Only a `Display` type interpolates: numbers, `bool`, `char`, `string`, and
 types that implement `Display`. For an optional, list, map or struct write
 `${debug(x)}`. `+` joins two strings; in a loop use `parts.join(",")` or a
