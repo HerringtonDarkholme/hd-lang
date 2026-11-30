@@ -1,0 +1,32 @@
+# test: `Self.Variant` in an implementation for an enum names the target's variant, as a value, a construction and a function value
+# Spec 03 The `Self` Name: names.self-type.impl.
+# expect-stdout: 3 empty 4 true
+enum Shape[T]:
+    Dot(T)
+    Empty
+
+impl[T] Shape[T]:
+    pub fn dot(x: T) -> Shape[T]:
+        Self.Dot(x)
+
+    pub fn none() -> Shape[T]:
+        Self.Empty
+
+    pub fn maker() -> fn(T) -> Shape[T]:
+        Self.Dot
+
+    pub fn is_dot(self) -> bool:
+        match self:
+            Self.Dot(_) => true
+            Self.Empty => false
+
+fn show(s: Shape[i32]) -> string:
+    match s:
+        .Dot(v) => "$v"
+        .Empty => "empty"
+
+pub fn main() -> void $ Console:
+    make := Shape::[i32]::maker()
+    println(
+        "${show(Shape::dot(3))} ${show(Shape::[i32]::none())} ${show(make(4))} ${Shape::dot(1).is_dot()}",
+    )

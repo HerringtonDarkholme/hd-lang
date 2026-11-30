@@ -1,0 +1,27 @@
+# test: `Self::f` in a generic inherent impl, over type and const parameters, names the target's private function
+# Spec 03 The `Self` Name: names.self-type.impl (#2518).
+# expect-stdout: 6 14
+struct Pair[T]:
+    a: T
+    b: T
+
+impl[T] Pair[T]:
+    fn make(x: T) -> Pair[T]:
+        Pair { a: x, b: x }
+
+    pub fn twin(x: T) -> Self:
+        Self::make(x)
+
+struct Lanes[T, N < const usize]:
+    value: T
+
+impl[T, N < const usize] Lanes[T, N]:
+    fn width() -> i32:
+        7
+
+    pub fn width_twice() -> i32:
+        Self::width() * 2
+
+pub fn main() -> void $ Console:
+    p := Pair::twin(3)
+    println("${p.a + p.b} ${Lanes::[bool, 4]::width_twice()}")

@@ -1,0 +1,9 @@
+# test: `Type::f` from another module of the same package may not name a method without pub
+# Spec 10 Member Visibility: module.vis.members. The tree's cart module
+# declares Cart with the private method audit; `Self::audit` inside its impl
+# is the same function, visible only there (#2518).
+# fixture-package-tree: module-members/src/checkout.hd
+use pkg.cart.{Cart}
+
+fn report(cart: Cart) -> string:
+    Cart::audit(cart) # diagnostic: private-member

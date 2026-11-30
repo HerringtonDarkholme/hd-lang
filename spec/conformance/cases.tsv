@@ -4189,6 +4189,7 @@ lang/traits/method-resolution/sibling-module-trait-not-imported.hd	type	reject:u
 lang/traits/method-resolution/sibling-module-trait-imported.hd	runtime	accept	lang/09-traits.md#r-trait.avail.module
 lang/modules/public-uses-and-visibility/sibling-module-private-field.hd	type	reject:private-member	lang/10-modules.md#r-module.vis.no-package-private
 lang/modules/public-uses-and-visibility/sibling-module-private-method.hd	type	reject:private-member	lang/10-modules.md#r-module.vis.members
+lang/modules/public-uses-and-visibility/sibling-module-private-function-through-the-type.hd	type	reject:private-member	lang/10-modules.md#r-module.vis.members
 lang/modules/public-uses-and-visibility/sibling-module-pub-members.hd	runtime	accept	lang/10-modules.md#r-module.vis.members
 lang/modules/public-uses-and-visibility/own-module-private-members.hd	runtime	accept	lang/10-modules.md#r-module.vis.members
 lang/names/module-scope/sibling-module-function-not-imported.hd	type	reject:unknown-name	lang/03-names-and-scopes.md#r-names.module.other-module.value
@@ -7113,6 +7114,9 @@ lang/types/generics/const-generic-arguments/a-const-char-argument-displays-as-an
 lang/types/nominal-and-structural-types/a-generic-impl-for-a-rest-tuple-matches-its-fixed-and-rest-elements.hd	runtime	accept	lang/04-type-system.md#r-types.tuple.rest.same
 lang/traits/sealed-traits/a-non-union-type-does-not-meet-union-type.hd	type	reject:unsatisfied-trait-bound	lang/09-traits.md#r-trait.sealed.union-type
 lang/names/name-categories/a-self-data-literal-in-an-impl-builds-the-target.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.reserved
+lang/names/name-categories/a-self-path-in-an-inherent-impl-calls-its-pub-and-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
+lang/names/name-categories/a-self-path-in-a-generic-impl-calls-its-private-functions.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
+lang/names/name-categories/a-self-variant-in-an-enum-impl-names-the-targets-variant.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.self-type.impl
 lang/types/type-forms/a-diverging-copy-update-source-checks.hd	type	accept	lang/04-type-system.md#r-types.never.fits
 lang/references/moves/a-negative-copy-implementation-outside-its-target-module.hd	type	reject:invalid-negative-impl	lang/13-values-and-references.md#r-ref.copy.opt-out.invalid
 lang/names/function-and-closure-scopes/a-local-type-names-its-functions-type-parameter.hd	runtime	accept	lang/03-names-and-scopes.md#r-names.local-type.refs
