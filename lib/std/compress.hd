@@ -110,6 +110,10 @@ pub fn decompress(
     # from a longer one.
     bound := if max_size < usize::max_value(): max_size + 1 else: max_size
     let mut out: List[u8] = []
+    # The length alone outlives the input, which then moves into the
+    # decoder and goes once it is copied: holding it to the end held its
+    # whole size beside the output (15 of the bomb test's 90 pages).
+    total := bytes.len()
     let mut input = bytes
     while true:
         let mut decoder = Decompressor::new(format)
@@ -128,7 +132,7 @@ pub fn decompress(
         if rest.len() == 0:
             break
         if format != .Gzip:
-            return .Err(.Corrupt(u64(bytes.len() - rest.len())))
+            return .Err(.Corrupt(u64(total - rest.len())))
         input = rest
     .Ok(out)
 
