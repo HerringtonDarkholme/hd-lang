@@ -260,18 +260,26 @@ fn send!(frame: u32) -> u32 $ Clock:
   `task_thread_frame` now takes the word's address instead of a thread
   block's, so no new intrinsic or host function is needed.
 
-**Cost.** Unused: zero, a plain struct with no init and no allocation;
-the body runs in the caller's frame. Uncontended: one compare-exchange
-in and one compare-exchange out, no allocation, no guard; with no
-thread, one load and one store each way. The out-step is a
-compare-exchange, not Mutex's swap: a plain store cannot learn whether a
-waiter queued meanwhile, and a swap to free would let a newcomer pass
-the waiters. Contended, per waiting `lock!`: one 16-byte node, the
-queue guard twice (O(1) links, never across a `!`), and one host wait
-(a `waitAsync` promise on Node, one parked OS thread on wasmtime) or one
-wait cell with no thread; each hand-off wakes exactly one waiter. No
-step scales with the number of waiters. tokio's uncontended release
-takes its waiter list's lock each time; this one does not.
+**Cost.** Unused: zero, a plain struct with no init and no allocation.
+Uncontended: one compare-exchange in and one compare-exchange out, no
+allocation, no guard; with no thread, one load and one store each way.
+Measured (release, Apple M-series, 10 M uncontended locks of a `+= 1`
+body, in a program that starts a thread): 37 to 39 ns per `lock!` on
+Node 24 and 63 ns on wasmtime, where a bare call of the same `fn!` body
+through a helper costs 36.5 and 65 ns; the `Mutex.lock` loop costs 4.0
+and 5.5 ns. So the lock adds at most 2 ns; the rest is the call of a
+`fn!` body, which any suspending call of a function value pays. `lock!`
+runs on the stack and makes its frame only when it suspends, and its
+`using` binding is a reference to the lock's own words, so it allocates
+nothing. The out-step is a compare-exchange, not Mutex's swap: a plain
+store cannot learn whether a waiter queued meanwhile, and a swap to free
+would let a newcomer pass the waiters. Contended, per waiting `lock!`:
+one 16-byte node, the frames of the waiting call, the queue guard twice
+(O(1) links, never across a `!`), and one host wait (a `waitAsync`
+promise on Node, one parked OS thread on wasmtime) or one wait cell with
+no thread; each hand-off wakes exactly one waiter. No step scales with
+the number of waiters. tokio's uncontended release takes its waiter
+list's lock each time; this one does not.
 
 **Prior art** (sources read for this section):
 

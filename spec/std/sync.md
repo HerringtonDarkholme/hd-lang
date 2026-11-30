@@ -181,6 +181,55 @@ fn keep(seen: &Mutex[UniqList[u32]], page: u32) -> usize:
 > compare-exchange to lock and one swap to unlock, uncontended; a waiter
 > reads the word 100 times, then waits on it.
 
+## AsyncMutex
+
+An `AsyncMutex[T]` holds a `T` that one task at a time reads and writes,
+inside `lock!`, whose body may suspend. A task that waits for it
+suspends instead of blocking its thread:
+
+```hd
+use std.sync.AsyncMutex
+use std.time.{Clock, ms, sleep}
+
+struct Conn:
+    sent: u32
+
+LINE := AsyncMutex::[Conn]::new(Conn { sent: 0 })
+
+fn send!(frame: u32) -> u32 $ Clock:
+    LINE.lock!(fn!(c: &mut Conn) -> u32 $ Clock:
+        sleep!(ms(1))
+        c.sent += frame
+        c.sent
+    )
+```
+
+1. r[std-sync.async-mutex.new] `AsyncMutex::new(value)` returns an unlocked `AsyncMutex[T]` that owns `value`. `T` may be any type.
+2. r[std-sync.async-mutex.lock] `m.lock!(body)` suspends until the lock is its task's, then holds it, calls `body` with a `&mut T` to the value, ends the lock, and returns what `body` returned. `body` is a `fn!(&mut T) -> R $ S`: it may suspend, and the call requires `S`. While a task waits, the other tasks of its thread run.
+3. r[std-sync.async-mutex.lock.order] Every write `body` makes happens before what a later holder's `body` reads.
+4. r[std-sync.async-mutex.fifo] Waiting tasks take the lock in the order they began to wait. A `lock!` that starts while a task waits waits behind it, even when the lock is between two holders.
+5. r[std-sync.async-mutex.cancel-wait] Cancelling or abandoning a task that waits in `lock!` takes it out of the line: its `body` never runs, and the other waiters keep their order. When the lock was already handed to it, the lock goes to the next waiter.
+6. r[std-sync.async-mutex.cancel-body] Cancelling or abandoning a task while its `body` runs unwinds `body` by [Cancellation](../lang/11-requirements-and-suspension.md#cancellation), then ends the lock, so the next waiter takes it. The value keeps every write `body` made before the suspension point where the cancel reached it.
+7. r[std-sync.async-mutex.dropped] A started `lock!` dropped without a cancel runs no cleanup, by [`req.discard.dropped`](../lang/11-requirements-and-suspension.md#r-req.discard.dropped), so it keeps the lock or its place in line.
+8. r[std-sync.async-mutex.reentry] A task that holds the lock and calls `lock!` on it again never returns from that `lock!`.
+9. r[std-sync.async-mutex.try-lock] `m.try_lock!(body)` calls `body` as `lock!` does and returns `.Some` of its result when no task holds the lock. Otherwise it returns `.None` at once, without calling `body` or waiting.
+10. r[std-sync.async-mutex.get-mut] `m.get_mut()` returns a `&mut T` to the value without locking, and `m.into_inner()` returns the value.
+11. r[std-sync.async-mutex.stop] A thread that stops while one of its tasks holds the lock or waits for it stops the whole program, by [`module.rt.thread.stop.held`](../lang/10-modules.md#r-module.rt.thread.stop.held). So no waiter waits forever for a holder that is gone. A cancel is no stop: it ends the lock by rule 6.
+12. r[std-sync.async-mutex.send] `AsyncMutex[T]` is not `Copy`. It is `Send` and `Sync` when `T` is both, by explicit implementations, and never `Wire`. So threads share one only of a value with no counted buffer; the tasks of one thread share one of any value.
+
+> **Why.** This is `tokio::sync::Mutex` beside std's `Mutex`, with a
+> closure body as `Mutex.lock` has. Its waiters are a first-in,
+> first-out line, as tokio's and Kotlin's `Mutex` are: a holder that finds
+> one hands it the lock and never frees it, so no newcomer passes a
+> waiter. Cancelling a waiter is Kotlin's prompt cancellation and
+> tokio's dropped `Acquire`. An uncontended `lock!` adds one
+> compare-exchange in and one out to the call of `body`, and no
+> allocation. A waiter costs one
+> 16-byte node and one wait on its word: `Atomics.waitAsync` on Node and
+> a waiter thread on wasmtime ([`module.rt.thread.running`](../lang/10-modules.md#r-module.rt.thread.running)),
+> or a wait cell in a program with no thread. Each hand-off wakes one
+> waiter.
+
 ## OnceLock
 
 A `OnceLock[T]` holds a value that is set at most once, then read in

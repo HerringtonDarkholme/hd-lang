@@ -1,0 +1,36 @@
+use std.sync.{AsyncMutex, Atomic}
+use std.task.{BlockOn, block_on}
+use std.thread.{Scope, scope}
+
+COUNT := AsyncMutex::[u32]::new(0)
+TAKEN := Atomic::[bool]::new(false)
+
+fn hold_and_stop!() -> u32:
+    COUNT.lock!(fn!(n: &mut u32) -> u32:
+        *n += 1
+        TAKEN.store(true, .Release)
+        if *n > 0:
+            panic("stopped while holding the async lock")
+        *n
+    )
+
+fn wait_for_it!() -> u32:
+    COUNT.lock!(fn!(n: &mut u32) -> u32: *n)
+
+fn drive(job: Suspend[u32]) -> u32:
+    match block_on(job):
+        .Completed(n) => n
+        _ => 0
+
+pub fn main() -> void $ Console:
+    println("start")
+    total := scope(fn(s: &mut Scope) -> u32:
+        waiter := s.spawn(fn() -> u32:
+            while !TAKEN.load(.Acquire):
+                pass
+            drive(wait_for_it())
+        )
+        holder := s.spawn(fn() -> u32: drive(hold_and_stop()))
+        waiter.join() + holder.join()
+    )
+    println("unreachable $total")

@@ -7,8 +7,9 @@
 # names are checked by type and kept for a backend with weaker ones.
 use std.meta.{Send, Sync, cold, inline}
 use std.num.Integer
+use std.ops.Disposable
 use std.rt.{Drop}
-use std.rt.{alloc, free_block}
+use std.rt.{WaitCell, alloc, free_block, wait_cell, wait_signal}
 use std.rt.{
     Ptr,
     address_of,
@@ -594,6 +595,270 @@ fn unlock(at: usize) -> void:
 
 @intrinsic("panic")
 fn panic_with(category: string, message: string) -> never:
+    panic("intrinsic")
+
+## A `T` that one task at a time reads and writes, inside `lock!`, whose body may suspend. A waiting task suspends, and the waiters take the lock in the order they asked for it.
+## See [std-sync.async-mutex.lock](../../spec/std/sync.md#r-std-sync.async-mutex.lock).
+pub struct AsyncMutex[T < ?Copy]:
+    # The lock word and the waiters (`Waiters`). Only its methods touch
+    # it, and only a holder writes `value`, through `lock!`'s reference
+    # (`module.rt.memory.store.shared`).
+    waiters: Waiters
+    value: T
+
+impl[T < ?Copy] !Copy for AsyncMutex[T]
+
+## Threads may share an `AsyncMutex` when its value holds no counted buffer: its holders on each thread change it. The tasks of one thread share one of any value.
+## See [std-sync.async-mutex.send](../../spec/std/sync.md#r-std-sync.async-mutex.send).
+impl[T < ?Copy & Send & Sync] Send for AsyncMutex[T]
+
+impl[T < ?Copy & Send & Sync] Sync for AsyncMutex[T]
+
+impl[T < ?Copy] AsyncMutex[T]:
+    ## A lock that owns `value`, unlocked.
+    ## See [std-sync.async-mutex.new](../../spec/std/sync.md#r-std-sync.async-mutex.new).
+    pub fn new(value: T) -> AsyncMutex[T]:
+        AsyncMutex::[T] {
+            waiters: Waiters { state: u32(0), guard: u32(0), head: 0, tail: 0 },
+            value: value,
+        }
+
+    ## Suspends until the lock is this task's, then calls `body` with the value and returns its result. `body` may suspend; the lock ends when it returns or is cancelled.
+    ## See [std-sync.async-mutex.lock](../../spec/std/sync.md#r-std-sync.async-mutex.lock).
+    pub fn lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R $ S:
+        if !self.waiters.take():
+            self.waiters.wait!()
+        using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
+        body!(Ptr::[T] { address: address_of(&self.value) }.as_mut())
+
+    ## Calls `body` as `lock!` does when no task holds the lock; else `.None` at once, without calling it.
+    ## See [std-sync.async-mutex.try-lock](../../spec/std/sync.md#r-std-sync.async-mutex.try-lock).
+    pub fn try_lock![R < ?Copy, $ S](&self, body: fn!(&mut T) -> R $ S) -> R? $ S:
+        if !self.waiters.take():
+            return .None
+        using held = Ptr::[Waiters] { address: address_of(&self.waiters) }.as_mut()
+        .Some(body!(Ptr::[T] { address: address_of(&self.value) }.as_mut()))
+
+    ## The value, with no lock: `&mut self` already rules out every other holder.
+    ## See [std-sync.async-mutex.get-mut](../../spec/std/sync.md#r-std-sync.async-mutex.get-mut).
+    pub fn get_mut(&mut self) -> &mut T:
+        &mut self.value
+
+    ## The value, with no lock.
+    ## See [std-sync.async-mutex.get-mut](../../spec/std/sync.md#r-std-sync.async-mutex.get-mut).
+    pub fn into_inner(self) -> T:
+        self.value
+
+# An `AsyncMutex`'s lock word and its waiters, first come first. `state`
+# is 0 FREE, 1 HELD, or 2 QUEUED: held, with a waiter. A holder that
+# finds QUEUED hands the lock to the first waiter and never frees it, so
+# no newcomer passes a waiter (tokio's and Kotlin's fairness). `guard` is
+# a blocking lock over `head`, `tail` and the nodes' links, held for a
+# few loads and stores and never across a `!`. With no thread, nothing
+# else runs between two `!`s (req.schedule.yield-points), so no guard is
+# taken. Under the guard, the state is QUEUED exactly when a node is
+# linked. A waiter is a 16-byte node: its word (0 WAITING, 1 GRANTED
+# once the lock is handed to it, 2 TAKEN once its task took it), the
+# next and the previous node, and, with no thread, its wait cell. A
+# task that holds the lock or has a node counts in its instance's
+# `held_locks` (module.rt.thread.held), so its stop stops the program,
+# and no hand-off goes to a node whose task is gone.
+struct Waiters:
+    state: u32
+    guard: u32
+    head: usize
+    tail: usize
+
+impl Waiters:
+    # Takes the lock when it is free: one compare-exchange.
+    @inline(.Always)
+    fn take(&self) -> bool:
+        at := address_of(&self.state)
+        if !threaded():
+            if load_u32(at) != u32(0):
+                return false
+            store_u32(at, u32(1))
+            return true
+        if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
+            return false
+        held_locks_add(1)
+        true
+
+    # Ends this task's hold: frees the lock, or hands it to the first
+    # waiter. One compare-exchange when no task waits.
+    @inline(.Always)
+    fn release(&self) -> void:
+        at := address_of(&self.state)
+        if !threaded():
+            if load_u32(at) == u32(1):
+                store_u32(at, u32(0))
+                return
+        else if atomic_compare_exchange_u32(at, u32(1), u32(0)) == u32(1):
+            held_locks_add(-1)
+            return
+        self.hand_on()
+
+    # Waits in line until the lock is handed to this task. Cost: one
+    # node, the guard twice, and one host wait per wake, or one wait cell
+    # with no thread. A cancel leaves the line, or hands on a lock handed
+    # to it meanwhile, by `Waiting`.
+    fn wait!(&self) -> void:
+        node := alloc(16)
+        store_u32(node, u32(0))
+        store_u32(node + 4, u32(0))
+        store_u32(node + 8, u32(0))
+        if !threaded():
+            Ptr::[*mut WaitCell] { address: node + 12 }.write(wait_cell())
+        if !self.join(node):
+            free_node(node)
+            return
+        using waiting = Waiting { waiters: address_of(self), node: node }
+        if threaded():
+            while atomic_load_u32(node) == u32(0):
+                let changed: Suspend[void] = word_changed(node, u32(0))
+                changed!()
+        else:
+            cell := *Ptr::[*mut WaitCell] { address: node + 12 }.as_ref()
+            while load_u32(node) == u32(0):
+                let woken: Suspend[void] = wait_frame(cell)
+                woken!()
+        store_u32(node, u32(2))
+
+    # Links `node` last, marking the lock QUEUED: true. False when the
+    # lock was freed meanwhile and this task took it instead.
+    fn join(&self, node: usize) -> bool:
+        at := address_of(&self.state)
+        if !threaded():
+            # The failed `take` found it held, and nothing ran since.
+            store_u32(at, u32(2))
+        else:
+            self.enter()
+            while true:
+                state := atomic_load_u32(at)
+                if state == u32(2):
+                    break
+                if state == u32(0):
+                    if atomic_compare_exchange_u32(at, u32(0), u32(1)) == u32(0):
+                        self.exit()
+                        held_locks_add(1)
+                        return false
+                else if atomic_compare_exchange_u32(at, u32(1), u32(2)) == u32(1):
+                    break
+        last := usize(load_u32(address_of(&self.tail)))
+        store_u32(node + 8, u32(last))
+        if last == 0:
+            store_u32(address_of(&self.head), u32(node))
+        else:
+            store_u32(last + 4, u32(node))
+        store_u32(address_of(&self.tail), u32(node))
+        if threaded():
+            self.exit()
+            held_locks_add(1)
+        true
+
+    # A waiter's cleanup when its wait ends early: it unlinks its node,
+    # or, when the lock was handed to it meanwhile, hands the lock on.
+    fn leave(&self, node: usize) -> void:
+        if threaded():
+            self.enter()
+        if load_u32(node) != u32(0):
+            if threaded():
+                self.exit()
+            self.release()
+            return
+        before := usize(load_u32(node + 8))
+        after := usize(load_u32(node + 4))
+        if before == 0:
+            store_u32(address_of(&self.head), u32(after))
+        else:
+            store_u32(before + 4, u32(after))
+        if after == 0:
+            store_u32(address_of(&self.tail), u32(before))
+        else:
+            store_u32(after + 8, u32(before))
+        if !threaded():
+            if before == 0 && after == 0:
+                store_u32(address_of(&self.state), u32(1))
+            return
+        if before == 0 && after == 0:
+            atomic_store_u32(address_of(&self.state), u32(1))
+        self.exit()
+        held_locks_add(-1)
+
+    # The slow path of `release`, with the lock QUEUED: unlinks the first
+    # node and hands it the lock, which stays held. Wakes that one waiter.
+    @cold
+    fn hand_on(&self) -> void:
+        if threaded():
+            self.enter()
+        node := usize(load_u32(address_of(&self.head)))
+        after := usize(load_u32(node + 4))
+        store_u32(address_of(&self.head), u32(after))
+        if after == 0:
+            store_u32(address_of(&self.tail), u32(0))
+        else:
+            store_u32(after + 8, u32(0))
+        if !threaded():
+            if after == 0:
+                store_u32(address_of(&self.state), u32(1))
+            store_u32(node, u32(1))
+            wait_signal(*Ptr::[*mut WaitCell] { address: node + 12 }.as_ref())
+            return
+        if after == 0:
+            atomic_store_u32(address_of(&self.state), u32(1))
+        atomic_store_u32(node, u32(1))
+        self.exit()
+        # The node may be freed by now: a stray wake is harmless, since
+        # every wait checks its word again.
+        _ := atomic_notify(node, 1)
+        held_locks_add(-1)
+
+    # Takes the guard, as `Mutex.lock` takes its word.
+    fn enter(&self) -> void:
+        at := address_of(&self.guard)
+        if atomic_compare_exchange_u32(at, u32(0), u32(1)) != u32(0):
+            lock_contended(at)
+        held_locks_add(1)
+
+    # Frees the guard.
+    fn exit(&self) -> void:
+        unlock(address_of(&self.guard))
+
+# A waiter's node frees with its wait cell.
+fn free_node(node: usize) -> void:
+    if !threaded():
+        _ := Ptr::[*mut WaitCell] { address: node + 12 }.read()
+    free_block(node)
+
+# The hold of `lock!`, a `using` binding of the lock's own `Waiters`, so
+# no value is made: its end releases the lock, on a return or a cancel.
+impl Disposable for Waiters:
+    fn dispose(&mut self) -> void:
+        self.release()
+
+# A waiter's place in line: its end frees the node, after leaving the
+# line unless the task took the lock.
+struct Waiting:
+    waiters: usize
+    node: usize
+
+impl Disposable for Waiting:
+    fn dispose(&mut self) -> void:
+        if word(self.node) != u32(2):
+            Ptr::[Waiters] { address: self.waiters }.as_ref().leave(self.node)
+        free_node(self.node)
+
+# A suspension that completes once the word at `word` no longer holds
+# `seen`, or a notify there wakes the host's wait for it: `Atomics.waitAsync`
+# on Node, a waiter thread on wasmtime (module.rt.thread.running).
+@intrinsic("task_thread_frame")
+fn word_changed(word: usize, seen: u32) -> Suspend[void]:
+    panic("intrinsic")
+
+# A suspension that completes once `cell` is signalled after the call
+# (std.rt.wait).
+@intrinsic("task_wait_frame")
+fn wait_frame(cell: *mut WaitCell) -> Suspend[void]:
     panic("intrinsic")
 
 ## A value set at most once, then read in place. `get_or_init` runs its function once, however many threads call it.

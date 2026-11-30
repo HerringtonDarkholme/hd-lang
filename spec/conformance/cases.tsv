@@ -7455,6 +7455,13 @@ std/sync/mutex/try-lock-gives-none-while-the-lock-is-held.hd	runtime	accept	std/
 std/sync/mutex/a-holder-that-locks-again-panics-without-threads.hd	runtime	panic:borrow-conflict	std/sync.md#r-std-sync.mutex.reentry
 std/sync/mutex/a-mutex-holds-no-counted-buffer.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.mutex.holds
 std/sync/mutex/a-mutex-holds-uniq-collections.hd	type	accept	std/sync.md#r-std-sync.mutex.holds
+std/sync/async-mutex/an-uncontended-lock-runs-its-body-and-try-lock-takes-a-free-lock.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.lock
+std/sync/async-mutex/a-body-suspends-while-the-lock-is-held.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.lock.order
+std/sync/async-mutex/tasks-take-the-lock-in-the-order-they-began-to-wait.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.fifo
+std/sync/async-mutex/a-cancelled-waiter-leaves-the-line.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-wait
+std/sync/async-mutex/a-cancelled-body-ends-the-lock.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-body
+std/sync/async-mutex/tasks-on-several-threads-share-an-async-mutex-without-losing-a-write.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.send
+std/sync/async-mutex/a-thread-may-not-reach-an-async-mutex-of-a-counted-value.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.async-mutex.send
 std/sync/once/threads-share-one-value-that-one-init-makes.hd	runtime	accept	std/sync.md#r-std-sync.once.get-or-init
 std/sync/once/an-init-that-uses-its-own-cell-panics-without-threads.hd	runtime	panic:borrow-conflict	std/sync.md#r-std-sync.once.reentry
 std/sync/once/a-thread-may-not-reach-a-once-lock-of-a-string.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.once.send
