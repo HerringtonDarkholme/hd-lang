@@ -91,8 +91,7 @@
     i32.const 24 ;; &TOTAL
     i32.const 8
     i32.add
-    local.set $at
-    local.get $at
+    local.tee $at
     i32.load $heap
     if
       i32.const 138 ;; &"borrow-conflict"
@@ -110,10 +109,10 @@
     i32.const 24 ;; &TOTAL
     i32.const 0
     call $add#1
-    local.set $n
     local.get $at
     i32.const 0
     i32.store $heap
+    local.set $n
     local.get $body
     if
       local.get $body

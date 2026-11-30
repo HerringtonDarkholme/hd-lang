@@ -1,0 +1,52 @@
+# @dump: stdout wat
+# @build: std dev program | std release program
+# A pure build constant needs no local or empty guard. Other operand effects run.
+use std.testing.assert
+
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+fn tick(counter: &mut usize) -> bool:
+    *counter += 1
+    true
+
+fn echo(value: bool) -> bool:
+    value
+fn read(value: &bool) -> bool:
+    *value
+
+struct Flag:
+    value: bool
+
+fn returned() -> bool:
+    threaded()
+fn invoke(code: fn() -> bool) -> bool:
+    code()
+fn identity[T](value: T) -> T:
+    value
+fn nested() -> bool:
+    invoke(fn() -> bool: threaded())
+
+pub fn main() -> void $ Console:
+    let mut counter: usize = 0
+    left := tick(&mut counter) && threaded()
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    right := tick(&mut counter) || threaded()
+    omitted := threaded() && tick(&mut counter)
+    #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    taken := !threaded() || tick(&mut counter)
+    flag := threaded()
+    local := echo(flag)
+    assert(invoke(returned) == flag)
+    assert(nested() == flag)
+    assert(identity(threaded()) == flag)
+    holder := Flag { value: threaded() }
+    pair := (threaded(), flag)
+    list := [threaded(), flag]
+    let option: bool? = .Some(threaded())
+    assert(holder.value == flag)
+    assert(pair._0 == flag)
+    assert(list[0] == flag)
+    assert(option.unwrap_or(!flag) == flag)
+    println("$counter $left $right $omitted $taken $local ${read(&flag)}")

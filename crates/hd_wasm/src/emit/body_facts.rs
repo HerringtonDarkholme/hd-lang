@@ -24,6 +24,7 @@ pub(crate) struct BodyFacts {
     /// What each `bool` value implies about `threads_reachable()`, made by
     /// the first emitter that asks (`Em::guard_value`).
     pub(super) guards: Arc<OnceLock<hd_tir::ir::guard::Guards>>,
+    pub(super) has_guards: bool,
     /// Each local some closure of the body captures.
     pub(super) captured: Arc<hd_base::HashSet<usize>>,
     pub(super) rows: Vec<Arc<[usize]>>,
@@ -53,13 +54,24 @@ impl BodyFacts {
         origins: bool,
         checked: bool,
         boundary: &hd_tir::own::boundary::Boundary,
+        is_guard: impl Fn(hd_base::DefId) -> bool,
     ) -> Self {
         let topo = Arc::new(Topology::new(b));
         let mut rows = vec![Vec::new(); b.sub_root.len()];
         let mut closures = vec![None; b.sub_root.len()];
         let mut break_counts = vec![0; b.label_inst.len()];
+        let mut has_guards = false;
         for i in 0..b.len() {
             rows[topo.sub[i] as usize].push(i);
+            // Cost: detect build guards in this existing census, once per
+            // final body. Scan closure sub-bodies too: the first emitting
+            // instance's call-target map may contain only its own sub-body.
+            if !has_guards && b.tags[i] == hd_tir::ir::Tag::Call {
+                has_guards = matches!(
+                    hd_tir::ir::Callee::from_words(b.record(b.data[i][0])),
+                    Some(hd_tir::ir::Callee::Item { def, .. }) if is_guard(def)
+                );
+            }
             if b.tags[i] == hd_tir::ir::Tag::Break {
                 break_counts[b.data[i][0] as usize] += 1;
             }
@@ -82,6 +94,7 @@ impl BodyFacts {
             borrow: Arc::default(),
             slot_uses: Arc::default(),
             guards: Arc::default(),
+            has_guards,
             captured: Arc::new(b.cap_local.iter().map(|l| l.idx()).collect()),
             rows: rows.into_iter().map(Arc::from).collect(),
             break_counts: break_counts.into(),

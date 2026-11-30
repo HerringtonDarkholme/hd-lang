@@ -145,14 +145,15 @@ impl Em<'_, '_, '_> {
                     let r = self.rec(bw);
                     self.slot(i)?;
                     // Known at link time: only the arm that runs.
-                    if let Some(owned) = self.param_owned(a) {
+                    // As in V8 CommonOperatorReducer::ReduceBranch, a known
+                    // condition selects its control edge. Operand effects
+                    // are separate instructions and have already executed.
+                    if let Some(owned) = self.param_owned(a).or_else(|| self.no_thread_value(a)) {
                         let arm = r.get(usize::from(!owned)).copied();
                         work.extend(arm.filter(|&x| x != NONE).map(|x| Task::Block(x, Some(i))));
                         continue;
                     }
-                    // An arm a build constant's guard skips is not built
-                    // (`module.rt.thread.reachable`): it is empty, and
-                    // collection collected nothing it calls.
+                    // Preserve the existing threaded-build lowering.
                     let skipped = self.guard_value(a).map(usize::from);
                     let arm = |k: usize, blk: u32| {
                         if skipped == Some(k) {

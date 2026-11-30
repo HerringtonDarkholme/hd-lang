@@ -1,0 +1,21 @@
+# @dump: stdout
+# @build: std dev program | std release program
+# Selected operands resume; skipped operands never suspend or mutate the counter.
+use std.time.{Clock, ms, sleep}
+
+@intrinsic("threads_reachable")
+fn threaded() -> bool:
+    panic("intrinsic")
+
+fn tick!(counter: &mut usize) -> bool $ Clock:
+    sleep!(1ms)
+    *counter += 1
+    true
+
+pub fn main!() -> void $ Console + Clock:
+    let mut counter: usize = 0
+    left := threaded() || tick!(&mut counter)
+    right := !threaded() && tick!(&mut counter)
+    skipped := threaded() && tick!(&mut counter)
+    branch := if !threaded(): tick!(&mut counter) else: false
+    println("$counter $left $right $skipped $branch")

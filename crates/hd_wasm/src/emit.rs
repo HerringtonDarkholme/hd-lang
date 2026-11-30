@@ -240,6 +240,7 @@ fn body_func<'i>(
             m.track_origins,
             input.runtime.checked.is_some(),
             &boundary,
+            |def| input.env.intrinsic(def).as_deref() == Some("threads_reachable"),
         )
     });
 
@@ -1438,6 +1439,7 @@ struct Em<'i, 'a, 'm> {
     slot_uses: std::sync::Arc<std::sync::OnceLock<std::sync::Arc<HashMap<u32, u32>>>>,
     /// ([`body_facts::BodyFacts::guards`]).
     guards: std::sync::Arc<std::sync::OnceLock<hd_tir::ir::guard::Guards>>,
+    has_guards: bool,
     /// Shared one-exit proof for inlined result wrappers.
     break_counts: std::sync::Arc<[u32]>,
     /// Each local a closure of the body captures, shared.
@@ -1627,6 +1629,7 @@ impl<'i, 'a, 'm> Em<'i, 'a, 'm> {
             uses: std::sync::Arc::clone(&facts.uses),
             slot_uses: std::sync::Arc::clone(&facts.slot_uses),
             guards: std::sync::Arc::clone(&facts.guards),
+            has_guards: facts.has_guards,
             break_counts: std::sync::Arc::clone(&facts.break_counts),
             captured: std::sync::Arc::clone(&facts.captured),
             topo: std::sync::Arc::clone(&facts.topo),
@@ -1791,7 +1794,7 @@ impl Em<'_, '_, '_> {
         if Ref(r).as_inst().is_none() {
             return self.konst(r);
         }
-        if let Some(owned) = self.param_owned(r) {
+        if let Some(owned) = self.param_owned(r).or_else(|| self.no_thread_value(r)) {
             self.f.u32(u32::from(owned));
             return Ok(());
         }
@@ -1823,10 +1826,21 @@ impl Em<'_, '_, '_> {
         Some(!self.borrowed.contains(&l))
     }
 
-    /// The value of `bool` value `r` that the build constant
-    /// `threads_reachable()` decides, which collection fixed
-    /// (`module.rt.thread.reachable`), so the arm it skips is not built.
+    /// A build-fixed bool in a program without threads. Threaded programs
+    /// retain the existing lowering. The shared census avoids starting a
+    /// guard query for ordinary bodies, including their closure sub-bodies.
+    pub(super) fn no_thread_value(&self, r: u32) -> Option<bool> {
+        if self.m.threads || !self.has_guards {
+            return None;
+        }
+        self.guard_value(r)
+    }
+
+    /// The guard value fixed by collection (`module.rt.thread.reachable`).
     pub(super) fn guard_value(&self, r: u32) -> Option<bool> {
+        if !self.has_guards {
+            return None;
+        }
         let env = self.input.env;
         let guards = self.guards.get_or_init(|| {
             hd_tir::ir::guard::Guards::new(self.b, |d| {
@@ -1884,6 +1898,14 @@ impl Em<'_, '_, '_> {
             for op in self.konst_ops(r)?.swap_remove(k) {
                 self.f.push(op);
             }
+            return Ok(());
+        }
+        // A build constant is a bool with one component. Its pure call
+        // emits no local: every value use materializes the known literal.
+        if k == 0
+            && let Some(value) = self.no_thread_value(r)
+        {
+            self.f.u32(u32::from(value));
             return Ok(());
         }
         // Callers name a component of the value's layout.
@@ -2565,26 +2587,37 @@ impl Em<'_, '_, '_> {
                 }
             }
             Tag::RefIdentity => self.ref_identity(i, a)?,
+            // Boolean negation is pure; its operands were already emitted.
+            Tag::Prim
+                if PrimOp::from_u32(a) == Some(PrimOp::Not)
+                    && self.no_thread_value(i).is_some() => {}
             Tag::Prim => self.prim(i, a, bw)?,
             Tag::And | Tag::Or => {
-                let r = self.slot(i)?[0];
                 let or = self.b.tags[i as usize] == Tag::Or;
-                self.push(a)?;
-                if or {
-                    self.f.op(Instruction::I32Eqz);
+                if let Some(left) = self.no_thread_value(a) {
+                    // The left operand's effects already ran. Emit the
+                    // right block only when short-circuiting reaches it.
+                    // Otherwise this result is a known literal at its uses.
+                    if left != or {
+                        self.block_into(bw, Some(i))?;
+                    }
+                } else {
+                    let r = self.slot(i)?[0];
+                    self.push(a)?;
+                    if or {
+                        self.f.op(Instruction::I32Eqz);
+                    }
+                    self.resume_branch(i, bw);
+                    self.f.op(Instruction::If(BlockType::Empty));
+                    self.ctl.push(Ctl::Plain);
+                    if self.guard_value(a) != Some(or) {
+                        self.block_into(bw, Some(i))?;
+                    }
+                    self.f.op(Instruction::Else);
+                    self.f.i32(i32::from(or));
+                    self.f.set(r);
+                    self.close();
                 }
-                self.resume_branch(i, bw);
-                self.f.op(Instruction::If(BlockType::Empty));
-                self.ctl.push(Ctl::Plain);
-                // A right side a build constant's guard skips is not built
-                // (`module.rt.thread.reachable`).
-                if self.guard_value(a) != Some(or) {
-                    self.block_into(bw, Some(i))?;
-                }
-                self.f.op(Instruction::Else);
-                self.f.i32(i32::from(or));
-                self.f.set(r);
-                self.close();
             }
             Tag::Call => self.call(i, a, bw)?,
             Tag::DefaultCall => self.default_call(i, bw)?,
@@ -3880,9 +3913,18 @@ impl Em<'_, '_, '_> {
             // sixth and seventh, and the host starts
             // a thread whose instance runs `hd.thread` on the block.
             // `module.rt.thread.reachable`: a whole-program constant.
+            // Without threads, direct guard calls are materialized by
+            // push/comp at their uses, like ParamOwned. Other calls retain
+            // their existing result storage.
             "threads_reachable" => {
-                self.f.i32(i32::from(self.m.threads));
-                self.store(i)
+                if self.no_thread_value(i).is_some() {
+                    Ok(())
+                } else {
+                    // A value reached through an indirect adapter may not
+                    // be a direct guard call in this body. Keep its result.
+                    self.f.i32(i32::from(self.m.threads));
+                    self.store(i)
+                }
             }
             // `module.rt.thread.held`: the instance's held-locks word, a
             // Wasm global of its own that the host reads at a stop.
