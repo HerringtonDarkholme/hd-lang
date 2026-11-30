@@ -14,13 +14,6 @@ use hd_tir::ir::{Body, Callee, Tag};
 use crate::value_flow::ValueFlow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Level {
-    TirAnalysis,
-    TirDecision,
-    WasmModule,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Requirement {
     Always,
     WhenGate,
@@ -150,7 +143,6 @@ pub enum Run {
 pub struct PassSpec {
     pub name: &'static str,
     pub version: u32,
-    pub level: Level,
     pub reads: &'static [FactId],
     pub writes: &'static [FactId],
     pub gate: u8,
@@ -270,14 +262,13 @@ fn closure_spec(cx: &BodyCx<'_>, facts: &mut BodyFacts, fuel: &mut Fuel) -> Stag
 }
 
 macro_rules! pass {
-    ($name:literal, $level:ident, [$($r:ident),*], [$($w:ident),*], $gate:expr, $req:ident, $unit:ident $(($run:expr))?) => {
-        pass!($name, $level, [$($r),*], [$($w),*], $gate, $req, $unit $(($run))?, [])
+    ($name:literal, [$($r:ident),*], [$($w:ident),*], $gate:expr, $req:ident, $unit:ident $(($run:expr))?) => {
+        pass!($name, [$($r),*], [$($w),*], $gate, $req, $unit $(($run))?, [])
     };
-    ($name:literal, $level:ident, [$($r:ident),*], [$($w:ident),*], $gate:expr, $req:ident, $unit:ident $(($run:expr))?, [$($p:ident: $min:literal..=$max:literal),*]) => {
+    ($name:literal, [$($r:ident),*], [$($w:ident),*], $gate:expr, $req:ident, $unit:ident $(($run:expr))?, [$($p:ident: $min:literal..=$max:literal),*]) => {
         PassSpec {
             name: $name,
             version: 1,
-            level: Level::$level,
             reads: &[$(FactId::$r),*],
             writes: &[$(FactId::$w),*],
             gate: $gate,
@@ -291,7 +282,6 @@ macro_rules! pass {
 pub static PASSES: &[PassSpec] = &[
     pass!(
         "value_flow",
-        TirAnalysis,
         [],
         [ValueFlow],
         gate::HAS_CALL | gate::HAS_DYN_CALL,
@@ -303,15 +293,7 @@ pub static PASSES: &[PassSpec] = &[
     // whose operand its own values decide, an inlined trait method's
     // constant result among them, and drops what they no longer run
     // before collection reaches it.
-    pass!(
-        "const_fold",
-        TirDecision,
-        [],
-        [],
-        gate::HAS_CALL,
-        Optional,
-        Instance
-    ),
+    pass!("const_fold", [], [], gate::HAS_CALL, Optional, Instance),
     // Scalar replacement after inlining (#2365, `crate::sroa`): the
     // driver forwards each instance body's references to its own local
     // storage, so an inlined `&mut self` method leaves the local in Wasm
@@ -319,7 +301,6 @@ pub static PASSES: &[PassSpec] = &[
     // when `cold_spill` is 1.
     pass!(
         "sroa",
-        TirDecision,
         [],
         [],
         gate::HAS_CALL,
@@ -330,18 +311,9 @@ pub static PASSES: &[PassSpec] = &[
     // Case of a known constructor after inlining (#2367,
     // `crate::known_ctor`): the driver sends each way out of an inlined
     // body that builds an enum straight to the arm of the match on it.
-    pass!(
-        "known_ctor",
-        TirDecision,
-        [],
-        [],
-        gate::HAS_CALL,
-        Optional,
-        Instance
-    ),
+    pass!("known_ctor", [], [], gate::HAS_CALL, Optional, Instance),
     pass!(
         "devirt_known",
-        TirDecision,
         [ValueFlow],
         [KnownCallees],
         gate::HAS_DYN_CALL,
@@ -350,7 +322,6 @@ pub static PASSES: &[PassSpec] = &[
     ),
     pass!(
         "closure_spec",
-        TirDecision,
         [ValueFlow],
         [ClosureSpec],
         gate::HAS_CALL | gate::HAS_DYN_CALL,
@@ -361,22 +332,13 @@ pub static PASSES: &[PassSpec] = &[
     // The release summaries (`crates/hd_opt/DESIGN.md` §9):
     // the driver owns bodies callees first and records what each body's
     // code says of its parameters when its pipeline holds this pass.
-    pass!("summaries", TirAnalysis, [], [], 0, Optional, Instance),
+    pass!("summaries", [], [], 0, Optional, Instance),
     // Argument promotion (#1151, `hd_tir::own::promote`): collection
     // gives a direct call a copy of its callee that takes a small
     // read-only `&T` parameter by value, and emission passes the value.
-    pass!(
-        "arg_promote",
-        TirDecision,
-        [],
-        [],
-        gate::HAS_CALL,
-        Optional,
-        Instance
-    ),
+    pass!("arg_promote", [], [], gate::HAS_CALL, Optional, Instance),
     pass!(
         "liveness",
-        TirAnalysis,
         [],
         [Liveness],
         gate::HAS_SUSPEND,
