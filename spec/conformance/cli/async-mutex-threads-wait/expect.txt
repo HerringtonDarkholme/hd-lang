@@ -1,8 +1,0 @@
-# std-sync.async-mutex.lock, std-sync.async-mutex.send: tasks on two
-# scoped threads lock one lent AsyncMutex; a task that finds it held
-# waits for the host on its thread (module.rt.thread.running), and no
-# write is lost. A CLI case, not a conformance fixture: a thread that
-# waits for the host leaves its wake table to its retired heap, which the
-# checked build's audit reports.
-run: hd wait.hd
-stdout: lent 40000

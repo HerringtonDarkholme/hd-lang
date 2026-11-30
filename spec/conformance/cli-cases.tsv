@@ -426,4 +426,3 @@ test-absolute-paths	cli.test.process,cli.test.process.cwd,cli.host.default-profi
 fs-copy-tree	cli.cap.scope.write-not-read
 thread-stop-holding-a-lock	cli.file.run,cli.exit.program
 thread-block-on-waits	cli.file.run,cli.exit.success
-async-mutex-threads-wait	cli.file.run,cli.exit.success

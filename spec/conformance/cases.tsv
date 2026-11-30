@@ -7462,6 +7462,7 @@ std/sync/async-mutex/a-cancelled-waiter-leaves-the-line.hd	runtime	accept	std/sy
 std/sync/async-mutex/waiters-cancelled-while-a-thread-releases-lose-no-write.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-wait
 std/sync/async-mutex/a-cancelled-body-ends-the-lock.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.cancel-body
 std/sync/async-mutex/tasks-on-several-threads-share-an-async-mutex-without-losing-a-write.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.send
+std/sync/async-mutex/tasks-on-scoped-threads-that-wait-for-the-host-share-a-lent-async-mutex.hd	runtime	accept	std/sync.md#r-std-sync.async-mutex.send
 std/sync/async-mutex/a-thread-may-not-reach-an-async-mutex-of-a-counted-value.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.async-mutex.send
 std/sync/once/threads-share-one-value-that-one-init-makes.hd	runtime	accept	std/sync.md#r-std-sync.once.get-or-init
 std/sync/once/an-init-that-uses-its-own-cell-panics-without-threads.hd	runtime	panic:borrow-conflict	std/sync.md#r-std-sync.once.reentry

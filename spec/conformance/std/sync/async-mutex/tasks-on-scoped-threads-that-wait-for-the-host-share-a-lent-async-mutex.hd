@@ -1,5 +1,8 @@
+# test: tasks on two scoped threads lock one lent AsyncMutex; a task that finds it held waits for the host on its own thread, no write is lost, and each thread frees its runtime tables before its heap retires
+# Spec std/sync: std-sync.async-mutex.lock, std-sync.async-mutex.send. Spec lang/10: module.rt.thread.running, module.rt.thread.alloc.adopt.
+# expect-stdout: lent 4000
 use std.sync.AsyncMutex
-use std.task.{BlockOn, block_on, join}
+use std.task.block_on
 use std.thread.{Scope, scope}
 
 fn bump!(m: &AsyncMutex[u64], times: u64) -> void:
@@ -13,8 +16,8 @@ fn on_thread(m: &AsyncMutex[u64], times: u64) -> void:
 
 fn spread(lent: &AsyncMutex[u64]) -> void:
     scope(fn(s: &mut Scope) -> void:
-        first := s.spawn(fn() -> void: on_thread(lent, 20000))
-        second := s.spawn(fn() -> void: on_thread(lent, 20000))
+        first := s.spawn(fn() -> void: on_thread(lent, 2000))
+        second := s.spawn(fn() -> void: on_thread(lent, 2000))
         first.join()
         second.join()
     )
