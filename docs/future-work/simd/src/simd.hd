@@ -3,6 +3,7 @@
 # `@intrinsic("simd_…")` with a reference body, a lane loop over `from_fn`
 # and `lane`; here its body is a stub. A method with a real body below is hd
 # over the intrinsics, and std ships that body as written.
+use std.collections.UniqList
 use std.iter.Iterator
 use std.num.Num
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Shl, Shr, Sub}
@@ -82,12 +83,12 @@ impl[T < Lane, N < const usize] Simd[T, N]:
                 out = out.with_lane(i, items[at + i])
         out
 
-    ## Writes the lanes over the `N` items of `items` from `at`, through the list's write path: the bounds check of `load`, then a copy of a shared list (`types.coll.copy-on-write`), then one vector store. A copy of `items` made before stays unchanged.
-    pub fn store(self, items: &mut List[T], at: usize) -> void:
+    ## Writes the lanes over the `N` items of `items` from `at`: the bounds check of `load`, then one vector store. A `UniqList` has one owner, so no copy-on-write test is involved.
+    pub fn store(self, items: &mut UniqList[T], at: usize) -> void:
         panic("todo")
 
-    ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics. The write path of `store`.
-    pub fn store_select(self, items: &mut List[T], at: usize, enable: Mask[T, N]) -> void:
+    ## Writes lane `i` to `items[at + i]` where lane `i` of `enable` is true and `at + i` is inside the list; skips the rest. Never panics.
+    pub fn store_select(self, items: &mut UniqList[T], at: usize, enable: Mask[T, N]) -> void:
         size := items.len()
         if enable.all() && at <= size && Simd::[T, N]::lanes() <= size - at:
             return self.store(items, at)

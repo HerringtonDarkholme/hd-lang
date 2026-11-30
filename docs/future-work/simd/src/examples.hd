@@ -2,6 +2,7 @@
 # `hd check` checks them; running needs the real std, since the types in
 # simd.hd are stubs. Each kernel keeps its scalar loop for the tail.
 use pkg.simd.{Mask, Simd, byte_at, lookup16}
+use std.collections.UniqList
 
 type Bytes16 = Simd[u8, 16]
 
@@ -203,8 +204,9 @@ HEX_DIGITS := "0123456789abcdef"
 pub fn hex_encode(bytes: List[u8]) -> string:
     digits := Bytes16::load_str(HEX_DIGITS, 0)
     every := Mask::[u8, 16]::splat(true)
-    let mut out: List[u8] = []
-    out.resize(bytes.len() * 2, 0)
+    let mut zeros: List[u8] = []
+    zeros.resize(bytes.len() * 2, 0)
+    let mut out = UniqList::from_list(zeros)
     let at = 0usize
     while at < bytes.len():
         v := Bytes16::load_or(&bytes, at, 0)
@@ -213,7 +215,7 @@ pub fn hex_encode(bytes: List[u8]) -> string:
         low.store_select(&mut out, 2 * at, every)
         high.store_select(&mut out, 2 * at + 16, every)
         at += 16
-    string::from_utf8(out).expect("hex digits are ASCII")
+    string::from_utf8(out.to_list()).expect("hex digits are ASCII")
 
 ## Base64 of `bytes`, 12 input bytes to 16 output bytes per step (Muła and Lemire's method); the last group and its padding are scalar.
 pub fn base64_encode(bytes: List[u8]) -> List[u8]:
@@ -224,8 +226,9 @@ pub fn base64_encode(bytes: List[u8]) -> List[u8]:
         [71, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252, 237, 240, 65, 0, 0],
     )
     six := Simd::[u32, 4]::splat(63)
-    let mut out: List[u8] = []
-    out.resize((bytes.len() + 2) / 3 * 4, 0)
+    let mut zeros: List[u8] = []
+    zeros.resize((bytes.len() + 2) / 3 * 4, 0)
+    let mut out = UniqList::from_list(zeros)
     let (at, to) = (0usize, 0usize)
     while at + 16 <= bytes.len():
         w := lookup16(Bytes16::load(&bytes, at), spread).bitcast::[u32, 4]()
@@ -242,12 +245,12 @@ pub fn base64_encode(bytes: List[u8]) -> List[u8]:
         at += 12
         to += 16
     encode_rest(&bytes, at, &mut out, to)
-    out
+    out.to_list()
 
 B64_TABLE := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
 # The groups SIMD left, one 3-byte group at a time, then `=` padding.
-fn encode_rest(bytes: &List[u8], from: usize, out: &mut List[u8], to: usize) -> void:
+fn encode_rest(bytes: &List[u8], from: usize, out: &mut UniqList[u8], to: usize) -> void:
     let table: List[u8] = B64_TABLE.bytes().collect()
     let (at, put) = (from, to)
     while at < bytes.len():
@@ -323,14 +326,6 @@ pub fn mix_words(words: Simd[u32, 4], other: Simd[u32, 4]) -> (Simd[u32, 4], Sim
 ## Readings scaled down and negated: lane-wise `/` and unary `-`. A zero lane in `divisor` panics `integer-division-by-zero`.
 pub fn scale_down(readings: Simd[i32, 8], divisor: Simd[i32, 8]) -> Simd[i32, 8]:
     -(readings / divisor)
-
-## A `store` writes through the list's write path: `copy` keeps the zeros (`types.coll.value`).
-pub fn store_keeps_copies() -> (List[u8], List[u8]):
-    let mut bytes: List[u8] = []
-    bytes.resize(16, 0)
-    copy := bytes
-    Bytes16::splat(7).store(&mut bytes, 0)
-    (bytes, copy)
 
 ## A pixel row brightened where it is dark: compare, select, then read lane 0 as a spot check.
 pub fn brighten(row: Simd[u8, 32], level: u8) -> (Simd[u8, 32], u8, u64):

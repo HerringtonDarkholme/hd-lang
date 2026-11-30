@@ -67,7 +67,7 @@ are taken.
 | 1 | `N` a power of two, 1 to 64 | `simd-lane-count` otherwise; `Simd[i32, 24]` and `Simd[u8, 4096]` are now errors | [Types](#how-it-works), Q1, Appendix A |
 | 2 | Integer lanes first; exact float rules | Floats are stage two, with reduction order, NaN and ±0, no FMA or reassociation, saturating casts | [Floats](#floats-stage-two), Q10 |
 | 3 | Cross-lane operations under splitting | One semantic expansion per operation; lowering per backend | [Splitting](#cross-lane-operations-under-splitting) |
-| 4 | `store` through the list write path | `store`, `load_or` and the new `store_select`; `b := a; v.store(&mut a, 0)` leaves `b` unchanged | [Memory](#memory-and-safety), `store_keeps_copies` |
+| 4 | `store` and copy-on-write | Owner, 2026-11-30: stores write into `UniqList`, which has one owner, so no copy-on-write is involved; loads still read a `List` or a string | [Memory](#memory-and-safety) |
 | 5 | Sealed `IntLane` / `FloatLane` | Bit operations, shifts and saturation need `IntLane` | [Types](#how-it-works), simd.hd |
 | 6 | `bitcast` equal width, little-endian | Lane `i` at byte `i * size_of(T)` on every target | [Memory](#memory-and-safety), Q7 |
 | 7 | Overflow-safe bounds check | `at <= len && N <= len - at` | [Memory](#memory-and-safety) |
@@ -177,18 +177,18 @@ No operation has undefined behavior.
   `at <= len && N <= len - at` once per vector, which cannot overflow, and
   panic `index-out-of-bounds`. `lane(i)` and `test(i)` check `i < N`; the
   check folds away for a constant `i`.
-- **Writes go through the list.** `store(self, items, at)` is the element
-  stores `items[at + i] = self.lane(i)` as one write: the bounds check, then
-  the list's write path (a shared list is copied first,
-  [`types.coll.copy-on-write`](../../spec/lang/04-type-system.md#r-types.coll.copy-on-write)),
-  then one vector store at the element address. So `b := a;
-  v.store(&mut a, 0)` leaves `b` as it was
-  ([`types.coll.value`](../../spec/lang/04-type-system.md#r-types.coll.value);
-  `store_keeps_copies` in the examples). The price is one count test per
-  call, as `a[i] = x` has. `store_select(self, items, at, enable)` writes
-  the enabled lanes that fall inside the list through the same path and
-  never panics. `load_or` reads the list's current elements, fills lanes
-  past the end, and never panics.
+- **Writes go to a `UniqList`** (owner, 2026-11-30). `store(self, items:
+  &mut UniqList[T], at)` is the element stores `items[at + i] =
+  self.lane(i)` as one write: the bounds check, then one vector store at
+  the element address. A `UniqList` has one owner
+  ([`std-collections.uniq-list.type`](../../spec/std/collections.md#r-std-collections.uniq-list.type)),
+  so no copy-on-write test is involved and no other value can see the
+  write. A kernel that returns a `List` or a string builds its output in a
+  `UniqList` and converts once (`to_list`). `store_select(self, items, at,
+  enable)` writes the enabled lanes that fall inside the list and never
+  panics. Loads read a `List`, a `UniqList` or a string: reading a shared
+  buffer needs no copy. `load_or` fills lanes past the end and never
+  panics.
 - **Shifts.** A count is taken modulo the lane width, as Rust masks it. A
   scalar shift in a debug build panics `invalid-shift` instead
   ([`types.arith.shift-count.debug`](../../spec/lang/04-type-system.md#r-types.arith.shift-count.debug));
@@ -412,7 +412,6 @@ Code from std and well-known libraries, rewritten in the package's
 | Rust `regex` literal prefilter | Candidates are many lanes per step | `set_lanes` iterates them, portable on NEON |
 | 24 hourly readings | `Simd[i32, 24]` is `simd-lane-count` | `Simd[i32, 32]::load_or` with the largest `i32` as fill |
 | `Simd[u8, 4096]` | `simd-lane-count`; was 256 Wasm adds per `+` | A loop over `Simd[u8, 64]` |
-| `b := a; v.store(&mut a, 0)` | A raw store would change `b` too | The list write path copies first; `store_keeps_copies` |
 | `a * Simd::splat(g)`, `Self::lanes()` | `cannot-infer-type`; `private-member`, even in a plain `impl Baz` | Write the type; two checker gaps, not filed yet |
 | Rust `swizzle_dyn` on wasm32 | 273 instructions: Rust picks its form when std is built, without `simd128` | hd picks per target in `simd_legalize`, never in a library `cfg` |
 | Swift `SIMD16` `replacing(with:where:)` | A lane loop through the stack; `any()` calls a generic `min` | Operations are intrinsics with fixed lowerings, not generic library code |
@@ -639,7 +638,7 @@ of `spec/` and `docs/compiler/` Markdown. Outputs match across builds.
   `N` checked against the seven counts once it is known.
 - **Patterns, derives, closures:** none; `Simd` and `Mask` are `Copy`.
 - **Ownership and the inliner:** a value type, no counts; every
-  operation inlines. A store goes through the list's write path.
+  operation inlines. A store writes a `UniqList`, so it has no copy-on-write test.
 - **Soundness:** no undefined behavior; every intrinsic has a reference
   body and a property test against it.
 - **Diagnostics:** `simd-lane-count` and `simd-bitcast-size`, both new and
@@ -667,7 +666,7 @@ in stages 1 to 7; floats in stage 8.
    for each op group.
 3. `std.simd` reference bodies; property tests of every op on random
    lanes. Test: results equal the reference with SIMD lowering off;
-   `store_keeps_copies` and a `store` into a shared list.
+   `store` and `store_select` into a `UniqList` at every offset and tail.
 4. `simd_legalize` with the Wasm table and its fix-ups, and the splitting
    expansion; Wasm lowering of each `VecOp`. Test: WAT fixtures for the
    probe tables' Wasm columns, each `N` from 1 to 64; web gzip gate.
