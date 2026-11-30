@@ -346,12 +346,12 @@ fn a_format_spec_error_and_an_inline_if_spec() {
         codes("fn f(x: i32) -> string: \"${x:>8.2} ${x:+#010x}\"\n"),
         []
     );
+    // The error starts at the `q`, byte 31.
     let source = "fn f(x: i32) -> string: \"${x:>8q}\"\n";
-    let at = u32::try_from(source.find('q').expect("q")).expect("offset");
-    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, at, 0)]);
+    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, 31, 0)]);
+    // The error stands at the `if`, byte 31, with the one fix-it.
     let source = "fn f(ok: bool) -> string: \"a ${if ok: \"y\" else: \"n\"} b\"\n";
-    let at = u32::try_from(source.find("if").expect("if")).expect("offset");
-    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, at, 1)]);
+    assert_eq!(codes(source), [(hd_diag::Code::InvalidFormatSpec, 31, 1)]);
     let fixed = "fn f(ok: bool) -> string: \"a ${(if ok: \"y\" else: \"n\"):>3} b\"\n";
     assert_eq!(codes(fixed), []);
 }

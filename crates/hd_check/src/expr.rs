@@ -897,11 +897,11 @@ impl Ck<'_, '_> {
             piece @ (InterpolationPiece::Int { .. }
             | InterpolationPiece::Float { .. }
             | InterpolationPiece::Fill(..)) => self.write_spec_piece(&[recv], piece, n)?,
-            // ruled out: `spec_pieces` widens a spec'd integer into `Int`;
-            // only a plain `${n}` makes these, and it streams through `write`.
             InterpolationPiece::Signed(..)
             | InterpolationPiece::Unsigned(..)
             | InterpolationPiece::OpenInteger(..) => {
+                // ruled out: `spec_pieces` widens a spec'd integer into `Int`;
+                // only a plain `${n}` makes these, and it streams through `write`.
                 unreachable!("a spec'd value makes no plain integer piece")
             }
         }

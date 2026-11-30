@@ -2,16 +2,16 @@
 == @build: dev
 (module
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
-  (import "fixture" "impl StringBuilder.spec_precision" (func $"impl StringBuilder.spec_precision" (param i32) (result i32)))
+  (import "fixture" "impl StringBuilder #2.spec_precision" (func $"impl StringBuilder #2.spec_precision" (param i32) (result i32)))
   (import "fixture" "impl f64 #3.to_fixed" (func $"impl f64 #3.to_fixed" (param f64 i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.char_prefix" (func $"impl StringBuilder.char_prefix" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "impl StringBuilder.int_len" (func $"impl StringBuilder.int_len" (param i64 i32 i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
   (import "fixture" "retain" (func $retain (param i32)))
-  (import "fixture" "impl StringBuilder.value_int" (func $"impl StringBuilder.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder #2.value_int" (func $"impl StringBuilder #2.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -52,7 +52,7 @@
       block
         block
           local.get $x
-          call $"impl StringBuilder.spec_precision"
+          call $"impl StringBuilder #2.spec_precision"
           local.set $x
           local.get $value
           local.get $x
@@ -93,7 +93,7 @@
       local.get $t0
       local.get $value.0
       i32.const 3
-      call $"impl StringBuilder.char_prefix"
+      call $"impl StringBuilder #2.char_prefix"
       local.set $s.1
       local.set $value.0
       block
@@ -150,7 +150,7 @@
       i32.const 10
       i32.const 0
       i32.const 0
-      call $"impl StringBuilder.int_len"
+      call $"impl StringBuilder #2.int_len"
       local.set $chars
       i32.const 8
       local.set $n
@@ -233,24 +233,10 @@
       block
         block
           local.get $result.0
-          i64.extend_i32_u
-          local.set $t3
           local.get $offset
-          i64.extend_i32_u
-          local.set $t4
-          local.get $t3
-          local.get $t4
-          i64.add
-          local.set $t3
-          local.get $t3
-          i64.const 4294967295
-          i64.gt_u
-          if
-            call $rt:panic'2
-            unreachable
-          end
-          local.get $t3
-          i32.wrap_i64
+          i32.const 1
+          i32.mul
+          i32.add
           local.set $offset
           local.get $offset
           local.get $fill
@@ -268,7 +254,7 @@
       i32.const 10
       i32.const 0
       local.get $chars
-      call $"impl StringBuilder.value_int"
+      call $"impl StringBuilder #2.value_int"
     end
     local.get $result.0
     local.get $size
@@ -280,24 +266,24 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl StringBuilder.fixed_text" (func $"impl StringBuilder.fixed_text" (param f64 i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.char_prefix" (func $"impl StringBuilder.char_prefix" (param i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl StringBuilder.int_len" (func $"impl StringBuilder.int_len" (param i64 i32 i32 i32) (result i32)))
+  (import "fixture" "impl StringBuilder #2.fixed_text" (func $"impl StringBuilder #2.fixed_text" (param f64 i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "write_fill" (func $write_fill (param i32 i32 i32)))
-  (import "fixture" "impl StringBuilder.value_int" (func $"impl StringBuilder.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
+  (import "fixture" "impl StringBuilder #2.value_int" (func $"impl StringBuilder #2.value_int" (param i32 i32 i32 i64 i32 i32 i32)))
   (func $fixed (param $x f64) (result i32 i32)
     ;; 11 |     "${x:.2}"
     local.get $x
     i32.const 2
-    call $"impl StringBuilder.fixed_text"
+    call $"impl StringBuilder #2.fixed_text"
   )
   (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 14 |     "${s:.3}"
     local.get $s.0
     local.get $s.1
     i32.const 3
-    call $"impl StringBuilder.char_prefix"
+    call $"impl StringBuilder #2.char_prefix"
   )
   (func $padded (param $n i32) (result i32 i32) (local $t0 i64) (local $t1 i32) (local $t2 i32) (local $t4 i32) (local $t3 i32)
     ;; 8 |     "${n:>8}"
@@ -307,7 +293,7 @@
     i32.const 10
     i32.const 0
     i32.const 0
-    call $"impl StringBuilder.int_len"
+    call $"impl StringBuilder #2.int_len"
     local.set $n
     i32.const 8
     local.get $n
@@ -342,7 +328,7 @@
     i32.const 10
     i32.const 0
     local.get $n
-    call $"impl StringBuilder.value_int"
+    call $"impl StringBuilder #2.value_int"
     local.get $t4
     local.get $t3
   )

@@ -32,7 +32,6 @@ pub use std.rt.bytes.{
     host_lower,
     host_upper,
     panic_with,
-    signed_magnitude,
     signed_width,
     string_from_buffer,
     string_from_bytes,
