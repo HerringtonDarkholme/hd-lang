@@ -43,10 +43,12 @@ const SPEC_CHAPTERS: readonly [file: string, title: string][] = [
 
 /** The stdlib chapters in spec/std/, one per std module, in reading order. */
 const STD_CHAPTERS: readonly [module: string, title: string][] = [
+  ["archive", "Archive"],
   ["arena", "Arena"],
   ["cli", "Cli"],
   ["cmp", "Cmp"],
   ["collections", "Collections"],
+  ["compress", "Compress"],
   ["console", "Console"],
   ["contract", "Contract"],
   ["convert", "Conversions"],
@@ -77,6 +79,7 @@ const STD_CHAPTERS: readonly [module: string, title: string][] = [
   ["remote", "Remote"],
   ["result", "Result"],
   ["serde", "Serde"],
+  ["simd", "Simd"],
   ["sync", "Sync"],
   ["task", "Task"],
   ["testing", "Testing"],
