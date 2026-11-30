@@ -153,7 +153,7 @@
           br 0
         end
       end
-      i32.const 149 ;; &" "
+      i32.const 129 ;; &" "
       i32.const 1
       local.set $total
       local.set $offset'3
@@ -226,25 +226,25 @@
         br 0
       end
     end
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     local.get $t0
     i32.store $heap offset=8
-    i32.const 32 ;; &TOTAL
+    i32.const 16 ;; &TOTAL
     local.get $t1
     i64.store $heap
   )
   (func $add (param $n i64) (result i64) (local $self i32) (local $t0 i64) (local $body i32) (local $t1 i32) (local $at i32)
     ;; 14 |     TOTAL.lock(fn(t: &mut u64) -> u64:
     block
-      i32.const 32 ;; &TOTAL
+      i32.const 16 ;; &TOTAL
       i32.load $heap offset=8
-      i32.const 32 ;; &TOTAL
+      i32.const 16 ;; &TOTAL
       i64.load $heap
       local.set $t0
       local.set $self
-      i32.const 32 ;; &TOTAL
+      i32.const 16 ;; &TOTAL
       local.set $self
-      i32.const 16
+      i32.const 16 ;; &TOTAL
       i32.const 0
       call $rt:new/class-2
       local.set $body
@@ -280,9 +280,9 @@
             local.set $t1
             local.get $t1
             if
-              i32.const 250 ;; &"borrow-conflict"
+              i32.const 234 ;; &"borrow-conflict"
               i32.const 15
-              i32.const 265 ;; &"the thread that holds this Mutex locks it again"
+              i32.const 249 ;; &"the thread that holds this Mutex locks it again"
               i32.const 47
               i32.const 5
               call_indirect $table0 (param i32 i32 i32 i32)
@@ -415,7 +415,7 @@
       local.set $env
       i32.const 0
       local.set $s
-      i32.const 696 ;; &vtable[main#2]
+      i32.const 680 ;; &vtable[main#2]
       local.set $s
       local.get $env
       local.get $s
@@ -433,9 +433,9 @@
           local.set $env
           local.get $env
           if
-            i32.const 184 ;; &"thread-stopped"
+            i32.const 168 ;; &"thread-stopped"
             i32.const 14
-            i32.const 312 ;; &"a thread stopped before its closure returned"
+            i32.const 296 ;; &"a thread stopped before its closure returned"
             i32.const 44
             i32.const 5
             call_indirect $table0 (param i32 i32 i32 i32)

@@ -191,12 +191,14 @@ pub fn constants(
                 e.1 = if init {
                     producer(&f.body, k, 0, arity, symbols).and_then(|(p, result)| {
                         match f.body[p] {
-                            c @ Ins::Op(
+                            c @ (Ins::Op(
                                 I::I32Const(_) | I::I64Const(_) | I::F32Const(_) | I::F64Const(_),
-                            ) if result == 0
-                                && !f.body[p + 1..k]
-                                    .iter()
-                                    .any(|ins| matches!(ins, Ins::Op(I::LocalTee(_)))) =>
+                            )
+                            | Ins::Static(_))
+                                if result == 0
+                                    && !f.body[p + 1..k]
+                                        .iter()
+                                        .any(|ins| matches!(ins, Ins::Op(I::LocalTee(_)))) =>
                             {
                                 Some((id, k, p, c))
                             }
@@ -216,12 +218,22 @@ pub fn constants(
     if known.is_empty() {
         return false;
     }
-    for f in funcs.iter_mut().flatten() {
-        for i in &mut f.body {
+    // A top-level binding's literal, still unplaced (`Ins::Static`, as no
+    // other static is by now), moves into each read: the link places it
+    // only if one remains (`Module::place_literals`). A read in the init
+    // ahead of its store, the release of the value before it, sees the
+    // global's start, 0, so it keeps no literal.
+    for (id, f) in funcs.iter_mut().enumerate() {
+        let Some(f) = f else { continue };
+        for (k, i) in f.body.iter_mut().enumerate() {
             if let Ins::GlobalGet(g) = i
-                && let Some((_, _, _, c)) = known.get(&symbols.global(*g))
+                && let Some(&(init, store, _, c)) = known.get(&symbols.global(*g))
             {
-                *i = *c;
+                *i = if matches!(c, Ins::Static(_)) && init.idx() == id && k < store {
+                    Ins::Op(I::I32Const(0))
+                } else {
+                    c
+                };
             }
         }
     }
@@ -3157,6 +3169,7 @@ pub fn forward_with(f: &mut Func, np: u32, mut visit: impl FnMut()) -> bool {
                 | Ins::TableSlot(_)
                 | Ins::Glue(_)
                 | Ins::VTable(_)
+                | Ins::Static(_)
         );
         #[cfg(feature = "checked-report")]
         let pure = pure || matches!(p, Ins::Descriptor(..));
@@ -3774,7 +3787,7 @@ fn schedule_stores(f: &mut Func, arity: &Arity, visit: &mut impl FnMut()) -> boo
 fn effect(i: &Ins, arity: &Arity, symbols: &Symbols) -> Option<(usize, usize)> {
     Some(match i {
         Ins::GlobalGet(_) | Ins::TableSlot(_) | Ins::Glue(_) | Ins::VTable(_) => (0, 1),
-        Ins::Descriptor(..) => (0, 1),
+        Ins::Descriptor(..) | Ins::Static(_) => (0, 1),
         Ins::GlobalSet(_) => (1, 0),
         Ins::Call(id, _) => match &*symbols.get(*id) {
             Sym::Import(im) => (im.params.len(), im.results.len()),
