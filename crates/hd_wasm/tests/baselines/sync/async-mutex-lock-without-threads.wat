@@ -117,21 +117,19 @@
               i32.load $heap
               local.set $t4
               block
-                block
-                  local.get $t4
-                  i32.load $heap
-                  if
-                    i32.const 0
-                    local.set $t3
-                    br 2
-                  end
-                  local.get $t4
-                  i32.const 1
-                  i32.store $heap
-                  i32.const 1
+                local.get $t4
+                i32.load $heap
+                if
+                  i32.const 0
                   local.set $t3
                   br 1
                 end
+                local.get $t4
+                i32.const 1
+                i32.store $heap
+                i32.const 1
+                local.set $t3
+                br 0
                 local.get $t4
                 i32.const 0
                 i32.const 1
