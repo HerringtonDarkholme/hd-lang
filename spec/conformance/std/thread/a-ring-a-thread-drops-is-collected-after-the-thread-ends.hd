@@ -1,0 +1,20 @@
+# test: a ring of boxes that a scoped thread builds and drops is garbage once the thread ends, and a checked build collects it, so nothing leaks
+# Spec std/thread: std-thread.join. Spec lang/10: module.rt.thread.alloc.adopt.
+# expect-stdout: total 7
+use std.thread.{Scope, scope}
+
+struct Stop:
+    next: *mut Stop?
+
+fn ring() -> u32:
+    first := box(Stop { next: .None })
+    second := box(Stop { next: .Some(first) })
+    first.next = .Some(second)
+    7
+
+pub fn main() -> void $ Console:
+    total := scope(fn(s: &mut Scope) -> u32:
+        first := s.spawn(fn() -> u32: ring())
+        first.join()
+    )
+    println("total $total")
