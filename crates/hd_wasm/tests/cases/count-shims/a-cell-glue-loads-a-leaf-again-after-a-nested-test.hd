@@ -1,0 +1,26 @@
+# @dump: wat
+# @helpers: drop
+# `value` lives in a cell, since the suspending `show!` lends it, and the
+# cell's release glue (`rt:drop`) tests `Outer`'s tag, then `Inner`'s
+# under `tag == 0` only. The release after that test loads word 1 again:
+# for `Text` it is the string's address, which a local the nested test
+# set would have left 0.
+enum Inner:
+    Closed
+    Named(string)
+    Other(string)
+
+enum Outer:
+    First(Inner)
+    Second(Inner)
+    Text(string)
+
+fn make!(name: string) -> Outer:
+    .Text(name)
+
+fn describe(value: &Outer) -> usize:
+    1
+
+fn show!(name: string) -> usize:
+    let value = make!(name)
+    describe(&value)

@@ -3666,13 +3666,19 @@ fn parts_glue(
     // Each leaf a count reads is loaded where it is first read, into a
     // local of its own: a part released in place reads only its address,
     // so the glue is O(the leaves its counts read), not O(the payload's).
-    // Parts own disjoint leaves, and a part's count reads each of its
-    // leaves first outside any test, so the memo is the part's own.
+    // Parts own disjoint leaves, so one memo serves them all. A later read
+    // takes the local only while the block that loaded it is open: a test
+    // reads a nested sum's cell under its own `if` ([`Skip::emit`]), so a
+    // read after that `end` loads again.
+    let memo: std::cell::RefCell<LeafMemo> = std::cell::RefCell::default();
     for (first, counted) in parts {
-        let ls: std::cell::RefCell<hd_base::HashMap<usize, u32>> = std::cell::RefCell::default();
         let get = |f: &mut Func, k: u32| {
             let at = (first + k) as usize;
-            if let Some(&l) = ls.borrow().get(&at) {
+            let mut memo = memo.borrow_mut();
+            let block = memo.block(&f.body);
+            if let Some(&(l, open)) = memo.loaded.get(&at)
+                && memo.open.contains(&open)
+            {
                 f.get(l);
                 return;
             }
@@ -3680,7 +3686,7 @@ fn parts_glue(
             f.get(0);
             f.op(leaves[at].load(0));
             f.op(Instruction::LocalTee(l));
-            ls.borrow_mut().insert(at, l);
+            memo.loaded.insert(at, (l, block));
         };
         // A small struct's counts are inline, on the loaded values.
         if let Counted::Shims(s) = counted
@@ -3705,6 +3711,54 @@ fn parts_glue(
         );
     }
     f
+}
+
+/// The leaves [`parts_glue`] loaded, each with its local and the block
+/// that loaded it, and the blocks open where the glue's body ends: a scan
+/// of the body that resumes where the last one stopped, so O(the body)
+/// in all, then O(the nesting depth) per read.
+struct LeafMemo {
+    loaded: hd_base::HashMap<usize, (u32, u32)>,
+    /// The open blocks, outermost first; 0 is the function's own.
+    open: Vec<u32>,
+    scanned: usize,
+    blocks: u32,
+}
+
+impl Default for LeafMemo {
+    fn default() -> Self {
+        Self {
+            loaded: hd_base::HashMap::default(),
+            open: vec![0],
+            scanned: 0,
+            blocks: 0,
+        }
+    }
+}
+
+impl LeafMemo {
+    /// The innermost block open after `body`; an `else` starts a block.
+    fn block(&mut self, body: &[Ins]) -> u32 {
+        for ins in &body[self.scanned..] {
+            if let Ins::Op(op) = ins {
+                if matches!(op, Instruction::Else | Instruction::End) {
+                    self.open.pop();
+                }
+                if matches!(
+                    op,
+                    Instruction::Block(_)
+                        | Instruction::Loop(_)
+                        | Instruction::If(_)
+                        | Instruction::Else
+                ) {
+                    self.blocks += 1;
+                    self.open.push(self.blocks);
+                }
+            }
+        }
+        self.scanned = body.len();
+        self.open.last().copied().unwrap_or(0)
+    }
 }
 
 /// [`Helper::ReleaseSpilled`]: the value moves into a frame slot in heap

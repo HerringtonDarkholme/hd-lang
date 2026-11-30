@@ -1540,6 +1540,7 @@ std/ops/library-defer/defer-lifo-and-loop-exits.hd	runtime	accept	std/ops.md#r-s
 lang/control-flow/runtime-panics/explicit-panic-skips-defer.hd	runtime	panic:explicit-panic	lang/06-control-flow.md#runtime-panics
 lang/data/matching-enums/enum-niche-partial-moves.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/data/matching-enums/enum-niche-values.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
+lang/data/matching-enums/an-enum-over-a-nested-enum-releases-every-variant.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/data/matching-enums/enum-payload-match.hd	runtime	accept	lang/08-data-and-enums.md#matching-enums
 lang/control-flow/match-expressions/bare-variant-pattern-in-match.hd	type	reject:bare-variant-pattern	lang/06-control-flow.md#match-expressions
 lang/control-flow/match-expressions/enum-match-missing-variant.hd	type	reject:nonexhaustive-match	lang/06-control-flow.md#match-expressions

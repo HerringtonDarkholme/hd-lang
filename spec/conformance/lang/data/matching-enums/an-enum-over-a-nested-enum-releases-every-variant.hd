@@ -1,0 +1,70 @@
+# test: an enum whose variants hold one nested enum or a string releases each variant's payload from a cell, a list, a struct field, a returned error and a match arm
+# Spec 08 Matching Enums: an enum value is released whatever variant it holds.
+# expect-stdout: d dd 3 3 1 x 2
+enum Inner:
+    Closed
+    Named(string)
+    Other(string)
+
+enum Outer:
+    First(Inner)
+    Second(Inner)
+    Text(string)
+
+struct Holder:
+    value: Outer
+    count: usize
+
+fn text(name: string) -> Outer:
+    .Text("${name}-t")
+
+fn make!(name: string) -> Outer:
+    text(name)
+
+fn describe(value: &Outer) -> string:
+    "d"
+
+# A local a suspending body lends lives in a cell, whose release glue
+# tests the nested enum's cell under its own tag.
+fn in_cell!(name: string) -> string:
+    let value = make!(name)
+    describe(&value)
+
+fn in_cell_named!(name: string) -> string:
+    let value: Outer = .First(.Named("${name}-n"))
+    let other: Outer = .Second(.Closed)
+    describe(&value) + describe(&other)
+
+fn in_list(name: string) -> usize:
+    let values = [text(name), .First(.Other("${name}-o")), .Second(.Closed)]
+    values.len()
+
+fn in_field!(name: string) -> usize:
+    let holder = Holder { value: text(name), count: 3 }
+    let held = &holder
+    held.count
+
+fn failing!(name: string) -> Result[usize, Outer]:
+    .Err(text(name))
+
+fn early!(name: string) -> Result[usize, Outer]:
+    n := failing!(name)?
+    .Ok(n + 1)
+
+fn arm(value: Outer) -> string:
+    match value:
+        .Text(_) => "x"
+        .First(_) => "f"
+        .Second(_) => "s"
+
+pub fn main!() -> void $ Console:
+    a := in_cell!("a")
+    b := in_cell_named!("b")
+    c := in_list("c")
+    d := in_field!("d")
+    e := match early!("e"):
+        .Ok(n) => n
+        .Err(_) => 1
+    f := arm(text("f"))
+    g := b.len()
+    println("$a $b $c $d $e $f $g")
