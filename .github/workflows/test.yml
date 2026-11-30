@@ -163,9 +163,12 @@ jobs:
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
                (.executable | ltrimstr($root)), .profile.test] | @tsv' target/ci-build.json > target/ci-build.tsv
           awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
-          { cut -f3 target/ci-build.tsv | sort -u; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; } > target/ci-files.txt
+          { cut -f3 target/ci-build.tsv | sort -u; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; node scripts/std-assets.ts artifacts target/ci-build.json; } > target/ci-files.txt
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
           echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
+
+      - name: Smoke test the native SDK archive
+        run: node scripts/release-workflow.ts smoke-native target/ci-build.json
 
       - name: Store the build
         uses: actions/upload-artifact@v4
@@ -740,7 +743,7 @@ jobs:
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
       # has empty PATH and no HD_STD, so the adjacent SDK tree must be usable.
       - name: Smoke test the native SDK archive
-        run: node scripts/release-workflow.ts smoke-native
+        run: node scripts/release-workflow.ts smoke-native target/ci-host-build.json
 
       - name: Test
         env:

@@ -1,7 +1,7 @@
 // Build-time std asset locations, shared by the builder and Node consumers.
 import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const STD_ASSETS = resolve(import.meta.dirname, "../website/playground/assets");
@@ -60,6 +60,18 @@ export function stdBuildOutput(json: string): string {
   return output;
 }
 
+/** Restore sidecars at their generated paths for test binaries built in another CI job. */
+export function stdArtifactPaths(cargoJson: string, root: string = process.cwd()): string[] {
+  const output = relative(root, stdBuildOutput(cargoJson));
+  if (isAbsolute(output) || output === ".." || output.startsWith(`..${sep}`)) {
+    throw new Error("std test artifacts must be inside the checkout");
+  }
+  // cost: the two fixed sidecars, with no scan of build directories or history.
+  return ["hd-std.manifest", "hd-std.bundle"].map((file) =>
+    join(output, file).split(sep).join("/"),
+  );
+}
+
 /** One complete, inspectable native std tree, with its matching build facts. */
 export function prepareNativeStd(
   cargoJson: string,
@@ -83,8 +95,13 @@ export function prepareNativeStd(
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const [kind, build, destination, ...extra] = process.argv.slice(2);
-  if (kind !== "native" || !build || !destination || extra.length) {
-    throw new Error("usage: std-assets.ts native CARGO_BUILD_JSON DESTINATION");
+  if (kind === "artifacts" && build && !destination && extra.length === 0) {
+    for (const path of stdArtifactPaths(readFileSync(build, "utf8"))) {
+      console.log(path);
+    }
+  } else if (kind === "native" && build && destination && extra.length === 0) {
+    prepareNativeStd(readFileSync(build, "utf8"), destination);
+  } else {
+    throw new Error("usage: std-assets.ts native BUILD_JSON DESTINATION | artifacts BUILD_JSON");
   }
-  prepareNativeStd(readFileSync(build, "utf8"), destination);
 }

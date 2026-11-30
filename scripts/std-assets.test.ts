@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   STD_METADATA,
   stdBuildOutput,
+  stdArtifactPaths,
   stdBundleFile,
   writeStdAsset,
   prepareNativeStd,
@@ -94,6 +95,11 @@ test("native distribution carries the exact source, license and matching manifes
       package_id: "path+file:///repo/crates/hd_driver#0.0.6",
       out_dir: build,
     });
+    assert.deepEqual(stdArtifactPaths(cargo, root), [
+      "build/hd-std.manifest",
+      "build/hd-std.bundle",
+    ]);
+    assert.throws(() => stdArtifactPaths(cargo, join(root, "elsewhere")), /inside the checkout/);
     prepareNativeStd(cargo, dest, source);
     for (const file of ["text.hd", "LICENSE-UNICODE.txt"]) {
       assert.deepEqual(readFileSync(join(dest, file)), readFileSync(join(source, file)));

@@ -353,9 +353,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       await pack(process.argv[3] ?? "");
       break;
     case "smoke-native":
+      if (!process.argv[3]) {
+        throw new Error("smoke-native requires Cargo build JSONL");
+      }
       await pack(undefined, {
         binary: join("target", "release", process.platform === "win32" ? "hd.exe" : "hd"),
-        buildLog: "target/ci-host-build.json",
+        buildLog: process.argv[3],
       });
       break;
     case "publish":
@@ -366,7 +369,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       break;
     default:
       throw new Error(
-        "usage: release-workflow.ts gate|pack TARGET|smoke-native|publish|registry-notice",
+        "usage: release-workflow.ts gate|pack TARGET|smoke-native BUILD_JSON|publish|registry-notice",
       );
   }
 }
