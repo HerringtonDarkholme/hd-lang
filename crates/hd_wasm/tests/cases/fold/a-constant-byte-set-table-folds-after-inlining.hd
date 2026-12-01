@@ -1,0 +1,24 @@
+# @dump: wat
+# @build: release
+# expected: `json_specials` inlines `in_set` with constant words: its table
+# is one `v128.const`, and `(w2 | w3) != 0` is false, so no second lookup.
+use std.meta.inline
+use std.simd.{Simd, lookup16}
+
+@inline(.Always)
+fn table(low: u64, high: u64) -> Simd[u8, 16]:
+    Simd::[u64, 2]::splat(low).with_lane(1, high).bitcast::[u8, 16]()
+
+@inline(.Always)
+fn in_set(v: Simd[u8, 16], w0: u64, w1: u64, w2: u64, w3: u64) -> u64:
+    # Lane `i` is the bit `1 << (i & 7)`.
+    bits := Simd::[u64, 2]::splat(0x8040_2010_0804_0201).bitcast::[u8, 16]()
+    bit := lookup16(bits, v & Simd::[u8, 16]::splat(7))
+    row := v >> 3
+    let entry = lookup16(table(w0, w1), row)
+    if (w2 | w3) != 0:
+        entry = entry | lookup16(table(w2, w3), row ^ Simd::[u8, 16]::splat(16))
+    (entry & bit).simd_eq(bit).to_bitmask()
+
+fn json_specials(v: Simd[u8, 16]) -> u64:
+    in_set(v, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
