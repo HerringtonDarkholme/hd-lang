@@ -1,0 +1,16 @@
+# test: the Float Lanes example: a NaN lane never wins, zeros are ordered, NaN casts to 0
+# Spec std/simd.md: std-simd.float.min-max, std-simd.float.reduce.
+# expect-stdout: 1.0
+# expect-stdout: -0.0
+# expect-stdout: 0.0
+# expect-stdout: 0
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    zero := f32(0.0)
+    nan := zero / zero
+    v := Simd::[f32, 4]::from_list([1.0, 2.0, 3.0, nan])
+    println(v.reduce_min())
+    println(v.simd_min(Simd::splat(-zero)).lane(3))
+    println(Simd::[f32, 4]::splat(zero).simd_max(Simd::splat(-zero)).lane(0))
+    println((v * Simd::splat(2.0)).cast::[u8]().lane(3))

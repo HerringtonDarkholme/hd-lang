@@ -16,7 +16,6 @@ pub mod opaque;
 pub mod plan;
 pub mod rows;
 pub mod scalar;
-pub mod simd;
 pub mod work;
 
 use hd_base::SliceSort as _;
@@ -57,12 +56,6 @@ pub trait ProgramEnv: LayoutEnv {
     /// Collection follows the implicit call only in a reachable instance,
     /// as rustc's mono collector follows backend-inserted helper calls.
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId>;
-    /// `std.simd`'s member `member` of the impl with header `owner`: the
-    /// reference body of a float-lane operation ([`simd::float_reference`]).
-    fn simd_item(&self, owner: &str, member: &str) -> Option<DefId> {
-        let _ = (owner, member);
-        None
-    }
 
     /// Whether `ty` has the layout and owned parameter convention of
     /// the A1 class [`A1Class::Ref`]. References with a loan convention
@@ -3492,20 +3485,6 @@ impl Cx<'_> {
                     let key = self.push_specialized(owner, Sub::Body(k), at, &[], &[], id)?;
                     reps.hash(key);
                     calls.insert(ix, Target::KnownClosure(key));
-                }
-                Tag::Vector | Tag::Prim
-                    if let Some((def, targs)) = {
-                        let args: Vec<Ty> = body
-                            .record(b)
-                            .iter()
-                            .map(|&r| s(value_ty(body, r)))
-                            .collect();
-                        simd::float_reference(pool, env, (body.tags[i], a), &args, ty)
-                    } =>
-                {
-                    let target = self.target(def, targs, id)?;
-                    self.hash_target(&target, &mut reps);
-                    calls.insert(ix, Target::Call(target));
                 }
                 Tag::Prim => {
                     if let Some(op) = hd_tir::ir::PrimOp::from_u32(a)

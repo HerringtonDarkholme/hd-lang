@@ -14475,13 +14475,6 @@ impl Env<'_> {
 }
 
 impl ProgramEnv for Env<'_> {
-    fn simd_item(&self, owner: &str, member: &str) -> Option<DefId> {
-        let names = self.run.names();
-        let module = DefId::from_raw(names.module(hd_resolve::known::SIMD_MODULE).raw());
-        let owner = names.member(module, hd_intern::PathKind::Impl, owner);
-        Some(names.member(owner, hd_intern::PathKind::Member, member))
-    }
-
     fn float_operator(&self, op: hd_tir::ir::PrimOp, ty: Ty) -> Option<DefId> {
         use hd_tir::ir::PrimOp;
         use hd_types::Prim;
