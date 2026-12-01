@@ -6,19 +6,20 @@ implementation APIs, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, `refs`, `coverage`, and `phase-audit`; other commands temporarily route to `spec.ts` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, `refs`, `coverage`, `rewrite`, and `phase-audit` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `tools/src/spec_coverage.hd` | live-rule coverage and passing-compiler fixture reports |
 | `tools/src/spec_refs.hd` | citation scanning, history and dead-reference reporting |
-| `spec-hd-index.ts` | temporary wire adapter for the remaining TS rewrite caller; no scanner implementation |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
-| `spec-rewrite.ts` | the before/after report of `rewrite` |
+| `tools/src/spec_rewrite.hd` | the before/after report of `rewrite` |
+| `tools/src/spec_revisions.hd` | lean rewrite inventories and batched historical chapter reads |
+| `tools/src/spec_compare.hd` | indexed example matching and changed-rule text similarity |
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
 | `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
-| `rule-inventory.ts` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
-| `generate-pointer-loan-matrix.ts` | the checked-in pointer-loan runtime matrix of #1323 (reference kind, path, lifetime, alias action); regenerate without arguments, or verify with `--check` |
+| `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
+| `tools/tasks/generate-pointer-loan-matrix.hd` | the checked-in pointer-loan runtime matrix (reference kind, path, lifetime, alias action); `bash scripts/hd-tools.sh generate-pointer-loan-matrix` regenerates it; `--check` verifies it |
 | `fuzz/` | the implementation-neutral fuzzer ([README](fuzz/README.md)) |
-| `spec-tools.test.ts` | the tests of these tools, run by `pnpm test` |
+| `spec-tools.test.ts` | remaining TS import-boundary and diagnostic-registry tests |
 
 ## Fixture Phase Audit
 
@@ -137,7 +138,7 @@ pnpm run spec rewrite origin/main --fail-on lost-codes,lost-examples,reused-ids
 | Reused IDs | added IDs that the chapters' history used before the base |
 | IDs kept with changed text | the before and after text, least similar first; STYLE.md gives a rule whose meaning changes a new ID |
 | Diagnostic codes | codes the rules stop or start naming, and codes that leave or join the Diagnostics table |
-| Examples | each base example's status from `rule-inventory.ts` `diff()`, plus `moved` for one found in another chapter, and the lines of each lost one |
+| Examples | each base example's indexed match status, plus `moved` for one found in another chapter, and the lines of each lost one |
 | Retired IDs still cited | `refs --dead` citations of a retired ID in the working tree |
 
 The report ends with a `Summary:` line; a batch report quotes it. Without

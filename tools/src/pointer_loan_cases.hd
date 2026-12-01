@@ -1,0 +1,2008 @@
+# Literal fixture templates moved from the TS generator without changing
+# source bodies. The matrix algorithm is in pointer_loan_matrix.hd.
+
+pub struct Catalog:
+    pub fields: Map[string, string]
+    pub constructors: Map[string, string]
+    pub helpers: Map[string, string]
+    pub actions: Map[string, string]
+    pub path_words: Map[string, string]
+    pub life_words: Map[string, string]
+    pub action_words: Map[string, string]
+
+pub fn catalog() -> Catalog:
+    Catalog {
+        fields: {
+            "local": "",
+            "ptr": "",
+            "field": """struct Inner:
+    value: string
+
+struct Outer:
+    inner: Inner
+    other: string
+""",
+            "ptr2": """struct Cell:
+    value: string
+    other: string
+
+struct Outer:
+    next: *mut Cell
+    other: string
+""",
+            "list": """struct Outer:
+    items: List[string]
+    other: string
+""",
+            "map": """struct Outer:
+    map: Map[string, string]
+    other: string
+""",
+            "slots": """struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn len(&self) -> usize:
+        self.items.len()
+
+    fn get(&self, index: usize) -> string?:
+        if index < self.items.len(): .Some(self.items[index]) else: .None
+
+    fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
+        if index < self.items.len(): .Some(&self.items[index]) else: .None
+
+    fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
+        if index < self.items.len(): .Some(&mut self.items[index]) else: .None
+
+    fn push(&mut self, value: string) -> void:
+        self.items.push(value)
+
+    fn remove(&mut self, index: usize) -> string:
+        self.items.remove(index)
+
+    fn swap(&mut self, left: usize, right: usize) -> void:
+        self.items.swap(left, right)
+
+struct Outer:
+    items: Slots
+    other: string
+""",
+            "slotmap": """struct SlotMap:
+    map: Map[string, string]
+
+impl SlotMap:
+    fn get(&self, key: string) -> string?:
+        self.map.get(key)
+
+    fn get_ref['a](&'a self, key: string) -> (&'a string)?:
+        if self.map.contains_key(key): .Some(&self.map[key]) else: .None
+
+    fn get_mut['a](&'a mut self, key: string) -> (&'a mut string)?:
+        if self.map.contains_key(key): .Some(&mut self.map[key]) else: .None
+
+    fn insert(&mut self, key: string, value: string) -> string?:
+        old := self.map.get(key)
+        self.map[key] = value
+        old
+
+    fn remove(&mut self, key: string) -> string?:
+        self.map.remove(key)
+
+struct Outer:
+    map: SlotMap
+    other: string
+""",
+        },
+        constructors: {
+            "local": "box(Cell { value: orig(), other: second() })",
+            "ptr": "box(Cell { value: orig(), other: second() })",
+            "field": "box(Outer { inner: Inner { value: orig() }, other: second() })",
+            "ptr2": "box(Outer { next: box(Cell { value: orig(), other: second() }), other: second() })",
+            "list": "box(Outer { items: [second(), orig()], other: second() })",
+            "map": "box(Outer { map: { \"a\": orig(), \"b\": second() }, other: second() })",
+            "slots": "box(Outer { items: slots(second(), orig()), other: second() })",
+            "slotmap": "box(Outer { map: slot_map(orig(), second()), other: second() })",
+        },
+        helpers: {
+            "local": "",
+            "ptr": "",
+            "field": "",
+            "ptr2": "",
+            "list": "",
+            "map": "",
+            "slots": """fn slots(first: string, last: string) -> Slots:
+    Slots { items: [first, last] }
+
+""",
+            "slotmap": """fn slot_map(a: string, b: string) -> SlotMap:
+    SlotMap { map: { "a": a, "b": b } }
+
+""",
+        },
+        actions: {
+            "ptr:read": "seen_alias := alias.value",
+            "field:read": "seen_alias := alias.inner.value",
+            "ptr2:read": "seen_alias := alias.next.value",
+            "list:read": "seen_alias := alias.items[1]",
+            "map:read": "seen_alias := alias.map[\"a\"]",
+            "slots:read": "seen_alias := alias.items.get(1).unwrap_or(\"\")",
+            "slotmap:read": "seen_alias := alias.map.get(\"a\").unwrap_or(\"\")",
+            "ptr:write": "alias.value = fresh()",
+            "field:write": "alias.inner.value = fresh()",
+            "ptr2:write": "alias.next.value = fresh()",
+            "list:write": "alias.items[1] = fresh()",
+            "map:write": "alias.map[\"a\"] = fresh()",
+            "slots:write": "alias.items.swap(0, 1)",
+            "slotmap:write": "_ := alias.map.insert(\"a\", fresh())",
+            "ptr:other": "alias.other = fresh()",
+            "field:other": "alias.other = fresh()",
+            "ptr2:other": "alias.next.other = fresh()",
+            "list:other": "alias.other = fresh()",
+            "map:other": "alias.other = fresh()",
+            "slots:other": "alias.other = fresh()",
+            "slotmap:other": "alias.other = fresh()",
+            "list:elem": "alias.items[0] = fresh()",
+            "map:elem": "alias.map[\"b\"] = fresh()",
+            "slots:elem": "set(alias.items.get_mut(0).expect(\"first\"), fresh())",
+            "slotmap:elem": "_ := alias.map.insert(\"b\", fresh())",
+            "ptr:mut": "set(&mut alias.value, fresh())",
+            "field:mut": "set(&mut alias.inner.value, fresh())",
+            "ptr2:mut": "set(&mut alias.next.value, fresh())",
+            "list:mut": "set(&mut alias.items[1], fresh())",
+            "map:mut": "set(&mut alias.map[\"a\"], fresh())",
+            "slots:mut": "set(alias.items.get_mut(1).expect(\"slot\"), fresh())",
+            "slotmap:mut": "set(alias.map.get_mut(\"a\").expect(\"slot\"), fresh())",
+            "field:replace": "alias.inner = Inner { value: fresh() }",
+            "ptr2:replace": "alias.next = box(Cell { value: fresh(), other: fresh() })",
+            "list:replace": "alias.items = [fresh(), fresh()]",
+            "map:replace": "alias.map = { \"a\": fresh() }",
+            "slots:replace": "alias.items = slots(fresh(), fresh())",
+            "slotmap:replace": "alias.map = slot_map(fresh(), fresh())",
+            "list:grow": """for round in 0..16:
+    alias.items.push(fresh())""",
+            "map:grow": """for round in 0..16:
+    alias.map["z\$round"] = fresh()""",
+            "slots:grow": """for round in 0..16:
+    alias.items.push(fresh())""",
+            "slotmap:grow": """for round in 0..16:
+    _ := alias.map.insert("z\$round", fresh())""",
+            "list:shrink": "_ := alias.items.remove(1)",
+            "map:shrink": "_ := alias.map.remove(\"a\")",
+            "slots:shrink": "_ := alias.items.remove(1)",
+            "slotmap:shrink": "_ := alias.map.remove(\"a\")",
+            "ptr:drop": "holder.child = make()",
+            "field:drop": "holder.child = make()",
+        },
+        path_words: {
+            "local": "a field of a local struct",
+            "ptr": "a field of a boxed struct",
+            "field": "a field of a struct field behind a `*T`",
+            "ptr2": "a field behind a `*T` then a `*T`",
+            "list": "a `List` element behind a `*T`",
+            "map": "a `Map` value behind a `*T`",
+            "slots": "a list element a method lends, behind a `*T`",
+            "slotmap": "a map value a method lends, behind a `*T`",
+        },
+        life_words: {
+            "expr": "used within one expression",
+            "stmt": "held across a statement",
+            "arg": "passed as a call argument",
+            "ret": "returned by a method",
+            "struct": "stored in a lifetime struct",
+            "loop": "held across a loop iteration",
+            "bang": "held across a bang call that suspends and acts",
+            "closure": "captured by a closure",
+        },
+        action_words: {
+            "read": "reads the place",
+            "write": "writes the place",
+            "other": "writes another field of the same object",
+            "elem": "writes another element of the same collection",
+            "mut": "takes `&mut` of the place",
+            "replace": "replaces what holds the place",
+            "grow": "grows the collection",
+            "shrink": "removes the referenced entry",
+            "drop": "drops the last other pointer to the object",
+        },
+    }
+
+pub struct Extra:
+    pub name: string
+    pub panic: bool
+    pub what: string
+    pub source: string
+    pub rule: string
+    pub elision: string
+    pub keep_alive: string
+
+pub fn extras() -> List[Extra]:
+    [
+        Extra {
+            name: "own-path-other-field",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a write to another field through the same pointer the reference crossed counts the reference's own loan",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn probe(p: *mut Cell) -> string:
+    r := &p.value
+    p.other = fresh()
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    seen := probe(box(Cell { value: orig(), other: fresh() }))
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "own-path-loop-other-field",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a loop over a list behind a pointer writes another field through the same pointer",
+            source: """struct Bag:
+    items: List[string]
+    count: usize
+
+@@HELPERS@@
+fn probe(p: *mut Bag) -> string:
+    let seen = ""
+    for item in &p.items:
+        p.count += 1
+        seen = *item
+    seen
+
+pub fn main() -> void \$ Console:
+    seen := probe(box(Bag { items: [orig()], count: 0 }))
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "root-pointer-last-use-before-reference",
+            panic: false,
+            rule: "ref.box.root",
+            what: "the local holding a reference's root pointer stays alive until the reference's last use",
+            source: """struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn len(&self) -> usize:
+        self.items.len()
+
+    fn get(&self, index: usize) -> string?:
+        if index < self.items.len(): .Some(self.items[index]) else: .None
+
+    fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
+        if index < self.items.len(): .Some(&self.items[index]) else: .None
+
+    fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
+        if index < self.items.len(): .Some(&mut self.items[index]) else: .None
+
+    fn push(&mut self, value: string) -> void:
+        self.items.push(value)
+
+    fn remove(&mut self, index: usize) -> string:
+        self.items.remove(index)
+
+    fn swap(&mut self, left: usize, right: usize) -> void:
+        self.items.swap(left, right)
+
+struct Outer:
+    items: Slots
+
+@@HELPERS@@
+fn probe() -> string:
+    p := box(Outer { items: Slots { items: [orig()] } })
+    r := p.items.get_ref(0).expect("slot")
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    seen := probe()
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "root-pointer-moved-into-a-task",
+            panic: false,
+            rule: "ref.box.root",
+            what: "a task's pointer parameter stays alive across a suspension while a reference through it lives",
+            source: """# fixture-runtime-profile: pending-tick
+use std.task.join
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn len(&self) -> usize:
+        self.items.len()
+
+    fn get(&self, index: usize) -> string?:
+        if index < self.items.len(): .Some(self.items[index]) else: .None
+
+    fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
+        if index < self.items.len(): .Some(&self.items[index]) else: .None
+
+    fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
+        if index < self.items.len(): .Some(&mut self.items[index]) else: .None
+
+    fn push(&mut self, value: string) -> void:
+        self.items.push(value)
+
+    fn remove(&mut self, index: usize) -> string:
+        self.items.remove(index)
+
+    fn swap(&mut self, left: usize, right: usize) -> void:
+        self.items.swap(left, right)
+
+struct Outer:
+    items: Slots
+
+@@HELPERS@@
+# Two ticks here and one in idle!, so idle! ends while this task waits.
+fn probe!(p: *mut Outer) -> string \$ Tick:
+    r := p.items.get_ref(0).expect("slot")
+    \$.use(Tick).tick!("")
+    \$.use(Tick).tick!("")
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+fn idle!() -> string \$ Tick:
+    \$.use(Tick).tick!("")
+    "idle"
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Outer { items: Slots { items: [orig()] } })
+    let (seen, _) = join!(probe(p), idle())
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "callee-writes-other-field-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "a callee writes another field of an object the caller's reference borrows",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn bump(alias: *mut Cell) -> void:
+    alias.other = fresh() # panic: borrow-conflict
+
+fn probe(p: *mut Cell, alias: *mut Cell) -> string:
+    r := &p.value
+    bump(alias)
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig(), other: fresh() })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "callee-only-reads",
+            panic: false,
+            rule: "ref.excl.alias.counted-access",
+            what: "passing the pointer to a callee that only reads is no access",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn peek(alias: *mut Cell) -> usize:
+    alias.other.len()
+
+fn probe(p: *mut Cell, alias: *mut Cell) -> string:
+    r := &p.value
+    _ := peek(alias)
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig(), other: fresh() })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "later-argument-replaces-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "a later argument replaces the object an earlier argument's reference points into",
+            source: """struct Cell:
+    value: string
+
+struct Outer:
+    next: *mut Cell
+
+@@HELPERS@@
+fn replace(alias: *mut Outer) -> usize:
+    alias.next = box(Cell { value: fresh() }) # panic: borrow-conflict
+    _ := churn()
+    1
+
+fn observe(r: &string, n: usize) -> string:
+    *r
+
+fn probe(p: *mut Outer, alias: *mut Outer) -> string:
+    observe(&p.next.value, replace(alias))
+
+pub fn main() -> void \$ Console:
+    p := box(Outer { next: box(Cell { value: orig() }) })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "receiver-argument-reads-the-receiver",
+            panic: false,
+            rule: "ref.excl.alias.call-loan",
+            what: "an argument of a `&mut self` call reads the receiver's object through an alias, as `xs.push(xs.len())` does",
+            source: """struct Bag:
+    items: List[usize]
+
+fn probe(p: *mut Bag, alias: *Bag) -> usize:
+    p.items.push(alias.items.len())
+    p.items[1]
+
+pub fn main() -> void \$ Console:
+    p := box(Bag { items: [+0usize] })
+    if probe(p, p) != 1:
+        panic("the push read the wrong length")
+    println("ok")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "captured-variable-grows-panics",
+            panic: true,
+            rule: "ref.excl.alias.shared-variable",
+            what: "a closure that shares a variable grows its list while a loop holds element references",
+            source: """pub fn main() -> void \$ Console:
+    let mut xs = [+1, 2, 3]
+    let mut grow = fn() -> void:
+        for round in 0..16:
+            xs.push(4) # panic: borrow-conflict
+    for x in &mut xs:
+        grow()
+        *x += 1
+    println("\${xs.len()}")
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "captured-variable-replaced-panics",
+            panic: true,
+            rule: "ref.excl.alias.shared-variable",
+            what: "a stored closure that shares a variable replaces it while a reference into it lives",
+            source: """struct Hook:
+    run: fn() -> void
+
+@@HELPERS@@
+pub fn main() -> void \$ Console:
+    let mut xs = [orig()]
+    hook := Hook { run: fn() -> void: xs = [] } # panic: borrow-conflict
+    r := &xs[0]
+    (hook.run)()
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "deep-shared-loans",
+            panic: false,
+            rule: "ref.excl.alias.loan",
+            what: "forty nested shared loans on one object, past an inline counter's width",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn depth(p: *Cell, n: usize) -> usize:
+    r := &p.value
+    below := if n == 0: 0 else: depth(p, n - 1)
+    r.len() + below
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    if depth(p, 40) != 41 * orig().len():
+        panic("the nested reads disagree")
+    println("ok")
+""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "deep-shared-loans-kept",
+            panic: false,
+            rule: "ref.excl.alias.loan",
+            what: "seventy nested shared loans on one object that a `&mut` in a branch the run never takes keeps, past an inline counter's width and into the bits above it",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn depth(p: *Cell, w: *mut Cell, n: usize) -> usize:
+    r := &p.value
+    below := if n == 0: 0 else: depth(p, w, n - 1)
+    if n > 1000:
+        m := &mut w.value
+        *m = fresh()
+    r.len() + below
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    w := box(Cell { value: fresh() })
+    if depth(p, w, 70) != 71 * orig().len():
+        panic("the nested reads disagree")
+    p.value = fresh()
+    println("ok")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "deep-shared-loans-many-objects",
+            panic: false,
+            rule: "ref.excl.alias.loan",
+            what: "seventy objects each over 31 shared loans at once, which a `&mut` in a branch the run never takes keeps",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn hold(ps: &List[*Cell], w: *mut Cell, k: usize, n: usize) -> usize:
+    if k == ps.len():
+        return 0
+    p := ps[k]
+    r := &p.value
+    below := if n == 0: hold(ps, w, k + 1, 32) else: hold(ps, w, k, n - 1)
+    if k > 100000:
+        m := &mut w.value
+        *m = fresh()
+    r.len() + below
+
+pub fn main() -> void \$ Console:
+    let mut ps: List[*Cell] = []
+    for _ in 0..70:
+        ps.push(box(Cell { value: orig() }))
+    w := box(Cell { value: fresh() })
+    if hold(&ps, w, 0, 32) != 70 * 33 * orig().len():
+        panic("the nested reads disagree")
+    w.value = orig()
+    println("ok")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "suspending-creator-closure-write-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a closure a suspending body made writes through its pointer while another function's reference to the object lives",
+            source: """# fixture-runtime-profile: pending-tick
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Cell:
+    value: string
+    other: string
+
+fn hold(a: *Cell, f: fn() -> void) -> usize:
+    x := &a.value
+    f()
+    x.len()
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Cell { value: "a", other: "o" })
+    alias := p
+    r := &p.other
+    f := fn() -> void: p.value = "b" # panic: borrow-conflict
+    println(*r)
+    \$.use(Tick).tick!("")
+    println("\${hold(alias, f)}")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "suspending-closure-writes-another-field",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a suspending closure writes another field through its creator's pointer, across a suspension, while the creator's reference lives",
+            source: """# fixture-runtime-profile: pending-tick
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Cell:
+    value: string
+    other: string
+
+fn run!(f: fn!() -> void \$ Tick) -> void \$ Tick:
+    f!()
+
+fn run_plain(f: fn() -> void) -> void:
+    f()
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Cell { value: "a", other: "o" })
+    r := &p.other
+    run_plain(fn() -> void: p.value = "b")
+    run!(fn!() -> void \$ Tick:
+        \$.use(Tick).tick!("")
+        p.value = "c"
+    )
+    if *r != "o" || p.value != "c":
+        panic("the writes disagree")
+    println("ok")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "dyn-receiver-alias-write-panics",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a `&mut self` call through a `*mut dyn` writes the object through an alias it was given",
+            source: """trait Touch:
+    fn touch(&mut self, alias: *mut Counter) -> void
+
+struct Counter:
+    n: i32
+
+impl Touch for Counter:
+    fn touch(&mut self, alias: *mut Counter) -> void:
+        self.n += 1
+        alias.n += 1 # panic: borrow-conflict
+
+pub fn main() -> void \$ Console:
+    c := box(Counter { n: +0 })
+    let t: *mut dyn Touch = c
+    t.touch(c)
+    println("\${c.n}")
+""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "generic-argument-alias-write-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "a generic callee writes through an alias of the object its `&mut T` argument points into",
+            source: """trait Grow:
+    fn grow(&mut self) -> void
+
+struct Counter:
+    n: i32
+
+impl Grow for Counter:
+    fn grow(&mut self) -> void:
+        self.n += 1
+
+fn twice[T < Grow](value: &mut T, alias: *mut Counter) -> void:
+    value.grow()
+    alias.n += 1 # panic: borrow-conflict
+    value.grow()
+
+fn probe(c: *mut Counter, alias: *mut Counter) -> void:
+    twice(&mut *c, alias)
+
+pub fn main() -> void \$ Console:
+    c := box(Counter { n: +0 })
+    probe(c, c)
+    println("\${c.n}")
+""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "copy-under-element-loan-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "an alias copies a list while a `&mut` element reference into it lives",
+            source: """struct Bag:
+    items: List[string]
+
+@@HELPERS@@
+fn probe(p: *mut Bag, alias: *Bag) -> string:
+    r := &mut p.items[0]
+    copy := alias.items # panic: borrow-conflict
+    *r = fresh()
+    copy[0]
+
+pub fn main() -> void \$ Console:
+    p := box(Bag { items: [orig()] })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs; the copy keeps its own elements",
+        },
+        Extra {
+            name: "sort-comparator-alias-write-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "a comparator writes another field of the object whose list it sorts",
+            source: """struct Bag:
+    items: List[i32]
+    calls: i32
+
+fn probe(p: *mut Bag, alias: *mut Bag) -> void:
+    compare := fn(left: &i32, right: &i32) -> Ordering:
+        alias.calls += 1 # panic: borrow-conflict
+        left.cmp(right)
+    p.items.sort_by(compare)
+
+pub fn main() -> void \$ Console:
+    p := box(Bag { items: [+3, 1, 2], calls: +0 })
+    probe(p, p)
+    println("\${p.calls}")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "elide-callback-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a callback passed in writes the borrowed object; a function value has no summary",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn probe(p: *mut Cell, alias: *mut Cell, act: fn(*mut Cell) -> void) -> string:
+    r := &p.value
+    act(alias)
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    seen := probe(p, p, fn(c: *mut Cell) -> void: c.value = fresh()) # panic: borrow-conflict
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "elide-dyn-call-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a trait-value call writes the borrowed object through a pointer it holds",
+            source: """trait Touch:
+    fn touch(&self) -> void
+
+struct Cell:
+    value: string
+
+struct Toucher:
+    target: *mut Cell
+
+impl Touch for Toucher:
+    fn touch(&self) -> void:
+        self.target.value = fresh() # panic: borrow-conflict
+
+@@HELPERS@@
+fn probe(p: *mut Cell, t: &dyn Touch) -> string:
+    r := &p.value
+    t.touch()
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    toucher := Toucher { target: p }
+    seen := probe(p, &toucher)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "elide-writes-holder-type-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a callee writes only the type that holds the pointer the reference crossed",
+            source: """struct Cell:
+    value: string
+
+struct Outer:
+    next: *mut Cell
+
+@@HELPERS@@
+fn rewire(alias: *mut Outer) -> void:
+    alias.next = box(Cell { value: fresh() }) # panic: borrow-conflict
+
+fn probe(p: *mut Outer, alias: *mut Outer) -> string:
+    r := &p.next.value
+    rewire(alias)
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    p := box(Outer { next: box(Cell { value: orig() }) })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "elide-writes-through-field-reference-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a callee takes `&mut` of the field of a type that contains the borrowed one",
+            source: """struct Cell:
+    value: string
+
+struct Wrap:
+    cell: Cell
+
+@@HELPERS@@
+fn fix(c: &mut Cell) -> void:
+    c.value = fresh()
+
+fn reset(alias: *mut Wrap) -> void:
+    fix(&mut alias.cell) # panic: borrow-conflict
+
+fn probe(w: *mut Wrap, alias: *mut Wrap) -> string:
+    r := &w.cell.value
+    reset(alias)
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    w := box(Wrap { cell: Cell { value: orig() } })
+    seen := probe(w, w)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "elide-closure-captured-pointer-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a closure that captured the pointer writes the object",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn probe(p: *mut Cell, alias: *mut Cell) -> string:
+    bump := fn() -> void: alias.value = fresh() # panic: borrow-conflict
+    r := &p.value
+    bump()
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "elide-other-task-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "another task replaces a list whose method lent the reference, while the reference waits across a bang call",
+            source: """# fixture-runtime-profile: pending-tick
+use std.task.join
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn len(&self) -> usize:
+        self.items.len()
+
+    fn get(&self, index: usize) -> string?:
+        if index < self.items.len(): .Some(self.items[index]) else: .None
+
+    fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
+        if index < self.items.len(): .Some(&self.items[index]) else: .None
+
+    fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
+        if index < self.items.len(): .Some(&mut self.items[index]) else: .None
+
+    fn push(&mut self, value: string) -> void:
+        self.items.push(value)
+
+    fn remove(&mut self, index: usize) -> string:
+        self.items.remove(index)
+
+    fn swap(&mut self, left: usize, right: usize) -> void:
+        self.items.swap(left, right)
+
+struct Bag:
+    items: Slots
+
+@@HELPERS@@
+fn uniq(value: string) -> Slots:
+    Slots { items: [value] }
+
+fn hold!(p: *mut Bag) -> string \$ Tick:
+    r := p.items.get_ref(0).expect("slot")
+    # join! polls its tasks in argument order (req.schedule.all-unfinished),
+    # so act! writes while this task waits; the panic ends the run.
+    \$.use(Tick).tick!("")
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+fn act!(alias: *mut Bag) -> string:
+    alias.items = uniq(fresh()) # panic: borrow-conflict
+    "acted"
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Bag { items: uniq(orig()) })
+    let (seen, _) = join!(hold(p), act(p))
+    println("\${p.items.len()}")
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "elide-recursive-call-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "a recursive callee writes the object at its deepest call",
+            source: """struct Cell:
+    value: string
+
+@@HELPERS@@
+fn walk(alias: *mut Cell, depth: i32) -> void:
+    if depth == 0:
+        alias.value = fresh() # panic: borrow-conflict
+    else:
+        walk(alias, depth - 1)
+
+fn probe(p: *mut Cell, alias: *mut Cell) -> string:
+    r := &p.value
+    walk(alias, 3)
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+pub fn main() -> void \$ Console:
+    p := box(Cell { value: orig() })
+    seen := probe(p, p)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "elide-read-then-print",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a reference read and printed with no write in its live range",
+            source: """struct Person:
+    name: string
+
+@@HELPERS@@
+fn greet(p: *Person) -> void \$ Console:
+    n := &p.name
+    println(*n)
+
+pub fn main() -> void \$ Console:
+    p := box(Person { name: "ok" })
+    greet(p)
+""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "elide-getter-in-loop",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a getter called in a loop that writes only another type",
+            source: """struct Person:
+    name: string
+
+struct Log:
+    lines: i32
+
+impl Person:
+    fn name_ref(&self) -> &string:
+        &self.name
+
+@@HELPERS@@
+fn total(p: *Person, log: *mut Log) -> usize:
+    let sum: usize = 0
+    for round in 0..3:
+        n := p.name_ref()
+        log.lines += 1
+        sum += n.len()
+    sum
+
+pub fn main() -> void \$ Console:
+    p := box(Person { name: orig() })
+    log := box(Log { lines: +0 })
+    seen := if total(p, log) == 3 * orig().len(): orig() else: fresh()
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "elide-read-only-visitor",
+            panic: false,
+            rule: "ref.excl.alias.conflict",
+            what: "a visitor that only reads the shapes, called through a trait value over pointers",
+            source: """trait Visitor:
+    fn see(&mut self, name: &string) -> void
+
+struct Shape:
+    name: string
+
+struct Scene:
+    shapes: List[*Shape]
+
+struct Counter:
+    chars: usize
+
+impl Visitor for Counter:
+    fn see(&mut self, name: &string) -> void:
+        self.chars += name.len()
+
+@@HELPERS@@
+fn walk(scene: *Scene, v: &mut dyn Visitor) -> void:
+    for shape in &scene.shapes:
+        n := &shape.name
+        v.see(n)
+
+pub fn main() -> void \$ Console:
+    scene := box(Scene { shapes: [box(Shape { name: orig() }), box(Shape { name: orig() })] })
+    let mut counter = Counter { chars: 0 }
+    walk(scene, &mut counter)
+    seen := if counter.chars == 2 * orig().len(): orig() else: fresh()
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pass-read-with-shared",
+            panic: false,
+            rule: "ref.excl.alias.call-loan",
+            what: "passing a pointer as a `*T` and a `&` of its field to one call: two reads",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn look(c: *Cell, f: &string) -> string:
+    _ := c.other.len()
+    *f
+
+pub fn main() -> void \$ Console:
+    view := box(Cell { value: orig(), other: fresh() })
+    seen := look(view, &view.value)
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pass-alias-mut-with-shared-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "passing an alias as a `*mut` and a `&` of a field through another name",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn mutate(c: *mut Cell, f: &string) -> string:
+    c.other = fresh() # panic: borrow-conflict
+    *f
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    mutate(alias, &boxed.value)
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs, sees the write",
+        },
+        Extra {
+            name: "pass-alias-read-with-mut-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "passing an alias as a `*T` and a `&mut` of a field through another name",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn inspect(c: *Cell, f: &mut string) -> string:
+    _ := c.other.len() # panic: borrow-conflict
+    *f
+
+fn probe(view: *mut Cell, alias: *Cell) -> string:
+    inspect(alias, &mut view.value)
+
+pub fn main() -> void \$ Console:
+    view := box(Cell { value: orig(), other: fresh() })
+    seen := probe(view, view)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "dependent-result-alias-panics",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "an alias writes the object while a call result that depends on the pointer lives",
+            source: """struct Cell:
+    value: string
+    other: string
+
+impl Cell:
+    fn change(&mut self) -> void:
+        self.other = fresh()
+
+@@HELPERS@@
+fn borrow(b: &Cell) -> &string:
+    &b.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    r := borrow(boxed)
+    alias.change() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "other-task-field-write-panics",
+            panic: true,
+            rule: "ref.excl.alias.conflict",
+            what: "another task of a `join!` writes the object a task's reference holds across a suspension",
+            source: """# fixture-runtime-profile: pending-tick
+use std.task.join
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn hold!(p: *mut Cell) -> string \$ Tick:
+    r := &p.value
+    # join! polls its tasks in argument order (req.schedule.all-unfinished),
+    # so act! runs, and writes, while this task waits here.
+    \$.use(Tick).tick!("")
+    junk := churn()
+    seen := *r
+    _ := junk.len()
+    seen
+
+fn act!(alias: *mut Cell) -> string:
+    alias.other = fresh() # panic: borrow-conflict
+    "acted"
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Cell { value: orig(), other: fresh() })
+    let (seen, _) = join!(hold(p), act(p))
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "abandoned-task-ends-its-loans",
+            panic: false,
+            rule: "ref.excl.alias.loan",
+            what: "a task that `race!` abandons while it holds an exclusive loan across a suspension ends that loan, so a later write to the object runs",
+            source: """# fixture-runtime-profile: pending-tick
+use std.task.race
+
+pub trait Tick:
+    fn tick!(&mut self, note: string) -> void
+
+struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+# Three ticks here and one in quick!, so quick! wins while this task waits.
+fn hold!(p: *mut Cell) -> string \$ Tick:
+    r := &mut p.value
+    for round in 0..3:
+        \$.use(Tick).tick!("")
+    *r
+
+fn quick!() -> string \$ Tick:
+    \$.use(Tick).tick!("")
+    orig()
+
+pub fn main!() -> void \$ Console + Tick:
+    p := box(Cell { value: orig(), other: orig() })
+    winner := race!(hold(p), quick())
+    p.value = fresh()
+    seen := if p.value == fresh(): winner else: "lost"
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "hidden-alias-in-another-object-panics",
+            panic: true,
+            rule: "ref.excl.alias.call-loan",
+            what: "a callee writes another field through an alias it reaches in another object while a reference argument holds a loan",
+            source: """struct Cell:
+    value: string
+    other: string
+
+struct Writer:
+    cell: *mut Cell
+
+@@HELPERS@@
+fn older(writer: &Writer, seen: &string) -> string:
+    writer.cell.other = fresh() # panic: borrow-conflict
+    *seen
+
+fn probe(boxed: *mut Cell, writer: &Writer) -> string:
+    older(writer, &boxed.value)
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    writer := Writer { cell: boxed }
+    seen := probe(boxed, &writer)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-mut-argument-panics",
+            panic: true,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer passed where `&mut` is expected lends its whole object from its evaluation, so a later argument that writes through an alias panics",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn write_other(alias: *mut Cell) -> usize:
+    alias.other = fresh() # panic: borrow-conflict
+    1
+
+fn observe(c: &mut Cell, n: usize) -> string:
+    c.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    observe(boxed, write_other(alias))
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-mut-argument-read-panics",
+            panic: true,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer passed where `&mut` is expected lends its whole object exclusively, so a later argument that reads through an alias panics",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn read_other(alias: *mut Cell) -> usize:
+    alias.other.len() # panic: borrow-conflict
+
+fn observe(c: &mut Cell, n: usize) -> string:
+    c.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    observe(boxed, read_other(alias))
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-shared-argument-panics",
+            panic: true,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer passed where `&` is expected lends its whole object shared from its evaluation, so a later argument that writes through an alias panics",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn write_other(alias: *mut Cell) -> usize:
+    alias.other = fresh() # panic: borrow-conflict
+    1
+
+fn observe(c: &Cell, n: usize) -> string:
+    c.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    observe(boxed, write_other(alias))
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-shared-argument-reads",
+            panic: false,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer passed where `&` is expected lends its object shared, so a later argument that reads through an alias runs",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn read_other(alias: *mut Cell) -> usize:
+    alias.other.len()
+
+fn observe(c: &Cell, n: usize) -> string:
+    c.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    observe(boxed, read_other(alias))
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-two-shared-arguments",
+            panic: false,
+            rule: "ref.convert.lend.loan",
+            what: "two pointers to one object passed where `&` is expected take two shared loans, which coexist",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn both(a: &Cell, b: &Cell) -> string:
+    _ := b.other.len()
+    a.value
+
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    both(boxed, alias)
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-mut-binding-panics",
+            panic: true,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer bound where `&mut` is expected lends its whole object exclusively until the binding's last use, so a write through an alias panics",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    let r: &mut Cell = boxed
+    alias.other = fresh() # panic: borrow-conflict
+    r.value
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-shared-binding-panics",
+            panic: true,
+            rule: "ref.convert.lend.loan",
+            what: "a pointer bound where `&` is expected lends its whole object shared until the binding's last use, so a write through an alias panics",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    let r: &Cell = boxed
+    alias.other = fresh() # panic: borrow-conflict
+    r.value
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "pointer-lent-as-two-shared-bindings",
+            panic: false,
+            rule: "ref.convert.lend.loan",
+            what: "two pointers to one object bound where `&` is expected take two shared loans, which coexist",
+            source: """struct Cell:
+    value: string
+    other: string
+
+@@HELPERS@@
+fn probe(boxed: *mut Cell, alias: *mut Cell) -> string:
+    let a: &Cell = boxed
+    let b: &Cell = alias
+    _ := b.other.len()
+    a.value
+
+pub fn main() -> void \$ Console:
+    boxed := box(Cell { value: orig(), other: fresh() })
+    seen := probe(boxed, boxed)
+@@TAIL@@""",
+            elision: "elided",
+            keep_alive: "runs",
+        },
+        Extra {
+            name: "through-call-two-sources-left",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a never-inlined call returns its left reference and an alias grows that source",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+@inline(.Never)
+fn keep['a](left: &'a string, right: &'a string, pick: bool) -> &'a string:
+    if pick: left else: right
+
+fn through_call(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    left := p.get_ref().expect("slot")
+    right := q.get_ref().expect("slot")
+    r := keep(left, right, true)
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    q := box(Slots { items: ["other-" + "q".repeat(40)] })
+    println(through_call(p, q, p))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-call-two-sources-right",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a never-inlined call returns its right reference and an alias grows that source",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+@inline(.Never)
+fn keep['a](left: &'a string, right: &'a string, pick: bool) -> &'a string:
+    if pick: left else: right
+
+fn through_call(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    r := if true:
+        left := p.get_ref().expect("slot")
+        right := q.get_ref().expect("slot")
+        keep(left, right, false)
+    else:
+        p.get_ref().expect("slot")
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    q := box(Slots { items: ["other-" + "q".repeat(40)] })
+    println(through_call(p, q, q))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-call-function-value",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a reference returned through a function-value keeps its loan across an aliasing grow",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+@inline(.Never)
+fn keep['a](value: &'a string) -> &'a string:
+    value
+
+@inline(.Never)
+fn through_call(p: *mut Slots, alias: *mut Slots, forward: fn(&string) -> &string) -> string:
+    r := forward(p.get_ref().expect("slot"))
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    println(through_call(p, p, keep))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-call-trait-value",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a reference returned through a trait-value keeps its loan across an aliasing grow",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+trait Forward:
+    fn keep['a](&self, value: &'a string) -> &'a string
+
+struct Identity: pass
+
+impl Forward for Identity:
+    fn keep['a](&self, value: &'a string) -> &'a string:
+        value
+
+@inline(.Never)
+fn through_call(p: *mut Slots, alias: *mut Slots, forward: *dyn Forward) -> string:
+    r := forward.keep(p.get_ref().expect("slot"))
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    let forward: *dyn Forward = box(Identity {})
+    println(through_call(p, p, forward))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-generic-carrier-some",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a generic optional carrier returns its present reference and an alias grows that source",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+@inline(.Never)
+fn keep[T](value: T?, fallback: T) -> T:
+    match value:
+        .Some(value) => value
+        .None => fallback
+
+fn through_call(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    r := keep(.Some(p.get_ref().expect("slot")), q.get_ref().expect("slot"))
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    q := box(Slots { items: ["other-" + "q".repeat(40)] })
+    println(through_call(p, q, p))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-generic-carrier-fallback",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a generic optional carrier returns its fallback reference and an alias grows that source",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+@inline(.Never)
+fn keep[T](value: T?, fallback: T) -> T:
+    match value:
+        .Some(value) => value
+        .None => fallback
+
+fn through_call(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    r := keep(.None, q.get_ref().expect("slot"))
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    q := box(Slots { items: ["other-" + "q".repeat(40)] })
+    println(through_call(p, q, q))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-generic-carrier-struct",
+            panic: true,
+            rule: "ref.excl.alias.loan",
+            what: "a generic padded struct carrier forwards its reference to a result slot",
+            source: """use std.meta.inline
+
+struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+
+struct Carrier[T]:
+    padding: usize
+    value: T
+
+@inline(.Never)
+fn keep[T](carrier: Carrier[T]) -> T:
+    carrier.value
+
+fn through_call(p: *mut Slots, alias: *mut Slots) -> string:
+    r := keep(Carrier { padding: 42, value: p.get_ref().expect("slot") })
+    alias.push() # panic: borrow-conflict
+    *r
+
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["original-" + "z".repeat(40)] })
+    println(through_call(p, p))
+""",
+            elision: "loan needed",
+            keep_alive: "runs, stale",
+        },
+        Extra {
+            name: "through-generic-two-reference-slots",
+            panic: false,
+            rule: "ref.excl.alias.loan",
+            what: "a generic tuple result keeps its second reference while the unused first source changes",
+            source: """use std.meta.inline
+struct Slots:
+    items: List[string]
+impl Slots:
+    fn get_ref['a](&'a self) -> (&'a string)?:
+        if self.items.len() > 0: .Some(&self.items[0]) else: .None
+    fn push(&mut self) -> void:
+        for round in 0..64:
+            self.items.push("new-" + "x".repeat(40 + round))
+@inline(.Never)
+fn keep[T < ?Copy](value: T) -> T:
+    value
+fn probe(p: *mut Slots, q: *mut Slots, alias: *mut Slots) -> string:
+    pair := keep((p.get_ref().expect("slot"), q.get_ref().expect("slot")))
+    r := pair._1
+    alias.push()
+    *r
+pub fn main() -> void \$ Console:
+    p := box(Slots { items: ["left-" + "p".repeat(40)] })
+    q := box(Slots { items: ["right-" + "q".repeat(40)] })
+    seen := probe(p, q, p)
+    if seen != "right-" + "q".repeat(40):
+        panic("the unrelated mutation changed the selected reference")
+    println("ok")
+""",
+            elision: "loan needed",
+            keep_alive: "runs",
+        },
+    ]
+
+pub struct SameRoot:
+    pub name: string
+    pub what: string
+    pub body: string
+    pub code: string = "conflicting-access"
+
+pub fn same_root_decls() -> string:
+    """struct Cell:
+    n: i32
+
+impl Cell:
+    fn change(&mut self) -> void:
+        self.n += 1
+    fn read(&self) -> i32:
+        self.n
+
+struct Outer:
+    next: *mut Cell
+    list: List[i32]
+    map: Map[string, i32]
+
+fn bump(c: *mut Cell) -> void:
+    c.n += 1
+"""
+
+pub fn same_root() -> List[SameRoot]:
+    [
+        SameRoot {
+            name: "whole-object",
+            what: "a `&mut` and a `&` of one boxed object",
+            body: """fn probe(a: *mut Cell) -> i32:
+    b := &mut *a
+    c := &*a # diagnostic: conflicting-access
+    b.change()
+    c.read()
+""",
+        },
+        SameRoot {
+            name: "field",
+            what: "a `&mut` and a `&` of one field behind a pointer",
+            body: """fn probe(a: *mut Cell) -> i32:
+    b := &mut a.n
+    c := &a.n # diagnostic: conflicting-access
+    *b += 1
+    *c
+""",
+        },
+        SameRoot {
+            name: "method-write",
+            what: "a `&mut self` call on the pointer while a field reference lives",
+            body: """fn probe(a: *mut Cell) -> i32:
+    c := &a.n
+    a.change() # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "pass-the-pointer",
+            what: "passing the same pointer to a callee while a field reference lives",
+            body: """fn probe() -> i32:
+    a := box(Cell { n: +0 })
+    c := &a.n
+    bump(a) # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "nested-pointer",
+            what: "replacing the inner pointer a reference crossed, through the same root",
+            body: """fn probe(a: *mut Outer) -> i32:
+    c := &a.next.n
+    a.next = box(Cell { n: +1 }) # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "list-push",
+            what: "growing a list behind the pointer while an element reference lives",
+            body: """fn probe(a: *mut Outer) -> i32:
+    c := &a.list[0]
+    a.list.push(2) # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "map-store",
+            what: "storing a new key in a map behind the pointer while a value reference lives",
+            body: """fn probe(a: *mut Outer) -> i32:
+    c := &a.map["k"]
+    a.map["z"] = 1 # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "slots-replace",
+            what: "replacing a list behind the pointer while an element reference its method lent lives",
+            body: """struct Slots:
+    items: List[string]
+
+impl Slots:
+    fn len(&self) -> usize:
+        self.items.len()
+
+    fn get(&self, index: usize) -> string?:
+        if index < self.items.len(): .Some(self.items[index]) else: .None
+
+    fn get_ref['a](&'a self, index: usize) -> (&'a string)?:
+        if index < self.items.len(): .Some(&self.items[index]) else: .None
+
+    fn get_mut['a](&'a mut self, index: usize) -> (&'a mut string)?:
+        if index < self.items.len(): .Some(&mut self.items[index]) else: .None
+
+    fn push(&mut self, value: string) -> void:
+        self.items.push(value)
+
+    fn remove(&mut self, index: usize) -> string:
+        self.items.remove(index)
+
+    fn swap(&mut self, left: usize, right: usize) -> void:
+        self.items.swap(left, right)
+
+struct Bag:
+    items: Slots
+
+fn probe(a: *mut Bag) -> string:
+    c := a.items.get_ref(0).expect("slot")
+    a.items = Slots { items: [] } # diagnostic: conflicting-access
+    *c
+""",
+        },
+        SameRoot {
+            name: "pass-mut-with-shared",
+            what: "passing a `*mut` and a `&` of its field to one call",
+            body: """fn mutate(c: *mut Cell, f: &i32) -> i32:
+    c.n + *f
+
+fn probe(boxed: *mut Cell) -> i32:
+    mutate(boxed, &boxed.n) # diagnostic: conflicting-access
+""",
+        },
+        SameRoot {
+            name: "pass-mut-with-mut",
+            what: "passing a `*mut` and a `&mut` of its field to one call",
+            body: """fn mutate(c: *mut Cell, f: &mut i32) -> void:
+    *f += c.n
+
+fn probe(boxed: *mut Cell) -> void:
+    mutate(boxed, &mut boxed.n) # diagnostic: conflicting-access
+""",
+        },
+        SameRoot {
+            name: "pass-read-with-mut",
+            what: "passing a pointer as a `*T` and a `&mut` of its field to one call",
+            body: """fn inspect(c: *Cell, f: &mut i32) -> void:
+    *f += c.n
+
+fn probe(view: *mut Cell) -> void:
+    inspect(view, &mut view.n) # diagnostic: conflicting-access
+""",
+        },
+        SameRoot {
+            name: "dependent-call",
+            what: "a `&mut self` call on the pointer while a call result that depends on it lives",
+            body: """fn borrow(b: &Cell) -> &i32:
+    &b.n
+
+fn probe(boxed: *mut Cell) -> i32:
+    r := borrow(boxed)
+    boxed.change() # diagnostic: conflicting-access
+    *r
+""",
+        },
+        SameRoot {
+            name: "dependent-method",
+            what: "a write through the pointer while a method result that depends on it lives",
+            body: """impl Cell:
+    fn slot(&self) -> &i32:
+        &self.n
+
+fn probe(boxed: *mut Cell) -> i32:
+    r := boxed.slot()
+    boxed.n += 1 # diagnostic: conflicting-access
+    *r
+""",
+        },
+        SameRoot {
+            name: "observer-notify",
+            what: "a listener loop over a list behind a pointer that passes the same pointer to each listener",
+            body: """struct Bus:
+    listeners: List[i32]
+    total: i32
+
+fn notify(bus: *mut Bus, weight: i32) -> void:
+    bus.total += weight
+
+fn publish(bus: *mut Bus) -> void:
+    for weight in &bus.listeners:
+        notify(bus, *weight) # diagnostic: conflicting-access
+""",
+        },
+        SameRoot {
+            name: "dependent-outlives-root",
+            what: "a call result that depends on a local pointer, used after the local's block",
+            code: "local-reference-outlives-local",
+            body: """fn borrow(b: &Cell) -> &i32:
+    &b.n
+
+fn probe(fallback: &i32, pick: bool) -> i32:
+    let r: &i32 = fallback
+    if pick:
+        boxed := box(Cell { n: +1 })
+        r = borrow(boxed)
+    *r # diagnostic: local-reference-outlives-local
+""",
+        },
+    ]

@@ -2,6 +2,8 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
 use pkg.fixture_index.{check as check_fixtures}
+use pkg.pointer_loan_files.check as check_pointer_loans
+use pkg.fuzz_imports.{check as check_fuzz_imports, report as fuzz_import_report}
 use pkg.spec_refs.{build_index, dead_citations, dead_report}
 use pkg.spec_glossary.{load as load_glossary, duplicates as glossary_duplicates}
 use pkg.spec_anchors.{check as check_anchors}
@@ -10,7 +12,7 @@ use pkg.spec_style.{check as check_style}
 use pkg.phase_audit.{check as audit_phases, report as phase_report}
 use pkg.spec_shell.{Failure, opening, headers, closing}
 use std.cli.{Args, Cli}
-use std.console.{print, eprintln}
+use std.console.{print, eprintln, eprint}
 use std.fs.FsRead
 use std.path.Path
 use std.process.{Command, ExitCode, Process, Stdio}
@@ -50,19 +52,6 @@ fn external!(
         return .Ok(+1)
     .Ok(status)
 
-fn script!(
-    root: Path,
-    path: string,
-    arguments: List[string] = [],
-    failure: string = "",
-) -> Result[i32, ToolError] $ Process + Console:
-    external!(
-        root,
-        "node",
-        ["--experimental-strip-types", string(root.join(path)), arguments...],
-        failure,
-    )
-
 fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
     if report(opening!(root.join("spec"))?):
@@ -72,10 +61,9 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
         for problem in fixtures.failures:
             eprintln("spec check failed: $problem")
         return .Ok(ExitCode(1))
-    let status = script!(root, "spec/tools/generate-pointer-loan-matrix.ts", ["--check"])?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
-    status = external!(
+    pointer_count := check_pointer_loans!(root.join("spec"), fixtures.fixtures)?
+    println("checked $pointer_count pointer-loan cases")
+    let status = external!(
         root,
         "cargo",
         [
@@ -141,14 +129,14 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     if !phases.mismatches.is_empty():
         eprintln("spec check failed: a fixture's phase disagrees with its diagnostic code")
         return .Ok(ExitCode(1))
-    status = script!(
-        root,
-        "spec/tools/fuzz/check-imports.ts",
-        [],
-        "spec/tools/fuzz imports something outside Node built-ins and spec/",
-    )?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
+    imports := check_fuzz_imports!(root, root.join("spec/tools/fuzz"))?
+    if !imports.is_empty():
+        eprint(fuzz_import_report(imports))
+        eprintln(
+            "spec check failed: spec/tools/fuzz imports something outside Node built-ins and spec/",
+        )
+        return .Ok(ExitCode(1))
+    print(fuzz_import_report(imports))
     if report(closing!(root)?):
         return .Ok(ExitCode(1))
     failures := check!(root.join("spec"), root.join("spec/conformance/examples.tsv"))?

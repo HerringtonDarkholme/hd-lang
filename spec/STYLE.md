@@ -288,7 +288,7 @@ marker, and the website renders the table as a rule table:
 3. Run the rule inventory diff against the committed version:
 
    ```sh
-   node --experimental-strip-types spec/tools/rule-inventory.ts --diff --all \
+   bash scripts/hd-tools.sh rule-inventory --diff --all \
        main:spec/lang/08-data-and-enums.md spec/lang/08-data-and-enums.md --out /tmp/08-diff.md
    ```
 

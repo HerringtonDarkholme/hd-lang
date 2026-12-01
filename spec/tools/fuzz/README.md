@@ -22,7 +22,7 @@ default target is the Rust `hd`, run through `scripts/hd-conformance.sh`.
   that points into `src/`. `bash scripts/hd-tools.sh check-spec` runs it:
 
   ```sh
-  node --experimental-strip-types spec/tools/fuzz/check-imports.ts
+  bash scripts/hd-tools.sh fuzz-check-imports
   ```
 
 ## Running
@@ -166,7 +166,7 @@ generate.ts        EBNF reader and generator (reads spec/lang/02-grammar.md)
 oracles/           contract, phase-consistency, cross-impl
 adapters/wasm.ts   optional Wasm backend adapter
 minimize.ts        contract-preserving delta minimizer
-check-imports.ts   import-boundary enforcement
+tools/src/fuzz_imports.hd   import-boundary enforcement (HD task: fuzz-check-imports)
 grammar-check.ts   EBNF derivations vs an implementation's parse
 forward.sh         forwarding wrapper for the cross-impl self-test
 ```

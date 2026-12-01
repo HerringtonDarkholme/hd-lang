@@ -1,0 +1,540 @@
+use pkg.doc_files.ToolError
+use pkg.spec_compare.{Example, ExampleIndex, Patterns as ComparePatterns}
+use pkg.spec_revisions.{Corpus, Patterns as CorpusPatterns, load as load_corpus, load_at}
+use pkg.spec_refs.{Patterns as RefPatterns, rule_history, build_index, dead_citations}
+use pkg.spec_style.normalized
+use pkg.spec_table.width
+use std.encoding.{Serialize, rename}
+use std.path.Path
+use std.fs.FsRead
+use std.process.Process
+use std.text.StringBuilder
+
+@derive(Serialize)
+pub struct Count:
+    pub before: usize
+    pub after: usize
+    pub delta: i64
+
+fn count(before: usize, after: usize) -> Count:
+    Count { before, after, delta: i64(after) - i64(before) }
+
+@derive(Serialize)
+pub struct ChapterCount:
+    pub chapter: string
+    pub tier: string
+    pub before: usize
+    pub after: usize
+    pub delta: i64
+
+@derive(Serialize)
+pub struct Tiers:
+    pub language: Count
+    pub std: Count
+    pub cli: Count
+
+@derive(Serialize)
+pub struct Placed:
+    pub id: string
+    pub chapter: string
+
+@derive(Serialize)
+pub struct Moved:
+    pub id: string
+    pub from: string
+    pub to: string
+
+@derive(Serialize)
+pub struct Changed:
+    pub id: string
+    pub chapter: string
+    pub before: string
+    pub after: string
+    pub similarity: f64
+
+@derive(Serialize)
+pub struct Lost:
+    pub chapter: string
+    pub index: usize
+    pub line: usize
+    pub missing: List[string]
+
+@derive(Serialize)
+pub struct Statuses:
+    pub unchanged: usize = 0
+    pub contained: usize = 0
+    pub split: usize = 0
+    @rename("comment-edited")
+    pub comment_edited: usize = 0
+    pub moved: usize = 0
+    pub lost: usize = 0
+
+impl Statuses:
+    fn add(&mut self, status: string) -> void:
+        match status:
+            "unchanged" => self.unchanged += 1
+            "contained" => self.contained += 1
+            "split" => self.split += 1
+            "comment-edited" => self.comment_edited += 1
+            "moved" => self.moved += 1
+            "lost" => self.lost += 1
+            # ruled out: only ExampleIndex's four statuses and moved/lost
+            # from compare reach this private counter.
+            _ => panic("invalid internal example status")
+
+@derive(Serialize)
+pub struct Examples:
+    pub before: usize
+    pub after: usize
+    pub statuses: Statuses = Statuses {}
+    pub lost: List[Lost] = []
+
+@derive(Serialize)
+pub struct Cited:
+    pub id: string
+    pub file: string
+    pub line: usize
+    pub severity: string
+
+@derive(Serialize)
+pub struct Rewrite:
+    pub base: string
+    pub head: string
+    pub chapters: List[ChapterCount]
+    pub tiers: Tiers
+    pub total: Count
+    pub retired: List[Placed] = []
+    pub added: List[Placed] = []
+    pub moved: List[Moved] = []
+    pub changed: List[Changed] = []
+    pub revived: List[string] = []
+    pub lostCodes: List[string]
+    pub addedCodes: List[string]
+    pub lostTableCodes: List[string]
+    pub addedTableCodes: List[string]
+    pub examples: Examples
+    pub citedRetired: List[Cited] = []
+
+struct Rule:
+    chapter: string
+    text: string
+
+struct Rules:
+    values: Map[string, Rule] = {}
+    order: List[string] = []
+
+fn rules(corpus: &Corpus) -> Rules:
+    let mut result = Rules {}
+    for chapter in corpus.chapters:
+        for rule in chapter.rules:
+            if !result.values.contains_key(rule.id):
+                result.order.push(rule.id)
+            result.values[rule.id] = Rule { chapter: chapter.name, text: rule.text }
+    result
+
+fn named(corpus: &Corpus) -> Map[string, bool]:
+    let mut result: Map[string, bool] = {}
+    for chapter in corpus.chapters:
+        for (code, _) in chapter.codes:
+            result[*code] = true
+    result
+
+fn minus(left: Map[string, bool], right: Map[string, bool]) -> List[string]:
+    left.keys().filter(fn(key): !right.contains_key(*key)).collect::[List[string]]().sorted()
+
+fn totals(corpus: &Corpus) -> Map[string, usize]:
+    let mut result = { "language": 0usize, "std": 0usize, "cli": 0usize }
+    for chapter in corpus.chapters:
+        result[chapter.tier] = result[chapter.tier] + chapter.rules.len()
+    result
+
+fn indexed(corpus: &Corpus) -> Map[string, usize]:
+    let mut result: Map[string, usize] = {}
+    for at in 0..corpus.chapters.len():
+        result[corpus.chapters[at].name] = at
+    result
+
+fn all_examples(corpus: &Corpus) -> List[Example]:
+    let mut result: List[Example] = []
+    for chapter in corpus.chapters:
+        for example in chapter.examples:
+            result.push(
+                Example {
+                    index: result.len() + 1,
+                    line: example.line,
+                    info: example.info,
+                    code: example.code,
+                    error: example.error,
+                },
+            )
+    result
+
+pub fn compare(
+    base: &Corpus,
+    head: &Corpus,
+    base_label: string,
+    head_label: string,
+    earlier: Map[string, bool],
+    patterns: &ComparePatterns,
+) -> Rewrite:
+    before := totals(base)
+    after := totals(head)
+    was := indexed(base)
+    now := indexed(head)
+    let mut names: Map[string, bool] = {}
+    for chapter in base.chapters:
+        names[chapter.name] = true
+    for chapter in head.chapters:
+        names[chapter.name] = true
+    let mut chapters: List[ChapterCount] = []
+    # cost: chapter and rule indexes are built once; all comparison lookups
+    # are indexed. Sorting is O(chapters log chapters + changed log changed).
+    for name in (
+        names.keys()
+            .collect::[List[string]]()
+            .sorted_by_key(fn(name):
+                (if name.starts_with("std/"): 1 else if name.starts_with("cli/"): 2 else: 0, *name)
+            )
+    ):
+        old := was.get(name).map(fn(at): base.chapters[at].rules.len()).unwrap_or(0)
+        next := now.get(name).map(fn(at): head.chapters[at].rules.len()).unwrap_or(0)
+        tier := if name.starts_with("std/"):
+            "std"
+        else if name.starts_with("cli/"):
+            "cli"
+        else:
+            "language"
+        chapters.push(
+            ChapterCount {
+                chapter: name,
+                tier,
+                before: old,
+                after: next,
+                delta: i64(next) - i64(old),
+            },
+        )
+    tiers := Tiers {
+        language: count(before["language"], after["language"]),
+        std: count(before["std"], after["std"]),
+        cli: count(before["cli"], after["cli"]),
+    }
+    old_codes := named(base)
+    new_codes := named(head)
+    let mut result = Rewrite {
+        base: base_label,
+        head: head_label,
+        chapters,
+        tiers,
+        total: count(
+            before["language"] + before["std"] + before["cli"],
+            after["language"] + after["std"] + after["cli"],
+        ),
+        lostCodes: minus(old_codes, new_codes),
+        addedCodes: minus(new_codes, old_codes),
+        lostTableCodes: minus(base.known, head.known),
+        addedTableCodes: minus(head.known, base.known),
+        examples: Examples {
+            before: base.chapters.map(fn(chapter): chapter.examples.len()).sum(),
+            after: head.chapters.map(fn(chapter): chapter.examples.len()).sum()
+        }
+    }
+    old_rules := rules(base)
+    new_rules := rules(head)
+    for id in old_rules.order:
+        old := old_rules.values[id]
+        match new_rules.values.get(id):
+            .None => result.retired.push(Placed { id, chapter: old.chapter })
+            .Some(next) =>
+                if old.chapter != next.chapter:
+                    result.moved.push(Moved { id, from: old.chapter, to: next.chapter })
+                previous := normalized(old.text)
+                current := normalized(next.text)
+                if previous != current:
+                    score := (patterns.similarity(previous, current) * 100.0 + 0.5).floor() / 100.0
+                    result.changed.push(
+                        Changed {
+                            id,
+                            chapter: next.chapter,
+                            before: previous,
+                            after: current,
+                            similarity: score,
+                        },
+                    )
+    for id in new_rules.order:
+        if !old_rules.values.contains_key(id):
+            result.added.push(Placed { id, chapter: new_rules.values[id].chapter })
+            if earlier.contains_key(id):
+                result.revived.push(id)
+    result.changed.sort_by(fn(left, right) -> Ordering:
+        if left.similarity < right.similarity:
+            .Less
+        else if left.similarity > right.similarity:
+            .Greater
+        else:
+            left.id.cmp(&right.id)
+    )
+    let global: ExampleIndex? = .None
+    for chapter in base.chapters:
+        local := now.get(chapter.name)
+            .map(fn(at): ExampleIndex::new(head.chapters[at].examples, patterns))
+        for example in chapter.examples:
+            own := local.map(fn(index): index.matching(example, patterns))
+            if own.is_some() && own.expect("local match").status != "lost":
+                result.examples.statuses.add(own.expect("local match").status)
+                continue
+            if global.is_none():
+                global = .Some(ExampleIndex::new(all_examples(head), patterns))
+            anywhere := global.expect("combined example index").matching(example, patterns)
+            if anywhere.status != "lost":
+                result.examples.statuses.moved += 1
+            else:
+                result.examples.statuses.lost += 1
+                result.examples.lost.push(
+                    Lost {
+                        chapter: chapter.name,
+                        index: example.index,
+                        line: example.line,
+                        missing: anywhere.missing,
+                    },
+                )
+    result
+
+pub fn load!(
+    root: Path,
+    base: string,
+    head: string?,
+) -> Result[Rewrite, ToolError] $ FsRead + Process:
+    corpus_patterns := CorpusPatterns::new()?
+    old := load_at!(root, base, &corpus_patterns)?
+    current := match head:
+        .Some(rev) => load_at!(root, rev, &corpus_patterns)?
+        .None => load_corpus!(root.join("spec"), &corpus_patterns)?
+    ref_patterns := RefPatterns::new()?
+    history := rule_history!(root, &ref_patterns, base)
+    compare_patterns := ComparePatterns::new()?
+    let mut result = compare(
+        &old,
+        &current,
+        base,
+        head.unwrap_or("working tree"),
+        history.ids,
+        &compare_patterns,
+    )
+    if !result.retired.is_empty():
+        let mut live: Map[string, string] = {}
+        for chapter in current.chapters:
+            for rule in chapter.rules:
+                live[rule.id] = "spec/${chapter.name}:${rule.line}"
+        let mut retired: Map[string, bool] = {}
+        for rule in result.retired:
+            retired[rule.id] = true
+        index := build_index!(root, .Some(live))?
+        for found in dead_citations(&index):
+            citation := found.citation
+            if retired.contains_key(citation.id):
+                result.citedRetired.push(
+                    Cited {
+                        id: citation.id,
+                        file: citation.file,
+                        line: citation.line,
+                        severity: if found.failing:
+                            "error"
+                        else if citation.history:
+                            "history"
+                        else:
+                            "warning"
+                    }
+                )
+    .Ok(result)
+
+pub fn failures(result: &Rewrite, kinds: List[string]) -> List[string]:
+    kinds.filter(fn(kind):
+        if kind == "lost-codes":
+            !result.lostCodes.is_empty() || !result.lostTableCodes.is_empty()
+        else if kind == "lost-examples":
+            !result.examples.lost.is_empty()
+        else:
+            !result.changed.is_empty() || !result.revived.is_empty()
+    )
+
+fn grouped(digits: string) -> string:
+    output := StringBuilder::new()
+    for at in 0..digits.len():
+        if at > 0 && (digits.len() - at) % 3 == 0:
+            output.push(",")
+        output.push(digits.slice(at, at + 1))
+    output.build()
+
+fn number(value: usize) -> string:
+    grouped("$value")
+
+fn signed(value: i64) -> string:
+    raw := "$value"
+    if value > 0:
+        "+" + grouped(raw)
+    else if value < 0:
+        "-" + grouped(raw.slice(1, raw.len()))
+    else:
+        "0"
+
+fn change(value: Count) -> string:
+    "${number(value.before)} -> ${number(value.after)} (${signed(value.delta)})"
+
+fn ids(values: List[string]) -> string:
+    if values.is_empty(): "none" else: values.map(fn(value): "`$value`").join(", ")
+
+pub fn summary(result: &Rewrite) -> string:
+    cited := result.citedRetired.filter(fn(item): item.severity != "history").len()
+    "rules: language ${change(result.tiers.language)}, stdlib ${change(result.tiers.std)}, cli ${change(result.tiers.cli)}; IDs: ${result.retired.len()} retired, ${result.added.len()} added, ${result.moved.len()} moved, ${result.changed.len()} changed text, ${result.revived.len()} reused; codes: ${result.lostCodes.len() + result.lostTableCodes.len()} lost, ${result.addedCodes.len()} added; examples: ${result.examples.lost.len()} lost; retired IDs still cited: $cited"
+
+fn pad(text: string, size: usize, right: bool = false) -> string:
+    length := width(text)
+    padding := " ".repeat(if length < size: size - length else: 0)
+    if right: padding + text else: text + padding
+
+pub fn report(result: &Rewrite) -> string:
+    let size: usize = 7
+    for chapter in result.chapters:
+        if width(chapter.chapter) > size:
+            size = width(chapter.chapter)
+    let mut out = [
+        "Spec rewrite: ${result.base} -> ${result.head}",
+        "",
+        "${pad("Chapter", size)}  Tier      Before  After  Delta",
+        "${"-".repeat(size)}  --------  ------  -----  -----",
+    ]
+    for chapter in result.chapters:
+        out.push(
+            "${pad(chapter.chapter, size)}  ${pad(chapter.tier, 8)}  ${pad(number(chapter.before), 6, true)}  ${pad(number(chapter.after), 5, true)}  ${pad(signed(chapter.delta), 5, true)}",
+        )
+    out.extend(
+        [
+            "",
+            "Language tier: ${change(result.tiers.language)}",
+            "Stdlib tier: ${change(result.tiers.std)}",
+            "CLI tier: ${change(result.tiers.cli)}",
+            "Total: ${change(result.total)}",
+            "",
+            "Retired IDs (${result.retired.len()}): ${ids(result.retired.map(fn(item): item.id))}",
+            "Added IDs (${result.added.len()}): ${ids(result.added.map(fn(item): item.id))}"
+        ]
+    )
+    if !result.moved.is_empty():
+        out.push(
+            "Moved IDs (${result.moved.len()}): ${result.moved.map(fn(item): "`${item.id}` (${item.from} -> ${item.to})").join(", ")}"
+        )
+    out.extend(
+        [
+            "Reused IDs, retired before the base (${result.revived.len()}): ${ids(result.revived)}",
+            "IDs kept with changed text (${result.changed.len()}); STYLE.md gives a rule whose meaning changes a new ID:",
+        ],
+    )
+    for item in result.changed:
+        out.extend(
+            [
+                "  ${item.id} (${item.chapter}, similarity ${item.similarity})",
+                "    before: ${item.before}",
+                "    after:  ${item.after}",
+            ],
+        )
+    out.extend(
+        [
+            "",
+            "Diagnostic codes named by rules: lost ${ids(result.lostCodes)}; added ${ids(result.addedCodes)}",
+            "Diagnostics table and panic categories: lost ${ids(result.lostTableCodes)}; added ${ids(result.addedTableCodes)}",
+            "",
+            "Examples: ${number(result.examples.before)} -> ${number(result.examples.after)}; unchanged ${result.examples.statuses.unchanged}, contained ${result.examples.statuses.contained}, split ${result.examples.statuses.split}, comment-edited ${result.examples.statuses.comment_edited}, moved ${result.examples.statuses.moved}, lost ${result.examples.statuses.lost}",
+        ],
+    )
+    for item in result.examples.lost:
+        out.push("  lost: ${item.chapter} example ${item.index} (line ${item.line})")
+        out.extend(item.missing.map(fn(line): "    ${line.trim()}"))
+    live := result.citedRetired.filter(fn(item): item.severity != "history")
+    out.extend(
+        [
+            "",
+            "Retired IDs still cited in the working tree: ${live.len()} (${result.citedRetired.len() - live.len()} more allowed as history)",
+        ],
+    )
+    out.extend(live.map(fn(item): "  ${item.file}:${item.line}: ${item.severity}: ${item.id}"))
+    out.extend(["", "Summary: ${summary(result)}"])
+    out.join("\n") + "\n"
+
+tests:
+    use pkg.spec_revisions.{Patterns as TestPatterns, from_texts}
+
+    it("rewrite preserves retired, moved, changed, reused and lost distinctions"):
+        patterns := TestPatterns::new().expect("corpus patterns")
+        compare_patterns := ComparePatterns::new().expect("comparison patterns")
+        readme := "| Error | `bad-thing`, `never-named` |\n"
+        base := from_texts(
+            [
+                (
+                    "lang/01-test.md",
+                    "1. r[lex.one] Blue. Error: `bad-thing`.\n2. r[lex.two] A round widget.\n3. r[lex.retired] Old.\n\n```text\nwidget\n```\n\n```text\nmoved\n```\n\n```text\nlost\n```\n",
+                ),
+                ("std/iter.md", "1. r[std-iter.map.lazy] Lazy.\n"),
+            ],
+            readme,
+            "",
+            &patterns,
+        )
+        head := from_texts(
+            [
+                (
+                    "lang/01-test.md",
+                    "1. r[lex.one] Blue.\n2. r[lex.two] A square widget.\n3. r[lex.added] New.\n\n```text\nwidget\n```\n",
+                ),
+                ("std/iter.md", "1. r[std-iter.map.lazy] Lazy.\n\n```text\nmoved\n```\n"),
+            ],
+            readme,
+            "",
+            &patterns,
+        )
+        result := compare(&base, &head, "base", "head", { "lex.added": true }, &compare_patterns)
+        assert_equal(result.retired.map(fn(item): item.id), ["lex.retired"])
+        assert_equal(result.added.map(fn(item): item.id), ["lex.added"])
+        assert_equal(result.revived, ["lex.added"])
+        assert_equal(result.changed.len(), 2)
+        assert_equal(result.lostCodes, ["bad-thing"])
+        assert_equal(result.examples.statuses.unchanged, 1)
+        assert_equal(result.examples.statuses.moved, 1)
+        assert_equal(result.examples.lost[0].missing, ["lost"])
+        assert_equal(
+            failures(&result, ["lost-codes", "lost-examples", "reused-ids"]),
+            ["lost-codes", "lost-examples", "reused-ids"],
+        )
+        assert(report(&result).contains("Language tier: 3 -> 3 (0)"))
+
+    it("empty head retains every missing example and duplicate IDs keep first order"):
+        patterns := TestPatterns::new().expect("corpus patterns")
+        compare_patterns := ComparePatterns::new().expect("comparison patterns")
+        base := from_texts(
+            [
+                (
+                    "lang/01-test.md",
+                    "1. r[lex.one] First.\n2. r[lex.two] Second.\n3. r[lex.one] Latest.\n\n```text\ngone\n```\n",
+                ),
+            ],
+            "",
+            "",
+            &patterns,
+        )
+        head := from_texts([], "", "", &patterns)
+        result := compare(&base, &head, "base", "head", {}, &compare_patterns)
+        assert_equal(result.retired.map(fn(item): item.id), ["lex.one", "lex.two"])
+        assert_equal(result.examples.lost[0].missing, ["gone"])
+        assert_equal(signed(-1234567), "-1,234,567")
+        assert_equal(number(1234567), "1,234,567")
+
+    it("a rule move is distinct from retirement and text-change failure flags"):
+        patterns := TestPatterns::new().expect("corpus patterns")
+        compare_patterns := ComparePatterns::new().expect("comparison patterns")
+        base := from_texts([("std/old.md", "1. r[std-test.shared] Old text.\n")], "", "", &patterns)
+        head := from_texts([("std/new.md", "1. r[std-test.shared] New text.\n")], "", "", &patterns)
+        result := compare(&base, &head, "base", "head", {}, &compare_patterns)
+        assert_equal(result.retired.len(), 0)
+        assert_equal(result.added.len(), 0)
+        assert_equal(result.moved[0].from, "std/old.md")
+        assert_equal(result.moved[0].to, "std/new.md")
+        assert_equal(failures(&result, ["reused-ids"]), ["reused-ids"])

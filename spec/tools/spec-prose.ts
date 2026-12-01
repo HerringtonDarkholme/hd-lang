@@ -1,7 +1,5 @@
-import chapterPrefixes from "./chapter-prefixes.json" with { type: "json" };
-
-// Shared reading of specification Markdown for the style lint
-// (tools/src/spec_style.hd) and the rule inventory (spec/tools/rule-inventory.ts).
+// Specification Markdown scanner retained for release rule IDs and the
+// website and diagnostic-registry test. Repository reports/checks run in HD.
 //
 // It is a small line-based block scanner, not a full Markdown parser: it knows
 // the constructs the chapters use (headings, fences, paragraphs, list items,
@@ -25,15 +23,6 @@ interface RuleMarker {
   /** The rule text after the marker, as written. */
   readonly text: string;
 }
-
-/**
- * The first dotted segment each chapter's rule IDs start with, keyed by the
- * path under spec/: the numbered language chapters in spec/lang/, the stdlib
- * chapters in spec/std/ (spec/std/README.md), and the CLI chapters in
- * spec/cli/ (spec/cli/README.md). spec/STYLE.md documents the same table;
- * keep the two in step. A stdlib key may name a file that a later move adds.
- */
-export const CHAPTER_PREFIXES: Readonly<Record<string, string>> = chapterPrefixes;
 
 /** The subdirectory of spec/ that holds the numbered language chapters. */
 export const LANG_DIRECTORY = "lang";
@@ -59,28 +48,11 @@ export function legacyChapterPath(name: string): string {
   return name;
 }
 
-/**
- * The git pathspecs of every chapter, repository-relative, for the tools that
- * read rule history: the current layout, then the paths before task #175.
- */
-export const CHAPTER_HISTORY_PATHS: readonly string[] = [
-  `spec/${LANG_DIRECTORY}/[0-9][0-9]-*.md`,
-  `spec/${STD_DIRECTORY}/*.md`,
-  `spec/${CLI_DIRECTORY}/*.md`,
-  "spec/[0-9][0-9]-*.md",
-  "spec/cli.md",
-];
-
 /** Rule ID syntax: two or more dot-separated lowercase kebab-case segments. */
 export const RULE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
 
 /** A marker that opens a block or table cell: `r[` ID `]` and a space. */
 const LEADING_MARKER = /^r\[([^\]]*)\](?:\s+|$)/;
-
-/** The HTML id the website gives rule `id`, and the fragment that cites it. */
-export function ruleIdAnchor(id: string): string {
-  return `r-${id}`;
-}
 
 const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/;
 const HEADING = /^#{1,6}\s+/;
@@ -200,62 +172,6 @@ function withoutInlineCode(text: string): string {
   return text.replaceAll(INLINE_CODE, "CODE");
 }
 
-/** Prose as a reader sees it: no markers, link targets, footnote refs, or emphasis marks. */
-export function readable(text: string): string {
-  return withoutInlineCode(text)
-    .replace(LEADING_MARKER, "")
-    .replaceAll(/\[\^[^\]]+\]:?/g, "")
-    .replaceAll(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replaceAll(/[*_]{1,3}(?=\S)|(?<=\S)[*_]{1,3}/g, "")
-    .replaceAll(/\s+/g, " ")
-    .trim();
-}
-
-const HOLE = /(\d+)/g;
-
-/** Masks inline code spans so prose rules cannot see inside them; `restore` puts them back. */
-function masked(text: string): { text: string; restore: (value: string) => string } {
-  const codes: string[] = [];
-  return {
-    text: text.replaceAll(INLINE_CODE, (span) => {
-      codes.push(span);
-      return `${codes.length - 1}`;
-    }),
-    restore: (value) => value.replaceAll(HOLE, (_, index: string) => codes[Number(index)]!),
-  };
-}
-
-/** Like `readable`, but inline code is kept as written, for reports. */
-export function display(text: string): string {
-  const mask = masked(text);
-  return mask.restore(readable(mask.text));
-}
-
-export function wordCount(text: string): number {
-  return readable(text)
-    .split(" ")
-    .filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-}
-
-/** Splits prose into sentences. Inline code never ends a sentence. */
-export function sentences(text: string): string[] {
-  const mask = masked(text);
-  return mask.text
-    .replace(LEADING_MARKER, "")
-    .split(/(?<=[.!?]["')\]]?)\s+(?=[\p{Lu}\p{N}`"([*])/u)
-    .map((sentence) => mask.restore(sentence).trim())
-    .filter((sentence) => sentence !== "");
-}
-
-/** The prose blocks a reader counts as paragraphs: paragraphs, list items, and quotes. */
-export function paragraphs(all: readonly Block[]): Block[] {
-  return all.filter(
-    (block) =>
-      (block.kind === "paragraph" || block.kind === "item" || block.kind === "quote") &&
-      !/^\[\^[^\]]+\]:/.test(block.text),
-  );
-}
-
 interface MarkerScan {
   readonly markers: RuleMarker[];
   /** Problems with marker syntax or placement, as `line: message`. */
@@ -301,16 +217,6 @@ export function ruleMarkers(all: readonly Block[]): MarkerScan {
   return { markers, problems };
 }
 
-/** Diagnostic codes named by `# error: CODE` markers in a code block. */
-export function errorMarkerCodes(code: string): string[] {
-  return [...code.matchAll(/#\s*error:\s*([a-z0-9-]+)\s*$/gm)].map((match) => match[1]!);
-}
-
-/** Whether a code block is an error example: a line ends in `# error` or `# error: CODE`. */
-export function isErrorExample(code: string): boolean {
-  return /#\s*error(?::\s*[a-z0-9-]+)?\s*$/m.test(code);
-}
-
 /** Error, warning, and boundary codes from spec/README.md, and panic codes from chapter 06. */
 export function knownCodes(readme: string, controlFlow: string): Set<string> {
   const codes = new Set<string>();
@@ -331,4 +237,14 @@ export function knownCodes(readme: string, controlFlow: string): Set<string> {
     }
   }
   return codes;
+}
+
+/** The HTML id the website gives rule `id`, and the fragment that cites it. */
+export function ruleIdAnchor(id: string): string {
+  return `r-${id}`;
+}
+
+/** Whether a code block is an error example: a line ends in `# error` or `# error: CODE`. */
+export function isErrorExample(code: string): boolean {
+  return /#\s*error(?::\s*[a-z0-9-]+)?\s*$/m.test(code);
 }

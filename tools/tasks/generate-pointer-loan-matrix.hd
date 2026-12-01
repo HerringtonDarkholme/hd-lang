@@ -1,0 +1,21 @@
+use pkg.doc_files.repository_root
+use pkg.pointer_loan_files.generate
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.process.{Process, ExitCode}
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite + Process:
+    check := args().contains(&"--check")
+    match repository_root!():
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+        .Ok(root) =>
+            match generate!(root.join("spec"), check):
+                .Ok(count) =>
+                    println("${(if check: "checked" else: "generated")} $count pointer-loan cases")
+                    ExitCode(0)
+                .Err(error) =>
+                    eprintln("$error")
+                    ExitCode(1)

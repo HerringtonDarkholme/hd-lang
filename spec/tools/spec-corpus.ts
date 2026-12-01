@@ -1,20 +1,13 @@
-// The specification as the spec text tools (spec/tools/spec.ts) see it: every
-// chapter, numbered or stdlib, with its rule inventory and its sections.
-//
-// It builds on rule-inventory.ts and spec-prose.ts and adds no Markdown
-// parsing of its own. It imports only Node built-ins and spec/. A corpus is
-// read from a directory, or from a git revision through `git show`.
+// Lean chapter rule-ID reader retained for release tooling. Markdown and
+// legacy-layout parsing stay shared with spec-prose; chapter report and
+// comparison logic live in tools/src/rule_inventory.hd.
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
-
-import { inventory, type Inventory, type Rule } from "./rule-inventory.ts";
 import {
   blocks,
-  type Block,
-  CHAPTER_PREFIXES,
+  ruleMarkers,
   CLI_DIRECTORY,
-  knownCodes,
   LANG_DIRECTORY,
   legacyChapterPath,
   STD_DIRECTORY,
@@ -22,41 +15,14 @@ import {
 
 export const SPEC_ROOT = resolve(import.meta.dirname, "..");
 export const REPO_ROOT = resolve(SPEC_ROOT, "..");
-
-export type Tier = "language" | "std" | "cli";
-
-/** A heading and the lines it governs, up to the next heading of any level. */
-interface Section {
-  readonly title: string;
-  readonly level: number;
-  readonly line: number;
-  /** The last line of the section, inclusive. */
-  readonly end: number;
-  /** The titles of the enclosing headings, outermost first, ending with this one. */
-  readonly trail: readonly string[];
+interface Rule {
+  readonly id: string;
 }
-
 export interface Chapter {
-  /** The path under spec/, as in `lang/08-data-and-enums.md` or `std/iter.md`. */
   readonly name: string;
-  readonly tier: Tier;
-  /** The rule-ID prefix from CHAPTER_PREFIXES; undefined for a chapter the table lacks. */
-  readonly prefix: string | undefined;
-  readonly text: string;
-  readonly blocks: readonly Block[];
-  readonly inventory: Inventory;
-  readonly sections: readonly Section[];
+  readonly rules: readonly Rule[];
 }
-
 export interface Corpus {
-  /** The spec directory, or `REV:spec` for a corpus read from git. */
-  readonly specRoot: string;
-  readonly readme: string;
-  /** spec/std/README.md, which holds the stdlib glossary. */
-  readonly stdReadme: string;
-  readonly controlFlow: string;
-  /** README Diagnostics codes and the panic categories, as rule-inventory.ts reads them. */
-  readonly known: ReadonlySet<string>;
   readonly chapters: readonly Chapter[];
 }
 
@@ -162,94 +128,21 @@ export function chapterNames(specRoot: string, reader = directoryReader(specRoot
   ];
 }
 
-/** The sections of a chapter, from its heading blocks. */
-function sectionsOf(text: string, parsed: readonly Block[]): Section[] {
-  const lines = text.split(/\r?\n/);
-  const headings = parsed.filter((block) => block.kind === "heading");
-  const stack: { level: number; title: string }[] = [];
-  return headings.map((heading, index) => {
-    const level = /^#+/.exec(lines[heading.line - 1] ?? "")?.[0].length ?? 1;
-    while (stack.length > 0 && stack.at(-1)!.level >= level) {
-      stack.pop();
-    }
-    stack.push({ level, title: heading.text.trim() });
-    const next = headings[index + 1];
-    return {
-      title: heading.text.trim(),
-      level,
-      line: heading.line,
-      end: next ? next.line - 1 : lines.length,
-      trail: stack.map((entry) => entry.title),
-    };
-  });
-}
-
-/** The innermost section holding `line`. */
-export function sectionAt(chapter: Chapter, line: number): Section | undefined {
-  return chapter.sections.findLast((section) => section.line <= line);
-}
-
-function loadChapter(
-  specRoot: string,
-  name: string,
-  known: ReadonlySet<string>,
-  text = readFileSync(resolve(specRoot, name), "utf8"),
-): Chapter {
-  const parsed = blocks(text);
-  let tier: Chapter["tier"] = "language";
-  if (name.startsWith(`${STD_DIRECTORY}/`)) {
-    tier = "std";
-  } else if (name.startsWith(`${CLI_DIRECTORY}/`)) {
-    tier = "cli";
-  }
-  return {
-    name,
-    tier,
-    prefix: CHAPTER_PREFIXES[name],
-    text,
-    blocks: parsed,
-    inventory: inventory(name, text, known),
-    sections: sectionsOf(text, parsed),
-  };
-}
-
-/** Loads the corpus from `specRoot`, or through `reader`, such as a gitReader. */
+/** Loads only the rule IDs and chapter names the release notes consume. */
 export function loadCorpus(specRoot = SPEC_ROOT, given = directoryReader(specRoot)): Corpus {
   const reader = currentLayout(given);
-  const readme = reader.read("README.md");
-  const controlFlow = reader.read(`${LANG_DIRECTORY}/06-control-flow.md`);
-  const known = knownCodes(readme, controlFlow);
   return {
-    specRoot,
-    readme,
-    stdReadme: reader.read(`${STD_DIRECTORY}/README.md`),
-    controlFlow,
-    known,
-    chapters: chapterNames(specRoot, reader).map((name) =>
-      loadChapter(specRoot, name, known, reader.read(name)),
-    ),
+    chapters: chapterNames(specRoot, reader).map((name) => ({
+      name,
+      rules: ruleMarkers(blocks(reader.read(name))).markers.map((rule) => ({ id: rule.id })),
+    })),
   };
 }
 
-/** The corpus at git revision `rev`, labeled `REV:spec`. */
 export function loadCorpusAt(repoRoot: string, rev: string): Corpus {
   return loadCorpus(`${rev}:spec`, gitReader(repoRoot, rev));
 }
 
-/** Every rule in the corpus with the chapter that holds it. */
 export function allRules(corpus: Corpus): { chapter: Chapter; rule: Rule }[] {
-  return corpus.chapters.flatMap((chapter) =>
-    chapter.inventory.rules.map((rule) => ({ chapter, rule })),
-  );
-}
-
-/** Only the chapter/tier totals needed by rewrite; no rule classification. */
-export function ruleTotals(corpus: Corpus) {
-  const tiers: Record<Tier, number> = { language: 0, std: 0, cli: 0 };
-  const chapters = corpus.chapters.map((chapter) => {
-    const rules = chapter.inventory.rules.length;
-    tiers[chapter.tier] += rules;
-    return { chapter: chapter.name, tier: chapter.tier, rules };
-  });
-  return { chapters, tiers, total: tiers.language + tiers.std + tiers.cli };
+  return corpus.chapters.flatMap((chapter) => chapter.rules.map((rule) => ({ chapter, rule })));
 }

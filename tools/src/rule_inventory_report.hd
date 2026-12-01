@@ -1,0 +1,170 @@
+use pkg.rule_inventory.{Inventory, Diff, Stats, Decimal}
+use pkg.spec_compare.{trim, lines}
+use pkg.spec_style.{Patterns, display}
+
+fn decimal(value: Decimal) -> string:
+    text := "${f64(value)}"
+    text.strip_suffix(".0").unwrap_or(text)
+
+fn stats_values(stats: Stats) -> List[string]:
+    [
+        "${stats.words}",
+        "${stats.paragraphs}",
+        "${decimal(stats.averageParagraphWords)}",
+        "${stats.longestParagraphWords}",
+        "${stats.paragraphsOver90}",
+        "${stats.sentences}",
+        "${decimal(stats.averageSentenceWords)}",
+        "${stats.sentencesOver25}",
+        "${stats.sentencesOver35}",
+    ]
+
+fn stats_table(entries: List[(string, Stats)]) -> List[string]:
+    labels := [
+        "Prose words",
+        "Paragraphs, list items, and quotes",
+        "Average words per paragraph",
+        "Longest paragraph (words)",
+        "Paragraphs over 90 words",
+        "Sentences",
+        "Average words per sentence",
+        "Sentences over 25 words",
+        "Sentences over 35 words",
+    ]
+    values := entries.map(fn(entry): stats_values(entry._1))
+    let mut out = [
+        "| Measure | ${entries.map(fn(entry): entry._0).join(" | ")} |",
+        "| --- |${" ---: |".repeat(entries.len())}",
+    ]
+    for at in 0..labels.len():
+        out.push("| ${labels[at]} | ${values.map(fn(row): row[at]).join(" | ")} |")
+    out
+
+fn code_list(codes: Map[string, usize]) -> string:
+    # Code spellings are lowercase ASCII letters, digits and hyphens.
+    # This is the legacy default English collation's order on this domain.
+    result := codes.keys()
+        .collect::[List[string]]()
+        .sorted()
+        .map(fn(code): "`$code` (${codes[*code]})")
+        .join(", ")
+    if result.is_empty(): "none" else: result
+
+fn ids(values: List[string]) -> string:
+    result := values.map(fn(value): "`$value`").join(", ")
+    if result.is_empty(): "none" else: result
+
+fn quote(text: string, patterns: &Patterns) -> string:
+    display(text, patterns).replace("|", "\\|")
+
+pub fn report(inv: Inventory, patterns: &Patterns) -> string:
+    let mut out = [
+        "# Rule inventory: ${inv.source}",
+        "",
+        stats_table([("", inv.stats)])...,
+        "",
+        "## Diagnostic codes (${inv.codes.len()})",
+        "",
+        code_list(inv.codes),
+        "",
+        "## Rule IDs (${inv.rules.len()})",
+        "",
+    ]
+    for rule in inv.rules:
+        suffix := if rule.codes.is_empty(): "" else: " → ${ids(rule.codes)}"
+        out.push("- `${rule.id}` (line ${rule.line})$suffix")
+    out.push("")
+    out.push("## Examples (${inv.examples.len()})")
+    out.push("")
+    for example in inv.examples:
+        info := if example.info.is_empty(): "plain" else: example.info
+        error := if example.error: ", error example" else: ""
+        first := trim(lines(example.code).get(0).unwrap_or(""))
+        out.push("- ${example.index}. line ${example.line}, `$info`$error: `$first`")
+    out.push("")
+    out.push("## Normative sentences (${inv.normative.len()})")
+    out.push("")
+    for sentence in inv.normative:
+        out.push("- ${sentence.line}: ${quote(sentence.text, patterns)}")
+    out.join("\n") + "\n"
+
+pub fn diff_report(result: Diff, patterns: &Patterns) -> string:
+    old := result.old
+    next := result.next
+    verdict := if result.ok: "**nothing lost**" else: "**LOST CONTENT**"
+    let mut out = [
+        "# Rule inventory diff",
+        "",
+        "Old: ${old.source}  ",
+        "New: ${next.source}",
+        "",
+        "Result: $verdict",
+        "",
+        "## Prose statistics",
+        "",
+        stats_table([("Old", old.stats), ("New", next.stats)])...,
+        "",
+        "## Diagnostic codes",
+        "",
+        "Old: ${old.codes.len()} codes. New: ${next.codes.len()} codes.",
+        "",
+        "- Lost: ${ids(result.lostCodes)}",
+        "- Added: ${ids(result.addedCodes)}",
+        "- Old counts: ${code_list(old.codes)}",
+        "- New counts: ${code_list(next.codes)}",
+        "",
+        "## Examples",
+        "",
+        "Old: ${old.examples.len()}. New: ${next.examples.len()} (${next.examples.filter(fn(item): item.error).len()} error examples).",
+        "",
+        "| Old | Status | New | Missing lines |",
+        "| ---: | --- | --- | --- |",
+    ]
+    for item in result.examples:
+        into := item.into.map(fn(at): "$at").join(", ")
+        missing := item.missing.map(fn(line): "`${trim(*line).replace("|", "\\|")}`").join("<br>")
+        out.push(
+            "| ${item.old} | ${item.status} | ${(if into.is_empty(): "-" else: into)} | ${(if missing.is_empty(): "-" else: missing)} |"
+        )
+    added := result.addedExamples.map(fn(item):
+        "${item.index} (${(if item.error: "error example" else: "NOT an error example")})"
+    )
+        .join(", ")
+    out.push("")
+    out.push("Added examples: ${(if added.is_empty(): "none" else: added)}")
+    out.push("")
+    out.push("## Rule IDs")
+    out.push("")
+    out.push("Old: ${old.rules.len()}. New: ${next.rules.len()}.")
+    out.push("")
+    out.push("- Lost (retired; explain each in the commit message): ${ids(result.lostRules)}")
+    out.push("- Added: ${result.addedRules.len()}")
+    reused := result.reusedRules.map(fn(values): ids(values))
+        .unwrap_or("not checked; give OLD as REV:PATH")
+    out.push("- Reused (added, but an earlier version used it): $reused")
+    out.push("")
+    out.push(if result.allSentences: "## Sentences" else: "## Normative sentences")
+    out.push("")
+    count := if result.allSentences: next.sentences.len() else: next.normative.len()
+    out.push(
+        "Old: ${result.sentences.len()}. New: $count. Pairs scoring under 0.5 need a careful look; a low score often means a sentence was split.",
+    )
+    out.push("")
+    out.push("| Score | Old (line) | Closest new (line) |")
+    out.push("| ---: | --- | --- |")
+    for item in result.sentences:
+        score := if f64(item.score) < 0.5:
+            "**${decimal(item.score)}**"
+        else:
+            "${decimal(item.score)}"
+        best := item.best.map(fn(sentence): "${sentence.line}: ${quote(sentence.text, patterns)}")
+            .unwrap_or("-")
+        out.push("| $score | ${item.old.line}: ${quote(item.old.text, patterns)} | $best |")
+    out.push("")
+    out.push(
+        "New sentences that are no old sentence's closest match (${result.unmatchedNew.len()}):",
+    )
+    out.push("")
+    for item in result.unmatchedNew:
+        out.push("- ${item.line}: ${quote(item.text, patterns)}")
+    out.join("\n") + "\n"
