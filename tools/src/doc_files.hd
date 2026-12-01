@@ -58,7 +58,11 @@ pub fn tracked_files!(
         .run!()
         .map_err(fn(error): ToolError.Host("$error"))?
     checked := output.ok().map_err(fn(error): ToolError.Host("$error"))?
-    .Ok(checked.stdout.split("\0").filter(fn(file): !file.is_empty()))
+    .Ok(
+        [for split_piece in checked.stdout.split("\0") => split_piece].filter(
+            fn(file): !file.is_empty()
+        )
+    )
 
 ## Read the same tracked prose set as the repository's original doc-files helper.
 pub fn doc_files!(root: Path) -> Result[List[DocFile], ToolError] $ Process + FsRead:

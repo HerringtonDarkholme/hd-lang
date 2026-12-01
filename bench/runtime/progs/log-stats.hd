@@ -33,7 +33,7 @@ pub fn main() -> void $ Console:
     let mut aggregates: Map[string, Stats] = {}
     for _ in 0..4:
         for line in text.lines():
-            fields := line.split(" ")
+            fields := line.split(" ").collect::[List[string]]()
             timestamp := fields[0].parse::[i32]().expect("timestamp")
             amount := fields[3].parse::[i32]().expect("amount")
             record(

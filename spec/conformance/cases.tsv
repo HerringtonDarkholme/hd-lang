@@ -1807,8 +1807,8 @@ lang/expressions/primary-expressions/a-store-keeping-its-own-fields-sees-every-w
 lang/expressions/primary-expressions/a-store-keeping-its-own-fields-leaves-other-owners-alone.hd	runtime	accept	lang/05-expressions.md#r-expr.update.copy-fields
 lang/data/construction-and-access/copy-update-shallow.hd	runtime	accept	lang/08-data-and-enums.md#construction-and-access
 std/text/string-methods/empty-string-operations.hd	runtime	accept	std/text.md#string-methods
-std/text/string-methods/split-empty-input-nonempty-separator.hd	runtime	accept	std/text.md#r-std-text.string.split.absent
-std/text/string-methods/multibyte-scalar-strings.hd	runtime	accept	std/text.md#r-std-text.string.split.empty-separator
+std/text/string-methods/split-empty-input-nonempty-separator.hd	runtime	accept	std/text.md#r-std-text.string.split.absent-piece
+std/text/string-methods/multibyte-scalar-strings.hd	runtime	accept	std/text.md#r-std-text.string.split.empty-separator-scalars
 std/text/string-methods/trim-unicode-white-space.hd	runtime	accept	std/text.md#r-std-text.string.trim
 std/text/string-methods/replace-non-overlapping.hd	runtime	accept	std/text.md#r-std-text.string.replace
 lang/expressions/primary-expressions/interpolation-display-order.hd	runtime	accept	lang/05-expressions.md#literals
@@ -7805,6 +7805,7 @@ std/simd/memory/simd-store-writes-the-lanes-in-place.hd	runtime	accept	std/simd.
 std/simd/shapes/simd-dot-pairs-of-every-minus-32768-wraps.hd	runtime	accept	std/simd.md#r-std-simd.dot-pairs
 std/simd/shapes/simd-sum-pairs-widens.hd	runtime	accept	std/simd.md#r-std-simd.sum-pairs
 std/simd/shapes/simd-widen-zero-extends-each-half.hd	runtime	accept	std/simd.md#r-std-simd.widen
+std/text/string-methods/lazy-string-iterators.hd	runtime	accept	std/text.md#r-std-text.split-iterators.lazy
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

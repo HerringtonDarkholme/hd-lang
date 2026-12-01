@@ -1,0 +1,69 @@
+# test: string split iterators advance lazily and stay exhausted
+# Covers std-text.split-iterators.lazy and std-text.split-iterators.exhaustion.
+
+use std.text.{Split, Lines, SplitWhitespace}
+
+tests:
+    # Covers std-text.string.split.iterator and std-text.string.split.absent-piece.
+    it("split retains independent cursor state and all separator edges"):
+        let mut parts: Split = ",α,,😀,".split(",")
+        assert_equal(parts.next(), .Some(""))
+        let mut copied = parts
+        assert_equal(parts.next(), .Some("α"))
+        assert_equal(copied.next(), .Some("α"))
+        assert_equal(parts.collect::[List[string]](), ["", "😀", ""])
+        let mut empty = "".split(",")
+        assert_equal(empty.next(), .Some(""))
+        for _ in 0..3:
+            assert_equal(empty.next(), .None)
+        assert_equal("aaaaa".split("aa").collect::[List[string]](), ["", "", "a"])
+        assert_equal("α::😀::".split("::").collect::[List[string]](), ["α", "😀", ""])
+
+    # Covers std-text.string.split.empty-separator-scalars.
+    it("empty separators yield Unicode scalars without boundary empty pieces"):
+        let mut parts = "e\u{301}😀".split("")
+        assert_equal(parts.next(), .Some("e"))
+        assert_equal(parts.next(), .Some("\u{301}"))
+        assert_equal(parts.next(), .Some("😀"))
+        for _ in 0..3:
+            assert_equal(parts.next(), .None)
+        let mut empty = "".split("")
+        assert_equal(empty.next(), .None)
+        assert_equal(empty.next(), .None)
+
+    # Covers std-text.string.lines.iterator and std-text.string.lines.final-piece.
+    it("lines distinguish CRLF from final bare CR and remain exhausted"):
+        let mut rows: Lines = "\r\nα\n\nβ\r".lines()
+        assert_equal(rows.next(), .Some(""))
+        assert_equal(rows.next(), .Some("α"))
+        assert_equal(rows.next(), .Some(""))
+        assert_equal(rows.next(), .Some("β\r"))
+        for _ in 0..3:
+            assert_equal(rows.next(), .None)
+        assert_equal("\n\n".lines().collect::[List[string]](), ["", ""])
+        assert_equal("".lines().count(), 0)
+        assert_equal("α\r\n".lines().collect::[List[string]](), ["α"])
+
+    # Covers std-text.split-whitespace.iterator and std-text.split-whitespace.nonempty-pieces.
+    it("whitespace splitting uses Unicode White_Space and no empty pieces"):
+        let mut words: SplitWhitespace = " \u{a0}α\t😀\u{85}β\u{3000}".split_whitespace()
+        assert_equal(words.next(), .Some("α"))
+        assert_equal(words.next(), .Some("😀"))
+        assert_equal(words.next(), .Some("β"))
+        for _ in 0..3:
+            assert_equal(words.next(), .None)
+        assert_equal("".split_whitespace().count(), 0)
+        assert_equal(" \t\u{2028}".split_whitespace().count(), 0)
+        assert_equal("a\u{200b}b".split_whitespace().collect::[List[string]](), ["a\u{200b}b"])
+
+    it("iterator adapters may consume no pieces or just a prefix"):
+        for width in [100, 1000]:
+            text := "first," + "rest,".repeat(width)
+            assert_equal(text.split(",").take(0).count(), 0)
+            assert_equal(text.split(",").take(1).collect::[List[string]](), ["first"])
+            assert_equal(
+                text.split(",").skip(1).take(2).collect::[List[string]](),
+                ["rest", "rest"],
+            )
+            assert_equal(("first\n" + "rest\n".repeat(width)).lines().take(1).count(), 1)
+            assert_equal(("first " + "rest ".repeat(width)).split_whitespace().take(1).count(), 1)

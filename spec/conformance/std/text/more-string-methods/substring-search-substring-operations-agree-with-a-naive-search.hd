@@ -68,7 +68,7 @@ fn agree(text: string, needle: string, failures: &mut List[string]) -> void:
     if text.count(needle) != naive_count(text, needle):
         failures.push("count $case")
     if needle.len() > 0:
-        if text.split(needle) != naive_split(text, needle):
+        if text.split(needle).collect::[List[string]]() != naive_split(text, needle):
             failures.push("split $case")
         if text.replace(needle, "<>") != naive_replace(text, needle, "<>"):
             failures.push("replace $case")

@@ -24,16 +24,17 @@ fn count_sites(text: string) -> Result[Map[string, usize], ToolError]:
     sites := decode::[List[Site]](text).map_err(fn(error): ToolError.Host("$error"))?
     let mut counts: Map[string, usize] = {}
     for site in sites:
-        crate := site.file.split("/").get(1).unwrap_or("undefined")
+        crate := [for split_piece in site.file.split("/") => split_piece].get(1)
+            .unwrap_or("undefined")
         key := "${site.ruleId}\t${crate}"
         counts[key] = counts.get(key).unwrap_or(0) + 1
     .Ok(counts)
 
 fn read_ceilings(text: string) -> Map[string, f64]:
     let mut ceilings: Map[string, f64] = {}
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     for index in 1..lines.len():
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         if fields.len() < 3 || fields[0].is_empty() || fields[1].is_empty() || fields[2].is_empty():
             continue
         number := fields[2].trim()
@@ -67,7 +68,7 @@ fn check_messages(
         now := counts.get(key).unwrap_or(0)
         ceiling := ceilings.get(key).unwrap_or(0.0)
         label := number_label(ceiling)
-        fields := key.split("\t")
+        fields := [for split_piece in key.split("\t") => split_piece]
         rule := fields[0]
         crate := fields[1]
         if f64(now) > ceiling:

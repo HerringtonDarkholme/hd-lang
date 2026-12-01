@@ -62,7 +62,9 @@ impl RustRules:
                 starts.push(offset + 1)
         let line: usize = 0
         for literal in strings(text):
-            lines := literal.value.split("\n").filter(fn(part): !part.trim().is_empty())
+            lines := [for split_piece in literal.value.split("\n") => split_piece].filter(
+                fn(part): !part.trim().is_empty()
+            )
             if (
                 lines.len() < 2
                 || !lines.any(fn(part):

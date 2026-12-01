@@ -27,7 +27,7 @@ pub struct Coverage:
     pub compiler: usize? = .None
 
 fn rows(text: string) -> List[string]:
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     lines.slice(1, lines.len())
         .map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
         .filter(fn(line): !line.is_empty())
@@ -45,11 +45,11 @@ pub fn compiler_passes(
         )
     let mut known: Map[string, bool] = {}
     for row in rows(known_failures):
-        known[row.split("\t")[0]] = true
+        known[[for split_piece in row.split("\t") => split_piece][0]] = true
     let mut passes: Map[string, bool] = {}
     for (text, prefix) in [(cases, ""), (cli_cases, "cli/")]:
         for row in rows(text):
-            path := prefix + row.split("\t")[0]
+            path := prefix + [for split_piece in row.split("\t") => split_piece][0]
             if !known.contains_key(path):
                 passes[path] = true
     .Ok(passes)
@@ -62,9 +62,11 @@ fn passed(citation: Citation, passes: Map[string, bool]) -> bool:
     if !citation.file.starts_with(prefix):
         return false
     if citation.file == prefix + "cases.tsv":
-        return passes.contains_key(citation.text.split("\t")[0])
+        return passes.contains_key([for split_piece in citation.text.split("\t") => split_piece][0])
     if citation.file == prefix + "cli-cases.tsv":
-        return passes.contains_key("cli/" + citation.text.split("\t")[0])
+        return passes.contains_key(
+            "cli/" + [for split_piece in citation.text.split("\t") => split_piece][0],
+        )
     if citation.file.ends_with(".tsv") || citation.file.ends_with(".md"):
         return false
     passes.contains_key(citation.file.slice(prefix.len(), citation.file.len()))

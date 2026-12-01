@@ -47,7 +47,7 @@ pub fn plan!(
     for line in text.split("\n"):
         if line.is_empty():
             continue
-        fields := line.split("\t")
+        fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields.slice(1, fields.len()).join("\t") })
     metadata := output!(
         root,
@@ -74,7 +74,7 @@ fn succeeded(status: i32?, text: string) -> bool:
     status == .Some(0) && !text.contains("FAILED") && !text.contains("panicked")
 
 fn tail(text: string) -> string:
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     start := if lines.len() > 21: lines.len() - 21 else: 0
     lines.slice(start, lines.len()).join("\n")
 

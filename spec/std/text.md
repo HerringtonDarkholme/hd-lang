@@ -38,23 +38,27 @@ tier too ([Prefixed Strings](../lang/05-expressions.md#prefixed-strings)).
 
 | Receiver | Methods |
 | --- | --- |
-| `string` | `trim(self) -> string`; `lower(self) -> string`; `split(self, separator: string) -> List[string]`; `replace(self, old: string, replacement: string) -> string`; `starts_with(&self, prefix: string) -> bool`; `lines(self) -> List[string]`; `repeat(self, count: usize) -> string` |
+| `string` | `trim(self) -> string`; `lower(self) -> string`; `split(self, separator: string) -> Split`; `replace(self, old: string, replacement: string) -> string`; `starts_with(&self, prefix: string) -> bool`; `lines(self) -> Lines`; `repeat(self, count: usize) -> string` |
 
 1. r[std-text.string.lower] `lower` uses Unicode Default Case Conversion with full mappings.
 2. r[std-text.string.trim] `trim` removes the Unicode `White_Space` property at both ends.
 3. r[std-text.string.split] `split(separator)` retains empty pieces between adjacent separators and at either end.
-4. r[std-text.string.split.empty-separator] An empty separator splits into one-scalar strings, with an empty input producing an empty list.
-5. r[std-text.string.split.absent] With a non-empty separator, an input without that separator, including the empty string, yields one piece, so `"".split(",")` is `[""]`.
+4. r[std-text.string.split.empty-separator-scalars] An empty separator splits into one-scalar strings, with an empty input yielding no pieces.
+5. r[std-text.string.split.absent-piece] With a non-empty separator, an input without that separator, including the empty string, yields one piece, so `"".split(",").collect()` is `[""]`.
 6. r[std-text.string.replace] `replace` replaces non-overlapping matches from left to right.
 7. r[std-text.string.replace.empty] An empty `old` inserts the replacement at scalar boundaries.
 8. r[std-text.string.starts-with] `starts_with` compares scalar sequences exactly and performs no normalization or case folding.
 9. r[std-text.string.lines] `lines` returns the pieces between `\n` separators, and removes a `\r` directly before each `\n`.
-10. r[std-text.string.lines.final] A final `\n` ends the last line and starts no empty one, so `"a\nb\n".lines()` is `["a", "b"]` and `"".lines()` is `[]`.
+10. r[std-text.string.lines.final-piece] A final `\n` ends the last line and starts no empty one, so `"a\nb\n".lines().collect()` is `["a", "b"]` and `"".lines().collect()` is `[]`.
 11. r[std-text.string.repeat] `repeat(count)` joins `count` copies of the string, so a `count` of 0 gives `""`.
+12. r[std-text.string.split.iterator] `split` returns `std.text.Split`, which implements `Iterator[string]` and yields the pieces in source order.
+13. r[std-text.string.lines.iterator] `lines` returns `std.text.Lines`, which implements `Iterator[string]` and yields the lines in source order.
+14. r[std-text.split-iterators.lazy] These iterators retain their haystack and cursor state without searching the haystack or materializing pieces until advanced.
+15. r[std-text.split-iterators.exhaustion] After one of these iterators returns `.None`, every subsequent `next` returns `.None`.
 
 ```text
 fn rows(text: string) -> usize:
-    text.lines().len()  # 2 for "a\r\nb\n", as Rust's str::lines
+    text.lines().count()  # 2 for "a\r\nb\n", as Rust's str::lines
 
 fn rule(width: usize) -> string:
     "-".repeat(width)
@@ -78,12 +82,12 @@ fn cell(text: string) -> string:
     text.pad_start(6)  # "    42" for "42"
 
 fn word_count(text: string) -> usize:
-    text.split_whitespace().len()  # 2 for " a\tb "
+    text.split_whitespace().count()  # 2 for " a\tb "
 ```
 
 | Receiver | Methods |
 | --- | --- |
-| `string` | `split_once(self, separator: string) -> (string, string)?`; `splitn(self, separator: string, n: usize) -> List[string]`; `split_whitespace(self) -> List[string]`; `pad_start(self, width: usize, fill: char = ' ') -> string`; `pad_end(self, width: usize, fill: char = ' ') -> string`; `count(&self, needle: string) -> usize` |
+| `string` | `split_once(self, separator: string) -> (string, string)?`; `splitn(self, separator: string, n: usize) -> List[string]`; `split_whitespace(self) -> SplitWhitespace`; `pad_start(self, width: usize, fill: char = ' ') -> string`; `pad_end(self, width: usize, fill: char = ' ') -> string`; `count(&self, needle: string) -> usize` |
 
 1. r[std-text.split-once] `split_once(separator)` returns `.Some((before, after))`, with the text before and after the first occurrence of `separator`.
 2. r[std-text.split-once.absent] It returns `.None` when `separator` does not occur, so `"".split_once("=")` is `.None`.
@@ -93,7 +97,7 @@ fn word_count(text: string) -> usize:
 6. r[std-text.splitn.small] An `n` of 1 gives the whole string as one piece, and an `n` of 0 gives `[]`.
 7. r[std-text.splitn.empty-separator] An empty separator takes one scalar value per piece, as `split` does, so `"héy".splitn("", 2)` is `["h", "éy"]` and `"".splitn("", 2)` is `[]`.
 8. r[std-text.split-whitespace] `split_whitespace` returns, in order, each maximal run of scalar values that lack the Unicode `White_Space` property.
-9. r[std-text.split-whitespace.no-empty] It returns no empty piece, so an empty string, or one of whitespace only, gives `[]`.
+9. r[std-text.split-whitespace.nonempty-pieces] It returns no empty piece, so an empty string, or one of whitespace only, yields no pieces.
 10. r[std-text.pad.length] `pad_start` and `pad_end` measure a string's length in scalar values, not in bytes or display columns.
 11. r[std-text.pad.start] `pad_start(width, fill)` puts copies of `fill` before the string until its length is `width`.
 12. r[std-text.pad.end] `pad_end(width, fill)` puts the copies after the string instead.
@@ -101,6 +105,7 @@ fn word_count(text: string) -> usize:
 14. r[std-text.pad.fill-default] `fill` defaults to the space U+0020, so `"7".pad_end(3)` is `"7  "`.
 15. r[std-text.count] `count(needle)` returns the number of non-overlapping matches of `needle`, found from left to right, so `"aaaa".count("aa")` is 2.
 16. r[std-text.count.empty] An empty needle matches at every scalar boundary, so it gives the number of scalar values plus one, and `"".count("")` is 1.
+17. r[std-text.split-whitespace.iterator] `split_whitespace` returns `std.text.SplitWhitespace`, which implements `Iterator[string]` with the lazy and exhaustion behavior of [String Methods](#string-methods).
 
 | Call | Result |
 | --- | --- |
@@ -108,7 +113,7 @@ fn word_count(text: string) -> usize:
 | `"abc".split_once(",")` | `.None` |
 | `"a=b=c".splitn("=", 2)` | `["a", "b=c"]` |
 | `"a=b".splitn("=", 0)` | `[]` |
-| `" a  b ".split_whitespace()` | `["a", "b"]` |
+| `" a  b ".split_whitespace().collect()` | `["a", "b"]` |
 | `"é".pad_start(3, '.')` | `"..é"`, since `é` is one scalar value |
 | `"abc".pad_end(2)` | `"abc"` |
 | `"héllo".count("")` | 6 |

@@ -20,15 +20,19 @@ tests:
 
     it("split with an empty separator yields one-scalar strings"):
         assert_equal(
-            "a\u{1F600}b".split(""),
+            "a\u{1F600}b".split("").collect::[List[string]](),
             ["a", "\u{1F600}", "b"],
             reason="astral scalar stays whole",
         )
-        assert_equal("e\u{301}".split(""), ["e", "\u{301}"], reason="scalars, not graphemes")
+        assert_equal(
+            "e\u{301}".split("").collect::[List[string]](),
+            ["e", "\u{301}"],
+            reason="scalars, not graphemes",
+        )
 
     it("multibyte separators and replacements"):
         assert_equal(
-            "a\u{1F600}b\u{1F600}".split("\u{1F600}"),
+            "a\u{1F600}b\u{1F600}".split("\u{1F600}").collect::[List[string]](),
             ["a", "b", ""],
             reason="astral separator",
         )

@@ -114,7 +114,8 @@ impl Patterns:
         f64(2 * shared) / f64(a.len() + b.len())
 
 pub fn lines(code: string) -> List[string]:
-    code.split("\n").map(fn(line): trim(*line, false)).filter(fn(line): !trim(*line).is_empty())
+    [for split_piece in code.split("\n") => split_piece].map(fn(line): trim(*line, false))
+        .filter(fn(line): !trim(*line).is_empty())
 
 pub struct ExampleIndex:
     exact: Map[string, usize] = {}

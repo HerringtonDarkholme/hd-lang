@@ -21,8 +21,10 @@ pub struct Audit:
 
 ## Check every reject and panic row against diagnostic phase ownership.
 pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolError]:
-    lines := cases.trim_end().split("\n").map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
-    header := lines.get(0).unwrap_or("").split("\t")
+    lines := [for split_piece in cases.trim_end().split("\n") => split_piece].map(
+        fn(line): line.strip_suffix("\r").unwrap_or(*line)
+    )
+    header := [for split_piece in lines.get(0).unwrap_or("").split("\t") => split_piece]
     path_at := header.iter().position(fn(field): field == "path")
     phase_at := header.iter().position(fn(field): field == "phase")
     expectation_at := header.iter().position(fn(field): field == "expectation")
@@ -40,7 +42,7 @@ pub fn audit(readme: string, flow: string, cases: string) -> Result[Audit, ToolE
         if lines[index].is_empty():
             continue
         rows += 1
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         let .Some(found) = expected.captures(fields.get(expectation).unwrap_or("")) else:
             continue
         checked += 1

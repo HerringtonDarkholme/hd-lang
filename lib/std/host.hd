@@ -172,7 +172,7 @@ impl Deserializer for EnvReader:
         if self.in_list:
             return .Err(self.invalid("a scalar list item"))
         text := self.read_text("list")?
-        self.items = if text == "": [] else: text.split(",")
+        self.items = if text == "": [] else: text.split(",").collect::[List[string]]()
         self.at = 0
         self.in_list = true
         .Ok(())

@@ -121,7 +121,10 @@ pub fn readable(text: string, patterns: &Patterns) -> string:
     normalized(plain_emphasis(links))
 
 pub fn words(text: string, patterns: &Patterns) -> usize:
-    readable(text, patterns).split(" ").filter(fn(word): patterns.word.is_match(*word)).len()
+    [for split_piece in readable(text, patterns).split(" ") => split_piece].filter(
+        fn(word): patterns.word.is_match(*word)
+    )
+        .len()
 
 struct Mask:
     text: string
@@ -276,7 +279,7 @@ pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, Too
             let .Some(required) = prefix else:
                 failures.push("$location: rule ID ${marker.id} outside a chapter")
                 continue
-            if marker.id.split(".")[0] != required:
+            if [for split_piece in marker.id.split(".") => split_piece][0] != required:
                 failures.push(
                     "$location: rule ID ${marker.id} must start with this chapter's prefix $required.",
                 )

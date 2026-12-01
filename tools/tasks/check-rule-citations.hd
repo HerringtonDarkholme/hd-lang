@@ -39,14 +39,14 @@ fn stale_citations(
     let mut stale: List[string] = []
     let mut known: Map[string, bool] = {}
     for document in documents:
-        lines := document.text.split("\n")
+        lines := [for split_piece in document.text.split("\n") => split_piece]
         for index in 0..lines.len():
             for found in backticked.captures_all(lines[index]):
                 token := group(found, 1)
                 id := token.strip_suffix(".*").unwrap_or(token)
                 if (
                     !valid.is_match(id)
-                    || !prefixes.contains_key(id.split(".")[0])
+                    || !prefixes.contains_key([for split_piece in id.split(".") => split_piece][0])
                     || syntax.contains(&id)
                     || wasm.contains(&id)
                     || file.is_match(id)

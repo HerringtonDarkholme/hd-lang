@@ -29,7 +29,7 @@ enum InvocationError:
 pub fn parse_rows(stderr: string) -> Map[string, f64]:
     let mut rows: Map[string, f64] = {}
     for line in stderr.split("\n"):
-        fields := line.split("\t")
+        fields := [for split_piece in line.split("\t") => split_piece]
         if fields[0] != "LEDGER":
             continue
         key := fields.get(1).unwrap_or("undefined")

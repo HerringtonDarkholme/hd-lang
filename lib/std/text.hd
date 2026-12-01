@@ -457,39 +457,8 @@ impl string:
     # splits into one-scalar strings.
     ## Splits the string around each occurrence of `separator`, in order.
     ## See [std-text.string.split](../../spec/std/text.md#r-std-text.string.split).
-    pub fn split(self, separator: string) -> List[string]:
-        let mut pieces: List[string] = []
-        size := bytes_len(self)
-        if bytes_len(separator) == 0:
-            let start: usize = 0
-            while start < size:
-                end := scalar_end(self, start)
-                pieces.push(bytes_slice(self, start, end))
-                start = end
-            return pieces
-        if bytes_len(separator) == 1:
-            # One byte, as a line split has: the SIMD byte scan with no
-            # searcher and no optional per piece (Go's strings.Index takes
-            # IndexByte, Rust's char pattern memchr, for the same case).
-            byte := bytes_at(separator, 0)
-            let start: usize = 0
-            while true:
-                found := bytes_index(self, start, byte)
-                pieces.push(bytes_slice(self, start, found))
-                if found >= size:
-                    return pieces
-                start = found + 1
-        finder := searcher(separator)
-        let start: usize = 0
-        let searching = true
-        while searching:
-            match search_from(finder, self, start):
-                .Some(found) =>
-                    pieces.push(bytes_slice(self, start, found))
-                    start = found + bytes_len(separator)
-                .None => searching = false
-        pieces.push(bytes_slice(self, start, size))
-        pieces
+    pub fn split(self, separator: string) -> Split:
+        Split { text: self, finder: searcher(separator), at: 0, finished: false }
 
     # Replaces non-overlapping matches from left to right. An empty `old`
     # inserts `replacement` at every scalar boundary.
@@ -583,21 +552,8 @@ impl string:
     # for the reason that `simple_escape` gives.
     ## Splits the string into its lines, without their endings.
     ## See [std-text.string.lines](../../spec/std/text.md#r-std-text.string.lines).
-    pub fn lines(self) -> List[string]:
-        pieces := self.split("\n")
-        let mut found: List[string] = []
-        let index: usize = 0
-        while index < pieces.len():
-            piece := pieces[index]
-            if index < pieces.len() - 1:
-                if piece.ends_with("\u{d}"):
-                    found.push(bytes_slice(piece, 0, bytes_len(piece) - 1))
-                else:
-                    found.push(piece)
-            else if piece.len() > 0:
-                found.push(piece)
-            index = index + 1
-        found
+    pub fn lines(self) -> Lines:
+        Lines { pieces: self.split("\n") }
 
     # Doubles a run of copies and adds the runs that the bits of `count`
     # name, so the bytes copied stay proportional to the result's length.
@@ -635,20 +591,8 @@ impl string:
     # empty piece.
     ## Splits on runs of whitespace, with no empty pieces.
     ## See [std-text.split-whitespace](../../spec/std/text.md#r-std-text.split-whitespace).
-    pub fn split_whitespace(self) -> List[string]:
-        let mut pieces: List[string] = []
-        size := bytes_len(self)
-        let start: usize = 0
-        while start < size:
-            if white_space(scalar_at(self, start)):
-                start = scalar_end(self, start)
-            else:
-                let end = start
-                while end < size && !white_space(scalar_at(self, end)):
-                    end = scalar_end(self, end)
-                pieces.push(bytes_slice(self, start, end))
-                start = end
-        pieces
+    pub fn split_whitespace(self) -> SplitWhitespace:
+        SplitWhitespace { text: self, at: 0 }
 
     # The spec gives `fill` the default ' ' (r-std-text.pad.fill-default).
     ## Pads the string on the left with `fill` until it is `width` characters long.
@@ -903,6 +847,78 @@ struct Searcher:
     period: usize
     periodic: bool
     byteset: u64
+
+# Rust's str::SplitInternal keeps a searcher, byte cursor and finished flag.
+# HD uses its existing Two-Way searcher; its decided empty separator yields
+# scalars only, without Rust's extra leading/trailing empty pieces.
+## A lazy cursor over the pieces from `string.split`.
+## See [std-text.string.split.iterator](../../spec/std/text.md#r-std-text.string.split.iterator).
+pub struct Split:
+    text: string
+    finder: Searcher
+    at: usize
+    finished: bool
+
+impl Iterator[string] for Split:
+    fn next(&mut self) -> string?:
+        if self.finished:
+            return .None
+        size := bytes_len(self.text)
+        width := bytes_len(self.finder.needle)
+        if width == 0:
+            if self.at >= size:
+                self.finished = true
+                return .None
+            end := scalar_end(self.text, self.at)
+            piece := bytes_slice(self.text, self.at, end)
+            self.at = end
+            return .Some(piece)
+        # cost: construction preprocesses only the separator; next searches
+        # the unconsumed suffix. Across a full traversal the existing Two-Way
+        # search costs O(text bytes + separator bytes), with fixed cursor state.
+        match search_from(self.finder, self.text, self.at):
+            .Some(found) =>
+                piece := bytes_slice(self.text, self.at, found)
+                self.at = found + width
+                .Some(piece)
+            .None =>
+                self.finished = true
+                .Some(bytes_slice(self.text, self.at, size))
+
+## A lazy cursor over the lines from `string.lines`.
+## See [std-text.string.lines.iterator](../../spec/std/text.md#r-std-text.string.lines.iterator).
+pub struct Lines:
+    pieces: Split
+
+impl Iterator[string] for Lines:
+    fn next(&mut self) -> string?:
+        piece := self.pieces.next()?
+        if self.pieces.finished:
+            if piece.is_empty(): .None else: .Some(piece)
+        else if piece.ends_with("\u{d}"):
+            .Some(bytes_slice(piece, 0, bytes_len(piece) - 1))
+        else:
+            .Some(piece)
+
+## A lazy cursor over the Unicode whitespace-separated words of a string.
+## See [std-text.split-whitespace.iterator](../../spec/std/text.md#r-std-text.split-whitespace.iterator).
+pub struct SplitWhitespace:
+    text: string
+    at: usize
+
+impl Iterator[string] for SplitWhitespace:
+    fn next(&mut self) -> string?:
+        size := bytes_len(self.text)
+        # cost: one monotonic scalar cursor. Each scalar is classified at most
+        # twice, including a word's terminating whitespace; no pieces list.
+        while self.at < size && white_space(scalar_at(self.text, self.at)):
+            self.at = scalar_end(self.text, self.at)
+        if self.at >= size:
+            return .None
+        start := self.at
+        while self.at < size && !white_space(scalar_at(self.text, self.at)):
+            self.at = scalar_end(self.text, self.at)
+        .Some(bytes_slice(self.text, start, self.at))
 
 fn searcher(needle: string) -> Searcher:
     size := bytes_len(needle)

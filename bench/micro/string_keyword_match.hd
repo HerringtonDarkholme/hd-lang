@@ -3,7 +3,7 @@
 
 pub fn main() -> void:
     source := "let x = fn if else while return foo bar if let while fn x y z return else baz"
-    tokens := source.split(" ")
+    tokens := source.split(" ").collect::[List[string]]()
     let count: usize = 0
     let round: usize = 0
     while round < 500000:

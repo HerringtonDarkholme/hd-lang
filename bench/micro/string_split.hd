@@ -7,7 +7,7 @@ pub fn main() -> void:
     let i: usize = 0
     while i < 500000:
         # subject
-        parts := text.split(",")
+        parts := text.split(",").collect::[List[string]]()
         total += parts.len()
         i += 1
     if total != 4000000:

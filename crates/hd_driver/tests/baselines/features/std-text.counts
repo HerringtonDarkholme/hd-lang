@@ -3,8 +3,9 @@
 # @build: v8 release
 # Feature: `StringBuilder` and `string.split` (spec/std/text.md, #1364).
 # expected: `build` appends each part into one buffer with no
-# temporary string and no count per part; `fields` makes one string
-# per field and reads each length with no count.
+# temporary string and no count per part; `fields` keeps a lazy cursor
+# rather than a pieces list. Its current owned string? yield is released
+# once per piece; ideally a length-only consumer eliminates those counts.
 use std.text.StringBuilder
 
 fn build(parts: &List[string]) -> string:
@@ -22,6 +23,7 @@ fn fields(line: string) -> usize:
     let mut n = 0
     for f in line.split(","):
 > app/main/fields
->   release List[string] (last use)
+>   release string? (last use)
+>   release std.text.Split [text.0, finder.needle.0] (last use)
         n += f.len()
     n

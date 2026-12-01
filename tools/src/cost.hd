@@ -32,12 +32,12 @@ struct Row:
     line: usize
 
 fn rows(text: string) -> List[Row]:
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     let mut result: List[Row] = []
     for index in 1..lines.len():
         if lines[index].trim().is_empty():
             continue
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         result.push(
             Row {
                 rule: fields.get(0).unwrap_or(""),
@@ -82,7 +82,7 @@ pub fn audit!(
         if !texts.contains_key(site.file):
             # cost: one read per distinct hit file, cached for all its hits.
             text := read_text!(root.join(site.file)).map_err(fn(error): ToolError.Host("$error"))?
-            texts[site.file] = text.split("\n")
+            texts[site.file] = [for split_piece in text.split("\n") => split_piece]
         lines := texts[site.file]
         start := site.range.start.line
         lower := if start > ABOVE: start - ABOVE else: 0

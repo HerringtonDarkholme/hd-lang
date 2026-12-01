@@ -3,9 +3,9 @@ use std.convert.TryFrom
 
 pub fn read_budgets(text: string) -> Map[string, f64]:
     let mut result: Map[string, f64] = {}
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     for index in 1..lines.len():
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         if fields.len() < 2 || fields[0].is_empty() || fields[1].is_empty():
             continue
         value := fields[1].trim()

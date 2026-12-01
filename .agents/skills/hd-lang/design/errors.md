@@ -258,7 +258,7 @@ use std.path.Path
 
 pub fn main!() -> Result[void, FsError] $ Console + FsRead:
     text := read_text!(Path("notes.txt"))?
-    println("${text.lines().len()} lines")
+    println("${text.lines().count()} lines")
     .Ok(())
 ```
 
