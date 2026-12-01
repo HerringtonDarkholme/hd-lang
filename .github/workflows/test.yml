@@ -803,10 +803,12 @@ jobs:
       # and the CLI with its conformance cases, in one cargo run.
       # --no-fail-fast: one run reports every failing test binary.
       - name: Build host test binaries and the matching std manifest
+        env:
+          HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
           cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
-          HD=hd bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
+          bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
 
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
       # has empty PATH and no HD_STD, so the adjacent SDK tree must be usable.
