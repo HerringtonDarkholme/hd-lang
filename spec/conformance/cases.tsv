@@ -7770,6 +7770,7 @@ std/simd/lane-wise/simd-vectors-are-equal-lane-by-lane.hd	runtime	accept	std/sim
 std/simd/lanes/simd-lane-past-the-count-panics.hd	runtime	panic:index-out-of-bounds	std/simd.md#r-std-simd.lane.read
 std/simd/lanes/simd-lanes-sit-little-endian-in-memory.hd	runtime	accept	std/simd.md#r-std-simd.lane.layout
 std/simd/lanes/simd-with-lane-past-the-count-panics.hd	runtime	panic:index-out-of-bounds	std/simd.md#r-std-simd.lane.write
+std/simd/making-vectors/simd-constant-list-lanes-preserve-values.hd	runtime	accept	std/simd.md#r-std-simd.from-list.constant
 std/simd/making-vectors/simd-from-fn-and-splat-make-lanes.hd	runtime	accept	std/simd.md#r-std-simd.from-fn
 std/simd/making-vectors/simd-from-fn-of-the-index-is-the-same-in-every-build.hd	runtime	accept	std/simd.md#r-std-simd.from-fn.constant
 std/simd/making-vectors/simd-from-list-of-the-wrong-length-panics.hd	runtime	panic:explicit-panic	std/simd.md#r-std-simd.from-list

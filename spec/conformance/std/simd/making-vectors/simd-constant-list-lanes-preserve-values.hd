@@ -1,0 +1,38 @@
+# test: constant list constructors preserve every lane type, wide vectors and float bits
+# Spec std/simd.md: std-simd.from-list, std-simd.from-list.constant.
+use std.simd.Simd
+
+tests:
+    use std.testing.assert_equal
+
+    it("constant lanes retain signed and unsigned bounds"):
+        assert_equal(Simd::[u8, 1]::from_list([255]).lane(0), 255)
+        assert_equal(Simd::[u16, 2]::from_list([0, 65535]).lane(1), 65535)
+        assert_equal(Simd::[u32, 4]::from_list([0, 1, 2, 4294967295]).lane(3), 4294967295)
+        assert_equal(
+            Simd::[u64, 2]::from_list([0, 18446744073709551615]).lane(1),
+            18446744073709551615,
+        )
+        assert_equal(Simd::[i8, 2]::from_list([-128, 127]).lane(0), -128)
+        assert_equal(Simd::[i16, 2]::from_list([-32768, 32767]).lane(1), 32767)
+        assert_equal(Simd::[i32, 2]::from_list([-2147483648, 2147483647]).lane(0), -2147483648)
+        assert_equal(
+            Simd::[i64, 2]::from_list([-9223372036854775808, 9223372036854775807]).lane(1),
+            9223372036854775807,
+        )
+
+    it("constant floats retain negative zero and lane values"):
+        floats := Simd::[f32, 4]::from_list([1.0, -0.0, -2.5, 4.0])
+        assert_equal(floats.lane(1).to_bits(), 0x80000000)
+        assert_equal(floats.lane(2), -2.5)
+        wide := Simd::[f64, 2]::from_list([-0.0, 4.5])
+        assert_equal(wide.lane(0).to_bits(), 0x8000000000000000)
+        assert_equal(wide.lane(1), 4.5)
+
+    it("a list spanning two SIMD registers retains both halves"):
+        wide := Simd::[u16, 16]::from_list(
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 65535],
+        )
+        assert_equal(wide.lane(7), 7)
+        assert_equal(wide.lane(8), 8)
+        assert_equal(wide.lane(15), 65535)
