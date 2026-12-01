@@ -21,7 +21,17 @@ use std.rt.{
     panic_with,
     string_from_buffer,
 }
-use std.rt.{Buffer, Ptr, copy_bytes, load_u8, new_string, size_of, string_bytes}
+use std.rt.{
+    Buffer,
+    Ptr,
+    address_of,
+    copy_bytes,
+    load_u8,
+    needs_drop,
+    new_string,
+    size_of,
+    string_bytes,
+}
 
 ## A uniquely owned growable list that may hold non-copyable elements.
 ## See [std-collections.uniq-list.type](../../../spec/std/collections.md#r-std-collections.uniq-list.type).
@@ -480,9 +490,16 @@ impl[T < Copy] UniqList[T]:
     ## Copies the elements of `items`, in order, into a new uniquely owned list.
     ## See [std-collections.uniq-list.conversion](../../../spec/std/collections.md#r-std-collections.uniq-list.conversion).
     pub fn from_list(items: List[T]) -> UniqList[T]:
-        let mut out = UniqList::[T].with_capacity(items.len())
-        for item in items:
-            out.push(item)
+        size := items.len()
+        let mut out = UniqList::[T].with_capacity(size)
+        if !needs_drop::[T]() && size > 0:
+            copy_bytes(out.buffer.at(0).address, address_of(&items[0]), size * size_of::[T]())
+            out.len = size
+            return out
+        let index: usize = 0
+        while index < size:
+            out.push(items[index])
+            index += 1
         out
 
     ## Copies the elements, in order, into a `List`.
@@ -500,6 +517,17 @@ impl[T < Copy] UniqList[T]:
     ## See [std-collections.uniq-list.filled](../../../spec/std/collections.md#r-std-collections.uniq-list.filled).
     pub fn filled(count: usize, value: T) -> UniqList[T]:
         let mut out = UniqList::[T].with_capacity(count)
+        if !needs_drop::[T]() && count > 0:
+            size := size_of::[T]()
+            first := out.buffer.at(0).address
+            out.buffer.at(0).write(value)
+            let done: usize = 1
+            while done < count:
+                step := if count - done < done: count - done else: done
+                copy_bytes(first + done * size, first, step * size)
+                done += step
+            out.len = count
+            return out
         while out.len < count:
             out.push(value)
         out

@@ -2227,6 +2227,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
     ("regex.hd", include_str!("../../../lib/std/regex.hd")),
     ("remote.hd", include_str!("../../../lib/std/remote.hd")),
     (
+        "encoding/hex.hd",
+        include_str!("../../../lib/std/encoding/hex.hd"),
+    ),
+    (
         "rt_tests/memory_tests.hd",
         include_str!("std_rt/memory_tests.hd"),
     ),
@@ -2371,6 +2375,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "std/regex.md#r-std-regex.time.linear"
             } else if *path == "remote.hd" {
                 "lang/10-modules.md#r-module.remote.codec"
+            } else if *path == "encoding/hex.hd" {
+                "std/encoding.md#r-std-encoding.hex.decode"
             } else if *path == "rt_tests/thread_tests.hd" {
                 "lang/10-modules.md#thread-intrinsics"
             } else {

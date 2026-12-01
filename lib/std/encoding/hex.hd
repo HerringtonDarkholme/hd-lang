@@ -1,26 +1,77 @@
 # std.encoding.hex: bytes as hex text (spec/std/encoding.md#hex).
+#
+# From one vector of input, both directions run over `std.simd`. Encode
+# takes 16 bytes per step: it splits each byte into its nibbles, looks
+# both up in one `lookup16` table of the digits and `interleave`s them.
+# Decode takes 32 characters per step: range compares classify them and
+# give each its value, and a shift and two swizzles pack the pairs. The
+# last step reads the final vector again, overlapping the step before, so
+# no tail is left; a step with a bad character leaves the error to the
+# byte loop. Shorter inputs run the byte loop: the `List` to `UniqList`
+# copy that SIMD memory needs would cost more than it saves. cost: one
+# copy of the input to encode, one of the output to decode (`into_list`),
+# plus O(n / 16) vector steps.
+use std.collections.UniqList
+use std.meta.inline
 use std.encoding.codec.{DecodeError, zeroes}
-use std.rt.{bytes_len, bytes_at, string_from_bytes}
+use std.rt.{ByteBuffer, bytes_len, bytes_at}
+use std.simd.{Mask, Simd, lookup16}
 
 # Lowercase hex, two digits per byte (r-std-encoding.hex.encode).
 ## The bytes as lowercase hex text, two digits per byte.
 ## See [std-encoding.hex.encode](../../../spec/std/encoding.md#r-std-encoding.hex.encode).
 pub fn hex_encode(bytes: List[u8]) -> string:
-    let mut codes: List[u8] = zeroes(bytes.len() * 2)
+    size := bytes.len()
+    # 16 bytes, one vector, is the cutoff: a tuning constant (bench, SIMD
+    # stage 5), not a limit.
+    if size >= 16:
+        return encode_vectors(bytes)
+    let mut codes = UniqList::[u8]::filled(size * 2, 0)
     let index: usize = 0
-    while index < bytes.len():
+    while index < size:
         byte := bytes[index]
         codes[index * 2] = hex_symbol(byte >> 4)
         codes[index * 2 + 1] = hex_symbol(byte & 15)
         index += 1
     # Every written byte is an ASCII hex digit.
-    string_from_bytes(codes)
+    codes.take_text()
+
+# 16 bytes per step; the last step reads the final 16 bytes, overlapping
+# the step before, as `size >= 16`. Kept out of line, so the byte loop's
+# caller does not take its body.
+@inline(.Never)
+fn encode_vectors(bytes: List[u8]) -> string:
+    size := bytes.len()
+    let mut codes = UniqList::[u8]::filled(size * 2, 0)
+    input := UniqList::from_list(bytes)
+    digits := Simd::[u8, 16]::from_fn(fn(i):
+        u8(if i < 10: 48 + i else: 87 + i)
+    )
+    low := Simd::[u8, 16]::splat(15)
+    let index: usize = 0
+    while true:
+        if size - index < 16:
+            index = size - 16
+        byte := Simd::[u8, 16]::load(&input, index)
+        let (first, second) = lookup16(digits, byte >> 4).interleave(lookup16(digits, byte & low))
+        first.store(&mut codes, index * 2)
+        second.store(&mut codes, index * 2 + 16)
+        index += 16
+        if index >= size:
+            break
+    codes.take_text()
 
 # Either case; the length is checked first, then each character from the
 # left (r-std-encoding.hex.decode.order).
 ## Reads hex text into bytes, or returns the first error.
 ## See [std-encoding.hex.decode](../../../spec/std/encoding.md#r-std-encoding.hex.decode).
+@inline(.Always)
 pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]:
+    # 32 characters, one step, is the cutoff: a tuning constant.
+    if bytes_len(text) < 32: decode_bytes(text) else: decode_vectors(text)
+
+# The byte loop.
+fn decode_bytes(text: string) -> Result[List[u8], DecodeError]:
     size := bytes_len(text)
     if size % 2 != 0:
         return .Err(DecodeError.InvalidLength(size))
@@ -37,6 +88,60 @@ pub fn hex_decode(text: string) -> Result[List[u8], DecodeError]:
         index = index + 2
     .Ok(bytes)
 
+# 32 characters per step; the last step reads the final 32, overlapping
+# the step before, as the length is at least 32.
+fn decode_vectors(text: string) -> Result[List[u8], DecodeError]:
+    size := bytes_len(text)
+    if size % 2 != 0:
+        return .Err(DecodeError.InvalidLength(size))
+    let mut bytes = UniqList::[u8]::filled(size / 2, 0)
+    # Lane `i` of the low half picks byte `2i` of a pair vector; of the
+    # high half, byte `2i` of the second one, shifted up eight lanes.
+    first_half := Simd::[u8, 16]::from_fn(fn(i):
+        u8(if i < 8: 2 * i else: 255)
+    )
+    second_half := Simd::[u8, 16]::from_fn(fn(i):
+        u8(if i < 8: 255 else: 2 * i - 16)
+    )
+    let index: usize = 0
+    while true:
+        if size - index < 32:
+            index = size - 32
+        let (high, high_ok) = nibbles(Simd::[u8, 16]::load_str(text, index))
+        let (low, low_ok) = nibbles(Simd::[u8, 16]::load_str(text, index + 16))
+        if !(high_ok & low_ok).all():
+            # The byte loop finds the first bad character, as the
+            # characters before it are all good.
+            return .Err(first_error(text, index))
+        packed := pairs(high).swizzle_dyn(first_half) | pairs(low).swizzle_dyn(second_half)
+        packed.store(&mut bytes, index / 2)
+        index += 32
+        if index >= size:
+            break
+    .Ok(bytes.into_list())
+
+# The first bad character at or after `from`, which has one.
+fn first_error(text: string, from: usize) -> DecodeError:
+    let index = from
+    while hex_value(i32(bytes_at(text, index))) >= 0:
+        index += 1
+    DecodeError.InvalidCharacter(index)
+
+# Each character's digit value, and which lanes are digits: `0`-`9`, then
+# either case of `a`-`f` folded to lowercase.
+fn nibbles(code: Simd[u8, 16]) -> (Simd[u8, 16], Mask[u8, 16]):
+    digit := code - Simd::[u8, 16]::splat(48)
+    is_digit := digit.simd_lt(Simd::[u8, 16]::splat(10))
+    letter := (code | Simd::[u8, 16]::splat(32)) - Simd::[u8, 16]::splat(97)
+    is_letter := letter.simd_lt(Simd::[u8, 16]::splat(6))
+    (is_digit.select(digit, letter + Simd::[u8, 16]::splat(10)), is_digit | is_letter)
+
+# Byte `2i` of the result is `16 * value[2i] + value[2i + 1]`; odd bytes
+# are left over.
+fn pairs(value: Simd[u8, 16]) -> Simd[u8, 16]:
+    pair := value.bitcast::[u16, 8]()
+    ((pair << 4) | (pair >> 8)).bitcast::[u8, 16]()
+
 fn hex_symbol(value: u8) -> u8:
     if value < 10: 48 + value else: 87 + value
 
@@ -49,3 +154,75 @@ fn hex_value(code: i32) -> i32:
         code - 55
     else:
         -1
+
+tests:
+    use std.rt.string_from_bytes
+
+    # The byte loops of `hex_encode` and `hex_decode` before SIMD stage 5,
+    # kept as the oracle.
+    fn oracle_encode(bytes: List[u8]) -> string:
+        let mut codes: List[u8] = zeroes(bytes.len() * 2)
+        let index: usize = 0
+        while index < bytes.len():
+            byte := bytes[index]
+            codes[index * 2] = hex_symbol(byte >> 4)
+            codes[index * 2 + 1] = hex_symbol(byte & 15)
+            index += 1
+        string_from_bytes(codes)
+
+    fn oracle_decode(text: string) -> Result[List[u8], DecodeError]:
+        size := bytes_len(text)
+        if size % 2 != 0:
+            return .Err(DecodeError.InvalidLength(size))
+        let mut bytes: List[u8] = zeroes(size / 2)
+        let index: usize = 0
+        while index < size:
+            high := hex_value(i32(bytes_at(text, index)))
+            if high < 0:
+                return .Err(DecodeError.InvalidCharacter(index))
+            low := hex_value(i32(bytes_at(text, index + 1)))
+            if low < 0:
+                return .Err(DecodeError.InvalidCharacter(index + 1))
+            bytes[index / 2] = u8(high * 16 + low)
+            index = index + 2
+        .Ok(bytes)
+
+    # `count` bytes of xorshift64 from `seed`.
+    fn random_bytes(count: usize, seed: u64) -> List[u8]:
+        let mut out = UniqList::[u8]::filled(count, 0)
+        let state = seed * 2 + 1
+        for index in 0..count:
+            state = state ^ (state << 13)
+            state = state ^ (state >> 7)
+            state = state ^ (state << 17)
+            out[index] = u8(state >> 32)
+        out.into_list()
+
+    fn check_both(bytes: List[u8]) -> void:
+        text := hex_encode(bytes)
+        assert_equal(text, oracle_encode(bytes), reason="encode at ${bytes.len()}")
+        assert_equal(hex_decode(text), oracle_decode(text), reason="decode at ${bytes.len()}")
+        upper := text.upper()
+        assert_equal(hex_decode(upper), oracle_decode(upper), reason="uppercase at ${bytes.len()}")
+
+    it("both directions equal the byte loop at every length to 300 and at 1 MiB"):
+        for count in 0..301:
+            check_both(random_bytes(count, u64(count)))
+        check_both(random_bytes(1 << 20, 1))
+        let odd = hex_encode(random_bytes(40, 2))
+        odd = "${odd}a"
+        assert_equal(hex_decode(odd), oracle_decode(odd), reason="odd length")
+
+    it("decode reports the first bad character at every position of three steps"):
+        good := hex_encode(random_bytes(48, 3))
+        for at in 0..96:
+            for code in [0u8, 32, 47, 58, 64, 71, 96, 103, 127]:
+                let mut codes = good.to_utf8()
+                codes[at] = code
+                # A second bad character later never wins.
+                let mut twice = codes
+                twice[95] = 33
+                text := string_from_bytes(codes)
+                assert_equal(hex_decode(text), oracle_decode(text), reason="byte $code at $at")
+                later := string_from_bytes(twice)
+                assert_equal(hex_decode(later), oracle_decode(later), reason="first of two at $at")
