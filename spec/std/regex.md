@@ -6,6 +6,7 @@ This chapter defines `std.regex`, which `lib/std` writes in ordinary hd
 over the language tier:
 
 - `Regex`, a compiled pattern, and `Regex::new`, which compiles one;
+- `escape`, which quotes literal text for a pattern;
 - the pattern syntax, a subset of RE2's;
 - `is_match`, `find`, and `find_all`, which search a text in linear time;
 - `captures` and `captures_all`, which report the text of each group;
@@ -54,6 +55,33 @@ fn whole_number(line: string) -> bool:
         .Ok(pattern) => pattern.is_match(line)
         .Err(_) => false
 ```
+
+## Quoting Literal Text
+
+`escape` quotes text so its punctuation has no pattern meaning.
+
+```text
+use std.regex.{Regex, RegexError, escape}
+
+fn literal_pattern(text: string) -> Result[Regex, RegexError]:
+    Regex::new("^" + escape(text) + "$")
+```
+
+1. r[std-regex.escape.decl] `std.regex` declares `pub fn escape(text: string) -> string`.
+2. r[std-regex.escape.meta] `escape` prefixes a backslash to each occurrence of a character in this table.
+
+| Quoted characters |
+| --- |
+| `\` `.` `+` `*` `?` `(` `)` `\|` `[` `]` `{` `}` `^` `$` `#` `&` `-` `~` |
+
+3. r[std-regex.escape.other] Every other Unicode scalar value is unchanged, in its original order.
+4. r[std-regex.escape.empty] Escaping the empty string returns the empty string.
+5. r[std-regex.escape.literal] With default flags, `Regex::new("^" + escape(text) + "$")`, when successful, matches exactly `text`.
+6. r[std-regex.escape.cost] Escaping takes linear time in the input length and storage proportional to its output length.
+
+> **Why.** This is Rust's fixed quoting set, including punctuation that
+> has meaning inside character classes. Quoting does not change matching
+> flags or bypass the pattern-size rule.
 
 ## Pattern Syntax
 

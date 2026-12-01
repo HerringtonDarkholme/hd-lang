@@ -296,6 +296,7 @@ fn definitions(
         found[term] = rendered[begin]
     found
 
+# gap: #2527 — replace with std.regex.escape after the pinned stage0 contains it.
 fn escape_pattern(text: string) -> string:
     output := StringBuilder::new()
     special := ['.', '*', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\']

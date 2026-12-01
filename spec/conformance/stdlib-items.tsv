@@ -108,6 +108,7 @@ std.encoding.json.encode_pretty	std/json.md#encode-and-decode
 std.encoding.json.decode	std/json.md#encode-and-decode
 std.encoding.rename	std/serde.md#member-names
 std.cli	std/cli.md#declaring-arguments
+std.regex.escape	std/regex.md#quoting-literal-text
 std.regex.Regex	std/regex.md#compiling-a-pattern
 std.regex.Match	std/regex.md#searching
 std.regex.Captures	std/regex.md#captures
