@@ -76,7 +76,7 @@ jobs:
           package-manager-cache: false
       - uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.6
+          version: v0.0.7
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: release-${{ matrix.target }}
