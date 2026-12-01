@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: wasmtime release std
+# @helper: std/regex/impl Iterator[Match] for Matches.next
+# @helper: std/regex/impl Iterator[Captures] for CaptureMatches.next
+# @helper: std/regex/impl SearchCursor.next
+# expected: the stored VM is lent to advance and result extraction;
+# no owned VM-handle retain/release pair for each yielded match.
+use std.regex.{Match, Matches, Captures, CaptureMatches}
+
+fn next_match(matches: &mut Matches) -> Match?:
+    matches.next()
+
+fn next_capture(matches: &mut CaptureMatches) -> Captures?:
+    matches.next()

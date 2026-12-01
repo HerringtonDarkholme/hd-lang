@@ -345,25 +345,23 @@ impl SearchCursor:
         self.vm = .None
         self.finished = true
 
-    fn next(&mut self) -> (*mut Vm)?:
+    fn next(&mut self) -> bool:
         if self.finished:
-            return .None
+            return false
         # cost: initialize once, then perform only the next non-overlapping
         # search. No traversal or result storage for unconsumed matches.
-        vm := match self.vm:
-            .Some(vm) => vm
-            .None =>
-                first := self.regex.first_literal(self.text)
-                if first < 0:
-                    self.finished = true
-                    return .None
-                vm := self.regex.take(self.text, self.width, first)
-                self.vm = .Some(vm)
-                vm
-        if advance(vm):
-            return .Some(vm)
-        self.finish()
-        .None
+        if self.vm.is_none():
+            first := self.regex.first_literal(self.text)
+            if first < 0:
+                self.finished = true
+                return false
+            self.vm = .Some(self.regex.take(self.text, self.width, first))
+        found := match self.vm.as_mut():
+            .Some(vm) => advance(&mut *(*vm))
+            .None => false
+        if !found:
+            self.finish()
+        found
 
 impl Drop for SearchCursor:
     fn drop(&mut self) -> void:
@@ -375,8 +373,10 @@ pub struct Matches:
 
 impl Iterator[Match] for Matches:
     fn next(&mut self) -> Match?:
-        match self.cursor.next():
-            .Some(vm) => .Some(vm.whole())
+        if !self.cursor.next():
+            return .None
+        match self.cursor.vm.as_ref():
+            .Some(vm) => .Some((&*(*vm)).whole())
             .None => .None
 
 ## A lazy cursor over capture groups, in source order.
@@ -385,8 +385,10 @@ pub struct CaptureMatches:
 
 impl Iterator[Captures] for CaptureMatches:
     fn next(&mut self) -> Captures?:
-        match self.cursor.next():
-            .Some(vm) => .Some(vm.groups(self.cursor.regex.names))
+        if !self.cursor.next():
+            return .None
+        match self.cursor.vm.as_ref():
+            .Some(vm) => .Some((&*(*vm)).groups(self.cursor.regex.names))
             .None => .None
 
 ## A lazy cursor over the pieces between non-overlapping matches.
