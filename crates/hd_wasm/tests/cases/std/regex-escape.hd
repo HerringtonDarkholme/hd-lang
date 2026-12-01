@@ -1,0 +1,7 @@
+# @dump: wat
+# @build: dev | release
+# @helpers: std/regex/escape std/regex/is_meta_character
+use std.regex.escape
+
+fn literal(text: string) -> string:
+    escape(text)
