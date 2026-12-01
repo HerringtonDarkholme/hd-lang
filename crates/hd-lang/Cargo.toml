@@ -7,17 +7,23 @@ rust-version.workspace = true
 repository.workspace = true
 homepage.workspace = true
 include.workspace = true
-description = "Installation notice: get the hd compiler from GitHub Releases or setup-hd; this crate has no executable"
+description = "The hd programming language: the `hd` command, with its compiler, test runner, formatter and REPL; installs std's readable sources to ~/.hd"
 readme = "../../README.md"
 keywords = ["language", "compiler", "wasm", "effects"]
 categories = ["compilers", "command-line-utilities"]
 
-# Keep the old registry name as a notice, with no executable or compiler deps.
-publish = true
+# `cargo install hd-lang` builds this binary. A separate crate from
+# `hd_command`, which has the code, because `cargo install` takes a crate's
+# default features: here they are the shipped set (`dist`, so Wasmtime in
+# process), while `hd_command`'s stay Wasmtime-free for developer builds.
+[[bin]]
+name = "hd"
+path = "src/main.rs"
 
-[lib]
-test = false
-doctest = false
+[dependencies]
+hd_command = { workspace = true, features = ["dist"] }
+# Only for `build.rs`: a published hd_driver passes its std tree as `DEP_HD_STD_*`.
+hd_driver = { workspace = true }
 
 [lints]
 workspace = true

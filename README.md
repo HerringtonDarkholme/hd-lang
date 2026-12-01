@@ -178,9 +178,10 @@ downloads a release, checks it against `SHA256SUMS` and puts `hd` on `PATH`:
 - run: hd test
 ```
 
-**Cargo installation is retired.** New `hd-lang` crate versions contain only
-a retirement notice; install the complete SDK from a release or use setup-hd.
-Previously published versions remain available.
+**With Cargo,** `cargo install hd-lang` builds the same `hd` from
+[crates.io](https://crates.io/crates/hd-lang) into `~/.cargo/bin`. It needs Rust
+1.97 or newer ([rustup](https://rustup.rs)). The build writes std's readable
+source to `~/.hd/std/<hash>/`; set `HD_HOME` to put it elsewhere.
 
 **From a checkout,** you also need Node.js 26.13.1 (pinned in `.node-version`),
 which embeds the Node host during the build:

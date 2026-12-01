@@ -601,19 +601,59 @@ jobs:
           path: target/ci-resources
           if-no-files-found: ignore
 
-  # The old registry name is a notice-only library. Actual compiler installs
-  # are the release archives, tested after native packaging.
+  # `cargo install hd-lang` builds the published packages, and a package
+  # holds only its own directory (crates/README.md, "Publishing"). The dry
+  # run packages every published crate, `cargo install`s hd-lang against the
+  # others' packages, and runs the installed `hd` with no Node on PATH, so a
+  # crate that starts to read outside its directory fails here, not at the
+  # next release. It also checks the std tree in HD_HOME and that a checkout
+  # build writes none.
   package:
-    name: Registry retirement notice
+    name: Crate packages
     needs: dedupe
     if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 45
     steps:
       - name: Check out
         uses: actions/checkout@v5
-      - name: Verify the notice package
-        run: cargo package --locked -p hd-lang
+
+      # Stages the Node host as plain JavaScript (scripts/ship-host.ts).
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      # No Rust cache: the script builds from nothing in its own cargo home,
+      # because cargo would reuse an earlier run's packages of the same
+      # version (scripts/publish-crates.ts, `cargoHome`). sccache is safe
+      # there: it keys each compile by its inputs' contents, and the cargo
+      # home's path is the same every run.
+      - name: Set up sccache
+        uses: mozilla-actions/sccache-action@v0.0.9
+
+      # Use it only once its server is up: on Windows it once timed out
+      # starting, and then every compile failed (run 45182764260).
+      - name: Use sccache
+        shell: bash
+        # Only main writes objects: a branch's objects serve that branch alone
+        # and pushed the cache past 10 GB (4.4 GB of 10.7 GB, 2026-11-29),
+        # evicting main's, so a branch build compiled twice as long.
+        env:
+          SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/main' && 'READ_WRITE' || 'READ_ONLY' }}
+        run: |
+          export SCCACHE_GHA_ENABLED=true
+          if sccache --start-server; then
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+            echo "SCCACHE_GHA_RW_MODE=$SCCACHE_GHA_RW_MODE" >> "$GITHUB_ENV"
+            echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          else
+            echo "::warning::sccache did not start; building without it"
+          fi
+
+      - name: Package and verify the crates
+        run: node scripts/publish-crates.ts
 
   # Whether this commit runs the Windows and macOS jobs. They run on host code here,
   # and on everything twice a day, so a compiler or std change that breaks only on

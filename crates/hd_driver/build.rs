@@ -28,7 +28,17 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(),
 
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
-    let root = Path::new(&manifest).join("../../lib/std");
+    // A published package cannot read outside its own directory, so
+    // `scripts/publish-crates.ts` copies `lib/std` into it as `std/`. That
+    // copy is also what tells a package from a checkout: the script stages
+    // outside the source tree, so a checkout never has one.
+    let staged = Path::new(&manifest).join("std");
+    let published = staged.is_dir();
+    let root = if published {
+        staged
+    } else {
+        Path::new(&manifest).join("../../lib/std")
+    };
     let root = root.canonicalize().unwrap_or(root);
     println!("cargo::rerun-if-changed={}", root.display());
     let mut files = Vec::new();
@@ -129,7 +139,16 @@ fn main() {
         eprintln!("cannot write std identities: {error}");
         std::process::exit(1);
     });
-    let id = build_id(&manifest);
+    let id = if published {
+        // Only a published build installs std (crates/hd-lang/build.rs reads
+        // these as `DEP_HD_STD_*`); a checkout's builds never write outside it.
+        println!("cargo::metadata=root={}", root.display());
+        println!("cargo::metadata=manifest={}", native_path.display());
+        println!("cargo::metadata=hash={:032x}", native_hash.0);
+        published_build_id()
+    } else {
+        build_id(&manifest)
+    };
     println!("cargo::rustc-env=HD_BUILD_ID={id:016x}");
 }
 
@@ -169,6 +188,22 @@ fn build_id(manifest: &str) -> u64 {
     }
     // Entry glue is compiler code now held in an included HD source file.
     // Its changes must invalidate checked/link entries just as Rust changes do.
+    fnv(&mut h, include_bytes!("src/rt_entry.hd").iter().copied());
+    h
+}
+
+/// A published package's build id: its version. The sibling directories of a
+/// package in cargo's registry are every other crate on the machine, so the
+/// source hash of [`build_id`] has nothing to read there. The version names
+/// the same thing, because the compiler crates require each other by exact
+/// version (the root manifest's `[workspace.dependencies]`) and a published
+/// version's sources never change. rustc keys its incremental cache the same
+/// way, by the compiler's version string.
+fn published_build_id() -> u64 {
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let mut h = FNV_START;
+    fnv(&mut h, b"published ".iter().copied().chain(version.bytes()));
+    // Entry glue is compiler code, as in `build_id`.
     fnv(&mut h, include_bytes!("src/rt_entry.hd").iter().copied());
     h
 }

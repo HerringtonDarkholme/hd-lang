@@ -3,14 +3,13 @@ members = ["crates/hd_base", "crates/hd_intern", "crates/hd_diag", "crates/hd_sy
 # wasmtime and cranelift are most of a cold build, so plain `cargo build`,
 # `cargo test` and `cargo clippy` leave `hd_run_wasmtime` out. `--workspace`
 # or `--features wasmtime` brings it in (see crates/README.md, "Wasmtime Engine").
-# The retired registry entry point is a notice-only library, outside
-# ordinary compiler builds. Release archives and setup-hd install the compiler.
+# `hd-lang`, the crate `cargo install hd-lang` builds, turns Wasmtime on, so
+# it is left out too (crates/README.md, "Publishing").
 default-members = ["crates/hd_base", "crates/hd_intern", "crates/hd_diag", "crates/hd_syntax", "crates/hd_fmt", "crates/hd_project", "crates/hd_types", "crates/hd_resolve", "crates/hd_tir", "crates/hd_structure", "crates/hd_check", "crates/hd_lint", "crates/hd_mono", "crates/hd_opt", "crates/hd_host_abi", "crates/hd_layout", "crates/hd_wasm", "crates/hd_run", "crates/hd_sched", "crates/hd_cache", "crates/hd_deps", "crates/hd_driver", "crates/hd_doc", "crates/hd_web", "crates/hd_wat", "crates/hd_testkit", "crates/hd_command"]
 resolver = "2"
 
 [workspace.package]
-publish = false
-# One compiler source revision; only the hd-lang retirement notice is published.
+# One version for every published crate (crates/README.md, "Publishing").
 version = "0.0.6"
 edition = "2024"
 license = "MIT"
@@ -21,8 +20,10 @@ homepage = "https://herringtondarkholme.github.io/hd-lang/"
 # baselines or design notes. Paths are relative to each crate.
 include = ["/src/**", "/build.rs", "/README.md"]
 
-# Internal compiler crates share one exact source revision. They are not
-# published: distributions contain a native compiler and its std source tree.
+# The crates `hd-lang` is built from, which crates.io needs by version as
+# well as by path. The pins are exact, as Wasmtime's are between its own
+# crates: one version then names one set of compiler sources, which is what
+# a published build's id records (crates/hd_driver/build.rs).
 [workspace.dependencies]
 hd_base = { path = "crates/hd_base", version = "=0.0.6" }
 hd_intern = { path = "crates/hd_intern", version = "=0.0.6" }

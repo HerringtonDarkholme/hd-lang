@@ -30,17 +30,23 @@ pub struct StdSources(Arc<Inner>);
 impl StdSources {
     /// Reads a build-generated manifest. Its identity must match the compiler;
     /// installation verifies the archive containing the manifest and files.
+    /// `remedy` tells the user how this installation is repaired.
     /// cost: O(manifest bytes + path bytes + file count), no source reads.
-    pub fn open(root: &Path, manifest: &Path, expected: Hash128) -> Result<Self, String> {
+    pub fn open(
+        root: &Path,
+        manifest: &Path,
+        expected: Hash128,
+        remedy: &str,
+    ) -> Result<Self, String> {
         if !root.is_dir() {
             return Err(format!(
-                "std source directory {} is missing; install a complete hd release or set HD_STD",
+                "std source directory {} is missing; {remedy}",
                 root.display()
             ));
         }
         let bytes = std::fs::read(manifest).map_err(|error| {
             format!(
-                "cannot read std manifest {}: {error}; install a complete hd release or set HD_STD",
+                "cannot read std manifest {}: {error}; {remedy}",
                 manifest.display()
             )
         })?;
@@ -48,7 +54,7 @@ impl StdSources {
             .map_err(|error| format!("invalid std manifest {}: {error}", manifest.display()))?;
         if decoded.hash != expected {
             return Err(format!(
-                "std manifest {} does not match this compiler (expected {:032x}, found {:032x}); install its matching std source tree",
+                "std manifest {} does not match this compiler (expected {:032x}, found {:032x}); {remedy}",
                 manifest.display(),
                 expected.0,
                 decoded.hash.0
@@ -177,7 +183,7 @@ mod tests {
             hash
         }
         fn open(&self, hash: Hash128) -> Result<StdSources, String> {
-            StdSources::open(&self.0, &self.0.join(MANIFEST), hash)
+            StdSources::open(&self.0, &self.0.join(MANIFEST), hash, "reinstall")
         }
     }
     impl Drop for Fixture {

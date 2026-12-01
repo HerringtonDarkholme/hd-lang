@@ -1,13 +1,12 @@
 [package]
 name = "hd_deps"
 version.workspace = true
-publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Dependency fetching: version selection, git, the version cache, tree hashes and hd.sum (hd compiler internals, no stable API; use the native release archive)"
+description = "Dependency fetching: version selection, git, the version cache, tree hashes and hd.sum (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dependencies]
 hd_base = { workspace = true }

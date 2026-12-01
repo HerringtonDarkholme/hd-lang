@@ -326,24 +326,6 @@ export async function publish(): Promise<void> {
   );
 }
 
-/** Retire the old crates.io entry point without publishing compiler crates. */
-export async function publishRegistryNotice(): Promise<void> {
-  const version = manifestVersion(readFileSync("Cargo.toml", "utf8"));
-  const response = await fetch(`https://crates.io/api/v1/crates/hd-lang/${version}`, {
-    headers: { "User-Agent": "hd-lang-release (https://github.com/HerringtonDarkholme/hd-lang)" },
-    signal: AbortSignal.timeout(20_000),
-  });
-  await response.body?.cancel();
-  if (response.ok) {
-    console.log(`hd-lang ${version} is already published; existing versions stay untouched.`);
-    return;
-  }
-  if (response.status !== 404) {
-    throw new Error(`crates.io version lookup: HTTP ${response.status}`);
-  }
-  command("cargo", ["publish", "--locked", "-p", "hd-lang"], 15 * 60_000);
-}
-
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   switch (process.argv[2]) {
     case "gate":
@@ -364,12 +346,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     case "publish":
       await publish();
       break;
-    case "registry-notice":
-      await publishRegistryNotice();
-      break;
     default:
       throw new Error(
-        "usage: release-workflow.ts gate|pack TARGET|smoke-native BUILD_JSON|publish|registry-notice",
+        "usage: release-workflow.ts gate|pack TARGET|smoke-native BUILD_JSON|publish",
       );
   }
 }

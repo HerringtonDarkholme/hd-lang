@@ -1,8 +1,9 @@
 # Tagged binaries only; no nightly or scheduled build.
 # Runner cost: expect ~100-150 native build minutes (five cold dist builds),
-# plus archive smoke checks and notice publication. Hard budgets:
-# gate 5 + 5*60 builds + publication 15 + optional registry notice 20
-# = 340 runner-minutes/run. Compiler libraries are not published.
+# plus archive smoke checks and ~30 for package verification. Hard budgets:
+# gate 5 + 5*60 builds + publication 15 + optional registry upload 360
+# = 680 runner-minutes/run. Registry's first publication can wait for
+# crates.io's new-name rate limit.
 name: Release
 
 on:
@@ -129,7 +130,7 @@ jobs:
     needs: [gate, publish]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 360
     env:
       CARGO_BUILD_JOBS: 2
       CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
@@ -144,7 +145,8 @@ jobs:
       - name: Skip publishing until the owner adds the registry token
         if: env.CARGO_REGISTRY_TOKEN == ''
         run: echo "::notice::CARGO_REGISTRY_TOKEN is absent; crates.io publishing skipped. The owner adds this repository secret."
-      - name: Publish the retired registry entry point, skipping existing versions
+      # --publish packages, installs and checks every crate before any upload.
+      - name: Verify and publish packages, skipping existing versions
         if: env.CARGO_REGISTRY_TOKEN != ''
-        timeout-minutes: 15
-        run: node scripts/release-workflow.ts registry-notice
+        timeout-minutes: 330
+        run: node scripts/publish-crates.ts --publish

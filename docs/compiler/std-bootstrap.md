@@ -6,7 +6,9 @@ Status: describes external std sources; the code and the spec win.
 No compiler binary embeds `lib/std`. Native distributions ship the original
 plain source tree, documentation and tests beside `hd`, plus a matching
 `hd-std.manifest`. `HD_STD` overrides that directory; development builds use
-the checkout and generated manifest.
+the checkout and generated manifest. `cargo install hd-lang` copies the same
+tree and manifest to `$HD_HOME/std/<hash>/` (`~/.hd` by default) at build
+time; that `hd` reads it when `HD_STD` is unset and no `lib/std` sits beside it.
 
 The native manifest stores precomputed content hashes and the existing
 lexical `FileSkim` facts. Loading decodes it without rehashing source files;
