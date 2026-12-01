@@ -1539,19 +1539,17 @@ impl<'a> AllocationOrigins<'a> {
             effect_places::work(1);
             let [a, w] = b.data[i];
             let p = b.view(a);
-            match (b.tags[i], p.local()) {
-                (Tag::Store, Some(l)) if p.whole() => {
-                    unshared[l as usize] &= Ref(w)
-                        .as_inst()
-                        .is_some_and(|v| b.tags[v.0 as usize] == Tag::NewList);
-                }
-                (Tag::Ref, Some(l)) if p.whole() => refs[i] = l,
+            let whole = p.local().filter(|_| p.whole()).map_or(NONE, |l| l);
+            if b.tags[i] == Tag::Store && whole != NONE {
+                unshared[whole as usize] &= Ref(w)
+                    .as_inst()
+                    .is_some_and(|v| b.tags[v.0 as usize] == Tag::NewList);
+            } else if b.tags[i] == Tag::Ref {
+                refs[i] = whole;
+            } else if b.tags[i] == Tag::Coerce && refs.get(a as usize).is_some_and(|&l| l != NONE) {
                 // A coercion of such a reference is that reference again.
-                (Tag::Coerce, _) if refs.get(a as usize).is_some_and(|&l| l != NONE) => {
-                    refs[i] = refs[a as usize];
-                    continue;
-                }
-                _ => {}
+                refs[i] = refs[a as usize];
+                continue;
             }
             let memory = (b.tags[i] == Tag::Call)
                 .then(|| Callee::from_words(b.record(a)))
