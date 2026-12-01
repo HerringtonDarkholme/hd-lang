@@ -8,7 +8,7 @@ use std.encoding.{Serialize, skip_none}
 use std.fs.{FsRead, read_text}
 use std.path.Path
 use std.path.posix
-use std.regex.Regex
+use std.regex.{Regex, escape}
 use std.text.{StringBuilder, r}
 
 @derive(Serialize, Eq, Debug)
@@ -296,16 +296,6 @@ fn definitions(
         found[term] = rendered[begin]
     found
 
-# Kept until the stage0 pin includes std.regex.escape (RELEASING.md, "Moving the stage0 pin").
-fn escape_pattern(text: string) -> string:
-    output := StringBuilder::new()
-    special := ['.', '*', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\']
-    for character in text.chars():
-        if special.contains(&character):
-            output.push("\\")
-        output.push_char(character)
-    output.build()
-
 fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], ToolError]:
     sections := sections(chapter, patterns)
     directory := string(posix.parent(Path(chapter.name)).unwrap_or(Path(".")))
@@ -359,7 +349,7 @@ fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], To
         let opens = false
         for key in term_keys(title):
             expression := pattern(
-                "(?i)^(?:an?|the)\\s+(?:\\*\\*)?${escape_pattern(key)}(?:\\*\\*)?\\s+(?:is (?:an?|the|one|any)(?:$|[^A-Za-z0-9_])|are(?:$|[^A-Za-z0-9_]))",
+                "(?i)^(?:an?|the)\\s+(?:\\*\\*)?${escape(key)}(?:\\*\\*)?\\s+(?:is (?:an?|the|one|any)(?:$|[^A-Za-z0-9_])|are(?:$|[^A-Za-z0-9_]))",
             )?
             if expression.is_match(patterns.leading.replace(sentence, "")):
                 opens = true

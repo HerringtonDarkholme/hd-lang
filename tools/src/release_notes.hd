@@ -53,12 +53,14 @@ impl Patterns:
         .Err(.Host("Cargo.toml has no workspace.package.version"))
 
     fn sections(&self, manifest: string) -> List[(string, string)]:
-        starts := self.heading.find_all(manifest)
+        let mut starts = self.heading.find_all(manifest).peekable()
         let mut result: List[(string, string)] = []
         # cost: each section is sliced once, without copying its text.
-        for index in 0..starts.len():
-            start := starts[index].start
-            end := if index + 1 < starts.len(): starts[index + 1].start else: manifest.len()
+        while true:
+            let .Some(found) = starts.next() else:
+                break
+            start := found.start
+            end := starts.peek().map(fn(found): found.start).unwrap_or(manifest.len())
             section := manifest.slice(start, end)
             let .Some(line_end) = section.find("\n") else:
                 result.push((section, ""))

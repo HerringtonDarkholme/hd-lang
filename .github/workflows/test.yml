@@ -101,7 +101,7 @@ jobs:
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.6
+          version: v0.0.7
 
       # hd_command's build script strips the Node host.
       - name: Set up Node
@@ -228,7 +228,7 @@ jobs:
       - name: Set up stage0 hd for repository tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.6
+          version: v0.0.7
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v4
@@ -575,7 +575,7 @@ jobs:
         if: matrix.shard == 'cli and host'
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.6
+          version: v0.0.7
 
       - name: Fetch the build
         uses: actions/download-artifact@v4
@@ -759,7 +759,7 @@ jobs:
       - name: Set up hd tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.6
+          version: v0.0.7
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2

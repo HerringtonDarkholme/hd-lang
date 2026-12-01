@@ -62,11 +62,12 @@ impl Patterns:
 
     pub fn named_codes(&self, text: string, known: Map[string, bool]) -> List[string]:
         self.code.captures_all(text)
-            .map(fn(found): group(*found, 1))
+            .map(fn(found): group(found, 1))
             .filter(fn(code): known.contains_key(*code))
+            .collect()
 
     pub fn error_codes(&self, text: string) -> List[string]:
-        self.error_code.captures_all(text).map(fn(found): group(*found, 1))
+        self.error_code.captures_all(text).map(fn(found): group(found, 1)).collect()
 
     pub fn is_error(&self, text: string) -> bool:
         self.error.is_match(text)
