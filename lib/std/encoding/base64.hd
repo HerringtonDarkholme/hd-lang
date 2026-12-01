@@ -1,6 +1,26 @@
 # std.encoding.base64: bytes as base64 text (spec/std/encoding.md#base64).
+#
+# Both directions run over `std.simd` once the input is a vector long,
+# with the algorithm of Muła and Lemire, "Faster Base64 Encoding and
+# Decoding Using AVX2 Instructions" (ACM TWEB 12(3), 2018), on 128-bit
+# vectors: encode spreads 12 bytes over 16 lanes with one swizzle, cuts
+# the 6-bit fields with masks, shifts and one 16-bit multiply (the paper's
+# `mulhi` has no SIMD128 instruction, so its half is two shifts), and
+# turns each field into its symbol by adding one `lookup16` offset;
+# decode checks 16 symbols with two nibble `lookup16`s whose bit sets
+# meet only for a bad byte, adds a `lookup16` offset by the high nibble,
+# and packs the fields with a shift and `dot_pairs` (the paper's
+# `maddubs` and `madd`). The URL alphabet gets its own tables. A block
+# with a bad byte, the tail and the padding run the byte loop, so errors
+# and padding are the byte loop's. Inputs under one vector run the byte
+# loop alone: the `List` to `UniqList` copy that SIMD memory needs would
+# cost more than it saves. cost: one copy of the input to encode, one of
+# the output to decode, plus O(n / 12) vector steps.
+use std.collections.UniqList
+use std.meta.inline
 use std.encoding.codec.{DecodeError, zeroes}
-use std.rt.{bytes_len, bytes_at, string_from_bytes}
+use std.rt.{ByteBuffer, bytes_len, bytes_at}
+use std.simd.{Simd, lookup16}
 
 # The four base64 encodings of RFC 4648 sections 4 and 5, after Go's
 # `base64.Encoding` values (r-std-encoding.base64.variants).
@@ -16,7 +36,7 @@ pub enum Base64:
     UrlNoPad
 
 impl Base64:
-    # One exact-size buffer of ASCII codes, which `string_from_bytes` turns
+    # One exact-size buffer of ASCII codes, which `take_text` turns
     # into the text without a second UTF-8 check
     # (r-std-encoding.base64.encode.groups).
     ## The bytes as text in this encoding.
@@ -28,9 +48,14 @@ impl Base64:
         let length: usize = whole * 4
         if rest != 0:
             length = length + (if self.padded(): 4 else: rest + 1)
-        let mut codes: List[u8] = zeroes(length)
-        let index: usize = 0
-        let at: usize = 0
+        let mut codes = UniqList::[u8]::filled(length, 0)
+        let steps: usize = 0
+        # 16 bytes, one vector, is the cutoff: a tuning constant (bench,
+        # SIMD stage 5), not a limit.
+        if size >= 16:
+            steps = self.encode_vectors(bytes, &mut codes)
+        let index = steps * 12
+        let at = steps * 16
         while index + 3 <= size:
             group := (
                 (i32(bytes[index]) << 16)
@@ -57,7 +82,43 @@ impl Base64:
             codes[at + 2] = self.symbol((group >> 6) & 63)
             if self.padded():
                 codes[at + 3] = 61
-        string_from_bytes(codes)
+        # Every written byte is an ASCII symbol.
+        codes.take_text()
+
+    # Whole steps of 12 bytes to 16 symbols from the start, each reading 16
+    # bytes; the count of steps taken.
+    @inline(.Never)
+    fn encode_vectors(self, bytes: List[u8], codes: &mut UniqList[u8]) -> usize:
+        size := bytes.len()
+        input := UniqList::from_list(bytes)
+        # Bytes 1, 0, 2, 1 of each 3-byte group, in a 32-bit lane each.
+        spread := Simd::[u64, 2]::from_fn(fn(i):
+            (if i == 0: 0x0405030401020001 else: 0x0a0b090a07080607)
+        )
+            .bitcast::[u8, 16]()
+        times := Simd::[u16, 8]::from_fn(fn(i):
+            u16(if i % 2 == 0: 16 else: 256)
+        )
+        offsets := self.symbol_offsets()
+        let index: usize = 0
+        let at: usize = 0
+        while size - index >= 16:
+            word := Simd::[u8, 16]::load(&input, index).swizzle_dyn(spread).bitcast::[u32, 4]()
+            # Fields 1 and 3 by a multiply per 16-bit half, 0 and 2 by
+            # shifts: each lands in its own byte.
+            left := (word & Simd::[u32, 4]::splat(0x003f03f0)).bitcast::[u16, 8]() * times
+            right := (
+                ((word & Simd::[u32, 4]::splat(0x0000fc00)) >> 10)
+                | ((word & Simd::[u32, 4]::splat(0x0fc00000)) >> 6)
+            )
+            field := (left.bitcast::[u32, 4]() | right).bitcast::[u8, 16]()
+            # 0..25 to class 13, 26..51 to 0, 52..63 to 1..12.
+            class := field.simd_lt(Simd::[u8, 16]::splat(26))
+                .select(Simd::[u8, 16]::splat(13), field.saturating_sub(Simd::[u8, 16]::splat(51)))
+            (field + lookup16(offsets, class)).store(codes, at)
+            index = index + 12
+            at = at + 16
+        index / 12
 
     # Canonical text only: the length is checked first, then the characters
     # from the left, then the pad bits (r-std-encoding.base64.decode.order).
@@ -65,7 +126,23 @@ impl Base64:
     # buffer of exactly the decoded size.
     ## Reads text in this encoding into bytes, or returns the first error.
     ## See [std-encoding.base64.decode](../../../spec/std/encoding.md#r-std-encoding.base64.decode).
+    @inline(.Always)
     pub fn decode(self, text: string) -> Result[List[u8], DecodeError]:
+        # 24 symbols, at least 16 bytes out, room for one step's 16-byte
+        # store: the cutoff, a tuning constant (bench, SIMD stage 5).
+        if bytes_len(text) < 24: self.decode_short(text) else: self.decode_vectors(text)
+
+    # The byte loop alone.
+    fn decode_short(self, text: string) -> Result[List[u8], DecodeError]:
+        end := self.symbols_end(text)?
+        let mut bytes: List[u8] = zeroes(end * 6 / 8)
+        match self.decode_bytes(text, end, 0, 0, &mut bytes):
+            .Some(error) => .Err(error)
+            .None => .Ok(bytes)
+
+    # Where the symbols end, before the padding; the length's error first.
+    @inline(.Always)
+    fn symbols_end(self, text: string) -> Result[usize, DecodeError]:
         size := bytes_len(text)
         let end: usize = size
         if self.padded():
@@ -76,18 +153,78 @@ impl Base64:
                 end = if bytes_at(text, size - 2) == 61: size - 2 else: size - 1
         else if size % 4 == 1:
             return .Err(DecodeError.InvalidLength(size))
-        let mut bytes: List[u8] = zeroes(end * 6 / 8)
+        .Ok(end)
+
+    # Whole 16-symbol steps from the start, each writing 12 bytes, while the
+    # output has room for a 16-byte store, stopping before a step with a bad
+    # byte; then the byte loop from there.
+    fn decode_vectors(self, text: string) -> Result[List[u8], DecodeError]:
+        end := self.symbols_end(text)?
+        out_size := end * 6 / 8
+        let mut room = UniqList::[u8]::filled(out_size, 0)
+        low_bad := self.low_nibble_classes()
+        # Per high nibble, its class bit: 0x01 for 0x2_, 0x02 for 0x3_, 0x04
+        # for 0x4_ and 0x6_, 0x08 for 0x5_, 0x20 for 0x7_, else 0x10.
+        high_bad := Simd::[u64, 2]::from_fn(fn(i):
+            (if i == 0: 0x2004080402011010 else: 0x1010101010101010)
+        )
+            .bitcast::[u8, 16]()
+        offsets := self.value_offsets()
+        last := Simd::[u8, 16]::splat(if self.is_url(): 95 else: 47)
+        last_move := Simd::[u8, 16]::splat(if self.is_url(): 252 else: 255)
+        weights := Simd::[i16, 8]::from_fn(fn(i):
+            i16(if i % 2 == 0: 4096 else: 1)
+        )
+        # Bytes 2, 1, 0 of each 32-bit group, in order; the last four lanes
+        # are past the step's 12 bytes, which the next step writes over.
+        order := Simd::[u64, 2]::from_fn(fn(i):
+            (if i == 0: 0x090a040506000102 else: 0xffffffff0c0d0e08)
+        )
+            .bitcast::[u8, 16]()
+        let from: usize = 0
+        let to: usize = 0
+        while end - from >= 16 && out_size - to >= 16:
+            code := Simd::[u8, 16]::load_str(text, from)
+            high := code >> 4
+            bad := lookup16(low_bad, code & Simd::[u8, 16]::splat(15)) & lookup16(high_bad, high)
+            if bad.simd_ne(Simd::[u8, 16]::splat(0)).any():
+                break
+            moved := high + code.simd_eq(last).select(last_move, Simd::[u8, 16]::splat(0))
+            pair := (code + lookup16(offsets, moved)).bitcast::[u16, 8]()
+            # Each 16-bit pair `a | b << 8` to `a << 6 | b`, then each pair
+            # of those to `ab << 12 | cd`: three bytes, low byte last.
+            field := ((pair << 6) & Simd::[u16, 8]::splat(0x0fc0)) | (pair >> 8)
+            group := field.bitcast::[i16, 8]().dot_pairs(weights)
+            group.bitcast::[u8, 16]().swizzle_dyn(order).store(&mut room, to)
+            from = from + 16
+            to = to + 12
+        let mut bytes = room.into_list()
+        match self.decode_bytes(text, end, from, to, &mut bytes):
+            .Some(error) => .Err(error)
+            .None => .Ok(bytes)
+
+    # The byte loop over the symbols from `from` to `end`, which starts a
+    # 4-symbol unit, writing `bytes` from `from_at`; the first error, if any.
+    @inline(.Always)
+    fn decode_bytes(
+        self,
+        text: string,
+        end: usize,
+        from: usize,
+        from_at: usize,
+        bytes: &mut List[u8],
+    ) -> DecodeError?:
         let buffer: i32 = 0
         let bits: u32 = 0
-        let index: usize = 0
-        let at: usize = 0
+        let index = from
+        let at = from_at
         while index < end:
             code := bytes_at(text, index)
             if code == 61:
-                return .Err(DecodeError.InvalidPadding(index))
+                return .Some(DecodeError.InvalidPadding(index))
             value := self.value(code)
             if value < 0:
-                return .Err(DecodeError.InvalidCharacter(index))
+                return .Some(DecodeError.InvalidCharacter(index))
             buffer = (buffer << 6) | value
             bits = bits + 6
             if bits >= 8:
@@ -98,8 +235,99 @@ impl Base64:
             index = index + 1
         # The bits left over are the pad bits, which must be zero.
         if buffer != 0:
-            return .Err(DecodeError.InvalidPadding(end - 1))
-        .Ok(bytes)
+            return .Some(DecodeError.InvalidPadding(end - 1))
+        .None
+
+    # The tables below are vector constants, 16 bytes in two little-endian
+    # words. The offset that turns a 6-bit field's class into its symbol:
+    # class 0 is `a`-`z` (+71), 1 to 10 `0`-`9` (-4), 11 and 12 the last two
+    # symbols, 13 `A`-`Z` (+65).
+    fn symbol_offsets(self) -> Simd[u8, 16]:
+        if self.is_url():
+            Simd::[u64, 2]::from_fn(fn(i):
+                (if i == 0: 0xfcfcfcfcfcfcfc47 else: 0x00004120effcfcfc)
+            )
+                .bitcast::[u8, 16]()
+        else:
+            Simd::[u64, 2]::from_fn(fn(i):
+                (if i == 0: 0xfcfcfcfcfcfcfc47 else: 0x000041f0edfcfcfc)
+            )
+                .bitcast::[u8, 16]()
+
+    # Per low nibble, the high-nibble class bits that make a bad byte: as in
+    # the paper for 0 to 10; then 0x3b where no symbol is good, 0x3a where
+    # `+` or `/` (standard) or `-` (URL) is, 0x33 where URL's `_` is.
+    fn low_nibble_classes(self) -> Simd[u8, 16]:
+        if self.is_url():
+            Simd::[u8, 16]::from_fn(fn(i):
+                u8(
+                    if i == 0:
+                        0x15
+                    else if i <= 9:
+                        0x11
+                    else if i == 10:
+                        0x13
+                    else if i == 13:
+                        0x3a
+                    else if i == 15:
+                        0x33
+                    else:
+                        0x3b
+                )
+            )
+        else:
+            Simd::[u8, 16]::from_fn(fn(i):
+                u8(
+                    if i == 0:
+                        0x15
+                    else if i <= 9:
+                        0x11
+                    else if i == 10:
+                        0x13
+                    else if i == 11 || i == 15:
+                        0x3a
+                    else:
+                        0x3b
+                )
+            )
+
+    # Per high nibble, the offset from a good symbol to its value; the 63
+    # symbol moves to index 1 first.
+    fn value_offsets(self) -> Simd[u8, 16]:
+        if self.is_url():
+            Simd::[u8, 16]::from_fn(fn(i):
+                u8(
+                    if i == 1:
+                        224
+                    else if i == 2:
+                        17
+                    else if i == 3:
+                        4
+                    else if i == 4 || i == 5:
+                        191
+                    else if i == 6 || i == 7:
+                        185
+                    else:
+                        0
+                )
+            )
+        else:
+            Simd::[u8, 16]::from_fn(fn(i):
+                u8(
+                    if i == 1:
+                        16
+                    else if i == 2:
+                        19
+                    else if i == 3:
+                        4
+                    else if i == 4 || i == 5:
+                        191
+                    else if i == 6 || i == 7:
+                        185
+                    else:
+                        0
+                )
+            )
 
     fn padded(self) -> bool:
         match self:
@@ -140,3 +368,144 @@ impl Base64:
             63
         else:
             -1
+
+tests:
+    use std.format.debug
+    use std.rt.string_from_bytes
+
+    # The byte loops of `encode` and `decode` before SIMD stage 5, kept as
+    # the oracle.
+    fn oracle_encode(encoding: Base64, bytes: List[u8]) -> string:
+        size := bytes.len()
+        whole := size / 3
+        rest := size - whole * 3
+        let length: usize = whole * 4
+        if rest != 0:
+            length = length + (if encoding.padded(): 4 else: rest + 1)
+        let mut codes: List[u8] = zeroes(length)
+        let index: usize = 0
+        let at: usize = 0
+        while index + 3 <= size:
+            group := (
+                (i32(bytes[index]) << 16)
+                | (i32(bytes[index + 1]) << 8)
+                | i32(bytes[index + 2])
+            )
+            codes[at] = encoding.symbol(group >> 18)
+            codes[at + 1] = encoding.symbol((group >> 12) & 63)
+            codes[at + 2] = encoding.symbol((group >> 6) & 63)
+            codes[at + 3] = encoding.symbol(group & 63)
+            index = index + 3
+            at = at + 4
+        if rest == 1:
+            group := i32(bytes[index]) << 16
+            codes[at] = encoding.symbol(group >> 18)
+            codes[at + 1] = encoding.symbol((group >> 12) & 63)
+            if encoding.padded():
+                codes[at + 2] = 61
+                codes[at + 3] = 61
+        else if rest == 2:
+            group := (i32(bytes[index]) << 16) | (i32(bytes[index + 1]) << 8)
+            codes[at] = encoding.symbol(group >> 18)
+            codes[at + 1] = encoding.symbol((group >> 12) & 63)
+            codes[at + 2] = encoding.symbol((group >> 6) & 63)
+            if encoding.padded():
+                codes[at + 3] = 61
+        string_from_bytes(codes)
+
+    fn oracle_decode(encoding: Base64, text: string) -> Result[List[u8], DecodeError]:
+        size := bytes_len(text)
+        let end: usize = size
+        if encoding.padded():
+            if size % 4 != 0:
+                return .Err(DecodeError.InvalidLength(size))
+            if size > 0 && bytes_at(text, size - 1) == 61:
+                end = if bytes_at(text, size - 2) == 61: size - 2 else: size - 1
+        else if size % 4 == 1:
+            return .Err(DecodeError.InvalidLength(size))
+        let mut bytes: List[u8] = zeroes(end * 6 / 8)
+        let buffer: i32 = 0
+        let bits: u32 = 0
+        let index: usize = 0
+        let at: usize = 0
+        while index < end:
+            code := bytes_at(text, index)
+            if code == 61:
+                return .Err(DecodeError.InvalidPadding(index))
+            value := encoding.value(code)
+            if value < 0:
+                return .Err(DecodeError.InvalidCharacter(index))
+            buffer = (buffer << 6) | value
+            bits = bits + 6
+            if bits >= 8:
+                bits = bits - 8
+                bytes[at] = u8(buffer >> bits)
+                at = at + 1
+                buffer = buffer & ((1 << bits) - 1)
+            index = index + 1
+        if buffer != 0:
+            return .Err(DecodeError.InvalidPadding(end - 1))
+        .Ok(bytes)
+
+    # `count` bytes of xorshift64 from `seed`.
+    fn random_bytes(count: usize, seed: u64) -> List[u8]:
+        let mut out = UniqList::[u8]::filled(count, 0)
+        let state = seed * 2 + 1
+        for index in 0..count:
+            state = state ^ (state << 13)
+            state = state ^ (state >> 7)
+            state = state ^ (state << 17)
+            out[index] = u8(state >> 32)
+        out.into_list()
+
+    fn encodings() -> List[Base64]:
+        [Base64.Standard, Base64.StandardNoPad, Base64.Url, Base64.UrlNoPad]
+
+    fn check_both(encoding: Base64, bytes: List[u8]) -> void:
+        text := encoding.encode(bytes)
+        assert_equal(
+            text,
+            oracle_encode(encoding, bytes),
+            reason="${debug(encoding)} encode at ${bytes.len()}",
+        )
+        assert_equal(
+            encoding.decode(text),
+            oracle_decode(encoding, text),
+            reason="${debug(encoding)} decode at ${bytes.len()}",
+        )
+
+    it("every alphabet equals the byte loop at every length to 300 and at 1 MiB"):
+        for encoding in encodings():
+            for count in 0..301:
+                check_both(encoding, random_bytes(count, u64(count)))
+            check_both(encoding, random_bytes(1 << 20, 1))
+
+    it(
+        "decode reports every byte at every position of a step and of the tail as the byte loop does",
+    ):
+        for encoding in encodings():
+            # 64 bytes: five whole steps, then a tail with padding.
+            good := encoding.encode(random_bytes(64, 5))
+            # Every position of the first step, then the step edges, the
+            # tail and the padding.
+            let mut places: List[usize] = [for at in 0..16 => at]
+            places.extend([31, 32, 47, 48, 63, 64, 70, good.len() - 2, good.len() - 1])
+            for at in places:
+                for code in 0..128:
+                    let mut codes = good.to_utf8()
+                    codes[at] = u8(code)
+                    text := string_from_bytes(codes)
+                    assert_equal(
+                        encoding.decode(text),
+                        oracle_decode(encoding, text),
+                        reason="${debug(encoding)} byte $code at $at",
+                    )
+            for at in 0..16:
+                let mut codes = good.to_utf8()
+                codes[16 + at] = 61
+                text := string_from_bytes(codes)
+                assert_equal(
+                    encoding.decode(text),
+                    oracle_decode(encoding, text),
+                    reason="${debug(encoding)} pad at $at",
+                )

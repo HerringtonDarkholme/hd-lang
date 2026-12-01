@@ -2231,6 +2231,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
         include_str!("../../../lib/std/encoding/hex.hd"),
     ),
     (
+        "encoding/base64.hd",
+        include_str!("../../../lib/std/encoding/base64.hd"),
+    ),
+    (
         "rt_tests/memory_tests.hd",
         include_str!("std_rt/memory_tests.hd"),
     ),
@@ -2377,6 +2381,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "lang/10-modules.md#r-module.remote.codec"
             } else if *path == "encoding/hex.hd" {
                 "std/encoding.md#r-std-encoding.hex.decode"
+            } else if *path == "encoding/base64.hd" {
+                "std/encoding.md#r-std-encoding.base64.decode"
             } else if *path == "rt_tests/thread_tests.hd" {
                 "lang/10-modules.md#thread-intrinsics"
             } else {
