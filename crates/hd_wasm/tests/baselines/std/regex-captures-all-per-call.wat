@@ -67,7 +67,7 @@
             i32.add
             local.set $t7
             local.get $t5
-            i32.const 168
+            i32.const 172
             i32.add
             local.set $t8
             local.tee $t9

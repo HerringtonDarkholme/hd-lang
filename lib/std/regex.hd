@@ -2089,9 +2089,12 @@ struct Vm:
     values: UniqList[i64]
     scratch: UniqList[i64]
     # The backtracker's visited set, one bit per instruction and byte of
-    # the span it searches, and its trail: pairs of an instruction and the
-    # byte to try it at, or of -1 - s and the value to put back into slot s.
+    # the span it searches, byte-major, and its trail: pairs of an
+    # instruction and the byte to try it at, or of -1 - s and the value to
+    # put back into slot s. A search zeroes the words of a byte before it
+    # first reaches it, and `clean` counts the words the last search zeroed.
     visited: UniqList[u64]
+    clean: usize
     trail: UniqList[i64]
     # The slots of the match the last search found.
     found: UniqList[i64]
@@ -2138,6 +2141,7 @@ fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *m
         values: uniq_filled(width + 1),
         scratch: UniqList::[i64].new(),
         visited: UniqList::[u64].new(),
+        clean: 0,
         trail: UniqList::[i64].new(),
         found: UniqList::[i64].new(),
         from: 0,
@@ -2412,8 +2416,7 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             return false
         start = usize(first)
     base := start
-    span := end - base + 1
-    bits := ops.len() * span
+    width := ops.len()
     points := &program.points
     ranges := &program.ranges
     left := &program.left
@@ -2422,19 +2425,42 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
     text := vm.text
     size := vm.size
     slot_count := vm.slot_count
-    words := (bits + 63) / 64
-    while vm.visited.len() < words:
+    # The visited bits are byte-major, and the first `vm.clean` words,
+    # zeroed by this search, hold those of every byte up to 4 past `stop`, a
+    # scalar's widest step. So a step reading the byte at `at` below
+    # `stop` needs no more words, and one at `stop` or past it zeroes more
+    # in the test that ends a thread at `end`, at no cost to the others.
+    # A search zeroes words only as far as the bytes it reaches, never
+    # for the text after them: `(a)` matching at byte 0 of a long line
+    # zeroes `first_visited` words, whatever the line's length. Go's
+    # regexp/backtrack.go (bitState.reset) and regex-automata's
+    # BoundedBacktracker (Visited::setup_search) instead lay the bits out
+    # instruction-major and zero the whole span before the search starts.
+    # The first words are zeroed here, not by `zero_visited`, so a short
+    # span costs no call.
+    most := ((end - base + 1) * width + 63) / 64
+    let first = first_visited()
+    if first > most:
+        first = most
+    while vm.visited.len() < first:
         vm.visited.push(0)
     let word: usize = 0
-    while word < words:
+    while word < first:
         vm.visited[word] = 0
         word = word + 1
+    vm.clean = first
+    let stop = end
+    if first < most:
+        covered := base + first * 64 / width
+        stop = if covered < base + 4: base else: covered - 4
     while true:
         if vm.filtered && !exact && start > base:
             next := next_start(vm, start)
             if next < 0:
                 return false
             start = usize(next)
+        if start >= stop:
+            stop = zero_visited(vm, start, base, end, width)
         restart(&mut vm.scratch, slot_count, start)
         if vm.trail.len() < 2:
             grow(&mut vm.trail)
@@ -2451,7 +2477,7 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             let pc = usize(entry)
             let at = usize(value)
             while true:
-                key := pc * span + (at - base)
+                key := (at - base) * width + pc
                 bit := u64(1) << u64(key % 64)
                 seen := vm.visited[key / 64]
                 if seen & bit != 0:
@@ -2459,8 +2485,10 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                 vm.visited[key / 64] = seen | bit
                 op := ops[pc]
                 if op <= 3:
-                    if at >= end:
-                        break
+                    if at >= stop:
+                        if at >= end:
+                            break
+                        stop = zero_visited(vm, at, base, end, width)
                     lead := bytes_at(text, at)
                     let after = at + 1
                     let step = false
@@ -2533,6 +2561,51 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             return false
         start = start + scalar_width(bytes_at(text, start))
     false
+
+# The visited words a search zeroes before it starts, 2048 bits, or the
+# span's words when they are fewer. Not a limit: a search that reaches
+# past them zeroes more as it goes. A span that fits, as a short line's
+# does, is zeroed in one loop with no call, which costs less than starting
+# from the first byte's words and doubling.
+fn first_visited() -> usize:
+    32
+
+# Zeroes the backtracker's visited words from `vm.clean` on, the ones its
+# search has not used yet, so that they hold the bits of the bytes from
+# `base` to 4 past `at`, a scalar's widest step, for a span ending at
+# `end` and a program of `width` instructions. Returns the first byte a
+# step reads only after zeroing more: 4 before the first byte the words do
+# not cover, or `end` when they cover the span. It zeroes at least twice
+# the words zeroed before, never more than the span takes, so a search
+# that reaches w words zeroes fewer than 2w + `first_visited` in a number
+# of calls logarithmic in w. The list grows
+# to the most words a search has used and never shrinks; `backtrack`
+# sends a span whose bits pass `max_visited` to the Pike VM, which bounds
+# it.
+fn zero_visited(vm: &mut Vm, at: usize, base: usize, end: usize, width: usize) -> usize:
+    ready := vm.clean
+    span := end - base + 1
+    let bytes = at - base + 5
+    if bytes > span:
+        bytes = span
+    let words = 2 * ready
+    most := (span * width + 63) / 64
+    if words > most:
+        words = most
+    need := (bytes * width + 63) / 64
+    if words < need:
+        words = need
+    let word = ready
+    while word < words && word < vm.visited.len():
+        vm.visited[word] = 0
+        word = word + 1
+    while vm.visited.len() < words:
+        vm.visited.push(0)
+    vm.clean = words
+    covered := base + words * 64 / width
+    if covered > end:
+        return end
+    if covered < base + 4: base else: covered - 4
 
 # Makes room for one more pair on a full trail: the trail grows to the
 # deepest search the VM has made and then holds every later one.
@@ -3694,6 +3767,37 @@ tests:
         assert_equal(groups.get(3).expect("info").text, "hd")
         assert(fence.captures("    let x = 1;").is_none())
         assert_equal(fence.captures_all("~~~\n").len(), 0)
+
+    it("a capture search zeroes visited words up to the byte it reaches, not past it"):
+        group := match Regex::new("(a)"):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        # Both texts fit the visited budget, so the backtracker searches
+        # them alone, from byte 0, and the match ends at byte 1.
+        let mut counts: List[usize] = []
+        for suffix in [1000, 10000]:
+            text := "a" + "x".repeat(suffix)
+            assert(group.program.ops.len() * (suffix + 2) <= max_visited())
+            found := group.captures(text).expect("a match")
+            assert_equal(found.get(0), .Some(Match { start: 0, end: 1, text: "a" }))
+            assert_equal(found.get(1), .Some(Match { start: 0, end: 1, text: "a" }))
+            counts.push(group.idle.clean)
+        assert_equal(counts[0], counts[1])
+        # The words zeroed before the search starts cover byte 1.
+        assert_equal(counts[0], first_visited())
+        # A word the last search set is zeroed before this one reads it: the
+        # failed search of the first text marks every pair, and the second
+        # text matches through the same pairs. Its span takes more than
+        # `first_visited` words, so the search zeroes the rest as it goes.
+        run_ab := match Regex::new("(a+)(?:b|c)"):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        letters := "a".repeat(400)
+        assert(run_ab.program.ops.len() * 401 > 64 * first_visited())
+        assert(run_ab.captures(letters + "d").is_none())
+        assert(run_ab.idle.clean > first_visited())
+        groups := run_ab.captures(letters + "b").expect("a match")
+        assert_equal(groups.get(1).expect("run").end, 400)
 
     it("an instruction's ASCII bits agree with its scalar ranges"):
         for pattern in ["[^`\\s]", "a", ".", "[a-cx-z]+", "\\w", "[^\\d]", "(?i)k", "\\pL", "[^é]"]:
