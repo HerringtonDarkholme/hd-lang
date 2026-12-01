@@ -1,0 +1,6 @@
+# test: unbounded step_by retains checked overflow
+# Spec std/iter.md: std-iter.range-step.unbounded-overflow.
+pub fn main() -> void:
+    let mut cursor = (254u8..).step_by(2)
+    _ := cursor.next()
+    _ := cursor.next() # panic: integer-overflow

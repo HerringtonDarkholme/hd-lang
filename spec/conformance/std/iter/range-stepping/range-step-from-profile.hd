@@ -1,0 +1,15 @@
+# test: unbounded stepping uses the selected build overflow profile
+# Spec std/iter.md: std-iter.range-step.unbounded-overflow.
+# expect-stdout: [250, 252, 254]
+use std.format.debug
+
+@cfg(.Debug)
+fn sample() -> List[u8]:
+    (250u8..).step_by(2).take(3).collect()
+
+@cfg(.Release)
+fn sample() -> List[u8]:
+    (250u8..).step_by(2).take(5).collect()
+
+pub fn main() -> void $ Console:
+    println(debug(sample()))

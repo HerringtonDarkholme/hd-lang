@@ -1,0 +1,24 @@
+# @dump: stdout
+# @build: dev | release | checked | release checked
+# expected: debug/checked retain finite prefix; release/checked wrap beyond u8 maximum
+use std.format.debug
+
+@cfg(.Debug)
+fn sample() -> List[u8]:
+    (250u8..).step_by(2).take(3).collect()
+
+@cfg(.Release)
+fn sample() -> List[u8]:
+    (250u8..).step_by(2).take(5).collect()
+
+@cfg(.Debug)
+fn wide_stride() -> List[u8]:
+    (0u8..).step_by(1).take(3).collect()
+
+@cfg(.Release)
+fn wide_stride() -> List[u8]:
+    (0u8..).step_by(256).take(3).collect()
+
+pub fn main() -> void $ Console:
+    println(debug(sample()))
+    println(debug(wide_stride()))
