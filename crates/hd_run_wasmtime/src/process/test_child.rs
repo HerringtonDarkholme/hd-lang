@@ -67,8 +67,8 @@ pub(crate) struct Named {
     args: Vec<String>,
     input: Vec<u8>,
     cwd: PathBuf,
-    /// The pairs the command added to the environment, after the parent's.
-    env: Vec<(String, String)>,
+    /// The effective child edits and inheritance flag, folded with the parent.
+    env: super::environment::Environment,
     stdout: Option<Destination>,
     stderr: Option<Destination>,
 }
@@ -134,7 +134,7 @@ pub(crate) fn find(
     bytes: &[u8],
     grants: &Grants,
     environment: &TestEnvironment,
-    env_overlay: &[(String, String)],
+    env_overlay: &super::environment::Environment,
 ) -> wasmtime::Result<Found> {
     let call = Command::dec(&mut Dec::new(bytes))?;
     if !grants.covers_name("Process", &call.program) {
@@ -160,8 +160,7 @@ pub(crate) fn find(
         Ok(streams) => streams,
         Err(error) => return Ok(Found::Ready(failed(error))),
     };
-    let mut env = env_overlay.to_vec();
-    env.extend(call.env);
+    let env = env_overlay.child(&call.env, call.env_cleared);
     let (name, args, input) = (call.program, call.args, call.stdin.into_bytes());
     Ok(match &child.code {
         NamedCode::Native {
@@ -196,7 +195,8 @@ pub(crate) fn find(
                 program: program.clone().into(),
                 argv: arguments,
                 input,
-                env,
+                env: env.edits(),
+                env_cleared: env.cleared,
                 cwd: Some(cwd),
             }))
         }
@@ -209,7 +209,7 @@ pub fn start(
     bytes: &[u8],
     grants: &Grants,
     environment: &TestEnvironment,
-    env_overlay: &[(String, String)],
+    env_overlay: &super::environment::Environment,
     deadline: Option<Instant>,
     inherit: bool,
 ) -> wasmtime::Result<Start> {

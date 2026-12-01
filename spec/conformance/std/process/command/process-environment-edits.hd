@@ -1,0 +1,39 @@
+# test: Command records ordered setting/removal edits and clears only its child environment
+# Spec std/process: std-process.command.env-field, std-process.command.env-clear-field,
+# std-process.command.env-set, std-process.command.env-remove, std-process.command.env-clear,
+# std-process.scripted.received-ref, std-process.scripted.status-recording, std-process.spawn.
+# expect: test
+use std.process.{Command, Process, ProcessOutput, ScriptedProcess, ScriptedChild}
+
+tests:
+    it("setting removal and re-addition keep their order"):
+        command := Command::new("tool").env("A", "first").env_remove("A").env("A", "last")
+        assert_equal(command.env, [("A", .Some("first")), ("A", .None), ("A", .Some("last"))])
+        assert_equal(command.env_cleared, false)
+
+    it("clear discards earlier edits and later setters keep inheritance off"):
+        command := Command::new("tool").env("OLD", "value").env_remove("MISSING")
+        alias := command
+        _ := alias.env_clear().env("ONLY", "value")
+        assert_equal(command.env, [("ONLY", .Some("value"))])
+        assert_equal(command.env_cleared, true)
+        _ := command.env_clear().env_clear()
+        assert_equal(alias.env, [])
+        assert_equal(alias.env_cleared, true)
+
+    it("the scripted provider records edits for run status and spawn"):
+        process := ScriptedProcess::new()
+        process.reply("tool", .Ok(ProcessOutput {}))
+        process.reply_status("tool", .Ok(0))
+        process.reply_spawn("tool", ScriptedChild {})
+        command := Command::new("tool").env_clear().env("A", "one").env_remove("A")
+        $.with(Process=process):
+            _ := command.run!().expect("run")
+            _ := command.status!().expect("status")
+            let mut child = match command.spawn!():
+                .Ok(child) => child
+                .Err(error) => panic("spawn: $error")
+            _ := child.wait!().expect("wait")
+        assert_equal(process.received()[0], *command)
+        assert_equal(process.received_status()[0], *command)
+        assert_equal(process.spawned()[0].command, *command)

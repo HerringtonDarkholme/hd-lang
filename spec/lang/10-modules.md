@@ -1180,9 +1180,10 @@ The declarations below show their language-tier fields and variants.
 pub struct Command:
     pub program: string
     pub args: List[string] = []
-    pub env: List[(string, string)] = []
+    pub env: List[(string, string?)] = []
     pub current_dir: Path? = .None
     pub stdin: string = ""
+    pub env_cleared: bool = false
 
 pub struct ProcessOutput:
     pub stdout: string = ""
@@ -1206,23 +1207,24 @@ pub trait Process:
 1. r[module.process.decl-struct] `Process` is a host capability trait that `std.process` declares, with the struct types `Command` and `ProcessOutput` and the enum `ProcessError`. `run!` takes its `Command` as a value and returns a `ProcessOutput` value.
 2. r[module.process.run-command] `run!(command)` starts the program named `command.program` as the rules below say, and completes when that program exits.
 3. r[module.process.args-no-shell] Each item of `command.args` is one argument of the program. No shell reads the arguments, so no item is split, expanded, or unquoted.
-4. r[module.process.env] The program starts with the environment of the program that calls `run!`, then each pair of `command.env`, in order: a later pair for a name replaces an earlier one.
-5. r[module.process.current-dir] The program starts in `command.current_dir` when it is `.Some`, a relative path being from the working directory of the program that calls `run!`, and in that working directory when it is `.None`. A directory that does not exist gives `.Err(ProcessError.Other(message))`, with a message that names the directory.
-6. r[module.process.stdin] The program reads `command.stdin` from its standard input, and finds the end of its input after it.
-7. r[module.process.named-output] When the program starts, `run!` returns `.Ok` of a `ProcessOutput` holding its stdout, stderr, exit status, and program name.
-8. r[module.process.named-output-defaults] The fields `stdout`, `stderr`, and `program` of a `ProcessOutput` default to `""`, and `status` to 0.
-9. r[module.process.nonzero-ok] A non-zero exit status is still an ordinary `.Ok` result; the caller reads it from `status`.
-10. r[module.process.not-found-program] `run!` returns `.Err(ProcessError.NotFound(program))` when its provider has no program named `program`.
-11. r[module.process.denied] It returns `.Err(ProcessError.PermissionDenied(program))` when the program exists but the operating system does not allow starting it.
-12. r[module.process.not-granted] It returns `.Err(ProcessError.NotGranted)` when its provider refuses `program` because the program's run-time grant does not cover it.
-13. r[module.process.other] It returns `.Err(ProcessError.Other(message))` when the program cannot start for any other reason, with a message that says why.
-14. r[module.process.error-traits] `ProcessError` implements `Eq`, `Debug`, `Display`, and [`Error`](09-traits.md#error-trait).
-15. r[module.process.mut-ref] `run!` takes `&mut self`, so `Process` is a mutable requirement trait, as `Console` is, `$.use(Process)` is a `&mut dyn Process`, and a provider may record what it runs.
-16. r[module.process.names] `Process`, `Command`, `ProcessOutput`, and `ProcessError` are not prelude names; code imports them from `std.process`.
-17. r[module.process.output-program] A provider fills `ProcessOutput.program` from the command's `program` field.
-18. r[module.process.node.windows-launcher] A Windows Node host requires an explicit `processLauncher` path to an `hd` executable for its `Process` provider.
-19. r[module.process.node.windows-no-launcher] Without that path, `run!` returns `.Err(ProcessError.Other(message))` with a message naming the missing `processLauncher`.
-20. r[module.process.node.windows-job] The Windows Node host assigns a child to its Job before the child's first instruction.
+4. r[module.process.environment-base] The child starts with the caller's environment when `command.env_cleared` is false, and an empty environment when it is true.
+5. r[module.process.environment-edits] The host applies `command.env` in order: `(name, .Some(value))` sets the variable and `(name, .None)` removes it.
+6. r[module.process.current-dir] The program starts in `command.current_dir` when it is `.Some`, a relative path being from the working directory of the program that calls `run!`, and in that working directory when it is `.None`. A directory that does not exist gives `.Err(ProcessError.Other(message))`, with a message that names the directory.
+7. r[module.process.stdin] The program reads `command.stdin` from its standard input, and finds the end of its input after it.
+8. r[module.process.named-output] When the program starts, `run!` returns `.Ok` of a `ProcessOutput` holding its stdout, stderr, exit status, and program name.
+9. r[module.process.named-output-defaults] The fields `stdout`, `stderr`, and `program` of a `ProcessOutput` default to `""`, and `status` to 0.
+10. r[module.process.nonzero-ok] A non-zero exit status is still an ordinary `.Ok` result; the caller reads it from `status`.
+11. r[module.process.not-found-program] `run!` returns `.Err(ProcessError.NotFound(program))` when its provider has no program named `program`.
+12. r[module.process.denied] It returns `.Err(ProcessError.PermissionDenied(program))` when the program exists but the operating system does not allow starting it.
+13. r[module.process.not-granted] It returns `.Err(ProcessError.NotGranted)` when its provider refuses `program` because the program's run-time grant does not cover it.
+14. r[module.process.other] It returns `.Err(ProcessError.Other(message))` when the program cannot start for any other reason, with a message that says why.
+15. r[module.process.error-traits] `ProcessError` implements `Eq`, `Debug`, `Display`, and [`Error`](09-traits.md#error-trait).
+16. r[module.process.mut-ref] `run!` takes `&mut self`, so `Process` is a mutable requirement trait, as `Console` is, `$.use(Process)` is a `&mut dyn Process`, and a provider may record what it runs.
+17. r[module.process.names] `Process`, `Command`, `ProcessOutput`, and `ProcessError` are not prelude names; code imports them from `std.process`.
+18. r[module.process.output-program] A provider fills `ProcessOutput.program` from the command's `program` field.
+19. r[module.process.node.windows-launcher] A Windows Node host requires an explicit `processLauncher` path to an `hd` executable for its `Process` provider.
+20. r[module.process.node.windows-no-launcher] Without that path, `run!` returns `.Err(ProcessError.Other(message))` with a message naming the missing `processLauncher`.
+21. r[module.process.node.windows-job] The Windows Node host assigns a child to its Job before the child's first instruction.
 
 > **Why.** The Job retains descendants after their parent exits, so cancellation
 > can kill them. Standalone embeddings supply the launcher explicitly.

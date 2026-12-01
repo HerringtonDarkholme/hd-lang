@@ -110,7 +110,10 @@ pub(crate) fn start(
         }
         _ => match native::start(&b, &host.grants, cwd.as_deref())? {
             native::Start::Refused(encoded) => Found::Ready(encoded),
-            native::Start::Run(request) => Found::Process(request),
+            native::Start::Run(mut request) => {
+                request.inherit_environment(&host.env_overlay);
+                Found::Process(request)
+            }
         },
     };
     if !matches!(found, Found::Ready(_))
@@ -156,6 +159,7 @@ pub(crate) fn start(
                 request.program.clone(),
                 request.cwd.clone(),
                 request.env.clone(),
+                request.env_cleared,
             )
             .await;
             Done::ProcessPrepared(Prepared {

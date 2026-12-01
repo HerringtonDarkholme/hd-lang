@@ -1,3 +1,4 @@
+use std.host.{Env, Sys, env}
 use std.process.Command
 use std.path.Path
 use std.testing.assert_equal
@@ -20,3 +21,49 @@ it("a child without a command environment or directory sees neither"):
                 reason="the child's report",
             )
         .Err(error) => assert_equal("${error}", "", reason="the child starts")
+
+it("environment removal and re-addition leave the parent unchanged"):
+    before := env("PATH")
+    command := Command::new("environment")
+        .env_remove("PATH")
+        .env_remove("HD_COMMAND_CASE")
+        .env("HD_COMMAND_NAME", "first")
+        .env_remove("HD_COMMAND_NAME")
+    match command.run!():
+        .Ok(out) => assert_equal(out.stdout, "(none)|true|(none)\n")
+        .Err(error) => panic("child starts: $error")
+    _ := command.env("HD_COMMAND_NAME", "last")
+    match command.run!():
+        .Ok(out) => assert_equal(out.stdout, "last|true|(none)\n")
+        .Err(error) => panic("child starts: $error")
+    _ := command.stdout(.Piped)
+    child := match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("child spawns: $error")
+    match child.wait!():
+        .Ok(out) => assert_equal(out.stdout, "last|true|(none)\n")
+        .Err(error) => panic("child waits: $error")
+    assert_equal(env("PATH"), before)
+
+it("environment clearing drops earlier edits and inherited values"):
+    before := env("PATH")
+    command := Command::new("environment")
+        .env("HD_COMMAND_NAME", "old")
+        .env_clear()
+        .env("HD_COMMAND_NAME", "only")
+    match command.run!():
+        .Ok(out) => assert_equal(out.stdout, "only|true|(none)\n")
+        .Err(error) => panic("child starts: $error")
+    assert_equal(env("PATH"), before)
+
+it("environment names follow the host operating system case rules"):
+    before := env("PATH")
+    expected := if $.use(Sys).os().expect("host os") == "windows": "(none)" else: "value"
+    command := Command::new("environment")
+        .env_clear()
+        .env("HD_COMMAND_CASE", "value")
+        .env_remove("hd_command_case")
+    match command.run!():
+        .Ok(out) => assert_equal(out.stdout, "(none)|true|$expected\n")
+        .Err(error) => panic("child starts: $error")
+    assert_equal(env("PATH"), before)

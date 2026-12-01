@@ -12,6 +12,7 @@ use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, int_arg};
 use crate::runtime::reactor::Done;
 
+pub(crate) mod environment;
 pub(crate) mod lookup;
 pub(crate) mod native;
 pub(crate) mod spawned;
@@ -80,6 +81,7 @@ pub(crate) fn call(
                 native::Start::Refused(e) => Ret::ready(e),
                 native::Start::Run(mut request) => {
                     request.inherit = inherit;
+                    request.inherit_environment(&host.env_overlay);
                     let name = request.name.clone();
                     pending(host.reactor.offload(request.run()), |error| {
                         native::not_run(&name, error)

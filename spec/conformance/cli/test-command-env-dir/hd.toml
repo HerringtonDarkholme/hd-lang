@@ -2,9 +2,13 @@
 name = "shop"
 
 [capabilities]
+Process = true
+Sys = true
 Console = true
 Env = true
 FsRead = true
 
 [dev-capabilities]
 Process = true
+Env = true
+Sys = true

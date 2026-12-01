@@ -193,7 +193,10 @@ tests:
         command := process.received()[0]
         assert_equal(command.args, ["build", "--engine", "node", "--release"])
         assert_equal(command.current_dir, .Some(Path("work/p0")))
-        assert_equal(command.env, [("HD_CACHE", "work/p0/cache"), ("HD_LEDGER", "1")])
+        assert_equal(
+            command.env,
+            Command::new("").env("HD_CACHE", "work/p0/cache").env("HD_LEDGER", "1").env,
+        )
 
     it("counts nonzero and uninstrumented compiler results as failed builds"):
         fs := MemoryFs::new()

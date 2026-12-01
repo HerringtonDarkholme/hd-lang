@@ -58,12 +58,13 @@ export const Stdio = variants({
 export const Command = data({
   program: str,
   args: list(str),
-  env: list(tuple(str, str)),
+  env: list(tuple(str, option(str))),
   current_dir: option(Path),
   stdin: str,
   stdout: option(Stdio),
   stderr: option(Stdio),
   input: option(Stdio),
+  env_cleared: boolean,
 });
 export const ConsoleStream = variants({
   Stdout: {},

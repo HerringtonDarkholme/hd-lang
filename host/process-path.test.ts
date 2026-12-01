@@ -195,6 +195,7 @@ test(
         ["PATH", root],
         ["PATHEXT", ".EXE"],
       ],
+      env_cleared: false,
       current_dir: root,
       stdin: "",
       stdout: { tag: "Null" },
@@ -214,6 +215,20 @@ test(
       ok: false,
       error: { tag: "NotFound", program: name },
     });
+    const removed = {
+      ...command,
+      env: [
+        ["PATH", root],
+        ["PATH", null],
+        ["PATHEXT", ".EXE"],
+      ],
+    };
+    for (const method of ["run", "spawn"]) {
+      assert.deepEqual(take(method, call(method, removed)), {
+        ok: false,
+        error: { tag: "NotFound", program: name },
+      });
+    }
     const relative = {
       ...command,
       env: [

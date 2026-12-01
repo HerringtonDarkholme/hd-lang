@@ -22,6 +22,7 @@ fn request(name: &str, argv: &[String], input: &[u8]) -> Request {
         argv: argv.to_vec(),
         input: input.to_vec(),
         env: Vec::new(),
+        env_cleared: false,
         cwd: None,
     }
 }
@@ -35,6 +36,7 @@ fn call(name: &str, argv: &[&str]) -> Vec<u8> {
         program: name.into(),
         args: argv.iter().map(|arg| (*arg).to_owned()).collect(),
         env: Vec::new(),
+        env_cleared: false,
         current_dir: None,
         stdin: String::new(),
         input: None,
@@ -153,9 +155,10 @@ fn process_invalid_environment_and_directory_are_typed_errors() {
             stderr: None,
             program: "sh".into(),
             args: Vec::new(),
+            env_cleared: false,
             env: env
                 .iter()
-                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .map(|(name, value)| ((*name).to_owned(), Some((*value).to_owned())))
                 .collect(),
             current_dir: dir.map(|dir| hd_run_wasmtime::internals::abi::Path(dir.into())),
             stdin: String::new(),
@@ -204,6 +207,7 @@ fn output_destinations_check_both_grants_before_starting() {
             program: "hd-process-must-not-start".into(),
             args: vec![],
             env: vec![],
+            env_cleared: false,
             current_dir: None,
             stdin: String::new(),
             input: None,
@@ -237,4 +241,35 @@ fn output_destinations_check_both_grants_before_starting() {
             "both grants precede either destination open"
         );
     }
+}
+
+#[test]
+fn process_environment_removal_and_clear_only_affect_the_child() -> io::Result<()> {
+    let node = hd_testkit::node::command()
+        .get_program()
+        .to_string_lossy()
+        .into_owned();
+    let before = std::env::var_os("PATH");
+    let mut selected = request(&node, &["-e".into(), "process.stdout.write(JSON.stringify({path:Object.hasOwn(process.env,'PATH'),value:process.env.HD_PROCESS_ENV_EDIT}))".into()], &[]);
+    selected.env = vec![
+        ("PATH".into(), None),
+        ("HD_PROCESS_ENV_EDIT".into(), Some("first".into())),
+        ("HD_PROCESS_ENV_EDIT".into(), None),
+        ("HD_PROCESS_ENV_EDIT".into(), Some("last".into())),
+    ];
+    let (stdout, stderr, status, _) = run(selected)?;
+    assert_eq!(stdout, br#"{"path":false,"value":"last"}"#);
+    assert!(stderr.is_empty());
+    assert_eq!(status, 0);
+    assert_eq!(std::env::var_os("PATH"), before);
+
+    let mut selected = request(&node, &["-e".into(), "process.stdout.write(JSON.stringify({path:Object.hasOwn(process.env,'PATH'),only:process.env.ONLY}))".into()], &[]);
+    selected.env_cleared = true;
+    selected.env = vec![("ONLY".into(), Some("child".into()))];
+    let (stdout, stderr, status, _) = run(selected)?;
+    assert_eq!(stdout, br#"{"path":false,"only":"child"}"#);
+    assert!(stderr.is_empty());
+    assert_eq!(status, 0);
+    assert_eq!(std::env::var_os("PATH"), before);
+    Ok(())
 }
