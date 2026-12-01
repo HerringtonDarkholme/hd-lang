@@ -1,0 +1,41 @@
+# Test-only counters are supplied by validate_pattern.rs; production std has none.
+use std.regex.{Regex, lazy_work, reset_lazy_work}
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    regex := Regex::new("(ab)").expect("pattern")
+    for size in [1000, 10000]:
+        text := "ab ".repeat(size)
+        reset_lazy_work()
+        matches := regex.find_all(text)
+        assert_equal(lazy_work(), (0, 0, 0), reason="constructing a cursor performs no search")
+        assert_equal(matches.take(2).count(), 2)
+        assert_equal(lazy_work(), (2, 2, 0), reason="only two matches are searched")
+        reset_lazy_work()
+        captures := regex.captures_all(text)
+        assert_equal(
+            lazy_work(),
+            (0, 0, 0),
+            reason="constructing a capture cursor performs no search",
+        )
+        assert_equal(captures.take(2).count(), 2)
+        assert_equal(lazy_work(), (2, 2, 2), reason="only two captures are materialized")
+        reset_lazy_work()
+        pieces := regex.split(text)
+        assert_equal(
+            lazy_work(),
+            (0, 0, 0),
+            reason="constructing a split cursor performs no search",
+        )
+        assert_equal(pieces.take(2).count(), 2)
+        assert_equal(
+            lazy_work(),
+            (2, 2, 0),
+            reason="only the requested two separators are searched",
+        )
+        reset_lazy_work()
+        assert_equal(regex.find_all(text).take(0).count(), 0)
+        assert_equal(regex.captures_all(text).take(0).count(), 0)
+        assert_equal(regex.split(text).take(0).count(), 0)
+        assert_equal(lazy_work(), (0, 0, 0), reason="unused cursors do no search work")
+    println("lazy regex prefix work is flat")

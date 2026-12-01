@@ -340,7 +340,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
 fn added_programs!(context: &Context) -> Result[List[string], ToolError] $ Process:
     base := context.git!(["merge-base", context.base, context.head])?.trim()
     diff := context.git!(["diff", "-U0", "$base..${context.head}", "--", "crates/**/*.rs"])?
-    sections := pattern(r"(?m)^diff --git ")?.split(diff)
+    sections := [for section in pattern(r"(?m)^diff --git ")?.split(diff) => section]
     new_file := pattern(r"(?m)^\+\+\+ b/(.+)$")?
     old_file := pattern(r"(?m)^--- a/(.+)$")?
     hunks := pattern(r"(?m)^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@")?

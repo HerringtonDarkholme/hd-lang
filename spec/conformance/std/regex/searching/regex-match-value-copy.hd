@@ -18,4 +18,4 @@ pub fn main() -> void $ Console:
                     println("${found.start} ${found.end} ${found.text}")
                     println("${moved.start} ${moved.text} ${moved == found}")
             copy := re
-            println("${copy.pattern()} ${copy.is_match("cbb")} ${re.find_all("b ab").len()}")
+            println("${copy.pattern()} ${copy.is_match("cbb")} ${re.find_all("b ab").count()}")

@@ -6,5 +6,5 @@
 use std.regex.Regex
 
 fn probe(regex: &Regex, text: string) -> usize:
-    regex.captures_all(text).len()
+    regex.captures_all(text).count()
     #^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

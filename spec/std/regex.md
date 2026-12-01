@@ -262,16 +262,42 @@ fn codepoint_offset(text: string) -> usize?:
     .Some(text.slice(0, found.start).chars().count())
 ```
 
+### Searching From An Offset
+
+| Rule | Method | Result |
+| --- | --- | --- |
+| r[std-regex.find-at] `find_at` | `pub fn find_at(&self, text: string, start: usize) -> Match?` | the first match starting at or after byte `start`, or `.None` |
+| r[std-regex.captures-at] `captures_at` | `pub fn captures_at(&self, text: string, start: usize) -> Captures?` | the groups of the match `find_at` returns, or `.None` |
+
+1. r[std-regex.offset.context] Offset searches retain the whole text, so anchors and word boundaries see the context before `start`.
+2. r[std-regex.offset.bytes] `start` is a byte offset; a start within a Unicode scalar skips to the next scalar boundary.
+3. r[std-regex.offset.bounds] A `start` greater than `text.len()` panics. Panic: `index-out-of-bounds`.
+4. r[std-regex.offset.end] A start equal to `text.len()` permits only a match that starts at the end of the text.
+5. r[std-regex.offset.zero] `find_at(text, 0)` and `captures_at(text, 0)` are equivalent to `find(text)` and `captures(text)`.
+
+> **Why.** Rust's offset searches retain context instead of slicing the
+> haystack. A word boundary before `chew` in `eschew` stays absent even
+> when the search starts at byte 2.
+
 ### All Matches
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-regex.find-all] `find_all` | `pub fn find_all(&self, text: string) -> List[Match]` | every match in `text`, left to right, none overlapping |
+| r[std-regex.find-all.iterator] `find_all` | `pub fn find_all(&self, text: string) -> Matches` | every match in `text`, left to right, none overlapping |
 
 1. r[std-regex.find-all.next] `find_all` runs a series of searches. The first starts at offset 0, and each finds the match `find` would, among those that start at or after its offset.
 2. r[std-regex.find-all.empty] After a match that is not empty, the next search starts at its end. After an empty match, it starts one character later, and none follows an empty match at the end of the text.
 3. r[std-regex.find-all.drop] An empty match that starts where the previous match ended is dropped.
 4. r[std-regex.find-all.anchor-context] Anchors and word boundaries keep their original-text context across searches; advancing the search offset creates no text boundary.
+
+5. r[std-regex.matches.type] `std.regex.Matches` implements `Iterator[Match]`, yielding non-overlapping matches in source order.
+6. r[std-regex.search.lazy] `find_all`, `captures_all`, and `split` return cursors without searching; their `next` calls perform the searches they need.
+7. r[std-regex.search.unread] Advancing one of these cursors builds no later result, and retains no list of earlier results.
+8. r[std-regex.search.independent] Each cursor keeps independent progress, including when another cursor or search uses the same `Regex`.
+9. r[std-regex.search.exhausted] After returning `.None`, these cursors return `.None` on every later `next` call.
+
+A caller collects explicitly when it needs a list, as in
+`re.find_all(text).collect::[List[Match]]()`.
 
 ```text
 use std.regex.Regex
@@ -338,7 +364,10 @@ fn quick(text: string) -> bool:
 | --- | --- | --- |
 | r[std-regex.captures] `captures` | `pub fn captures(&self, text: string) -> Captures?` | the groups of the match `find` returns, or `.None` |
 | r[std-regex.regex.capture-names] `capture_names` | `pub fn capture_names(&self) -> List[string?]` | one entry per group index, with `.None` for group 0 and unnamed groups, even when a group does not participate |
-| r[std-regex.captures-all] `captures_all` | `pub fn captures_all(&self, text: string) -> List[Captures]` | the groups of each match `find_all` returns, in order |
+| r[std-regex.captures-all.iterator] `captures_all` | `pub fn captures_all(&self, text: string) -> CaptureMatches` | the groups of each match `find_all` returns, in order |
+
+1. r[std-regex.capture-matches.type] `std.regex.CaptureMatches` implements `Iterator[Captures]` with the same match order and empty-match stepping as `Matches`.
+2. r[std-regex.capture-matches.snapshot] Each yielded `Captures` remains unchanged when its cursor advances or is dropped.
 
 `Captures` has these methods:
 
@@ -410,7 +439,9 @@ its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 | --- | --- | --- |
 | r[std-regex.replace] `replace` | `pub fn replace(&self, text: string, replacement: string) -> string` | `text` with the match `find` returns replaced |
 | r[std-regex.replace-all] `replace_all` | `pub fn replace_all(&self, text: string, replacement: string) -> string` | `text` with each match `find_all` returns replaced |
-| r[std-regex.split] `split` | `pub fn split(&self, text: string) -> List[string]` | the pieces of `text` around each match `find_all` returns |
+| r[std-regex.split.iterator] `split` | `pub fn split(&self, text: string) -> Split` | the pieces of `text` around each match `find_all` returns |
+
+1. r[std-regex.split.type] `std.regex.Split` implements `Iterator[string]`, yielding the pieces in order as their separating matches are found.
 
 1. r[std-regex.replace.none] With no match, `replace` and `replace_all` return `text` unchanged.
 2. r[std-regex.replace.expand] A match is replaced by `replacement`, with each reference in the table below replaced by the text it names in that match's groups.
@@ -427,7 +458,7 @@ its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 5. r[std-regex.replace.absent] A reference to a group that took no part, or that the pattern does not have, is replaced by the empty text.
 6. r[std-regex.replace.literal] A `$` that begins no reference in the table is itself. So `$x`, `${}`, an unclosed `${1`, and a final `$` stay as written.
 7. r[std-regex.split.pieces] With k matches, `split` returns k + 1 pieces. They are the text before the first match, the text between each pair of matches, and the text after the last.
-8. r[std-regex.split.ends] So a match at the start of `text` gives a first piece `""`, and one at its end a last piece `""`. Splitting `""` with no match gives `[""]`.
+8. r[std-regex.split.ends] So a match at the start of `text` gives a first piece `""`, and one at its end a last piece `""`. Splitting `""` with no match yields one empty string.
 
 ```text
 use std.regex.Regex
@@ -443,7 +474,7 @@ use std.regex.Regex
 use std.text.r
 
 fn fields(line: string) -> List[string]:
-    Regex::new(r"\s*,\s*").expect("compiles").split(line)  # ",a , b" gives ["", "a", "b"]
+    Regex::new(r"\s*,\s*").expect("compiles").split(line).collect()  # ",a , b" gives ["", "a", "b"]
 ```
 
 > **Note.** A replacement is a string literal, so its `$` follows

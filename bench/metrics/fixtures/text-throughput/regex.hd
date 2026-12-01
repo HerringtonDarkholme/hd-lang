@@ -13,5 +13,5 @@ pub fn main() -> void $ Console:
     let total: usize = 0
     let repeat: i64 = 1 # param: repeat
     for _ in 0..repeat:
-        total = total + pattern.find_all(text).len()
+        total = total + pattern.find_all(text).count()
     println("bytes=${text.len()} total=${total}")

@@ -725,7 +725,7 @@ fn new_summary(case: &Case) -> string:
     lines.push("find_all " + spans.join(" "))
     lines.push("captures_all " + groups.join(" / "))
     lines.push("replace_all " + debug(regex.replace_all(text, case.template)))
-    lines.push("split " + debug(regex.split(text)))
+    lines.push("split " + debug(regex.split(text).collect::[List[string]]()))
     lines.join("\n")
 
 fn new_span(found: Match) -> string:

@@ -27,7 +27,7 @@ tests:
     it("find_all and replace_all on 20,000 a"):
         text := "a".repeat(20000)
         assert_equal(
-            Regex::new("(a)").expect("compiles").find_all(text).len(),
+            Regex::new("(a)").expect("compiles").find_all(text).count(),
             20000,
             reason="one match per a",
         )

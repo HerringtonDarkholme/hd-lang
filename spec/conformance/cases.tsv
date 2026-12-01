@@ -3763,6 +3763,7 @@ std/cli/usage-text/cli-usage.hd	runtime	accept	std/cli.md#usage-text
 std/cli/parsing/cli-parse-args.hd	runtime	accept	std/cli.md#parsing
 std/cli/parsing/cli-error-exit.hd	runtime	accept	std/cli.md#r-std-cli.error.exit-help
 std/cli/declaring-arguments/cli-duplicate-option.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.parser.duplicate
+std/regex/searching/regex-lazy-offsets.hd	runtime	accept	std/regex.md#searching
 std/regex/pattern-syntax/regex-literals-escapes.hd	runtime	accept	std/regex.md#literals-and-escapes
 std/regex/pattern-syntax/regex-classes.hd	runtime	accept	std/regex.md#classes
 std/regex/pattern-syntax/regex-anchors-groups.hd	runtime	accept	std/regex.md#anchors-groups-and-alternation

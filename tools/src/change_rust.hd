@@ -1,6 +1,6 @@
 use pkg.doc_files.ToolError
 use pkg.spec_rules.{pattern, group}
-use std.regex.Regex
+use std.regex.{Regex, Captures}
 use std.text.r
 
 @derive(Debug, Eq)
@@ -49,8 +49,8 @@ impl RustRules:
         )
 
     pub fn programs(&mut self, text: string) -> List[Program]:
-        headers := self.headers.captures_all(text)
-        closes := self.closes.captures_all(text)
+        let headers: List[Captures] = [for found in self.headers.captures_all(text) => found]
+        let closes: List[Captures] = [for found in self.closes.captures_all(text) => found]
         let header_cursor: usize = 0
         let close_cursor: usize = 0
         let current: Header? = .None

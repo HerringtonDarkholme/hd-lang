@@ -1,0 +1,114 @@
+# test: lazy regex search preserves spans, snapshots, and whole-text offset context
+# Spec std/regex Searching: std-regex.find-all.iterator, std-regex.captures-all.iterator, std-regex.split.iterator, std-regex.find-at, std-regex.captures-at, std-regex.offset.context, std-regex.offset.bytes, std-regex.offset.bounds, std-regex.offset.end, std-regex.offset.zero, std-regex.matches.type, std-regex.search.lazy, std-regex.search.unread, std-regex.search.independent, std-regex.search.exhausted, std-regex.capture-matches.type, std-regex.capture-matches.snapshot, std-regex.split.type.
+use std.regex.{Regex, Match, Captures}
+use std.text.r
+use std.testing.{assert, assert_equal}
+
+fn next_ab(start: usize) -> usize?:
+    if start <= 2: .Some(2) else if start <= 9: .Some(9) else: .None
+
+fn retained(regex: Regex) -> Captures:
+    let mut cursor = regex.captures_all("a b")
+    first := cursor.next().expect("first")
+    second := cursor.next().expect("second")
+    assert_equal(first.get(1).expect("first group").text, "a")
+    assert(first.get(2).is_none())
+    assert(second.get(1).is_none())
+    assert_equal(second.get(2).expect("second group").text, "b")
+    first
+
+tests:
+    it("offset searches retain original spans at every byte of Unicode text"):
+        text := "éab 😀ab"
+        regex := Regex::new("(ab)").expect("pattern")
+        for start in 0..=text.len():
+            expected := next_ab(start)
+            assert_equal(regex.find_at(text, start).map(fn(found): found.start), expected)
+            groups := regex.captures_at(text, start)
+            assert_equal(groups.map(fn(found): found.get(0).expect("whole").start), expected)
+            match groups:
+                .Some(found) =>
+                    assert_equal(found.get(0), found.get(1))
+                    assert_equal(found.get(1).expect("group").text, "ab")
+                .None => pass
+        assert_equal(regex.find_at(text, 0), regex.find(text))
+        assert_equal(
+            regex.captures_at(text, 0).expect("groups").get(1),
+            regex.captures(text).expect("groups").get(1),
+        )
+
+    it("an empty offset search rounds only incomplete UTF-8 scalars"):
+        text := "éab 😀ab"
+        boundaries := [0, 2, 2, 3, 4, 5, 9, 9, 9, 9, 10, 11]
+        empty := Regex::new("").expect("empty pattern")
+        for start in 0..=text.len():
+            found := empty.find_at(text, start).expect("empty match")
+            assert_equal(found.start, boundaries[start])
+            assert_equal(found.end, boundaries[start])
+            assert_equal(empty.captures_at(text, start).expect("capture").get(0), .Some(found))
+
+    it("offsets preserve beginning and word-boundary context"):
+        word := Regex::new(r"\b(chew)\b").expect("word pattern")
+        assert(word.find_at("eschew", 2).is_none())
+        assert(word.captures_at("eschew", 2).is_none())
+        assert_equal(word.find_at("eschew chew", 2).expect("later word").start, 7)
+        anchor := Regex::new("^(chew)").expect("anchor")
+        assert(anchor.find_at("eschew", 2).is_none())
+        assert(anchor.captures_at("eschew", 2).is_none())
+        end := Regex::new("\$").expect("end anchor")
+        assert_equal(end.find_at("é", 2), .Some(Match { start: 2, end: 2, text: "" }))
+        multiline := Regex::new("(?m)^(ab)").expect("multiline")
+        assert_equal(multiline.find_at("é\nab\nab", 4).expect("second line").start, 6)
+        assert_equal(
+            multiline.captures_at("é\nab\nab", 4)
+                .expect("second line")
+                .get(1)
+                .expect("group")
+                .start,
+            6,
+        )
+
+    it("lazy matches have independent progress and remain exhausted"):
+        regex := Regex::new("(a)").expect("pattern")
+        let mut first = regex.find_all("a a a")
+        let mut second = regex.find_all("a a a")
+        assert_equal(first.next().expect("first").start, 0)
+        assert_equal(first.next().expect("second").start, 2)
+        assert_equal(second.next().expect("independent first").start, 0)
+        assert_equal(regex.find("a").expect("interleaved search").start, 0)
+        assert_equal(first.next().expect("third").start, 4)
+        assert(first.next().is_none())
+        assert(first.next().is_none())
+        assert_equal(second.next().expect("independent second").start, 2)
+
+    it("yielded capture snapshots survive advancing and dropping their cursor"):
+        regex := Regex::new("(a)|(b)").expect("pattern")
+        first := retained(regex)
+        _ := regex.captures("b")
+        assert_equal(first.get(1).expect("retained group").text, "a")
+
+    it("empty matches step over Unicode scalars and splitting keeps empty pieces"):
+        empty := Regex::new("").expect("empty pattern")
+        let starts: List[usize] = empty.find_all("é😀").map(fn(found): found.start).collect()
+        assert_equal(starts, [0, 2, 6])
+        let pieces: List[string] = empty.split("é😀").collect()
+        assert_equal(pieces, ["", "é", "😀", ""])
+        regex := Regex::new(",").expect("separator")
+        let pieces: List[string] = regex.split(",é,,").collect()
+        assert_equal(pieces, ["", "é", "", ""])
+
+    it("taking a prefix returns only the requested results"):
+        text := "ab ".repeat(10000)
+        regex := Regex::new("(ab)").expect("pattern")
+        assert_equal(regex.find_all(text).take(2).count(), 2)
+        assert_equal(regex.captures_all(text).take(2).count(), 2)
+        assert_equal(regex.split(text).take(2).count(), 2)
+
+    it(
+        "find_at rejects an offset past the end before a no-match shortcut",
+        expect_panic="index-out-of-bounds",
+    ):
+        _ := Regex::new("absent").expect("pattern").find_at("", 1)
+
+    it("captures_at rejects an offset past the end", expect_panic="index-out-of-bounds"):
+        _ := Regex::new("(x)").expect("pattern").captures_at("a", 2)

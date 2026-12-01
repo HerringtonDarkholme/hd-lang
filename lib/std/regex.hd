@@ -11,7 +11,16 @@ use std.format.DebugWriter
 use std.encoding.{Deserialize, Deserializer, ValueKind, member_name}
 use std.meta.{Facts, Member, VariantInfo}
 use std.regex.unicode.{unicode_property, unicode_folds}
-use std.rt.{bytes_len, bytes_at, bytes_slice, char_scalar, bytes_index, char_from_scalar}
+use std.rt.{
+    Drop,
+    bytes_len,
+    bytes_at,
+    bytes_slice,
+    char_scalar,
+    bytes_index,
+    char_from_scalar,
+    panic_with,
+}
 
 # A compiled pattern (r-std-regex.regex.decl-struct). `names[i]` is the name of
 # group i, or "" for an unnamed group and for group 0.
@@ -44,15 +53,13 @@ pub struct Match:
     pub text: string
 
 # The groups of one match (r-std-regex.captures.decl-struct): two byte
-# offsets per group from `slots[base]` on, -1 when the group took no
-# part. Every match of one `captures_all` call shares one slot list, so a
-# match costs no list of its own.
+# offsets per group, -1 when the group took no part. Each yielded match
+# owns its slot snapshot, so later cursor advances cannot change it.
 ## The capture groups of one match: group 0 is the whole match.
 ## See [std-regex.captures.decl-struct](../../spec/std/regex.md#r-std-regex.captures.decl-struct).
 pub struct Captures:
     text: string
     slots: List[i64]
-    base: usize
     names: List[string]
 
 # Pattern errors carry their byte position; decode errors name the match
@@ -158,38 +165,42 @@ impl Regex:
     ## The leftmost match in `text`; of several starting there, the first the pattern's alternation order prefers.
     ## See [std-regex.find](../../spec/std/regex.md#r-std-regex.find).
     pub fn find(&self, text: string) -> Match?:
-        first := self.first_literal(text)
+        self.find_at(text, 0)
+
+    ## The first match at or after byte `start`, retaining the whole text's context.
+    ## See [std-regex.find-at](../../spec/std/regex.md#r-std-regex.find-at).
+    pub fn find_at(&self, text: string, start: usize) -> Match?:
+        from := search_start(text, start)
+        first := self.first_literal_at(text, from)
         if first < 0:
             return .None
         vm := self.take(text, 2, first)
-        let found: Match? = if locate(vm, 0): .Some(vm.whole()) else: .None
+        let found: Match? = if locate(vm, from): .Some(vm.whole()) else: .None
         self.give(vm)
         found
 
-    # Every match, left to right, none overlapping (r-std-regex.find-all).
+    # Every match, left to right, none overlapping (r-std-regex.find-all.iterator).
     ## Every non-overlapping match in `text`, from left to right.
-    ## See [std-regex.find-all](../../spec/std/regex.md#r-std-regex.find-all).
-    pub fn find_all(&self, text: string) -> List[Match]:
-        first := self.first_literal(text)
-        if first < 0:
-            return []
-        vm := self.take(text, 2, first)
-        let mut found: List[Match] = []
-        while advance(vm):
-            found.push(vm.whole())
-        self.give(vm)
-        found
+    ## See [std-regex.find-all.iterator](../../spec/std/regex.md#r-std-regex.find-all.iterator).
+    pub fn find_all(&self, text: string) -> Matches:
+        Matches { cursor: SearchCursor::new(*self, text, 2) }
 
     # The groups of the first match (r-std-regex.captures): the DFAs find
     # its bounds and the Pike VM its groups (`locate`).
     ## The capture groups of the leftmost match, or `.None`.
     ## See [std-regex.captures](../../spec/std/regex.md#r-std-regex.captures).
     pub fn captures(&self, text: string) -> Captures?:
-        first := self.first_literal(text)
+        self.captures_at(text, 0)
+
+    ## The first capture groups at or after byte `start`, retaining the whole text's context.
+    ## See [std-regex.captures-at](../../spec/std/regex.md#r-std-regex.captures-at).
+    pub fn captures_at(&self, text: string, start: usize) -> Captures?:
+        from := search_start(text, start)
+        first := self.first_literal_at(text, from)
         if first < 0:
             return .None
         vm := self.take(text, self.slot_count(), first)
-        let found: Captures? = if locate(vm, 0): .Some(vm.groups(self.names)) else: .None
+        let found: Captures? = if locate(vm, from): .Some(vm.groups(self.names)) else: .None
         self.give(vm)
         found
 
@@ -201,29 +212,11 @@ impl Regex:
             .None => .Err(.NoMatch)
 
     # The groups of each match that `find_all` returns
-    # (r-std-regex.captures-all).
+    # (r-std-regex.captures-all.iterator).
     ## The capture groups of every non-overlapping match, from left to right.
-    ## See [std-regex.captures-all](../../spec/std/regex.md#r-std-regex.captures-all).
-    pub fn captures_all(&self, text: string) -> List[Captures]:
-        first := self.first_literal(text)
-        if first < 0:
-            return []
-        width := self.slot_count()
-        vm := self.take(text, width, first)
-        # Every match's slots, one match after another: its Captures share
-        # the list, which is complete before the first one takes it.
-        let mut slots: List[i64] = []
-        while advance(vm):
-            for slot in 0..width:
-                slots.push(vm.found[slot])
-        self.give(vm)
-        count := slots.len() / width
-        let mut found = List::[Captures].with_capacity(count)
-        for index in 0..count:
-            found.push(
-                Captures { text: text, slots: slots, base: index * width, names: self.names },
-            )
-        found
+    ## See [std-regex.captures-all.iterator](../../spec/std/regex.md#r-std-regex.captures-all.iterator).
+    pub fn captures_all(&self, text: string) -> CaptureMatches:
+        CaptureMatches { cursor: SearchCursor::new(*self, text, self.slot_count()) }
 
     # `text` with its first match replaced (r-std-regex.replace). The
     # groups come from the Pike VM only when the template names one.
@@ -269,22 +262,11 @@ impl Regex:
         pieces.join("")
 
     # The pieces of `text` around each match that `find_all` returns
-    # (r-std-regex.split).
+    # (r-std-regex.split.iterator).
     ## The text's pieces between the matches, in order.
-    ## See [std-regex.split](../../spec/std/regex.md#r-std-regex.split).
-    pub fn split(&self, text: string) -> List[string]:
-        first := self.first_literal(text)
-        if first < 0:
-            return [text]
-        vm := self.take(text, 2, first)
-        let mut pieces: List[string] = []
-        let last: usize = 0
-        while advance(vm):
-            pieces.push(text.slice(last, vm.start()))
-            last = vm.end()
-        self.give(vm)
-        pieces.push(text.slice(last, text.len()))
-        pieces
+    ## See [std-regex.split.iterator](../../spec/std/regex.md#r-std-regex.split.iterator).
+    pub fn split(&self, text: string) -> Split:
+        Split { matches: self.find_all(text), last: 0, finished: false }
 
     # Where the literal that every match holds first appears in `text`,
     # or -1 when it does not, so that nothing can match; 0 when there is
@@ -294,6 +276,11 @@ impl Regex:
     # A match of an anchored pattern starts at byte 0, so its literal
     # starts `lo` to `hi` bytes in, and only those bytes are searched.
     fn first_literal(&self, text: string) -> i64:
+        self.first_literal_at(text, 0)
+
+    fn first_literal_at(&self, text: string, start: usize) -> i64:
+        if self.program.anchored && start > 0:
+            return -1
         width := bytes_len(self.filter.literal)
         if width == 0:
             return 0
@@ -301,7 +288,7 @@ impl Regex:
             end := usize(self.filter.hi) + width
             if end < bytes_len(text):
                 return find_literal(bytes_slice(text, 0, end), self.filter.literal, self.filter.lo)
-        find_literal(text, self.filter.literal, 0)
+        find_literal(text, self.filter.literal, start)
 
     # Two slots per group, group 0 included.
     fn slot_count(&self) -> usize:
@@ -335,6 +322,106 @@ impl Regex:
         vm.busy = false
         vm.text = ""
 
+# Rust regex's search iterators retain a reusable search state and advance only
+# on next. HD owns the immutable Regex value and lends one VM until exhaustion
+# or drop; an interleaved search gets a separate VM through the existing pool.
+struct SearchCursor:
+    regex: Regex
+    text: string
+    width: usize
+    vm: (*mut Vm)?
+    finished: bool
+
+impl !Copy for SearchCursor
+
+impl SearchCursor:
+    fn new(regex: Regex, text: string, width: usize) -> SearchCursor:
+        SearchCursor { regex: regex, text: text, width: width, vm: .None, finished: false }
+
+    fn finish(&mut self) -> void:
+        match self.vm:
+            .Some(vm) => self.regex.give(vm)
+            .None => pass
+        self.vm = .None
+        self.finished = true
+
+    fn next(&mut self) -> (*mut Vm)?:
+        if self.finished:
+            return .None
+        # cost: initialize once, then perform only the next non-overlapping
+        # search. No traversal or result storage for unconsumed matches.
+        vm := match self.vm:
+            .Some(vm) => vm
+            .None =>
+                first := self.regex.first_literal(self.text)
+                if first < 0:
+                    self.finished = true
+                    return .None
+                vm := self.regex.take(self.text, self.width, first)
+                self.vm = .Some(vm)
+                vm
+        if advance(vm):
+            return .Some(vm)
+        self.finish()
+        .None
+
+impl Drop for SearchCursor:
+    fn drop(&mut self) -> void:
+        self.finish()
+
+## A lazy cursor over non-overlapping matches, in source order.
+pub struct Matches:
+    cursor: SearchCursor
+
+impl Iterator[Match] for Matches:
+    fn next(&mut self) -> Match?:
+        match self.cursor.next():
+            .Some(vm) => .Some(vm.whole())
+            .None => .None
+
+## A lazy cursor over capture groups, in source order.
+pub struct CaptureMatches:
+    cursor: SearchCursor
+
+impl Iterator[Captures] for CaptureMatches:
+    fn next(&mut self) -> Captures?:
+        match self.cursor.next():
+            .Some(vm) => .Some(vm.groups(self.cursor.regex.names))
+            .None => .None
+
+## A lazy cursor over the pieces between non-overlapping matches.
+pub struct Split:
+    matches: Matches
+    last: usize
+    finished: bool
+
+impl Iterator[string] for Split:
+    fn next(&mut self) -> string?:
+        if self.finished:
+            return .None
+        match self.matches.next():
+            .Some(found) =>
+                piece := self.matches.cursor.text.slice(self.last, found.start)
+                self.last = found.end
+                .Some(piece)
+            .None =>
+                self.finished = true
+                .Some(self.matches.cursor.text.slice(self.last, self.matches.cursor.text.len()))
+
+# Rust accepts any byte offset up to len, skips an incomplete scalar, and
+# retains the surrounding haystack for anchors and word-boundary assertions.
+fn search_start(text: string, start: usize) -> usize:
+    if start > text.len():
+        panic_with("index-out-of-bounds", "regex search start is past the text")
+    let at = start
+    # UTF-8 has at most three continuation bytes per scalar.
+    while at < text.len():
+        byte := bytes_at(text, at)
+        if byte < 128 || byte >= 192:
+            break
+        at += 1
+    at
+
 impl Captures:
     # The number of groups, plus one for the whole match
     # (r-std-regex.captures.len).
@@ -350,8 +437,8 @@ impl Captures:
     pub fn get(&self, index: usize) -> Match?:
         if index >= self.names.len():
             return .None
-        start := self.slots[self.base + 2 * index]
-        end := self.slots[self.base + 2 * index + 1]
+        start := self.slots[2 * index]
+        end := self.slots[2 * index + 1]
         if start < 0 || end < 0:
             return .None
         .Some(
@@ -2265,7 +2352,7 @@ impl Vm:
         let mut slots = List::[i64].with_capacity(self.found.len())
         for slot in 0..self.found.len():
             slots.push(self.found[slot])
-        Captures { text: self.text, slots: slots, base: 0, names: names }
+        Captures { text: self.text, slots: slots, names: names }
 
 # Runs the next search of a `find_all` series (r-std-regex.find-all.next)
 # and leaves the match to report in `found`: after a match the next search
@@ -3758,12 +3845,12 @@ fn word_char(c: char) -> bool:
 # hand with the builder calls that `@derive(Debug)` generates.
 
 # Keep handwritten Debug: show the pattern text and hide compiled instructions.
-# The form `@derive(Debug)` gave before the slot list was shared: this
-# match's slots only, as optional offsets.
+# Preserve the public Debug representation: this match's slots as optional
+# offsets, rather than the internal -1 sentinel for an unmatched group.
 impl Debug for Captures:
     fn debug(&self, out: *mut DebugWriter) -> void:
         let mut slots: List[usize?] = []
-        for slot in self.base..self.base + 2 * self.names.len():
+        for slot in 0..2 * self.names.len():
             value := self.slots[slot]
             slots.push(if value < 0: .None else: .Some(usize(value)))
         out.debug_struct("Captures")
@@ -4058,14 +4145,14 @@ tests:
         assert_equal(regex.replace(text, "\$2-\$1 \$\$"), "to x-ann \$ and bo@yz.")
         assert_equal(regex.replace(text, "\$9"), "to  and bo@yz.")
         assert_equal(regex.replace("none", "\$1"), "none")
-        assert_equal(regex.split(text), ["to ", " and ", "."])
+        assert_equal(regex.split(text).collect::[List[string]](), ["to ", " and ", "."])
 
     it("a call while the regex's VM is busy searches with a VM of its own"):
         regex := match Regex::new("b+"):
             .Ok(regex) => regex
             .Err(_) => panic("pattern")
         regex.idle.busy = true
-        assert_equal(regex.find_all("abbcb").len(), 2)
+        assert_equal(regex.find_all("abbcb").count(), 2)
         assert(regex.idle.busy)
         regex.idle.busy = false
         assert_equal(regex.find("abbcb"), .Some(Match { start: 1, end: 3, text: "bb" }))
@@ -4090,7 +4177,7 @@ tests:
         assert_equal(groups.get(2).expect("mark").text, "````")
         assert_equal(groups.get(3).expect("info").text, "hd")
         assert(fence.captures("    let x = 1;").is_none())
-        assert_equal(fence.captures_all("~~~\n").len(), 0)
+        assert_equal(fence.captures_all("~~~\n").count(), 0)
 
     it("a capture search zeroes visited words up to the byte it reaches, not past it"):
         group := match Regex::new("(a)"):

@@ -3,9 +3,10 @@
   (import "fixture" "literal_near" (func $literal_near (param i32 i32) (result i32)))
   (import "fixture" "rt:panic'1" (func $rt:panic'1))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
-  (import "fixture" "impl Regex.captures_all" (func $"impl Regex.captures_all" (param i32 i32 i32) (result i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
-  (import "fixture" "tracing" (global $tracing (mut i32)))
+  (import "fixture" "rt:panic'3" (func $rt:panic'3))
+  (import "fixture" "impl Regex.captures_all" (func $"impl Regex.captures_all" (param i32 i32 i32 i32)))
+  (import "fixture" "stack" (global $stack (mut i32)))
+  (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
   (func $next_start (param $t0 i32) (param $t5 i32) (result i64) (local $t1 i32) (local $t2 i32) (local $t3 i32) (local $t4 i64) (local $t7 i32) (local $t6 i32) (local $t8 i32) (local $t9 i32) (local $t10 i32) (local $t11 i32)
     block
@@ -200,49 +201,27 @@
     end
     local.get $t4
   )
-  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32)
-    ;; 9 |     regex.captures_all(text).len()
+  (func $probe (param $regex i32) (param $text.0 i32) (param $text.1 i32) (result i32) (local $t0 i32)
+    ;; 9 |     regex.captures_all(text).count()
+    global.get $stack
+    global.get $stack_limit
+    i32.sub
+    i32.const 80
+    i32.lt_u
+    if
+      call $rt:panic'3
+      unreachable
+    end
+    global.get $stack
+    i32.const 80
+    i32.sub
+    local.tee $t0
+    global.set $stack
     local.get $regex
     local.get $text.0
     local.get $text.1
+    local.get $t0
     call $"impl Regex.captures_all"
-    local.tee $regex
-    i32.load $heap offset=4
-    block
-      local.get $regex
-      i32.eqz
-      br_if 0
-      local.get $regex
-      i32.const 8
-      i32.sub
-      local.tee $text.0
-      i32.load $heap
-      local.tee $text.1
-      i32.const 1
-      i32.gt_u
-      global.get $tracing
-      i32.eqz
-      i32.and
-      local.get $text.0
-      i32.load $heap offset=4
-      i32.const 0
-      i32.ge_s
-      i32.and
-      if
-        local.get $text.0
-        local.get $text.1
-        i32.const 1
-        i32.sub
-        i32.store $heap
-      else
-        local.get $text.1
-        global.get $tracing
-        i32.or
-        if
-          local.get $regex
-          call $rt:release_ref
-        end
-      end
-    end
+    ;; ...
   )
 )

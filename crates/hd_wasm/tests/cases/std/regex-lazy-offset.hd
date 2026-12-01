@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: wasmtime release std
+# @helpers: std/regex/search_start
+# The offset normalizer skips at most the remaining UTF-8 continuation
+# bytes, never copies the haystack, and checks bounds before searching.
+use std.regex.{Regex, Match}
+
+fn first_from(regex: &Regex, text: string, start: usize) -> Match?:
+    regex.find_at(text, start)
+
+fn first_two(regex: &Regex, text: string) -> usize:
+    regex.find_all(text).take(2).count()

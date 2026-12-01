@@ -1,6 +1,6 @@
 # test: captures numbers groups by their (, reports group 0 as the whole match, and gives .None to a group that took no part
-# Spec std/regex Captures: std-regex.captures, std-regex.captures.decl-struct, std-regex.captures.len, std-regex.captures.get, std-regex.captures.whole, std-regex.captures.absent, std-regex.captures.path, std-regex.captures.last, std-regex.captures.empty-loop, std-regex.syntax.group.capture-numbering, std-regex.captures-all (task #244).
-use std.regex.{Regex, Match}
+# Spec std/regex Captures: std-regex.captures, std-regex.captures.decl-struct, std-regex.captures.len, std-regex.captures.get, std-regex.captures.whole, std-regex.captures.absent, std-regex.captures.path, std-regex.captures.last, std-regex.captures.empty-loop, std-regex.syntax.group.capture-numbering, std-regex.captures-all.iterator (task #244).
+use std.regex.{Regex, Match, Captures}
 use std.text.r
 
 fn show(found: Match?) -> string:
@@ -91,13 +91,16 @@ tests:
         )
 
     it("captures_all gives the groups of each match find_all returns"):
-        pairs := Regex::new(r"(\w+)=(\w*)").expect("compiles").captures_all("a=1, b=, c=33")
+        pairs := Regex::new(r"(\w+)=(\w*)")
+            .expect("compiles")
+            .captures_all("a=1, b=, c=33")
+            .collect::[List[Captures]]()
         let mut shown: List[string] = []
         for pair in pairs:
             shown.push("${show(pair.get(1))} ${show(pair.get(2))}")
         assert_equal(shown, ["0-1:a 2-3:1", "5-6:b 7-7:", "9-10:c 11-13:33"], reason="three pairs")
         assert_equal(
-            Regex::new("x").expect("compiles").captures_all("abc").len(),
+            Regex::new("x").expect("compiles").captures_all("abc").count(),
             0,
             reason="no match",
         )

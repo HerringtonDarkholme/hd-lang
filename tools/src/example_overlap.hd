@@ -123,7 +123,7 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
             .None =>
                 source := read_text!(specification.join(name))
                     .map_err(fn(error): ToolError.Host("$error"))?
-                parsed := patterns.examples.captures_all(source).map(fn(found): group(*found, 1))
+                parsed := [for found in patterns.examples.captures_all(source) => group(found, 1)]
                 blocks[name] = parsed
                 parsed
         number := block.parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?

@@ -197,7 +197,7 @@ tests:
         literal := pair._0
         text := pair._1 + literal + pair._1 + literal
         compiled := Regex::new(quote_literal(literal)).expect("an escaped literal compiles")
-        actual := compiled.find_all(text)
+        actual := compiled.find_all(text).collect::[List[Match]]()
         assert_equal(
             actual,
             literal_all(literal, text),
@@ -212,7 +212,7 @@ tests:
         let mut expected: List[Match] = []
         for boundary in boundaries(text):
             expected.push(Match { start: boundary, end: boundary, text: "" })
-        actual := Regex::new("").expect("empty compiles").find_all(text)
+        actual := Regex::new("").expect("empty compiles").find_all(text).collect::[List[Match]]()
         assert_equal(
             actual,
             expected,
@@ -232,7 +232,7 @@ tests:
                 compiled.find(text).is_some(),
                 reason="search APIs agree",
             )
-            verify_all(compiled.find_all(text), text)
+            verify_all(compiled.find_all(text).collect::[List[Match]](), text)
     )
 
     it_prop("capture spans stay inside the chosen whole match", cases=100, prop=fn!(
@@ -250,8 +250,8 @@ tests:
                     )
                 .None =>
                     assert_equal(compiled.find(text), .None, reason="no capture set means no match")
-            matches := compiled.find_all(text)
-            captured := compiled.captures_all(text)
+            matches := compiled.find_all(text).collect::[List[Match]]()
+            captured := compiled.captures_all(text).collect::[List[Captures]]()
             assert_equal(
                 captured.len(),
                 matches.len(),
@@ -321,7 +321,7 @@ tests:
     ], body=fn!(row: MatchCase):
         compiled := Regex::new(row.pattern).expect("the explicit pattern compiles")
         assert_equal(
-            compiled.find_all(row.text),
+            compiled.find_all(row.text).collect::[List[Match]](),
             row.found,
             reason="exact leftmost-first and byte-offset expectations",
         )
