@@ -2576,15 +2576,19 @@ fn match_list(
     match_nodes(pool, owner, MatchNode::List(l1, l2), binds)
 }
 
-/// Whether a numeric-family head can match `self_ty` (§3.9). A target
+/// Whether a sealed blanket head can match `self_ty` (§3.9). A target
 /// that is a bare impl parameter, as in `impl[N < Num] Add for N`,
 /// stands for one impl per type its bound's trait lists
-/// (`trait.target.numeric-family.each`), so it matches only those types:
-/// those a head of the bound's trait matches. The bound is the
-/// parameter's first, the one written: the default `Copy` bound follows
-/// it (`ref.copy.generic.default`). A parameter of the asking
-/// item matches, and the bound step asks its environment. Every other
-/// head is decided by `match_ty` alone.
+/// (`trait.target.numeric-family.each`, `trait.target.sealed-blanket`),
+/// so it matches only those types: those a head of the bound's trait
+/// matches. The bound is the parameter's first, the one written: the
+/// default `Copy` bound follows it (`ref.copy.generic.default`). A
+/// callable bound (its plan has a `Call` step) stands for function types,
+/// so it matches a function type or a closure, whose signature the plan
+/// then checks. A parameter of the asking item matches, and the bound
+/// step asks its environment. Every other head is decided by `match_ty`
+/// alone. One call is one membership test: a trait with no such head
+/// pays none ([`crate::work::count_blanket_tests`]).
 fn family_excludes(
     pool: Types<'_>,
     impls: Impls<'_>,
@@ -2598,6 +2602,17 @@ fn family_excludes(
     };
     if p.owner != t.def[r] || matches!(pool.get(self_ty), TyData::Param(_)) {
         return false;
+    }
+    crate::work::blanket_test();
+    if t.plan[r]
+        .iter()
+        .any(|step| matches!(step, PlanStep::Call { param, .. } if u16::from(*param) == p.index))
+    {
+        let sig = match pool.get(self_ty) {
+            TyData::Closure { sig, .. } => sig,
+            _ => self_ty,
+        };
+        return !matches!(pool.get(sig), TyData::Fn { .. });
     }
     let first = t.plan[r].iter().find_map(|step| match step {
         PlanStep::Bound { param, trait_, .. } if u16::from(*param) == p.index => Some(*trait_),

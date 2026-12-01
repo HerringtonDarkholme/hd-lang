@@ -766,7 +766,38 @@ pub const SEALED_BY_PATH: &[(&str, &str)] = &[
     (SIMD_MODULE, "SignedLane"),
 ];
 
+/// The implementers of a sealed trait a blanket implementation may range
+/// over (`trait.target.sealed-blanket`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlanketSet {
+    /// The types std lists by one impl each: the numeric, lane and atomic
+    /// traits.
+    Listed,
+    /// The function types of one signature: `Fn` and `FnMut`.
+    Function,
+}
+
 impl KnownItems {
+    /// The set a blanket implementation bounded by `d` ranges over, when
+    /// `d` is a sealed trait whose implementers are a list or one
+    /// signature's function types (`trait.target.sealed-blanket`).
+    #[must_use]
+    pub fn blanket_set(&self, paths: &PathTable, d: DefId) -> Option<BlanketSet> {
+        if d == DefId::NONE {
+            None
+        } else if d == self.fn_trait || d == self.fn_mut_trait {
+            Some(BlanketSet::Function)
+        } else if d == self.num
+            || d == self.integer
+            || d == self.float
+            || (!self.is_sealed(d) && self.is_sealed_trait(paths, d))
+        {
+            Some(BlanketSet::Listed)
+        } else {
+            None
+        }
+    }
+
     /// Whether `d` is sealed: a known sealed trait, or one of
     /// [`SEALED_BY_PATH`].
     #[must_use]

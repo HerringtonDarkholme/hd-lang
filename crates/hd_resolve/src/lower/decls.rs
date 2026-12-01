@@ -407,7 +407,8 @@ impl Unit<'_, '_> {
             .get(&def)
             .filter(|_| p.owner == def)
             .and_then(|imp| imp.generics.get(usize::from(p.index)))
-            .and_then(|g| g.numeric_family(&self.names));
+            .and_then(|g| g.sealed_bound(&self.names))
+            .map(|(b, ..)| b);
         let Some(bound) = bound else {
             return vec![self_ty];
         };

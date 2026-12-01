@@ -73,6 +73,26 @@ pub fn type_node() {
 
 thread_local! {
     static VIEW_SLOTS: Cell<Option<u64>> = const { Cell::new(None) };
+    static BLANKET_TESTS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Count the sealed-blanket membership tests impl selection makes on this
+/// thread (`trait.target.sealed-blanket`): one per blanket head a goal on
+/// a concrete type meets. A trait with no blanket costs none.
+pub fn count_blanket_tests<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    let previous = BLANKET_TESTS.with(|c| c.replace(Some(0)));
+    let result = run();
+    let n = BLANKET_TESTS.with(|c| c.replace(previous)).unwrap_or(0);
+    (result, n)
+}
+
+/// One sealed-blanket membership test.
+pub(crate) fn blanket_test() {
+    BLANKET_TESTS.with(|c| {
+        if let Some(n) = c.get() {
+            c.set(Some(n + 1));
+        }
+    });
 }
 
 /// Count the unit slots of impl views that `Impls::tables_at` reads on

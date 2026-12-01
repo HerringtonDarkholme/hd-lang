@@ -2626,9 +2626,10 @@ impl Ck<'_, '_> {
             .filter_map(
                 |(r, table)| match pool.get(table.head_self[r.row as usize]) {
                     TyData::Fn { row, .. } => Some(row),
-                    // The bucket's `Param` rows: a bare-parameter impl target
-                    // is rejected before tables are built (tried
-                    // `impl[T < Marked] Shr[Layer] for T`), so none is here.
+                    // The bucket's `Param` rows: a sealed blanket
+                    // (`trait.target.sealed-blanket`). A callable one
+                    // takes the operand by its own type, whatever its row,
+                    // so it has no row to suggest.
                     _ => None,
                 },
             )
