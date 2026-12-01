@@ -12,6 +12,7 @@ pub fn command(program: &str) -> Command {
         program: program.into(),
         args: vec![],
         env: vec![],
+        env_cleared: false,
         current_dir: None,
         stdin: String::new(),
         input: None,

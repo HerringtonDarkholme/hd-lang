@@ -13,7 +13,8 @@ use wasmtime::{Caller, Val};
 pub(crate) async fn resolve(
     program: std::ffi::OsString,
     cwd: Option<PathBuf>,
-    env: Vec<(String, String)>,
+    env: Vec<(String, Option<String>)>,
+    cleared: bool,
 ) -> io::Result<Option<PathBuf>> {
     // cost: one blocking job per requested lookup; the shared resolver probes
     // only supplied candidates, stopping at the first success. No child starts.
@@ -23,7 +24,7 @@ pub(crate) async fn resolve(
             None if std::path::Path::new(&program).is_absolute() => PathBuf::new(),
             None => std::env::current_dir()?,
         };
-        hd_run::process_path::resolve(program.as_ref(), &cwd, &env)
+        hd_run::process_path::resolve(program.as_ref(), &cwd, &env, cleared)
     })
     .await
     .map_err(io::Error::other)?
@@ -38,9 +39,10 @@ pub(crate) fn text(path: PathBuf) -> io::Result<String> {
 pub(crate) async fn required(
     program: std::ffi::OsString,
     cwd: Option<PathBuf>,
-    env: Vec<(String, String)>,
+    env: Vec<(String, Option<String>)>,
+    cleared: bool,
 ) -> io::Result<std::ffi::OsString> {
-    resolve(program, cwd, env)
+    resolve(program, cwd, env, cleared)
         .await?
         .map(PathBuf::into_os_string)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "program not found"))
@@ -91,10 +93,11 @@ pub(crate) fn call(
             .then_some(Path(name))));
     }
     let cwd = host.environment.as_ref().map(|e| e.cwd.clone());
-    let env = host.env_overlay.clone();
+    let env = host.env_overlay.edits();
+    let cleared = host.env_overlay.cleared;
     pending(
         host.reactor.offload(async move {
-            let result = match resolve(name.clone().into(), cwd, env).await {
+            let result = match resolve(name.clone().into(), cwd, env, cleared).await {
                 Ok(path) => path
                     .map(text)
                     .transpose()

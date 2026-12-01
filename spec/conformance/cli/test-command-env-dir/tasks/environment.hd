@@ -1,0 +1,6 @@
+use std.host.{Env, env}
+
+pub fn main() -> void $ Console + Env:
+    println(
+        "${env("HD_COMMAND_NAME").unwrap_or("(none)")}|${env("PATH").is_none()}|${env("HD_COMMAND_CASE").unwrap_or("(none)")}",
+    )
