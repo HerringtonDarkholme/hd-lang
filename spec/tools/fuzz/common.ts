@@ -1,5 +1,5 @@
 // Shared plumbing for the implementation-neutral fuzzer.
-// Allowed imports: Node built-ins and `spec/` only (enforced by check-imports.ts).
+// Allowed imports: Node built-ins and `spec/` only (enforced by tools/src/fuzz_imports.hd).
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
