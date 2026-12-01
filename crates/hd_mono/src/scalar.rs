@@ -132,7 +132,9 @@ pub fn arithmetic(op: PrimOp, p: Prim, left: u64, right: u64) -> Option<u64> {
         }
     };
     let (x, y) = (value(left), value(right));
-    let shift = u32::try_from(y).ok().filter(|&s| s < width);
+    // A shift count has a type of its own: its bits as given, not read
+    // at `p`'s width, which would wrap a count past it into range.
+    let shift = u32::try_from(right).ok().filter(|&s| s < width);
     let exact = match op {
         PrimOp::Add => x + y,
         PrimOp::Sub => x - y,
@@ -194,6 +196,9 @@ mod tests {
         assert_eq!(arithmetic(Not, Prim::U8, 0, 0), Some(255));
         assert_eq!(arithmetic(Shl, Prim::U8, 0x81, 1), Some(2));
         assert_eq!(arithmetic(Shl, Prim::U8, 1, 8), None);
+        // An `i32` shifted by the `u64` count 2^32 is an invalid shift.
+        assert_eq!(arithmetic(Shr, Prim::I32, 1, 1 << 32), None);
+        assert_eq!(arithmetic(Shl, Prim::I32, 1, u64::MAX), None);
         assert_eq!(arithmetic(Shr, Prim::I8, 0x80, 7), Some(u64::MAX));
         assert_eq!(arithmetic(Add, Prim::Usize, u64::from(u32::MAX), 1), None);
     }
