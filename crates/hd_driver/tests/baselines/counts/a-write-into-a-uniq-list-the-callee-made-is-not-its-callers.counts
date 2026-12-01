@@ -7,9 +7,12 @@
 # the caller lends it as it is (#2530). `into_a_parameter` writes the
 # room of a list its caller lends, so `through_a_parameter` keeps its
 # retain and release.
+# expected: no count in `by_into_list` either: `into_list` writes the
+# buffer of a list it made, through its header, which no caller reaches.
 use std.collections.UniqList
 use std.rt.{bytes_len, bytes_at}
 use std.simd.Simd
+use std.meta.inline
 
 fn index_write(text: string) -> usize:
     size := bytes_len(text)
@@ -34,6 +37,14 @@ fn push_write(text: string) -> usize:
     out.push(bytes_at(text, 0))
     out.len()
 
+@inline(.Never)
+fn moved_into_a_list(text: string) -> usize:
+    let mut out = UniqList::[u8]::filled(16, 0)
+> std/rt_tests.stage_case/moved_into_a_list
+>   release List[u8] (last use)
+    out[0] = bytes_at(text, 0)
+    out.into_list().len()
+
 fn into_a_parameter(out: &mut UniqList[u8], text: string) -> usize:
     out[0] = bytes_at(text, 0)
     out.len()
@@ -46,6 +57,12 @@ fn by_vector(text: &string) -> usize:
 
 fn by_push(text: &string) -> usize:
     push_write(*text) + 1
+
+fn by_into_list(text: &string) -> usize:
+    moved_into_a_list(*text) + 1
+> std/rt_tests.stage_case/by_into_list
+>   retain string (second owner)
+>   release string (last use)
 
 fn through_a_parameter(out: &mut UniqList[u8], text: &string) -> usize:
     into_a_parameter(out, *text) + 1
