@@ -859,7 +859,7 @@
     drop
     local.set $ctx
     local.set $value.text.0
-    i32.const 301 ;; &"whole"
+    i32.const 685 ;; &"whole"
     local.set $message.0
     block
       block
