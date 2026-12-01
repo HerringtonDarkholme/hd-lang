@@ -8,7 +8,9 @@ use hd_types::ANON_SUM;
 use hd_types::AdtId;
 
 use hd_base::{DefId, Hash128, StableHasher, StageResult};
-use hd_types::{InternPool, ParamRef, Ty, TyData, TyList};
+use hd_types::{FnDeps, Inputs, InternPool, ParamRef, Ty, TyData, TyList};
+
+use crate::known::BlanketSet;
 
 use crate::iface::{ImplKind, Item, ItemData, Names};
 
@@ -63,8 +65,9 @@ impl<'a> Universe<'a> {
     }
 
     /// The traits whose impls trait `tr`'s check reads besides its own: the
-    /// bound of each numeric-family head ([`Self::family`]), sorted by
-    /// stable path hash.
+    /// listed sealed bound of each blanket head ([`Self::family`]), sorted
+    /// by stable path hash. A function bound reads no impl: its heads come
+    /// from the bound's own arguments.
     #[must_use]
     pub fn family_traits(&self, tr: DefId) -> Vec<DefId> {
         let pool = self.pool();
@@ -83,9 +86,14 @@ impl<'a> Universe<'a> {
                 if p.owner != imp.def {
                     return None;
                 }
-                imp.generics
+                match imp
+                    .generics
                     .get(usize::from(p.index))?
-                    .numeric_family(&self.names)
+                    .sealed_bound(&self.names)?
+                {
+                    (b, _, BlanketSet::Listed) => Some(b),
+                    (_, _, BlanketSet::Function) => None,
+                }
             })
             .collect();
         out.sort_stable_by_key(|d| self.names.path_hash(*d));
@@ -305,8 +313,13 @@ impl<'a> Universe<'a> {
         }
     }
 
-    /// A numeric-family head: `impl[N < B] Tr for N` where every impl of
-    /// `B` has a ground target.
+    /// A sealed blanket head, `impl[N < B] Tr for N`, as the heads its
+    /// parameter stands for (`trait.target.sealed-blanket`): each ground
+    /// target of `B`'s impls for a listed `B`; for `Fn[I, O, $R]` or
+    /// `FnMut[I, O, $R]`, the function type `fn(I) -> O $ R` and, when `O`
+    /// may be a `Suspend`, the suspending one, over the impl's parameters.
+    /// Comparing those heads decides overlap exactly, since no other type
+    /// implements a sealed trait (`trait.sealed.no-user-impl`).
     fn family(&self, imp: &Item, self_ty: Ty) -> Option<(ParamRef, Vec<Ty>)> {
         let pool = self.pool();
         let TyData::Param(p) = pool.get(self_ty) else {
@@ -316,7 +329,38 @@ impl<'a> Universe<'a> {
             return None;
         }
         let g = imp.generics.get(usize::from(p.index))?;
-        let b = g.numeric_family(&self.names)?;
+        let (b, args, set) = g.sealed_bound(&self.names)?;
+        if set == BlanketSet::Function {
+            let [inputs, output, row] = *pool.list_items(args) else {
+                return None;
+            };
+            let TyData::Row(row) = pool.get(row) else {
+                return None;
+            };
+            let head = |result: Ty, suspends: bool| {
+                pool.intern_ty(&TyData::Fn {
+                    params: pool.list(&[inputs]),
+                    result,
+                    row,
+                    suspends,
+                    inputs: Inputs::Tuple,
+                    deps: FnDeps::NONE,
+                })
+            };
+            // A suspending function's output is `Suspend[result]`, so it
+            // meets the bound when the output is a parameter or a `Suspend`.
+            let suspending = match pool.get(output) {
+                TyData::Param(q) => (q.owner == imp.def).then_some(output),
+                TyData::Adt(AdtId::Declared(d), xs) if d == self.names.known.suspend => {
+                    pool.list_items(xs).first().copied()
+                }
+                _ => None,
+            };
+            let heads = std::iter::once(head(output, false))
+                .chain(suspending.map(|x| head(x, true)))
+                .collect();
+            return Some((p, heads));
+        }
         let members: Vec<Ty> = self
             .impls
             .get(&b)?

@@ -1,0 +1,34 @@
+# test: sealed blankets with disjoint sets and impls outside them do not overlap
+# Spec 09 Overlap: trait.overlap.sealed-blanket.two.
+use std.num.{Float, Integer}
+use std.ops.FnMut
+
+trait Kind:
+    fn kind(self) -> i32
+
+struct Point:
+    x: i32
+
+impl[F < FnMut(i32) -> i32] Kind for F:
+    fn kind(self) -> i32:
+        1
+
+impl[F < FnMut(string) -> i32] Kind for F:
+    fn kind(self) -> i32:
+        2
+
+impl[N < Integer] Kind for N:
+    fn kind(self) -> i32:
+        3
+
+impl[N < Float] Kind for N:
+    fn kind(self) -> i32:
+        4
+
+impl Kind for Point:
+    fn kind(self) -> i32:
+        5
+
+impl Kind for string:
+    fn kind(self) -> i32:
+        6
