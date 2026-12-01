@@ -610,8 +610,8 @@ jobs:
   # build writes none.
   package:
     name: Crate packages
-    needs: dedupe
-    if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
+    needs: host-scope
+    if: needs.host-scope.outputs.packages == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -666,6 +666,11 @@ jobs:
     timeout-minutes: 5
     outputs:
       run: ${{ steps.scope.outputs.run }}
+      # Whether this commit runs the crate package job: only on changes that
+      # can break packaging (manifests, build scripts, the publish and host
+      # staging scripts, CI) and on the twice-daily schedule. Run 46590442899:
+      # the job costs 8 runner-minutes, about 15% of a run's total.
+      packages: ${{ steps.scope.outputs.packages }}
     steps:
       - name: Check out
         uses: actions/checkout@v5
@@ -684,6 +689,7 @@ jobs:
           set -euo pipefail
           if [ "$EVENT" != push ] && [ "$EVENT" != pull_request ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "packages=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$EVENT" = pull_request ]; then
@@ -695,6 +701,11 @@ jobs:
           fi
           changed="$(git diff --name-only "$base" HEAD)"
           echo "$changed"
+          if echo "$changed" | grep -qE '(^|/)(Cargo\.toml|Cargo\.lock|build\.rs)$|^(scripts/publish-crates\.ts|scripts/ship-host\.ts|host/|\.github/|rust-toolchain)'; then
+            echo "packages=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "packages=false" >> "$GITHUB_OUTPUT"
+          fi
           if echo "$changed" | grep -qE '^(crates/hd_cache/|crates/hd_run_wasmtime/|crates/hd_run/|crates/hd_command/|host/|\.github/|Cargo\.lock$|Cargo\.toml$|rust-toolchain)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
