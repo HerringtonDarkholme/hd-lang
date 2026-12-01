@@ -98,6 +98,11 @@ jobs:
       - name: Check out
         uses: actions/checkout@v5
 
+      - name: Set up stage0 hd for repository tools
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.6
+
       # hd_command's build script strips the Node host.
       - name: Set up Node
         uses: actions/setup-node@v5
@@ -157,17 +162,19 @@ jobs:
           mkdir -p target/tools
           cargo test --release --all-features --workspace --no-run --timings --message-format=json-render-diagnostics > target/ci-build.json
           cp target/release/hd target/release/examples/count_ops target/tools/
-          node scripts/std-assets.ts native target/ci-build.json target/release/lib/std
-          node scripts/std-assets.ts native target/ci-build.json target/tools/lib/std
+          HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/release/lib/std
+          HD=hd bash scripts/hd-tools.sh std-assets native target/ci-build.json target/tools/lib/std
           jq -r --arg root "$PWD/" 'select(.reason == "compiler-artifact" and .executable != null)
             | [(.manifest_path | ltrimstr($root) | rtrimstr("/Cargo.toml")), .target.name,
                (.executable | ltrimstr($root)), .profile.test] | @tsv' target/ci-build.json > target/ci-build.tsv
           awk -F'\t' -v OFS='\t' '$4 == "true" { print $1, $2, $3 }' target/ci-build.tsv > target/ci-tests.tsv
-          { cut -f3 target/ci-build.tsv | sort -u; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; node scripts/std-assets.ts artifacts target/ci-build.json; } > target/ci-files.txt
+          { cut -f3 target/ci-build.tsv | sort -u; echo target/ci-tests.tsv; echo target/tools; echo target/release/lib/std; HD=hd bash scripts/hd-tools.sh std-assets artifacts target/ci-build.json; } > target/ci-files.txt
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
           echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
 
       - name: Smoke test the native SDK archive
+        env:
+          HD: hd
         run: node scripts/release-workflow.ts smoke-native target/ci-build.json
 
       - name: Store the build
@@ -796,14 +803,18 @@ jobs:
       # and the CLI with its conformance cases, in one cargo run.
       # --no-fail-fast: one run reports every failing test binary.
       - name: Build host test binaries and the matching std manifest
+        env:
+          HD: hd
         run: |
           node -e "require('node:fs').mkdirSync('target', {recursive: true})"
           cargo ${{ matrix.cargo-config }} test --release --no-fail-fast --features hd_command/dist -p hd_cache -p hd_run_wasmtime -p hd_command --no-run --message-format=json-render-diagnostics > target/ci-host-build.json
-          node scripts/std-assets.ts native target/ci-host-build.json target/release/lib/std
+          bash scripts/hd-tools.sh std-assets native target/ci-host-build.json target/release/lib/std
 
       # Reuse the native release producer: no extra Rust build. Unpacked smoke
       # has empty PATH and no HD_STD, so the adjacent SDK tree must be usable.
       - name: Smoke test the native SDK archive
+        env:
+          HD: hd
         run: node scripts/release-workflow.ts smoke-native target/ci-host-build.json
 
       - name: Test

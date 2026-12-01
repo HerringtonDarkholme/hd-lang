@@ -1,4 +1,4 @@
-import { readCompilerStd } from "./std-assets.ts";
+import { readCompilerStd } from "../website/src/std-assets.ts";
 // Smoke test of the playground's compiler wasm (crates/hd_web/DESIGN.md §7, W3).
 // Loads website/playground/assets/hd_web.wasm (build-web-compiler.ts writes
 // it), compiles a conformance fixture through the four exports (the

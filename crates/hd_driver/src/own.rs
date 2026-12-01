@@ -3082,6 +3082,12 @@ impl Env<'_> {
             hd_opt::known_ctor::run(body, &copies)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
+        // A copy changed and stored back writes only what changed.
+        if self.run.narrow {
+            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
+            hd_opt::narrow::run(body, &copies)
+                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        }
         // In a release build, the result's integer operators and its
         // `std.simd` operations on known operands fold too, lane by lane.
         let shapes = |t| {

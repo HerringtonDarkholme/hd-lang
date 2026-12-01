@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-tools_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)"
+tools_root="$(cd -- "${BASH_SOURCE[0]%/*}/.." && { pwd -W 2>/dev/null || pwd; })"
 if [[ $# -eq 0 ]]; then
   printf '%s\n' 'usage: hd-tools.sh TASK [ARGS...]' >&2
   exit 2
@@ -24,13 +24,15 @@ if [[ -z "$tools_compiler" || ! -x "$tools_compiler" ]]; then
   printf '%s\n' 'tools: no existing hd found; set HD or PATH to a Wasmtime-enabled compiler' >&2
   exit 2
 fi
-if [[ "$tools_compiler" != /* ]]; then
-  tools_compiler="$PWD/$tools_compiler"
-fi
+case "$tools_compiler" in
+  /* | [A-Za-z]:/* | [A-Za-z]:\\*) ;;
+  *) tools_compiler="$PWD/$tools_compiler" ;;
+esac
 export HD_CACHE="${HD_CACHE:-$tools_root/target/tools-cache}"
 export HD_JOBS=2
 # Preserve the invocation directory for driver tasks before entering the package.
 # Git Bash supplies the native Windows path to the native Wasmtime runner.
+export HD_TOOLS_ROOT="$tools_root"
 export HD_TOOLS_CWD="$(pwd -W 2>/dev/null || pwd)"
 cd -- "$tools_root/tools"
 exec "$tools_compiler" run "$tools_task" --release --engine wasmtime \
