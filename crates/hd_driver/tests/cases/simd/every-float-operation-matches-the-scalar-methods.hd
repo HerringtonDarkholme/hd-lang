@@ -1,0 +1,424 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
+# SIMD stage 8 (docs/future-work/SIMD.md, Appendix E): every operation of
+# `std.simd` on float lanes, `f32` and `f64` at every lane count, checked
+# against the scalar float methods lane by lane. Lanes are random bits,
+# random ordinary values, or one time in three an edge: NaNs with and
+# without payloads, `-0.0`, `0.0`, subnormals, infinities, the largest
+# finite value (so sums and products overflow) and cast boundaries. An
+# arithmetic NaN's payload is open (`expr.float.basic`); every other
+# result is compared bit for bit. A line names the first lane that
+# differs.
+use std.cmp.Ordering
+use std.collections.UniqList
+use std.simd.{FloatLane, IntLane, Mask, SignedLane, Simd}
+
+# The scalar side: each float type's own methods, apart from std.simd.
+trait Scalar < FloatLane & SignedLane:
+    fn of_bits(bits: u64) -> Self
+    fn bits(self) -> u64
+    fn nan(self) -> bool
+    fn negated(self) -> Self
+    fn order(self, other: Self) -> Ordering
+    # Mantissa bits: 23 or 52.
+    fn mantissa() -> u32
+
+impl Scalar for f32:
+    fn of_bits(bits: u64) -> f32:
+        f32::from_bits(u32(bits & 0xffffffff))
+    fn bits(self) -> u64:
+        u64(self.to_bits())
+    fn nan(self) -> bool:
+        self.is_nan()
+    fn negated(self) -> f32:
+        -self
+    fn order(self, other: f32) -> Ordering:
+        self.total_cmp(other)
+    fn mantissa() -> u32:
+        23
+
+impl Scalar for f64:
+    fn of_bits(bits: u64) -> f64:
+        f64::from_bits(bits)
+    fn bits(self) -> u64:
+        self.to_bits()
+    fn nan(self) -> bool:
+        self.is_nan()
+    fn negated(self) -> f64:
+        -self
+    fn order(self, other: f64) -> Ordering:
+        self.total_cmp(other)
+    fn mantissa() -> u32:
+        52
+
+# The value `2 ** e` times `1 + fraction`, as bits.
+fn power[T < Scalar](e: i64, fraction: u64) -> u64:
+    m := T::mantissa()
+    let bias: i64 = if m == 23: 127 else: 1023
+    u64(e + bias) << m | fraction
+
+# Edge `k` of 20, as bits: NaNs, zeros, subnormals, infinities, the
+# largest finite values, the least normal one and cast boundaries.
+fn edge[T < Scalar](k: u64) -> u64:
+    m := T::mantissa()
+    sign := u64(1) << (m + (if m == 23: 8 else: 11))
+    ones := (sign - 1) ^ ((u64(1) << m) - 1)
+    match k:
+        0 => ones | u64(1) << (m - 1)
+        1 => sign | ones | 1
+        2 => sign
+        3 => 0
+        4 => 1
+        5 => (u64(1) << m) - 1
+        6 => sign | 1
+        7 => ones
+        8 => sign | ones
+        9 => ones - 1
+        10 => sign | (ones - 1)
+        11 => u64(1) << m
+        12 => power::[T](0, 0)
+        13 => power::[T](31, 0)
+        14 => sign | power::[T](31, 0)
+        15 => power::[T](63, 0)
+        16 => sign | power::[T](-1, 0)
+        17 => power::[T](8, 0)
+        18 => power::[T](7, u64(1) << (m - 1))
+        _ => sign | power::[T](15, 0)
+
+# IEEE 754-2019 `minimumNumber` and `maximumNumber` by the total order:
+# one NaN gives the other input, two give the first.
+fn least[T < Scalar](a: T, b: T) -> T:
+    if a.nan():
+        return if b.nan(): a else: b
+    if b.nan():
+        return a
+    if b.order(a) == .Less: b else: a
+
+fn most[T < Scalar](a: T, b: T) -> T:
+    if a.nan():
+        return if b.nan(): a else: b
+    if b.nan():
+        return a
+    if b.order(a) == .Greater: b else: a
+
+# SplitMix64: the same lanes on every run.
+struct Rng:
+    state: u64
+
+impl Rng:
+    fn next(&mut self) -> u64:
+        self.state = self.state.wrapping_add(0x9e3779b97f4a7c15)
+        let z = self.state
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9)
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb)
+        z ^ (z >> 31)
+
+    fn lane[T < Scalar](&mut self) -> T:
+        m := T::mantissa()
+        pick := self.next()
+        if pick % 3 == 0:
+            return T::of_bits(self.next())
+        if pick % 3 == 2:
+            return T::of_bits(edge::[T](pick / 3 % 20))
+        # An ordinary value from 2 ** -8 to 2 ** 40, either sign.
+        sign := if self.next() % 2 == 0: 0 else: u64(1) << (m + (if m == 23: 8 else: 11))
+        e := i64(self.next() % 49) - 8
+        T::of_bits(sign | power::[T](e, self.next() & ((u64(1) << m) - 1)))
+
+    fn lanes[T < Scalar](&mut self, count: usize) -> List[T]:
+        let mut out: List[T] = []
+        for _ in 0..count:
+            out.push(self.lane::[T]())
+        out
+
+fn bits_of(flags: List[bool]) -> u64:
+    let out: u64 = 0
+    for i in 0..flags.len():
+        if flags[i]:
+            out = out | u64(1) << u32(i)
+    out
+
+# Two lanes agree: the same bits, or, where NaN's payload is open, both NaN.
+fn agree[T < Scalar](got: T, want: T, open: bool) -> bool:
+    got.bits() == want.bits() || open && got.nan() && want.nan()
+
+struct Tally:
+    name: string
+    failed: usize
+    checked: usize
+    notes: List[string]
+
+impl Tally:
+    fn lane[T < Scalar, N < const usize](
+        &mut self,
+        what: string,
+        v: Simd[T, N],
+        want: List[T],
+        open: bool,
+    ) -> void:
+        for i in 0..want.len():
+            self.checked += 1
+            if !agree(v.lane(i), want[i], open):
+                self.failed += 1
+                self.notes.push("${self.name} ${what}: lane ${i} is ${v.lane(i)}, want ${want[i]}")
+
+    fn ints[U < IntLane, N < const usize](
+        &mut self,
+        what: string,
+        v: Simd[U, N],
+        want: List[U],
+    ) -> void:
+        for i in 0..want.len():
+            self.checked += 1
+            if v.lane(i) != want[i]:
+                self.failed += 1
+                self.notes.push("${self.name} ${what}: lane ${i} is ${v.lane(i)}, want ${want[i]}")
+
+    fn mask[T < Scalar, N < const usize](
+        &mut self,
+        what: string,
+        m: Mask[T, N],
+        want: List[bool],
+    ) -> void:
+        self.checked += 1
+        if m.to_bitmask() != bits_of(want):
+            self.failed += 1
+            self.notes.push("${self.name} ${what}: mask ${m.to_bitmask()}, want ${bits_of(want)}")
+
+    fn same[T < Scalar](&mut self, what: string, got: T, want: T, open: bool) -> void:
+        self.checked += 1
+        if !agree(got, want, open):
+            self.failed += 1
+            self.notes.push("${self.name} ${what}: ${got}, want ${want}")
+
+    fn holds(&mut self, what: string, ok: bool) -> void:
+        self.checked += 1
+        if !ok:
+            self.failed += 1
+            self.notes.push("${self.name} ${what} differs")
+
+# The halves tree of `std-simd.reduce`, over scalars.
+fn halves[T < Scalar](xs: List[T], how: u32) -> T:
+    let mut v = xs
+    let half = xs.len() / 2
+    while half > 0:
+        for i in 0..half:
+            v[i] = if how == 0:
+                v[i] + v[i + half]
+            else if how == 1:
+                least(v[i], v[i + half])
+            else:
+                most(v[i], v[i + half])
+        half = half / 2
+    v[0]
+
+# Every operation of `Simd[T, N]` on `rounds` sets of random lanes, each
+# against the scalar methods.
+fn check[T < Scalar, N < const usize](name: string, seed: u64, rounds: usize) -> string:
+    let mut rng = Rng { state: seed }
+    let mut t = Tally { name: name, failed: 0, checked: 0, notes: [] }
+    n := Simd::[T, N]::lanes()
+    for _ in 0..rounds:
+        xs := rng.lanes::[T](n)
+        ys := rng.lanes::[T](n)
+        a := Simd::[T, N]::from_list(xs)
+        b := Simd::[T, N]::from_list(ys)
+        let mut add: List[T] = []
+        let mut sub: List[T] = []
+        let mut mul: List[T] = []
+        let mut div: List[T] = []
+        let mut neg: List[T] = []
+        let mut lo: List[T] = []
+        let mut hi: List[T] = []
+        let mut eq: List[bool] = []
+        let mut ne: List[bool] = []
+        let mut lt: List[bool] = []
+        let mut le: List[bool] = []
+        let mut gt: List[bool] = []
+        let mut ge: List[bool] = []
+        let mut to_i8: List[i8] = []
+        let mut to_u8: List[u8] = []
+        let mut to_i16: List[i16] = []
+        let mut to_u16: List[u16] = []
+        let mut to_i32: List[i32] = []
+        let mut to_u32: List[u32] = []
+        let mut to_i64: List[i64] = []
+        let mut to_u64: List[u64] = []
+        let mut to_f32: List[f32] = []
+        let mut to_f64: List[f64] = []
+        for i in 0..n:
+            x := xs[i]
+            y := ys[i]
+            add.push(x + y)
+            sub.push(x - y)
+            mul.push(x * y)
+            div.push(x / y)
+            neg.push(x.negated())
+            lo.push(least(x, y))
+            hi.push(most(x, y))
+            eq.push(x == y)
+            ne.push(x != y)
+            lt.push(x < y)
+            le.push(x <= y)
+            gt.push(x > y)
+            ge.push(x >= y)
+            to_i8.push(i8(x))
+            to_u8.push(u8(x))
+            to_i16.push(i16(x))
+            to_u16.push(u16(x))
+            to_i32.push(i32(x))
+            to_u32.push(u32(x))
+            to_i64.push(i64(x))
+            to_u64.push(u64(x))
+            to_f32.push(f32(x))
+            to_f64.push(f64(x))
+        t.lane("+", a + b, add, true)
+        t.lane("-", a - b, sub, true)
+        t.lane("*", a * b, mul, true)
+        t.lane("/", a / b, div, true)
+        t.lane("unary -", -a, neg, false)
+        t.lane("simd_min", a.simd_min(b), lo, false)
+        t.lane("simd_max", a.simd_max(b), hi, false)
+        t.lane("simd_min of itself", a.simd_min(a), xs, false)
+        t.mask("simd_eq", a.simd_eq(b), eq)
+        t.mask("simd_ne", a.simd_ne(b), ne)
+        t.mask("simd_lt", a.simd_lt(b), lt)
+        t.mask("simd_le", a.simd_le(b), le)
+        t.mask("simd_gt", a.simd_gt(b), gt)
+        t.mask("simd_ge", a.simd_ge(b), ge)
+        t.ints("cast i8", a.cast::[i8](), to_i8)
+        t.ints("cast u8", a.cast::[u8](), to_u8)
+        t.ints("cast i16", a.cast::[i16](), to_i16)
+        t.ints("cast u16", a.cast::[u16](), to_u16)
+        t.ints("cast i32", a.cast::[i32](), to_i32)
+        t.ints("cast u32", a.cast::[u32](), to_u32)
+        t.ints("cast i64", a.cast::[i64](), to_i64)
+        t.ints("cast u64", a.cast::[u64](), to_u64)
+        t.lane("cast f32", a.cast::[f32](), to_f32, true)
+        t.lane("cast f64", a.cast::[f64](), to_f64, true)
+        # Integer lanes to floats: each rounds once, to nearest, ties to even.
+        let mut ints: List[u64] = []
+        for _ in 0..n:
+            ints.push(rng.next() >> u32(rng.next() % 64))
+        let mut from_i8: List[T] = []
+        let mut from_u8: List[T] = []
+        let mut from_i16: List[T] = []
+        let mut from_i32: List[T] = []
+        let mut from_u32: List[T] = []
+        let mut from_i64: List[T] = []
+        let mut from_u64: List[T] = []
+        let mut wide: List[i64] = []
+        for k in ints:
+            from_i8.push(T(i8(k)))
+            from_u8.push(T(u8(k)))
+            from_i16.push(T(i16(k)))
+            from_i32.push(T(i32(k)))
+            from_u32.push(T(u32(k)))
+            from_i64.push(T(i64(k)))
+            from_u64.push(T(k))
+            wide.push(i64(k))
+        w := Simd::[i64, N]::from_list(wide)
+        t.lane("from i8", w.cast::[i8]().cast::[T](), from_i8, false)
+        t.lane("from u8", w.cast::[u8]().cast::[T](), from_u8, false)
+        t.lane("from i16", w.cast::[i16]().cast::[T](), from_i16, false)
+        t.lane("from i32", w.cast::[i32]().cast::[T](), from_i32, false)
+        t.lane("from u32", w.cast::[u32]().cast::[T](), from_u32, false)
+        t.lane("from i64", w.cast::[T](), from_i64, false)
+        t.lane("from u64", w.cast::[u64]().cast::[T](), from_u64, false)
+        # Reductions, over the halves tree.
+        t.same("reduce_sum", a.reduce_sum(), halves(xs, 0), true)
+        t.same("reduce_min", a.reduce_min(), halves(xs, 1), false)
+        t.same("reduce_max", a.reduce_max(), halves(xs, 2), false)
+        # Moving lanes keeps their bits, NaN payloads included.
+        let mut reversed: List[T] = []
+        for i in 0..n:
+            reversed.push(xs[n - 1 - i])
+        t.lane("reverse", a.reverse(), reversed, false)
+        let (first, _) = a.interleave(b)
+        let mut zipped: List[T] = []
+        for i in 0..(n + 1) / 2:
+            zipped.push(xs[i])
+            zipped.push(ys[i])
+        t.lane("interleave", first, zipped.slice(0, n), false)
+        let mut picks: List[u8] = []
+        for _ in 0..n:
+            picks.push(u8(rng.next() % u64(2 * n)))
+        let mut swizzled: List[T] = []
+        for k in picks:
+            swizzled.push(if usize(k) < n: xs[usize(k)] else: T::zero())
+        t.lane("swizzle_dyn", a.swizzle_dyn(Simd::from_list(picks)), swizzled, false)
+        m := a.simd_lt(b)
+        let mut chosen: List[T] = []
+        for i in 0..n:
+            chosen.push(if lt[i]: xs[i] else: ys[i])
+        t.lane("select", m.select(a, b), chosen, false)
+        t.holds("cast_mask", m.cast_mask::[u32]().to_bitmask() == bits_of(lt))
+        t.holds("any", m.any() == (bits_of(lt) != 0))
+        let every = true
+        for f in lt:
+            every = every && f
+        t.holds("all", m.all() == every)
+        let mut stored = UniqList::[T]::filled(n + 2, T::zero())
+        a.store(&mut stored, 1)
+        t.lane("store and load", Simd::[T, N]::load(&stored, 1), xs, false)
+        let mut changed = xs
+        changed[n - 1] = ys[0]
+        let mut same: List[T] = []
+        for _ in 0..n:
+            same.push(ys[0])
+        t.lane("with_lane", a.with_lane(n - 1, ys[0]), changed, false)
+        t.lane("splat", Simd::[T, N]::splat(ys[0]), same, false)
+    if t.failed > 0:
+        return "${t.notes[0]} (${t.failed} failed)"
+    "${name}: ${t.checked} checks, all equal"
+
+# `reduce_min` and `reduce_max` over `-0.0` and `0.0` lanes, both
+# patterns, with NaN at every position: a NaN lane never wins, and the
+# zero of the right sign does.
+fn zeros[T < Scalar, N < const usize](name: string) -> string:
+    let mut t = Tally { name: name, failed: 0, checked: 0, notes: [] }
+    n := Simd::[T, N]::lanes()
+    zero := T::zero()
+    minus := zero.negated()
+    nan := zero / zero
+    for pattern in 0..2:
+        for at in 0..n + 1:
+            let mut xs: List[T] = []
+            for i in 0..n:
+                xs.push(if i == at: nan else if (i + pattern) % 2 == 0: minus else: zero)
+            v := Simd::[T, N]::from_list(xs)
+            t.same("reduce_min, NaN at ${at}", v.reduce_min(), halves(xs, 1), false)
+            t.same("reduce_max, NaN at ${at}", v.reduce_max(), halves(xs, 2), false)
+    if t.failed > 0:
+        return "${t.notes[0]} (${t.failed} failed)"
+    "${name} zeros: ${t.checked} checks, all equal"
+
+pub fn main() -> void $ Console:
+    println(check::[f32, 1]("f32 x 1", 1, 6))
+    println(check::[f32, 2]("f32 x 2", 2, 6))
+    println(check::[f32, 4]("f32 x 4", 3, 6))
+    println(check::[f32, 8]("f32 x 8", 4, 6))
+    println(check::[f32, 16]("f32 x 16", 5, 6))
+    println(check::[f32, 32]("f32 x 32", 6, 6))
+    println(check::[f32, 64]("f32 x 64", 7, 6))
+    println(check::[f64, 1]("f64 x 1", 8, 6))
+    println(check::[f64, 2]("f64 x 2", 9, 6))
+    println(check::[f64, 4]("f64 x 4", 10, 6))
+    println(check::[f64, 8]("f64 x 8", 11, 6))
+    println(check::[f64, 16]("f64 x 16", 12, 6))
+    println(check::[f64, 32]("f64 x 32", 13, 6))
+    println(check::[f64, 64]("f64 x 64", 14, 6))
+    println(zeros::[f32, 1]("f32 x 1"))
+    println(zeros::[f32, 2]("f32 x 2"))
+    println(zeros::[f32, 4]("f32 x 4"))
+    println(zeros::[f32, 8]("f32 x 8"))
+    println(zeros::[f32, 16]("f32 x 16"))
+    println(zeros::[f32, 32]("f32 x 32"))
+    println(zeros::[f32, 64]("f32 x 64"))
+    println(zeros::[f64, 1]("f64 x 1"))
+    println(zeros::[f64, 2]("f64 x 2"))
+    println(zeros::[f64, 4]("f64 x 4"))
+    println(zeros::[f64, 8]("f64 x 8"))
+    println(zeros::[f64, 16]("f64 x 16"))
+    println(zeros::[f64, 32]("f64 x 32"))
+    println(zeros::[f64, 64]("f64 x 64"))

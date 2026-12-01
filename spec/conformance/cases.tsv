@@ -7741,6 +7741,7 @@ std/simd/floats/simd-float-arithmetic-rounds-once-per-operation.hd	runtime	accep
 std/simd/floats/simd-float-casts-saturate-and-round-to-even.hd	runtime	accept	std/simd.md#r-std-simd.cast
 std/simd/floats/simd-float-compares-follow-ieee.hd	runtime	accept	std/simd.md#r-std-simd.float.compare
 std/simd/floats/simd-float-example-skips-nan-and-orders-zeros.hd	runtime	accept	std/simd.md#r-std-simd.float.min-max
+std/simd/floats/simd-float-mask-selects-integer-counts.hd	runtime	accept	std/simd.md#r-std-simd.mask.cast
 std/simd/floats/simd-float-min-and-max-are-minimum-and-maximum-number.hd	runtime	accept	std/simd.md#r-std-simd.float.min-max
 std/simd/floats/simd-float-moves-keep-nan-bits.hd	runtime	accept	std/simd.md#r-std-simd.float.nan-bits
 std/simd/floats/simd-float-negation-flips-the-sign-bit.hd	runtime	accept	std/simd.md#r-std-simd.float.neg
