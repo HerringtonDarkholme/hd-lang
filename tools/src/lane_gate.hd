@@ -183,12 +183,12 @@ tests:
         assert_equal(calls[0].stderr, .Some(Stdio.Append(log)))
         assert_equal(
             calls[0].env,
-            [
-                ("RUST_TEST_THREADS", "2"),
-                ("CARGO_BUILD_JOBS", "2"),
-                ("HD_TEST_JOBS", "2"),
-                ("HD_TEST_JOBS", "1"),
-            ],
+            Command::new("")
+                .env("RUST_TEST_THREADS", "2")
+                .env("CARGO_BUILD_JOBS", "2")
+                .env("HD_TEST_JOBS", "2")
+                .env("HD_TEST_JOBS", "1")
+                .env,
         )
         assert_equal(files.read_text!(log).unwrap(), "")
         assert_equal(

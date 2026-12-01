@@ -169,7 +169,8 @@ fn executable(path: &Path) -> io::Result<bool> {
 pub fn resolve(
     program: &OsStr,
     cwd: &Path,
-    overrides: &[(String, String)],
+    overrides: &[(String, Option<String>)],
+    cleared: bool,
 ) -> io::Result<Option<PathBuf>> {
     let variable = |name: &str| {
         overrides
@@ -183,8 +184,14 @@ pub fn resolve(
                 }
             })
             .map_or_else(
-                || std::env::var_os(name),
-                |(_, value)| Some(OsString::from(value)),
+                || {
+                    if cleared {
+                        None
+                    } else {
+                        std::env::var_os(name)
+                    }
+                },
+                |(_, value)| value.as_ref().map(OsString::from),
             )
     };
     let path = variable("PATH");

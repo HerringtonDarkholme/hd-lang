@@ -2,7 +2,7 @@
 
 The existing `tools/` directory is one hd package. Named tasks live in
 `tasks/`; shared document, inventory and reporting code lives in `src/`.
-The tasks require released hd v0.0.6. The lane gate uses its process stdio and path APIs.
+The tasks require released hd v0.0.7. The lane gate uses its process stdio and path APIs.
 
 From the repository root:
 
@@ -33,7 +33,7 @@ code, with two jobs and a ten-minute command limit. It neither installs
 nor builds a compiler. `HD_CACHE` selects a cache; the default is
 `target/tools-cache`. `HD_TOOLS_TIME_LIMIT` changes the command limit.
 
-CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.6,
+CI installs `HerringtonDarkholme/setup-hd@v1` once, pinned to v0.0.7,
 and sets `HD=hd` so the tasks use stage0 independently of main's build
 artifacts.
 

@@ -109,9 +109,9 @@ pub struct Command:
     ## The arguments, each one item with no shell.
     ## See [module.process.args-no-shell](../../spec/lang/10-modules.md#r-module.process.args-no-shell).
     pub args: List[string] = []
-    ## Name and value pairs the child's environment gets beyond the program's own; a later pair for a name wins.
-    ## See [module.process.env](../../spec/lang/10-modules.md#r-module.process.env).
-    pub env: List[(string, string)] = []
+    ## Ordered child environment edits: Some sets a variable and None removes it.
+    ## See [module.process.environment-edits](../../spec/lang/10-modules.md#r-module.process.environment-edits).
+    pub env: List[(string, string?)] = []
     ## The directory the child starts in, or `.None` for the program's own.
     ## See [module.process.current-dir](../../spec/lang/10-modules.md#r-module.process.current-dir).
     pub current_dir: Path? = .None
@@ -127,6 +127,9 @@ pub struct Command:
     ## Where `spawn!` connects standard input; unset inherits it. `run!` and `status!` ignore it.
     ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
     pub input: Stdio? = .None
+    ## Whether this command starts without inheriting the caller's environment.
+    ## See [std-process.command.env-clear](../../spec/std/process.md#r-std-process.command.env-clear).
+    pub env_cleared: bool = false
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
@@ -237,9 +240,22 @@ impl Command:
         self
 
     ## Appends one environment pair and returns the command.
-    ## See [std-process.command.env-ref](../../spec/std/process.md#r-std-process.command.env-ref).
+    ## See [std-process.command.env-set](../../spec/std/process.md#r-std-process.command.env-set).
     pub fn env(*mut self, name: string, value: string) -> *mut Command:
-        self.env.push((name, value))
+        self.env.push((name, .Some(value)))
+        self
+
+    ## Removes a child environment variable, including an inherited value.
+    ## See [std-process.command.env-remove](../../spec/std/process.md#r-std-process.command.env-remove).
+    pub fn env_remove(*mut self, name: string) -> *mut Command:
+        self.env.push((name, .None))
+        self
+
+    ## Clears earlier edits and starts the child without inherited variables.
+    ## See [std-process.command.env-clear](../../spec/std/process.md#r-std-process.command.env-clear).
+    pub fn env_clear(*mut self) -> *mut Command:
+        self.env.clear()
+        self.env_cleared = true
         self
 
     ## Sets the directory the child starts in and returns the command.

@@ -26,7 +26,7 @@ tests:
         assert_equal(ran.len(), 1, reason="one command")
         assert_equal(ran[0].program, "git", reason="the program")
         assert_equal(ran[0].args, ["diff", "--quiet"], reason="the arguments")
-        assert_equal(ran[0].env, [("GIT_PAGER", "cat")], reason="the environment")
+        assert_equal(ran[0].env, [("GIT_PAGER", .Some("cat"))], reason="the environment")
         assert_equal(ran[0].current_dir, .Some(Path("crates/app")), reason="the directory")
         assert_equal(ran[0].stdin, "none", reason="the standard input")
 

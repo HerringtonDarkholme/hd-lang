@@ -128,9 +128,6 @@ continue building the sources they test.
 The repository's tools build with the pinned stage0 (`version: vX.Y.Z` for
 `setup-hd` in `.github/workflows/test.yml` and `pages.yml`), so they use only
 std APIs that release has. When the pin moves to a newer release, move the
-tools to the std APIs that release added, and delete their local stand-ins:
-
-- `tools/src/spec_glossary.hd::escape_pattern` → `std.regex.escape` (added
-  after v0.0.6).
-- `tools/src/fixture_duplicates.hd::renamed`'s manual loop →
-  `Regex.replace_all` with a closure `Replacer` (added after v0.0.6).
+tools to the std APIs that release added, and delete their local stand-ins.
+Check every task against the new SDK, including return types that changed
+from lists to iterators. Prefer lazy iteration; collect only for list results.

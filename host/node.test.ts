@@ -1198,6 +1198,7 @@ function processHost(testContext: TestContext, env: Dynamic = {}): Dynamic {
       program: process.execPath,
       args: ["-e", script],
       env: [],
+      env_cleared: false,
       current_dir: null,
       stdin: "",
       stdout: null,

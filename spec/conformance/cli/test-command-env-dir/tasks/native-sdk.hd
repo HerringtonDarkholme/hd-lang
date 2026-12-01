@@ -1,0 +1,23 @@
+use std.host.{Env, Sys, env}
+use std.process.{Command, Process}
+
+pub fn main!() -> void $ Console + Env + Sys + Process:
+    before := env("HD_STD")
+    executable := $.use(Sys).current_exe().expect("native hd executable")
+    command := Command::new(string(executable))
+        .arg("tasks/environment.hd")
+        .arg("--engine")
+        .arg("wasmtime")
+        .env("PATH", "")
+        .env("HD_STD", "deliberately-missing-std-override")
+        .env_remove("HD_STD")
+        .env("HD_COMMAND_NAME", "native")
+        .env_remove("HD_COMMAND_CASE")
+    match command.run!():
+        .Ok(out) =>
+            if out.status != 0 || out.stdout != "native|false|(none)\n":
+                panic("native HD child failed: ${out.status}, ${out.stdout}, ${out.stderr}")
+        .Err(error) => panic("native HD child starts: $error")
+    if env("HD_STD") != before:
+        panic("the parent std override changed")
+    println("native SDK child ok")
