@@ -171,6 +171,9 @@ impl Tables {
     /// Calls `f` with each bit whose place overlaps steps `s` of root `r`:
     /// under or at it (unless `!below`: at it), and above it.
     fn overlapping(&self, r: u32, s: &[u32], below: bool, f: &mut impl FnMut(u32)) {
+        if self.keys.is_empty() {
+            return;
+        }
         let mut wild = wild(s);
         let at = if below { &self.under } else { &self.at };
         at.get(&(r, wild.clone()))
@@ -403,9 +406,14 @@ fn census(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables) -> bool {
     }
     for i in 0..n {
         if b.tags[i] == Tag::Ref
-            && let Root::Local(l) = b.view(b.data[i][0]).root
+            && let p = b.view(b.data[i][0])
+            && let Root::Local(l) = p.root
         {
             t.addressed[l as usize] = true;
+            // A reference to the parameter itself could repoint it.
+            if t.root[l as usize] != NONE && p.whole() {
+                t.out[t.root[l as usize] as usize] = true;
+            }
         }
         if let Some((l, _)) = b.stored_local(i)
             && t.root[l.idx()] != NONE
@@ -721,6 +729,7 @@ impl Forward for Check<'_> {
         let k = u32_of(t.bit_root.len());
         let moved = |s: &BitArena, bit: u32| s.get(st, bit) && !s.get(st, k + bit);
         if b.tags[i] == Tag::IsUnique
+            && b.data[i][1] == 0
             && let Some(bit) = rows_at(&t.checks, x).find(|&bit| moved(s, bit))
         {
             t.unique_by[i] = bit;

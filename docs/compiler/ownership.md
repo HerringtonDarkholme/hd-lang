@@ -171,7 +171,10 @@ path overwrites whole before anything can see it again, is a `move`: no
 (`hd_tir/src/own/place_moves.rs`). It is the place form of the move at a
 local's last use, and runs before the borrow derivation, which reads the
 `move` as a write. `let mut block = self.block; block.push(b); self.block
-= block` and `xs[i] = f(xs[i])` cost what an in-place change does.
+= block` and `xs[i] = f(xs[i])` cost what an in-place change does. A read
+only lent, or bound to a local nothing changes, stays a copy for the
+derivation to borrow: `*s += t` and a store keeping fields of its place
+change in place already.
 
 Anything that could see the moved place ends the move: a read, reference,
 check, drop or partial store of an overlapping place, a store into an
