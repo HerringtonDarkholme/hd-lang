@@ -309,8 +309,13 @@ fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
             at += 32
         a = (a + sums.reduce_sum()) % 65521
         b = (b + (prefix << 5).reduce_sum() + u32(weighted.reduce_sum())) % 65521
-    # The fewer than 32 bytes left, by the fold rule.
-    adler32_bytes(bytes.slice(at, n), (b << 16) | a)
+    # The fewer than 32 bytes left; from sums below 65521 they cannot
+    # overflow.
+    while at < n:
+        a = a + u32(items[at])
+        b = b + a
+        at += 1
+    ((b % 65521) << 16) | (a % 65521)
 
 tests:
     # The loop of `adler32` before SIMD stage 5, kept as the oracle.

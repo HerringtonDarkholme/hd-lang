@@ -196,7 +196,7 @@ fn at(text: string) -> string:
 
 ### Cost
 
-1. r[std-encoding.base64.cost] `encode` computes the length of its text from the length of `bytes` and fills one buffer of exactly that size, and its text is not checked for UTF-8 again. `decode` reads the text in place by byte offset and fills one buffer of exactly the decoded size.
+1. r[std-encoding.base64.cost] `encode` sizes its text from the length of `bytes` and fills one buffer of exactly that size, and its text is not checked for UTF-8 again. `decode` reads the text in place by byte offset and fills one buffer of exactly the decoded size. From a length that std sets as a tuning constant, each also makes one `UniqList`, of the input for `encode` and of the output for `decode`. That costs one more allocation and one copy, linear in the length.
 
 > **Note.** This rule fixes the allocation count, not the representation.
 
