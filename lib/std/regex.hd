@@ -12,6 +12,43 @@ use std.encoding.{Deserialize, Deserializer, ValueKind, member_name}
 use std.meta.{Facts, Member, VariantInfo}
 use std.regex.unicode.{unicode_property, unicode_folds}
 use std.rt.{bytes_len, bytes_at, bytes_slice, char_scalar, bytes_index, char_from_scalar}
+use std.text.StringBuilder
+
+## Quote text for literal use in a regular expression.
+## See [std-regex.escape.decl](../../spec/std/regex.md#r-std-regex.escape.decl).
+pub fn escape(text: string) -> string:
+    result := StringBuilder::new()
+    result.reserve(text.len())
+    # cost: one visit per scalar, at most 18 comparisons per scalar and one
+    # additional byte per metacharacter; amortized O(input + output) growth.
+    for character in text.chars():
+        if is_meta_character(character):
+            result.push("\\")
+        result.push_char(character)
+    result.build()
+
+# Rust regex-syntax::is_meta_character, without a per-call collection.
+fn is_meta_character(character: char) -> bool:
+    match character:
+        '\\' => true
+        '.' => true
+        '+' => true
+        '*' => true
+        '?' => true
+        '(' => true
+        ')' => true
+        '|' => true
+        '[' => true
+        ']' => true
+        '{' => true
+        '}' => true
+        '^' => true
+        '$' => true
+        '#' => true
+        '&' => true
+        '-' => true
+        '~' => true
+        _ => false
 
 # A compiled pattern (r-std-regex.regex.decl-struct). `names[i]` is the name of
 # group i, or "" for an unnamed group and for group 0.
