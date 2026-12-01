@@ -11,6 +11,7 @@ use hd_types::AdtId;
 pub mod defaults;
 pub mod dyn_graph;
 pub mod instance;
+pub mod lanes;
 pub mod layout;
 pub mod opaque;
 pub mod plan;

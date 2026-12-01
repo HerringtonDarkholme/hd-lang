@@ -41,6 +41,7 @@ use hd_types::{Prim, Ty};
 mod load_reuse;
 mod loop_loads;
 mod places;
+mod vectors;
 
 /// The type and call facts the proofs read, which the backend's layout
 /// decides: the driver answers them from `hd_layout` and the call record.
@@ -74,6 +75,11 @@ pub trait Cx {
     /// Whether a call of `callee` may write memory its caller reaches
     /// (`hd_tir::own::Summary::writes`).
     fn call_writes(&self, callee: &Callee) -> bool;
+    /// The lane count of `std.simd` vector or mask type `t`; `None`
+    /// proves nothing of its accesses.
+    fn vector_lanes(&self, _t: Ty) -> Option<u32> {
+        None
+    }
 }
 
 /// Clears the bounds check of each element access `b` proves in range.
@@ -136,6 +142,11 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
     proven.sort_stable();
     proven.dedup();
     for i in proven {
+        // A vector access's check is its operation's (`vectors`).
+        if b.tags[i] == Tag::Vector {
+            b.data[i][0] |= hd_tir::ir::VecOp::UNCHECKED;
+            continue;
+        }
         // The first element step: `[x [%i] ..]`, `[$l * .xs [%i] ..]`.
         if let Some(k) = b
             .decode_place(b.data[i][0])
@@ -565,6 +576,7 @@ impl Lists<'_> {
         if let Some((test, false)) = self.loop_guard(l) {
             out.extend(self.rising(l, test));
             out.extend(self.falling(l, test));
+            out.extend(self.vector_proofs(l, test));
         }
         if release {
             out.extend(self.masked(l));
@@ -701,6 +713,12 @@ impl Lists<'_> {
             Tag::Read => self.field_read(i as usize),
             Tag::Prim | Tag::Coerce => true,
             Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::ListLen),
+            // A string's byte length, as an inlined `text.len()`: its
+            // scope's block, a statement before it, ends in a `Break` to
+            // itself.
+            Tag::Call => self.intrinsic(i).as_deref() == Some("bytes_len"),
+            Tag::Scope => b.wrapper_value(i as usize).is_some(),
+            Tag::Break => b.label_inst.get(a as usize) == Some(&self.topo.blk[i as usize]),
             Tag::And | Tag::Or => self.scalar_loop_test(w, budget),
             Tag::Block => b
                 .record(a)
@@ -1396,12 +1414,14 @@ fn csr(nodes: usize, edges: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Providers, ReadMode, TirBuilder, TirSink as _, place};
+    use hd_tir::ir::{BodyKind, Providers, ReadMode, TirBuilder, TirSink as _, VecOp, place};
 
     const LIST: Ty = Ty(9000);
     const REF_LIST: Ty = Ty(9001);
     const RECORD: Ty = Ty(9002);
     const MAP: Ty = Ty(9003);
+    /// A `Simd` of 8 lanes ([`Facts::vector_lanes`]).
+    const VECTOR: Ty = Ty(9004);
     const AT: NodeIdx = NodeIdx::NONE;
     struct Facts;
     impl Cx for Facts {
@@ -1438,6 +1458,9 @@ mod tests {
         }
         fn call_writes(&self, _: &Callee) -> bool {
             true
+        }
+        fn vector_lanes(&self, ty: Ty) -> Option<u32> {
+            (ty == VECTOR).then_some(8)
         }
     }
     fn inspect<R>(
@@ -2251,6 +2274,57 @@ mod tests {
         // Twice the loops, at most twice the work: no loop rescans another.
         assert!(work[1] <= 2 * work[0], "{work:?}");
     }
+    /// `k` loops `i = 0; while i < bound: v.lane(i); i += 1`, one after
+    /// another over one vector of 8 lanes, with a bound of 8 for the
+    /// first half and 9 for the rest.
+    fn lane_loops(k: usize) -> (Body, Vec<u32>) {
+        let mut b = build();
+        let root = b.open_block();
+        let v = local(&mut b, VECTOR);
+        let zero = b.const_value(usize_ty(), 0);
+        let one = b.const_value(usize_ty(), 1);
+        let mut lanes = Vec::new();
+        for n in 0..k {
+            let index = local(&mut b, usize_ty());
+            b.set(index, zero, AT);
+            let bound = b.const_value(usize_ty(), if n < k / 2 { 8 } else { 9 });
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let current = b.get(index, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[current, bound], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), condition);
+            let vector = b.get(v, VECTOR, AT);
+            let at = b.get(index, usize_ty(), AT);
+            let args = b.refs_record(&[vector, at]);
+            let lane = b.emit(Tag::Vector, VecOp::Lane as u32, args, Ty::I32, AT);
+            lanes.push(lane.0);
+            let before = b.get(index, usize_ty(), AT);
+            let step = b.prim(PrimOp::Add as u32, &[before, one], usize_ty(), AT);
+            b.set(index, step, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        (finish(b, root), lanes)
+    }
+
+    #[test]
+    fn a_lane_read_below_a_constant_bound_is_unchecked_in_linear_work() {
+        let mut work = Vec::new();
+        for k in [8, 16] {
+            let (mut body, lanes) = lane_loops(k);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+            // `i < 8` proves `i` a lane of 8; `i < 9` does not.
+            for (n, &lane) in lanes.iter().enumerate() {
+                let unchecked = VecOp::unchecked(body.data[lane as usize][0]);
+                assert_eq!(unchecked, n < k / 2, "loop {n} of {k}");
+            }
+        }
+        // Twice the loops, at most twice the work: no loop rescans another.
+        assert!(work[1] <= 2 * work[0], "{work:?}");
+    }
+
     /// A chain of `n` copies of a reference, `c1 = xs`, `c2 = c1`, ..,
     /// then `for i in 0..*cn .0`, whose body loads `*cj .1` through every
     /// copy `cj`, and after it `*cj .1` again through every copy.

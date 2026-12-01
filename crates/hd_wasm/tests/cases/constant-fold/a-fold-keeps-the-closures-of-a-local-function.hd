@@ -1,0 +1,30 @@
+# @dump: wat
+# @build: release
+# The fold after inlining keeps every sub-body its item emits: `show`'s
+# local functions `both` and `deep`, which no `Closure` makes, and the
+# closures they make. Its reachability starts at each such sub-body, not
+# only at the item's own, so no closure's sub-body loses its `Closure`.
+use std.ops.Fn
+
+fn identity[F < Fn() -> string](value: F) -> F:
+    value
+
+fn apply[F < Fn() -> string](value: F) -> string:
+    value()
+
+struct Shelf[T]:
+    item: T
+
+impl[T < Display & 'static] Shelf[T]:
+    fn show[U < Display & 'static](self, extra: U) -> string:
+        fn both[V < Display & 'static](v: V, t: T, u: U) -> string:
+            fn deep[W < Display & 'static](w: W, v: V) -> string:
+                c := identity(fn(): "<$w $v>")
+                apply(c)
+            c := identity(fn(): "[$v $t $u]")
+            apply(c) + deep(+9, v)
+        both("q", self.item, extra)
+
+pub fn main() -> void $ Console:
+    s := Shelf { item: +7 }
+    println(s.show("e"))

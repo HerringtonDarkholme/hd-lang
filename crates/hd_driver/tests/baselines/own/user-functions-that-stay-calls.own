@@ -8,7 +8,7 @@ app/main/calls
   local $3 x: i64 [read] value
     uses $3: %2 -> %3 lend last
   local $4 x: i64 [read] value
-    uses $4: %21 -> %22 lend last
+    uses $4: none
   %1 = Box #0 #0 : ()
   %2 = Store [$3] 1:i64 : ()
   %3 = Read copy [$3] : i64
@@ -30,8 +30,8 @@ app/main/calls
   %19 = Read borrow [$1] : fn(i64) -> i64
   %20 = Read copy [$2] : i64
   %21 = Store [$4] %20 : ()
-  %22 = Read copy [$4] : i64
-  %23 = Prim Div [%22 2:i64] : i64
+  %22 = Block - : ()
+  %23 = Coerce 1:i64 [Identity -] : i64
   %24 = Break L2 %23 : never
   %25 = Block - : i64
   %26 = Scope %25 [] : i64

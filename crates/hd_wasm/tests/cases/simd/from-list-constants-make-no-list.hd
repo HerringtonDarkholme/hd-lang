@@ -1,10 +1,9 @@
 # @dump: wat
 # @build: dev | release
-# expected: #2532: a constant list constructor emits only vector constants,
-# one v128.const per 128-bit chunk, with no list allocation, stores, release
-# or from_list call. Today each constructor materializes its argument list.
-# Covers byte, signed, float and multi-register vectors. A dynamic argument
-# remains a normal checked constructor.
+# A constant list constructor emits only vector constants, one v128.const
+# per 128-bit chunk, with no list allocation, stores, release or from_list
+# call (#2532). Covers byte, signed, float and multi-register vectors. A
+# dynamic argument remains a normal checked constructor.
 use std.simd.Simd
 
 fn bytes() -> Simd[u8, 16]:

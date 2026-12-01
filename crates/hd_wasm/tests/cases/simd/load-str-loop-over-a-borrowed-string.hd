@@ -1,8 +1,9 @@
 # @dump: wat
 # @build: release
 # A `load_str` reads the string its caller holds, as a byte read does
-# (#2531): the loop is the bounds check, one `v128.load`, the compare and
-# the bitmask, with no retain or release of `text`, which stays borrowed.
+# (#2531): the loop is one `v128.load`, the compare and the bitmask, with
+# no retain or release of `text`, which stays borrowed, and no bounds
+# check, which the loop test proves.
 use std.simd.Simd
 
 fn count_newlines(text: string) -> usize:
