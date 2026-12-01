@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../../scripts/std-assets.ts";
+import { readCompilerStd } from "./std-assets.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";

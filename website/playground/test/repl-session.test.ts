@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../../../scripts/std-assets.ts";
+import { readCompilerStd } from "../../src/std-assets.ts";
 // A REPL session in the JS host (host/core.ts `createSession`) over the
 // session programs the playground's compiler builds through the REPL
 // goals: each input runs after the kept ones replay from the journal, a

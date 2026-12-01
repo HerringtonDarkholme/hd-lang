@@ -15,7 +15,6 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { prepareNativeStd } from "./std-assets.ts";
 
 // Retained while this workflow awaits its own HD migration batch.
 function manifestVersion(manifest: string): string {
@@ -155,10 +154,14 @@ export async function pack(
   mkdirSync(bundle, { recursive: true });
   const binary = target.includes("windows") ? "hd.exe" : "hd";
   copyFileSync(input?.binary ?? join("target", target, "dist", binary), join(bundle, binary));
-  prepareNativeStd(
-    readFileSync(input?.buildLog ?? "target/hd-release-build.jsonl", "utf8"),
+  // cost: one bounded HD task, copying the complete native std tree once.
+  command("bash", [
+    "scripts/hd-tools.sh",
+    "std-assets",
+    "native",
+    input?.buildLog ?? "target/hd-release-build.jsonl",
     join(bundle, "lib/std"),
-  );
+  ]);
   for (const name of [".node-version"]) {
     copyFileSync(name, join(bundle, name));
   }
