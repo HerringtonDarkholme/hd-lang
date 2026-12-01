@@ -1,0 +1,81 @@
+# test: literal hooks and borrowed template strings preserve replacement behavior
+# Spec std/regex Replacing And Splitting: std-regex.replacer.decl, std-regex.replacer.append, std-regex.replacer.no-expansion, std-regex.replacer.default, std-regex.replacer.literal.once, std-regex.replacer.string.literal, std-regex.replacer.literal, std-regex.replacer.string, std-regex.replace.literal, std-regex.replace.absent.
+use std.regex.{Regex, Captures, Replacer}
+use std.text.StringBuilder
+
+struct Literal:
+    value: string
+    calls: *mut usize
+    queries: *mut usize
+
+impl Replacer for Literal:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        *self.calls += 1
+        output.push("unexpected")
+
+    fn no_expansion(&mut self) -> string?:
+        *self.queries += 1
+        .Some(self.value)
+
+struct Native:
+    count: usize
+
+impl !Copy for Native
+
+impl Replacer for Native:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        self.count += 1
+        output.push("v${self.count}")
+
+fn literal_of[R < ?Copy & Replacer](mut replacement: R) -> string?:
+    replacement.no_expansion()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a fixed literal hook bypasses captures and append"):
+        calls := box(0usize)
+        queries := box(0usize)
+        word := Regex.new("([a-z]+)").expect("pattern")
+        literal := Literal { value: "$1", calls: calls, queries: queries }
+        assert_equal(word.replace_all("one two", literal), "$1 $1")
+        assert_equal(*calls, 0)
+        assert_equal(*queries, 1)
+        empty := Literal { value: "", calls: calls, queries: queries }
+        assert_equal(word.replace_all("one two", empty), " ")
+        assert_equal(*calls, 0)
+        assert_equal(*queries, 2)
+
+    it("string hooks identify literal templates and custom defaults need captures"):
+        let mut plain = "plain"
+        let mut template = "$0"
+        assert_equal(plain.no_expansion(), .Some("plain"))
+        assert_equal(template.no_expansion(), .None)
+        assert_equal(literal_of(&plain), .Some("plain"))
+        let mut writable = "plain"
+        assert_equal(literal_of(&mut writable), .Some("plain"))
+        let mut native = Native { count: 0 }
+        assert_equal(native.no_expansion(), .None)
+
+    it("borrowed strings keep the former string argument coercions"):
+        word := Regex.new("([a-z]+)").expect("pattern")
+        template := "<$1>"
+        assert_equal(word.replace_all("one two", &template), "<one> <two>")
+        let mut writable = "[$1]"
+        assert_equal(word.replace("one two", &mut writable), "[one] two")
+        assert_equal(writable, "[$1]")
+
+    it("a native replacer keeps its state without copying between matches"):
+        word := Regex.new("[a-z]+").expect("pattern")
+        assert_equal(word.replace_all("one two one", Native { count: 0 }), "v1 v2 v3")
+
+    it("template scanning preserves malformed references and Unicode"):
+        one := Regex.new("(a)").expect("pattern")
+        assert_equal(one.replace("a", "é\${bad $1"), "é\${bad a")
+        assert_equal(one.replace("a", "\${\${1}}"), "\${a}")
+        assert_equal(one.replace("a", "$0000000000000000000000000000001"), "a")
+        assert_equal(one.replace("a", "$9999999999999999999999999999999"), "")
+        assert_equal(one.replace("a", "\${9999999999999999999999999999999}"), "")
+        for count in [100, 1000]:
+            malformed := "λ\${".repeat(count)
+            assert_equal(one.replace("a", malformed), malformed)

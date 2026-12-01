@@ -1,0 +1,87 @@
+# test: generic regex replacers accept templates and stateful capture callbacks
+# Spec std/regex Replacing And Splitting: std-regex.replacer.decl, std-regex.replacer.callable, std-regex.replace-all.replacer, std-regex.replacer.callback.once, std-regex.replacer.callback.none, std-regex.replacer.callback.literal, std-regex.replacer.callback.groups, std-regex.replacer.callback.empty, std-regex.replacer.callback.state.
+use std.regex.{Regex, Captures, Replacer}
+
+fn via[R < ?Copy & Replacer](regex: &Regex, text: string, replacement: R) -> string:
+    regex.replace_all(text, replacement)
+
+fn shout(captures: &Captures) -> string:
+    captures.get(0).expect("whole match").text.upper()
+
+tests:
+    use std.testing.assert_equal
+
+    it("a generic caller accepts templates and inferred capturing callbacks"):
+        words := Regex.new("[a-z]+").expect("pattern")
+        assert_equal(via(&words, "one two", "<$0>"), "<one> <two>")
+        suffix := "!"
+        assert_equal(
+            via(&words, "one two", fn(c): c.get(0).expect("whole").text + suffix),
+            "one! two!",
+        )
+        assert_equal(via(&words, "one two", shout), "ONE TWO")
+
+    it("first-use numbering updates an ordinary captured map across calls"):
+        words := Regex.new("[a-z]+").expect("pattern")
+        let mut names: Map[string, string] = {}
+        result := via(&words, "alpha beta alpha", fn(c):
+            word := c.get(0).expect("whole").text
+            match names.get(word):
+                .Some(cached) => cached
+                .None =>
+                    value := "v${names.len() + 1}"
+                    names[word] = value
+                    value
+        )
+        assert_equal(result, "v1 v2 v1")
+        assert_equal(names.len(), 2)
+
+    it("replace calls once and no match never calls"):
+        words := Regex.new("[a-z]+").expect("pattern")
+        let count = 0
+        result := words.replace("one two", fn(c):
+            count += 1
+            c.get(0).expect("whole").text + "!"
+        )
+        assert_equal(result, "one! two")
+        assert_equal(count, 1)
+        assert_equal(
+            words.replace_all("123", fn(c):
+                count += 1
+                "unexpected"
+            ),
+            "123",
+        )
+        assert_equal(count, 1)
+
+    it("callbacks read named and absent groups and return literal dollars"):
+        words := Regex.new("(?<word>[a-z]+)|(123)").expect("pattern")
+        result := words.replace_all("one 123", fn(c):
+            match c.name("word"):
+                .Some(word) => word.text.upper()
+                .None => "$1"
+        )
+        assert_equal(result, "ONE $1")
+
+    it("empty matches advance across Unicode scalars in source order"):
+        empty := Regex.new("").expect("pattern")
+        let count = 0
+        assert_equal(
+            empty.replace_all("é文", fn(c):
+                assert_equal(c.get(0).expect("whole").text, "")
+                count += 1
+                "$count"
+            ),
+            "1é2文3",
+        )
+        assert_equal(count, 3)
+
+    it("a callback can search the same regex again"):
+        words := Regex.new("[a-z]+").expect("pattern")
+        assert_equal(
+            words.replace_all("one two", fn(c):
+                text := c.get(0).expect("whole").text
+                words.find(text).expect("nested search").text + "!"
+            ),
+            "one! two!",
+        )

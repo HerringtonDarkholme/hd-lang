@@ -1,5 +1,5 @@
 # test: replace and replace_all expand $1, ${1}, ${name}, and $$ in the replacement
-# Spec std/regex Replacing And Splitting: std-regex.replace, std-regex.replace-all, std-regex.replace.none, std-regex.replace.expand, std-regex.replace.syntax.dollar, std-regex.replace.syntax.number, std-regex.replace.syntax.braced, std-regex.replace.syntax.name, std-regex.replace.longest, std-regex.replace.absent, std-regex.replace.literal, std-regex.replace.once (task #244).
+# Spec std/regex Replacing And Splitting: std-regex.replace.replacer, std-regex.replace-all.replacer, std-regex.replace.none, std-regex.replace.expand, std-regex.replace.syntax.dollar, std-regex.replace.syntax.number, std-regex.replace.syntax.braced, std-regex.replace.syntax.name, std-regex.replace.longest, std-regex.replace.absent, std-regex.replace.literal, std-regex.replace.once (task #244).
 use std.regex.Regex
 use std.text.r
 

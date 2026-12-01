@@ -1308,8 +1308,9 @@ std/regex.md	12	complete	std/regex/searching/regex-linear-time.hd
 std/regex.md	13	complete	std/regex/captures/regex-named-groups.hd
 std/regex.md	14	complete	std/regex/replacing-and-splitting/regex-replace.hd
 std/regex.md	15	complete	std/regex/replacing-and-splitting/regex-split.hd
-std/regex.md	16	type-fragment	-
-std/regex.md	17	complete	std/regex/pattern-errors/regex-errors.hd
+std/regex.md	16	complete	std/regex/replacing-and-splitting/regex-replacer-callbacks.hd
+std/regex.md	17	type-fragment	-
+std/regex.md	18	complete	std/regex/pattern-errors/regex-errors.hd
 std/remote.md	1	complete	-
 std/remote.md	2	complete	-
 std/remote.md	3	complete	-

@@ -3777,6 +3777,8 @@ std/regex/pattern-errors/regex-errors.hd	runtime	accept	std/regex.md#pattern-err
 std/regex/searching/regex-find-all.hd	runtime	accept	std/regex.md#all-matches
 std/regex/captures/regex-captures.hd	runtime	accept	std/regex.md#captures
 std/regex/captures/regex-named-groups.hd	runtime	accept	std/regex.md#captures
+std/regex/replacing-and-splitting/regex-replacer-callbacks.hd	runtime	accept	std/regex.md#replacing-and-splitting
+std/regex/replacing-and-splitting/regex-replacer-protocol.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/replacing-and-splitting/regex-replace.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/replacing-and-splitting/regex-split.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/searching/regex-captures-linear-time.hd	runtime	accept	std/regex.md#time-bound

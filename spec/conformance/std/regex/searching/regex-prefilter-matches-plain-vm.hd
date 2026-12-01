@@ -1,5 +1,5 @@
 # test: the literal and first-byte prefilter leaves every match, group, replacement and piece as a VM that starts a thread at every character finds them, on patterns and texts full of literals
-# Spec std/regex Searching, All Matches, Captures, Replacing And Splitting, Time: std-regex.find.chars, std-regex.find.leftmost, std-regex.find.leftmost-first, std-regex.is-match.find, std-regex.find-all.next, std-regex.find-all.empty, std-regex.find-all.drop, std-regex.captures.path, std-regex.replace-all, std-regex.split.pieces, std-regex.time.linear (issue 355).
+# Spec std/regex Searching, All Matches, Captures, Replacing And Splitting, Time: std-regex.find.chars, std-regex.find.leftmost, std-regex.find.leftmost-first, std-regex.is-match.find, std-regex.find-all.next, std-regex.find-all.empty, std-regex.find-all.drop, std-regex.captures.path, std-regex.replace-all.replacer, std-regex.split.pieces, std-regex.time.linear (issue 355).
 use std.regex.{Regex, Match, Captures}
 use std.testing.{assert_equal, Choices, it_prop_with}
 
