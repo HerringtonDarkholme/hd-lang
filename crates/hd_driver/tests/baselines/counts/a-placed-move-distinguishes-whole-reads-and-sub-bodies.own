@@ -104,5 +104,4 @@ fn nested() -> (fn(string) -> string):
 >   %9 = Intrinsic Empty [] : ()
 >   %10 = Drop [$0] : ()
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 cell
 >   storage sub 1: $0 cell

@@ -328,8 +328,8 @@ fn rounds(n: usize) -> usize:
 >   %231 = Read copy [$10] : usize
 >   exit sub 0 drops [$6]
 >   exit sub 1 drops [$6 $7]
->   storage sub 0: $1 slot, $5 slot, $8 cell, $9 cell
->   storage sub 1: $1 cell, $5 cell, $8 cell, $9 cell
+>   storage sub 0: $1 slot, $5 slot
+>   storage sub 1: $8 cell, $9 cell
 >   loop %229 keeps len [$11] (%199..%230)
 
 fn rounds_cell(n: usize) -> usize:

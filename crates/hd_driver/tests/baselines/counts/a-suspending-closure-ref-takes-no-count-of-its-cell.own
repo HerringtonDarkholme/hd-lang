@@ -103,7 +103,6 @@ fn local!() -> i64:
 >   %24 = Drop [%20] : ()
 >   %25 = Drop [%18] : ()
 >   exit sub 1 drops [$1]
->   storage sub 0: $1 cell
 >   storage sub 1: $1 cell
 >   summary none
 >   cancel %9 releases [%8 %2147483649 %4294967295]
