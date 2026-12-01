@@ -1446,6 +1446,10 @@ struct Program:
     # bits: 4 a byte for the diagnostic-table pattern, not 70.
     marks: UniqList[i64]
     marked: usize
+    # Where a step from each instruction goes: the next one, past the
+    # jumps with no visited bit, so a loop costs no dispatch for its jump.
+    # The skipped jumps have one way in, so no search loses a bit by it.
+    steps: UniqList[usize]
 
 fn lower(program: List[Inst]) -> Program:
     let mut ops = UniqList::[i32].new()
@@ -1519,6 +1523,7 @@ fn lower(program: List[Inst]) -> Program:
         anchored: false,
         marks: UniqList::[i64].new(),
         marked: 0,
+        steps: UniqList::[usize].new(),
     }
     lowered.anchored = !restarts(&lowered)
     lowered.look = lookahead(&lowered)
@@ -1538,6 +1543,11 @@ fn lower(program: List[Inst]) -> Program:
         if into[pc] > 1:
             marked += 1
     lowered.marked = if marked > 0: marked else: 1
+    for pc in 0..lowered.ops.len():
+        let target = pc + 1
+        while target < lowered.ops.len() && lowered.ops[target] == 6 && lowered.marks[target] < 0:
+            target = lowered.left[target]
+        lowered.steps.push(target)
     lowered
 
 # Each instruction's lookahead set (`Program.look`), by one depth-first
@@ -2729,7 +2739,7 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
             if !step:
                 give_row(vm, row)
                 continue
-            next_count = add_thread(vm, program, next, next_count, pc + 1, after, row)
+            next_count = add_thread(vm, program, next, next_count, program.steps[pc], after, row)
             if !vm.kept:
                 give_row(vm, row)
             if earliest && vm.seen[done] == vm.stamp:
@@ -2902,7 +2912,7 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
                             step = hit != (op == 3)
                     if !step:
                         break
-                    pc = pc + 1
+                    pc = program.steps[pc]
                     at = after
                 else if op == 4:
                     let slot: usize = 0
@@ -4573,6 +4583,11 @@ tests:
             .Err(_) => panic("pattern")
         # 4 marked instructions of about 70: the loops' and the branches' joins.
         assert_equal(table.program.marked, 4)
+        # A step of `.` lands on its loop's split, past the back jump.
+        program := table.program
+        for pc in 0..program.ops.len():
+            if program.ops[pc] == 1:
+                assert_equal(program.ops[program.steps[pc]], 5)
         for size in [1000, 10000, 100000]:
             text := "| Error | " + "x".repeat(size) + " |"
             found := table.captures(text).expect("a row")
@@ -4584,17 +4599,14 @@ tests:
             vm := table.idle
             # The backtracker takes spans up to max_visited / 4 bytes. Past
             # that, the pattern is not one-pass, as `.` and the space both
-            # read " ", and the Pike VM copies a row only where `.*` splits
-            # from the space after it, once a byte, and adds two threads a
-            # byte.
+            # read " ", and the Pike VM runs: where `.*` splits from the
+            # space after it, the space's branch is dropped before an "x"
+            # (its lookahead), so a byte adds one thread and copies no row.
             fits := table.program.marked * (size + 23) <= max_visited()
             assert_equal(vm.one_pass, fits, reason="$size")
             assert_equal(vm.fallbacks, if fits: 0 else: 1, reason="$size")
-            assert(vm.copies <= (if fits: 0 else: size + 20), reason="$size copies ${vm.copies}")
-            assert(
-                vm.threads <= (if fits: 0 else: 2 * size + 40),
-                reason="$size threads ${vm.threads}",
-            )
+            assert(vm.copies <= (if fits: 0 else: 20), reason="$size copies ${vm.copies}")
+            assert(vm.threads <= (if fits: 0 else: size + 40), reason="$size threads ${vm.threads}")
         lines := match Regex::new("^(reject|panic):([a-z0-9-]+)\$"):
             .Ok(regex) => regex
             .Err(_) => panic("pattern")
