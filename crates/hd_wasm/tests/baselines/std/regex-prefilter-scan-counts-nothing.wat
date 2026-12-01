@@ -11,19 +11,19 @@
     block
     ;; (no span)
       local.get $t0
-      i32.load $heap offset=64
+      i32.load $heap offset=72
       local.set $t1
       local.get $t0
-      i32.load $heap offset=32
+      i32.load $heap offset=40
       local.get $t0
-      i32.load $heap offset=36
+      i32.load $heap offset=44
       local.set $t2
       drop
       local.get $t0
-      i32.load $heap offset=52
+      i32.load $heap offset=60
       local.set $t3
       local.get $t0
-      i64.load $heap offset=40
+      i64.load $heap offset=48
       local.set $t4
       loop
         local.get $t2
@@ -46,7 +46,7 @@
               i32.eqz
               if
                 local.get $t0
-                i64.load $heap offset=8
+                i64.load $heap offset=16
                 i64.const 0
                 i64.lt_s
                 i32.eqz
@@ -56,16 +56,16 @@
               return
             end
             local.get $t0
-            i64.load $heap offset=8
+            i64.load $heap offset=16
             i32.wrap_i64
             local.get $t4
             i32.wrap_i64
             i32.sub
             local.set $t5
             local.get $t0
-            i32.load $heap offset=56
+            i32.load $heap offset=64
             local.get $t0
-            i32.load $heap offset=60
+            i32.load $heap offset=68
             local.set $t6
             local.set $t7
             block
@@ -101,7 +101,7 @@
           end
         end
         local.get $t0
-        i32.load $heap offset=48
+        i32.load $heap offset=56
         i32.load $heap offset=4
         i32.eqz
         if
@@ -112,9 +112,9 @@
         local.get $t5
         local.set $t6
         local.get $t0
-        i32.load $heap offset=56
+        i32.load $heap offset=64
         local.get $t0
-        i32.load $heap offset=60
+        i32.load $heap offset=68
         local.set $t7
         local.set $t8
         block
@@ -139,7 +139,7 @@
             i32.const 6
             i32.shr_u
             local.get $t0
-            i32.load $heap offset=48
+            i32.load $heap offset=56
             local.set $t10
             local.tee $t11
             local.get $t10
