@@ -259,6 +259,11 @@ impl Ck<'_, '_> {
             self.chain_recv = None;
             return Ok(v);
         }
+        if let Some((at, v)) = self.assigned_part
+            && at == n.index()
+        {
+            return Ok(v);
+        }
         let kids: Vec<NodeRef<'_>> = n.children().collect();
         // ruled out: parser::primary/postfix fix expression kinds and child
         // shapes; suites and bang/spread wrappers use their parent checkers.

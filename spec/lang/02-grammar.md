@@ -426,7 +426,7 @@ See also: [Physical And Logical Lines](01-lexical-structure.md#physical-and-logi
 
 1. r[grammar.stmt.semantic] Whether a statement may appear in a particular value-producing block is a semantic rule.
 2. r[grammar.stmt.break] In particular, `break` is valid only inside a loop, and `break` with a value is valid only in a loop with an `else` suite.
-3. r[grammar.stmt.assign-place] The left side of an assignment must resolve to a reassignable local, a field or element of a writable place, or a [call place](05-expressions.md#callable-values). Other postfix expressions are errors. Error: `invalid-assignment-target`.
+3. r[grammar.stmt.assign-place] The left side of an assignment must resolve to a reassignable local, a field or element of a writable place, a [call place](05-expressions.md#callable-values), or a [tuple of places](05-expressions.md#tuple-assignment). Other postfix expressions are errors. Error: `invalid-assignment-target`.
 4. r[grammar.stmt.compound-assign] A compound assignment `place op= value` takes the same left side as an assignment, and its right side follows the same forms as `=`. [Compound Assignment](05-expressions.md#compound-assignment) defines it.
 5. r[grammar.stmt.no-copy-assignment] A statement `place ...= value` is a syntax error. Error: `syntax-error`.
 

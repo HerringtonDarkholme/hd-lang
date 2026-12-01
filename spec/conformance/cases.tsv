@@ -1719,6 +1719,9 @@ lang/expressions/unary-and-binary-operators/logical-operators.hd	runtime	accept	
 lang/requirements/suspending-functions/bang-call-arguments-before-body.hd	runtime	accept	lang/11-requirements-and-suspension.md#suspending-functions
 lang/expressions/evaluation-order/operands-across-suspension-order.hd	runtime	accept	lang/05-expressions.md#evaluation-order
 lang/expressions/expression-categories/assignment-place-before-value.hd	runtime	accept	lang/05-expressions.md#expression-categories
+lang/expressions/expression-categories/tuple-assignment-places.hd	runtime	accept	lang/05-expressions.md#tuple-assignment
+lang/expressions/expression-categories/tuple-assignment-order.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.tuple.order
+lang/expressions/expression-categories/tuple-assignment-swap-counted.hd	runtime	accept	lang/05-expressions.md#r-expr.assign.tuple.each
 lang/expressions/primary-expressions/map-literal-and-comprehension-order.hd	runtime	accept	lang/05-expressions.md#list-and-map-expressions
 lang/expressions/postfix-expressions/propagation/propagation-before-cleanup.hd	runtime	accept	lang/05-expressions.md#propagation
 lang/requirements/cancellation/cancellation-lifo-across-three-frames.hd	runtime	accept	lang/11-requirements-and-suspension.md#cancellation
@@ -2673,6 +2676,10 @@ lang/expressions/expression-categories/compound-assignment-alias.hd	runtime	acce
 lang/expressions/expression-categories/compound-assign-readonly.hd	type	reject:not-writable	lang/05-expressions.md#r-expr.assign.compound.store-rules
 lang/expressions/expression-categories/compound-assign-data-no-operator.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.assign.compound.operator
 lang/expressions/expression-categories/compound-assign-not-place.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.assign.compound.place-form
+lang/expressions/expression-categories/tuple-assignment-not-place.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.assign.tuple.leaf
+lang/expressions/expression-categories/tuple-assignment-element-mismatch.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.assign.tuple.element
+lang/expressions/expression-categories/tuple-assignment-arity.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.assign.tuple.type
+lang/expressions/expression-categories/tuple-assignment-compound.hd	type	reject:invalid-assignment-target	lang/05-expressions.md#r-expr.assign.tuple.no-compound
 lang/expressions/expression-categories/reference-operand-compound.hd	type	accept	lang/05-expressions.md#r-expr.assign.compound.ref-read
 lang/expressions/expression-categories/reference-operand-mut-compound-place.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.assign.compound.ref-place
 lang/expressions/unary-and-binary-operators/reference-operands/reference-operands-score.hd	type	accept	lang/05-expressions.md#r-expr.op.ref-read

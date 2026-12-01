@@ -1,0 +1,6 @@
+# test: a compound assignment takes no tuple on its left side
+# Spec 05 Tuple Assignment: expr.assign.tuple.no-compound.
+fn invalid() -> void:
+    let mut count = 0
+    let mut total = 0
+    (count, total) += (1, 2) # diagnostic: invalid-assignment-target

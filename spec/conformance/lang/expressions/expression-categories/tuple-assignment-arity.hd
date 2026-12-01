@@ -1,0 +1,9 @@
+# test: a tuple assignment's right side has one element per place
+# Spec 05 Tuple Assignment: expr.assign.tuple.type.
+fn triple() -> (i32, string, i32):
+    (1, "y", 2)
+
+fn invalid() -> void:
+    let mut count = 0
+    let mut name = ""
+    (count, name) = triple() # diagnostic: type-mismatch

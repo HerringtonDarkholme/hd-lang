@@ -69,7 +69,7 @@ fn demo() -> void:
 
 1. r[expr.assign.statement] Assignment is a statement and requires a writable place on its left side.
 2. r[expr.assign.target] Assigning to an expression that is not a place is an error. Error: `invalid-assignment-target`.
-3. r[expr.assign.order] Assignment evaluates the place before the right-hand side, then performs one store.
+3. r[expr.assign.order] Assignment to one place evaluates the place before the right-hand side, then performs one store.
 4. r[expr.assign.order.local] A local place requires no subexpression evaluation.
 5. r[expr.assign.order.field] A field assignment evaluates its receiver, then the right-hand expression.
 6. r[expr.assign.order.index] An indexed assignment evaluates the receiver, the index, and the right-hand expression in that order.
@@ -82,6 +82,48 @@ fn invalid() -> i32:
     count + 1 = 2  # error: invalid-assignment-target
     count
 ```
+
+#### Tuple Assignment
+
+A **tuple assignment** `(p, q) = e` stores the elements of a tuple in
+several places in one statement:
+
+```hd
+fn swap(xs: &mut List[string], i: usize, j: usize) -> void:
+    (xs[i], xs[j]) = (xs[j], xs[i])
+
+fn halves(total: i32) -> (i32, i32):
+    let mut low = 0
+    let mut high = 0
+    (low, (_, high)) = (total / 2, (total, total - total / 2))
+    (low, high)
+```
+
+1. r[expr.assign.tuple.form] The left side of `=` may be a tuple expression whose elements are places, `_`, or tuples of the same form, nested to any depth.
+2. r[expr.assign.tuple.leaf] Any other element is an error, reported on that element. Error: `invalid-assignment-target`.
+3. r[expr.assign.tuple.type] The right side must be a tuple with one element for each element of the left side. Error: `type-mismatch`.
+4. r[expr.assign.tuple.element] Each element must fit its place's type as the right side of an assignment to that place does. Error: `type-mismatch`.
+5. r[expr.assign.tuple.order] A tuple assignment evaluates the whole right side first. It then assigns the elements to their places from left to right.
+6. r[expr.assign.tuple.each] Each element's store `p = v` is an [assignment](#assignment): it evaluates `p`'s receiver and index, then stores and drops the old value. So a place sees the stores made before it.
+7. r[expr.assign.tuple.skip] `_` stores nothing: its element is evaluated with the right side and dropped.
+8. r[expr.assign.tuple.no-compound] A compound assignment takes no tuple on its left side. Error: `invalid-assignment-target`.
+
+```text
+fn label() -> string: "x"
+
+fn invalid() -> void:
+    let mut count = 0
+    let mut name = ""
+    (count, label()) = (1, "y")  # error: invalid-assignment-target
+    (count, name) = (1, 2)       # error: type-mismatch
+    (count, name) = (1, "y", 2)  # error: type-mismatch
+    (count, name) += (1, "y")    # error: invalid-assignment-target
+```
+
+> **Why.** This is Rust's destructuring assignment, which runs
+> `(a, b) = e` as `let (x, y) = e; a = x; b = y`. Reading every value
+> before the first store is what makes `(a, b) = (b, a)` swap, and each
+> store stays an ordinary assignment, with no rule of its own.
 
 #### Compound Assignment
 

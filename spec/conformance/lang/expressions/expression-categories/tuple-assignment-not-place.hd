@@ -1,0 +1,8 @@
+# test: every element of a tuple assignment's left side must be a place or `_`
+# Spec 05 Tuple Assignment: expr.assign.tuple.leaf.
+fn label() -> string:
+    "x"
+
+fn invalid() -> void:
+    let mut count = 0
+    (count, label()) = (1, "y") # diagnostic: invalid-assignment-target

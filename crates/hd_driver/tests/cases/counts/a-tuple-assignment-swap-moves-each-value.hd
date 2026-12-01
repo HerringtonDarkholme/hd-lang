@@ -1,0 +1,21 @@
+# @dump: own counts wat
+# @build: dev | release
+# expected: `(x, y) = (y, x)` moves each string into the other local, with no
+# count. Two list elements or two fields should move the same way; today each
+# value is copied out (retain) and the overwritten one released, the pair a
+# copy out of a place overwritten before it is read again (#2538).
+struct Pair:
+    left: string
+    right: string
+
+fn swap_locals(a: string, b: string) -> string:
+    let mut x = a
+    let mut y = b
+    (x, y) = (y, x)
+    x + y
+
+fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
+    (names[i], names[j]) = (names[j], names[i])
+
+fn swap_fields(pair: &mut Pair) -> void:
+    (pair.left, pair.right) = (pair.right, pair.left)

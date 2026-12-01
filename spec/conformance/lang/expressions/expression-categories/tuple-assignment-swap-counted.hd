@@ -1,0 +1,57 @@
+# test: swapping counted values through a tuple assignment drops each old value once
+# expect: test
+# Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
+# expr.assign.tuple.skip.
+struct Bag:
+    items: List[string]
+    label: string
+
+fn made(tag: string) -> (List[string], (string, List[string])):
+    ([tag + "0"], (tag + "1", [tag + "2"]))
+
+fn rotate(bags: &mut List[Bag]) -> void:
+    (bags[0], bags[1], bags[2]) = (bags[1], bags[2], bags[0])
+
+tests:
+    use std.testing.assert_equal
+
+    it("locals holding lists swap without a copy"):
+        let mut a = ["x", "y"]
+        let mut b = ["z"]
+        (a, b) = (b, a)
+        a.push("w")
+        assert_equal(a, ["z", "w"])
+        assert_equal(b, ["x", "y"])
+
+    it("struct fields holding lists swap"):
+        let mut bag = Bag { items: ["one"], label: "two" }
+        let mut other = Bag { items: [], label: "" }
+        (bag, other) = (other, bag)
+        (other.items, other.label) = (["new"], other.label + "!")
+        assert_equal(bag.items.len(), 0)
+        assert_equal(other.items, ["new"])
+        assert_equal(other.label, "two!")
+
+    it("list elements rotate, and a copy keeps the old value"):
+        let mut bags = [
+            Bag { items: ["a"], label: "0" },
+            Bag { items: ["b"], label: "1" },
+            Bag { items: ["c"], label: "2" },
+        ]
+        let before = bags[0]
+        rotate(&mut bags)
+        assert_equal(bags[0].label + bags[1].label + bags[2].label, "120")
+        assert_equal(before.items, ["a"])
+
+    it("a skipped counted value is dropped"):
+        let mut kept = ""
+        (_, kept) = (["dropped"], "kept")
+        assert_equal(kept, "kept")
+
+    it("skipped elements of a tuple value are dropped"):
+        let mut kept = ""
+        let mut tail: List[string] = []
+        (_, (kept, _)) = made("a")
+        (_, (_, tail)) = made("b")
+        assert_equal(kept, "a1")
+        assert_equal(tail, ["b2"])
