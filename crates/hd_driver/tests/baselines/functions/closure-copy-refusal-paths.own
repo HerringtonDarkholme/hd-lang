@@ -31,5 +31,4 @@ app/main/written
   %21 = Block %19 : usize
   exit sub 1 drops [$2]
   storage sub 0: $1 slot
-  storage sub 1: $1 cell
   summary kept [] writes

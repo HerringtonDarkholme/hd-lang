@@ -81,7 +81,6 @@ fn with_defer(log: *mut List[string], s: string) -> usize:
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$0 $1]
 >   storage sub 0: $2 slot
->   storage sub 1: $2 cell
 >   summary kept [$0 $1] writes
 
 fn with_using(log: *mut List[string], s: string) -> usize:

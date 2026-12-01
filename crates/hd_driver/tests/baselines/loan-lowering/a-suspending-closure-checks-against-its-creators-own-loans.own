@@ -153,8 +153,8 @@ pub fn main!() -> void $ Console:
 >   exit sub 1 drops [$1 $3]
 >   exit sub 2 drops [$1 $3]
 >   storage sub 0: $0 cell, $3 cell
->   storage sub 1: $0 cell, $3 cell
->   storage sub 2: $0 cell, $3 cell
+>   storage sub 1: $3 cell
+>   storage sub 2: $3 cell
 >   cancel %42 releases [%16 %85 %16 %89]
 >   cancel %45 releases [%2147483649 %2147483650 %2147483651 %4294967295]
 >   cancel %70 releases [%16 %76 %16 %80]
@@ -318,8 +318,7 @@ pub fn main!() -> void $ Console:
 >   exit sub 0 drops [$1 $2 $6]
 >   exit sub 2 drops [$1 $6]
 >   storage sub 0: $0 cell, $6 cell
->   storage sub 1: $0 cell, $6 cell
->   storage sub 2: $0 cell, $6 cell
+>   storage sub 2: $6 cell
 >   summary none
 >   cancel %46 releases [%16 %89 %16 %93]
 >   cancel %49 releases [%2147483649 %2147483650 %2147483654 %4294967295]

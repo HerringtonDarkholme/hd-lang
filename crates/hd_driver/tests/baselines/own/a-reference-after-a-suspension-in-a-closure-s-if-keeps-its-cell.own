@@ -67,6 +67,6 @@ fn start() -> fn!(bool) -> void:
 >   %21 = LoanEnd [%19] : ()
 >   %22 = Drop [$2] : ()
 >   exit sub 1 drops [$2]
->   storage sub 0: $0 slot, $2 cell
->   storage sub 1: $0 cell, $2 cell
+>   storage sub 0: $0 slot
+>   storage sub 1: $2 cell
 >   cancel %15 releases [%2147483650 %4294967295]

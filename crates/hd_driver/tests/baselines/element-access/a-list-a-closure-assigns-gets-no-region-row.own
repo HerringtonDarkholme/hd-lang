@@ -243,5 +243,4 @@ pub fn main() -> void $ Console:
 >   %173 = Drop [%105] : ()
 >   exit sub 0 drops [$0]
 >   storage sub 0: $0 slot
->   storage sub 1: $0 cell
 >   summary kept [] writes

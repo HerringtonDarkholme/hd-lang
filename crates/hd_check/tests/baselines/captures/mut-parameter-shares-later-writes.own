@@ -100,7 +100,6 @@ fn closure_parameter() -> usize:
 >   %23 = Drop [%20] : ()
 >   exit sub 1 drops [$0]
 >   exit sub 2 drops [$0]
->   storage sub 0: $0 cell
 >   storage sub 1: $0 cell
 >   storage sub 2: $0 cell
 

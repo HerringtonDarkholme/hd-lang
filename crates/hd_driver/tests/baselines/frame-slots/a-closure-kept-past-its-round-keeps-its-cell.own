@@ -90,7 +90,6 @@ fn kept(n: i32) -> i32:
 >   exit sub 0 drops [$6]
 >   exit sub 2 drops [$6]
 >   storage sub 0: $6 cell
->   storage sub 1: $6 cell
 >   storage sub 2: $6 cell
 >   summary kept [] writes
 
