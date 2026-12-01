@@ -1,7 +1,7 @@
 # Daily goal metrics
 
-Finished: 2026-12-01T02:01:35.781Z. Commit: ed141508920a1331c155a8fccfcf22781abbeb81.
-Machine: ubuntu-latest, 4 CPUs (AMD EPYC 7763 64-Core Processor).
+Finished: 2026-12-01T13:10:09.441Z. Commit: b23e314f627a03a8eebe55934c4205b7f1c16e94.
+Machine: ubuntu-latest, 4 CPUs (AMD EPYC 9V74 80-Core Processor).
 Compiler: target/dist/hd.
 
 14 passed, 88 failed, 2 n/a.
@@ -10,86 +10,7 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 
 ## Changed since the previous run
 
-- edit-latency: p50 check after an edit: pass 26 ms → fail -
-- edit-latency: p95 check after an edit: pass 38 ms → fail -
-- cold-check: median cold check, 10k lines: pass 246 ms → fail -
-- test-latency: median edit-then-test: pass 91 ms → fail -
-- mistakes: one diagnostic with the expected code: pass 100.0% → fail 0.0%
-- mistakes: fix-it makes hd check pass: fail 55.1% → n/a -
-- mistakes: largest diagnostic text (bytes / 4): fail 74 tokens → pass 35 tokens
-- mistakes: largest diagnostic JSON (bytes / 4): fail 197 tokens → pass 59 tokens
-- answer-size: hd doc of a data type: pass 153 B → fail -
-- answer-size: one failing hd test, text: pass 318 B → pass 138 B
-- answer-size: one failing test, JSON object: pass 139 B → fail -
-- answer-size: one diagnostic, JSON object: pass 159 B → pass 233 B
-- recheck-precision: modules rechecked, private body edit: pass 1 → fail -
-- errors-per-run: semantic: 10 mistakes reported once: pass 10 of 10 → fail 0 of 10
-- errors-per-run: mixed: 10 mistakes reported once: pass 10 of 10 → fail 0 of 10
-- diag-location: diagnostics on the mistake's line: pass 98.6% → fail 0.0%
-- fixit-safety: fix-its that add no error: pass 100.0% → n/a -
-- fmt: hd fmt, 10k lines: pass 27 ms → pass 36 ms
-- dev-speed: geomean dev / optimized: pass 1.64x → fail -
-- dev-speed: worst case dev / optimized: pass 3.04x → fail -
-- resources: warm check, 10k lines: CPU time: pass 0.0 ms → fail -
-- resources: warm check, 10k lines: peak RSS: pass 24.4 MB → fail -
-- resources: check, small, cold: pass 0.10 CPU-s, 61.6 MB → fail -
-- resources: check, small, warm: pass 0.00 CPU-s, 22.3 MB → fail -
-- resources: test, small, cold: pass 0.55 CPU-s, 128.6 MB → fail -
-- resources: test, small, warm: pass 0.01 CPU-s, 41.0 MB → fail -
-- resources: build, small, cold: pass 0.44 CPU-s, 109.5 MB → fail -
-- resources: build, small, warm: pass 0.00 CPU-s, 22.7 MB → fail -
-- resources: check, 10k, cold: pass 0.25 CPU-s, 93.5 MB → fail -
-- resources: check, 10k, warm: pass 0.00 CPU-s, 24.4 MB → fail -
-- resources: test, 10k, cold: pass 0.90 CPU-s, 169.5 MB → fail -
-- resources: test, 10k, warm: pass 0.04 CPU-s, 60.5 MB → fail -
-- resources: build, 10k, cold: pass 0.45 CPU-s, 111.4 MB → fail -
-- resources: build, 10k, warm: pass 0.00 CPU-s, 22.6 MB → fail -
-- resources: check, 50k, cold: pass 0.83 CPU-s, 243.2 MB → fail -
-- resources: check, 50k, warm: pass 0.00 CPU-s, 33.8 MB → fail -
-- resources: test, 50k, cold: pass 2.42 CPU-s, 397.1 MB → fail -
-- resources: test, 50k, warm: pass 0.16 CPU-s, 117.8 MB → fail -
-- resources: build, 50k, cold: pass 0.49 CPU-s, 121.1 MB → fail -
-- resources: build, 50k, warm: pass 0.00 CPU-s, 30.6 MB → fail -
-- startup: hd --version: wall time: pass 4.7 ms → pass 6.6 ms
-- startup: hd check empty.hd, just written: wall time: pass 7.8 ms → fail -
-- startup: hd check empty.hd, just written: CPU time: pass 0.0 ms → fail -
-- startup: hd check empty.hd, settled: wall time: pass 8.2 ms → fail -
-- startup: hd check empty.hd, settled: CPU time: pass 0.0 ms → fail -
-- concurrency: p95 latency at N = 16 vs N = 1: pass 3.03x → fail -
-- concurrency: total CPU growth exponent, N = 1 to 16: pass 0.49 → fail -
-- disk: artifacts per worktree: pass 0.0 MB → fail -
-- cache-contention: dependency cache, 8 concurrent fetches: no corruption: pass intact → fail -
-- cache-contention: compilation cache, 8 concurrent checks: no corruption: pass intact → fail -
-- io-per-check: source files read, warm check after one edit: pass 1 → fail -
-- fetch-dedup: connections to the remote, 4 worktrees: pass 2 → fail -
-- proptest-perf: property cases per second: pass 109k/s → fail -
-- proptest-perf: time to shrink a known failure: pass 14 ms → pass 0.7 ms
-- unit-test-perf: 1,000 unit tests, warm: pass 53 ms → fail -
-- unit-test-perf: overhead per unit test: pass 0.0 ms → fail -
-- integration-test-perf: setup per integration test program: pass 4.4 ms → fail -
-- integration-test-perf: total time growth in programs: pass 0.768 → fail -
-- integration-test-perf: cost per doc test: pass 2.6 ms → fail -
-- runtime: geomean hd / Node: pass 0.42x → fail -
-- runtime: fib: hd / Node: pass 0.75x → fail -
-- runtime: sum: hd / Node: pass 0.12x → fail -
-- runtime: string-build: hd / Node: pass 0.52x → fail -
-- runtime: map: hd / Node: pass 0.59x → fail -
-- runtime: sort: hd / Node: pass 0.44x → fail -
-- allocations: counted loop, bytes per iteration: n/a - → fail -
-- allocations: list loop, bytes per iteration: n/a - → fail -
-- allocations: map loop, bytes per iteration: n/a - → fail -
-- allocations: iterator chain, bytes per iteration: n/a - → fail -
-- size-startup-heap: tiny program, release Wasm size: n/a - → fail -
-- host-call-overhead: Fs read_text!, per call: pass 7.3 µs → fail -
-- suspension-overhead: await of a ready value, per await: pass 0.00 ns → fail -
-- suspension-overhead: all! of two ready tasks, throughput: pass 16.0M/s → fail -
-- suspension-overhead: race! of two ready tasks, throughput: pass 12.5M/s → fail -
-- text-throughput: string build, hd / Node MB/s: pass 4.71x → fail -
-- text-throughput: split, hd / Node MB/s: pass 2.55x → fail -
-- text-throughput: regex find_all, hd / Node MB/s: pass 0.52x → fail -
-- long-run-memory: RSS growth after warm-up, 1 min: pass 0.0 MB → fail -
-- conformance: listed known failures: fail 1 → pass 0
-- incremental-soundness: incremental equals clean, after each edit: pass 100.0% → fail -
+- proptest-perf: time to shrink a known failure: pass 0.7 ms → pass 0.8 ms
 
 ## Pillar 1
 
@@ -117,7 +38,7 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | errors-per-run | mixed: 10 mistakes reported once | 0 of 10 | all, once | FAIL | 0 reported twice or more; 1 on other lines |
 | diag-location | diagnostics on the mistake's line | 0.0% | ≥ 95.0% | FAIL | 0 of 69; misses: accidental-interpolation@null, as-cast@null, assert-without-import@null, bang-call-in-plain-fn@null, bang-in-use-list@null, bound-without-import@null |
 | fixit-safety | fix-its that add no error | - | ≥ 100.0% | N/A | not supported by this hd: no fix-it field in --format json |
-| fmt | hd fmt, 10k lines | 36 ms | ≤ 200 ms | PASS |  |
+| fmt | hd fmt, 10k lines | 34 ms | ≤ 200 ms | PASS | Timing change ≤10%: noise. |
 | fmt | second hd fmt changes nothing | no change | idempotent | PASS |  |
 | check-cost | checked run time / unchecked run time | - | ≤ 1.30x | FAIL | hd test --release (100 rounds) 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | dev-speed | geomean dev / optimized | - | ≤ 4.00x | FAIL | hd test 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -147,8 +68,8 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | resources | test, 50k, warm | - | completes ≤ 150 s | FAIL | skipped: the cold run failed |
 | resources | build, 50k, cold | - | completes ≤ 150 s | FAIL | cold hd build exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | resources | build, 50k, warm | - | completes ≤ 150 s | FAIL | skipped: the cold run failed |
-| long-session | RSS growth, REPL inputs 100 to 1000 | 713.4 MB | ≤ 22.0 MB | FAIL | RSS 100.2 MB at input 100, 813.6 MB at input 1000; build per input 133 ms at 50, 1431 ms at 1000; 4 KiB pages |
-| startup | hd --version: wall time | 6.6 ms | ≤ 20 ms | PASS |  |
+| long-session | RSS growth, REPL inputs 100 to 1000 | 712.5 MB | ≤ 22.0 MB | FAIL | RSS 96.6 MB at input 100, 809.1 MB at input 1000; build per input 135 ms at 50, 1418 ms at 1000; 4 KiB pages |
+| startup | hd --version: wall time | 7.2 ms | ≤ 20 ms | PASS | Timing change ≤10%: noise. |
 | startup | hd --version: CPU time | 0.0 ms | ≤ 20 ms | PASS |  |
 | startup | hd --version: peak RSS | 9.6 MB | ≤ 10.0 MB | PASS |  |
 | startup | hd check empty.hd, just written: wall time | - | ≤ 20 ms | FAIL | hd check empty.hd, just written, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -175,7 +96,7 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
 | proptest-perf | property cases per second | - | ≥ 100k/s | FAIL | the property suite (package 1, hd test --seed 7) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
-| proptest-perf | time to shrink a known failure | 0.7 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3; the failure did not name the property |
+| proptest-perf | time to shrink a known failure | 0.8 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3; the failure did not name the property |
 | unit-test-perf | 1,000 unit tests, warm | - | ≤ 1000 ms | FAIL | the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | unit-test-perf | overhead per unit test | - | ≤ 1.0 ms | FAIL | the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | integration-test-perf | setup per integration test program | - | ≤ 20 ms | FAIL | the integration tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -211,12 +132,13 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 9751 of 9751 unlisted cases passed |
+| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 9771 of 9771 unlisted cases passed |
 | conformance | listed known failures | 0 | ≤ 0 | PASS | KNOWN_FAILURES.tsv |
 | incremental-soundness | incremental equals clean, after each edit | - | ≥ 100.0% | FAIL | the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 
 ## Recent runs
 
+- [2026-12-01T13](daily/2026-12-01T13.json)
 - [2026-12-01T02](daily/2026-12-01T02.json)
 - [2026-11-30T05](daily/2026-11-30T05.json)
 - [2026-11-29T20](daily/2026-11-29T20.json)
@@ -244,4 +166,3 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 - [2026-11-18T20](daily/2026-11-18T20.json)
 - [2026-11-18T05](daily/2026-11-18T05.json)
 - [2026-11-17T21](daily/2026-11-17T21.json)
-- [2026-11-17T05](daily/2026-11-17T05.json)
