@@ -1,0 +1,8 @@
+# test: a bare parameter target bounded by a sealed trait outside the blanket list is still an error
+# Spec 09 Implementation Targets: trait.target.sealed-blanket.other.
+trait Describe:
+    fn describe(self) -> string
+
+impl[T < Copy] Describe for T: # diagnostic: bare-parameter-impl-target
+    fn describe(self) -> string:
+        "copied"

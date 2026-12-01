@@ -1,0 +1,38 @@
+# test: a Num sealed blanket beside a struct impl selects by the receiver's type
+# Spec 09 Overlap: trait.overlap.sealed-blanket.concrete.
+use std.num.Num
+
+trait Size:
+    fn size(self) -> i64
+
+struct Point:
+    x: i32
+    y: i32
+
+impl Size for Point:
+    fn size(self) -> i64:
+        2
+
+impl[N < Num] Size for N:
+    fn size(self) -> i64:
+        1
+
+fn total[S < Size](items: List[S]) -> i64:
+    let mut sum: i64 = 0
+    for item in items:
+        sum += item.size()
+    sum
+
+tests:
+    use std.testing.assert_equal
+
+    it("selects the struct impl or the blanket"):
+        assert_equal(Point { x: 1, y: 2 }.size(), 2, reason="a struct selects its own impl")
+        assert_equal(u8(3).size(), 1, reason="u8 is in Num's set")
+        assert_equal(2.5.size(), 1, reason="f64 is in Num's set")
+        assert_equal(
+            total([Point { x: 1, y: 2 }, Point { x: 3, y: 4 }]),
+            4,
+            reason="a generic caller of the struct",
+        )
+        assert_equal(total([1, 2, 3]), 3, reason="a generic caller of the blanket")

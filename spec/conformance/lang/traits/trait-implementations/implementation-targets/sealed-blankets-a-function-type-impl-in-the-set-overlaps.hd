@@ -1,0 +1,14 @@
+# test: a callable sealed blanket overlaps an impl for a function type of its signature
+# Spec 09 Overlap: trait.overlap.sealed-blanket.concrete.
+use std.ops.FnMut
+
+trait Run:
+    fn run(self) -> i32
+
+impl[F < FnMut(i32) -> i32] Run for F:
+    fn run(self) -> i32:
+        1
+
+impl Run for fn(i32) -> i32: # diagnostic: overlapping-impl
+    fn run(self) -> i32:
+        2

@@ -1,0 +1,47 @@
+# test: a callable sealed blanket beside an impl for string takes strings, closures and named functions
+# Spec 09 Implementation Targets: trait.target.sealed-blanket, trait.target.sealed-blanket.closure.
+use std.ops.FnMut
+
+struct Caps:
+    whole: string
+
+trait Rep:
+    fn rep(&mut self, caps: &Caps) -> string
+
+impl Rep for string:
+    fn rep(&mut self, caps: &Caps) -> string:
+        "<" + *self + ">"
+
+impl[F < ?Copy & FnMut(&Caps) -> string] Rep for F:
+    fn rep(&mut self, caps: &Caps) -> string:
+        (*self)(caps)
+
+fn apply[R < ?Copy & Rep](mut r: R) -> string:
+    let caps = Caps { whole: "ab" }
+    r.rep(&caps) + r.rep(&caps)
+
+fn via[R < ?Copy & Rep](r: R) -> string:
+    apply(r)
+
+fn shout(caps: &Caps) -> string:
+    caps.whole + "!"
+
+tests:
+    use std.testing.assert_equal
+
+    it("selects the string impl or the callable blanket"):
+        assert_equal(apply("x"), "<x><x>", reason="a string selects its own impl")
+        assert_equal(
+            apply(fn(c): c.whole + "?"),
+            "ab?ab?",
+            reason="a closure literal's c is a &Caps",
+        )
+        let tail = "~"
+        assert_equal(apply(fn(c): c.whole + tail), "ab~ab~", reason="a capturing closure")
+        let mut n = 0
+        let counter = fn(c: &Caps) -> string:
+            n += 1
+            "${c.whole}$n"
+        assert_equal(apply(counter), "ab1ab2", reason="a stateful closure counts across calls")
+        assert_equal(apply(shout), "ab!ab!", reason="a named function")
+        assert_equal(via(fn(c): c.whole), "abab", reason="a generic caller passes a closure on")

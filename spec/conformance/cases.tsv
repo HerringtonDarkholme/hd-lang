@@ -7186,6 +7186,14 @@ lang/types/nominal-and-structural-types/impl-head-binds-only-in-a-tuple-rest.hd	
 lang/traits/trait-implementations/implementation-targets/impl-head-a-concrete-union-is-a-target.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.valid
 lang/traits/trait-implementations/implementation-targets/impl-head-a-generic-union-binds-two-instantiations.hd	runtime	accept	lang/09-traits.md#r-trait.target.union
 lang/traits/trait-implementations/implementation-targets/impl-head-union-arity-and-nesting-are-distinct.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.nesting
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-callable-blanket-beside-a-string-impl.hd	runtime	accept	lang/09-traits.md#r-trait.target.sealed-blanket.closure
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-num-blanket-beside-a-struct-impl.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.sealed-blanket.concrete
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-parameter-has-the-blanket-methods.hd	runtime	accept	lang/09-traits.md#r-trait.target.sealed-blanket.parameter-methods
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-two-intersecting-sets-overlap.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket.two
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-concrete-impl-in-the-set-overlaps.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket.concrete
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-function-type-impl-in-the-set-overlaps.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-disjoint-sets-do-not-overlap.hd	type	accept	lang/09-traits.md#r-trait.overlap.sealed-blanket.two
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-copy-bound-is-no-sealed-blanket.hd	type	reject:bare-parameter-impl-target	lang/09-traits.md#r-trait.target.sealed-blanket.other
 lang/types/generics/const-generic-arguments/union-type-arguments-preserve-named-const-pipes.hd	runtime	accept	lang/04-type-system.md#r-types.generic.const.evaluate
 lang/references/element-references/temporary-map-reference-keeps-its-buffer-through-the-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.access.live
 lang/requirements/cancellation/join-cold.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.combinator.join-cold-tuple
