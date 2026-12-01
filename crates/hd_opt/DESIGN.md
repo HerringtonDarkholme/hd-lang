@@ -76,7 +76,11 @@ address, and deletes the bindings left unused, so the storage pass gives
 the local no slot and its fields are Wasm locals. After it, `known_ctor`
 (`known_ctor.rs`, #2367) sends an inlined body's enum constructors
 straight to the arms of the `match` that reads them (case of known
-constructor), so a `for` over a user iterator keeps no tag; and
+constructor), so a `for` over a user iterator keeps no tag; `narrow`
+(`narrow.rs`, lane 394) stores only the parts of a value that may differ
+from what its place holds, so a copy out of a list, map or field that is
+changed and stored back writes the changed fields, as an in-place write
+does, with no count on the parts it leaves; and
 `prove::loop_loads` (`prove/loop_loads.rs`, #2368) hoists a load through
 a reference out of a loop that writes no memory (the loan rules
 `ref.excl.*` stand in for alias analysis) and drops a bounds guard a

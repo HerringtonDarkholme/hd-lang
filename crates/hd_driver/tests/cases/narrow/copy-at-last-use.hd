@@ -1,0 +1,39 @@
+# @dump: counts
+# @build: release
+# A copy whose source is not read again moves: a binding, a by-value
+# argument, a return and a store into a field or an element take the
+# value's own counts, with no retain or release.
+use std.meta.inline
+
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+struct Holder:
+    big: Big
+    n: i64
+
+@inline(.Never)
+fn keep(b: Big, out: &mut List[Big]) -> void:
+    out.push(b)
+
+fn binding(b: Big) -> i64:
+    c := b
+    c.a
+
+fn argument(b: Big, out: &mut List[Big]) -> void:
+    c := b
+    keep(c, out)
+
+fn returned(b: Big) -> Big:
+    c := b
+    c
+
+fn into_a_field(h: &mut Holder, b: Big) -> void:
+    c := b
+    h.big = c
+
+fn into_an_element(xs: &mut List[Big], b: Big) -> void:
+    c := b
+    xs[0] = c

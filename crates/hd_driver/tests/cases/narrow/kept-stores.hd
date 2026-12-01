@@ -1,0 +1,58 @@
+# @dump: counts
+# @build: release
+# Stores `hd_opt::narrow` keeps whole: each may write a part the copy no
+# longer matches, so the store retains what it stores and releases what
+# it replaces, as a whole-value store does.
+use std.meta.inline
+
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+@inline(.Never)
+fn touch(xs: &mut List[Big]) -> void:
+    xs[0].name = "touched"
+
+@inline(.Never)
+fn change(b: &mut Big) -> void:
+    b.name = "changed"
+
+fn call_between(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    touch(xs)
+    xs[i] = c
+
+fn write_between(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    xs[i].name = "new"
+    xs[i] = c
+
+fn other_index(xs: &mut List[Big], i: usize, j: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[j] = c
+
+fn index_changed(xs: &mut List[Big], i: usize) -> void:
+    let mut at = i
+    let mut c = xs[at]
+    at += 1
+    xs[at] = c
+
+fn through_a_reference(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    change(&mut c)
+    xs[i] = c
+
+fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    for _ in 0..3:
+        xs[i] = c
+        c.name = "next"
+
+fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
+    let mut c = Big { a: 0, name: "", items: [] }
+    if up:
+        c = xs[i]
+    xs[i] = c
