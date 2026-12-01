@@ -1,25 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  bumpManifest,
-  changes,
-  compareVersions,
-  cutRelease,
-  manifestVersion,
-  section,
-} from "./release.ts";
 import {
   archiveName,
   checksum,
@@ -41,59 +25,6 @@ hd_probe = { path = "probe", version = "=0.0.3" }
 [profile.release]
 opt-level = 3
 `;
-
-test("version ordering is numeric, strict and does not truncate large components", () => {
-  assert.equal(compareVersions("0.10.0", "0.9.99"), 1);
-  assert.equal(compareVersions("0.0.3", "0.0.3"), 0);
-  assert.equal(compareVersions("1.0.0", "2.0.0"), -1);
-  assert.equal(compareVersions("9007199254740993.0.0", "9007199254740992.0.0"), 1);
-  for (const invalid of ["v1.0.0", "01.0.0", "1.0", "1.2.3-rc.1", "1.2.3\n"]) {
-    assert.throws(() => compareVersions(invalid, "1.0.0"));
-  }
-});
-
-test("manifest changes only the workspace version and exact dependency pins", () => {
-  const updated = bumpManifest(manifest, "0.0.4");
-  assert.equal(manifestVersion(updated), "0.0.4");
-  assert.match(updated, /version = "=0.0.4"/);
-  assert.equal(updated.replaceAll("0.0.4", "0.0.3"), manifest);
-  assert.throws(() => bumpManifest('[package]\nversion = "0.0.3"\n', "0.0.4"));
-});
-
-test("changelog groups actual Fixes trailers, deduplicates issues, and retains ungrouped subjects", () => {
-  const commits = changes("abc\0Fix first\0Fixes #7, #9\nFixes #7\0\ndef\0Cleanup\0Refs #8\0\n");
-  assert.deepEqual(
-    commits.map((entry) => entry.issues),
-    [[7, 9], []],
-  );
-  const text = section({
-    version: "0.0.4",
-    date: "2026-11-28",
-    base: "v0.0.3",
-    commits,
-    titles: new Map([
-      [7, "First issue"],
-      [9, "Second issue"],
-    ]),
-    retired: [{ id: "old.rule", chapter: "lang/01-lexical.md" }],
-  });
-  assert.match(text, /### Breaking\n\n- Retired `old.rule`/);
-  assert.match(text, /issues\/7\) First issue/);
-  assert.match(text, /issues\/9\) Second issue/);
-  assert.match(text, /### Other changes\n\n- Cleanup/);
-  assert.throws(
-    () =>
-      section({
-        version: "0.0.4",
-        date: "today",
-        base: "v0.0.3",
-        commits,
-        titles: new Map(),
-        retired: [],
-      }),
-    /missing title/,
-  );
-});
 
 test("release notes select one exact version and assets cover five distinct targets", async () => {
   assert.equal(
@@ -165,75 +96,6 @@ function fixture(): { root: string; directory: string; git: (...args: string[]) 
   git("commit", "-qm", "Fix widgets\n\nFixes #7");
   return { root, directory, git };
 }
-
-test(
-  "cut a real local release, update Cargo.lock, and never push; reject dirty/equal versions",
-  { skip: process.platform === "win32" },
-  () => {
-    // This toy repository must not consume the user's signing identity or
-    // global hooks. The actual release command preserves normal git config.
-    const previousGlobal = process.env.GIT_CONFIG_GLOBAL;
-    const previousSystem = process.env.GIT_CONFIG_NOSYSTEM;
-    process.env.GIT_CONFIG_GLOBAL = "/dev/null";
-    process.env.GIT_CONFIG_NOSYSTEM = "1";
-    const made = fixture();
-    const oldPath = process.env.PATH;
-    const oldGlobal = previousGlobal;
-    const oldSystem = previousSystem;
-    try {
-      const bin = join(made.directory, "bin");
-      mkdirSync(bin);
-      const gh = join(bin, "gh");
-      writeFileSync(
-        gh,
-        `#!${process.execPath}\nconsole.log(JSON.stringify({data:{repository:{i7:{title:"Widget correctness"}}}}));\n`,
-      );
-      chmodSync(gh, 0o755);
-      process.env.PATH = `${bin}:${oldPath}`;
-      assert.throws(() => cutRelease("0.0.3", made.root), /greater/);
-      writeFileSync(join(made.root, "untracked"), "dirty");
-      assert.throws(() => cutRelease("0.0.4", made.root), /clean worktree/);
-      rmSync(join(made.root, "untracked"));
-      const lock = readFileSync(join(made.root, "Cargo.lock"), "utf8");
-      const cargo = join(bin, "cargo");
-      writeFileSync(cargo, `#!${process.execPath}\nprocess.exit(1);\n`);
-      chmodSync(cargo, 0o755);
-      assert.throws(() => cutRelease("0.0.4", made.root), /Command failed/);
-      assert.equal(readFileSync(join(made.root, "Cargo.toml"), "utf8"), manifest);
-      assert.equal(readFileSync(join(made.root, "Cargo.lock"), "utf8"), lock);
-      assert.equal(made.git("status", "--porcelain"), "");
-      assert.ok(!existsSync(join(made.root, "CHANGELOG.md")));
-      rmSync(cargo);
-      cutRelease("0.0.4", made.root);
-      assert.equal(made.git("log", "-1", "--format=%s"), "Release v0.0.4");
-      assert.equal(made.git("rev-parse", "HEAD"), made.git("rev-parse", "v0.0.4^{commit}"));
-      assert.equal(made.git("status", "--porcelain"), "");
-      assert.match(readFileSync(join(made.root, "Cargo.lock"), "utf8"), /version = "0.0.4"/);
-      const notes = readFileSync(join(made.root, "CHANGELOG.md"), "utf8");
-      assert.match(notes, /Widget correctness/);
-      assert.match(notes, /Retired `old.rule`/);
-      assert.equal(made.git("remote"), "");
-      assert.ok(existsSync(join(made.root, "CHANGELOG.md")));
-    } finally {
-      if (oldPath === undefined) {
-        delete process.env.PATH;
-      } else {
-        process.env.PATH = oldPath;
-      }
-      if (oldGlobal === undefined) {
-        delete process.env.GIT_CONFIG_GLOBAL;
-      } else {
-        process.env.GIT_CONFIG_GLOBAL = oldGlobal;
-      }
-      if (oldSystem === undefined) {
-        delete process.env.GIT_CONFIG_NOSYSTEM;
-      } else {
-        process.env.GIT_CONFIG_NOSYSTEM = oldSystem;
-      }
-      rmSync(made.directory, { recursive: true, force: true });
-    }
-  },
-);
 
 test(
   "publication keeps drafts private, marks tags latest and rejects damaged archives",

@@ -1,0 +1,21 @@
+use pkg.doc_files.invocation_directory
+use pkg.release.cut
+use std.cli.{Args, args}
+use std.console.{print, eprintln}
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.{Process, ExitCode}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + FsRead + FsWrite + Process + Clock:
+    values := args()
+    if values.len() != 1:
+        eprintln("usage: bash scripts/hd-tools.sh release X.Y.Z")
+        return ExitCode(1)
+    match cut!(invocation_directory(), values[0]):
+        .Ok(message) =>
+            print(message)
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

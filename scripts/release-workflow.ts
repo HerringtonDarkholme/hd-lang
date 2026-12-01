@@ -15,8 +15,20 @@ import {
 } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { manifestVersion } from "./release.ts";
 import { prepareNativeStd } from "./std-assets.ts";
+
+// Retained while this workflow awaits its own HD migration batch.
+function manifestVersion(manifest: string): string {
+  const section = /^\[workspace\.package\]\r?\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(manifest)?.[1];
+  const version = section && /^version\s*=\s*"([^"]+)"/m.exec(section)?.[1];
+  if (!version) {
+    throw new Error("Cargo.toml has no workspace.package.version");
+  }
+  if (version.trim() !== version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+    throw new Error(`expected X.Y.Z without leading zeroes: ${version}`);
+  }
+  return version;
+}
 
 export const targets = [
   "x86_64-unknown-linux-gnu",
