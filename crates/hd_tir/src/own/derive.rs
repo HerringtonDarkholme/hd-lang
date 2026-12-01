@@ -811,6 +811,7 @@ fn scan(b: &Body, cx: &dyn OwnCx, t: &mut Tables, constructors: &[u32]) {
                         | Tag::Store
                         | Tag::IsUnique
                         | Tag::Prim
+                        | Tag::Vector
                         | Tag::Intrinsic
                         | Tag::Call
                         | Tag::CallValue

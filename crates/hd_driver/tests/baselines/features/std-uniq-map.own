@@ -62,7 +62,7 @@ fn lookup(m: &UniqMap[string, string], k: string) -> usize:
         .None => 0
 >   %8 = Block 0:usize : usize
 >   exit sub 0 drops [$1]
->   summary kept [$1] writes
+>   summary kept [$1]
 
 fn group(m: &mut UniqMap[string, UniqList[string]], k: string, v: string) -> void:
 > app/main/group

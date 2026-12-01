@@ -1,0 +1,173 @@
+# std.rt.scan: std's byte scans (#428) over `std.simd`. A runtime module,
+# so only std may use it (spec/lang/10-modules.md#r-module.rt.std-only);
+# the rest of std names its scans through `std.rt`. It reads `std.simd`,
+# which std.rt.bytes does not, so the runtime's own modules keep no edge
+# into std's language layer.
+use std.rt.hint.inline
+use std.rt.memory.{Ptr, address_of, load_u8}
+use std.simd.{Simd, lookup16}
+
+type Bytes16 = Simd[u8, 16]
+
+## The length of the longest prefix of `bytes` that is well-formed UTF-8 and ends at a scalar boundary: `bytes.len()` exactly when all of it is valid, else the offset where the first malformed sequence starts. cost: O(n / 16) vector steps.
+##
+## Keiser and Lemire, "Validating UTF-8 in less than one instruction per
+## byte" (2021), its lookup algorithm adapted to 128 bits, with simdjson's
+## tables: three `lookup16` of nibbles, of the byte before each byte and
+## of the byte itself, give each pair's error classes, and the bytes two
+## and three before tell where a byte must continue a three- or four-byte
+## sequence. The bytes before a block are loaded from 1, 2 and 3 bytes
+## before it, overlapping, not shifted across registers; the first block's
+## are its own lanes moved up after zeros, which are ASCII. ASCII goes 64
+## bytes per step while it lasts, then 16, and a block of ASCII after an
+## ASCII byte needs no lookup. A block with an error, and the fewer than
+## 16 bytes at the end, go to the scalar decoder from the start of the
+## sequence before them, which names the exact offset. The bytes are the
+## list's own, read in place, never copied; a list under 16 bytes takes
+## the scalar decoder alone, a cutoff that is a tuning constant, not a
+## limit.
+pub fn utf8_valid_len(bytes: List[u8]) -> usize:
+    size := bytes.len()
+    if size == 0:
+        return 0
+    address := address_of(&bytes[0])
+    let start: usize = 0
+    if size >= 16:
+        start = utf8_vector_start(address, size)
+    utf8_decode(address, size, start)
+
+# The scalar boundary up to which the `size` bytes at `address`, 16 or
+# more, are valid by the vector steps, at most 15 bytes before the end or
+# before the block with the first error.
+fn utf8_vector_start(address: usize, size: usize) -> usize:
+    let at: usize = 0
+    while size - at >= 64 && block::[64](address, at).simd_lt(Simd::[u8, 64]::splat(128)).all():
+        at += 64
+    # Error classes by the high nibble of the byte before, by its low
+    # nibble, and by the high nibble of the byte itself: bit 0 too short,
+    # 1 too long, 2 overlong three-byte, 3 too large, 4 surrogate, 5
+    # overlong two-byte, 6 too large or overlong four-byte, 7 two
+    # continuations (simdjson's utf8_lookup4_algorithm.h).
+    before_high := Bytes16::from_fn(fn(i):
+        u8(
+            if i < 8:
+                2
+            else if i < 12:
+                128
+            else if i == 12:
+                33
+            else if i == 13:
+                1
+            else if i == 14:
+                21
+            else:
+                73
+        )
+    )
+    before_low := Bytes16::from_fn(fn(i):
+        u8(
+            if i == 0:
+                231
+            else if i == 1:
+                163
+            else if i < 4:
+                131
+            else if i == 4:
+                139
+            else if i == 13:
+                219
+            else:
+                203
+        )
+    )
+    this_high := Bytes16::from_fn(fn(i):
+        u8(if i < 8 || i > 11: 1 else if i == 8: 230 else if i == 9: 174 else: 186)
+    )
+    while size - at >= 16:
+        v := block::[16](address, at)
+        if v.simd_lt(Bytes16::splat(128)).all() && (at == 0 || load_u8(address + at - 1) < 128):
+            at += 16
+            continue
+        let (one, two, three) = (v, v, v)
+        if at == 0:
+            # Lane `i` is lane `i - k` of `v`; an index past 15 gives zero.
+            one = lookup16(v, Bytes16::from_fn(fn(i): u8((i + 255) % 256)))
+            two = lookup16(v, Bytes16::from_fn(fn(i): u8((i + 254) % 256)))
+            three = lookup16(v, Bytes16::from_fn(fn(i): u8((i + 253) % 256)))
+        else:
+            one = block::[16](address, at - 1)
+            two = block::[16](address, at - 2)
+            three = block::[16](address, at - 3)
+        special := (
+            lookup16(before_high, one >> 4)
+            & lookup16(before_low, one & Bytes16::splat(15))
+            & lookup16(this_high, v >> 4)
+        )
+        # 128 where a byte must continue a three- or four-byte sequence:
+        # the byte two before is from 0xE0, or the one three before from
+        # 0xF0.
+        must := (
+            (two.saturating_sub(Bytes16::splat(96)) | three.saturating_sub(Bytes16::splat(112)))
+            & Bytes16::splat(128)
+        )
+        if (special ^ must).simd_ne(Bytes16::splat(0)).any():
+            break
+        at += 16
+    # The bytes before `at` are valid: decode from the first byte of the
+    # sequence that holds byte `at - 1`, at most three back.
+    let start = at
+    if start > 0:
+        start -= 1
+        while start > 0 && load_u8(address + start) & 192 == 128:
+            start -= 1
+    start
+
+# The `N` bytes at `address + at`, all inside the list.
+@inline(.Always)
+fn block[N < const usize](address: usize, at: usize) -> Simd[u8, N]:
+    Ptr::[Simd[u8, N]] { address: address + at }.read()
+
+# The scalar decoder, std's rule (spec/lang/04-type-system.md#r-types.string.from-bytes):
+# from the scalar boundary `from` of the `size` bytes at `address`, the
+# offset of the first malformed sequence, else `size`. Each width is its
+# own branch, as `scan.rs`'s was.
+@inline(.Always)
+fn utf8_decode(address: usize, size: usize, from: usize) -> usize:
+    let index = from
+    while index < size:
+        lead := u32(load_u8(address + index))
+        if lead < 128:
+            index += 1
+        else if lead < 224:
+            # C0 and C1 lead nothing; from C2 no two-byte scalar is overlong.
+            if lead < 194 || size - index < 2 || !follows(address + index + 1):
+                return index
+            index += 2
+        else if lead < 240:
+            if size - index < 3 || !follows(address + index + 1) || !follows(address + index + 2):
+                return index
+            point := (lead & 15) << 12 | (u32(load_u8(address + index + 1)) & 63) << 6
+            # Neither overlong nor a surrogate.
+            if point < 2048 || (point >= 55296 && point <= 57343):
+                return index
+            index += 3
+        else:
+            if (
+                lead > 244
+                || size - index < 4
+                || !follows(address + index + 1)
+                || !follows(address + index + 2)
+                || !follows(address + index + 3)
+            ):
+                return index
+            point := (lead & 7) << 18 | (u32(load_u8(address + index + 1)) & 63) << 12
+            # Neither overlong nor past U+10FFFF.
+            if point < 65536 || point > 1114111:
+                return index
+            index += 4
+    size
+
+# Whether the byte at `address` is a continuation byte, `10xxxxxx`.
+@inline(.Always)
+fn follows(address: usize) -> bool:
+    load_u8(address) & 192 == 128

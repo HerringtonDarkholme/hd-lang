@@ -32,7 +32,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 23 funcref))
+  (import "fixture" "table0" (table $table0 29 funcref))
   (func $"impl Url.push_segment" (param $t1 i32) (param $t7 i32) (param $t8 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t0 i32) (local $t9 i32) (local $t12 i32) (local $t11 i32) (local $t10 i32)
     ;; (no span)
     global.get $stack
@@ -335,7 +335,7 @@
         end
         i32.const 129 ;; &"encoded path preserves UTF-8"
         i32.const 28
-        i32.const 5
+        i32.const 11
         call_indirect $table0 (param i32 i32)
         unreachable
         br 0
@@ -514,7 +514,7 @@
                 i32.eq
                 if
                   local.get $t7
-                  i32.const 8
+                  i32.const 14
                   call_indirect $table0 (param i32) (result i32)
                   local.set $t7
                   local.get $t2
@@ -605,7 +605,7 @@
             end
             i32.const 192 ;; &"URI encoding contains only ASCII"
             i32.const 32
-            i32.const 5
+            i32.const 11
             call_indirect $table0 (param i32 i32)
             unreachable
             br 0
@@ -1120,7 +1120,7 @@
                 end
                 i32.const 474 ;; &"encoded path segment preserves UTF-8"
                 i32.const 36
-                i32.const 5
+                i32.const 11
                 call_indirect $table0 (param i32 i32)
                 unreachable
                 br 0
@@ -1147,7 +1147,7 @@
               i32.eq
               if
                 local.get $t0
-                i32.const 16
+                i32.const 22
                 call_indirect $table0 (param i32) (result i32)
                 local.set $t0
               end
@@ -1462,7 +1462,7 @@
               i32.eq
               if
                 local.get $t1
-                i32.const 8
+                i32.const 14
                 call_indirect $table0 (param i32) (result i32)
                 local.set $t1
               end
@@ -1517,7 +1517,7 @@
               i32.eq
               if
                 local.get $t1
-                i32.const 8
+                i32.const 14
                 call_indirect $table0 (param i32) (result i32)
                 local.set $t1
               end
