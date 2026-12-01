@@ -1,0 +1,30 @@
+# @dump: own counts
+# @build: release
+# A value parameter changed and returned, called as `x = f(x)`. Inlined,
+# the store writes the changed field only (`hd_opt::narrow`).
+# expected: the call kept out of line retains `xs[i]` for the call and
+# releases the slot's old value at the store: a move out of the slot,
+# which the store refills, would need neither.
+use std.meta.inline
+
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+fn bump(b: Big) -> Big:
+    let mut r = b
+    r.a += 1
+    r
+
+@inline(.Never)
+fn bump_out_of_line(b: Big) -> Big:
+    let mut r = b
+    r.a += 1
+    r
+
+fn inlined(xs: &mut List[Big], i: usize) -> void:
+    xs[i] = bump(xs[i])
+
+fn out_of_line(xs: &mut List[Big], i: usize) -> void:
+    xs[i] = bump_out_of_line(xs[i])

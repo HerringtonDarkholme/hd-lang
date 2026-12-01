@@ -1,0 +1,23 @@
+# test: a copy changed and stored back into a list whose buffer another copy shares changes only the list it is stored into
+# Spec 04 Value Types: types.value.copy.
+# expect-stdout: new 2 2 | old 1 1
+
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+fn change(xs: &mut List[Big]) -> void:
+    let mut c = xs[0]
+    c.a += 1
+    c.name = "new"
+    c.items.push("y")
+    xs[0] = c
+
+pub fn main() -> void $ Console:
+    let mut xs = [Big { a: 1, name: "old", items: ["x"] }]
+    ys := xs
+    change(&mut xs)
+    println(
+        "${xs[0].name} ${xs[0].a} ${xs[0].items.len()} | ${ys[0].name} ${ys[0].a} ${ys[0].items.len()}",
+    )

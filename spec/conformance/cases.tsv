@@ -5005,6 +5005,9 @@ lang/types/value-types/struct-field-write-short-binding.hd	type	reject:non-reass
 lang/types/value-types/struct-field-write-plain-let.hd	type	reject:not-writable	lang/04-type-system.md#r-types.value.write.let
 lang/types/value-types/struct-field-write-other-value.hd	type	reject:not-writable	lang/04-type-system.md#r-types.value.write.other-holder
 lang/types/value-types/struct-copy-is-independent.hd	runtime	accept	lang/04-type-system.md#r-types.value.copy
+lang/types/value-types/copy-out-the-copy-keeps-its-own-value-after-the-store.hd	runtime	accept	lang/04-type-system.md#r-types.value.copy
+lang/types/value-types/copy-out-a-shared-list-keeps-the-old-element.hd	runtime	accept	lang/04-type-system.md#r-types.value.copy
+lang/types/value-types/copy-out-through-a-reference-is-a-copy.hd	runtime	accept	lang/04-type-system.md#r-types.value.copy
 lang/data/construction-and-access/struct-copy-update.hd	runtime	accept	lang/08-data-and-enums.md#r-data.update.new-value
 lang/data/construction-and-access/a-generic-struct-update-keeps-its-inherited-counts.hd	runtime	accept	lang/08-data-and-enums.md#r-data.update.new-value
 lang/data/struct-declarations/payloads-and-fields-keep-every-width.hd	runtime	accept	lang/08-data-and-enums.md#r-data.struct.value

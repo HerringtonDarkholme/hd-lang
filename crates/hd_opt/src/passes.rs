@@ -312,6 +312,11 @@ pub static PASSES: &[PassSpec] = &[
     // `crate::known_ctor`): the driver sends each way out of an inlined
     // body that builds an enum straight to the arm of the match on it.
     pass!("known_ctor", [], [], gate::HAS_CALL, Optional, Instance),
+    // Store narrowing (lane 394, `crate::narrow`): a store of a value
+    // known equal, part by part, to what its place holds writes only the
+    // parts that changed, so a copy out, change and store back costs what
+    // an in-place write does.
+    pass!("narrow", [], [], 0, Optional, Instance),
     pass!(
         "devirt_known",
         [ValueFlow],
@@ -394,6 +399,7 @@ pub static OPTIMIZED: Pipeline = Pipeline {
         "const_fold",
         "sroa",
         "known_ctor",
+        "narrow",
         "devirt_known",
         "closure_spec",
         "summaries",
@@ -757,7 +763,7 @@ mod tests {
             "dev"
         );
         assert_eq!(
-            optimized, 257_780_930_882_122_535_904_159_613_892_609_176_707,
+            optimized, 270_443_158_451_705_111_508_215_193_059_820_723_583,
             "optimized"
         );
     }

@@ -1,0 +1,104 @@
+# @dump: counts
+# @build: release
+# Copy out, change, store back through each container and path
+# (`hd_opt::narrow`): only the changed parts are stored, so an unchanged
+# counted part has no retain or release.
+# expected: `push_items` copies the list it pushes to, which its slot
+# still holds: a move out of the slot would make the push in place.
+# expected: `payload` stores the whole variant: its binding is made in
+# the match's decision block, whose copies the pass does not follow
+# into the arm it jumps to.
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+struct Holder:
+    big: Big
+    n: i64
+
+enum Shape:
+    Circle(Big)
+    Empty
+
+trait Bump:
+    fn bump(&mut self) -> void
+
+impl Bump for Big:
+    fn bump(&mut self) -> void:
+        self.a += 1
+
+fn element(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[i] = c
+
+fn map_value(m: &mut Map[string, Big], k: string) -> void:
+    let mut c = m[k]
+    c.a += 1
+    m[k] = c
+
+fn field(h: &mut Holder) -> void:
+    let mut c = h.big
+    c.a += 1
+    h.big = c
+
+fn tuple(h: &mut (Big, i64)) -> void:
+    let mut c = h._0
+    c.a += 1
+    h._0 = c
+
+fn local_field(n: i64) -> i64:
+    let mut h = Holder { big: Big { a: n, name: "x", items: [] }, n: 0 }
+    let mut c = h.big
+    c.a += 1
+    h.big = c
+    h.big.a
+
+fn payload(xs: &mut List[Shape], i: usize) -> void:
+    match xs[i]:
+        .Circle(b) =>
+            let mut c = b
+            c.a += 1
+            xs[i] = .Circle(c)
+        .Empty => ()
+
+fn unchanged_enum(xs: &mut List[Shape], i: usize) -> void:
+    c := xs[i]
+    xs[i] = c
+
+fn push_items(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.items.push("z")
+    xs[i] = c
+
+fn method(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.bump()
+    xs[i] = c
+
+fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
+    let mut c = xs[i]
+    c.bump()
+    xs[i] = c
+
+fn generic_big(xs: &mut List[Big], i: usize) -> void:
+    generic(xs, i)
+
+fn rebuild(xs: &mut List[Big], i: usize) -> void:
+    c := xs[i]
+    xs[i] = Big { items: c.items, a: c.a + 1, name: c.name }
+
+fn in_a_branch(xs: &mut List[Big], i: usize, up: bool) -> void:
+    let mut c = xs[i]
+    if up:
+        c.a += 1
+    else:
+        c.name = "down"
+    xs[i] = c
+
+fn in_a_loop(xs: &mut List[Big]) -> void:
+    for i in 0..xs.len():
+        let mut c = xs[i]
+        c.a += 1
+        xs[i] = c
