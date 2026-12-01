@@ -228,7 +228,12 @@ pub(crate) trait Backward {
 /// Walks each sub-body of `b` backward, from nothing live at its end, with
 /// the states in `s`.
 pub(crate) fn backward<A: Backward>(b: &Body, topo: &Topology, s: &mut Flow, a: &mut A) {
-    backward_blocks(b, topo, s, a, &b.sub_root);
+    // Sub-bodies have separate control-flow graphs and empty exit states,
+    // like separate MIR bodies in rustc. Do not keep their solved matrices
+    // alive together just because hd stores their instructions together.
+    for &root in &b.sub_root {
+        backward_blocks(b, topo, s, a, &[root]);
+    }
 }
 
 /// Walks each block of `roots` backward, from nothing live at its end, with
@@ -588,6 +593,20 @@ impl<A: Forward> Ahead<'_, A> {
 pub(crate) mod work {
     use std::cell::Cell;
     thread_local! { static COUNT: Cell<Option<usize>> = const { Cell::new(None) }; }
+    thread_local! { static STORAGE: Cell<Option<usize>> = const { Cell::new(None) }; }
+    pub(super) fn storage(bytes: usize) {
+        STORAGE.with(|peak| {
+            if let Some(before) = peak.get() {
+                peak.set(Some(before.max(bytes)));
+            }
+        });
+    }
+    pub(crate) fn storage_peak<T>(run: impl FnOnce() -> T) -> (T, usize) {
+        let outer = STORAGE.with(|peak| peak.replace(Some(0)));
+        let result = run();
+        let peak = STORAGE.with(|peak| peak.replace(outer).unwrap_or(0));
+        (result, peak)
+    }
     pub(super) fn add(amount: usize) {
         COUNT.with(|count| {
             if let Some(n) = count.get() {

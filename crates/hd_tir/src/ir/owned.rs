@@ -3372,7 +3372,34 @@ mod sub_body_metadata_tests {
         for depth in [1, 20] {
             let mut costs = Vec::new();
             for width in [100, 1_000] {
-                let body = owned_closures(width, depth)?;
+                let (body, matrix_bytes) =
+                    crate::own::flow::work::storage_peak(|| owned_closures(width, depth));
+                let body = body?;
+                // Each captured cell occurs only in its creator and child;
+                // the former Cartesian product allocated 400,020,000 rows.
+                assert_eq!(body.storage.len(), 2 * width * depth);
+                let storage_bytes = body.storage.capacity()
+                    * size_of::<(hd_base::SubId, hd_base::LocalId, crate::ir::Storage)>();
+                assert!(
+                    storage_bytes
+                        <= 4 * width
+                            * depth
+                            * size_of::<(hd_base::SubId, hd_base::LocalId, crate::ir::Storage)>()
+                );
+                // Count actual simultaneously allocated generated/keep/live
+                // words, not work or RSS affected by the system allocator.
+                // Each straight-line sub-body coalesces into one flow row;
+                // the three matrices contain only its words, not every
+                // unrelated closure's row at the same time.
+                assert_eq!(
+                    matrix_bytes,
+                    3 * (width * depth).div_ceil(64) * size_of::<u64>(),
+                    "{width}x{depth}: matrix bytes"
+                );
+                eprintln!(
+                    "{width}x{depth}: storage_rows={} storage_bytes={storage_bytes} matrix_bytes={matrix_bytes}",
+                    body.storage.len()
+                );
                 assert!(body.tags.iter().enumerate().any(
                     |(i, tag)| *tag == Tag::Read && body.data[i][1] == ReadMode::Borrow as u32
                 ));
