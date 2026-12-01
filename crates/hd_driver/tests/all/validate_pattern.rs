@@ -52,8 +52,7 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
         );
         instrumented = instrumented.replacen(hook, &format!("{hook}{counter}"), 1);
     }
-    instrumented += "\npub fn lazy_work() -> (usize, usize, usize): (lazy_advances, lazy_searches, lazy_groups)\n";
-    instrumented += "\npub fn reset_lazy_work() -> void:\n    lazy_advances = 0\n    lazy_searches = 0\n    lazy_groups = 0\n";
+    instrumented += include_str!("regex_lazy_counters.hd");
     run_instrumented_regex(
         &instrumented,
         "regex_lazy_work",

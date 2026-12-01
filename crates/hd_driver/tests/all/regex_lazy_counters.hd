@@ -1,0 +1,7 @@
+
+pub fn lazy_work() -> (usize, usize, usize): (lazy_advances, lazy_searches, lazy_groups)
+
+pub fn reset_lazy_work() -> void:
+    lazy_advances = 0
+    lazy_searches = 0
+    lazy_groups = 0
