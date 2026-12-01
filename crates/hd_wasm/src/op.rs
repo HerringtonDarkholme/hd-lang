@@ -2,6 +2,7 @@
 //!
 //! Symbolic calls/globals/signatures remain dedicated `Ins` variants.
 //! Variable-length `br_table` targets live in the function-local label arena.
+use hd_layout::Val;
 use wasm_encoder::{BlockType, Ieee32, Ieee64, Instruction as Wasm, MemArg};
 
 /// A label list in its function's immutable target arena.
@@ -191,9 +192,152 @@ pub enum Op {
     Return,
     Select,
     Unreachable,
+    /// A SIMD128 instruction (`0xfd` prefix, [`simd`]): its opcode, and the
+    /// lane of an `extract_lane` or `replace_lane`.
+    Simd(u32, u32),
+    /// A SIMD128 load or store of a vector piece, lane 0 of a `*_lane`.
+    SimdMem(u32, MemArg),
+    /// `v128.const` of the low and high 8 bytes.
+    V128Const(u64, u64),
+    /// `i8x16.shuffle` of the byte indices, the low 8 and the high 8.
+    I8x16Shuffle(u64, u64),
+}
+
+/// The SIMD128 opcodes the linear backend emits (`0xfd` prefix).
+pub mod simd {
+    pub const LOAD: u32 = 0x00;
+    pub const LOAD8_SPLAT: u32 = 0x07;
+    pub const LOAD16_SPLAT: u32 = 0x08;
+    pub const STORE: u32 = 0x0b;
+    pub const SWIZZLE: u32 = 0x0e;
+    /// `i8x16.splat`; `+ 1` to `+ 3` for 16, 32 and 64-bit lanes.
+    pub const SPLAT: u32 = 0x0f;
+    pub const I8_EXTRACT_U: u32 = 0x16;
+    pub const I8_REPLACE: u32 = 0x17;
+    pub const I16_EXTRACT_U: u32 = 0x19;
+    pub const I16_REPLACE: u32 = 0x1a;
+    pub const I32_EXTRACT: u32 = 0x1b;
+    pub const I32_REPLACE: u32 = 0x1c;
+    pub const I64_EXTRACT: u32 = 0x1d;
+    pub const I64_REPLACE: u32 = 0x1e;
+    /// `i8x16.eq`; the compares of each lane width follow it, ten apart:
+    /// `eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u`, from `0x23` (8
+    /// bits), `0x2d` (16) and `0x37` (32); 64-bit lanes have `eq ne lt_s
+    /// gt_s le_s ge_s` from `0xd6`.
+    pub const I8_EQ: u32 = 0x23;
+    pub const I16_EQ: u32 = 0x2d;
+    pub const I32_EQ: u32 = 0x37;
+    pub const I64_EQ: u32 = 0xd6;
+    pub const NOT: u32 = 0x4d;
+    pub const AND: u32 = 0x4e;
+    pub const OR: u32 = 0x50;
+    pub const XOR: u32 = 0x51;
+    pub const BITSELECT: u32 = 0x52;
+    pub const ANY_TRUE: u32 = 0x53;
+    pub const STORE8_LANE: u32 = 0x58;
+    pub const STORE16_LANE: u32 = 0x59;
+    pub const STORE32_LANE: u32 = 0x5a;
+    pub const STORE64_LANE: u32 = 0x5b;
+    pub const LOAD32_ZERO: u32 = 0x5c;
+    pub const LOAD64_ZERO: u32 = 0x5d;
+    /// Per lane width, from 8 bits: `neg`, `all_true`, `bitmask`, `shl`,
+    /// `shr_s`, `shr_u`, `add`, `sub`, `mul` (`None` for 8 bits).
+    pub const NEG: [u32; 4] = [0x61, 0x81, 0xa1, 0xc1];
+    pub const ALL_TRUE: [u32; 4] = [0x63, 0x83, 0xa3, 0xc3];
+    pub const BITMASK: [u32; 4] = [0x64, 0x84, 0xa4, 0xc4];
+    pub const SHL: [u32; 4] = [0x6b, 0x8b, 0xab, 0xcb];
+    pub const SHR_S: [u32; 4] = [0x6c, 0x8c, 0xac, 0xcc];
+    pub const SHR_U: [u32; 4] = [0x6d, 0x8d, 0xad, 0xcd];
+    pub const ADD: [u32; 4] = [0x6e, 0x8e, 0xae, 0xce];
+    pub const SUB: [u32; 4] = [0x71, 0x91, 0xb1, 0xd1];
+    pub const MUL: [Option<u32>; 4] = [None, Some(0x95), Some(0xb5), Some(0xd5)];
+    /// `i8x16.narrow_i16x8_s`, `i16x8.narrow_i32x4_s`.
+    pub const NARROW_S: [u32; 2] = [0x65, 0x85];
+    /// `i16x8.extend_low_i8x16_s`, its high and unsigned forms follow:
+    /// `low_s high_s low_u high_u`, for 16, 32 and 64-bit results.
+    pub const EXTEND_LOW_S: [u32; 3] = [0x87, 0xa7, 0xc7];
+    pub const EXTADD_PAIRWISE_U: [u32; 2] = [0x7d, 0x7f];
+    pub const DOT_I16X8_S: u32 = 0xba;
+    /// The load of a vector piece of `bytes` bytes (`types.simd.layout`):
+    /// a narrower piece moves only its bytes, the rest of the `v128` zero
+    /// or a copy of them.
+    #[must_use]
+    pub fn v128_load(bytes: u8) -> u32 {
+        match bytes {
+            1 => LOAD8_SPLAT,
+            2 => LOAD16_SPLAT,
+            4 => LOAD32_ZERO,
+            8 => LOAD64_ZERO,
+            _ => LOAD,
+        }
+    }
+
+    /// The store of a vector piece's first `bytes` bytes: lane 0 of a
+    /// `store*_lane` below 16.
+    #[must_use]
+    pub fn v128_store(bytes: u8) -> u32 {
+        match bytes {
+            1 => STORE8_LANE,
+            2 => STORE16_LANE,
+            4 => STORE32_LANE,
+            8 => STORE64_LANE,
+            _ => STORE,
+        }
+    }
 }
 
 impl Op {
+    /// The zero of `v`.
+    #[must_use]
+    pub fn zero(v: Val) -> Op {
+        match v {
+            Val::I32 => Op::I32Const(0),
+            Val::I64 => Op::I64Const(0),
+            Val::F32 => Op::F32Const(Ieee32::new(0)),
+            Val::F64 => Op::F64Const(Ieee64::new(0)),
+            Val::V128 => Op::V128Const(0, 0),
+        }
+    }
+
+    /// The load of a whole `v` at `m`.
+    #[must_use]
+    pub fn load(v: Val, m: MemArg) -> Op {
+        match v {
+            Val::I32 => Op::I32Load(m),
+            Val::I64 => Op::I64Load(m),
+            Val::F32 => Op::F32Load(m),
+            Val::F64 => Op::F64Load(m),
+            Val::V128 => Op::SimdMem(simd::LOAD, m),
+        }
+    }
+
+    /// The store of a whole `v` at `m`.
+    #[must_use]
+    pub fn store(v: Val, m: MemArg) -> Op {
+        match v {
+            Val::I32 => Op::I32Store(m),
+            Val::I64 => Op::I64Store(m),
+            Val::F32 => Op::F32Store(m),
+            Val::F64 => Op::F64Store(m),
+            Val::V128 => Op::SimdMem(simd::STORE, m),
+        }
+    }
+
+    /// A lane-wise SIMD instruction's encoding (`wasm_encoder` has no
+    /// opcode form), `None` for every other.
+    #[must_use]
+    pub fn simd_bytes(self) -> Option<Vec<u8>> {
+        let Self::Simd(code, lane) = self else {
+            return None;
+        };
+        let mut out = vec![0xfd];
+        wasm_encoder::Encode::encode(&code, &mut out);
+        if (simd::I8_EXTRACT_U - 1..=0x22).contains(&code) {
+            out.push(u8::try_from(lane).unwrap_or(0));
+        }
+        Some(out)
+    }
+
     /// Resolves the scalar operation without allocation or information loss.
     #[must_use]
     pub fn to_wasm(self, labels: &[Vec<u32>]) -> Wasm<'_> {
@@ -375,6 +519,27 @@ impl Op {
             Self::Return => Wasm::Return,
             Self::Select => Wasm::Select,
             Self::Unreachable => Wasm::Unreachable,
+            Self::SimdMem(code, m) => match code {
+                simd::LOAD8_SPLAT => Wasm::V128Load8Splat(m),
+                simd::LOAD16_SPLAT => Wasm::V128Load16Splat(m),
+                simd::LOAD32_ZERO => Wasm::V128Load32Zero(m),
+                simd::LOAD64_ZERO => Wasm::V128Load64Zero(m),
+                simd::STORE => Wasm::V128Store(m),
+                simd::STORE8_LANE => Wasm::V128Store8Lane { memarg: m, lane: 0 },
+                simd::STORE16_LANE => Wasm::V128Store16Lane { memarg: m, lane: 0 },
+                simd::STORE32_LANE => Wasm::V128Store32Lane { memarg: m, lane: 0 },
+                simd::STORE64_LANE => Wasm::V128Store64Lane { memarg: m, lane: 0 },
+                _ => Wasm::V128Load(m),
+            },
+            Self::V128Const(lo, hi) => {
+                Wasm::V128Const((u128::from(hi) << 64 | u128::from(lo)).cast_signed())
+            }
+            Self::I8x16Shuffle(lo, hi) => {
+                let b = u128::from(hi) << 64 | u128::from(lo);
+                Wasm::I8x16Shuffle(b.to_le_bytes())
+            }
+            // ruled out: `Func`'s encoder writes these by `simd_bytes`.
+            Self::Simd(..) => Wasm::Nop,
         }
     }
 }

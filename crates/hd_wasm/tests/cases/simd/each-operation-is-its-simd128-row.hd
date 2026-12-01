@@ -1,0 +1,78 @@
+# @dump: wat
+# @build: release
+# SIMD stage 4 (docs/future-work/SIMD.md, "What A Target Lacks"): the
+# Wasm column of the probe table. An operation SIMD128 has is its one
+# instruction: `+`, shifts with a count taken modulo the lane width,
+# unsigned compares below 64 bits, `simd_min`, `saturating_add`,
+# `lookup16`, `count` (`bitmask`, `popcnt`), `cast_mask`. The rest are the
+# legalizer's sequences: a `u64` compare flips the sign bits, an 8-bit
+# multiply is two 16-bit ones, a narrowing cast keeps the low bits before
+# its unsigned pack, a `u32` swizzle makes byte indices, and division
+# divides each live lane as a scalar.
+use std.simd.{Mask, Simd, lookup16}
+
+fn add_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Simd[u8, 16]:
+    a + b
+
+fn shift_u8(a: Simd[u8, 16], count: u32) -> Simd[u8, 16]:
+    a << count
+
+fn shift_u32(a: Simd[u32, 4], count: u32) -> Simd[u32, 4]:
+    a >> count
+
+fn shift_u8_by_4(a: Simd[u8, 16]) -> Simd[u8, 16]:
+    a >> 4
+
+fn below_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Mask[u8, 16]:
+    a.simd_lt(b)
+
+fn below_u32(a: Simd[u32, 4], b: Simd[u32, 4]) -> Mask[u32, 4]:
+    a.simd_lt(b)
+
+fn below_u64(a: Simd[u64, 2], b: Simd[u64, 2]) -> Mask[u64, 2]:
+    a.simd_lt(b)
+
+fn least_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Simd[u8, 16]:
+    a.simd_min(b)
+
+fn least_u64(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2]:
+    a.simd_min(b)
+
+fn held_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Simd[u8, 16]:
+    a.saturating_add(b)
+
+fn held_i32(a: Simd[i32, 4], b: Simd[i32, 4]) -> Simd[i32, 4]:
+    a.saturating_add(b)
+
+fn times_u8(a: Simd[u8, 16], b: Simd[u8, 16]) -> Simd[u8, 16]:
+    a * b
+
+fn times_u64(a: Simd[u64, 2], b: Simd[u64, 2]) -> Simd[u64, 2]:
+    a * b
+
+fn halves_i32(a: Simd[i32, 2], b: Simd[i32, 2]) -> Simd[i32, 2]:
+    a / b
+
+fn hex(table: Simd[u8, 16], at: Simd[u8, 16]) -> Simd[u8, 16]:
+    lookup16(table, at)
+
+fn narrow_u16(a: Simd[u16, 16]) -> Simd[u8, 16]:
+    a.cast::[u8]()
+
+fn widen_i8(a: Simd[i8, 16]) -> Simd[i32, 16]:
+    a.cast::[i32]()
+
+fn pick_u32(a: Simd[u32, 4], at: Simd[u8, 4]) -> Simd[u32, 4]:
+    a.swizzle_dyn(at)
+
+fn count_u8(m: Mask[u8, 16]) -> usize:
+    m.count()
+
+fn wider_mask(m: Mask[u8, 16]) -> Mask[u16, 16]:
+    m.cast_mask::[u16]()
+
+fn narrower_mask(m: Mask[u16, 8]) -> Mask[u8, 8]:
+    m.cast_mask::[u8]()
+
+fn least_lane(a: Simd[u8, 16]) -> u8:
+    a.reduce_min()

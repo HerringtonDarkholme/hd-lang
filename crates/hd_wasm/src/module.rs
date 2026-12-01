@@ -688,6 +688,7 @@ impl WasmVal for Val {
             Val::I64 => ValType::I64,
             Val::F32 => ValType::F32,
             Val::F64 => ValType::F64,
+            Val::V128 => ValType::V128,
         }
     }
 }
@@ -1109,12 +1110,7 @@ impl Func {
             Some(v) => *v,
             None => self.locals[at - self.params.len()],
         };
-        self.op(match v {
-            Val::I32 => Instruction::I32Const(0),
-            Val::I64 => Instruction::I64Const(0),
-            Val::F32 => Instruction::F32Const(0.0.into()),
-            Val::F64 => Instruction::F64Const(0.0.into()),
-        });
+        self.op(Instruction::zero(v));
         self.set(l);
     }
 
@@ -3853,7 +3849,10 @@ impl Module {
                     }
                 }
                 match i {
-                    Ins::Op(op) => body.instruction(&op.to_wasm(&f.labels)),
+                    Ins::Op(op) => match op.simd_bytes() {
+                        Some(bytes) => body.raw(bytes),
+                        None => body.instruction(&op.to_wasm(&f.labels)),
+                    },
                     Ins::Static(at) => {
                         if previous.is_some() {
                             body.instruction(&WasmInstruction::GlobalGet(
@@ -4046,6 +4045,7 @@ impl Module {
                 (_, Val::I64) => ConstExpr::i64_const(0),
                 (_, Val::F32) => ConstExpr::f32_const(wasm_encoder::Ieee32::from(0.0)),
                 (_, Val::F64) => ConstExpr::f64_const(wasm_encoder::Ieee64::from(0.0)),
+                (_, Val::V128) => ConstExpr::v128_const(0),
             };
             global_sec.global(
                 GlobalType {

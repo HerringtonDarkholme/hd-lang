@@ -4134,6 +4134,9 @@ impl Ck<'_, '_> {
                     ret,
                 );
             }
+            if let Some(op) = key.and_then(hd_tir::ir::PrimOp::from_simd_key) {
+                return (self.b.prim(op as u32, refs, ret, n.index()), ret);
+            }
         }
         // `fn.caller.site-argument`: a `@track_caller` callee takes the call
         // site's record after its written arguments.

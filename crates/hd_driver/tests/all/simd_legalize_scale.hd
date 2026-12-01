@@ -1,0 +1,13 @@
+# The body `simd_legalize`'s counted test (pathological.rs) grows: the
+# test repeats the `swizzle_dyn` and `reduce_min` lines in place of
+# `# ops`, each over a vector of 4 register pieces.
+use std.simd.Simd
+
+fn work(v: Simd[u16, 32], m: Simd[u8, 32]) -> u16:
+    let x = v
+    let total: u16 = 0
+    # ops
+    total
+
+pub fn main() -> void $ Console:
+    println("${work(Simd::splat(3), Simd::splat(1))}")

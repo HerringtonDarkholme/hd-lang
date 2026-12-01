@@ -36,8 +36,7 @@ fn shown(v: Bytes16) -> string:
         text = text + " ${load_u8(at + i)}"
     text
 
-# The wat view: a vector element moves as its two 8-byte words.
-# expected: one `v128.load` once stage 4 gives vectors a register form.
+# The wat view: a vector element moves as one `v128.load`, its register form.
 fn second(items: &List[Bytes16]) -> Bytes16:
     # subject
     items[1]

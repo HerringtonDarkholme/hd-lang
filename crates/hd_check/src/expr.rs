@@ -1324,6 +1324,14 @@ impl Ck<'_, '_> {
                 if !self.op_fits(tr, t, None)? {
                     return mismatch(self, &format!("`{trait_name}`"));
                 }
+                if let Some(v) = self.simd_vector(t) {
+                    let op = if trait_name == "Neg" {
+                        PrimOp::Neg
+                    } else {
+                        PrimOp::Not
+                    };
+                    return Ok((self.b.prim(op as u32, &[r], v, n.index()), v));
+                }
                 return self.trait_call_args(tr, method, r, t, &[], n);
             }
             // ruled out: every other unary operator and operand pair is valid here and is lowered
@@ -2298,6 +2306,13 @@ impl Ck<'_, '_> {
             self.err(Code::TypeMismatch, n, &msg);
             return Ok(self.b.emit(Tag::Poison, NONE, NONE, Ty::POISON, n.index()));
         }
+        // An operator on `std.simd` vectors is its lane-wise `Prim`
+        // (SIMD.md, "The Intrinsic Vocabulary"); `==` compares whole.
+        if tr != k.eq
+            && let Some(v) = self.simd_vector(at)
+        {
+            return Ok(self.b.prim(prim as u32, &[a, c], v, n.index()));
+        }
         // Resolve a contextual None on the left from the right operand
         // before choosing the tag-only path, just as Eq's ordinary call
         // resolves it while coercing that argument.
@@ -2355,6 +2370,15 @@ impl Ck<'_, '_> {
         }
         let _ = t;
         Ok(v)
+    }
+
+    /// `t`, resolved, when it is a `std.simd` `Simd` or `Mask`.
+    fn simd_vector(&self, t: Ty) -> Option<Ty> {
+        let pool = self.pool();
+        let t = self.infer.resolve(pool, self.resolved(t));
+        let k = self.cx.names.known;
+        matches!(pool.get(t), TyData::Adt(AdtId::Declared(d), _) if d == k.simd || d == k.mask)
+            .then_some(t)
     }
 
     /// Whether a type is an integer type, an integer literal's variable,

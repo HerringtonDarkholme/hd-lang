@@ -1451,12 +1451,7 @@ impl Em<'_, '_, '_> {
 
 /// Pushes the zero of `v`.
 pub(super) fn push_zero(f: &mut crate::module::Func, v: Val) {
-    f.op(match v {
-        Val::I32 => I::I32Const(0),
-        Val::I64 => I::I64Const(0),
-        Val::F32 => I::F32Const(0.0.into()),
-        Val::F64 => I::F64Const(0.0.into()),
-    });
+    f.op(I::zero(v));
 }
 
 /// The save area of a body whose locals `0..n` are `vals`, from offset
@@ -1472,10 +1467,7 @@ pub fn save_area(vals: &[Val], skip: &[u32], start: u32) -> (Vec<(u32, u32, Val)
         if skip.contains(&l) {
             continue;
         }
-        let size = match v {
-            Val::I32 | Val::F32 => 4,
-            Val::I64 | Val::F64 => 8,
-        };
+        let size = v.bytes();
         at = at.div_ceil(size) * size;
         out.push((l, at, *v));
         at += size;
@@ -1485,24 +1477,12 @@ pub fn save_area(vals: &[Val], skip: &[u32], start: u32) -> (Vec<(u32, u32, Val)
 
 /// The store instruction of a `v` at `at` in a heap object.
 pub(super) fn store_op(v: Val, at: u32) -> I {
-    let at = u64::from(at);
-    match v {
-        Val::I32 => I::I32Store(mem(HEAP, at, 2)),
-        Val::I64 => I::I64Store(mem(HEAP, at, 3)),
-        Val::F32 => I::F32Store(mem(HEAP, at, 2)),
-        Val::F64 => I::F64Store(mem(HEAP, at, 3)),
-    }
+    I::store(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
 }
 
 /// The load instruction of a `v` at `at` in a heap object.
 pub(super) fn load_op(v: Val, at: u32) -> I {
-    let at = u64::from(at);
-    match v {
-        Val::I32 => I::I32Load(mem(HEAP, at, 2)),
-        Val::I64 => I::I64Load(mem(HEAP, at, 3)),
-        Val::F32 => I::F32Load(mem(HEAP, at, 2)),
-        Val::F64 => I::F64Load(mem(HEAP, at, 3)),
-    }
+    I::load(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
 }
 
 impl Em<'_, '_, '_> {

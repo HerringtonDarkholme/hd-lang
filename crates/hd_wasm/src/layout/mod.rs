@@ -9,7 +9,7 @@ use hd_mono::ProgramEnv;
 use hd_types::{InternPool, Ty};
 
 use crate::module::{HEAP, mem as memarg};
-use crate::op::Op as I;
+use crate::op::{Op as I, simd};
 
 /// [`hd_layout::cached`] for one link.
 pub fn cached<R>(link: impl FnOnce() -> R) -> R {
@@ -135,6 +135,7 @@ impl LeafOps for Leaf {
             (Val::I64, _, _) => I::I64Load(m),
             (Val::F32, _, _) => I::F32Load(m),
             (Val::F64, _, _) => I::F64Load(m),
+            (Val::V128, bytes, _) => I::SimdMem(simd::v128_load(bytes), m),
         }
     }
 
@@ -158,6 +159,7 @@ impl LeafOps for Leaf {
             (Val::I64, _) => I::I64Store(m),
             (Val::F32, _) => I::F32Store(m),
             (Val::F64, _) => I::F64Store(m),
+            (Val::V128, bytes) => I::SimdMem(simd::v128_store(bytes), m),
         }
     }
 }
@@ -305,8 +307,46 @@ fn mask64(bytes: u8) -> i64 {
 /// `s`'s width and read back as its type, sign-extended when `s` is a
 /// narrow signed integer, as a load of `s` from memory reads it.
 fn shadow_steps(s: Leaf, parts: &[(usize, usize, Leaf)], out: &mut Vec<Step>) {
+    // A vector's bytes: its two 8-byte halves, each from the parts in it.
+    if s.val == Val::V128 {
+        for half in 0..2 {
+            let h = Leaf {
+                offset: s.offset + 8 * half,
+                val: Val::I64,
+                bytes: 8,
+                signed: false,
+            };
+            let inside =
+                |l: &Leaf| l.offset < h.offset + 8 && h.offset < l.offset + u32::from(l.bytes);
+            let ps: Vec<_> = parts.iter().copied().filter(|p| inside(&p.2)).collect();
+            if ps.is_empty() {
+                out.push(Step::Op(I::I64Const(0)));
+            } else {
+                shadow_steps(h, &ps, out);
+            }
+            out.push(Step::Op(if half == 0 {
+                I::Simd(simd::SPLAT + 3, 0)
+            } else {
+                I::Simd(simd::I64_REPLACE, 1)
+            }));
+        }
+        return;
+    }
     for (n, &(f, k, l)) in parts.iter().enumerate() {
         out.push(Step::Leaf(f, k));
+        // A vector part gives the 8 bytes of it that hold `s`.
+        let l = if l.val == Val::V128 {
+            let lane = u32::from(s.offset >= l.offset + 8);
+            out.push(Step::Op(I::Simd(simd::I64_EXTRACT, lane)));
+            Leaf {
+                offset: l.offset + 8 * lane,
+                val: Val::I64,
+                bytes: 8,
+                signed: false,
+            }
+        } else {
+            l
+        };
         match l.val {
             Val::I32 => {
                 if l.signed && l.bytes < 4 {
@@ -318,7 +358,7 @@ fn shadow_steps(s: Leaf, parts: &[(usize, usize, Leaf)], out: &mut Vec<Step>) {
                 out.push(Step::Op(I::I64ExtendI32U));
             }
             Val::F32 => out.extend([Step::Op(I::I32ReinterpretF32), Step::Op(I::I64ExtendI32U)]),
-            Val::I64 => {}
+            Val::I64 | Val::V128 => {}
             Val::F64 => out.push(Step::Op(I::I64ReinterpretF64)),
         }
         if l.offset > s.offset {
@@ -349,7 +389,7 @@ fn shadow_steps(s: Leaf, parts: &[(usize, usize, Leaf)], out: &mut Vec<Step>) {
             }
         }
         Val::F32 => out.extend([Step::Op(I::I32WrapI64), Step::Op(I::F32ReinterpretI32)]),
-        Val::I64 => {}
+        Val::I64 | Val::V128 => {}
         Val::F64 => out.push(Step::Op(I::F64ReinterpretI64)),
     }
 }
@@ -414,10 +454,5 @@ pub fn value_or_zero(values: &[Leaf], c: usize, steps: Option<&Vec<Step>>) -> Ve
 
 /// A zero of `v`.
 fn zero_of(v: Val) -> I {
-    match v {
-        Val::I32 => I::I32Const(0),
-        Val::I64 => I::I64Const(0),
-        Val::F32 => I::F32Const(wasm_encoder::Ieee32::new(0)),
-        Val::F64 => I::F64Const(wasm_encoder::Ieee64::new(0)),
-    }
+    I::zero(v)
 }

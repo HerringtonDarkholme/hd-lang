@@ -2114,6 +2114,20 @@ impl Env<'_> {
         // (`hd_tir::own::elaborate`).
         hd_tir::own::elaborate(&mut body, self)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
+        // a body with no vector pays one scan, a type test per `Prim`.
+        if (0..body.len())
+            .any(|i| hd_layout::simd_legalize::vector_at(&body, &self.run.pool, self, i))
+        {
+            let known = &self.run.names().known;
+            let target = hd_layout::simd_legalize::Target {
+                pool: &self.run.pool,
+                env: self,
+                simd: known.simd,
+                mask: known.mask,
+            };
+            hd_layout::simd_legalize::simd_legalize(&mut body, &target)?;
+        }
         Ok((body, summary, relies))
     }
 
@@ -3127,8 +3141,7 @@ impl Env<'_> {
         // `std.simd` intrinsic's body is its reference body.
         let supplied = self.supplied_member((def, args));
         if supplied.is_none()
-            && ProgramEnv::intrinsic(self, def)
-                .is_some_and(|k| hd_tir::ir::VecOp::from_key(&k).is_none())
+            && ProgramEnv::intrinsic(self, def).is_some_and(|k| !hd_tir::ir::simd_key(&k))
         {
             return Ok(None);
         }

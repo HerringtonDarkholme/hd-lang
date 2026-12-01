@@ -322,11 +322,12 @@ impl Wire for ValType {
             ValType::I64 => 1,
             ValType::F32 => 2,
             ValType::F64 => 3,
-            // The listing has the four scalars `hd_layout::Val` has: a
-            // unit that names another type is emitted again each link.
-            ValType::V128 | ValType::Ref(_) => {
+            ValType::V128 => 4,
+            // The listing has the scalars `hd_layout::Val` has: a unit
+            // that names another type is emitted again each link.
+            ValType::Ref(_) => {
                 o.unstorable = true;
-                4
+                5
             }
         });
     }
@@ -336,6 +337,7 @@ impl Wire for ValType {
             1 => ValType::I64,
             2 => ValType::F32,
             3 => ValType::F64,
+            4 => ValType::V128,
             _ => return None,
         })
     }
@@ -371,6 +373,7 @@ wire_enum!(hd_layout::Val {
     1 => I64,
     2 => F32,
     3 => F64,
+    4 => V128,
 });
 
 /// The codec of a one-field tuple struct.
@@ -576,6 +579,10 @@ wire_enum!(Op {
         172 => I64AtomicRmwXchg(a),
         173 => I64AtomicRmwXor(a),
         174 => I64AtomicStore(a),
+        175 => Simd(a, b),
+        176 => SimdMem(a, b),
+        177 => V128Const(a, b),
+        178 => I8x16Shuffle(a, b),
 });
 
 wire_enum!(Helper {
@@ -1196,7 +1203,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 8;
+const VERSION: u32 = 9;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

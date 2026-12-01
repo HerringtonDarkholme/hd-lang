@@ -287,12 +287,19 @@ pub enum VecOp {
     Widen,
     /// `(Simd[i16, 8], Simd[i16, 8]) -> Simd[i32, 4]`.
     DotPairs,
+    /// `(V, usize) -> P`, `simd_legalize`'s alone: register piece `k`
+    /// (a constant) of vector `V`, 16 bytes; a narrower `V`'s lanes past
+    /// its own are dead.
+    Piece,
+    /// `(P, ...) -> V`, `simd_legalize`'s alone: the vector of the pieces,
+    /// in order; a narrower `V` keeps the first piece's first lanes.
+    Join,
 }
 
 impl VecOp {
     /// Each operation with its `@intrinsic` key and its operand count
     /// (`None` for `Const`, which has one operand per lane).
-    const TABLE: [(VecOp, &'static str, Option<u8>); 28] = [
+    const TABLE: [(VecOp, &'static str, Option<u8>); 30] = [
         (VecOp::Splat, "simd_splat", Some(1)),
         (VecOp::Lane, "simd_lane", Some(2)),
         (VecOp::WithLane, "simd_with_lane", Some(3)),
@@ -321,6 +328,8 @@ impl VecOp {
         (VecOp::SumPairs, "simd_sum_pairs", Some(1)),
         (VecOp::Widen, "simd_widen", Some(1)),
         (VecOp::DotPairs, "simd_dot_pairs", Some(2)),
+        (VecOp::Piece, "legal_piece", Some(2)),
+        (VecOp::Join, "legal_join", None),
     ];
 
     #[must_use]
@@ -329,7 +338,7 @@ impl VecOp {
     }
 
     /// The operation an `@intrinsic(key)` declaration names: one prefix
-    /// test for any other intrinsic.
+    /// test for any other intrinsic. `Piece` and `Join` have no key.
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
         key.starts_with("simd_")
@@ -403,10 +412,18 @@ pub enum PrimOp {
     /// `a ** b`: checked integer power with an unsigned exponent, or the
     /// IEEE 754 `pow` of two floats (`expr.power.*`).
     Pow,
+    /// Lane-wise, on `std.simd` vectors (no scalar code writes them yet):
+    /// the lesser and the greater by the lane type, `+` and `-` held at
+    /// the lane type's bounds, and `(mask, if_true, if_false)` lane by lane.
+    Min,
+    Max,
+    SatAdd,
+    SatSub,
+    Select,
 }
 
 impl PrimOp {
-    pub const ALL: [PrimOp; 22] = [
+    pub const ALL: [PrimOp; 27] = [
         PrimOp::Add,
         PrimOp::Sub,
         PrimOp::Mul,
@@ -429,11 +446,44 @@ impl PrimOp {
         PrimOp::Not,
         PrimOp::Conv,
         PrimOp::Pow,
+        PrimOp::Min,
+        PrimOp::Max,
+        PrimOp::SatAdd,
+        PrimOp::SatSub,
+        PrimOp::Select,
     ];
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
         Self::ALL.get(v as usize).copied()
     }
+
+    /// The lane-wise operator a `std.simd` method's `@intrinsic` key
+    /// names: a call of it is this `Prim` on vector operands.
+    #[must_use]
+    pub fn from_simd_key(key: &str) -> Option<Self> {
+        Some(match key.strip_prefix("simd_")? {
+            "eq" => PrimOp::Eq,
+            "ne" => PrimOp::Ne,
+            "lt" => PrimOp::Lt,
+            "le" => PrimOp::Le,
+            "gt" => PrimOp::Gt,
+            "ge" => PrimOp::Ge,
+            "min" => PrimOp::Min,
+            "max" => PrimOp::Max,
+            "saturating_add" => PrimOp::SatAdd,
+            "saturating_sub" => PrimOp::SatSub,
+            "cast" => PrimOp::Conv,
+            "select" => PrimOp::Select,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether `@intrinsic(key)` is a `std.simd` operation: a `Vector` or a
+/// lane-wise `Prim`, never a call, whose hd body is its reference body.
+#[must_use]
+pub fn simd_key(key: &str) -> bool {
+    VecOp::from_key(key).is_some() || PrimOp::from_simd_key(key).is_some()
 }
 
 /// Language-tier built-in operations (the `Meta` word of an `Intrinsic`
@@ -3026,7 +3076,10 @@ fn vector_error(b: &Body, op: u32, ops: u32) -> Option<String> {
             v.key(),
             args.len()
         )),
-        None if args.is_empty() || args.iter().any(|&r| r & Ref::CONST_BIT == 0) => {
+        None if v == VecOp::Join && args.is_empty() => Some("a join of no pieces".into()),
+        None if v == VecOp::Const
+            && (args.is_empty() || args.iter().any(|&r| r & Ref::CONST_BIT == 0)) =>
+        {
             Some("a constant vector whose lanes are not all constants".into())
         }
         _ => None,
@@ -4161,12 +4214,13 @@ mod tests {
             (VecOp::Const as u32, &[0, 1]),
         ]);
         assert_eq!(invariants(&bad), [9, 9, 9]);
-        for op in 0..28 {
+        for op in 0..30 {
             let v = VecOp::from_u32(op).expect("in the table");
             assert_eq!(v as u32, op);
-            assert_eq!(VecOp::from_key(v.key()), Some(v));
+            let keyed = !matches!(v, VecOp::Piece | VecOp::Join);
+            assert_eq!(VecOp::from_key(v.key()), keyed.then_some(v));
         }
-        assert_eq!(VecOp::from_u32(28), None);
+        assert_eq!(VecOp::from_u32(30), None);
     }
 
     #[test]
