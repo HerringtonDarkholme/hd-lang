@@ -993,7 +993,7 @@ fn specialize_values(body: &Body, values: &Values, shapes: Option<Shapes<'_>>) -
     }
     // Remove unreachable instructions, not just their calls: otherwise the
     // emitter could still reserve suspension states and frame fields.
-    let live = mark(&out, out.sub_root[0]);
+    let live = mark(&out);
     for (i, reached) in live.iter().enumerate() {
         if !reached {
             out.tags[i] = Tag::Block;
@@ -1446,14 +1446,28 @@ fn unreachable_arm(out: &mut Body, dead: u32) {
     out.data[dead as usize] = [rec, NONE];
 }
 
-/// The instructions reachable from `root`, by a worklist: each is pushed
-/// once, so the walk is O(n) and its depth is the heap's, not the stack's.
-/// A block's members run in order, so none after one that never finishes
-/// (`never`: a `return`, a `break`, a folded decision whose arm returns)
-/// is reached, and neither is the block's tail.
-fn mark(body: &Body, root: u32) -> Vec<bool> {
+/// The instructions reachable from the body's roots, by a worklist: each
+/// is pushed once, so the walk is O(n) and its depth is the heap's, not
+/// the stack's. The roots are the item's own sub-body and each sub-body
+/// no `Closure` of the body makes (a local function's, which the backend
+/// emits on its own); a closure's sub-body is reached through its
+/// `Closure`. A block's members run in order, so none after one that
+/// never finishes (`never`: a `return`, a `break`, a folded decision whose
+/// arm returns) is reached, and neither is the block's tail.
+fn mark(body: &Body) -> Vec<bool> {
+    let mut made = vec![false; body.sub_root.len()];
+    for i in 0..body.len() {
+        if body.tags[i] == Tag::Closure
+            && let Some(m) = made.get_mut(body.data[i][0] as usize)
+        {
+            *m = true;
+        }
+    }
     let mut live = vec![false; body.len()];
-    let mut work = vec![root];
+    let mut work: Vec<u32> = (body.sub_root.iter().enumerate())
+        .filter(|&(k, _)| k == 0 || !made[k])
+        .map(|(_, &root)| root)
+        .collect();
     while let Some(i) = work.pop() {
         if i == NONE || i & Ref::CONST_BIT != 0 {
             continue;
