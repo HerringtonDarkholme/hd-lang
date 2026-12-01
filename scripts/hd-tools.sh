@@ -9,14 +9,6 @@ fi
 tools_task="$1"
 shift
 
-# During the spec-tool migration, unported subcommands keep their original
-# direct route rather than paying for an extra hd process. Each batch moves
-# its subcommand to the hd task; remove this route when none remain.
-if [[ "$tools_task" == spec && "${1:-}" != phase-audit && "${1:-}" != counts && "${1:-}" != audit && "${1:-}" != coverage && "${1:-}" != refs && "${1:-}" != glossary ]]; then
-  # cost: one original process, with no hd intermediary.
-  exec node --experimental-strip-types "$tools_root/spec/tools/spec.ts" "$@"
-fi
-
 # Exact local paths, then PATH; no compiler installation or build. CI sets
 # HD=hd to select setup-hd's pinned stage0 even when main's build is present.
 if [[ -n "${HD:-}" ]]; then

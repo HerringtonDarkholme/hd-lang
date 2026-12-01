@@ -10,13 +10,15 @@ use pkg.spec_glossary.{
     markdown as glossary_markdown,
 }
 use pkg.spec_refs.{build_index, dead_citations, dead_json, dead_report, refs_report}
+use pkg.spec_rewrite.{load as load_rewrite, failures as rewrite_failures, report as rewrite_report}
 use pkg.spec_coverage.{load as load_coverage, report as coverage_report}
 use std.cli.{Args, args}
 use std.console.{print, eprintln}
 use std.encoding.json.{encode_pretty, to_json, Json, JsonObject}
 use std.fs.FsRead
-use std.process.{Command, ExitCode, Process, Stdio}
+use std.process.{Command, ExitCode, Process}
 
+# Preserve the existing help text byte-for-byte during the implementation move.
 USAGE := """usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
        spec.ts audit [--strict] [--list] [--json]
        spec.ts coverage [--compiler] [--uncovered CHAPTER] [--json]
@@ -89,8 +91,67 @@ fn coverage_options(values: List[string]) -> Result[(bool, bool, string?), strin
         return .Err("coverage takes no arguments")
     .Ok((json, compiler, uncovered))
 
+fn rewrite_options(values: List[string]) -> Result[(bool, List[string], List[string]), string]:
+    let json = false
+    let mut positional: List[string] = []
+    let fail_on = ""
+    let at: usize = 0
+    while at < values.len():
+        value := values[at]
+        if value == "--json":
+            json = true
+        else if value == "--fail-on":
+            at += 1
+            let .Some(next) = values.get(at) else:
+                return .Err("--fail-on needs a value")
+            fail_on = next
+        else if value.starts_with("--"):
+            return .Err("unknown option $value")
+        else:
+            positional.push(value)
+        at += 1
+    if positional.is_empty() || positional.len() > 2:
+        return .Err("rewrite needs a base revision and at most one head revision")
+    kinds := fail_on.split(",").filter(fn(kind): !kind.is_empty())
+    for kind in kinds:
+        if !["lost-codes", "lost-examples", "reused-ids"].contains(&kind):
+            return .Err("unknown --fail-on kind $kind")
+    .Ok((json, positional, kinds))
+
 fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
+    if values.get(0) == .Some("rewrite"):
+        let (json, revisions, kinds) = match rewrite_options(values.slice(1, values.len())):
+            .Ok(found) => found
+            .Err(message) =>
+                eprintln("$message\n$USAGE")
+                return .Ok(ExitCode(2))
+        # cost: one validation process per CLI revision (base and optional
+        # head), independent of the chapter and rule counts.
+        for revision in revisions:
+            valid := Command::new("git")
+                .args(
+                    ["-C", string(root), "rev-parse", "--verify", "--quiet", "$revision^{commit}"],
+                )
+                .run!()
+                .map_err(fn(error): ToolError.Host("$error"))?
+            if valid.status != 0:
+                eprintln("git cannot read revision $revision\n$USAGE")
+                return .Ok(ExitCode(2))
+        result := load_rewrite!(root, revisions[0], revisions.get(1))?
+        failed := rewrite_failures(&result, kinds)
+        if json:
+            # ruled out: Rewrite derives Serialize as an object.
+            let .Object(fields) = to_json(result) else:
+                return .Err(.Host("rewrite serialization is not an object"))
+            let mut object = fields
+            object.set("failed", to_json(failed))
+            print(Json.Object(object).pretty() + "\n")
+        else:
+            print(rewrite_report(&result))
+            if !failed.is_empty():
+                print("Failed: ${failed.join(", ")}\n")
+        return .Ok(ExitCode(if failed.is_empty(): 0 else: 1))
     if values.get(0) == .Some("coverage"):
         let (json, compiler, uncovered) = match coverage_options(values.slice(1, values.len())):
             .Ok(found) => found
@@ -218,19 +279,11 @@ fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process
         print(if json: result.json().pretty() + "\n" else: counts_report(result, view))
         return .Ok(ExitCode(0))
     if values.get(0) != .Some("phase-audit"):
-        # cost: one existing tool process for an as-yet-unported subcommand.
-        # Each port removes its branch from the remaining TS dispatcher.
-        status := Command::new("node")
-            .args(
-                ["--experimental-strip-types", string(root.join("spec/tools/spec.ts")), values...],
-            )
-            .current_dir(root)
-            .input(.Inherit)
-            .stdout(.Inherit)
-            .stderr(.Inherit)
-            .status!()
-            .map_err(fn(error): ToolError.Host("$error"))?
-        return .Ok(ExitCode(u8(status)))
+        message := values.get(0)
+            .map(fn(value): "unknown command $value")
+            .unwrap_or("missing command")
+        eprintln("$message\n$USAGE")
+        return .Ok(ExitCode(2))
     json := match options(values.slice(1, values.len())):
         .Ok(found) => found
         .Err(message) =>
@@ -276,3 +329,27 @@ tests:
         assert_equal(options([]), .Ok(false))
         assert_equal(options(["extra"]), .Err("phase-audit takes no arguments"))
         assert_equal(options(["extra", "--bad"]), .Err("unknown option --bad"))
+
+    it("rewrite options retain duplicate fail kinds, last values and error precedence"):
+        assert_equal(
+            rewrite_options(["HEAD", "--fail-on", "bad", "--fail-on", "lost-codes", "--json"]),
+            .Ok((true, ["HEAD"], ["lost-codes"])),
+        )
+        assert_equal(
+            rewrite_options(["HEAD", "--fail-on", "lost-examples,,lost-examples"]),
+            .Ok((false, ["HEAD"], ["lost-examples", "lost-examples"])),
+        )
+        assert_equal(rewrite_options(["HEAD", "--fail-on", ""]), .Ok((false, ["HEAD"], [])))
+        assert_equal(rewrite_options(["--fail-on"]), .Err("--fail-on needs a value"))
+        assert_equal(
+            rewrite_options(["HEAD", "--fail-on", "--json"]),
+            .Err("unknown --fail-on kind --json"),
+        )
+        assert_equal(
+            rewrite_options(["--fail-on", "bad"]),
+            .Err("rewrite needs a base revision and at most one head revision"),
+        )
+        assert_equal(
+            rewrite_options(["HEAD", "extra", "third", "--bad"]),
+            .Err("unknown option --bad"),
+        )

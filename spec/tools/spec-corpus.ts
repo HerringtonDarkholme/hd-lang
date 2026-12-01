@@ -1,5 +1,5 @@
-// The specification as the spec text tools (spec/tools/spec.ts) see it: every
-// chapter, numbered or stdlib, with its rule inventory and its sections.
+// The specification reader retained for release tooling: every chapter
+// with its rule inventory, read from a directory or a git revision.
 //
 // It builds on rule-inventory.ts and spec-prose.ts and adds no Markdown
 // parsing of its own. It imports only Node built-ins and spec/. A corpus is
@@ -241,15 +241,4 @@ export function allRules(corpus: Corpus): { chapter: Chapter; rule: Rule }[] {
   return corpus.chapters.flatMap((chapter) =>
     chapter.inventory.rules.map((rule) => ({ chapter, rule })),
   );
-}
-
-/** Only the chapter/tier totals needed by rewrite; no rule classification. */
-export function ruleTotals(corpus: Corpus) {
-  const tiers: Record<Tier, number> = { language: 0, std: 0, cli: 0 };
-  const chapters = corpus.chapters.map((chapter) => {
-    const rules = chapter.inventory.rules.length;
-    tiers[chapter.tier] += rules;
-    return { chapter: chapter.name, tier: chapter.tier, rules };
-  });
-  return { chapters, tiers, total: tiers.language + tiers.std + tiers.cli };
 }

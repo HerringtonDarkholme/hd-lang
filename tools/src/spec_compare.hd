@@ -1,0 +1,238 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.pattern
+use pkg.spec_style.space
+use std.encoding.Serialize
+use std.iter.Iterator
+use std.regex.Regex
+use std.text.r
+
+@derive(Serialize, Eq, Debug)
+pub struct Example:
+    pub index: usize
+    pub line: usize
+    pub info: string
+    pub code: string
+    pub error: bool
+
+@derive(Serialize, Eq, Debug)
+pub struct ExampleMatch:
+    pub old: usize
+    pub status: string
+    pub into: List[usize]
+    pub missing: List[string]
+
+## ECMAScript trim, retaining NEL and removing BOM as the original reports do.
+pub fn trim(text: string, left: bool = true, right: bool = true) -> string:
+    let first = text.len()
+    let end = text.len()
+    let gap = false
+    for (at, character) in text.char_indices():
+        if space(character):
+            if !gap:
+                end = at
+            gap = true
+        else:
+            if first == text.len():
+                first = at
+            end = text.len()
+            gap = false
+    if first == text.len():
+        return ""
+    text.slice(if left: first else: 0, if right: end else: text.len())
+
+pub struct Patterns:
+    token: Regex
+    stop: Map[string, bool]
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        let mut stop: Map[string, bool] = {}
+        for word in "the and for with that this its are was were has have not but any all each one two into from than then when where which only also does their there them they every such other same".split(
+            " ",
+        ):
+            stop[word] = true
+        .Ok(Patterns { token: pattern(r"[^\p{L}\p{N}_.-]+")?, stop })
+
+    pub fn without_comment(&self, line: string) -> string:
+        let end = line.len()
+        for suffix in ["\r\n", "\n", "\r", "\u{2028}", "\u{2029}"]:
+            if line.ends_with(suffix):
+                end -= suffix.len()
+                break
+        let whitespace: usize? = .None
+        let candidate: usize? = .None
+        # cost: one forward pass. A JS dot cannot cross a line terminator;
+        # its dollar allows one final terminator (including CRLF). The
+        # preceding whitespace uses the shared ECMAScript predicate.
+        for (at, character) in line.slice(0, end).char_indices():
+            if (
+                character == '\n'
+                || character == '\r'
+                || character == '\u{2028}'
+                || character == '\u{2029}'
+            ):
+                candidate = .None
+            if character == '#' && whitespace.is_some() && candidate.is_none():
+                if at + 1 == end || (line[at + 1] != 123 && line[at + 1] != 34):
+                    candidate = whitespace
+            if space(character):
+                if whitespace.is_none():
+                    whitespace = .Some(at)
+            else:
+                whitespace = .None
+        trim(line.slice(0, candidate.unwrap_or(line.len())))
+
+    pub fn tokens(&self, text: string) -> Map[string, bool]:
+        let mut result: Map[string, bool] = {}
+        for token in self.token.replace_all(text.lower(), " ").split(" "):
+            let start: usize = 0
+            let end = token.len()
+            while start < end && (token[start] == 46 || token[start] == 45):
+                start += 1
+            while end > start && (token[end - 1] == 46 || token[end - 1] == 45):
+                end -= 1
+            word := token.slice(start, end)
+            # The old JS length is UTF-16 units: any non-BMP scalar counts two.
+            units := word.chars()
+                .map(fn(c):
+                    (if c.to_u32() > 65535: 2 else: 1)
+                )
+                .sum::[usize]()
+            if units >= 2 && !self.stop.contains_key(word):
+                result[word] = true
+        result
+
+    pub fn similarity(&self, left: string, right: string) -> f64:
+        a := self.tokens(left)
+        b := self.tokens(right)
+        if a.is_empty() || b.is_empty():
+            return 0.0
+        let shared: usize = 0
+        for (token, _) in a:
+            if b.contains_key(*token):
+                shared += 1
+        f64(2 * shared) / f64(a.len() + b.len())
+
+pub fn lines(code: string) -> List[string]:
+    code.split("\n").map(fn(line): trim(*line, false)).filter(fn(line): !trim(*line).is_empty())
+
+pub struct ExampleIndex:
+    exact: Map[string, usize] = {}
+    line: Map[string, usize] = {}
+    loose: Map[string, usize] = {}
+
+impl ExampleIndex:
+    ## CPython difflib's b2j idea: index the right side once, preserving first hits.
+    ## Only membership/first-example is needed here, not a sequence diff or junk heuristic.
+    pub fn new(examples: List[Example], patterns: &Patterns) -> ExampleIndex:
+        let mut result = ExampleIndex {}
+        # cost: visit each right-side byte/line once; store the first index
+        # for each key. No scan of all examples for each old source line.
+        for example in examples:
+            body := trim(example.code)
+            if !result.exact.contains_key(body):
+                result.exact[body] = example.index
+            for line in lines(example.code):
+                exact := trim(line)
+                loose := patterns.without_comment(line)
+                if !result.line.contains_key(exact):
+                    result.line[exact] = example.index
+                if !result.loose.contains_key(loose):
+                    result.loose[loose] = example.index
+        result
+
+    pub fn matching(&self, old: Example, patterns: &Patterns) -> ExampleMatch:
+        match self.exact.get(trim(old.code)):
+            .Some(index) =>
+                return ExampleMatch {
+                    old: old.index,
+                    status: "unchanged",
+                    into: [index],
+                    missing: [],
+                }
+            .None => pass
+        let mut into: Map[usize, bool] = {}
+        let mut missing: List[string] = []
+        let edited = false
+        # cost: one lookup per old line, plus sorting its distinct output
+        # example indexes; missing lines retain source order and duplicates.
+        for line in lines(old.code):
+            match self.line.get(trim(line)):
+                .Some(index) => into[index] = true
+                .None =>
+                    match self.loose.get(patterns.without_comment(line)):
+                        .Some(index) =>
+                            into[index] = true
+                            edited = true
+                        .None => missing.push(line)
+        status := if !missing.is_empty():
+            "lost"
+        else if edited:
+            "comment-edited"
+        else if into.len() > 1:
+            "split"
+        else:
+            "contained"
+        ExampleMatch {
+            old: old.index,
+            status,
+            into: into.keys().collect::[List[usize]]().sorted(),
+            missing,
+        }
+
+tests:
+    fn example(index: usize, code: string) -> Example:
+        Example { index, line: 1, info: "text", code, error: false }
+
+    it("example matching retains first-hit, comment and split precedence"):
+        patterns := Patterns::new().expect("patterns")
+        index := ExampleIndex::new(
+            [example(1, "one\ntwo # new"), example(2, "one\nthree"), example(3, "four")],
+            &patterns,
+        )
+        assert_equal(index.matching(example(7, " one\ntwo # new "), &patterns).status, "unchanged")
+        assert_equal(index.matching(example(7, "one"), &patterns).into, [1])
+        assert_equal(index.matching(example(7, "one\nfour"), &patterns).status, "split")
+        changed := index.matching(example(7, "two # old\nfour"), &patterns)
+        assert_equal(changed.status, "comment-edited")
+        assert_equal(changed.into, [1, 3])
+        assert_equal(
+            index.matching(example(7, "lost\n  lost  "), &patterns).missing,
+            ["lost", "  lost"],
+        )
+
+    it("comment stripping preserves interpolation and the old quote exception"):
+        patterns := Patterns::new().expect("patterns")
+        for line in ["x # old", "x #", "x #\"literal", "x #{value}"]:
+            expected := if line == "x # old" || line == "x #": "x" else: line
+            assert_equal(patterns.without_comment(line), expected)
+
+    it("ECMAScript whitespace and similarity retain legacy details"):
+        assert_equal(trim("\u{feff} x\u{a0}"), "x")
+        assert_equal(trim("\u{85}x\u{85}"), "\u{85}x\u{85}")
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(
+            patterns.similarity("The widget must be blue.", "The widget must be red."),
+            0.75,
+        )
+        assert_equal(patterns.similarity("the and", "the and"), 0.0)
+
+    it("comment whitespace and line boundaries follow ECMAScript"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(patterns.without_comment("x\u{a0}# old"), "x")
+        assert_equal(patterns.without_comment("x\u{85}# old"), "x\u{85}# old")
+        assert_equal(patterns.without_comment("x # old\u{2028}y"), "x # old\u{2028}y")
+        assert_equal(patterns.without_comment("x # old\u{2028}"), "x")
+        assert_equal(patterns.without_comment("x # old\u{2028} "), "x # old")
+
+    it("example indexes retain first hits at one hundred and one thousand examples"):
+        patterns := Patterns::new().expect("patterns")
+        for size in [100, 1000]:
+            let mut examples: List[Example] = []
+            for at in 0..size:
+                examples.push(example(at + 1, "shared\nitem$at"))
+            index := ExampleIndex::new(examples, &patterns)
+            found := index.matching(example(9, "item${size - 1}\nshared"), &patterns)
+            assert_equal(found.status, "split")
+            assert_equal(found.into, [1, size])
+            assert_equal(index.matching(example(9, "shared"), &patterns).into, [1])
