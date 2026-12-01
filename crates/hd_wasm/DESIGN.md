@@ -722,12 +722,7 @@ String operations are emitted by `emit/text.rs` and runtime helpers
   bitmask of the lanes that differ, over the shorter length; the views may
   start at different alignments. `rt:str_eq` (equal lengths, then no
   mismatch before the end) and std's `string_order` (the bytes at the
-  mismatch decide, else the lengths) call it. `utf8_valid_len`
-  (`rt:utf8_valid_len`) takes the list and passes ASCII 64 bytes per step
-  (four loads or-ed, one bitmask), then 16; in a block with a byte of 128
-  or more it jumps to that byte (`i32.ctz`) and decodes scalars one by one,
-  as std's reference body does, until the next ASCII byte or, once fewer
-  than 16 bytes remain, the end. `bytes_index_pair`
+  mismatch decide, else the lengths) call it. `bytes_index_pair`
   (`rt:bytes_index_pair`) steps over candidate offsets `i < len - gap`: it
   loads 16 bytes at `i` and 16 at `i + gap`, compares them with splats of
   `first` and `last`, ands the masks and takes the bitmask; the last 16

@@ -40,6 +40,7 @@ use std.rt.{
     signed_width,
     char_width,
     write_char_sized,
+    utf8_valid_len,
 }
 
 # The standard raw-text prefix (spec/std/text.md#r-std-text.prefix.std.r.reference-values):
@@ -1478,47 +1479,6 @@ impl Iterator[u8] for Bytes:
             return .None
         self.at = self.at + 1
         .Some(bytes_at(self.text, self.at - 1))
-
-# The length of the longest prefix of `bytes` that is well-formed UTF-8 and
-# ends at a scalar boundary: `bytes.len()` exactly when all of it is valid,
-# else the offset where the first malformed sequence starts. This body
-# defines the result; the compiler supplies a SIMD128 one (#428).
-@intrinsic("utf8_valid_len")
-fn utf8_valid_len(bytes: List[u8]) -> usize:
-    let index: usize = 0
-    size := bytes.len()
-    while index < size:
-        lead := i32(bytes[index])
-        if lead < 128:
-            index = index + 1
-            continue
-        let width: usize = 1
-        let point = lead
-        let lowest: i32 = 0
-        if lead >= 240 && lead <= 244:
-            width = 4
-            point = lead - 240
-            lowest = 65536
-        else if lead >= 224 && lead < 240:
-            width = 3
-            point = lead - 224
-            lowest = 2048
-        else if lead >= 194 && lead < 224:
-            width = 2
-            point = lead - 192
-            lowest = 128
-        else:
-            return index
-        let at: usize = 1
-        while at < width:
-            if index + at >= size || !continuation_byte(bytes[index + at]):
-                return index
-            point = point * 64 + i32(bytes[index + at]) - 128
-            at = at + 1
-        if point < lowest || !scalar_value(point):
-            return index
-        index = index + width
-    size
 
 # Rust core's slice/ascii.rs checks the high bits a word at a time. Wasm
 # permits unaligned loads, so no alignment loop is needed. Every load is

@@ -307,7 +307,6 @@ const PURE_INTRINSICS: &[&str] = &[
     "bytes_index_set",
     "bytes_index_pair",
     "bytes_mismatch",
-    "utf8_valid_len",
     "bytes_slice",
     "string_to_bytes",
     "string_from_bytes",
@@ -778,7 +777,7 @@ impl OwnCx for Env<'_> {
         matches!(callee, Callee::Item { def, .. } if matches!(self.intrinsic(*def).as_deref(),
             Some("sqrt" | "ptr_offset" | "mem_string_bytes" | "mem_ref_address" | "ptr_size_of" | "ptr_align_of" | "ptr_needs_drop" | "ptr_ref" | "ptr_mut"
                 | "type_id_of" | "bytes_len" | "bytes_at" | "bytes_index"
-                | "bytes_index_pair" | "bytes_mismatch" | "utf8_valid_len" | "char_scalar" | "char_from_scalar")))
+                | "bytes_index_pair" | "bytes_mismatch" | "char_scalar" | "char_from_scalar")))
     }
 
     fn copies_map_snapshot(&self, callee: &Callee) -> bool {

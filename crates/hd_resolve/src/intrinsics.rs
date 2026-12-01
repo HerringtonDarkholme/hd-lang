@@ -313,7 +313,6 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("threads_reachable", &[s(0, &[], BOOL)]),
     ("type_id_of", &[s(1, &[], Named("TypeId"))]),
     ("type_number", &[s(1, &[], U64)]),
-    ("utf8_valid_len", &[s(0, &[LIST], USIZE)]),
     ("wire_put", &[s(1, &[], Fn)]),
     ("wire_take", &[s(1, &[], Fn)]),
 ];
