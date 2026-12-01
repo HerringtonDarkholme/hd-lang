@@ -1,13 +1,15 @@
 # Spec Text Tools
 
 These tools read the specification, the fixtures, and the records as text.
-They import only Node built-ins and `spec/`, never an implementation's
-source, so they serve any implementation.
+They share text scanners under `tools/src/` and import no compiler
+implementation APIs, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, and `phase-audit`; other commands temporarily route to `spec.ts` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, `refs`, and `phase-audit`; other commands temporarily route to `spec.ts` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
+| `tools/src/spec_refs.hd` | citation scanning, history and dead-reference reporting |
+| `spec-hd-index.ts` | temporary wire adapter for the remaining TS coverage/rewrite callers; no scanner implementation |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
@@ -107,6 +109,9 @@ such as `retired in commit 35a38958 "Spec pass 42: remove shapes; ..."`.
 | `spec/`, fixtures, `website/guide/`, `lib/std` | fails, and `bash scripts/hd-tools.sh check-spec` fails |
 | `docs/future-work/`, `docs/`, `KNOWN_FAILURES.tsv`, `crates/` | warns |
 | a line that records history, such as "(since retired)" | is allowed |
+
+The reference scanner and history parser run in `tools/src/spec_refs.hd`.
+The unified checker calls them directly, without a Node subprocess.
 
 A bare ID counts only when it is a rule ID now or was one in the chapters'
 git history. A field access in a comment is therefore not a citation.
