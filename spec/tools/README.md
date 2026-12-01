@@ -10,7 +10,6 @@ implementation APIs, so they serve any implementation.
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `tools/src/spec_coverage.hd` | live-rule coverage and passing-compiler fixture reports |
 | `tools/src/spec_refs.hd` | citation scanning, history and dead-reference reporting |
-| `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `tools/src/spec_rewrite.hd` | the before/after report of `rewrite` |
 | `tools/src/spec_revisions.hd` | lean rewrite inventories and batched historical chapter reads |
 | `tools/src/spec_compare.hd` | indexed example matching and changed-rule text similarity |
@@ -18,7 +17,6 @@ implementation APIs, so they serve any implementation.
 | `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
 | `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
 | `tools/tasks/generate-pointer-loan-matrix.hd` | the checked-in pointer-loan runtime matrix (reference kind, path, lifetime, alias action); `bash scripts/hd-tools.sh generate-pointer-loan-matrix` regenerates it; `--check` verifies it |
-| `fuzz/` | the implementation-neutral fuzzer ([README](fuzz/README.md)) |
 | `spec-tools.test.ts` | remaining TS import-boundary and diagnostic-registry tests |
 
 ## Fixture Phase Audit

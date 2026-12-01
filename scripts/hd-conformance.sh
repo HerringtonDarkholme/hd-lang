@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # The Rust hd under the conformance command contract
-# (spec/conformance/README.md, Command Contract), the default compiler of
-# spec/tools/fuzz.
+# (spec/conformance/README.md, Command Contract).
 #
 # `hd` has no `parse` command (the CLI specification removed it), so
 # `parse FILE` runs the parser alone, through hd_syntax's parse_check

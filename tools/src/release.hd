@@ -1,0 +1,331 @@
+use pkg.doc_files.ToolError
+use pkg.release_notes.{Patterns, Change, Retired, compare_parts, section}
+use pkg.spec_revisions.{Patterns as CorpusPatterns, load_at}
+use std.encoding.json.{Json, decode, encode}
+use std.console.eprint
+use std.fs.{FsRead, FsWrite, read_bytes, write_bytes, write_text, remove, stat}
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, Duration, now, s}
+
+@error
+enum InvocationError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("release command deadline exceeded")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+pub fn command!(
+    root: Path,
+    program: string,
+    arguments: List[string],
+    limit: Duration = 30s,
+) -> Result[string, ToolError] $ Process + Clock + Console:
+    # cost: one bounded child per release operation; no shell interpolation.
+    let outcome: Result[ProcessOutput, InvocationError] = apply!(timeout(limit, cleanup=2s)):
+        Command::new(program)
+            .args(arguments)
+            .current_dir(root)
+            .run!()
+            .map_err(fn(error): InvocationError.Process(error))
+    output := outcome.map_err(fn(error): ToolError.Host("$error"))?
+    eprint(output.stderr)
+    if output.status != 0:
+        detail := if output.stderr.is_empty(): "" else: "\n${output.stderr}"
+        return .Err(.Host("Command failed: $program ${arguments.join(" ")}$detail"))
+    .Ok(output.stdout)
+
+fn git!(
+    root: Path,
+    arguments: List[string],
+) -> Result[string, ToolError] $ Process + Clock + Console:
+    command!(root, "git", arguments)
+
+pub fn issue_titles!(
+    root: Path,
+    commits: List[Change],
+) -> Result[Map[string, string], ToolError] $ Process + Clock + Console:
+    let mut seen: Map[string, bool] = {}
+    let mut issues: List[string] = []
+    for commit in commits:
+        for issue in commit.issues:
+            if !seen.contains_key(issue):
+                seen[issue] = true
+                issues.push(issue)
+    let mut titles: Map[string, string] = {}
+    let offset: usize = 0
+    # cost: exactly ceil(unique issues / 40) requests, preserving first-seen order.
+    while offset < issues.len():
+        end := if issues.len() - offset < 40: issues.len() else: offset + 40
+        batch := issues.slice(offset, end)
+        fields := batch.map(fn(number): "i$number: issue(number: $number) { title }").join("\n")
+        query := "query { repository(owner: \"HerringtonDarkholme\", name: \"hd-lang\") { $fields } }"
+        response := decode::[Json](command!(root, "gh", ["api", "graphql", "-f", "query=$query"])?)
+            .map_err(fn(error): ToolError.Host("$error"))?
+        errors := response.get("errors")
+        data := response.get("data")
+        if (errors.is_some() && errors != .Some(.Null)) || data.is_none() || data == .Some(.Null):
+            detail := errors.map(encode).unwrap_or("undefined")
+            return .Err(.Host("issue-title query failed: $detail"))
+        repository := data.and_then(fn(value): value.get("repository"))
+        for number in batch:
+            title := repository.and_then(fn(value): value.get("i$number"))
+                .and_then(fn(value): value.get("title"))
+                .and_then(fn(value): value.as_text())
+            let .Some(text) = title else:
+                return .Err(.Host("cannot read issue #$number"))
+            if text.is_empty():
+                return .Err(.Host("cannot read issue #$number"))
+            titles[number] = text
+        offset = end
+    .Ok(titles)
+
+pub fn retired_rules!(root: Path, base: string) -> Result[List[Retired], ToolError] $ Process:
+    patterns := CorpusPatterns::new()?
+    before := load_at!(root, base, &patterns)?
+    after := load_at!(root, "HEAD", &patterns)?
+    let mut live: Map[string, bool] = {}
+    for chapter in after.chapters:
+        for rule in chapter.rules:
+            live[rule.id] = true
+    let mut retired: List[Retired] = []
+    for chapter in before.chapters:
+        for rule in chapter.rules:
+            if !live.contains_key(rule.id):
+                retired.push(Retired { id: rule.id, chapter: chapter.name })
+    .Ok(retired)
+
+## Prepare complete release notes without changing files, commits or tags.
+pub fn notes!(
+    root: Path,
+    version: string,
+    previous: string,
+) -> Result[string, ToolError] $ Process + Clock + Console:
+    patterns := Patterns::new()?
+    commits := patterns.changes(
+        git!(root, ["log", "--reverse", "--format=%H%x00%s%x00%b%x00", "$previous..HEAD"])?,
+    )
+    titles := issue_titles!(root, commits)?
+    retired := retired_rules!(root, previous)?
+    section(version, now().date().to_iso8601(), previous, commits, titles, retired)
+
+struct Saved:
+    path: Path
+    bytes: List[u8]?
+
+fn save!(root: Path) -> Result[List[Saved], ToolError] $ FsRead:
+    let mut saved: List[Saved] = []
+    for name in ["Cargo.toml", "Cargo.lock", "CHANGELOG.md"]:
+        path := root.join(name)
+        let bytes: List[u8]? = if (
+            stat!(path)
+                .map_err(fn(error): ToolError.Host("$error"))?
+                .is_some()
+        ):
+            .Some(read_bytes!(path).map_err(fn(error): ToolError.Host("$error"))?)
+        else:
+            .None
+        saved.push(Saved { path, bytes })
+    .Ok(saved)
+
+fn restore!(saved: List[Saved]) -> Result[void, ToolError] $ FsRead + FsWrite:
+    for entry in saved:
+        match entry.bytes:
+            .Some(bytes) =>
+                write_bytes!(entry.path, bytes).map_err(fn(error): ToolError.Host("$error"))?
+            .None =>
+                if stat!(entry.path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+                    remove!(entry.path).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
+fn commit!(
+    root: Path,
+    version: string,
+    staged: &mut bool,
+    committed: &mut bool,
+) -> Result[void, ToolError] $ Process + Clock + Console:
+    _ := command!(root, "cargo", ["update", "--workspace", "--offline"], 120s)?
+    _ := git!(root, ["add", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"])?
+    *staged = true
+    _ := command!(root, "git", ["commit", "-m", "Release v$version"], 300s)?
+    *committed = true
+    _ := git!(root, ["tag", "-a", "v$version", "-m", "Release v$version"])?
+    .Ok(())
+
+pub fn cut!(
+    root: Path,
+    version: string,
+) -> Result[string, ToolError] $ Process + Clock + Console + FsRead + FsWrite:
+    patterns := Patterns::new()?
+    parts := patterns.version_parts(version)?
+    if !git!(root, ["status", "--porcelain"])?.trim().is_empty():
+        return .Err(.Host("release needs a clean worktree and index"))
+    _ := git!(root, ["symbolic-ref", "--quiet", "HEAD"])?
+    tags := git!(root, ["tag", "--list", "v*"])?
+    let mut versions: List[(List[string], string)] = []
+    for tag in tags.trim().split("\n"):
+        let .Some(text) = tag.strip_prefix("v") else:
+            continue
+        # Keep the original loose tag filter; a leading-zero version fails validation.
+        if (
+            text.split(".").len() != 3
+            || text.split(".").any(fn(part): part.is_empty())
+            || !text.chars().all(fn(c): c == '.' || c.is_ascii_digit())
+        ):
+            continue
+        versions.push((patterns.version_parts(text)?, tag))
+    # Original sorts all tags; keep the largest using one pass and no integer narrowing.
+    let base: string? = .None
+    let best: List[string] = []
+    for (candidate, tag) in versions:
+        if base.is_none() || compare_parts(candidate, best) > 0:
+            base = .Some(tag)
+            best = candidate
+    if base.is_none() || compare_parts(parts, best) <= 0:
+        previous := base.unwrap_or("missing")
+        return .Err(.Host("v$version must be greater than the last version tag ($previous)"))
+    previous := base.expect("a prior release tag was checked")
+    _ := git!(root, ["merge-base", "--is-ancestor", previous, "HEAD"])?
+    saved := save!(root)?
+    manifest := string::from_utf8_lossy(saved[0].bytes.unwrap_or([]))
+    old := string::from_utf8_lossy(saved[2].bytes.unwrap_or("# Changelog\n".to_utf8()))
+    notes := notes!(root, version, previous)?
+    next_manifest := patterns.bump_manifest(manifest, version)?
+    let mut staged = false
+    let mut committed = false
+    # Roll back the exact three original byte sequences if preparation/commit fails.
+    # Once committed, keep the commit even if tag creation fails, as the old tool did.
+    let outcome = write_text!(root.join("Cargo.toml"), next_manifest)
+        .map_err(fn(error): ToolError.Host("$error"))
+    if outcome.is_ok():
+        outcome = write_text!(
+            root.join("CHANGELOG.md"),
+            "# Changelog\n\n$notes\n${patterns.previous_changelog(old)}",
+        )
+            .map_err(fn(error): ToolError.Host("$error"))
+    if outcome.is_ok():
+        outcome = commit!(root, version, &mut staged, &mut committed)
+    if outcome.is_err() && !committed:
+        if staged:
+            _ := git!(
+                root,
+                ["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
+            )?
+        restore!(saved)?
+    outcome?
+    .Ok(
+        "Created local v$version. Review CHANGELOG.md, merge the commit onto main, and push the tag yourself. The release's native builds and smoke tests gate publication. Nothing was pushed.\n",
+    )
+
+tests:
+    use std.process.ScriptedProcess
+    use std.console.MemoryConsole
+    use std.fs.{MemoryFs, create_dir_all, read_text}
+    use std.time.{ManualClock, Timestamp}
+    use std.text.StringBuilder
+
+    it("batches each 40 distinct issues once at widths 100 and 1000"):
+        for width in [100, 1000]:
+            let mut commits: List[Change] = []
+            fields := StringBuilder::new()
+            for number in 1..=width:
+                commits.push(
+                    Change { sha: "$number", subject: "change", issues: ["$number", "$number"] },
+                )
+                if number > 1:
+                    fields.push(",")
+                fields.push("\"i$number\":{\"title\":\"Issue $number\"}")
+            process := ScriptedProcess::new()
+            process.reply(
+                "gh",
+                .Ok(ProcessOutput { stdout: "{\"data\":{\"repository\":{${fields.build()}}}}" }),
+            )
+            clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+            console := MemoryConsole::new()
+            $.with(Process=process, Clock=clock, Console=console):
+                titles := issue_titles!(Path("repo"), commits).expect("titles")
+                assert_equal(titles.len(), width)
+                assert_equal(titles["$width"], "Issue $width")
+            calls := process.received()
+            assert_equal(calls.len(), (width + 39) / 40)
+            for at in 0..calls.len():
+                first := at * 40 + 1
+                assert(calls[at].args[3].contains("i$first: issue(number: $first)"))
+                assert_equal(calls[at].current_dir, .Some(Path("repo")))
+
+    it("restores original bytes and absent changelog on cargo and commit failures"):
+        for failing in ["cargo", "commit"]:
+            fs := MemoryFs::new()
+            process := ScriptedProcess::new()
+            clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+            console := MemoryConsole::new()
+            for stdout in ["", "refs/heads/main\n", "v0.0.3\n", "", "", "", ""]:
+                process.reply("git", .Ok(ProcessOutput { stdout }))
+            process.reply(
+                "cargo",
+                .Ok(ProcessOutput { status: if failing == "cargo": +1 else: +0 })
+            )
+            if failing == "commit":
+                process.reply("git", .Ok(ProcessOutput {}))
+                process.reply("git", .Ok(ProcessOutput { status: 1 }))
+                process.reply("git", .Ok(ProcessOutput {}))
+            $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Console=console):
+                assert(create_dir_all!(Path("repo")).is_ok())
+                original := "[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
+                assert(write_text!(Path("repo/Cargo.toml"), original).is_ok())
+                assert(write_bytes!(Path("repo/Cargo.lock"), [0u8, 255, 13, 10]).is_ok())
+                assert(cut!(Path("repo"), "0.0.4").is_err())
+                assert_equal(
+                    read_bytes!(Path("repo/Cargo.toml")).expect("manifest"),
+                    original.to_utf8(),
+                )
+                assert_equal(
+                    read_bytes!(Path("repo/Cargo.lock")).expect("lock"),
+                    [0u8, 255, 13, 10],
+                )
+                assert(stat!(Path("repo/CHANGELOG.md")).expect("changelog").is_none())
+            git_calls := process.received().filter(fn(call): call.program == "git")
+            assert_equal(git_calls.len(), if failing == "cargo": 7 else: 10)
+            assert(
+                !git_calls.any(
+                    fn(call): call.args.get(0) == .Some("tag") && call.args.get(1) == .Some("-a")
+                )
+            )
+            if failing == "commit":
+                assert_equal(
+                    git_calls[9].args,
+                    ["restore", "--staged", "--", "Cargo.toml", "Cargo.lock", "CHANGELOG.md"],
+                )
+
+    it("keeps prepared files after a successful commit followed by a tag failure"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        console := MemoryConsole::new()
+        for stdout in ["", "refs/heads/main\n", "v0.0.3\n", "", "", "", "", "", ""]:
+            process.reply("git", .Ok(ProcessOutput { stdout }))
+        process.reply("git", .Ok(ProcessOutput { status: 1 }))
+        process.reply("cargo", .Ok(ProcessOutput {}))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock, Console=console):
+            assert(create_dir_all!(Path("repo")).is_ok())
+            original := "[workspace.package]\nversion = \"0.0.3\"\n[workspace.dependencies]\nx={version=\"=0.0.3\"}\n"
+            assert(write_text!(Path("repo/Cargo.toml"), original).is_ok())
+            assert(write_text!(Path("repo/Cargo.lock"), "lock").is_ok())
+            assert(
+                write_text!(Path("repo/CHANGELOG.md"), "# Changelog\n\nPrevious notes.\n").is_ok(),
+            )
+            assert(cut!(Path("repo"), "0.0.4").is_err())
+            assert(read_text!(Path("repo/Cargo.toml")).expect("manifest").contains("0.0.4"))
+            notes := read_text!(Path("repo/CHANGELOG.md")).expect("notes")
+            assert(notes.contains("## v0.0.4 — 1970-01-01"))
+            assert(notes.ends_with("Previous notes.\n"))
+        calls := process.received()
+        assert_equal(calls.filter(fn(call): call.program == "git").len(), 10)
+        assert(!calls.any(fn(call): call.args.get(0) == .Some("restore")))

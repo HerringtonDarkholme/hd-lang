@@ -81,9 +81,8 @@ log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
 `check-spec` replaces the former shell check and five specification checker
 entry points. It preserves their order and diagnostics, reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
-The existing pointer-matrix generator, formatter, rule-reference
-commands and fuzzer import gate still run
-in their original positions; their ports are separate batches.
+The pointer-matrix generator and rule-reference checks run directly in hd.
+The existing fixture formatter retains its original position.
 
 `spec counts [--by chapter|prefix|topic|kind] [--json]` counts rule markers in hd,
 sharing the prose scanner and preserving JSON member order.
@@ -99,3 +98,11 @@ so routing through the shared launcher adds no intermediate hd process.
 `diagnostic-codes [--check]` generates or verifies `crates/hd_diag/src/codes.rs`
 from the normative diagnostic table. The website keeps its small TS selector
 for parse diagnostic names; it imports no tooling generator.
+
+`release X.Y.Z` prepares a local release commit and annotated tag in the
+invocation directory. It preserves strict numeric version ordering, updates
+workspace versions and exact dependency pins, and groups notes by Fixes
+trailers. Historical rule reads share the batched HD spec reader. Failures
+before the commit restore the three original files and their index state;
+a tag failure keeps the already-created commit. The task never pushes or
+publishes.

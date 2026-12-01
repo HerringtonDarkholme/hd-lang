@@ -1,0 +1,270 @@
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_rules.{pattern, group}
+use std.regex.Regex
+use std.cmp.min
+use std.text.{r, StringBuilder}
+
+# Existing TS release regexes use ECMAScript whitespace, including BOM.
+SPACE := "[\t-\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]"
+
+pub struct Patterns:
+    version: Regex
+    heading: Regex
+    package: Regex
+    dependency: Regex
+    manifest_version: Regex
+    pin: Regex
+    issue_line: Regex
+    issue: Regex
+    changelog: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                version: pattern(r"\A(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\z")?,
+                heading: pattern(r"(?m)^\[")?,
+                package: pattern(r"\A\[workspace\.package\]\r?\n")?,
+                dependency: pattern(r"\A\[workspace\.dependencies\]\r?\n")?,
+                manifest_version: pattern("(?m)^version" + SPACE + "*=" + SPACE + "*\"([^\"]+)\"")?,
+                pin: pattern(
+                    "(version" + SPACE + "*=" + SPACE + "*\")=[0-9]+\\.[0-9]+\\.[0-9]+\"",
+                )?,
+                issue_line: pattern("(?i)\\AFixes" + SPACE + "+#")?,
+                issue: pattern(r"#([0-9]+)")?,
+                changelog: pattern("\\A# Changelog" + SPACE + "*")?,
+            },
+        )
+
+    pub fn version_parts(&self, version: string) -> Result[List[string], ToolError]:
+        if !self.version.is_match(version):
+            return .Err(.Host("expected X.Y.Z without leading zeroes: $version"))
+        .Ok(version.split("."))
+
+    pub fn manifest_version(&self, manifest: string) -> Result[string, ToolError]:
+        for (heading, body) in self.sections(manifest):
+            if self.package.is_match(heading):
+                let .Some(found) = self.manifest_version.captures(body) else:
+                    break
+                version := group(found, 1)
+                _ := self.version_parts(version)?
+                return .Ok(version)
+        .Err(.Host("Cargo.toml has no workspace.package.version"))
+
+    fn sections(&self, manifest: string) -> List[(string, string)]:
+        starts := self.heading.find_all(manifest)
+        let mut result: List[(string, string)] = []
+        # cost: each section is sliced once, without copying its text.
+        for index in 0..starts.len():
+            start := starts[index].start
+            end := if index + 1 < starts.len(): starts[index + 1].start else: manifest.len()
+            section := manifest.slice(start, end)
+            let .Some(line_end) = section.find("\n") else:
+                result.push((section, ""))
+                continue
+            result.push(
+                (section.slice(0, line_end + 1), section.slice(line_end + 1, section.len())),
+            )
+        result
+
+    pub fn bump_manifest(&self, manifest: string, version: string) -> Result[string, ToolError]:
+        _ := self.version_parts(version)?
+        _ := self.manifest_version(manifest)?
+        sections := self.sections(manifest)
+        let pins: usize = 0
+        let changed = false
+        out := StringBuilder::new()
+        first := self.heading.find(manifest).map(fn(found): found.start).unwrap_or(manifest.len())
+        out.push(manifest.slice(0, first))
+        for (heading, body) in sections:
+            out.push(heading)
+            if self.package.is_match(heading):
+                changed = true
+                match self.manifest_version.captures(body):
+                    .Some(found) =>
+                        value := found.get(1).expect("version capture exists")
+                        out.push(body.slice(0, value.start))
+                        out.push(version)
+                        out.push(body.slice(value.end, body.len()))
+                    .None => out.push(body)
+            else if self.dependency.is_match(heading):
+                let at: usize = 0
+                for found in self.pin.captures_all(body):
+                    whole := found.get(0).expect("successful match has group zero")
+                    out.push(body.slice(at, whole.start))
+                    out.push(group(found, 1))
+                    out.push("=$version\"")
+                    at = whole.end
+                    pins += 1
+                out.push(body.slice(at, body.len()))
+            else:
+                out.push(body)
+        if !changed || pins == 0:
+            return .Err(.Host("expected workspace package version and exact dependency pins"))
+        .Ok(out.build())
+
+    pub fn changes(&self, log: string) -> List[Change]:
+        fields := log.split("\0")
+        let mut result: List[Change] = []
+        let index: usize = 0
+        while index + 2 < fields.len():
+            sha := fields[index].trim()
+            if !sha.is_empty():
+                let mut issues: List[string] = []
+                let mut seen: Map[string, bool] = {}
+                for line in fields[index + 2].split("\n"):
+                    if !self.issue_line.is_match(line.trim()):
+                        continue
+                    for found in self.issue.captures_all(line):
+                        # Preserve the legacy Number conversion before deduplication.
+                        value := group(found, 1).parse::[f64]().unwrap_or(1.0 / 0.0)
+                        issue := number_label(value)
+                        if !seen.contains_key(issue):
+                            seen[issue] = true
+                            issues.push(issue)
+                result.push(Change { sha, subject: fields[index + 1], issues })
+            index += 3
+        result
+
+    pub fn previous_changelog(&self, text: string) -> string:
+        self.changelog.replace(text, "")
+
+pub fn compare_parts(left: List[string], right: List[string]) -> i32:
+    # Decimal magnitude ordering preserves arbitrary-sized components without BigInt.
+    for index in 0..3:
+        aa := left[index]
+        bb := right[index]
+        if aa.len() != bb.len():
+            return if aa.len() > bb.len(): +1 else: -1
+        if aa != bb:
+            return if aa > bb: +1 else: -1
+    +0
+
+pub struct Change:
+    pub sha: string
+    pub subject: string
+    pub issues: List[string]
+
+pub struct Retired:
+    pub id: string
+    pub chapter: string
+
+pub fn section(
+    version: string,
+    date: string,
+    base: string,
+    commits: List[Change],
+    titles: Map[string, string],
+    retired: List[Retired],
+) -> Result[string, ToolError]:
+    let mut rows = ["## v$version — $date", "", "Changes since $base.", "", "### Breaking", ""]
+    if retired.is_empty():
+        rows.push("No specification rule IDs retired.")
+    else:
+        for rule in retired:
+            rows.push("- Retired `${rule.id}` (${rule.chapter}).")
+    let mut groups: Map[string, List[usize]] = {}
+    let mut order: List[string] = []
+    let mut other: List[usize] = []
+    # cost: one map lookup per commit/issue edge; append indices, not copied groups.
+    for at in 0..commits.len():
+        commit := commits[at]
+        if commit.issues.is_empty():
+            other.push(at)
+        for issue in commit.issues:
+            if !groups.contains_key(issue):
+                order.push(issue)
+                groups[issue] = []
+            groups[issue].push(at)
+    for issue in order:
+        let .Some(title) = titles.get(issue) else:
+            return .Err(.Host("missing title for #$issue"))
+        if title.is_empty():
+            return .Err(.Host("missing title for #$issue"))
+        clean := title.replace("\r", " ").replace("\n", " ")
+        rows.extend(
+            [
+                "",
+                "### [#$issue](https://github.com/HerringtonDarkholme/hd-lang/issues/$issue) $clean",
+                "",
+            ],
+        )
+        for at in groups[issue]:
+            commit := commits[at]
+            short := commit.sha.slice(0, min(9, commit.sha.len()))
+            rows.push("- ${commit.subject} (`$short`).")
+    if !other.is_empty():
+        rows.extend(["", "### Other changes", ""])
+        for at in other:
+            commit := commits[at]
+            short := commit.sha.slice(0, min(9, commit.sha.len()))
+            rows.push("- ${commit.subject} (`$short`).")
+    .Ok(rows.join("\n") + "\n")
+
+tests:
+    it("compares strict unbounded decimal release components without truncation"):
+        patterns := Patterns::new().expect("patterns")
+        for (left, right, expected) in [
+            ("0.10.0", "0.9.99", +1),
+            ("0.0.3", "0.0.3", +0),
+            ("1.0.0", "2.0.0", -1),
+            ("9007199254740993.0.0", "9007199254740992.0.0", +1),
+            ("${"9".repeat(1000)}.0.0", "${"1".repeat(999)}.99.99", +1),
+        ]:
+            assert_equal(
+                compare_parts(
+                    patterns.version_parts(left).expect("left"),
+                    patterns.version_parts(right).expect("right"),
+                ),
+                expected,
+            )
+        for invalid in [
+            "v1.0.0",
+            "01.0.0",
+            "1.0",
+            "1.2.3-rc.1",
+            "1.2.3\n",
+            "1.2.3\u{feff}",
+            "١.2.3",
+        ]:
+            assert(patterns.version_parts(invalid).is_err())
+
+    it("changes only workspace version and exact dependency pins"):
+        patterns := Patterns::new().expect("patterns")
+        for newline in ["\n", "\r\n"]:
+            source := "# heading\n[workspace.package]\nversion = \"0.0.3\" # keep\n[workspace.dependencies]\nx = { version = \"=0.0.3\" }\ny = { version = \"^0.0.3\" }\n[package]\nversion = \"0.0.3\"\n".replace(
+                "\n",
+                newline,
+            )
+            next := patterns.bump_manifest(source, "0.0.4").expect("bump")
+            assert_equal(patterns.manifest_version(next).expect("manifest"), "0.0.4")
+            assert_equal(next.replace("0.0.4", "0.0.3"), source)
+            assert(next.contains("version = \"^0.0.3\""))
+            assert(next.contains("[package]${newline}version = \"0.0.3\""))
+        assert(patterns.bump_manifest("[package]\nversion = \"0.0.3\"\n", "0.0.4").is_err())
+        assert(
+            patterns.bump_manifest("[workspace.package]\nversion = \"0.0.3\"\n", "0.0.4").is_err(),
+        )
+
+    it("retains Fixes grouping, deduplication, line cleanup and other changes"):
+        patterns := Patterns::new().expect("patterns")
+        commits := patterns.changes(
+            "abc\0Fix first\0Fixes #7, #9\nFixes #7\0\ndef\0Cleanup\0Refs #8\0\n",
+        )
+        assert_equal(commits.map(fn(commit): commit.issues), [["7", "9"], []])
+        report := section(
+            "0.0.4",
+            "2026-11-28",
+            "v0.0.3",
+            commits,
+            { "7": "First\r\nissue", "9": "Second issue" },
+            [Retired { id: "old.rule", chapter: "lang/01-lexical.md" }],
+        )
+            .expect("notes")
+        assert_equal(
+            report,
+            "## v0.0.4 — 2026-11-28\n\nChanges since v0.0.3.\n\n### Breaking\n\n- Retired `old.rule` (lang/01-lexical.md).\n\n### [#7](https://github.com/HerringtonDarkholme/hd-lang/issues/7) First  issue\n\n- Fix first (`abc`).\n\n### [#9](https://github.com/HerringtonDarkholme/hd-lang/issues/9) Second issue\n\n- Fix first (`abc`).\n\n### Other changes\n\n- Cleanup (`def`).\n",
+        )
+        assert(section("0.0.4", "today", "v0.0.3", commits, {}, []).is_err())
+        assert_equal(patterns.previous_changelog("# Changelog\u{feff}\n\nold"), "old")

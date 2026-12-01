@@ -3,7 +3,7 @@ import { readFile, readdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import test from "node:test";
 import { knownCodes } from "./spec-prose.ts";
-import { SPEC_ROOT } from "./spec-corpus.ts";
+const SPEC_ROOT = resolve(import.meta.dirname, "..");
 
 test("the spec tools import only Node built-ins and spec/", async () => {
   const tools = resolve(SPEC_ROOT, "tools");

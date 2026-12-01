@@ -6,12 +6,13 @@ During 0.x, any minor release may break compatibility. Pin an exact
 
 ## Cut a version
 
-Start with a clean branch based on current main, with tags fetched, the
-repository's Node and Rust toolchains, and an authenticated `gh` command.
+Start with a clean branch based on current main, with tags fetched, an
+existing Wasmtime-enabled hd (`HD`, or `hd` on PATH), the repository's
+Rust toolchain, and an authenticated `gh` command.
 Run:
 
 ```sh
-node scripts/release.ts 0.0.4
+bash scripts/hd-tools.sh release 0.0.4
 ```
 
 The command requires a canonical `X.Y.Z` greater than the highest existing
