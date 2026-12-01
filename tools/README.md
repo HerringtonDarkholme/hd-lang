@@ -98,3 +98,11 @@ so routing through the shared launcher adds no intermediate hd process.
 `diagnostic-codes [--check]` generates or verifies `crates/hd_diag/src/codes.rs`
 from the normative diagnostic table. The website keeps its small TS selector
 for parse diagnostic names; it imports no tooling generator.
+
+`release X.Y.Z` prepares a local release commit and annotated tag in the
+invocation directory. It preserves strict numeric version ordering, updates
+workspace versions and exact dependency pins, and groups notes by Fixes
+trailers. Historical rule reads share the batched HD spec reader. Failures
+before the commit restore the three original files and their index state;
+a tag failure keeps the already-created commit. The task never pushes or
+publishes.

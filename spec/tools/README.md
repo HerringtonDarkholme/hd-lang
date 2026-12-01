@@ -10,7 +10,6 @@ implementation APIs, so they serve any implementation.
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `tools/src/spec_coverage.hd` | live-rule coverage and passing-compiler fixture reports |
 | `tools/src/spec_refs.hd` | citation scanning, history and dead-reference reporting |
-| `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `tools/src/spec_rewrite.hd` | the before/after report of `rewrite` |
 | `tools/src/spec_revisions.hd` | lean rewrite inventories and batched historical chapter reads |
 | `tools/src/spec_compare.hd` | indexed example matching and changed-rule text similarity |
