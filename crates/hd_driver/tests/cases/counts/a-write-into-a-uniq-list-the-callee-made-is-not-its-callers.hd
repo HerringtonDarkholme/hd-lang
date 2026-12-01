@@ -1,11 +1,11 @@
 # @dump: counts
 # @build: std release
-# expected: no count in `by_index`, `by_vector` or `by_push`. Each callee
-# writes only the room of a `UniqList` it made itself, which its caller
-# cannot reach, so the string `text` refers to cannot change during the
-# call and the caller lends it as it is (#2530). `into_a_parameter`
-# writes the room of a list its caller lends, so `through_a_parameter`
-# keeps its retain and release.
+# No count in `by_index`, `by_vector` or `by_push`: each callee writes
+# only the room of a `UniqList` it made itself, which its caller cannot
+# reach, so the string `text` refers to cannot change during the call and
+# the caller lends it as it is (#2530). `into_a_parameter` writes the
+# room of a list its caller lends, so `through_a_parameter` keeps its
+# retain and release.
 use std.collections.UniqList
 use std.rt.{bytes_len, bytes_at}
 use std.simd.Simd

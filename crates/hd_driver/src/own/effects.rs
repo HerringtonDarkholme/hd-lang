@@ -157,6 +157,9 @@ impl OwnCx for View<'_, '_> {
     fn holds_coll(&self, _: Ty) -> bool {
         false
     }
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        OwnCx::room_pointer(self.env, b, word)
+    }
     fn call_memory(&self, callee: &Callee) -> CallMemory {
         OwnCx::call_memory(self.env, &self.callee(callee))
     }

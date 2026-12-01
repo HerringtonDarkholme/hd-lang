@@ -343,6 +343,14 @@ pub trait OwnCx {
         let _ = (b, word);
         false
     }
+    /// Whether place `word` reads a `Buffer`'s room pointer, its `ptr`
+    /// field or that field's `address`, through fields and dereferences
+    /// only. The room has one owner, the storage holding the buffer
+    /// (`module.rt.buffer.not-copyable`). The default answers no.
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        let _ = (b, word);
+        false
+    }
     /// A reference's target type. None for a value that is not a reference.
     fn reference_target(&self, ty: Ty) -> Option<Ty> {
         let _ = ty;
@@ -1487,6 +1495,7 @@ struct AllocationOrigins<'a> {
     cx: &'a dyn OwnCx,
     values: Vec<OriginState>,
     locals: Vec<OriginState>,
+    rooms: Vec<Option<memory_effects::Origin>>,
 }
 
 impl<'a> AllocationOrigins<'a> {
@@ -1496,7 +1505,80 @@ impl<'a> AllocationOrigins<'a> {
             cx,
             values: vec![OriginState::New; body.len()],
             locals: vec![OriginState::New; body.local_ty.len()],
+            rooms: vec![None; body.len()],
         }
+    }
+
+    /// The storage a raw address writes into when it derives from a
+    /// `Buffer`'s room pointer (#2530): the storage holding that buffer,
+    /// its one owner ([`OwnCx::room_pointer`]). A write into a local's own
+    /// `UniqList` is private, into a parameter's that parameter's. The
+    /// derivations are [`Self::value`]'s, a local through its one whole
+    /// store ([`effect_places::Places::single_store`]); anything else, a
+    /// cycle included, is external. Memoized per value: O(N + P) a body.
+    fn room(&mut self, places: &effect_places::Places, value: u32) -> memory_effects::Origin {
+        use memory_effects::Origin;
+        #[cfg(test)]
+        effect_places::work(1);
+        let Some(i) = Ref(value).as_inst().map(|v| v.0 as usize) else {
+            return Origin::External;
+        };
+        if let Some(&Some(done)) = self.rooms.get(i) {
+            return done;
+        }
+        self.rooms[i] = Some(Origin::External);
+        let b = self.body;
+        let [a, w] = b.data[i];
+        let many = |this: &mut Self, values: &[u32]| {
+            // An integer operand (an offset, a capacity) carries no room.
+            let mut out = None;
+            for &v in values {
+                let o = this.room(places, v);
+                if o != Origin::External {
+                    out = Some(if out.is_none_or(|x| x == o) {
+                        o
+                    } else {
+                        Origin::External
+                    });
+                }
+            }
+            out.unwrap_or(Origin::External)
+        };
+        let p = b.view(a);
+        let origin = match b.tags[i] {
+            Tag::Call => match Callee::from_words(b.record(a)).map(|c| self.cx.call_memory(&c)) {
+                Some(CallMemory::Derive(k)) => (b.call_args(i).get(k as usize))
+                    .map_or(Origin::External, |&v| self.room(places, v)),
+                _ => Origin::External,
+            },
+            Tag::Read if !p.kinds(b).1 && self.cx.room_pointer(b, a) => places.source_at(b, a, i),
+            Tag::Read if p.in_place(b) => match p.root {
+                Root::Local(l) => (places.single_store(b, l, i))
+                    .map_or(Origin::External, |v| self.room(places, v)),
+                Root::Value(v) => self.room(places, v),
+                _ => Origin::External,
+            },
+            Tag::Prim
+                if matches!(
+                    crate::ir::PrimOp::from_u32(a),
+                    Some(crate::ir::PrimOp::Add | crate::ir::PrimOp::Sub)
+                ) =>
+            {
+                many(self, b.record(w))
+            }
+            Tag::Coerce if b.row_adaptation(i).is_none() => self.room(places, a),
+            Tag::NewStruct | Tag::NewTuple | Tag::CopyStruct => {
+                let values: Vec<u32> = b.value_operands(i).into_iter().flatten().collect();
+                many(self, &values)
+            }
+            Tag::Block if w != NONE => self.room(places, w),
+            Tag::Scope => b
+                .wrapper_value(i)
+                .map_or(Origin::External, |v| self.room(places, v)),
+            _ => Origin::External,
+        };
+        self.rooms[i] = Some(origin);
+        origin
     }
 
     fn call_args(&self, i: usize) -> &[u32] {
@@ -1832,13 +1914,11 @@ impl<'a> WriteEffects<'a> {
                         }
                         CallMemory::Allocate | CallMemory::Derive(_) => {}
                         CallMemory::Write(k) => {
-                            if !origins
-                                .call_args(i)
-                                .get(k as usize)
-                                .copied()
-                                .is_some_and(|value| origins.fresh_before(value, i))
-                            {
-                                out.direct.join(Writes::EXTERNAL);
+                            let address = origins.call_args(i).get(k as usize).copied();
+                            if !address.is_some_and(|value| origins.fresh_before(value, i)) {
+                                out.direct.join(address.map_or(Writes::EXTERNAL, |value| {
+                                    origins.room(&self.places, value).writes()
+                                }));
                             }
                         }
                     }
@@ -1856,7 +1936,10 @@ impl<'a> WriteEffects<'a> {
                 | Tag::FlagSet
                 | Tag::FlagClear
                 | Tag::Read
-                | Tag::Ref => self.places.source_at(b, a, i).writes(),
+                | Tag::Ref => match b.view(a).root {
+                    Root::Ptr(p) if b.view(a).in_place(b) => origins.room(&self.places, p).writes(),
+                    _ => self.places.source_at(b, a, i).writes(),
+                },
                 Tag::Intrinsic
                     if !matches!(IntrinsicOp::from_u32(a), None | Some(IntrinsicOp::Item)) =>
                 {
@@ -2364,6 +2447,86 @@ pub(crate) mod tests {
         assert!(effects.in_range(0..body.len(), &policy));
         writing.set(false);
         assert!(!effects.in_range(0..body.len(), &policy));
+        Ok(())
+    }
+
+    /// #2530: a write through an address derived from a parameter's room
+    /// pointer is that parameter's, one through an unknown address stays
+    /// external, and the walk visits each value once: work linear in the
+    /// body across derivation width and depth.
+    #[test]
+    fn room_writes_name_their_owner_in_linear_work() -> Result<(), String> {
+        use super::memory_effects::Writes;
+        use crate::ir::{Place, PlaceRoot, PrimOp, Proj};
+        struct Rooms;
+        crate::own_cx!(
+            Rooms,
+            [
+                temporary_owner_name,
+                counted,
+                pass,
+                pass_value,
+                may_write,
+                parts,
+                received,
+                holds_coll
+            ],
+            {
+                fn room_pointer(&self, b: &Body, word: u32) -> bool {
+                    b.view(word).steps(b).last() == Some(Proj::Field(0))
+                }
+                fn holds_drop(&self, _: Ty) -> super::Tri {
+                    super::Tri::No
+                }
+            }
+        );
+        for (width, depth, unknown) in [
+            (1, 1, false),
+            (1000, 1, false),
+            (1, 20, false),
+            (1000, 20, false),
+            (1, 1, true),
+        ] {
+            let n = NodeIdx::from_raw(1);
+            let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
+            let block = b.open_block();
+            let parameter = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
+            let one = b.const_value(Ty::I32, 1);
+            for _ in 0..width {
+                let mut address = if unknown {
+                    call(&mut b, 8, &[], Ty::I32)
+                } else {
+                    let word = b.place(&Place {
+                        root: PlaceRoot::Local(parameter),
+                        proj: vec![Proj::Deref, Proj::Field(0)],
+                    });
+                    b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::I32, n)
+                };
+                for _ in 0..depth {
+                    address = b.prim(PrimOp::Add as u32, &[address, one], Ty::I32, n);
+                }
+                let word = b.place(&Place {
+                    root: PlaceRoot::Ptr(address),
+                    proj: vec![],
+                });
+                b.emit(Tag::Store, word, one.0, Ty::VOID, n);
+            }
+            let root = b.close_block(block, None, Ty::VOID, n);
+            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            super::effect_places::take_work();
+            let effects = super::WriteEffects::new(&body).equation(&Rooms);
+            let work = super::effect_places::take_work();
+            let expected = if unknown {
+                Writes::EXTERNAL
+            } else {
+                Writes::parameter(0)
+            };
+            assert_eq!(effects.direct, expected, "{width}x{depth}");
+            assert!(
+                work <= 64 + 16 * (body.len() + body.local_ty.len()),
+                "{width}x{depth}: {work}"
+            );
+        }
         Ok(())
     }
 

@@ -194,7 +194,7 @@ fn fresh() -> UniqList[i32]:
 >   %2 = Block - : UniqList[i32]
 >   %3 = Scope %2 [] : UniqList[i32]
 >   %4 = Block %3 : UniqList[i32]
->   summary kept [] writes
+>   summary kept []
 
 fn declared(c: bool) -> usize:
     u := fresh()
@@ -233,5 +233,5 @@ fn declared(c: bool) -> usize:
 >   %12 = Return %7 : never
 >   %13 = Block - : never
 >   exit sub 0 drops [$1]
->   summary kept [] writes
+>   summary kept []
     0

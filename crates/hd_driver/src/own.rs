@@ -361,10 +361,22 @@ impl Env<'_> {
     /// The compiler-known raw-memory relation of an intrinsic. This names
     /// intrinsic semantics, never an ordinary hd function: a body such as
     /// `concat_all` earns its summary from the write walk over its code.
+    /// The allocator's entries are named too (#2530): `alloc` and `room`
+    /// return a fresh block, and `free_block` and `hold_room` write only
+    /// through theirs, besides the allocator's and collector's own state,
+    /// which no value reaches (LLVM's `allockind` and
+    /// `inaccessiblememonly`).
     fn declared_call_memory(&self, callee: &Callee) -> CallMemory {
         let Callee::Item { def, .. } = callee else {
             return CallMemory::None;
         };
+        let known = &self.run.known;
+        if *def == known.alloc || *def == known.room {
+            return CallMemory::Allocate;
+        }
+        if *def == known.free_block || *def == known.hold_room {
+            return CallMemory::Write(0);
+        }
         match self.intrinsic(*def).as_deref() {
             Some("mem_new_string") => CallMemory::Allocate,
             Some("mem_string_bytes" | "ptr_offset") => CallMemory::Derive(0),
@@ -842,6 +854,45 @@ impl OwnCx for Env<'_> {
 
     fn thin_counted_reference(&self, ty: Ty) -> bool {
         !self.is_open(ty) && hd_layout::facts::thin_counted_reference_type(&self.run.pool, self, ty)
+    }
+
+    fn room_pointer(&self, b: &Body, word: u32) -> bool {
+        use hd_tir::ir::{Proj, Root};
+        let p = b.view(word);
+        let mut ty = match p.root {
+            Root::Local(l) => b.local_ty[l as usize],
+            Root::Value(v) => b.ty[v as usize],
+            _ => return false,
+        };
+        // Steps since the buffer's `ptr`: 1 at it, 2 at its `address`.
+        let mut since = 0;
+        let steps: Vec<Proj> = p.steps(b).collect();
+        for (at, &step) in steps.iter().enumerate() {
+            match (step, self.run.pool.get(ty)) {
+                (Proj::Deref, TyData::Ref { inner, .. }) => (ty, since) = (inner, 0),
+                (Proj::Field(field), data) => {
+                    let buffer = matches!(data,
+                        TyData::Adt(AdtId::Declared(def), _) if def == self.run.known.buffer);
+                    since = if buffer && field == 0 {
+                        1
+                    } else if since == 1 {
+                        2
+                    } else {
+                        0
+                    };
+                    match self.own_place_part(PlacePart {
+                        ty,
+                        variant: None,
+                        field: Some(field),
+                    }) {
+                        Some(next) => ty = next,
+                        None => return since > 0 && at + 1 == steps.len(),
+                    }
+                }
+                _ => return false,
+            }
+        }
+        since > 0
     }
 
     fn shared_place(&self, b: &Body, word: u32) -> bool {

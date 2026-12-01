@@ -102,4 +102,4 @@ pub fn main() -> void:
 >   %64 = Read move [ptr %63] : Buffer[u8]
 >   %65 = Drop [%64] : ()
 >   %66 = Drop [$0] : ()
->   summary kept [] writes
+>   summary kept []

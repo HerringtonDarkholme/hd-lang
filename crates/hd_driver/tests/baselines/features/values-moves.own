@@ -162,7 +162,7 @@ fn uniq(xs: UniqList[string], s: string) -> UniqList[string]:
 >   %57 = FlagClear [$2] #12 : ()
 >   exit sub 0 drops [$0 $1]
 >   storage sub 0: $10 slot
->   summary kept [$0 $1] writes
+>   summary kept [$0 $1]
 
 fn grow(c: &mut Photo, s: string) -> void:
 > app/main/grow

@@ -71,7 +71,7 @@ fn last_write() -> usize:
 >   %38 = Drop [$0] : ()
     first
 >   %39 = Read copy [$1] : usize
->   summary kept [] writes
+>   summary kept []
 
 pub fn main() -> void $ Console:
     println("first ${last_write()}")

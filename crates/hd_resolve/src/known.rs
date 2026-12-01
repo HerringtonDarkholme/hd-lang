@@ -335,6 +335,9 @@ pub struct KnownItems {
     pub free_room: DefId,
     pub cycle_collect: DefId,
     pub free_block: DefId,
+    /// `std.rt.cycle.hold_room`, which keeps a room's block for the
+    /// collector to free: with `free_block`, a write through its block.
+    pub hold_room: DefId,
     pub checked_free_acyclic: DefId,
     /// The `std.host` functions a host boundary calls
     /// (`hd_mono::HostItems`).
@@ -538,6 +541,7 @@ impl KnownItems {
             free_room: item("std.rt.memory", "free_room"),
             cycle_collect: item("std.rt.cycle", "collect"),
             free_block: item("std.rt.alloc", "free_block"),
+            hold_room: item("std.rt.cycle", "hold_room"),
             checked_free_acyclic: item(CHECKED_MODULE, "free_acyclic"),
             host_encode: item("std.host", "host_encode"),
             host_decode: item("std.host", "host_decode"),

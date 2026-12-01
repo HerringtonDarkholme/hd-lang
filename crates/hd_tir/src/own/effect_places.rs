@@ -185,6 +185,15 @@ impl Places {
         ValueSource::Producer
     }
 
+    /// The value of local `local`'s one whole store, made before
+    /// `before`, when nothing else stores it or observes its address.
+    pub(super) fn single_store(&self, b: &Body, local: u32, before: usize) -> Option<u32> {
+        let l = local as usize;
+        let (count, store) = self.stores[l];
+        (count == 1 && store != NONE && (store as usize) < before && !self.ambiguous[l])
+            .then(|| b.data[store as usize][1])
+    }
+
     /// The exact object a reference value points into. Unknown producers,
     /// reassigned bindings, nested reference fields and buffer elements stay
     /// external. This is cached once per producer, never walked per call.
