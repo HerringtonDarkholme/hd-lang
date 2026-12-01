@@ -474,7 +474,7 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
     t.exact.resize(b.len(), NONE);
     // A suspension's cancellation leaves with the place moved out.
     let suspends = b.tags.iter().any(|&tag| is_suspension(tag));
-    for (i, kept) in kept_values(b, t).into_iter().enumerate() {
+    for (i, kept) in kept_values(b, cx, t).into_iter().enumerate() {
         if suspends
             || !kept
             || b.tags[i] != Tag::Read
@@ -521,13 +521,16 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
     t.index_of.sort_stable();
 }
 
-/// Per value: whether a use keeps it, so that a copy of it needs a count:
-/// a store into a place or into a local that changes, an argument, a
-/// construction part, a block's value. A value that only lends, or that
-/// binds a local no store, check or `&mut` changes, the borrow derivation
-/// reads in place for nothing, and an in-place change of it (`*s += t`,
-/// a store of a struct keeping its fields) stays one.
-fn kept_values(b: &Body, t: &mut Tables) -> Vec<bool> {
+/// Per value: whether a use takes its count to another owner, which the
+/// overwrite then needs no release for: a store into a place or into a
+/// local that changes, an owned argument, a construction part. A value
+/// that only lends, or binds a local no store, check or `&mut` changes,
+/// the borrow derivation reads in place for nothing, and an in-place
+/// change of it (`*s += t`, a store of a struct keeping its fields) stays
+/// one. A value with a `Drop` of its own stays a copy: moved, it would
+/// free the place's old value at that drop, before the store, under an
+/// address std may still hold (`string_bytes(self.room)`).
+fn kept_values(b: &Body, cx: &dyn OwnCx, t: &mut Tables) -> Vec<bool> {
     let mut stores = vec![0u8; b.local_ty.len()];
     for i in 0..b.len() {
         let changed = match b.tags[i] {
@@ -542,21 +545,28 @@ fn kept_values(b: &Body, t: &mut Tables) -> Vec<bool> {
             stores[l.idx()] = stores[l.idx()].saturating_add(k);
         }
     }
-    let mut kept = vec![false; b.len()];
+    let (mut kept, mut dropped) = (vec![false; b.len()], vec![false; b.len()]);
     let mut ops = std::mem::take(&mut t.ops);
     for i in 0..b.len() {
+        if b.tags[i] == Tag::Drop
+            && let Root::Value(v) = b.view(b.data[i][0]).root
+        {
+            dropped[v as usize] = true;
+        }
         operands(b, i, &mut ops);
         for op in &ops {
-            kept[op.value as usize] |= match (b.tags[i], op.role) {
-                (Tag::Store, _) if op.at == Loc::Data(1) => b
+            kept[op.value as usize] |= match b.tags[i] {
+                Tag::Store if op.at == Loc::Data(1) => b
                     .stored_local(i)
                     .is_none_or(|(l, whole)| !whole || stores[l.idx()] > 1),
-                (_, Role::Lend | Role::Dropped) => false,
-                _ => true,
+                _ => super::consumes(b, cx, i, op, NONE),
             };
         }
     }
     t.ops = ops;
+    for (k, d) in kept.iter_mut().zip(dropped) {
+        *k &= !d;
+    }
     kept
 }
 

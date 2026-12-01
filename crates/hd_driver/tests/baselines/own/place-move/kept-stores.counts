@@ -6,7 +6,10 @@
 # callee reads the place, a write or a read of the place, another index
 # or a changed one, a store round a loop, a store some path reaches with
 # the place still full, and a `return`, whose caller reads the place.
-# Each keeps its retain, and the store releases what it replaces.
+# Each keeps its retain, and the store releases what it replaces. A copy
+# only lent to a call and dropped is no move either (`lent_then_dropped`):
+# its drop would free the place's old value before the store, under any
+# address std took into it (`TextRoom.grow`'s `string_bytes(self.room)`).
 use std.meta.inline
 
 struct Big:
@@ -20,6 +23,10 @@ fn touch(xs: &mut List[Big]) -> void:
 > app/main/touch
 >   unique List[app.main.Big] (may be shared)
 >   release string (overwritten)
+
+@inline(.Never)
+fn size(text: string) -> usize:
+    text.len()
 
 @inline(.Never)
 fn first_name(xs: &List[Big]) -> string:
@@ -122,3 +129,10 @@ fn returned_between(xs: &mut List[Big], i: usize, stop: bool) -> void:
 >   retain app.main.Big [name.0, items] (stored)
 >   unique List[app.main.Big] (may be shared)
 >   release app.main.Big [name.0, items] (overwritten)
+
+fn lent_then_dropped(b: &mut Big) -> usize:
+    n := size(b.name)
+    b.name = "new"
+> app/main/lent_then_dropped
+>   release counted reference (overwritten)
+    n
