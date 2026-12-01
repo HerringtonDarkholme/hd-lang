@@ -1,0 +1,14 @@
+# @dump: wat
+# @build: release
+# expected: the loop is the bounds check, one `v128.load`, the compare and
+# the bitmask, with no retain or release of `text` (#2531); a `load_str`
+# reads the string its caller holds, as a byte read does.
+use std.simd.Simd
+
+fn count_newlines(text: string) -> usize:
+    newline := Simd::[u8, 16]::splat(10)
+    let (at, lines) = (0usize, 0usize)
+    while text.len() - at >= 16:
+        lines += Simd::[u8, 16]::load_str(text, at).simd_eq(newline).count()
+        at += 16
+    lines
