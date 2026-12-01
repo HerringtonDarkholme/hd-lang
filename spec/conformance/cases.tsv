@@ -7215,6 +7215,7 @@ lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once
 lang/functions/parameters/a-wide-argument-moved-on-through-a-dyn-call-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
 lang/functions/parameters/a-wide-argument-moved-on-in-an-inlined-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
 lang/functions/parameters/a-wide-holder-of-a-not-copy-value-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-closure-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
 lang/traits/generic-bounds-and-static-dispatch/a-thirty-trait-supertrait-chain-reaches-the-root-trait.hd	runtime	accept	lang/09-traits.md#r-trait.bound.supertraits
 lang/traits/trait-declarations/a-supertrait-cycle-is-the-only-error-of-code-using-it.hd	type	reject:supertrait-cycle	lang/09-traits.md#r-trait.super.acyclic
 lang/traits/trait-declarations/a-dyn-widening-across-a-cut-supertrait-edge-is-no-second-error.hd	type	reject:supertrait-cycle	lang/09-traits.md#r-trait.super.cycle-report
