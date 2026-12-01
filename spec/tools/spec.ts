@@ -16,13 +16,11 @@
 // `refs --dead` finds a failing citation (a dead citation in spec/, a
 // fixture, website/guide/, or lib/std that does not record history), or when
 // `rewrite --fail-on` names a kind the rewrite trips; 2 on a usage error.
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
-import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { buildIndex, historicalIds } from "./spec-hd-index.ts";
+import { historicalIds } from "./spec-hd-index.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
 
 const USAGE = `usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
@@ -77,29 +75,6 @@ export function run(
 ): { status: number; stdout: string } {
   const [command, ...rest] = args;
   const handlers: Record<string, () => { status: number; stdout: string }> = {
-    coverage: () => {
-      const options = parse(rest, ["--compiler", "--json"], ["--uncovered"]);
-      if (options.positional.length > 0) {
-        throw new UsageError("coverage takes no arguments");
-      }
-      const corpus = loadCorpus(roots.spec);
-      const passes = options.flags.has("--compiler")
-        ? compilerPasses(
-            readFileSync(resolve(roots.spec, "conformance", "cases.tsv"), "utf8"),
-            readFileSync(resolve(roots.spec, "conformance", "cli-cases.tsv"), "utf8"),
-            readFileSync(resolve(roots.repo, "KNOWN_FAILURES.tsv"), "utf8"),
-          )
-        : undefined;
-      const result = coverage(corpus, buildIndex(corpus, roots.repo), passes);
-      try {
-        const stdout = options.flags.has("--json")
-          ? json(result)
-          : coverageReport(result, options.values.get("--uncovered"));
-        return { status: 0, stdout };
-      } catch (error) {
-        throw new UsageError((error as Error).message);
-      }
-    },
     rewrite: () => {
       const options = parse(rest, ["--json"], ["--fail-on"]);
       if (options.positional.length < 1 || options.positional.length > 2) {

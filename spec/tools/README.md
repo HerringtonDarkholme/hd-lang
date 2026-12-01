@@ -6,10 +6,11 @@ implementation APIs, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, `refs`, and `phase-audit`; other commands temporarily route to `spec.ts` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, `refs`, `coverage`, and `phase-audit`; other commands temporarily route to `spec.ts` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
+| `tools/src/spec_coverage.hd` | live-rule coverage and passing-compiler fixture reports |
 | `tools/src/spec_refs.hd` | citation scanning, history and dead-reference reporting |
-| `spec-hd-index.ts` | temporary wire adapter for the remaining TS coverage/rewrite callers; no scanner implementation |
+| `spec-hd-index.ts` | temporary wire adapter for the remaining TS rewrite caller; no scanner implementation |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
@@ -31,7 +32,7 @@ pnpm run spec phase-audit
 
 ## Fixture Coverage
 
-`coverage` prints, per chapter, how many rules a fixture, `cases.tsv`, or
+`coverage` runs `tools/src/spec_coverage.hd` and prints, per chapter, how many rules a fixture, `cases.tsv`, or
 `examples.tsv` cites. The conformance README does not count.
 `--uncovered 08` lists the uncovered IDs of the chapters whose name starts with `08`.
 `--compiler` adds the rules cited by fixtures the compiler passes: every

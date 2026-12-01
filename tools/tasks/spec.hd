@@ -10,6 +10,7 @@ use pkg.spec_glossary.{
     markdown as glossary_markdown,
 }
 use pkg.spec_refs.{build_index, dead_citations, dead_json, dead_report, refs_report}
+use pkg.spec_coverage.{load as load_coverage, report as coverage_report}
 use std.cli.{Args, args}
 use std.console.{print, eprintln}
 use std.encoding.json.{encode_pretty, to_json, Json, JsonObject}
@@ -62,8 +63,50 @@ fn count_options(values: List[string]) -> Result[(bool, string), string]:
         return .Err("unknown counts view $view")
     .Ok((json, view))
 
+fn coverage_options(values: List[string]) -> Result[(bool, bool, string?), string]:
+    let json = false
+    let compiler = false
+    let uncovered: string? = .None
+    let positional = false
+    let index: usize = 0
+    while index < values.len():
+        value := values[index]
+        if value == "--uncovered":
+            index += 1
+            let .Some(next) = values.get(index) else:
+                return .Err("--uncovered needs a value")
+            uncovered = .Some(next)
+        else if value == "--json":
+            json = true
+        else if value == "--compiler":
+            compiler = true
+        else if value.starts_with("--"):
+            return .Err("unknown option $value")
+        else:
+            positional = true
+        index += 1
+    if positional:
+        return .Err("coverage takes no arguments")
+    .Ok((json, compiler, uncovered))
+
 fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
+    if values.get(0) == .Some("coverage"):
+        let (json, compiler, uncovered) = match coverage_options(values.slice(1, values.len())):
+            .Ok(found) => found
+            .Err(message) =>
+                eprintln("$message\n$USAGE")
+                return .Ok(ExitCode(2))
+        result := load_coverage!(root, compiler)?
+        if json:
+            print(encode_pretty(result) + "\n")
+        else:
+            match coverage_report(result, uncovered):
+                .Ok(text) => print(text)
+                .Err(error) =>
+                    eprintln("$error\n$USAGE")
+                    return .Ok(ExitCode(2))
+        return .Ok(ExitCode(0))
     if values.get(0) == .Some("refs"):
         let json = false
         let dead = false
@@ -205,6 +248,19 @@ pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
             ExitCode(1)
 
 tests:
+    it("coverage command options preserve last values and error precedence"):
+        assert_equal(
+            coverage_options(["--json", "--compiler", "--uncovered", "01", "--uncovered", "02"]),
+            .Ok((true, true, .Some("02"))),
+        )
+        assert_equal(coverage_options(["--uncovered"]), .Err("--uncovered needs a value"))
+        assert_equal(
+            coverage_options(["--uncovered", "--json"]),
+            .Ok((false, false, .Some("--json"))),
+        )
+        assert_equal(coverage_options(["extra", "--bad"]), .Err("unknown option --bad"))
+        assert_equal(coverage_options(["extra"]), .Err("coverage takes no arguments"))
+
     it("counts command options preserve last values and error precedence"):
         assert_equal(
             count_options(["--by", "topic", "--by", "kind", "--json"]),

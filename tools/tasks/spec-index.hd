@@ -1,4 +1,4 @@
-# Transitional data adapter for the remaining TS coverage/rewrite commands.
+# Transitional data adapter for the remaining TS rewrite command.
 # The implementation lives only in HD; delete this task with its last caller.
 use pkg.doc_files.ToolError
 use pkg.spec_refs.{Patterns, build_index, rule_history, dead_citations, dead_json}

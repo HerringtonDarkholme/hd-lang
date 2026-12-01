@@ -1,6 +1,6 @@
-// Transitional wire adapter for the remaining coverage/rewrite commands.
+// Transitional wire adapter for the remaining rewrite command.
 // All citation scanning and git-history interpretation now live in tools/src/spec_refs.hd.
-// Delete this adapter when those final callers move to HD.
+// Delete this adapter when that final caller move to HD.
 import { execFileSync } from "node:child_process";
 import { resolve } from "node:path";
 import { allRules, type Corpus } from "./spec-corpus.ts";
@@ -63,11 +63,8 @@ function read(repo: string, input: string, ...args: string[]): unknown {
 function history(value: HistoryWire): RuleHistory {
   return { ids: new Set(value.ids), removedIn: new Map(value.removedIn) };
 }
-export function ruleHistory(repo: string, rev = "HEAD"): RuleHistory {
-  return history(read(repo, "", "history", rev) as HistoryWire);
-}
 export function historicalIds(repo: string, rev = "HEAD"): Set<string> {
-  return new Set(ruleHistory(repo, rev).ids);
+  return new Set((read(repo, "", "history", rev) as HistoryWire).ids);
 }
 export function buildIndex(corpus: Corpus, repo: string): RefIndex {
   const live = Object.fromEntries(

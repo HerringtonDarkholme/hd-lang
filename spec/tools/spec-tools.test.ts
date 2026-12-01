@@ -7,8 +7,6 @@ import test from "node:test";
 
 import { knownCodes } from "./spec-prose.ts";
 import { loadCorpus, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
-import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { type Citation, type RefIndex, ruleHistory } from "./spec-hd-index.ts";
 import { failures, rewrite, rewriteSummary } from "./spec-rewrite.ts";
 import { run } from "./spec.ts";
 
@@ -213,88 +211,6 @@ test("rewrite reads batch 34 from git history", { skip: !hasCommit("42090f42") }
   assert.equal(failing.status, 1);
   assert.deepEqual((JSON.parse(failing.stdout) as { failed: string[] }).failed, ["lost-examples"]);
   assert.throws(() => run(["rewrite", "42090f42", "--fail-on", "nope"]), /unknown --fail-on kind/);
-});
-
-test("coverage counts rules cited by fixtures and cases.tsv, not by the README", () => {
-  const corpus = loadCorpus(SPEC_ROOT);
-  const rules = corpus.chapters.flatMap((chapter) =>
-    chapter.inventory.rules.map((rule) => ({ chapter: chapter.name, id: rule.id })),
-  );
-  const first = rules[0]!;
-  const second = rules[1]!;
-  assert.equal(first.chapter, second.chapter);
-  const cite = (file: string, id: string): Citation => ({
-    file,
-    line: 1,
-    id,
-    form: "id",
-    target: "",
-    area: file.startsWith("spec/conformance/") ? "fixtures" : "spec",
-    history: false,
-    text: id,
-  });
-  const index: RefIndex = {
-    live: new Map(),
-    history: ruleHistory(REPO_ROOT),
-    citations: [
-      cite("spec/conformance/runtime/valid/x.hd", first.id),
-      cite("spec/conformance/README.md", second.id),
-      cite("spec/lang/01-lexical-structure.md", second.id),
-    ],
-  };
-  const result = coverage(corpus, index);
-  assert.equal(result.cited, 1);
-  assert.equal(result.rules, rules.length);
-  const own = result.chapters.find((item) => item.chapter === first.chapter)!;
-  assert.equal(own.cited, 1);
-  assert.ok(!own.uncovered.includes(first.id));
-  assert.ok(own.uncovered.includes(second.id));
-  assert.ok(coverageReport(result).includes("total"));
-  assert.ok(coverageReport(result, first.chapter).includes(second.id));
-  assert.throws(() => coverageReport(result, "99-nothing"), /no chapter matches/);
-  assert.throws(() => run(["coverage", "--uncovered", "99-nothing"]), /no chapter matches/);
-});
-
-test("compiler coverage counts rules cited by passing new-compiler fixtures", () => {
-  const corpus = loadCorpus(SPEC_ROOT);
-  const rules = corpus.chapters.flatMap((chapter) =>
-    chapter.inventory.rules.map((rule) => ({ chapter: chapter.name, id: rule.id })),
-  );
-  const first = rules[0]!;
-  const second = rules.find((entry) => entry.chapter === first.chapter && entry.id !== first.id)!;
-  const cite = (file: string, id: string, text: string): Citation => ({
-    file,
-    line: 1,
-    id,
-    form: "id",
-    target: "",
-    area: "fixtures",
-    history: false,
-    text,
-  });
-  const index: RefIndex = {
-    live: new Map(),
-    history: ruleHistory(REPO_ROOT),
-    citations: [
-      cite("spec/conformance/parse/valid/pass.hd", first.id, first.id),
-      cite("spec/conformance/cases.tsv", second.id, `typing/valid/fail.hd\ttype\taccept`),
-    ],
-  };
-  const passes = compilerPasses(
-    "path\tphase\texpectation\tspecification\nparse/valid/pass.hd\tparse\taccept\tx\ntyping/valid/fail.hd\ttype\taccept\tx\n",
-    "case\trules\nbuild-ok\tx\n",
-    "path\tissue\tengine\treason\ntyping/valid/fail.hd\t#1\t\tunsupported\n",
-  );
-  assert.deepEqual([...passes].sort(), ["cli/build-ok", "parse/valid/pass.hd"]);
-  assert.throws(() => compilerPasses("", "", "path\texpected\n"), /header/);
-  const result = coverage(corpus, index, passes);
-  const own = result.chapters.find((chapter) => chapter.chapter === first.chapter)!;
-  assert.equal(own.cited, 2);
-  assert.equal(own.compiler, 1);
-  assert.ok(!own.compilerUncovered!.includes(first.id));
-  assert.ok(own.compilerUncovered!.includes(second.id));
-  assert.match(coverageReport(result), /Compiler share/);
-  assert.equal(result.compiler, 1);
 });
 
 test("the spec tools import only Node built-ins and spec/", async () => {
