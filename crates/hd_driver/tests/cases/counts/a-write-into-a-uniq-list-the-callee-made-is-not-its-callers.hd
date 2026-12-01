@@ -1,0 +1,46 @@
+# @dump: counts
+# @build: std release
+# expected: no count in `by_index`, `by_vector` or `by_push`. Each callee
+# writes only the room of a `UniqList` it made itself, which its caller
+# cannot reach, so the string `text` refers to cannot change during the
+# call and the caller lends it as it is (#2530). `into_a_parameter`
+# writes the room of a list its caller lends, so `through_a_parameter`
+# keeps its retain and release.
+use std.collections.UniqList
+use std.rt.{bytes_len, bytes_at}
+use std.simd.Simd
+
+fn index_write(text: string) -> usize:
+    size := bytes_len(text)
+    let mut out = UniqList::[u8]::filled(size, 0)
+    let index: usize = 0
+    while index < size:
+        out[index] = bytes_at(text, index)
+        index += 1
+    out.len()
+
+fn vector_write(text: string) -> usize:
+    let mut out = UniqList::[u8]::filled(16, 0)
+    Simd::[u8, 16]::load_str(text, 0).store(&mut out, 0)
+    out.len()
+
+fn push_write(text: string) -> usize:
+    let mut out = UniqList::[u8]::with_capacity(4)
+    out.push(bytes_at(text, 0))
+    out.len()
+
+fn into_a_parameter(out: &mut UniqList[u8], text: string) -> usize:
+    out[0] = bytes_at(text, 0)
+    out.len()
+
+fn by_index(text: &string) -> usize:
+    index_write(*text) + 1
+
+fn by_vector(text: &string) -> usize:
+    vector_write(*text) + 1
+
+fn by_push(text: &string) -> usize:
+    push_write(*text) + 1
+
+fn through_a_parameter(out: &mut UniqList[u8], text: &string) -> usize:
+    into_a_parameter(out, *text) + 1
