@@ -112,12 +112,17 @@ impl Em<'_, '_, '_> {
             VecOp::Const => {
                 let s = self.shape_of(t)?;
                 let size = s.lane_bytes() as usize;
-                let bytes: Vec<u8> = (args.iter())
-                    .flat_map(|&r| {
-                        let bits = self.b.consts[(r & !Ref::CONST_BIT) as usize].1;
-                        bits.to_le_bytes().into_iter().take(size)
-                    })
-                    .collect();
+                let mut bytes = Vec::with_capacity(args.len() * size);
+                for &r in &args {
+                    let (ty, mut bits) = self.b.consts[(r & !Ref::CONST_BIT) as usize];
+                    // An `f32` literal's constant holds its `f64` bits.
+                    if s.lane == Prim::F32
+                        && let Some(I::F32Const(v)) = self.scalar_ops(ty, bits)?.concat().first()
+                    {
+                        bits = u64::from(v.bits());
+                    }
+                    bytes.extend(bits.to_le_bytes().into_iter().take(size));
+                }
                 for piece in bytes.chunks(16) {
                     self.f.op(konst(piece));
                 }

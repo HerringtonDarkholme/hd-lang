@@ -801,6 +801,23 @@ pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
     }
 }
 
+/// The known scalar value of each instruction of `body`, exact integer
+/// arithmetic folded too: the build-time constants of a list literal
+/// (`std-simd.from-list.constant`). `None` where unknown, a step that
+/// would panic in a debug build included. Cost: [`Values`], O(n).
+#[must_use]
+pub fn known_scalars(body: &Body) -> Vec<Option<u64>> {
+    let values = Values::compute_with(body, &[], &|_| None, true, None, &mut || {});
+    values
+        .val
+        .into_iter()
+        .map(|v| match v? {
+            Value::Scalar(bits) => Some(bits),
+            Value::Variant(_) => None,
+        })
+        .collect()
+}
+
 /// The item's parameter locals, excluding parameters of nested functions.
 fn params(body: &Body) -> Vec<usize> {
     let mut nested = vec![false; body.local_ty.len()];
