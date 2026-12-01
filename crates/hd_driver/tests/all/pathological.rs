@@ -6134,3 +6134,35 @@ fn const_inference_inputs_are_scanned_once_at_width_thousand_depth_twenty() {
         }
     });
 }
+
+// SIMD stage 4 (docs/future-work/SIMD.md, Cost): `simd_legalize` adds
+// a fixed count of instructions per vector operation, `P * P` piece
+// swizzles for `swizzle_dyn`: the body's count grows by the same amount
+// with each operation.
+#[test]
+fn simd_legalize_adds_a_fixed_count_per_vector_operation() {
+    on_test_stack(|| {
+        let goal = Goal::Program {
+            entry: "main".into(),
+        };
+        let ops = "    x = x.swizzle_dyn(m)\n    total = total + x.reduce_min()\n";
+        let build = |n: usize| {
+            let source =
+                include_str!("simd_legalize_scale.hd").replace("    # ops\n", &ops.repeat(n));
+            let (out, work) = hd_layout::work::count_simd_inserts(|| compile(&source, &goal));
+            assert!(!out.diags.has_errors(), "{n}: {}", out.render());
+            work
+        };
+        let (one, ten, forty) = (build(1), build(10), build(40));
+        let per = (forty - ten) / 30;
+        eprintln!("simd_legalize: {one}, {ten}, {forty} instructions for 1, 10, 40 pairs");
+        assert_eq!(forty - ten, 30 * per, "linear in the operations");
+        assert_eq!(ten - one, 9 * per, "linear in the operations");
+        // 4 pieces: 16 piece swizzles of a few instructions each, and the
+        // reduction's 3 piece steps and 3 lane steps.
+        assert!(
+            per > 16 && per <= 16 * 12 + 64,
+            "{per} instructions per pair of operations"
+        );
+    });
+}

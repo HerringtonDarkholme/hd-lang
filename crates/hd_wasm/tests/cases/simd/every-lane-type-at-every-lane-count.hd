@@ -1,0 +1,25 @@
+# @dump: wat
+# @build: release
+# SIMD stage 4: one probe at each of the 56 integer shapes, `N` from 1 to
+# 64 for each lane type: a `+`, an unsigned or signed `<` and the
+# bitmask. Below 16 bytes the vector is one `v128` whose dead lanes the
+# bitmask clears (`i64.and`); at 16 bytes each operation is one
+# instruction; past it each repeats per piece and the bitmasks shift to
+# their places. `u64` lanes compare with their sign bits flipped.
+use std.simd.{IntLane, Simd}
+
+fn probe[T < IntLane, N < const usize](a: Simd[T, N], b: Simd[T, N]) -> u64:
+    (a + b).simd_lt(b).to_bitmask()
+
+fn each[T < IntLane](a: T, b: T) -> u64:
+    let bits = probe(Simd::[T, 1]::splat(a), Simd::splat(b))
+    bits = bits ^ probe(Simd::[T, 2]::splat(a), Simd::splat(b))
+    bits = bits ^ probe(Simd::[T, 4]::splat(a), Simd::splat(b))
+    bits = bits ^ probe(Simd::[T, 8]::splat(a), Simd::splat(b))
+    bits = bits ^ probe(Simd::[T, 16]::splat(a), Simd::splat(b))
+    bits = bits ^ probe(Simd::[T, 32]::splat(a), Simd::splat(b))
+    bits ^ probe(Simd::[T, 64]::splat(a), Simd::splat(b))
+
+fn all() -> u64:
+    let bits = each::[u8](1, 2) ^ each::[i8](1, 2) ^ each::[u16](1, 2) ^ each::[i16](1, 2)
+    bits ^ each::[u32](1, 2) ^ each::[i32](1, 2) ^ each::[u64](1, 2) ^ each::[i64](1, 2)

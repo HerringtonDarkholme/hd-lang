@@ -1,0 +1,18 @@
+# @dump: stdout
+# @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
+# SIMD stage 4: a vector narrower than 16 bytes is one `v128` whose lanes
+# past its own are dead (types.simd.layout). A load fills them with zero,
+# so each divisor below holds zeros in its padded lanes. SIMD128 has no
+# integer division, and the legalizer divides each live lane alone, so a
+# dead lane never divides, never panics and never shows; `MIN / -1` wraps.
+use std.collections.UniqList
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    values := UniqList::[i32]::from_list([84, -9, -2147483648, 7])
+    divisors := UniqList::[i32]::from_list([2, 3, -1, -1])
+    a := Simd::[i32, 2]::load(&values, 0) / Simd::[i32, 2]::load(&divisors, 0)
+    b := Simd::[i32, 2]::load(&values, 2) / Simd::[i32, 2]::load(&divisors, 2)
+    bytes := UniqList::[u8]::from_list([200, 9, 30])
+    c := Simd::[u8, 1]::load(&bytes, 0) / Simd::[u8, 1]::load(&bytes, 1)
+    println("${a.lane(0)} ${a.lane(1)} ${b.lane(0)} ${b.lane(1)} ${c.lane(0)}")

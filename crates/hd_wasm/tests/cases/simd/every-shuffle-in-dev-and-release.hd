@@ -1,0 +1,43 @@
+# @dump: wat
+# @build: dev | release
+# SIMD stage 4: every shuffle, in an unoptimized build too. `reverse` and
+# `interleave` are `i8x16.shuffle` with indices made from `N`, one or two
+# per piece; `lookup16` is `i8x16.swizzle`; `swizzle_dyn` is the swizzle
+# of each source piece by the indices less its first lane, `or`-ed, an
+# index past a narrower vector's lanes raised past 15 first; `shuffle_dyn`
+# is hd over two of them and a select.
+use std.simd.{Simd, lookup16}
+
+fn turned(
+    a: Simd[u16, 8],
+    b: Simd[u8, 4],
+    c: Simd[u32, 16],
+) -> (Simd[u16, 8], Simd[u8, 4], Simd[u32, 16]):
+    (a.reverse(), b.reverse(), c.reverse())
+
+fn zipped(
+    a: Simd[u8, 16],
+    b: Simd[u8, 16],
+    c: Simd[u16, 2],
+    d: Simd[u16, 2],
+) -> ((Simd[u8, 16], Simd[u8, 16]), (Simd[u16, 2], Simd[u16, 2])):
+    (a.interleave(b), c.interleave(d))
+
+fn wide_zip(a: Simd[u64, 4], b: Simd[u64, 4]) -> (Simd[u64, 4], Simd[u64, 4]):
+    a.interleave(b)
+
+fn looked(table: Simd[u8, 16], at: Simd[u8, 32]) -> Simd[u8, 32]:
+    lookup16(table, at)
+
+fn swizzled(
+    a: Simd[u8, 16],
+    b: Simd[u8, 4],
+    c: Simd[u8, 32],
+    at: Simd[u8, 16],
+    short: Simd[u8, 4],
+    long: Simd[u8, 32],
+) -> (Simd[u8, 16], Simd[u8, 4], Simd[u8, 32]):
+    (a.swizzle_dyn(at), b.swizzle_dyn(short), c.swizzle_dyn(long))
+
+fn shuffled(a: Simd[u16, 8], b: Simd[u16, 8], at: Simd[u8, 8]) -> Simd[u16, 8]:
+    a.shuffle_dyn(b, at)
