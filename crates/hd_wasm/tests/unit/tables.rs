@@ -25,6 +25,7 @@ mod tests {
                 Val::F64 => I::F64Const(wasm_encoder::Ieee64::new(
                     [(-0.0f64).to_bits(), 1.5f64.to_bits(), 0x7ff8_0000_0000_1234][case],
                 )),
+                Val::V128 => I::V128Const(0, 0),
             };
             f.get(0);
             f.op(I::I32Eqz);

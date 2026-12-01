@@ -5101,12 +5101,7 @@ pub(crate) fn ref_take(f: &mut Func, at: u32, value: &RefLayout) -> Vec<u32> {
         f.op(leaf.load(0));
         f.set(*l);
         f.get(at);
-        f.op(match leaf.val {
-            Val::I32 => Instruction::I32Const(0),
-            Val::I64 => Instruction::I64Const(0),
-            Val::F32 => Instruction::F32Const(0.0.into()),
-            Val::F64 => Instruction::F64Const(0.0.into()),
-        });
+        f.op(Instruction::zero(leaf.val));
         f.op(leaf.store(0));
     }
     ls

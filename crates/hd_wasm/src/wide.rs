@@ -101,6 +101,17 @@ pub fn lower(
         }
     }
     let mut any = sig.iter().any(Option::is_some);
+    // gap: #875: a vector takes 16 bytes, past an 8-byte slot.
+    if sig
+        .iter()
+        .flatten()
+        .any(|(p, r)| p.iter().chain(r).any(|v| *v == Val::V128))
+    {
+        return Err(NotImplemented::new(
+            Stage::Link,
+            "a `std.simd` vector in a wide signature",
+        ));
+    }
     for f in funcs.iter_mut().flatten() {
         if wide(&f.params, &f.results) {
             callee(f)?;
@@ -134,6 +145,13 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
     }
     if f.raw.is_some() {
         return Err(bug("a raw body needing wide local storage"));
+    }
+    // gap: #875: a vector takes 16 bytes, past an 8-byte slot.
+    if f.locals.contains(&Val::V128) {
+        return Err(NotImplemented::new(
+            Stage::Link,
+            "a `std.simd` vector in a body past the local bound",
+        ));
     }
     let np = u32::try_from(f.params.len()).expect("params");
     let locals = f.locals.clone();
@@ -343,22 +361,12 @@ fn bug(what: &str) -> NotImplemented {
     NotImplemented::bug(Stage::Link, format!("the linear backend has {what}"))
 }
 
-const fn load(v: Val, at: u64) -> I {
-    match v {
-        Val::I32 => I::I32Load(mem(HEAP, at, 2)),
-        Val::I64 => I::I64Load(mem(HEAP, at, 3)),
-        Val::F32 => I::F32Load(mem(HEAP, at, 2)),
-        Val::F64 => I::F64Load(mem(HEAP, at, 3)),
-    }
+fn load(v: Val, at: u64) -> I {
+    I::load(v, mem(HEAP, at, v.bytes().trailing_zeros()))
 }
 
-const fn store(v: Val, at: u64) -> I {
-    match v {
-        Val::I32 => I::I32Store(mem(HEAP, at, 2)),
-        Val::I64 => I::I64Store(mem(HEAP, at, 3)),
-        Val::F32 => I::F32Store(mem(HEAP, at, 2)),
-        Val::F64 => I::F64Store(mem(HEAP, at, 3)),
-    }
+fn store(v: Val, at: u64) -> I {
+    I::store(v, mem(HEAP, at, v.bytes().trailing_zeros()))
 }
 
 fn slot(k: usize) -> u64 {
@@ -369,8 +377,8 @@ fn slot(k: usize) -> u64 {
 /// takes afresh: the `k`th of each type it needs.
 #[derive(Default)]
 struct Scratch {
-    by: [Vec<u32>; 4],
-    used: [usize; 4],
+    by: [Vec<u32>; 5],
+    used: [usize; 5],
 }
 
 impl Scratch {

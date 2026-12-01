@@ -245,12 +245,7 @@ pub(crate) fn lower(f: &mut Func, mut allocate: impl FnMut(&[u8], u32) -> u32) -
                     2
                 },
             );
-            f.op(match ty {
-                Val::I32 => I::I32Load(load),
-                Val::I64 => I::I64Load(load),
-                Val::F32 => I::F32Load(load),
-                Val::F64 => I::F64Load(load),
-            });
+            f.op(I::load(ty, load));
             if let Some(local) = local {
                 f.set(local);
             }

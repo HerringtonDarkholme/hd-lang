@@ -51,6 +51,8 @@ pub enum Val {
     I64,
     F32,
     F64,
+    /// A Wasm `v128`: up to 16 bytes of a `std.simd` vector's lanes.
+    V128,
 }
 
 impl Val {
@@ -61,6 +63,17 @@ impl Val {
             Self::I64 => 1,
             Self::F32 => 2,
             Self::F64 => 3,
+            Self::V128 => 4,
+        }
+    }
+
+    /// Its size in memory.
+    #[must_use]
+    pub const fn bytes(self) -> u32 {
+        match self {
+            Self::I32 | Self::F32 => 4,
+            Self::I64 | Self::F64 => 8,
+            Self::V128 => 16,
         }
     }
 }
@@ -359,24 +372,22 @@ impl VectorShape {
 
     /// The memory form: lane `i` at byte `i * size_of(T)`, little-endian,
     /// with no padding; aligned to the smaller of the size and 16, so no
-    /// list of vectors pads past 16 bytes. Its leaves are its bytes as
-    /// 8-byte words, or one narrower word below 8 bytes: every leaf walk
-    /// moves a vector whole, and a vector past [`INDIRECT`] words lives
-    /// by address as a record of as many values does.
+    /// list of vectors pads past 16 bytes. Its leaves are its register
+    /// form's pieces: a `v128` per 16 bytes, or one `v128` holding the
+    /// bytes of a narrower vector, whose lanes past them are dead. A
+    /// vector past [`INDIRECT`] pieces lives by address.
     #[must_use]
     pub fn mem(self) -> Mem {
         let size = self.lane_bytes() * self.lanes;
-        let word = size.min(8);
-        let val = if word == 8 { Val::I64 } else { Val::I32 };
-        let bytes = u8::try_from(word).unwrap_or(8);
+        let piece = size.min(16);
         Mem {
             size,
-            align: size.min(16),
-            leaves: (0..size / word)
+            align: piece,
+            leaves: (0..size / piece)
                 .map(|k| Leaf {
-                    offset: k * word,
-                    val,
-                    bytes,
+                    offset: k * piece,
+                    val: Val::V128,
+                    bytes: u8::try_from(piece).unwrap_or(16),
                     signed: false,
                 })
                 .collect(),
@@ -2166,14 +2177,14 @@ mod tests {
     }
 
     #[test]
-    fn a_vector_is_its_bytes_as_words_aligned_at_most_16() {
+    fn a_vector_is_its_bytes_as_v128_pieces_aligned_at_most_16() {
         for (lane, lanes, mask, size, align, words) in [
             (Prim::U8, 1, false, 1, 1, 1),
             (Prim::U8, 4, false, 4, 4, 1),
             (Prim::U32, 2, false, 8, 8, 1),
-            (Prim::U8, 16, false, 16, 16, 2),
-            (Prim::I64, 4, true, 32, 16, 4),
-            (Prim::U64, 64, false, 512, 16, 64),
+            (Prim::U8, 16, false, 16, 16, 1),
+            (Prim::I64, 4, true, 32, 16, 2),
+            (Prim::U64, 64, false, 512, 16, 32),
         ] {
             let m = VectorShape { lane, lanes, mask }.mem();
             assert_eq!(
@@ -2182,7 +2193,8 @@ mod tests {
                 "{lane:?} x {lanes}"
             );
             let covered: u32 = m.leaves.iter().map(|l| u32::from(l.bytes)).sum();
-            assert_eq!(covered, size, "the words cover every byte once");
+            assert_eq!(covered, size, "the pieces cover every byte once");
+            assert!(m.leaves.iter().all(|l| l.val == Val::V128));
             assert!(m.leaves.iter().all(|l| l.offset % u32::from(l.bytes) == 0));
         }
     }
@@ -2569,8 +2581,8 @@ mod tests {
     #[test]
     fn scalar_class_indices_keep_float_classes_distinct() {
         assert_eq!(
-            [Val::I32, Val::I64, Val::F32, Val::F64].map(Val::index),
-            [0, 1, 2, 3]
+            [Val::I32, Val::I64, Val::F32, Val::F64, Val::V128].map(Val::index),
+            [0, 1, 2, 3, 4]
         );
     }
 

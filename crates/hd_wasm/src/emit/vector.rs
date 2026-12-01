@@ -1,40 +1,629 @@
-//! `std.simd`'s one vector operation with no reference body, a constant
-//! vector (docs/future-work/SIMD.md), in its memory form: lane `i` at byte
-//! `i * size_of(T)`, little-endian, as 8-byte words (one narrower word
-//! below 8 bytes). Every other `VecOp` is a call of its reference body by
-//! then (`hd_driver`'s `simd_reference_calls`). SIMD stage 4 replaces this
-//! with `v128.const`. Cost: one constant per word.
+//! `std.simd` vectors in SIMD128 (docs/future-work/SIMD.md): each
+//! operation `hd_layout::simd_legalize` left is one table row, the same
+//! instructions on each 16-byte register piece of its vector (its leaves,
+//! `Repr::Vector`), or a fixed sequence on one piece. The backend decides
+//! nothing: a dead lane never shows because the legalizer made every
+//! result that could read one exact. Cost: per operation, its pieces'
+//! instructions, at most 32 pieces.
 
 use hd_base::{NotImplemented, Stage, StageResult};
-use hd_tir::ir::{Ref, VecOp};
+use hd_layout::{Val, VectorShape};
+use hd_tir::ir::{PrimOp, Ref, VecOp};
+use hd_types::{Prim, Ty, TyData};
+use wasm_encoder::BlockType;
 
 use super::Em;
-use crate::op::Op as I;
+use crate::module::{HEAP, mem};
+use crate::op::{Op as I, simd};
+
+fn bug(what: &str) -> NotImplemented {
+    NotImplemented::bug(
+        Stage::Emit,
+        format!("a vector operation with no SIMD128 row: {what}"),
+    )
+}
+
+/// The lane width's index: 0 to 3 for 8 to 64 bits.
+fn width(s: VectorShape) -> usize {
+    match s.lane_bytes() {
+        1 => 0,
+        2 => 1,
+        4 => 2,
+        _ => 3,
+    }
+}
+
+/// `width` as an opcode offset.
+fn step(s: VectorShape) -> u32 {
+    s.lane_bytes().trailing_zeros()
+}
+
+fn float(s: VectorShape) -> bool {
+    matches!(s.lane, Prim::F32 | Prim::F64)
+}
+
+/// The 16 bytes of `bytes` (zero past them) as `v128.const`.
+fn konst(bytes: &[u8]) -> I {
+    let mut word = [0u8; 16];
+    word[..bytes.len().min(16)].copy_from_slice(&bytes[..bytes.len().min(16)]);
+    let half = |k: usize| u64::from_le_bytes(std::array::from_fn(|b| word[k + b]));
+    I::V128Const(half(0), half(8))
+}
+
+/// `i8x16.shuffle` of byte indices `pick` (0 to 31: the first operand's
+/// bytes, then the second's).
+fn shuffle(pick: impl Fn(u32) -> u32) -> I {
+    let bytes: Vec<u8> = (0..16)
+        .map(|b| u8::try_from(pick(b) & 31).unwrap_or(0))
+        .collect();
+    match konst(&bytes) {
+        I::V128Const(lo, hi) => I::I8x16Shuffle(lo, hi),
+        other => other,
+    }
+}
 
 impl Em<'_, '_, '_> {
+    fn shape_of(&self, t: Ty) -> StageResult<VectorShape> {
+        hd_layout::vector_shape(self.pool(), self.env(), t)
+            .unwrap_or_else(|| Err(bug("a vector of no vector type")))
+    }
+
+    /// The constant index `r`, if it is one.
+    fn index_const(&self, r: u32) -> Option<u32> {
+        (r & Ref::CONST_BIT != 0)
+            .then(|| self.b.consts[(r & !Ref::CONST_BIT) as usize].1)
+            .and_then(|bits| u32::try_from(bits).ok())
+    }
+
     /// `Vector` instruction `i` of operation word `op` on operand record
     /// `rec`.
     pub(super) fn vector(&mut self, i: u32, op: u32, rec: u32) -> StageResult<()> {
-        let bug = |what| NotImplemented::bug(Stage::Emit, what);
-        // ruled out: `simd_reference_calls` makes every other operation
-        // its reference body's call before a backend reads the body.
-        if VecOp::from_u32(op) != Some(VecOp::Const) {
-            return Err(bug("a `std.simd` operation with a reference body"));
-        }
-        let s = hd_layout::vector_shape(self.pool(), self.env(), self.ty(i))
-            .unwrap_or_else(|| Err(bug("a vector of no vector type")))?;
-        let width = s.lane_bytes() * 8;
-        let bytes = (s.lanes * s.lane_bytes()).min(8);
-        for lanes in self.rec(rec).chunks((bytes / s.lane_bytes()) as usize) {
-            let word = lanes.iter().rev().fold(0, |w, &r| {
-                let bits = self.b.consts[(r & !Ref::CONST_BIT) as usize].1;
-                w << width | bits & (u64::MAX >> (64 - width))
-            });
-            self.f.op(I::I64Const(word.cast_signed()));
-            if bytes < 8 {
+        let op = VecOp::from_u32(op).ok_or_else(|| bug("an unknown operation"))?;
+        let args = self.rec(rec);
+        let t = self.ty(i);
+        let arg = |k: usize| args.get(k).copied().ok_or_else(|| bug("a missing operand"));
+        let at = self.ty_of(arg(0).unwrap_or(hd_tir::ir::NONE));
+        match op {
+            VecOp::Const => {
+                let s = self.shape_of(t)?;
+                let size = s.lane_bytes() as usize;
+                let bytes: Vec<u8> = (args.iter())
+                    .flat_map(|&r| {
+                        let bits = self.b.consts[(r & !Ref::CONST_BIT) as usize].1;
+                        bits.to_le_bytes().into_iter().take(size)
+                    })
+                    .collect();
+                for piece in bytes.chunks(16) {
+                    self.f.op(konst(piece));
+                }
+            }
+            VecOp::Splat | VecOp::MaskSplat => {
+                let s = self.shape_of(t)?;
+                for _ in 0..s.pieces().0 {
+                    self.comp(arg(0)?, 0)?;
+                    if op == VecOp::MaskSplat {
+                        self.mask_lane(s);
+                    }
+                    let code = if float(s) {
+                        0x13 + u32::from(s.lane == Prim::F64)
+                    } else {
+                        simd::SPLAT + step(s)
+                    };
+                    self.f.op(I::Simd(code, 0));
+                }
+            }
+            VecOp::Bitcast | VecOp::Join => {
+                for &r in &args {
+                    for k in 0..self.vals(self.ty_of(r))?.len() {
+                        self.comp(r, k)?;
+                    }
+                }
+            }
+            VecOp::Piece => {
+                let k = self
+                    .index_const(arg(1)?)
+                    .ok_or_else(|| bug("a piece of no constant"))?;
+                self.comp(arg(0)?, k as usize)?;
+            }
+            VecOp::Lane | VecOp::Test => return self.lane(i, op, arg(0)?, arg(1)?, at),
+            VecOp::WithLane => return self.with_lane(i, arg(0)?, arg(1)?, arg(2)?, t),
+            VecOp::Load | VecOp::LoadStr | VecOp::Store => return self.vector_memory(i, op, &args),
+            VecOp::Lookup16 | VecOp::SwizzleDyn => {
+                let (s, table) = (self.shape_of(t)?, op == VecOp::Lookup16);
+                for k in 0..s.pieces().0 as usize {
+                    self.comp(arg(0)?, if table { 0 } else { k })?;
+                    self.comp(arg(1)?, k)?;
+                    self.f.op(I::Simd(simd::SWIZZLE, 0));
+                }
+            }
+            VecOp::Reverse => {
+                let s = self.shape_of(t)?;
+                let (n, size) = (s.lanes.min(s.pieces().1), s.lane_bytes());
+                self.comp(arg(0)?, 0)?;
+                self.comp(arg(0)?, 0)?;
+                self.f.op(shuffle(|b| {
+                    (n - 1).saturating_sub(b / size) * size + b % size
+                }));
+            }
+            VecOp::Interleave => {
+                let s = self.shape_of(at)?;
+                let (n, size) = (s.lanes.min(s.pieces().1), s.lane_bytes());
+                for base in [0, n] {
+                    self.comp(arg(0)?, 0)?;
+                    self.comp(arg(1)?, 0)?;
+                    // Lane `j` of the zip's 2N lanes from `base`: the
+                    // first vector's lane `pos / 2` when `pos` is even.
+                    self.f.op(shuffle(|b| {
+                        let pos = base + b / size;
+                        16 * (pos % 2) + (pos / 2) * size + b % size
+                    }));
+                }
+            }
+            VecOp::Any | VecOp::All | VecOp::ToBitmask => {
+                let s = self.shape_of(at)?;
+                self.comp(arg(0)?, 0)?;
+                let w = width(s);
+                self.f.op(I::Simd(
+                    match op {
+                        VecOp::Any => simd::ANY_TRUE,
+                        VecOp::All => simd::ALL_TRUE[w],
+                        _ => simd::BITMASK[w],
+                    },
+                    0,
+                ));
+                if op == VecOp::ToBitmask {
+                    self.f.op(I::I64ExtendI32U);
+                }
+            }
+            VecOp::Count => {
+                self.comp(arg(0)?, 0)?;
+                self.f.op(I::I64Popcnt);
                 self.f.op(I::I32WrapI64);
+            }
+            VecOp::FirstSet => return self.first_set(i, arg(0)?, t),
+            VecOp::FirstN => {
+                let s = self.shape_of(t)?;
+                let (p, k) = s.pieces();
+                // `min(count, N)` fits every lane type as a signed lane.
+                let c = self.f.local(Val::I32);
+                self.comp(arg(0)?, 0)?;
+                self.f.set(c);
+                self.f.get(c);
+                self.f.u32(s.lanes);
+                self.f.get(c);
+                self.f.u32(s.lanes);
+                self.f.op(I::I32LtU);
+                self.f.op(I::Select);
+                self.f.set(c);
+                for piece in 0..p {
+                    self.f.get(c);
+                    self.splat_lane(s);
+                    self.f.op(Self::iota(s, piece * k));
+                    self.compare(PrimOp::Gt, s, true)?;
+                }
+            }
+            VecOp::CastMask => {
+                let (from, to) = (self.shape_of(at)?, self.shape_of(t)?);
+                for j in 0..to.pieces().0 {
+                    self.cast_piece(arg(0)?, from, width(to), j)?;
+                }
+            }
+            VecOp::SumPairs => {
+                let s = self.shape_of(at)?;
+                self.comp(arg(0)?, 0)?;
+                self.f.op(I::Simd(simd::EXTADD_PAIRWISE_U[width(s)], 0));
+            }
+            VecOp::Widen => {
+                for code in [0x89, 0x8a] {
+                    self.comp(arg(0)?, 0)?;
+                    self.f.op(I::Simd(code, 0));
+                }
+            }
+            VecOp::DotPairs => {
+                self.comp(arg(0)?, 0)?;
+                self.comp(arg(1)?, 0)?;
+                self.f.op(I::Simd(simd::DOT_I16X8_S, 0));
+            }
+            VecOp::ReduceSum | VecOp::ReduceMin | VecOp::ReduceMax | VecOp::SetLanes => {
+                // ruled out: `simd_legalize` rewrites each of these.
+                return Err(bug(op.key()));
             }
         }
         self.store(i)
+    }
+
+    /// The bool on the stack as a mask lane of `s`: 0 or all ones.
+    fn mask_lane(&mut self, s: VectorShape) {
+        if s.lane_bytes() == 8 {
+            self.f.op(I::I64ExtendI32U);
+            self.f.op(I::I64Const(-1));
+            self.f.op(I::I64Mul);
+        } else {
+            self.f.op(I::I32Const(-1));
+            self.f.op(I::I32Mul);
+        }
+    }
+
+    /// The `i32` lane index on the stack, splatted to `s`'s lanes.
+    fn splat_lane(&mut self, s: VectorShape) {
+        if s.lane_bytes() == 8 {
+            self.f.op(I::I64ExtendI32U);
+        }
+        self.f.op(I::Simd(simd::SPLAT + step(s), 0));
+    }
+
+    /// The lane indices `from, from + 1, ...` in `s`'s lanes.
+    fn iota(s: VectorShape, from: u32) -> I {
+        let size = s.lane_bytes() as usize;
+        let bytes: Vec<u8> = (0..16 / size)
+            .flat_map(|l| {
+                (u64::from(from) + l as u64)
+                    .to_le_bytes()
+                    .into_iter()
+                    .take(size)
+            })
+            .collect();
+        konst(&bytes)
+    }
+
+    /// The lane-wise compare `op` of two pieces of `s` on the stack.
+    fn compare(&mut self, op: PrimOp, s: VectorShape, signed: bool) -> StageResult<()> {
+        let w = width(s);
+        let code = if w == 3 {
+            let at = match (op, signed) {
+                (PrimOp::Eq, _) => 0,
+                (PrimOp::Ne, _) => 1,
+                (PrimOp::Lt, true) => 2,
+                (PrimOp::Gt, true) => 3,
+                (PrimOp::Le, true) => 4,
+                (PrimOp::Ge, true) => 5,
+                // ruled out: `simd_legalize` flips an unsigned one's sign bits.
+                _ => return Err(bug("an unsigned 64-bit compare")),
+            };
+            simd::I64_EQ + at
+        } else {
+            let at = match op {
+                PrimOp::Eq => 0,
+                PrimOp::Ne => 1,
+                PrimOp::Lt => 2,
+                PrimOp::Gt => 4,
+                PrimOp::Le => 6,
+                _ => 8,
+            };
+            let base = [simd::I8_EQ, simd::I16_EQ, simd::I32_EQ][w];
+            base + at + u32::from(!signed && at > 1)
+        };
+        self.f.op(I::Simd(code, 0));
+        Ok(())
+    }
+
+    /// Lane-wise `Prim` instruction `i` on vector operands: per piece.
+    pub(super) fn vector_prim(&mut self, i: u32, op: PrimOp, ops: &[u32]) -> StageResult<()> {
+        let x = ops
+            .first()
+            .copied()
+            .ok_or_else(|| bug("a missing operand"))?;
+        let s = self.shape_of(self.ty_of(x))?;
+        let w = width(s);
+        let signed = matches!(s.lane, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
+        for k in 0..s.pieces().0 as usize {
+            for &r in ops {
+                let scalar =
+                    hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(r)).is_none();
+                self.comp(r, if scalar { 0 } else { k })?;
+            }
+            let code = match op {
+                PrimOp::Add if float(s) => [0xe4, 0xf0][w - 2],
+                PrimOp::Add => simd::ADD[w],
+                PrimOp::Sub => simd::SUB[w],
+                PrimOp::Mul => simd::MUL[w].ok_or_else(|| bug("an 8-bit multiply"))?,
+                PrimOp::BitAnd => simd::AND,
+                PrimOp::BitOr => simd::OR,
+                PrimOp::BitXor => simd::XOR,
+                PrimOp::Not => simd::NOT,
+                PrimOp::Neg => simd::NEG[w],
+                PrimOp::Shl => simd::SHL[w],
+                PrimOp::Shr if signed => simd::SHR_S[w],
+                PrimOp::Shr => simd::SHR_U[w],
+                PrimOp::Eq | PrimOp::Ne | PrimOp::Lt | PrimOp::Le | PrimOp::Gt | PrimOp::Ge => {
+                    self.compare(op, s, signed)?;
+                    continue;
+                }
+                _ => return Err(bug("a lane-wise operator")),
+            };
+            self.f.op(I::Simd(code, 0));
+        }
+        self.store(i)
+    }
+
+    /// `lane` (`test`) `index` of vector `v` of type `t`: a bounds check
+    /// unless the index is a constant below `N`, then the lane's extract,
+    /// or a byte swizzle per piece that brings it to lane 0.
+    fn lane(&mut self, i: u32, op: VecOp, v: u32, index: u32, t: Ty) -> StageResult<()> {
+        let s = self.shape_of(t)?;
+        let (p, k) = s.pieces();
+        let size = s.lane_bytes();
+        let fixed = self.index_const(index).filter(|&c| c < s.lanes);
+        let lane = if let Some(c) = fixed {
+            self.comp(v, (c / k) as usize)?;
+            c % k
+        } else {
+            let ix = self.lane_index(index, s.lanes)?;
+            for piece in 0..p {
+                self.comp(v, piece as usize)?;
+                // Byte `b` of the lane, from piece `piece`: past 15, zero.
+                self.f.get(ix);
+                self.f.u32(size.trailing_zeros());
+                self.f.op(I::I32Shl);
+                if p > 1 {
+                    let at = self.f.local(Val::I32);
+                    self.f.u32(16 * piece);
+                    self.f.op(I::I32Sub);
+                    self.f.set(at);
+                    // Past this piece: 128, which stays past 15 below.
+                    self.f.i32(128);
+                    self.f.get(at);
+                    self.f.get(at);
+                    self.f.u32(16);
+                    self.f.op(I::I32GeU);
+                    self.f.op(I::Select);
+                }
+                self.f.op(I::Simd(simd::SPLAT, 0));
+                let within: Vec<u8> = (0..16)
+                    .map(|b| u8::try_from(b % size).unwrap_or(0))
+                    .collect();
+                self.f.op(konst(&within));
+                self.f.op(I::Simd(simd::ADD[0], 0));
+                self.f.op(I::Simd(simd::SWIZZLE, 0));
+                if piece > 0 {
+                    self.f.op(I::Simd(simd::OR, 0));
+                }
+            }
+            0
+        };
+        if op == VecOp::Test {
+            // A mask lane is 0 or all ones: its low byte says which.
+            self.f.op(I::Simd(simd::I8_EXTRACT_U, lane * size));
+            self.f.i32(1);
+            self.f.op(I::I32And);
+        } else {
+            let signed = matches!(s.lane, Prim::I8 | Prim::I16);
+            let code = match s.lane {
+                Prim::F32 => 0x1f,
+                Prim::F64 => 0x21,
+                _ => match width(s) {
+                    0 => simd::I8_EXTRACT_U - u32::from(signed),
+                    1 => simd::I16_EXTRACT_U - u32::from(signed),
+                    2 => simd::I32_EXTRACT,
+                    _ => simd::I64_EXTRACT,
+                },
+            };
+            self.f.op(I::Simd(code, lane));
+        }
+        self.store(i)
+    }
+
+    /// A local holding index `r`, checked below `n` (`index-out-of-bounds`).
+    fn lane_index(&mut self, r: u32, n: u32) -> StageResult<u32> {
+        let ix = self.f.local(Val::I32);
+        self.comp(r, 0)?;
+        self.f.set(ix);
+        self.f.get(ix);
+        self.f.u32(n);
+        self.f.op(I::I32GeU);
+        self.f.op(I::If(BlockType::Empty));
+        self.panic("index-out-of-bounds: vector lane out of bounds");
+        self.f.op(I::End);
+        Ok(ix)
+    }
+
+    /// `with_lane(v, index, x)` of type `t`: `replace_lane` at a constant
+    /// index, else per piece a `bitselect` of `x` where the lane indices
+    /// equal `index`.
+    fn with_lane(&mut self, i: u32, v: u32, index: u32, x: u32, t: Ty) -> StageResult<()> {
+        let s = self.shape_of(t)?;
+        let (p, k) = s.pieces();
+        let w = width(s);
+        let push_x = |em: &mut Self| -> StageResult<()> {
+            em.comp(x, 0)?;
+            if s.mask {
+                em.mask_lane(s);
+            }
+            Ok(())
+        };
+        let replace = match s.lane {
+            Prim::F32 => 0x20,
+            Prim::F64 => 0x22,
+            _ => [
+                simd::I8_REPLACE,
+                simd::I16_REPLACE,
+                simd::I32_REPLACE,
+                simd::I64_REPLACE,
+            ][w],
+        };
+        if let Some(c) = self.index_const(index).filter(|&c| c < s.lanes) {
+            for piece in 0..p {
+                self.comp(v, piece as usize)?;
+                if piece == c / k {
+                    push_x(self)?;
+                    self.f.op(I::Simd(replace, c % k));
+                }
+            }
+            return self.store(i);
+        }
+        let ix = self.lane_index(index, s.lanes)?;
+        let splat = if float(s) {
+            0x13 + u32::from(w == 3)
+        } else {
+            simd::SPLAT + step(s)
+        };
+        for piece in 0..p {
+            push_x(self)?;
+            self.f.op(I::Simd(splat, 0));
+            self.comp(v, piece as usize)?;
+            self.f.op(Self::iota(s, piece * k));
+            self.f.get(ix);
+            self.splat_lane(s);
+            self.compare(PrimOp::Eq, s, true)?;
+            self.f.op(I::Simd(simd::BITSELECT, 0));
+        }
+        self.store(i)
+    }
+
+    /// `load`, `load_str` or `store`: the bounds check
+    /// `at <= len && N <= len - at`, then each piece at its offset.
+    fn vector_memory(&mut self, i: u32, op: VecOp, args: &[u32]) -> StageResult<()> {
+        let store = op == VecOp::Store;
+        let (list, at) = if store {
+            (args[1], args[2])
+        } else {
+            (args[0], args[1])
+        };
+        let vt = if store {
+            self.ty_of(args[0])
+        } else {
+            self.ty(i)
+        };
+        let s = self.shape_of(vt)?;
+        let (base, len) = (self.f.local(Val::I32), self.f.local(Val::I32));
+        if op == VecOp::LoadStr {
+            self.comp(list, 0)?;
+            self.f.set(base);
+            self.comp(list, 1)?;
+            self.f.set(len);
+        } else {
+            let (data, count) = self.uniq_offsets(self.ty_of(list))?;
+            for (local, off) in [(base, data), (len, count)] {
+                self.comp(list, 0)?;
+                self.f.op(I::I32Load(mem(HEAP, u64::from(off), 2)));
+                self.f.set(local);
+            }
+        }
+        let ix = self.f.local(Val::I32);
+        self.comp(at, 0)?;
+        self.f.set(ix);
+        self.f.get(ix);
+        self.f.get(len);
+        self.f.op(I::I32GtU);
+        self.f.u32(s.lanes);
+        self.f.get(len);
+        self.f.get(ix);
+        self.f.op(I::I32Sub);
+        self.f.op(I::I32GtU);
+        self.f.op(I::I32Or);
+        self.f.op(I::If(BlockType::Empty));
+        self.panic("index-out-of-bounds: vector load or store out of bounds");
+        self.f.op(I::End);
+        self.f.get(base);
+        self.f.get(ix);
+        self.f.u32(s.lane_bytes().trailing_zeros());
+        self.f.op(I::I32Shl);
+        self.f.op(I::I32Add);
+        self.f.set(base);
+        let leaves = s.mem().leaves;
+        for (k, leaf) in leaves.iter().enumerate() {
+            self.f.get(base);
+            let m = mem(HEAP, u64::from(leaf.offset), 0);
+            if store {
+                self.comp(args[0], k)?;
+                self.f.op(I::SimdMem(simd::v128_store(leaf.bytes), m));
+            } else {
+                self.f.op(I::SimdMem(simd::v128_load(leaf.bytes), m));
+            }
+        }
+        if store { Ok(()) } else { self.store(i) }
+    }
+
+    /// The offsets of a `UniqList`'s element address and length, from the
+    /// reference type `t` to it: its `buffer.ptr` and its `len`.
+    fn uniq_offsets(&self, t: Ty) -> StageResult<(u32, u32)> {
+        let TyData::Ref { inner, .. } = self.pool().get(t) else {
+            return Err(bug("a vector memory operation on no reference"));
+        };
+        let record = |t: Ty| -> StageResult<(Box<[u32]>, Ty)> {
+            let l = hd_layout::layout(self.pool(), self.env(), t)?;
+            let hd_layout::layouts::Fields::Record { offsets, .. } = &l.fields else {
+                return Err(bug("a `UniqList` of no fields"));
+            };
+            Ok((offsets.clone(), t))
+        };
+        let (list, _) = record(inner)?;
+        let TyData::Adt(id, targs) = self.pool().get(inner) else {
+            return Err(bug("a `UniqList` of no fields"));
+        };
+        let buffer = hd_mono::layout::product_fields(self.pool(), self.env(), id, targs)
+            .first()
+            .copied()
+            .ok_or_else(|| bug("a `UniqList` of no buffer"))?;
+        let (buf, _) = record(buffer)?;
+        Ok((list[0] + buf[0], list[1]))
+    }
+
+    /// `first_set` of the `u64` bitmask `bits`: `None` when it is zero,
+    /// else `Some(ctz)`.
+    fn first_set(&mut self, i: u32, bits: u32, t: Ty) -> StageResult<()> {
+        let at = self.f.local(Val::I32);
+        let none = (self.variant_tys(t).iter())
+            .position(Vec::is_empty)
+            .ok_or_else(|| bug("an option of no `None`"))?;
+        self.comp(bits, 0)?;
+        self.f.op(I::I64Ctz);
+        self.f.op(I::I32WrapI64);
+        self.f.set(at);
+        self.comp(bits, 0)?;
+        self.f.op(I::I64Eqz);
+        self.f.op(I::If(BlockType::Empty));
+        self.variant(i, u32::try_from(none).unwrap_or(0), &[], true)?;
+        self.f.op(I::Else);
+        let some = super::value::Src::Locals(vec![at]);
+        self.variant(i, u32::from(none == 0), &[some], true)?;
+        self.f.op(I::End);
+        Ok(())
+    }
+
+    /// Piece `j` of a `cast_mask` to lane width `to` of mask `m`, shape
+    /// `from`: each step twice as wide takes a sign-extended half; each
+    /// step half as wide packs two pieces (exact, lanes are 0 or -1).
+    fn cast_piece(&mut self, m: u32, from: VectorShape, to: usize, j: u32) -> StageResult<()> {
+        let w = width(from);
+        let pieces = from.pieces().0;
+        if to >= w {
+            // Lanes `j * K'` on, inside source piece `q`.
+            let lanes = 16 >> to;
+            let (q, mut off) = ((j * lanes) / (16 >> w), (j * lanes) % (16 >> w));
+            self.comp(m, q.min(pieces - 1) as usize)?;
+            for x in w..to {
+                let half = (16 >> x) / 2;
+                let high = off >= half;
+                off -= if high { half } else { 0 };
+                self.f
+                    .op(I::Simd(simd::EXTEND_LOW_S[x] + u32::from(high), 0));
+            }
+            return Ok(());
+        }
+        // Two pieces of the next wider width per piece.
+        self.narrow_piece(m, from, to, j)
+    }
+
+    fn narrow_piece(&mut self, m: u32, from: VectorShape, x: usize, j: u32) -> StageResult<()> {
+        let w = width(from);
+        for half in 0..2 {
+            let k = 2 * j + half;
+            if x + 1 == w {
+                if k < from.pieces().0 {
+                    self.comp(m, k as usize)?;
+                } else {
+                    self.f.op(I::V128Const(0, 0));
+                }
+            } else {
+                self.narrow_piece(m, from, x + 1, k)?;
+            }
+        }
+        self.f.op(match x {
+            0 | 1 => I::Simd(simd::NARROW_S[x], 0),
+            // 64 to 32 bits: the low half of each lane, a shuffle.
+            _ => shuffle(|b| (b / 4) * 8 + b % 4),
+        });
+        Ok(())
     }
 }

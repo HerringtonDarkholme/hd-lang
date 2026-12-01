@@ -283,6 +283,7 @@ fn store_op(l: Leaf, offset: u64) -> I {
         (Val::I64, _) => I::I64Store(m),
         (Val::F32, _) => I::F32Store(m),
         (Val::F64, _) => I::F64Store(m),
+        (Val::V128, bytes) => I::SimdMem(crate::op::simd::v128_store(bytes), m),
     }
 }
 

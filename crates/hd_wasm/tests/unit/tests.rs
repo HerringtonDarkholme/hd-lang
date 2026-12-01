@@ -1534,10 +1534,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
     let leaves = vals
         .iter()
         .map(|&val| {
-            let bytes: u8 = match val {
-                Val::I32 | Val::F32 => 4,
-                Val::I64 | Val::F64 => 8,
-            };
+            let bytes = u8::try_from(val.bytes()).unwrap_or(8);
             let align = u32::from(bytes);
             offset = offset.div_ceil(align) * align;
             let leaf = hd_wasm::testing::layout::Leaf {

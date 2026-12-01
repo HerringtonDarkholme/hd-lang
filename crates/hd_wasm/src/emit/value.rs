@@ -120,12 +120,7 @@ impl Em<'_, '_, '_> {
 
     /// Pushes a zero of `v`.
     pub(super) fn zero(&mut self, v: Val) {
-        self.f.op(match v {
-            Val::I32 => I::I32Const(0),
-            Val::I64 => I::I64Const(0),
-            Val::F32 => I::F32Const(wasm_encoder::Ieee32::new(0)),
-            Val::F64 => I::F64Const(wasm_encoder::Ieee64::new(0)),
-        });
+        self.f.op(I::zero(v));
     }
 
     /// Pushes value `k` of a source.

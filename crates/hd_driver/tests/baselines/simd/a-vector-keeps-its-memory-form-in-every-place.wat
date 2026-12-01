@@ -3,8 +3,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 129))
-  (func $second (param $items i32) (result i64 i64) (local $t2 i64) (local $t1 i64) (local $t0 i32)
-    ;; 43 |     items[1]
+  (func $second (param $items i32) (result v128) (local $t1 v128) (local $t0 i32)
+    ;; 42 |     items[1]
     block
       local.get $items
       i32.load $heap
@@ -26,13 +26,9 @@
       i32.add
       local.set $items
       local.get $items
-      i64.load $heap offset=16
-      local.get $items
-      i64.load $heap offset=24
+      v128.load $heap offset=16
       local.set $t1
-      local.set $t2
     end
-    local.get $t2
     local.get $t1
   )
 )
@@ -40,8 +36,8 @@
 (module
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $second (param $items i32) (result i64 i64)
-    ;; 43 |     items[1]
+  (func $second (param $items i32) (result v128)
+    ;; 42 |     items[1]
     local.get $items
     i32.load $heap
     local.set $items
@@ -56,9 +52,6 @@
     local.get $items
     i32.const 16
     i32.add
-    local.tee $items
-    i64.load $heap offset=16
-    local.get $items
-    i64.load $heap offset=24
+    v128.load $heap offset=16
   )
 )

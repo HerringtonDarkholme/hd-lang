@@ -1990,6 +1990,13 @@ impl Em<'_, '_, '_> {
                 vec![vec![I::F32Const(value.into())]]
             }
             Some(Val::F64) => vec![vec![I::F64Const(wasm_encoder::Ieee64::new(bits))]],
+            // ruled out: a vector constant is a `Vector` instruction.
+            Some(Val::V128) => {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a vector scalar",
+                ));
+            }
         })
     }
 
@@ -4701,6 +4708,11 @@ impl Em<'_, '_, '_> {
         // The checker writes a `PrimOp` word.
         let op = PrimOp::from_u32(op).expect("an operator");
         let ops = self.rec(rec);
+        if let Some(&x) = ops.first()
+            && hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(x)).is_some()
+        {
+            return self.vector_prim(i, op, &ops);
+        }
         self.prim_value(op, &ops, self.ty(i))?;
         self.store(i)
     }
@@ -4907,6 +4919,13 @@ impl Em<'_, '_, '_> {
             | (Val::I64, Val::I64)
             | (Val::F32, Val::F32)
             | (Val::F64, Val::F64) => {}
+            // ruled out: a vector's cast is lane-wise, never a scalar's.
+            (Val::V128, _) | (_, Val::V128) => {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a scalar cast of a vector",
+                ));
+            }
         }
         // An integer cast keeps the target's low bits (`types.cast.wrap`).
         if !tfloat && !float {

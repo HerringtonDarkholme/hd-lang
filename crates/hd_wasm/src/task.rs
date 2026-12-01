@@ -124,40 +124,20 @@ pub fn host_frame_capacity(values: usize) -> u32 {
 
 /// The size of a `v` in memory.
 fn size_of(v: Val) -> u32 {
-    match v {
-        Val::I32 | Val::F32 => 4,
-        Val::I64 | Val::F64 => 8,
-    }
+    v.bytes()
 }
 
 fn store(v: Val, at: u32) -> Instruction {
-    let at = u64::from(at);
-    match v {
-        Val::I32 => Instruction::I32Store(mem(HEAP, at, 2)),
-        Val::I64 => Instruction::I64Store(mem(HEAP, at, 3)),
-        Val::F32 => Instruction::F32Store(mem(HEAP, at, 2)),
-        Val::F64 => Instruction::F64Store(mem(HEAP, at, 3)),
-    }
+    Instruction::store(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
 }
 
 fn load(v: Val, at: u32) -> Instruction {
-    let at = u64::from(at);
-    match v {
-        Val::I32 => Instruction::I32Load(mem(HEAP, at, 2)),
-        Val::I64 => Instruction::I64Load(mem(HEAP, at, 3)),
-        Val::F32 => Instruction::F32Load(mem(HEAP, at, 2)),
-        Val::F64 => Instruction::F64Load(mem(HEAP, at, 3)),
-    }
+    Instruction::load(v, mem(HEAP, u64::from(at), v.bytes().trailing_zeros()))
 }
 
 /// Pushes the zero of `v`.
 pub fn zero(f: &mut Func, v: Val) {
-    f.op(match v {
-        Val::I32 => Instruction::I32Const(0),
-        Val::I64 => Instruction::I64Const(0),
-        Val::F32 => Instruction::F32Const(0.0.into()),
-        Val::F64 => Instruction::F64Const(0.0.into()),
-    });
+    f.op(Instruction::zero(v));
 }
 
 /// Sets bits `bits` in the flags of the task in local `t`.
