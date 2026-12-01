@@ -16,7 +16,7 @@ implementation APIs, so they serve any implementation.
 | `tools/src/spec_compare.hd` | indexed example matching and changed-rule text similarity |
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
 | `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
-| `rule-inventory.ts` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
+| `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
 | `generate-pointer-loan-matrix.ts` | the checked-in pointer-loan runtime matrix of #1323 (reference kind, path, lifetime, alias action); regenerate without arguments, or verify with `--check` |
 | `fuzz/` | the implementation-neutral fuzzer ([README](fuzz/README.md)) |
 | `spec-tools.test.ts` | remaining TS import-boundary and diagnostic-registry tests |

@@ -60,6 +60,17 @@ impl Patterns:
             },
         )
 
+    pub fn named_codes(&self, text: string, known: Map[string, bool]) -> List[string]:
+        self.code.captures_all(text)
+            .map(fn(found): group(*found, 1))
+            .filter(fn(code): known.contains_key(*code))
+
+    pub fn error_codes(&self, text: string) -> List[string]:
+        self.error_code.captures_all(text).map(fn(found): group(*found, 1))
+
+    pub fn is_error(&self, text: string) -> bool:
+        self.error.is_match(text)
+
 pub fn tier(name: string) -> string:
     if name.starts_with("std/"): "std" else if name.starts_with("cli/"): "cli" else: "language"
 
@@ -74,22 +85,20 @@ pub fn chapter(
     let mut codes: Map[string, bool] = {}
     for block in parsed.blocks:
         if block.kind == .Code:
-            for found in patterns.error_code.captures_all(block.text):
-                codes[group(found, 1)] = true
+            for code in patterns.error_codes(block.text):
+                codes[code] = true
             examples.push(
                 Example {
                     index: examples.len() + 1,
                     line: block.line,
                     info: block.info,
                     code: block.text,
-                    error: patterns.error.is_match(block.text),
+                    error: patterns.is_error(block.text),
                 },
             )
         else if block.kind != .Heading:
-            for found in patterns.code.captures_all(block.text):
-                code := group(found, 1)
-                if known.contains_key(code):
-                    codes[code] = true
+            for code in patterns.named_codes(block.text, known):
+                codes[code] = true
     Chapter { name, tier: tier(name), rules: parsed.rules, examples, codes }
 
 pub fn from_texts(

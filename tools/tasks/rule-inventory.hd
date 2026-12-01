@@ -1,0 +1,122 @@
+use pkg.doc_files.{ToolError, repository_root, invocation_directory}
+use pkg.rule_inventory.{Patterns, Inventory, inventory, diff}
+use pkg.rule_inventory_report.{report, diff_report}
+use pkg.spec_compare.Patterns as ComparePatterns
+use pkg.spec_style.Patterns as StylePatterns
+use pkg.spec_refs.{Patterns as RefPatterns, rule_history}
+use pkg.diagnostic_text.{Patterns as DiagnosticPatterns, codes}
+use std.cli.{Args, args}
+use std.console.{print, eprintln}
+use std.host.Env
+use std.fs.{FsRead, FsWrite, read_text, write_text, stat}
+use std.path.Path
+use std.process.{Command, Process, ExitCode}
+use std.encoding.json.encode_pretty
+
+USAGE := "usage: rule-inventory.ts [--json] [--out PATH] CHAPTER\n       rule-inventory.ts --diff [--all] [--json] [--out PATH] OLD NEW"
+
+struct Options:
+    json: bool
+    all: bool
+    diffing: bool
+    out: string?
+    paths: List[string]
+
+fn options(values: List[string]) -> Options?:
+    out_at := values.iter().position(fn(value): value == "--out")
+    out := out_at.and_then(fn(at): values.get(at + 1))
+    diffing := values.contains(&"--diff")
+    let mut paths: List[string] = []
+    for at in 0..values.len():
+        value := values[at]
+        if value == "--json" || value == "--diff" || value == "--all":
+            continue
+        if out_at.map(fn(index): at == index || at == index + 1).unwrap_or(false):
+            continue
+        paths.push(value)
+    if paths.len() != (if diffing: 2 else: 1) || (out_at.is_some() && out.unwrap_or("").is_empty()):
+        return .None
+    .Some(
+        Options {
+            json: values.contains(&"--json"),
+            all: values.contains(&"--all"),
+            diffing,
+            out,
+            paths,
+        },
+    )
+
+fn load!(
+    root: Path,
+    cwd: Path,
+    name: string,
+) -> Result[(string, string?), ToolError] $ FsRead + Process:
+    path := cwd.join(name)
+    if stat!(path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+        return .Ok((read_text!(path).map_err(fn(error): ToolError.Host("$error"))?, .None))
+    match name.find(":"):
+        .Some(at) if at > 0 =>
+            output := Command::new("git")
+                .args(["-C", string(root), "show", name])
+                .run!()
+                .map_err(fn(error): ToolError.Host("$error"))?
+            checked := output.ok().map_err(fn(error): ToolError.Host("$error"))?
+            .Ok((checked.stdout, .Some(name.slice(0, at))))
+        _ => .Err(.Host("cannot read $name"))
+
+fn run!(
+    values: List[string],
+) -> Result[ExitCode, ToolError] $ Env + FsRead + FsWrite + Process + Console:
+    let .Some(config) = options(values) else:
+        eprintln(USAGE)
+        return .Ok(ExitCode(2))
+    root := repository_root!()?
+    cwd := invocation_directory()
+    known := codes(
+        read_text!(root.join("spec/README.md")).map_err(fn(error): ToolError.Host("$error"))?,
+        read_text!(root.join("spec/lang/06-control-flow.md"))
+            .map_err(fn(error): ToolError.Host("$error"))?,
+        &DiagnosticPatterns::new()?,
+    )
+    patterns := Patterns::new()?
+    style := StylePatterns::new()?
+    let (source, revision) = load!(root, cwd, config.paths[0])?
+    old := inventory(config.paths[0], source, known, &patterns)
+    let ok = true
+    let text = ""
+    if config.diffing:
+        let (source, _) = load!(root, cwd, config.paths[1])?
+        next := inventory(config.paths[1], source, known, &patterns)
+        # cost: one shared history pass for all added IDs, independent of
+        # their count; replaces the original one Git pickaxe per added ID.
+        let earlier: Map[string, bool]? = match revision:
+            .Some(rev) => .Some(rule_history!(root, &RefPatterns::new()?, rev).ids)
+            .None => .None
+        result := diff(old, next, config.all, earlier, &ComparePatterns::new()?)
+        ok = result.ok
+        text = if config.json: encode_pretty(result) + "\n" else: diff_report(result, &style)
+    else:
+        text = if config.json: encode_pretty(old) + "\n" else: report(old, &style)
+    match config.out:
+        .Some(path) =>
+            write_text!(cwd.join(path), text).map_err(fn(error): ToolError.Host("$error"))?
+        .None => print(text)
+    .Ok(ExitCode(if ok: 0 else: 1))
+
+pub fn main!() -> ExitCode $ Args + Env + FsRead + FsWrite + Process + Console:
+    match run!(args()):
+        .Ok(code) => code
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+
+tests:
+    it("inventory CLI preserves legacy first out option and positional filtering"):
+        assert(options([]).is_none())
+        assert(options(["--out"]).is_none())
+        found := options(["--out", "out", "--json", "a"]).expect("options")
+        assert_equal(found.out, .Some("out"))
+        assert_equal(found.paths, ["a"])
+        assert(found.json)
+        assert(options(["--out", "out", "--out", "second", "a"]).is_none())
+        assert(options(["--diff", "a", "b", "--all"]).expect("options").all)

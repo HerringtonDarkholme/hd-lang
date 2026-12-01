@@ -103,7 +103,7 @@ the spec, and it adds exactly what the decision says, no more.
 7. **Diff the rule inventory** of each changed chapter against `main`:
 
    ```sh
-   node --experimental-strip-types spec/tools/rule-inventory.ts --diff --all \
+   bash scripts/hd-tools.sh rule-inventory --diff --all \
        main:spec/<chapter>.md spec/<chapter>.md --out /tmp/<chapter>-diff.md
    ```
 

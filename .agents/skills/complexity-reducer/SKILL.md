@@ -47,7 +47,7 @@ The owner's past cuts show the kind of result wanted:
 1. **Inventory.** List what the area defines: forms and spellings,
    markers and annotations, rules with their IDs, diagnostic codes, and
    concepts. For a chapter, start from
-   `node --experimental-strip-types spec/tools/rule-inventory.ts spec/<chapter>.md`,
+   `bash scripts/hd-tools.sh rule-inventory spec/<chapter>.md`,
    where `<chapter>` is `lang/<NN-name>`, `std/<module>`, or
    `cli/command-line`.
    Note which fixtures in `spec/conformance/` and which guide pages use each
