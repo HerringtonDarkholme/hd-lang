@@ -16,7 +16,7 @@ use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, TirSink, local_flags,
 };
-use hd_types::solver::{Answer, Evidence, Goal, TraitRef};
+use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
 use crate::body::{Ck, ExpectPosition, ProjectSite};
@@ -550,7 +550,9 @@ fn fn_bound_want(
     inst: &dyn Fn(Ty) -> Ty,
 ) -> Option<FnWant> {
     let pool = ck.pool();
-    let read_only = ck.fn_bound_read_only(&generic.bounds)?;
+    let Some(read_only) = ck.fn_bound_read_only(&generic.bounds) else {
+        return blanket_fn_want(ck, generic);
+    };
     let (bound, written) = generic
         .bounds
         .iter()
@@ -589,6 +591,86 @@ fn fn_bound_want(
         })),
         read_only,
         scoped: false,
+    })
+}
+
+/// The function type a parameter bounded by trait `Tr` gives an
+/// unannotated closure when `Tr`'s one impl that takes a function is a
+/// callable sealed blanket, `impl[F < FnMut(I) -> O] Tr for F`
+/// (`trait.target.sealed-blanket.closure`): that impl's bound, whose
+/// inputs, output and row fix `F`'s (#2496). None when another impl may
+/// take a function, as one for a function type or a second such blanket,
+/// or when the signature names an impl parameter. One head-index probe
+/// per bound, reading the trait's function and blanket buckets in its
+/// owners' tables: a blanket's target has no owner, so it sits in its
+/// trait's module (`trait.own.*`).
+fn blanket_fn_want(ck: &Ck, generic: &hd_resolve::Generic) -> Option<FnWant> {
+    let pool = ck.pool();
+    let known = &ck.cx.names.known;
+    let probe = pool.intern_ty(&TyData::Fn {
+        params: TyList::EMPTY,
+        result: Ty::VOID,
+        row: hd_types::RowId::EMPTY,
+        suspends: false,
+        inputs: Inputs::Fixed,
+        deps: hd_types::FnDeps::NONE,
+    });
+    generic.bounds.iter().find_map(|&b| {
+        let (tr, _) = pool.trait_value(b)?;
+        if tr == known.copy {
+            return None;
+        }
+        let mut reads = hd_types::lookup::UniverseReads::default();
+        let mut found = None;
+        for (r, t) in hd_types::solver::Impls::Owned(ck.cx.impls).candidates(
+            pool,
+            tr,
+            probe,
+            &[],
+            false,
+            &mut reads,
+        ) {
+            let r = r.row as usize;
+            let call = match pool.get(t.head_self[r]) {
+                TyData::Param(p) if p.owner == t.def[r] => t.plan[r].iter().find_map(|s| match s {
+                    PlanStep::Call { param, args, .. } if u16::from(*param) == p.index => {
+                        Some((p.index, *args))
+                    }
+                    _ => None,
+                }),
+                _ => return None,
+            };
+            let Some((param, args)) = call else { continue };
+            if found.is_some() {
+                return None;
+            }
+            let read_only = t.plan[r].iter().any(|s| {
+                matches!(s, PlanStep::Bound { param: q, trait_, .. }
+                    if u16::from(*q) == param && *trait_ == known.fn_trait)
+            });
+            found = Some((args, read_only));
+        }
+        let (args, read_only) = found?;
+        let [input, output, row] = *pool.list_items(args) else {
+            return None;
+        };
+        let TyData::Row(row) = pool.get(row) else {
+            return None;
+        };
+        let ty = pool.intern_ty(&TyData::Fn {
+            params: pool.list(&[input]),
+            result: output,
+            row,
+            suspends: false,
+            inputs: Inputs::Tuple,
+            deps: hd_types::FnDeps::NONE,
+        });
+        (!pool.has_param(ty)).then_some(FnWant {
+            generic: generic.name,
+            ty,
+            read_only,
+            scoped: false,
+        })
     })
 }
 
@@ -5726,7 +5808,7 @@ impl Ck<'_, '_> {
         ) {
             self.add_projection_clauses(t);
             let Some(i) = self.bound_clause(t, sym) else {
-                return Ok(None);
+                return self.blanket_method(t, sym);
             };
             let tr = self.env.clause_trait()[i];
             return Ok(self.method_index().method_of(tr, sym).map(|m| Hit::Trait {
@@ -5771,6 +5853,72 @@ impl Ck<'_, '_> {
         // The traits `trait_part` asks, one goal each.
         crate::work::scan_work(traits.len());
         self.trait_part(t, &traits)
+    }
+
+    /// A parameter's method `sym` from a sealed blanket, when no bound of
+    /// the parameter declares it: the parameter implements the blanket's
+    /// trait when it meets the blanket's bound
+    /// (`trait.target.sealed-blanket`), so each available trait with a
+    /// blanket row declaring `sym` is asked whether the parameter
+    /// implements it; two that hold are ambiguous.
+    /// Cost: one probe of the tables with blanket rows, and one goal per
+    /// trait found; a module with no blanket finds none.
+    fn blanket_method(&mut self, t: Ty, sym: Symbol) -> StageResult<Option<Hit>> {
+        if !matches!(self.pool().get(t), TyData::Param(_)) {
+            return Ok(None);
+        }
+        let codes = [Some(hd_types::solver::HeadKey::Param.code()), None, None];
+        let impls = hd_types::solver::Impls::Owned(self.cx.impls);
+        let names = |tr: DefId, f: &mut dyn FnMut(Symbol)| self.cx.trait_names(tr, f);
+        let mut found = Vec::new();
+        for at in impls.tables_at(codes) {
+            impls.traits_named(at, codes, sym, &names, &mut found);
+        }
+        if found.is_empty() {
+            return Ok(None);
+        }
+        let mut traits = self.declaring_among(found, sym);
+        traits.retain(|&(tr, _)| self.trait_available(tr));
+        let pool = self.pool();
+        let mut hits = Vec::new();
+        for (tr, method) in traits {
+            let n_args = self.cx.lookup.item(tr).map_or(0, |i| i.generics.len());
+            let args: Vec<Ty> = (0..n_args)
+                .map(|_| self.infer.fresh(pool, VarKind::General))
+                .collect();
+            let tref = TraitRef {
+                trait_: tr,
+                self_ty: t,
+                args: pool.list(&args),
+            };
+            if let Answer::Holds {
+                evidence, learned, ..
+            } = self.solve(tref)?
+            {
+                for (v, x) in learned {
+                    let _ = self.infer.unify(pool, pool.intern_ty(&TyData::Infer(v)), x);
+                }
+                let choice = self.choice_of(Some(&evidence));
+                hits.push(Hit::Trait {
+                    trait_: tr,
+                    method,
+                    args,
+                    choice,
+                });
+            }
+        }
+        Ok(match hits.len() {
+            0 => None,
+            1 => hits.pop(),
+            _ => Some(Hit::Ambiguous(
+                hits.iter()
+                    .filter_map(|h| match h {
+                        Hit::Trait { trait_, .. } => Some(*trait_),
+                        _ => None,
+                    })
+                    .collect(),
+            )),
+        })
     }
 
     /// The available traits declaring `sym` that a receiver of type `t`
