@@ -317,7 +317,7 @@ impl Lz<'_> {
         Ok(())
     }
 
-    /// A reduction as the halves tree (`std-simd.reduce.tree`): whole
+    /// A reduction as the halves tree (`std-simd.reduce`): whole
     /// pieces first, then the upper half of the live lanes onto the lower,
     /// by a byte shuffle; lane 0 is the result.
     fn reduce(&mut self, b: &mut Body, i: usize, v: u32, op: VecOp) -> StageResult<()> {
