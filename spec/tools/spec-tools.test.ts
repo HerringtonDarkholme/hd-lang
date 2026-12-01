@@ -8,14 +8,7 @@ import test from "node:test";
 import { knownCodes } from "./spec-prose.ts";
 import { loadCorpus, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import {
-  areaOf,
-  type Citation,
-  citationsIn,
-  deadCitations,
-  type RefIndex,
-  ruleHistory,
-} from "./spec-refs.ts";
+import { type Citation, type RefIndex, ruleHistory } from "./spec-hd-index.ts";
 import { failures, rewrite, rewriteSummary } from "./spec-rewrite.ts";
 import { run } from "./spec.ts";
 
@@ -71,115 +64,8 @@ xs.map(f)
 \`\`\`
 `;
 
-test("refs finds anchors and bare IDs in prose and comments, not code", () => {
-  const live = new Set(["data.embed.width"]);
-  const isRuleId = (id: string): boolean => live.has(id);
-  const markdown = [
-    "See [`data.embed.width`](08-data-and-enums.md#r-data.embed.width).",
-    "```text",
-    "data.embed.width",
-    "```",
-    "A record: `data.embed.width` (since retired).",
-  ].join("\n");
-  const found = citationsIn("website/guide/X.md", markdown, "guide", isRuleId);
-  assert.deepEqual(
-    found.map((item) => [item.line, item.form, item.target, item.history]),
-    [
-      [1, "anchor", "08-data-and-enums.md", false],
-      [5, "id", "", true],
-    ],
-  );
-  const source = [
-    "const x = data.embed.width; // see data.embed.width",
-    "/* spec/lang/08-data-and-enums.md#r-data.embed.width */",
-    'const url = "#r-data.embed.width";',
-  ].join("\n");
-  assert.deepEqual(
-    citationsIn("crates/x.rs", source, "crates", isRuleId).map((item) => [item.line, item.form]),
-    [
-      [1, "id"],
-      [2, "anchor"],
-    ],
-  );
-  const hd = "# (spec/lang/08-data-and-enums.md#r-data.embed.width)\nx := data.embed.width\n";
-  assert.equal(citationsIn("lib/std/x.hd", hd, "lib-std", isRuleId).length, 1);
-});
-
-test("refs reads retired IDs and the commit that removed each from git history", async () => {
-  const repo = await mkdtemp(join(tmpdir(), "spec-refs-"));
-  try {
-    const config = ["user.name=t", "user.email=t@example.com", "commit.gpgsign=false"];
-    const git = (...args: string[]): string =>
-      execFileSync("git", ["-C", repo, ...config.flatMap((item) => ["-c", item]), ...args], {
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "ignore"],
-      });
-    const chapter = join(repo, "spec", "lang", "01-lexical-structure.md");
-    await mkdir(join(repo, "spec", "lang"), { recursive: true });
-    git("init", "-q");
-    await writeFile(chapter, "1. r[lex.widget.old] Old.\n2. r[lex.widget.kept] Kept.\n");
-    git("add", ".");
-    git("commit", "-q", "-m", "Add widgets");
-    await writeFile(chapter, "1. r[lex.widget.kept] Kept, reworded.\n");
-    git("commit", "-q", "-am", "Retire the old widget");
-    const history = ruleHistory(repo);
-    assert.deepEqual([...history.ids].sort(), ["lex.widget.kept", "lex.widget.old"]);
-    assert.match(history.removedIn.get("lex.widget.old")!, /^[0-9a-f]+ "Retire the old widget"$/);
-    assert.ok(!history.removedIn.has("lex.widget.kept"), "a reworded rule is not removed");
-  } finally {
-    await rm(repo, { recursive: true, force: true });
-  }
-});
-
-test("refs --dead fails only gated areas and allows history", () => {
-  const cite = (file: string, id: string, history = false, target = ""): Citation => ({
-    file,
-    line: 1,
-    id,
-    form: target ? "anchor" : "id",
-    target,
-    area: areaOf(file)!,
-    history,
-    text: "",
-  });
-  const index: RefIndex = {
-    live: new Map([["lex.widget.one", "spec/lang/01-lexical-structure.md:5"]]),
-    history: {
-      ids: new Set(["lex.widget.old", "lex.gone.away"]),
-      removedIn: new Map([["lex.widget.old", 'abc1234 "Retire widgets"']]),
-    },
-    citations: [
-      cite("spec/lang/02-grammar.md", "lex.widget.one", false, "01-lexical-structure.md"),
-      cite("spec/lang/02-grammar.md", "lex.widget.one", false, "02-grammar.md"),
-      cite("website/guide/TOUR.md", "lex.widget.old"),
-      cite("spec/README.md", "lex.widget.old", true),
-      cite("src/x.ts", "lex.widget.old"),
-      cite("docs/future-work/X.md", "lex.gone.away"),
-    ],
-  };
-  const dead = deadCitations(index);
-  assert.deepEqual(
-    dead.map((item) => [item.file, item.failing, item.history]),
-    [
-      ["spec/lang/02-grammar.md", true, false],
-      ["website/guide/TOUR.md", true, false],
-      ["spec/README.md", false, true],
-      ["src/x.ts", false, false],
-      ["docs/future-work/X.md", false, false],
-    ],
-  );
-  assert.match(dead[0]!.reason, /rule is in spec\/lang\/01-lexical-structure.md/);
-  assert.match(dead[1]!.reason, /retired in commit abc1234 "Retire widgets"/);
-  assert.equal(dead[4]!.reason, "retired (in git history)");
-});
-
-test("the remaining spec CLI reports usage errors and rule references", () => {
+test("the remaining spec CLI reports usage errors", () => {
   assert.throws(() => run(["nope"]), /unknown command/);
-  const refs = run(["refs", "#r-data.embed.width"], { spec: SPEC_ROOT, repo: REPO_ROOT });
-  assert.match(
-    refs.stdout,
-    /^data\.embed\.width: defined at spec\/lang\/08-data-and-enums\.md:\d+/,
-  );
 });
 
 // A rewrite of LEXICAL: one rule retired, one added, one reworded, a code

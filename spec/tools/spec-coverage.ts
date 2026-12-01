@@ -2,7 +2,7 @@
 // covered when a fixture file, cases.tsv, or examples.tsv under
 // spec/conformance/ cites its ID. The conformance README does not count.
 import { allRules, type Corpus } from "./spec-corpus.ts";
-import type { RefIndex } from "./spec-refs.ts";
+import type { RefIndex } from "./spec-hd-index.ts";
 
 interface ChapterCoverage {
   readonly chapter: string;

@@ -1,0 +1,543 @@
+use pkg.doc_files.ToolError
+use pkg.spec_corpus.load
+use pkg.spec_rules.{ascii_word_byte, group, pattern}
+use std.encoding.Serialize
+use std.encoding.json.{Json, to_json}
+use std.fs.{EntryKind, FsRead, list_dir, read_text, stat}
+use std.path.Path
+use std.process.{Command, Process}
+use std.regex.Regex
+use std.text.r
+
+ID := r"[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+"
+AREAS := ["spec", "fixtures", "guide", "lib-std", "records", "crates"]
+
+@derive(Serialize)
+pub struct Citation:
+    pub file: string
+    pub line: usize
+    pub id: string
+    pub form: string
+    pub target: string
+    pub area: string
+    pub history: bool
+    pub text: string
+
+pub struct History:
+    pub ids: Map[string, bool] = {}
+    pub removed: Map[string, string] = {}
+
+pub struct Index:
+    pub live: Map[string, string] = {}
+    pub history: History = History {}
+    pub citations: List[Citation] = []
+
+pub struct Patterns:
+    anchor: Regex
+    bare: Regex
+    history: Regex
+    fence: Regex
+    comment: Regex
+    definition: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                anchor: pattern(r"(?:([A-Za-z0-9_./-]*\.md)?#)?r-(" + ID + ")")?,
+                bare: pattern(ID)?,
+                history: pattern(
+                    r"(?i)\b(?:retired|retires|retiring|since (?:moved|removed|replaced|renamed|revised)|withdrawn|formerly|former|previously|was removed|were removed|replaced by|renamed|reverses|reversed|becomes|became)\b",
+                )?,
+                fence: pattern(r"^\s*(`{3,}|~{3,})")?,
+                comment: pattern("(?:^|[^:\"'`\\\\])//(.*)\$")?,
+                definition: pattern(r"r\[(" + ID + r")\]")?,
+            },
+        )
+
+pub fn area_of(file: string) -> string?:
+    if file == "KNOWN_FAILURES.tsv":
+        return .Some("records")
+    for (prefix, area, extensions) in [
+        ("spec/conformance/", "fixtures", [".hd", ".tsv", ".md"]),
+        ("spec/", "spec", [".md"]),
+        ("website/guide/", "guide", [".md"]),
+        ("lib/std/", "lib-std", [".hd"]),
+        ("docs/", "records", [".md"]),
+        ("crates/", "crates", [".rs", ".md"]),
+    ]:
+        if file.starts_with(prefix):
+            return if extensions.any(fn(extension): file.ends_with(*extension)):
+                .Some(area)
+            else:
+                .None
+    .None
+
+fn citable_lines(file: string, text: string, patterns: &Patterns) -> List[string]:
+    let mut output: List[string] = []
+    let fence = ""
+    let block = false
+    for raw in text.split("\n"):
+        line := raw.strip_suffix("\r").unwrap_or(raw)
+        if file.ends_with(".md"):
+            marker := patterns.fence.captures(line).map(fn(found): group(found, 1)).unwrap_or("")
+            if fence.is_empty():
+                fence = marker
+                output.push(if marker.is_empty(): line else: "")
+            else:
+                if marker.starts_with(fence.slice(0, 1)) && marker.len() >= fence.len():
+                    fence = ""
+                output.push("")
+        else if file.ends_with(".hd"):
+            output.push(line.find("#").map(fn(at): line.slice(at, line.len())).unwrap_or(""))
+        else if file.ends_with(".rs") || file.ends_with(".ts"):
+            trimmed := line.trim()
+            if block:
+                block = !trimmed.contains("*/")
+                output.push(line)
+            else if trimmed.starts_with("/*"):
+                block = !trimmed.contains("*/")
+                output.push(line)
+            else:
+                output.push(
+                    patterns.comment.captures(line).map(fn(found): group(found, 1)).unwrap_or("")
+                )
+        else:
+            output.push(line)
+    output
+
+pub fn citations_in(
+    file: string,
+    text: string,
+    area: string,
+    known: Map[string, bool],
+    patterns: &Patterns,
+) -> List[Citation]:
+    lines := citable_lines(file, text, patterns)
+    let mut output: List[Citation] = []
+    # cost: each citable line is scanned once per fixed pattern. Anchor spans
+    # and bare matches advance together; no scan over earlier citations.
+    for index in 0..lines.len():
+        content := lines[index]
+        if content.is_empty() || !content.contains("."):
+            continue
+        first := output.len()
+        displayed := content.trim()
+        # String indexing already reads a UTF-8 byte; no list copy is needed.
+        bytes := content
+        let mut spans: List[(usize, usize)] = []
+        let mut anchored: Map[string, bool] = {}
+        for found in patterns.anchor.captures_all(content):
+            whole := found.get(0).expect("successful capture has group zero")
+            if whole.text.starts_with("r-") && whole.start > 0:
+                before := bytes[whole.start - 1]
+                if ascii_word_byte(before) || before == 35 || before == 45:
+                    continue
+            spans.push((whole.start, whole.end))
+            target := group(found, 1)
+            tail := content.slice(whole.end, content.len())
+            if target.is_empty() && (tail.starts_with("](") || tail.starts_with("`](")):
+                continue
+            id := group(found, 2)
+            anchored[id] = true
+            output.push(
+                Citation {
+                    file,
+                    line: index + 1,
+                    id,
+                    form: "anchor",
+                    target,
+                    area,
+                    history: false,
+                    text: displayed,
+                },
+            )
+        let cursor: usize = 0
+        # The whole bare match is the ID; no capture reconstruction is needed.
+        for whole in patterns.bare.find_all(content):
+            if whole.start > 0:
+                before := bytes[whole.start - 1]
+                if ascii_word_byte(before) || [35u8, 46, 47, 64, 36, 45].contains(&before):
+                    continue
+            if whole.end < bytes.len():
+                after := bytes[whole.end]
+                if ascii_word_byte(after) || after == 40 || after == 45:
+                    continue
+                if after == 46 && whole.end + 1 < bytes.len():
+                    next := bytes[whole.end + 1]
+                    if ascii_word_byte(next) || next == 42:
+                        continue
+            while cursor < spans.len() && spans[cursor]._1 <= whole.start:
+                cursor += 1
+            if cursor < spans.len() && spans[cursor]._0 <= whole.start:
+                continue
+            id := whole.text
+            if anchored.contains_key(id) || !known.contains_key(id):
+                continue
+            output.push(
+                Citation {
+                    file,
+                    line: index + 1,
+                    id,
+                    form: "id",
+                    target: "",
+                    area,
+                    history: false,
+                    text: displayed,
+                },
+            )
+        if output.len() > first:
+            start := if index == 0: 0 else: index - 1
+            end := if index + 2 > lines.len(): lines.len() else: index + 2
+            history := patterns.history.is_match(lines.slice(start, end).join(" "))
+            for at in first..output.len():
+                output[at].history = history
+    output
+
+pub fn parse_history(text: string, patterns: &Patterns) -> History:
+    let mut result = History {}
+    # cost: one pass over the selected chapter diff; sets are per commit.
+    # Newest-first insertion retains the original latest-removal semantics.
+    commits := text.split("\0")
+    for commit in commits.slice(1, commits.len()):
+        lines := commit.split("\n")
+        header := lines[0]
+        space := header.find(" ").unwrap_or(header.len())
+        label := (
+            header.slice(0, space)
+            + " \""
+            + header.slice(if space < header.len(): space + 1 else: space, header.len())
+            + "\""
+        )
+        let mut removed: Map[string, bool] = {}
+        let mut added: Map[string, bool] = {}
+        for line in lines:
+            if line.starts_with("---") || line.starts_with("+++"):
+                continue
+            if !line.starts_with("-") && !line.starts_with("+"):
+                continue
+            for found in patterns.definition.captures_all(line):
+                id := group(found, 1)
+                result.ids[id] = true
+                if line.starts_with("-"):
+                    removed[id] = true
+                else:
+                    added[id] = true
+        for (id, _) in removed:
+            if !added.contains_key(*id) && !result.removed.contains_key(*id):
+                result.removed[*id] = label
+    result
+
+pub fn rule_history!(root: Path, patterns: &Patterns, rev: string = "HEAD") -> History $ Process:
+    # cost: one git process and one diff stream for the requested revision.
+    output := Command::new("git")
+        .args(
+            [
+                "-C",
+                string(root),
+                "log",
+                rev,
+                "--format=%x00%h %s",
+                "-p",
+                "--no-ext-diff",
+                "-U0",
+                "--",
+                "spec/lang/[0-9][0-9]-*.md",
+                "spec/std/*.md",
+                "spec/cli/*.md",
+                "spec/[0-9][0-9]-*.md",
+                "spec/cli.md",
+            ],
+        )
+        .run!()
+    match output:
+        .Ok(found) if found.status == 0 => parse_history(found.stdout, patterns)
+        _ => History {}
+
+pub fn scanned_files!(root: Path) -> Result[List[string], ToolError] $ FsRead:
+    let mut todo = ["spec", "website/guide", "lib/std", "docs", "crates"]
+    let mut found: List[string] = []
+    if stat!(root.join("KNOWN_FAILURES.tsv")).unwrap_or(.None).is_some():
+        found.push("KNOWN_FAILURES.tsv")
+    # cost: each directory entry under the original fixed roots is visited
+    # once; explicit worklist avoids native recursion controlled by the tree.
+    while !todo.is_empty():
+        let .Some(directory) = todo.pop() else:
+            break
+        for entry in list_dir!(root.join(directory)).unwrap_or([]):
+            name := entry.path.file_name().unwrap_or("")
+            if name == "node_modules" || name.starts_with("."):
+                continue
+            file := "$directory/$name"
+            kind := if entry.kind == .Symlink:
+                stat!(entry.path).unwrap_or(.None).map(fn(target): target.kind).unwrap_or(.Symlink)
+            else:
+                entry.kind
+            if kind == .Directory:
+                todo.push(file)
+            else if kind == .File && area_of(file).is_some():
+                found.push(file)
+    found.sort()
+    .Ok(found)
+
+pub fn build_index!(
+    root: Path,
+    live: Map[string, string]? = .None,
+) -> Result[Index, ToolError] $ FsRead + Process:
+    patterns := Patterns::new()?
+    let mut index = Index { history: rule_history!(root, &patterns) }
+    let mut known = index.history.ids
+    match live:
+        .Some(values) => index.live = values
+        .None =>
+            for chapter in load!(root.join("spec"), {})?:
+                for rule in chapter.rules:
+                    index.live[rule.id] = "spec/${chapter.name}:${rule.line}"
+    for (id, _) in index.live:
+        known[*id] = true
+    for file in scanned_files!(root)?:
+        text := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
+        index.citations.extend(
+            citations_in(file, text, area_of(file).unwrap_or(""), known, &patterns),
+        )
+    .Ok(index)
+
+fn retired_label(index: &Index, id: string) -> string:
+    match index.history.removed.get(id):
+        .Some(commit) => return "retired in commit $commit"
+        .None => pass
+    if index.history.ids.contains_key(id):
+        return "retired (in git history)"
+    "never a rule ID in the chapters' history"
+
+pub struct DeadCitation:
+    pub citation: Citation
+    pub reason: string
+    pub failing: bool
+
+pub fn dead_json(dead: List[DeadCitation]) -> Json:
+    .Array(
+        dead.map(fn(found):
+            # ruled out: derived serialization of Citation always emits an object.
+            let .Object(fields) = to_json(found.citation) else:
+                return Json.Null
+            let mut object = fields
+            object.set("reason", .Text(found.reason))
+            object.set("failing", .Bool(found.failing))
+            Json.Object(object)
+        )
+    )
+
+pub fn dead_citations(index: &Index) -> List[DeadCitation]:
+    let mut output: List[DeadCitation] = []
+    for citation in index.citations:
+        let reason = ""
+        match index.live.get(citation.id):
+            .Some(home) =>
+                if citation.target.is_empty():
+                    continue
+                chapter := home.slice(5, home.rfind(":").unwrap_or(home.len()))
+                if Path(citation.target).file_name() == Path(chapter).file_name():
+                    continue
+                reason = "anchor names ${citation.target}, but the rule is in spec/$chapter"
+            .None => reason = retired_label(index, citation.id)
+        failing := (
+            ["spec", "fixtures", "guide", "lib-std"].contains(&citation.area)
+            && !citation.history
+        )
+        output.push(DeadCitation { citation, reason, failing })
+    output
+
+# Node's text output replaces a sliced lone surrogate with U+FFFD.
+fn excerpt(text: string) -> string:
+    let units: usize = 0
+    for (at, character) in text.char_indices():
+        size := if character.to_u32() > 65535: 2 else: 1
+        if units + size > 120:
+            return text.slice(0, at) + (if units < 120: "�" else: "")
+        units += size
+    text
+
+pub fn refs_report(index: &Index, id: string) -> string:
+    let mut output = [
+        match index.live.get(id):
+            .Some(home) => "$id: defined at $home"
+            .None => "$id: not in the current spec; ${retired_label(index, id)}"
+    ]
+    let mut areas: Map[string, usize] = {}
+    let total: usize = 0
+    for citation in index.citations:
+        if citation.id != id:
+            continue
+        total += 1
+        areas[citation.area] = areas.get(citation.area).unwrap_or(0) + 1
+        historical := if citation.history: ", history" else: ""
+        output.push(
+            "${citation.file}:${citation.line}: ${citation.area}, ${citation.form}$historical: ${excerpt(citation.text)}",
+        )
+    let mut shares: List[string] = []
+    for area in AREAS:
+        if areas.contains_key(area):
+            shares.push("$area ${areas[area]}")
+    suffix := if shares.is_empty(): "" else: " (${shares.join(", ")})"
+    output.push("$total citation${(if total == 1: "" else: "s")}$suffix")
+    output.join("\n") + "\n"
+
+pub fn dead_report(dead: List[DeadCitation], brief: bool, all: bool) -> string:
+    let mut output: List[string] = []
+    let mut counts: Map[string, usize] = {}
+    let mut totals: Map[string, usize] = {}
+    for found in dead:
+        citation := found.citation
+        kind := if found.failing: "failing" else if citation.history: "history" else: "warnings"
+        key := "$kind/${citation.area}"
+        counts[key] = counts.get(key).unwrap_or(0) + 1
+        totals[kind] = totals.get(kind).unwrap_or(0) + 1
+        if (citation.history && !all) || (brief && !found.failing):
+            continue
+        severity := if found.failing:
+            "error"
+        else if citation.history:
+            "allowed history"
+        else:
+            "warning"
+        output.push(
+            "${citation.file}:${citation.line}: $severity: dead ${citation.form} ${citation.id}: ${found.reason}",
+        )
+    for (kind, label) in [
+        ("failing", "failing"),
+        ("warnings", "warnings"),
+        ("history", "allowed as history"),
+    ]:
+        parts := AREAS.map(fn(area): "$area ${counts.get("$kind/$area").unwrap_or(0)}")
+        output.push("dead citations: ${totals.get(kind).unwrap_or(0)} $label (${parts.join(", ")})")
+    output.join("\n") + "\n"
+
+tests:
+    use std.process.{ProcessOutput, ScriptedProcess}
+
+    it("refs finds anchors and bare IDs in prose and comments, not code"):
+        patterns := Patterns::new().expect("citation patterns")
+        known := { "data.embed.width": true }
+        markdown := "See [`data.embed.width`](08-data-and-enums.md#r-data.embed.width).\r\n```text\r\ndata.embed.width\r\n```\r\nA record: `data.embed.width` (since retired)."
+        found := citations_in("website/guide/X.md", markdown, "guide", known, &patterns)
+        assert_equal(
+            found.map(fn(item): (item.line, item.form, item.target, item.history)),
+            [(1, "anchor", "08-data-and-enums.md", false), (5, "id", "", true)],
+        )
+        source := "const x = data.embed.width; // see data.embed.width\n/* spec/lang/08-data-and-enums.md#r-data.embed.width */\nconst url = \"#r-data.embed.width\";"
+        assert_equal(
+            citations_in("crates/x.rs", source, "crates", known, &patterns)
+                .map(fn(item): (item.line, item.form)),
+            [(1, "id"), (2, "anchor")],
+        )
+        hd := "# (spec/lang/08-data-and-enums.md#r-data.embed.width)\nx := data.embed.width\n"
+        assert_equal(citations_in("lib/std/x.hd", hd, "lib-std", known, &patterns).len(), 1)
+
+    it("refs preserves boundary, overlap, fence and neighbouring-history rules"):
+        patterns := Patterns::new().expect("citation patterns")
+        known := { "types.one": true, "types.two": true }
+        source := "r-types.one types.one types.two types.two\n~~~hd\nr-types.two\n~~~~ trailing text closes the legacy scanner\nr-types.one\nformerly\ntypes.two\n\nmodule.types.one @types.one types.one() types.one.* /types.one types.missing"
+        found := citations_in("spec/test.md", source, "spec", known, &patterns)
+        assert_equal(
+            found.map(fn(item): (item.line, item.id, item.form, item.history)),
+            [
+                (1, "types.one", "anchor", false),
+                (1, "types.two", "id", false),
+                (1, "types.two", "id", false),
+                (5, "types.one", "anchor", true),
+                (7, "types.two", "id", true),
+            ],
+        )
+        assert_equal(area_of("spec/conformance/x.ts"), .None)
+        assert_equal(area_of("spec/conformance/x.hd"), .Some("fixtures"))
+        assert_equal(area_of("spec/tools/note.md"), .Some("spec"))
+        assert_equal(area_of("KNOWN_FAILURES.tsv"), .Some("records"))
+        assert_equal(area_of("src/x.ts"), .None)
+
+    it("refs history keeps newest removals and ignores same-commit rewording"):
+        patterns := Patterns::new().expect("citation patterns")
+        log := "ignored preamble\0abc1234 Retire widgets\n--- a/spec/lang/01.md\n+++ b/spec/lang/01.md\n-1. r[lex.widget.old] Old.\n-2. r[lex.widget.kept] Kept.\n+1. r[lex.widget.kept] Reworded.\n\0def5678 Earlier removal\n-r[lex.widget.old] old\n+r[lex.widget.new] new\n"
+        history := parse_history(log, &patterns)
+        assert_equal(
+            history.ids.keys().collect::[List[string]]().sorted(),
+            ["lex.widget.kept", "lex.widget.new", "lex.widget.old"],
+        )
+        assert_equal(history.removed.get("lex.widget.old"), .Some("abc1234 \"Retire widgets\""))
+        assert(!history.removed.contains_key("lex.widget.kept"))
+        process := ScriptedProcess::new()
+        process.reply("git", .Ok(ProcessOutput { stdout: log }))
+        $.with(Process=process):
+            assert_equal(rule_history!(Path("repo"), &patterns, "BASE").removed, history.removed)
+        commands := process.received()
+        assert_equal(commands.len(), 1)
+        assert_equal(commands[0].args[3], "BASE")
+        process.reply("git", .Ok(ProcessOutput { status: +1 }))
+        $.with(Process=process):
+            assert(rule_history!(Path("repo"), &patterns).ids.is_empty())
+
+    it("refs dead reports distinguish errors, warnings, history and moved targets"):
+        let mut index = Index {
+            live: { "lex.widget.one": "spec/lang/01-lexical-structure.md:5" },
+            history: History {
+                ids: { "lex.gone.away": true },
+                removed: { "lex.widget.old": "abc1234 \"Retire widgets\"" },
+            },
+        }
+        for (file, id, history, target) in [
+            ("spec/lang/02-grammar.md", "lex.widget.one", false, "01-lexical-structure.md"),
+            ("spec/lang/02-grammar.md", "lex.widget.one", false, "02-grammar.md"),
+            ("website/guide/TOUR.md", "lex.widget.old", false, ""),
+            ("spec/README.md", "lex.widget.old", true, ""),
+            ("docs/note.md", "lex.gone.away", false, ""),
+            ("crates/file.rs", "lex.never.existed", false, ""),
+        ]:
+            index.citations.push(
+                Citation {
+                    file,
+                    line: 1,
+                    id,
+                    form: if target.is_empty(): "id" else: "anchor",
+                    target,
+                    area: area_of(file).unwrap_or("records"),
+                    history,
+                    text: "",
+                }
+            )
+        dead := dead_citations(&index)
+        assert_equal(dead.len(), 5)
+        assert(dead[0].reason.contains("rule is in spec/lang/01-lexical-structure.md"))
+        assert_equal(dead[1].reason, "retired in commit abc1234 \"Retire widgets\"")
+        assert_equal(dead[3].reason, "retired (in git history)")
+        assert_equal(dead[4].reason, "never a rule ID in the chapters' history")
+        assert_equal(dead.map(fn(found): found.failing), [true, true, false, false, false])
+        brief := dead_report(dead, true, false)
+        assert(
+            brief.contains(
+                "dead citations: 2 failing (spec 1, fixtures 0, guide 1, lib-std 0, records 0, crates 0)",
+            ),
+        )
+        assert(brief.contains("dead citations: 2 warnings"))
+        assert(brief.contains("dead citations: 1 allowed as history"))
+        assert(!brief.contains("allowed history: dead"))
+        assert(dead_report(dead, false, true).contains("allowed history: dead"))
+        assert_equal(
+            dead_json(dead)
+                .at(0)
+                .expect("first dead")
+                .get("file")
+                .and_then(fn(value): value.as_text()),
+            .Some("spec/lang/02-grammar.md"),
+        )
+        assert(refs_report(&index, "lex.widget.one").contains("2 citations (spec 2)"))
+        assert_equal(excerpt("a".repeat(119) + "🙂"), "a".repeat(119) + "�")
+        assert_equal(excerpt("a".repeat(118) + "🙂z"), "a".repeat(118) + "🙂")
+
+    it("refs scans growing citation lines without losing duplicates or anchor precedence"):
+        patterns := Patterns::new().expect("citation patterns")
+        known := { "types.one": true, "types.two": true }
+        for size in [100, 1000]:
+            source := "r-types.one types.one types.two ".repeat(size)
+            found := citations_in("spec/note.md", source, "spec", known, &patterns)
+            assert_equal(found.len(), size * 2)
+            assert_equal(found.filter(fn(item): item.form == "anchor").len(), size)

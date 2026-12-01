@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { buildIndex, deadCitations, deadReport, historicalIds, refsReport } from "./spec-refs.ts";
+import { buildIndex, historicalIds } from "./spec-hd-index.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
 
 const USAGE = `usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
@@ -99,33 +99,6 @@ export function run(
       } catch (error) {
         throw new UsageError((error as Error).message);
       }
-    },
-    refs: () => {
-      const options = parse(rest, ["--dead", "--brief", "--all", "--json"], []);
-      const dead = options.flags.has("--dead");
-      if (dead ? options.positional.length !== 0 : options.positional.length !== 1) {
-        throw new UsageError(dead ? "refs --dead takes no rule ID" : "refs needs one rule ID");
-      }
-      const index = buildIndex(loadCorpus(roots.spec), roots.repo);
-      if (dead) {
-        const found = deadCitations(index);
-        const stdout = options.flags.has("--json")
-          ? json(found)
-          : deadReport(found, {
-              brief: options.flags.has("--brief"),
-              all: options.flags.has("--all"),
-            });
-        return { status: found.some((citation) => citation.failing) ? 1 : 0, stdout };
-      }
-      const id = options.positional[0]!.replace(/^#?r-/, "");
-      const stdout = options.flags.has("--json")
-        ? json({
-            id,
-            defined: index.live.get(id) ?? null,
-            citations: index.citations.filter((item) => item.id === id),
-          })
-        : refsReport(index, id);
-      return { status: 0, stdout };
     },
     rewrite: () => {
       const options = parse(rest, ["--json"], ["--fail-on"]);
