@@ -254,12 +254,25 @@ pub fn rule_history!(root: Path, patterns: &Patterns, rev: string = "HEAD") -> H
         .Ok(found) if found.status == 0 => parse_history(found.stdout, patterns)
         _ => History {}
 
-pub fn scanned_files!(root: Path) -> Result[List[string], ToolError] $ FsRead:
-    let mut todo = ["spec", "website/guide", "lib/std", "docs", "crates"]
+pub fn scanned_files!(
+    root: Path,
+    roots: List[string] = [
+        "spec",
+        "website/guide",
+        "lib/std",
+        "docs",
+        "crates",
+        "KNOWN_FAILURES.tsv",
+    ],
+) -> Result[List[string], ToolError] $ FsRead:
+    let mut todo: List[string] = []
     let mut found: List[string] = []
-    if stat!(root.join("KNOWN_FAILURES.tsv")).unwrap_or(.None).is_some():
-        found.push("KNOWN_FAILURES.tsv")
-    # cost: each directory entry under the original fixed roots is visited
+    for name in roots:
+        match stat!(root.join(name)).unwrap_or(.None):
+            .Some(entry) if entry.kind == .Directory => todo.push(name)
+            .Some(entry) if entry.kind == .File && area_of(name).is_some() => found.push(name)
+            _ => pass
+    # cost: each directory entry under the requested roots is visited
     # once; explicit worklist avoids native recursion controlled by the tree.
     while !todo.is_empty():
         let .Some(directory) = todo.pop() else:

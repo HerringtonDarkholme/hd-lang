@@ -13,6 +13,7 @@ bash scripts/hd-tools.sh diagnostic-codes --check
 bash scripts/hd-tools.sh spec phase-audit --json
 bash scripts/hd-tools.sh spec counts --by kind
 bash scripts/hd-tools.sh spec refs data.embed.width
+bash scripts/hd-tools.sh spec coverage --compiler
 bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost

@@ -1,0 +1,374 @@
+use pkg.doc_files.ToolError
+use pkg.spec_corpus.{Chapter, load as load_corpus}
+use pkg.spec_refs.{Citation, Patterns, citations_in, scanned_files}
+use pkg.spec_table.table
+use std.encoding.{Serialize, skip_none}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+@derive(Serialize)
+pub struct ChapterCoverage:
+    pub chapter: string
+    pub tier: string
+    pub rules: usize
+    pub cited: usize
+    pub uncovered: List[string]
+    @skip_none()
+    pub compiler: usize? = .None
+    @skip_none()
+    pub compilerUncovered: List[string]? = .None
+
+@derive(Serialize)
+pub struct Coverage:
+    pub chapters: List[ChapterCoverage] = []
+    pub rules: usize = 0
+    pub cited: usize = 0
+    @skip_none()
+    pub compiler: usize? = .None
+
+fn rows(text: string) -> List[string]:
+    lines := text.split("\n")
+    lines.slice(1, lines.len())
+        .map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
+        .filter(fn(line): !line.is_empty())
+
+pub fn compiler_passes(
+    cases: string,
+    cli_cases: string,
+    known_failures: string,
+) -> Result[Map[string, bool], ToolError]:
+    first := known_failures.slice(0, known_failures.find("\n").unwrap_or(known_failures.len()))
+    header := first.strip_suffix("\r").unwrap_or(first)
+    if header != "path\tissue\tengine\treason":
+        return .Err(
+            .Host("KNOWN_FAILURES.tsv must start with the header path, issue, engine, reason"),
+        )
+    let mut known: Map[string, bool] = {}
+    for row in rows(known_failures):
+        known[row.split("\t")[0]] = true
+    let mut passes: Map[string, bool] = {}
+    for (text, prefix) in [(cases, ""), (cli_cases, "cli/")]:
+        for row in rows(text):
+            path := prefix + row.split("\t")[0]
+            if !known.contains_key(path):
+                passes[path] = true
+    .Ok(passes)
+
+fn fixture(file: string) -> bool:
+    file.starts_with("spec/conformance/") && file != "spec/conformance/README.md"
+
+fn passed(citation: Citation, passes: Map[string, bool]) -> bool:
+    prefix := "spec/conformance/"
+    if !citation.file.starts_with(prefix):
+        return false
+    if citation.file == prefix + "cases.tsv":
+        return passes.contains_key(citation.text.split("\t")[0])
+    if citation.file == prefix + "cli-cases.tsv":
+        return passes.contains_key("cli/" + citation.text.split("\t")[0])
+    if citation.file.ends_with(".tsv") || citation.file.ends_with(".md"):
+        return false
+    passes.contains_key(citation.file.slice(prefix.len(), citation.file.len()))
+
+pub struct Cited:
+    pub fixtures: Map[string, bool] = {}
+    pub compiler: Map[string, bool] = {}
+
+impl Cited:
+    pub fn add(&mut self, citations: List[Citation], passes: Map[string, bool]?) -> void:
+        for citation in citations:
+            if fixture(citation.file):
+                self.fixtures[citation.id] = true
+            match passes:
+                .Some(index) if passed(citation, index) => self.compiler[citation.id] = true
+                _ => pass
+
+pub fn coverage(chapters: List[Chapter], cited: Cited, compiler: bool) -> Coverage:
+    let mut result = Coverage { compiler: if compiler: .Some(0) else: .None }
+    # cost: each chapter's rules are visited once; cited IDs use indexed membership.
+    # There is no per-chapter filter over all rules or all citations.
+    for chapter in chapters:
+        let mut row = ChapterCoverage {
+            chapter: chapter.name,
+            tier: if chapter.name.starts_with("std/"): "std" else if chapter.name.starts_with("cli/"): "cli" else: "language",
+            rules: chapter.rules.len(),
+            cited: 0,
+            uncovered: [],
+            compiler: if compiler: .Some(0) else: .None,
+            compilerUncovered: if compiler: .Some([]) else: .None
+        }
+        let passing: usize = 0
+        let mut missing: List[string] = []
+        for rule in chapter.rules:
+            if cited.fixtures.contains_key(rule.id):
+                row.cited += 1
+            else:
+                row.uncovered.push(rule.id)
+            if compiler:
+                if cited.compiler.contains_key(rule.id):
+                    passing += 1
+                else:
+                    missing.push(rule.id)
+        if compiler:
+            row.compiler = .Some(passing)
+            row.compilerUncovered = .Some(missing)
+            result.compiler = .Some(result.compiler.unwrap_or(0) + passing)
+        result.rules += row.rules
+        result.cited += row.cited
+        result.chapters.push(row)
+    result
+
+pub fn load!(root: Path, compiler: bool) -> Result[Coverage, ToolError] $ FsRead:
+    chapters := load_corpus!(root.join("spec"), {})?
+    let mut known: Map[string, bool] = {}
+    for chapter in chapters:
+        for rule in chapter.rules:
+            known[rule.id] = true
+    let passes: Map[string, bool]? = if compiler:
+        .Some(
+            compiler_passes(
+                read_text!(root.join("spec/conformance/cases.tsv"))
+                    .map_err(fn(error): ToolError.Host("$error"))?,
+                read_text!(root.join("spec/conformance/cli-cases.tsv"))
+                    .map_err(fn(error): ToolError.Host("$error"))?,
+                read_text!(root.join("KNOWN_FAILURES.tsv"))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+            )?
+        )
+    else:
+        .None
+    patterns := Patterns::new()?
+    let mut cited = Cited {}
+    # cost: coverage consumes only the fixture subtree, once per file, and
+    # retains sets rather than the full citation index. Retired IDs cannot
+    # contribute to a live rule's coverage, so chapter history is unnecessary.
+    for file in scanned_files!(root, ["spec/conformance"])?:
+        if file == "spec/conformance/README.md":
+            continue
+        text := read_text!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
+        cited.add(citations_in(file, text, "fixtures", known, &patterns), passes)
+    .Ok(coverage(chapters, cited, compiler))
+
+pub fn share(cited: usize, rules: usize) -> string:
+    if rules == 0:
+        return "-"
+    value := 100.0 * f64(cited) / f64(rules)
+    # ECMAScript toFixed chooses the larger decimal at a tie, while HD's
+    # formatter chooses even. At precision one, exactly representable decimal
+    # midpoints are odd quarters. Other values keep the correctly rounded API.
+    quarters := value * 4.0
+    adjusted := if quarters == f64(usize(quarters)) && usize(quarters) % 2 == 1:
+        value + 0.05
+    else:
+        value
+    adjusted.to_fixed(1) + "%"
+
+fn short_chapter(name: string) -> string:
+    for prefix in ["lang/", "std/", "cli/"]:
+        match name.strip_prefix(prefix):
+            .Some(short) => return short
+            .None => pass
+    name
+
+pub fn report(result: Coverage, uncovered: string? = .None) -> Result[string, ToolError]:
+    match uncovered:
+        .Some(wanted) =>
+            let mut found: List[string] = []
+            let matched = false
+            for chapter in result.chapters:
+                name := chapter.chapter
+                if name == wanted || short_chapter(name).starts_with(wanted):
+                    matched = true
+                    found.extend(chapter.compilerUncovered.unwrap_or(chapter.uncovered))
+            if !matched:
+                return .Err(.Host("no chapter matches $wanted"))
+            return .Ok(found.join("\n") + "\n")
+        .None => pass
+    let mut rows: List[List[string]] = []
+    for chapter in result.chapters:
+        let mut row = [
+            chapter.chapter,
+            "${chapter.rules}",
+            "${chapter.cited}",
+            share(chapter.cited, chapter.rules),
+        ]
+        match chapter.compiler:
+            .Some(count) =>
+                row.push("$count")
+                row.push(share(count, chapter.rules))
+            .None => pass
+        rows.push(row)
+    let mut total = [
+        "total",
+        "${result.rules}",
+        "${result.cited}",
+        share(result.cited, result.rules),
+    ]
+    let mut header = ["Chapter", "Rules", "Cited", "Share"]
+    match result.compiler:
+        .Some(count) =>
+            total.push("$count")
+            total.push(share(count, result.rules))
+            header.extend(["Compiler", "Compiler share"])
+        .None => pass
+    rows.push(total)
+    .Ok(table(header, rows, 1, numeric_header=true, separator=false, trim=false).join("\n") + "\n")
+
+tests:
+    use pkg.spec_corpus.parse
+    use pkg.spec_rules.ProsePatterns
+    use pkg.spec_style.{Patterns as StylePatterns}
+    use std.encoding.json.to_json
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    fn chapter(name: string, ids: List[string]) -> Chapter:
+        patterns := ProsePatterns::new().expect("prose")
+        style := StylePatterns::new().expect("style")
+        lines := ids.map(fn(id): "1. r[$id] A rule.")
+        parse(name, .None, lines.join("\n"), &patterns, &style)
+
+    fn cite(file: string, id: string, text: string = "") -> Citation:
+        Citation {
+            file,
+            id,
+            line: 1,
+            form: "id",
+            target: "",
+            area: "fixtures",
+            history: false,
+            text,
+        }
+
+    it("coverage excludes the conformance README and nonfixture citations"):
+        chapters := [chapter("lang/01-lexical-structure.md", ["lex.one", "lex.two", "lex.three"])]
+        let mut cited = Cited {}
+        cited.add(
+            [
+                cite("spec/conformance/parse/pass.hd", "lex.one"),
+                cite("spec/conformance/parse/pass.hd", "lex.one"),
+                cite("spec/conformance/README.md", "lex.two"),
+                cite("spec/lang/01-lexical-structure.md", "lex.two"),
+            ],
+            .None,
+        )
+        result := coverage(chapters, cited, false)
+        assert_equal(result.rules, 3)
+        assert_equal(result.cited, 1)
+        assert_equal(result.chapters[0].uncovered, ["lex.two", "lex.three"])
+        assert_equal(report(result, .Some("01")).expect("uncovered"), "lex.two\nlex.three\n")
+        assert_equal(
+            report(result, .Some("lang/01-lexical-structure.md")).expect("exact"),
+            "lex.two\nlex.three\n",
+        )
+        assert(report(result, .Some("99-nothing")).is_err())
+        assert(!to_json(result).get("compiler").is_some())
+        assert(
+            !to_json(result)
+                .get("chapters")
+                .expect("chapters")
+                .at(0)
+                .expect("chapter")
+                .get("compilerUncovered")
+                .is_some(),
+        )
+
+    it("coverage compiler rows exclude failures for any engine and recognize CLI paths"):
+        passes := compiler_passes(
+            "path\tphase\texpectation\tspecification\r\nparse/pass.hd\tparse\taccept\tx\r\ntyping/fail.hd\ttype\taccept\tx\r\n\r\n",
+            "case\trules\nbuild-ok\tx\n",
+            "path\tissue\tengine\treason\ntyping/fail.hd\t#1\twasmtime\tknown\n",
+        )
+            .expect("passes")
+        assert_equal(
+            passes.keys().collect::[List[string]]().sorted(),
+            ["cli/build-ok", "parse/pass.hd"],
+        )
+        assert(compiler_passes("", "", "path\texpected\n").is_err())
+        chapters := [
+            chapter("lang/01.md", ["lex.one", "lex.two", "lex.three", "lex.four", "lex.five"]),
+        ]
+        let mut cited = Cited {}
+        cited.add(
+            [
+                cite("spec/conformance/parse/pass.hd", "lex.one"),
+                cite("spec/conformance/cases.tsv", "lex.two", "typing/fail.hd\ttype\taccept"),
+                cite("spec/conformance/cli-cases.tsv", "lex.three", "build-ok\tlex.three"),
+                cite("spec/conformance/examples.tsv", "lex.four", "parse/pass.hd\tlex.four"),
+                cite("spec/conformance/notes.md", "lex.five"),
+            ],
+            .Some(passes),
+        )
+        result := coverage(chapters, cited, true)
+        assert_equal(result.cited, 5)
+        assert_equal(result.compiler, .Some(2))
+        assert_equal(
+            result.chapters[0].compilerUncovered,
+            .Some(["lex.two", "lex.four", "lex.five"]),
+        )
+        assert_equal(
+            report(result, .Some("01")).expect("uncovered"),
+            "lex.two\nlex.four\nlex.five\n",
+        )
+        assert(report(result).expect("table").contains("Compiler share"))
+
+    it("coverage tables preserve UTF16 padding, empty totals and decimal tie rounding"):
+        result := Coverage {
+            chapters: [
+                ChapterCoverage {
+                    chapter: "std/🙂.md",
+                    tier: "std",
+                    rules: 16,
+                    cited: 1,
+                    uncovered: [],
+                },
+            ],
+            rules: 16,
+            cited: 1,
+        }
+        assert_equal(
+            report(result).expect("table"),
+            "Chapter    Rules  Cited  Share\nstd/🙂.md     16      1   6.3%\ntotal         16      1   6.3%\n",
+        )
+        assert_equal(share(0, 0), "-")
+        assert_equal(share(1, 16), "6.3%")
+        assert_equal(share(3, 16), "18.8%")
+        assert_equal(share(1, 80), "1.3%")
+        assert_equal(share(1, 3), "33.3%")
+        assert_equal(share(1, 1), "100.0%")
+        assert(report(Coverage {}).expect("empty").contains("total"))
+        assert_equal(short_chapter("lang/std/nested.md"), "std/nested.md")
+
+    it("coverage reuses the scoped citation walk without reading unrelated roots"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            for path in [
+                "repo/spec/lang",
+                "repo/spec/conformance/.hidden",
+                "repo/spec/conformance/node_modules",
+                "repo/docs",
+            ]:
+                assert(create_dir_all!(Path(path)).is_ok())
+            for (file, text) in [
+                ("spec/lang/01-lexical.md", "1. r[lex.one] A rule.\n"),
+                ("spec/conformance/pass.hd", "# lex.one\n"),
+                ("spec/conformance/README.md", "lex.one\n"),
+                ("spec/conformance/.hidden/skipped.md", "lex.one\n"),
+                ("spec/conformance/node_modules/skipped.md", "lex.one\n"),
+                ("docs/unrelated.md", "r-lex.dead\n"),
+            ]:
+                assert(write_text!(Path("repo").join(file), text).is_ok())
+            assert_equal(
+                scanned_files!(Path("repo"), ["spec/conformance"]).expect("files"),
+                ["spec/conformance/README.md", "spec/conformance/pass.hd"],
+            )
+            result := load!(Path("repo"), false).expect("coverage")
+            assert_equal(result.rules, 1)
+            assert_equal(result.cited, 1)
+
+    it("coverage preserves chapter and rule order for growing inventories"):
+        for size in [100, 1000]:
+            ids := [for index in 0..size => "lex.rule.n$index"]
+            chapters := [chapter("lang/01.md", ids), chapter("std/text.md", ["std-text.one"])]
+            result := coverage(chapters, Cited {}, true)
+            assert_equal(result.rules, size + 1)
+            assert_equal(result.chapters[0].uncovered, ids)
+            assert_equal(result.chapters[1].uncovered, ["std-text.one"])
