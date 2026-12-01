@@ -1,0 +1,171 @@
+# test: peekable caches one next result and preserves noncopy items
+# Spec std/iter Buffered Lookahead: std-iter.peekable.method, std-iter.peekable.type, std-iter.peekable.storage, std-iter.peekable.peek, std-iter.peekable.next, std-iter.peekable.next-if, std-iter.peekable.rejected, std-iter.peekable.empty, std-iter.peekable.nonfused, std-iter.peekable.cost.
+
+struct Counted:
+    calls: *mut usize
+    at: usize
+    end: usize
+
+impl Iterator[usize] for Counted:
+    fn next(&mut self) -> usize?:
+        *self.calls += 1
+        if self.at >= self.end:
+            return .None
+        value := self.at
+        self.at += 1
+        .Some(value)
+
+struct NonFused:
+    calls: *mut usize
+    at: usize
+
+impl Iterator[usize] for NonFused:
+    fn next(&mut self) -> usize?:
+        *self.calls += 1
+        self.at += 1
+        if self.at % 2 == 0: .Some(self.at) else: .None
+
+struct Ticket:
+    value: usize
+    payload: List[string]
+
+impl !Copy for Ticket
+
+struct Tickets:
+    at: usize
+
+impl !Copy for Tickets
+
+impl Iterator[Ticket] for Tickets:
+    fn next(&mut self) -> Ticket?:
+        if self.at == 2:
+            return .None
+        self.at += 1
+        .Some(Ticket { value: self.at, payload: ["ticket ${self.at}"] })
+
+fn erased(source: *mut dyn Iterator[usize]) -> List[usize]:
+    let mut cursor = source.peekable()
+    _ := cursor.peek()
+    cursor.collect()
+
+fn leading_digits(text: string) -> string:
+    let mut cursor = text.chars().peekable()
+    let mut digits: List[char] = []
+    while true:
+        match cursor.next_if(fn(character): character.is_ascii_digit()):
+            .Some(character) => digits.push(character)
+            .None => break
+    digits.iter().collect()
+
+tests:
+    it("repeated peeks borrow one item and next consumes that item"):
+        calls := box(0)
+        let mut cursor = Counted { calls: calls, at: 0, end: 3 }.peekable()
+        assert_equal(*calls, 0)
+        assert_equal(cursor.peek().copied(), .Some(0))
+        assert_equal(cursor.peek().copied(), .Some(0))
+        assert_equal(*calls, 1)
+        assert_equal(cursor.next(), .Some(0))
+        assert_equal(*calls, 1)
+        assert_equal(cursor.next(), .Some(1))
+        assert_equal(cursor.peek().copied(), .Some(2))
+        assert_equal(cursor.next(), .Some(2))
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(*calls, 4)
+        assert_equal(cursor.next(), .None)
+        assert_equal(*calls, 4)
+        assert_equal(cursor.next(), .None)
+        assert_equal(*calls, 5)
+
+    it("next_if retains rejected items and only calls a predicate for a present item"):
+        calls := box(0)
+        let checked = 0
+        let mut cursor = Counted { calls: calls, at: 0, end: 2 }.peekable()
+        assert_equal(
+            cursor.next_if(fn(item):
+                checked += 1
+                item == 1
+            ),
+            .None,
+        )
+        assert_equal(*calls, 1)
+        assert_equal(checked, 1)
+        assert_equal(cursor.peek().copied(), .Some(0))
+        assert_equal(
+            cursor.next_if(fn(item):
+                checked += 1
+                item == 0
+            ),
+            .Some(0),
+        )
+        assert_equal(*calls, 1)
+        assert_equal(checked, 2)
+        assert_equal(cursor.next_if(fn(item): item == 1), .Some(1))
+        assert_equal(
+            cursor.next_if(fn(item):
+                checked += 1
+                true
+            ),
+            .None,
+        )
+        assert_equal(*calls, 3)
+        assert_equal(checked, 2)
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(cursor.next(), .None)
+        assert_equal(*calls, 3)
+
+    it("a cached None is consumed once without fusing a non-fused source"):
+        calls := box(0)
+        let mut cursor = NonFused { calls: calls, at: 0 }.peekable()
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(*calls, 1)
+        assert_equal(cursor.next(), .None)
+        assert_equal(*calls, 1)
+        assert_equal(cursor.next(), .Some(2))
+        assert_equal(cursor.next_if(fn(item): true), .None)
+        assert_equal(cursor.next_if(fn(item): true), .None)
+        assert_equal(cursor.peek().copied(), .None)
+        assert_equal(*calls, 3)
+        assert_equal(cursor.next(), .None)
+        assert_equal(cursor.peek().copied(), .Some(4))
+        assert_equal(cursor.next(), .Some(4))
+        assert_equal(*calls, 4)
+
+    it("borrowing and consuming work for noncopy items and a noncopy source"):
+        let mut cursor = Tickets { at: 0 }.peekable()
+        assert_equal(cursor.peek().expect("first item").value, 1)
+        assert_equal(cursor.peek().expect("same item").value, 1)
+        assert(cursor.next_if(fn(item): item.value == 2).is_none())
+        first := cursor.next().expect("retained first item")
+        assert_equal(first.value, 1)
+        assert_equal(first.payload, ["ticket 1"])
+        assert_equal(cursor.peek().expect("second item").value, 2)
+        assert_equal(
+            cursor.next_if(fn(item): item.value == 2).expect("accepted second item").value,
+            2,
+        )
+        assert(cursor.peek().is_none())
+        assert(cursor.next().is_none())
+
+    it("lookahead is available through an erased iterator"):
+        calls := box(0)
+        source := box(Counted { calls: calls, at: 0, end: 3 })
+        assert_equal(erased(source), [0, 1, 2])
+        assert_equal(*calls, 4)
+
+    it("growing unread tails do not increase source work for a fixed prefix"):
+        for end in [1000, 10000]:
+            calls := box(0)
+            let mut cursor = Counted { calls: calls, at: 0, end: end }.peekable()
+            for expected in 0..100:
+                assert_equal(cursor.peek().copied(), .Some(expected))
+                assert_equal(cursor.peek().copied(), .Some(expected))
+                assert_equal(cursor.next(), .Some(expected))
+            assert_equal(*calls, 100)
+
+    it("the printed lookahead example consumes only leading digits"):
+        assert_equal(leading_digits("123x45"), "123")
+        assert_equal(leading_digits(""), "")
+        assert_equal(leading_digits("é123"), "")
