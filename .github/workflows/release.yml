@@ -63,6 +63,7 @@ jobs:
     timeout-minutes: 60
     env:
       CARGO_BUILD_JOBS: 2
+      HD: hd
       HD_JOBS: 2
       HD_CACHE: target/hd-release-cache
     steps:
@@ -73,6 +74,9 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
+      - uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.6
       - uses: Swatinem/rust-cache@v2.9.2
         with:
           key: release-${{ matrix.target }}

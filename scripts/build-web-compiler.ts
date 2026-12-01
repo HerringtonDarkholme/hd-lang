@@ -48,7 +48,6 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
-import { stdBuildOutput, writeStdAsset } from "./std-assets.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET_DIR = process.env.CARGO_TARGET_DIR
@@ -475,8 +474,12 @@ function build() {
       const size = sizes(output);
       report(`${crate}.wasm`, size);
       if (crate === "hd_web") {
-        const stdOutput = stdBuildOutput(readFileSync(log, "utf8"));
-        const asset = writeStdAsset(join(stdOutput, "hd-std.bundle"));
+        // cost: one bounded HD task for the matching browser std sidecar.
+        const asset = execFileSync(
+          "bash",
+          [join(root, "scripts/hd-tools.sh"), "std-assets", "browser", log],
+          { cwd: root, encoding: "utf8", timeout: 60_000 },
+        ).trim();
         report("browser std bundle", sizes(asset));
       }
       if (mapPath && reportDir) {

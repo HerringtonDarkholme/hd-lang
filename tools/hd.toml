@@ -4,6 +4,7 @@ name = "repo-tools"
 [capabilities]
 Args = true
 Env = true
+Sys = true
 Console = true
 ConsoleInput = true
 Process = true
@@ -12,6 +13,7 @@ FsWrite = true
 Clock = true
 
 [dev-capabilities]
+Sys = true
 Process = true
 FsRead = true
 FsWrite = true

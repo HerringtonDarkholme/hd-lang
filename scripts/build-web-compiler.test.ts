@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -156,9 +157,15 @@ test(
       );
       const builder = join(root, "scripts/build-web-compiler.ts");
       copyFileSync(new URL("./build-web-compiler.ts", import.meta.url), builder);
+      copyFileSync(new URL("./hd-tools.sh", import.meta.url), join(root, "scripts/hd-tools.sh"));
+      mkdirSync(join(root, "tools/tasks"), { recursive: true });
+      cpSync(new URL("../tools/src", import.meta.url), join(root, "tools/src"), {
+        recursive: true,
+      });
+      copyFileSync(new URL("../tools/hd.toml", import.meta.url), join(root, "tools/hd.toml"));
       copyFileSync(
-        new URL("./std-assets.ts", import.meta.url),
-        join(root, "scripts/std-assets.ts"),
+        new URL("../tools/tasks/std-assets.hd", import.meta.url),
+        join(root, "tools/tasks/std-assets.hd"),
       );
       // Dev fixture only: no compiler crates or release build. Both manifests
       // deliberately contain the mixed crate types that silently suppressed LTO.
@@ -201,6 +208,8 @@ test(
       }).trim();
       const env = {
         ...process.env,
+        HD: process.env.HD ?? "hd",
+        HD_CACHE: join(root, "target/tools-cache"),
         CARGO_TARGET_DIR: join(root, "target"),
         CARGO_TERM_VERBOSE: "true",
         CARGO_PROFILE_WEB_LTO: "true",

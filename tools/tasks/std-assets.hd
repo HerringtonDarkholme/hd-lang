@@ -1,0 +1,45 @@
+use pkg.doc_files.{ToolError, invocation_directory}
+use pkg.std_assets.{build_output, artifact_paths, prepare_native, write_browser, resolved}
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.host.{Env, env, Sys}
+use std.fs.{FsRead, FsWrite, read_text}
+use std.path.Path
+use std.process.ExitCode
+
+USAGE := "usage: std-assets native BUILD_JSON DESTINATION | artifacts BUILD_JSON | browser BUILD_JSON [ASSETS] | output BUILD_JSON"
+
+fn run!(values: List[string]) -> Result[void, ToolError] $ Console + Env + Sys + FsRead + FsWrite:
+    if values.len() < 2:
+        return .Err(.Host(USAGE))
+    kind := values[0]
+    if !(
+        (kind == "native" && values.len() == 3)
+        || ((kind == "artifacts" || kind == "output") && values.len() == 2)
+        || (kind == "browser" && (values.len() == 2 || values.len() == 3))
+    ):
+        return .Err(.Host(USAGE))
+    cwd := invocation_directory()
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(".."))
+    cargo := read_text!(resolved(cwd, values[1])).map_err(fn(error): ToolError.Host("$error"))?
+    if kind == "artifacts":
+        for file in artifact_paths(cargo, cwd, cwd)?:
+            println(file)
+    else if kind == "output":
+        println(build_output(cargo)?)
+    else if kind == "native":
+        _ := prepare_native!(cargo, resolved(cwd, values[2]), root.join("lib/std"), cwd)?
+    else:
+        assets := values.get(2)
+            .map(fn(path): resolved(cwd, path))
+            .unwrap_or(root.join("website/playground/assets"))
+        bundle := resolved(cwd, build_output(cargo)?).join("hd-std.bundle")
+        println(write_browser!(bundle, assets)?)
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite:
+    match run!(args()):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

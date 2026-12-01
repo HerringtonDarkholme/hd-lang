@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../../../scripts/std-assets.ts";
+import { readCompilerStd } from "../../src/std-assets.ts";
 import { instantiateCompiler } from "../src/compiler-host.ts";
 
 import assert from "node:assert/strict";

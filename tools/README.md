@@ -106,3 +106,11 @@ trailers. Historical rule reads share the batched HD spec reader. Failures
 before the commit restore the three original files and their index state;
 a tag failure keeps the already-created commit. The task never pushes or
 publishes.
+
+`std-assets native BUILD_JSON DESTINATION` packages the complete std source
+and matching build manifest. `artifacts BUILD_JSON` prints the two generated
+sidecars for CI transfer. `browser BUILD_JSON [ASSETS]` writes the whole
+bundle under its SHA-256 name and updates `hd-std.json`; `output BUILD_JSON`
+prints the selected driver build directory. All operations reject duplicate
+or absent Cargo driver outputs. The browser keeps its read-only bundle
+reader in `website/src/std-assets.ts`.

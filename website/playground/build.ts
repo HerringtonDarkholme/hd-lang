@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import * as esbuild from "esbuild";
-import { STD_ASSETS, stdBundleFile } from "../../scripts/std-assets.ts";
+import { STD_ASSETS, stdBundleFile } from "../src/std-assets.ts";
 
 const playground = dirname(fileURLToPath(import.meta.url));
 

@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../../../scripts/std-assets.ts";
+import { readCompilerStd } from "../../src/std-assets.ts";
 // Runs the compile-and-run pipelines the worker uses, bundled for the browser
 // with the same esbuild options as the playground build. Run,
 // Check and Test go through the Rust compiler's wasm (rust-runner.ts), which
