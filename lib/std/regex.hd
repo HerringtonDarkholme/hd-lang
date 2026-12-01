@@ -3146,16 +3146,11 @@ fn find_literal(text: string, literal: string, rare1: usize, rare2: usize, from:
                     return found_next
             at += 32
         while at <= limit:
-            found := pair_check(
-                text,
-                literal,
-                pair_hits(text, at, rare1, rare2, one, two),
-                at,
-                at,
-                last,
-            )
-            if found >= 0:
-                return found
+            hits := pair_hits(text, at, rare1, rare2, one, two)
+            if hits.any():
+                found := pair_check(text, literal, hits, at, at, last)
+                if found >= 0:
+                    return found
             at += 16
         if at > last:
             return -1
@@ -3194,8 +3189,9 @@ fn pair_hits(
     )
 
 # The first start among `hits`, lanes from `base`, none before `from` or
-# past `last`, where `literal` is, or -1.
-@inline(.Always)
+# past `last`, where `literal` is, or -1. Called only for a step with a
+# candidate, so not inlined: three copies of its loop would cost more
+# code than the call costs time.
 fn pair_check(
     text: string,
     literal: string,
