@@ -119,3 +119,15 @@ composite action installs a verified prebuilt archive. Consumers choose
 `.node-version`. hd-skill's check-examples workflow is the first consumer.
 Tool-only hd-lang jobs should use the action; compiler-under-test jobs
 continue building the sources they test.
+
+## Moving the stage0 pin
+
+The repository's tools build with the pinned stage0 (`version: vX.Y.Z` for
+`setup-hd` in `.github/workflows/test.yml` and `pages.yml`), so they use only
+std APIs that release has. When the pin moves to a newer release, move the
+tools to the std APIs that release added, and delete their local stand-ins:
+
+- `tools/src/spec_glossary.hd::escape_pattern` → `std.regex.escape` (added
+  after v0.0.6).
+- `tools/src/fixture_duplicates.hd::renamed`'s manual loop →
+  `Regex.replace_all` with a closure `Replacer` (added after v0.0.6).
