@@ -232,46 +232,38 @@ pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
 # per block. A block is 173 steps, 5536 bytes, under NMAX, so the modulo
 # waits for its end. The rest runs the byte loop. Below 64 bytes, a
 # tuning constant, the byte loop runs alone: the `List` to `UniqList`
-# copy would cost more than it saves. The two paths are separate bodies
-# behind an inlined length check, so a caller of the byte loop lends its
-# list with no count. cost: one copy of the input, about 0.08 ns per byte
-# in release on V8 (0.32 before).
+# copy would cost more than it saves. cost: one copy of the input, about
+# 0.08 ns per byte in release on V8 (0.32 before).
 ## The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(b, adler32(a))` equals `adler32(a + b)`.
 ## See [std-hash.adler32.value](../../spec/std/hash.md#r-std-hash.adler32.value).
-@inline(.Always)
 pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
-    if bytes.len() < 64: adler32_bytes(bytes, start) else: adler32_vectors(bytes, start)
-
-# The byte loop.
-fn adler32_bytes(bytes: List[u8], start: u32) -> u32:
+    n := bytes.len()
+    if n >= 64:
+        return adler32_vectors(bytes, start)
     let a = start & 65535
     let b = start >> 16
-    n := bytes.len()
+    # Fewer than 64 bytes, far below NMAX: one modulo at the end.
     let at: usize = 0
+    while n - at >= 4:
+        a = a + u32(bytes[at])
+        b = b + a
+        a = a + u32(bytes[at + 1])
+        b = b + a
+        a = a + u32(bytes[at + 2])
+        b = b + a
+        a = a + u32(bytes[at + 3])
+        b = b + a
+        at += 4
     while at < n:
-        let end = n
-        if n - at > 5552:
-            end = at + 5552
-        while end - at >= 4:
-            a = a + u32(bytes[at])
-            b = b + a
-            a = a + u32(bytes[at + 1])
-            b = b + a
-            a = a + u32(bytes[at + 2])
-            b = b + a
-            a = a + u32(bytes[at + 3])
-            b = b + a
-            at += 4
-        while at < end:
-            a = a + u32(bytes[at])
-            b = b + a
-            at += 1
-        a = a % 65521
-        b = b % 65521
-    (b << 16) | a
+        a = a + u32(bytes[at])
+        b = b + a
+        at += 1
+    ((b % 65521) << 16) | (a % 65521)
 
 # The Adler-32 from `start` over the whole 32-byte steps of `bytes`, then
-# the byte loop over the rest.
+# the byte loop over the rest. Kept out of line, so the byte loop's
+# caller does not take its body.
+@inline(.Never)
 fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
     let a = start & 65535
     let b = start >> 16

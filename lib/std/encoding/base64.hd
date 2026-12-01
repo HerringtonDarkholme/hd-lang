@@ -126,15 +126,12 @@ impl Base64:
     # buffer of exactly the decoded size.
     ## Reads text in this encoding into bytes, or returns the first error.
     ## See [std-encoding.base64.decode](../../../spec/std/encoding.md#r-std-encoding.base64.decode).
-    @inline(.Always)
     pub fn decode(self, text: string) -> Result[List[u8], DecodeError]:
+        end := self.symbols_end(text)?
         # 24 symbols, at least 16 bytes out, room for one step's 16-byte
         # store: the cutoff, a tuning constant (bench, SIMD stage 5).
-        if bytes_len(text) < 24: self.decode_short(text) else: self.decode_vectors(text)
-
-    # The byte loop alone.
-    fn decode_short(self, text: string) -> Result[List[u8], DecodeError]:
-        end := self.symbols_end(text)?
+        if bytes_len(text) >= 24:
+            return self.decode_vectors(text, end)
         let mut bytes: List[u8] = zeroes(end * 6 / 8)
         match self.decode_bytes(text, end, 0, 0, &mut bytes):
             .Some(error) => .Err(error)
@@ -157,9 +154,10 @@ impl Base64:
 
     # Whole 16-symbol steps from the start, each writing 12 bytes, while the
     # output has room for a 16-byte store, stopping before a step with a bad
-    # byte; then the byte loop from there.
-    fn decode_vectors(self, text: string) -> Result[List[u8], DecodeError]:
-        end := self.symbols_end(text)?
+    # byte; then the byte loop from there. Kept out of line, as
+    # `encode_vectors`.
+    @inline(.Never)
+    fn decode_vectors(self, text: string, end: usize) -> Result[List[u8], DecodeError]:
         out_size := end * 6 / 8
         let mut room = UniqList::[u8]::filled(out_size, 0)
         low_bad := self.low_nibble_classes()
