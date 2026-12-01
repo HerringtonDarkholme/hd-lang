@@ -744,22 +744,19 @@ impl Forward for Check<'_> {
         {
             t.unique_by[i] = bit;
         }
+        // A move leaves its place out; a store of an exact place fills it.
         let bit = t.exact[i];
-        match b.tags[i] {
-            _ if bit == NONE => {}
-            Tag::Read if self.moved.binary_search(&x).is_ok() => {
-                s.set(st, bit, true);
-                s.set(st, k + bit, false);
-            }
-            Tag::Store => {
-                let (m, h) = (s.get(st, bit), s.get(st, k + bit));
-                t.reached[i] |= u8::from(m) | (u8::from(h) << 1);
-                t.mixed[bit as usize] |= m && h;
-                s.set(st, bit, false);
-                s.set(st, k + bit, true);
-            }
-            _ => {}
+        let store = b.tags[i] == Tag::Store;
+        if bit == NONE || !store && self.moved.binary_search(&x).is_err() {
+            return;
         }
+        if store {
+            let (m, h) = (s.get(st, bit), s.get(st, k + bit));
+            t.reached[i] |= u8::from(m) | (u8::from(h) << 1);
+            t.mixed[bit as usize] |= m && h;
+        }
+        s.set(st, bit, !store);
+        s.set(st, k + bit, store);
     }
 
     fn enter(&mut self, _: &Body, _: u32, _: &mut BitArena, _: usize) {}
