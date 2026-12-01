@@ -63,7 +63,8 @@ pub struct Request {
     pub program: std::ffi::OsString,
     pub argv: Vec<String>,
     pub input: Vec<u8>,
-    pub env: Vec<(String, String)>,
+    pub env: Vec<(String, Option<String>)>,
+    pub env_cleared: bool,
     pub cwd: Option<PathBuf>,
     pub stdout: Option<Destination>,
     pub stderr: Option<Destination>,
@@ -114,6 +115,7 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         argv: call.args,
         input: call.stdin.into_bytes(),
         env: call.env,
+        env_cleared: call.env_cleared,
         cwd: dir,
     })))
 }
@@ -190,12 +192,25 @@ pub(crate) fn failed(error: ProcessError) -> Enc {
 }
 
 impl Request {
+    pub(crate) fn inherit_environment(&mut self, parent: &super::environment::Environment) {
+        if self.env_cleared || parent.is_default() {
+            return;
+        }
+        let selected = parent.child(&self.env, false);
+        self.env = selected.edits();
+        self.env_cleared = selected.cleared;
+    }
+
     /// The task: runs the child to its end.
     pub async fn run(mut self) -> Done {
         let result = async {
-            self.program =
-                super::lookup::required(self.program.clone(), self.cwd.clone(), self.env.clone())
-                    .await?;
+            self.program = super::lookup::required(
+                self.program.clone(),
+                self.cwd.clone(),
+                self.env.clone(),
+                self.env_cleared,
+            )
+            .await?;
             run_child(&self).await
         }
         .await;
@@ -262,7 +277,11 @@ pub(crate) fn validate(call: &Call) -> Option<String> {
             "process environment name {index} is empty or holds = or a NUL byte"
         ));
     }
-    if let Some(index) = call.env.iter().position(|(_, value)| value.contains('\0')) {
+    if let Some(index) = call
+        .env
+        .iter()
+        .position(|(_, value)| value.as_ref().is_some_and(|value| value.contains('\0')))
+    {
         return Some(format!(
             "process environment value {index} contains a NUL byte"
         ));
@@ -392,7 +411,8 @@ pub(crate) async fn wait(
 /// The command of `request`: its program, arguments, directory and
 /// environment, in a process group of its own.
 fn command(request: &Request) -> Command {
-    // cost: linear in the arguments and the environment pairs.
+    // cost: argument bytes plus E log E indexed edits in std Command for E
+    // environment edits; no repeated scan of the inherited environment.
     let mut command = Command::new(&request.program);
     command
         .args(&request.argv)
@@ -403,9 +423,18 @@ fn command(request: &Request) -> Command {
     if let Some(cwd) = &request.cwd {
         command.current_dir(cwd);
     }
-    // The program's environment, then the pairs in order: a later pair for a
-    // name wins.
-    command.envs(request.env.iter().map(|(name, value)| (name, value)));
+    // Cost: std Command indexes the ordered edits by OS environment key.
+    // Clearing suppresses inheritance; a later edit for a name wins.
+    if request.env_cleared {
+        command.env_clear();
+    }
+    for (name, value) in &request.env {
+        if let Some(value) = value {
+            command.env(name, value);
+        } else {
+            command.env_remove(name);
+        }
+    }
     command
 }
 

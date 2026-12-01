@@ -1,6 +1,6 @@
 # test: Command builds a program's arguments, environment, directory and stdin, and run! hands the command to the covering Process provider
 # Spec std/process Command: std-process.command.new-ref, std-process.command.arg-ref, std-process.command.args-ref,
-# std-process.command.env-ref, std-process.command.current-dir-ref, std-process.command.stdin-ref, std-process.command.run,
+# std-process.command.env-set, std-process.command.current-dir-ref, std-process.command.stdin-ref, std-process.command.run,
 # std-process.command.eq-stdio, and std-process.command.debug.
 # expect: test
 use std.path.Path
@@ -42,7 +42,7 @@ tests:
         )
         assert_equal(
             command.env,
-            [("A", "1"), ("A", "2")],
+            [("A", .Some("1")), ("A", .Some("2"))],
             reason="env appends every pair in order",
         )
         assert_equal(command.current_dir, .Some(Path("b")), reason="current_dir replaces")
@@ -59,7 +59,7 @@ tests:
         assert_equal(*left == *Command::new("git").arg("log"), false, reason="another environment")
         assert_equal(
             debug(Command::new("git").arg("log")),
-            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None, input: Option.None }",
+            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None, input: Option.None, env_cleared: false }",
             reason="Debug",
         )
 

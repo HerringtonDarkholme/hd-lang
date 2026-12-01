@@ -1,5 +1,5 @@
 # test: Command::new returns a new object behind &mut, so a helper and a second binding add to the one command, `*command` is a value copy, and ScriptedProcess::new is a handle the test and the installed provider share
-# Spec std/process: std-process.command.new-ref, std-process.command.arg-ref, std-process.command.env-ref, std-process.command.compare-ref, std-process.scripted.empty-ref, std-process.scripted.reply-ref, std-process.scripted.received-ref; 10 Processes: module.process.decl-struct, module.process.mut-ref.
+# Spec std/process: std-process.command.new-ref, std-process.command.arg-ref, std-process.command.env-set, std-process.command.compare-ref, std-process.scripted.empty-ref, std-process.scripted.reply-ref, std-process.scripted.received-ref; 10 Processes: module.process.decl-struct, module.process.mut-ref.
 # expect: test
 use std.process.{Command, Process, ProcessOutput, ScriptedProcess}
 
@@ -26,7 +26,7 @@ tests:
         )
         assert_equal(
             command.env,
-            [("PAGER", "cat")],
+            [("PAGER", .Some("cat"))],
             reason="the second binding is the same object",
         )
         assert_equal(command is same, true, reason="one place")

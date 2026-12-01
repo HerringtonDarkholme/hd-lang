@@ -64,12 +64,13 @@ pub type ChildStdin = Handle;
 pub struct Command {
     pub program: String,
     pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
+    pub env: Vec<(String, Option<String>)>,
     pub current_dir: Option<Path>,
     pub stdin: String,
     pub stdout: Option<Stdio>,
     pub stderr: Option<Stdio>,
     pub input: Option<Stdio>,
+    pub env_cleared: bool,
 }
 
 impl Wire for Command {
@@ -82,6 +83,7 @@ impl Wire for Command {
         self.stdout.enc(e);
         self.stderr.enc(e);
         self.input.enc(e);
+        self.env_cleared.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -93,6 +95,7 @@ impl Wire for Command {
             stdout: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
             input: Wire::dec(d)?,
+            env_cleared: Wire::dec(d)?,
         })
     }
 }
