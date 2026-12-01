@@ -13,6 +13,7 @@ use std.meta.{Facts, Member, VariantInfo}
 use std.num.Integer
 use std.ops.FnMut
 use std.regex.unicode.{unicode_property, unicode_folds}
+use std.simd.{Mask, Simd}
 use std.rt.{
     Drop,
     bytes_len,
@@ -21,6 +22,7 @@ use std.rt.{
     char_scalar,
     bytes_index,
     char_from_scalar,
+    inline,
     panic_with,
 }
 use std.text.StringBuilder
@@ -369,8 +371,8 @@ impl Regex:
         if self.program.anchored && self.filter.hi >= 0:
             end := usize(self.filter.hi) + width
             if end < bytes_len(text):
-                return find_literal(bytes_slice(text, 0, end), self.filter.literal, self.filter.lo)
-        find_literal(text, self.filter.literal, start)
+                return find_literal(bytes_slice(text, 0, end), &self.filter, self.filter.lo)
+        find_literal(text, &self.filter, start)
 
     # Two slots per group, group 0 included.
     fn slot_count(&self) -> usize:
@@ -1857,7 +1859,8 @@ fn utf8_byte(point: i32, width: usize, index: usize) -> i32:
 # match that starts at byte s holds `literal` at a byte from s + `lo` up
 # to s + `hi` (`hi` -1 when there is no bound), unless `literal` is "".
 # `firsts` is the set of bytes a match can start with, 256 bits in four
-# words, or empty when it would skip too little. A search starts threads
+# words, or empty when it would skip too little. `rare1` and `rare2` are
+# the offsets of the literal's packed pair (`rare_pair`). A search starts threads
 # only where both allow a match to start. That leaves the matches as they
 # were: a thread that starts elsewhere never reaches `Done`, and a thread
 # that never reaches `Done` changes no other thread's result.
@@ -1866,6 +1869,8 @@ struct Prefilter:
     lo: usize
     hi: i64
     firsts: List[u64]
+    rare1: usize
+    rare2: usize
 
 # What every match of a piece of the tree has, in bytes: at least `min`
 # and at most `max` of them (`max` -1 for no bound); `exact`, its text when
@@ -1888,12 +1893,71 @@ fn prefilter(node: Node) -> Prefilter:
     summary := summarize(node)
     if summary.min == 0:
         # An empty match holds no literal and has no first byte.
-        return Prefilter { literal: "", lo: 0, hi: 0, firsts: [] }
+        return Prefilter { literal: "", lo: 0, hi: 0, firsts: [], rare1: 0, rare2: 0 }
     let firsts: List[u64] = summary.firsts
     if count_bits(firsts) >= 128:
         # A set this full skips too little to pay for testing each byte.
         firsts = []
-    Prefilter { literal: summary.literal, lo: usize(summary.lo), hi: summary.hi, firsts: firsts }
+    pair := rare_pair(summary.literal)
+    Prefilter {
+        literal: summary.literal,
+        lo: usize(summary.lo),
+        hi: summary.hi,
+        firsts: firsts,
+        rare1: pair._0,
+        rare2: pair._1,
+    }
+
+# The offsets of the two rarest bytes among the first 255 of `literal`,
+# the first the rarer, as memchr's packed pair picks them
+# (arch/all/packedpair/mod.rs, Pair::with_ranker): a later byte takes the
+# first place when rarer, else the second when rarer and not the first's
+# byte, so the two differ in place and, unless every byte is the same,
+# in value. (0, 0) for a literal under two bytes.
+fn rare_pair(literal: string) -> (usize, usize):
+    size := bytes_len(literal)
+    if size < 2:
+        return (0, 0)
+    let (first, second) = (0, 1)
+    if byte_rank(bytes_at(literal, 1)) < byte_rank(bytes_at(literal, 0)):
+        first = 1
+        second = 0
+    let index: usize = 2
+    while index < size && index < 255:
+        rank := byte_rank(bytes_at(literal, index))
+        if rank < byte_rank(bytes_at(literal, first)):
+            second = first
+            first = index
+        else if (
+            bytes_at(literal, index) != bytes_at(literal, first)
+            && rank < byte_rank(bytes_at(literal, second))
+        ):
+            second = index
+        index += 1
+    (first, second)
+
+# How common a byte is in typical text, 0 rarest to 255 most common:
+# memchr's background distribution (arch/all/packedpair/default_rank.rs,
+# RANK), two hex digits a byte, 32 bytes a row. Every byte from 0xC0 up
+# ranks 255 there and is left out.
+let rank_rows: List[string] = [
+    "3734333231302f2e2d67f24243e52c2b2a29282726252423222138201f1e1d1c",
+    "ff94a49588a09badddde867ae8cad7e0d0dcccbbb7b3b1a8b2c8e2c39ab8ae7e",
+    "78bf9dc2aabda2a196c18e89abb0b9a7ba70afc0bc9c8c8f7b8580938a9272df",
+    "97f9d8eeecfde3dae6f787b4f1e9f6f4e78bf5f3fbebc9c4f0d698b6cdb57f1b",
+    "d4d3d2d5e4c5a99f83ac695062606151cf917473908299796b846d6e7c6f526c",
+    "768d7181777da5755c6a5348635d414fa6eda3c7bee1d1cbc6d9dbceeaf89eef",
+]
+
+fn byte_rank(byte: u8) -> u32:
+    if byte >= 192:
+        return 255
+    row := rank_rows[usize(byte / 32)]
+    at := usize(byte % 32) * 2
+    hex_digit(bytes_at(row, at)) * 16 + hex_digit(bytes_at(row, at + 1))
+
+fn hex_digit(digit: u8) -> u32:
+    if digit >= 97: u32(digit) - 87 else: u32(digit) - 48
 
 fn summarize(node: Node) -> Summary:
     match node:
@@ -2939,7 +3003,7 @@ fn literal_near(vm: &mut Vm, at: usize) -> bool:
         return false
     if vm.hit_from > want || (vm.hit >= 0 && usize(vm.hit) < want):
         vm.hit_from = want
-        vm.hit = find_literal(vm.text, vm.filter.literal, want)
+        vm.hit = find_literal(vm.text, &vm.filter, want)
         if vm.hit >= 0:
             if vm.filter.hi < 0:
                 vm.near_from = i64(at)
@@ -2949,32 +3013,123 @@ fn literal_near(vm: &mut Vm, at: usize) -> bool:
                 vm.near_until = vm.hit - i64(vm.filter.lo)
     vm.hit >= 0 && (vm.filter.hi < 0 || usize(vm.hit) <= at + usize(vm.filter.hi))
 
-# The first `literal` at or after byte `from`, or -1. A longer literal
-# goes to std.text's Two-Way search through `find` on the text from `from`,
-# a slice that shares the bytes, unless it is right at `from`. A one-byte
-# literal is a plain byte scan, which is what that search does for one
-# byte. Both shortcuts save building the searcher on each call.
-fn find_literal(text: string, literal: string, from: usize) -> i64:
+# The first of `filter`'s literal at or after byte `from`, or -1. One
+# byte is `bytes_index`'s scan. A longer literal is memchr's packed pair
+# (arch/generic/packedpair.rs, Finder::find): each step compares the
+# literal's two rarest bytes (`rare_pair`) at their offsets from 16
+# starts at once, and only a start where both agree compares the whole
+# literal. Where fewer than 16 starts are left before a load would pass
+# the end, the last step is the 16 starts that end there, overlapping the
+# ones already tried; a text too short for one step tests each start
+# alone. Rarer bytes give fewer candidates than the first and last byte
+# that std.text's search compares, and nothing is built per call.
+fn find_literal(text: string, filter: &Prefilter, from: usize) -> i64:
+    literal := filter.literal
     size := bytes_len(text)
     width := bytes_len(literal)
     if width == 1:
         at := bytes_index(text, from, bytes_at(literal, 0))
         return if at < size: i64(at) else: -1
-    let index: usize = 0
-    while (
-        index < width
-        && from + index < size
-        && bytes_at(text, from + index) == bytes_at(literal, index)
-    ):
-        index = index + 1
-    if index == width:
-        return i64(from)
-    # No room for the literal past `from`: no searcher to build.
-    if from + width >= size:
+    if from > size || width > size - from:
         return -1
-    match bytes_slice(text, from, size).find(literal):
-        .Some(offset) => i64(from + offset)
-        .None => -1
+    rare1 := filter.rare1
+    rare2 := filter.rare2
+    byte1 := bytes_at(literal, rare1)
+    byte2 := bytes_at(literal, rare2)
+    last := size - width
+    reach := (if rare1 > rare2: rare1 else: rare2) + 16
+    let at = from
+    if size - from >= reach:
+        one := Simd::[u8, 16]::splat(byte1)
+        two := Simd::[u8, 16]::splat(byte2)
+        # The last start a step can load 16 starts from.
+        limit := size - (if reach > width: reach else: width)
+        # Two steps at a time, tested together, as long as both fit.
+        while at + 16 <= limit:
+            first := pair_hits(text, at, rare1, rare2, one, two)
+            second := pair_hits(text, at + 16, rare1, rare2, one, two)
+            if (first | second).any():
+                found := pair_check(text, literal, first, at, at, last)
+                if found >= 0:
+                    return found
+                found_next := pair_check(text, literal, second, at + 16, at, last)
+                if found_next >= 0:
+                    return found_next
+            at += 32
+        while at <= limit:
+            found := pair_check(
+                text,
+                literal,
+                pair_hits(text, at, rare1, rare2, one, two),
+                at,
+                at,
+                last,
+            )
+            if found >= 0:
+                return found
+            at += 16
+        if at > last:
+            return -1
+        return pair_check(
+            text,
+            literal,
+            pair_hits(text, limit, rare1, rare2, one, two),
+            limit,
+            at,
+            last,
+        )
+    while at <= last:
+        if (
+            bytes_at(text, at + rare1) == byte1
+            && bytes_at(text, at + rare2) == byte2
+            && holds(text, literal, at)
+        ):
+            return i64(at)
+        at += 1
+    -1
+
+# The starts from `base` to `base + 15` whose bytes at offsets `rare1`
+# and `rare2` are `one` and `two`'s lanes.
+@inline(.Always)
+fn pair_hits(
+    text: string,
+    base: usize,
+    rare1: usize,
+    rare2: usize,
+    one: Simd[u8, 16],
+    two: Simd[u8, 16],
+) -> Mask[u8, 16]:
+    (
+        Simd::[u8, 16]::load_str(text, base + rare1).simd_eq(one)
+        & Simd::[u8, 16]::load_str(text, base + rare2).simd_eq(two)
+    )
+
+# The first start among `hits`, lanes from `base`, none before `from` or
+# past `last`, where `literal` is, or -1.
+@inline(.Always)
+fn pair_check(
+    text: string,
+    literal: string,
+    hits: Mask[u8, 16],
+    base: usize,
+    from: usize,
+    last: usize,
+) -> i64:
+    if hits.any():
+        for lane in hits.set_lanes():
+            start := base + lane
+            if start >= from && start <= last && holds(text, literal, start):
+                return i64(start)
+    -1
+
+# Whether `literal` is at byte `at` of `text`, which has room for it.
+fn holds(text: string, literal: string, at: usize) -> bool:
+    let index: usize = 0
+    while index < bytes_len(literal):
+        if bytes_at(text, at + index) != bytes_at(literal, index):
+            return false
+        index += 1
+    true
 
 # The groups of the match that starts at byte `from`, into `vm.found`,
 # found by a one-pass search (RE2's onepass.cc, regex-automata's
@@ -4446,3 +4601,80 @@ tests:
                         expected = hit != (op == 3)
                     bits := program.ascii[2 * pc + usize(c / 64)]
                     assert_equal((bits >> u64(c % 64)) & 1 != 0, expected)
+
+    it("the packed pair is memchr's rarest two bytes"):
+        # memchr's RANK: ' ' 255, 'e' 253, NUL 55, '\n' 242, 'Q' 112, 'z'
+        # 152, '#' 149, '/' 224, and every byte from 0xC0 255.
+        for (byte, rank) in [
+            (32, 255),
+            (101, 253),
+            (0, 55),
+            (10, 242),
+            (81, 112),
+            (122, 152),
+            (35, 149),
+            (47, 224),
+            (192, 255),
+            (255, 255),
+        ]:
+            assert_equal(byte_rank(u8(byte)), u32(rank))
+        # The pairs memchr's Pair::with_ranker picks for the same literals.
+        for (literal, first, second) in [
+            ("unsupported", 4, 0),
+            ("Sherlock Holmes said", 9, 7),
+            ("ERROR user", 3, 1),
+            ("/items/", 0, 4),
+            ("aaaa", 0, 1),
+            ("construct #", 10, 6),
+            (".example.com", 0, 5),
+        ]:
+            assert_equal(rare_pair(literal), (usize(first), usize(second)))
+
+    it("the packed pair finds the first literal at every start and tail"):
+        # Every literal start, from every byte, in texts on both sides of
+        # one 16-start step: near misses share the rare pair or the ends.
+        for (literal, near) in [
+            ("ab", "aab"),
+            ("zq", "zzq"),
+            ("aaa", "aa"),
+            ("zxz", "zx"),
+            ("unsupported", "unsupporte"),
+            ("Sherlock Holmes", "Sherlock Holme"),
+            ("a#b", "a#a#"),
+            ("é#", "é"),
+        ]:
+            pair := rare_pair(literal)
+            filter := Prefilter {
+                literal: literal,
+                lo: 0,
+                hi: -1,
+                firsts: [],
+                rare1: pair._0,
+                rare2: pair._1,
+            }
+            width := bytes_len(literal)
+            for size in [0, 1, width, 15, 16, 17, 31, 32, 33, 47, 70]:
+                for place in [0, 1, 5, 15, 16, 17, 30, 40, 69]:
+                    let mut pieces: List[string] = []
+                    let length: usize = 0
+                    let placed = false
+                    while length < usize(size):
+                        piece := if !placed && length >= usize(place):
+                            literal
+                        else if length % 3 == 0:
+                            near
+                        else:
+                            "x"
+                        placed = placed || length >= usize(place)
+                        pieces.push(piece)
+                        length += bytes_len(piece)
+                    text := pieces.join("")
+                    for from in 0..bytes_len(text) + 2:
+                        let expected: i64 = -1
+                        let at = from
+                        while at + width <= bytes_len(text):
+                            if bytes_slice(text, at, at + width) == literal:
+                                expected = i64(at)
+                                break
+                            at += 1
+                        assert_equal(find_literal(text, &filter, from), expected)
