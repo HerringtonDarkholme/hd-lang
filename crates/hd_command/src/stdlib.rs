@@ -49,3 +49,13 @@ pub fn errors() -> Vec<String> {
         .and_then(|value| value.as_ref().ok())
         .map_or_else(Vec::new, |std| std.source.errors())
 }
+
+/// Cache only facts whose declared std identity still describes their inputs.
+/// Ordinary language diagnostics remain cacheable; failed input reads do not.
+pub fn inputs_valid() -> bool {
+    match STD.get() {
+        None => true,
+        Some(Ok(installed)) => !installed.source.has_read_errors(),
+        Some(Err(_)) => false,
+    }
+}
