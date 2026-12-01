@@ -6,8 +6,8 @@ During 0.x, any minor release may break compatibility. Pin an exact
 
 ## Cut a version
 
-Start with a clean branch based on current main, with tags fetched, the
-an existing Wasmtime-enabled hd (`HD`, or `hd` on PATH), the repository's
+Start with a clean branch based on current main, with tags fetched, an
+existing Wasmtime-enabled hd (`HD`, or `hd` on PATH), the repository's
 Rust toolchain, and an authenticated `gh` command.
 Run:
 
