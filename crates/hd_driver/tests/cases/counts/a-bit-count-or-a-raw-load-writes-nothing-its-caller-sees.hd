@@ -1,9 +1,9 @@
 # @dump: counts
 # @build: std release
-# expected: no count of `*text` in `caller`: `scan` only reads, through
-# `trailing_zeros`, `leading_zeros`, `count_ones` and a raw `load_u8`,
-# which write nothing, so the string `text` refers to cannot change
-# during the call and `caller` lends it as it is.
+# `scan` only reads, through `trailing_zeros`, `leading_zeros`,
+# `count_ones` and a raw `load_u8`, which write nothing, so the string
+# `text` refers to cannot change during the call and `caller` lends it as
+# it is, with no count.
 use std.rt.{bytes_len, load_u8, string_bytes}
 
 fn scan(text: string, bits: u64) -> u32:
