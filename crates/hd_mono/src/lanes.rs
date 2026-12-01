@@ -90,25 +90,31 @@ pub fn prim(op: PrimOp, s: Shape, r: Shape, args: &[Arg<'_>]) -> Option<Vec<u8>>
         out
     };
     match (op, args.len()) {
-        (PrimOp::Not, 1) => return Some(unary(&|a| !a)),
-        (PrimOp::Neg, 1) if !s.mask => return Some(unary(&|a| a.wrapping_neg())),
+        (PrimOp::Not, 1) => Some(unary(&|a| !a)),
+        (PrimOp::Neg, 1) if !s.mask => Some(unary(&|a| a.wrapping_neg())),
         // `v << n`, `v >> n`: the count is a scalar, modulo the width.
         (PrimOp::Shl | PrimOp::Shr, 2) if !s.mask => {
             let Some(Arg::Scalar(count)) = args.get(1) else {
                 return None;
             };
             let c = u32::try_from(*count % u64::from(bits_of(size))).ok()?;
-            return Some(unary(&|a| match op {
+            Some(unary(&|a| match op {
                 PrimOp::Shl => a << c,
                 _ if s.signed() => (signed(a, size) >> c).cast_unsigned(),
                 _ => a >> c,
-            }));
+            }))
         }
-        _ => {}
+        (_, 2) => binary(op, s, r, x, vector(1)?),
+        _ => None,
     }
-    let y = vector(1)?;
+}
+
+/// Lane-wise binary `op` of [`prim`] on vectors `x` and `y` of lanes `s`.
+fn binary(op: PrimOp, s: Shape, r: Shape, x: &[u8], y: &[u8]) -> Option<Vec<u8>> {
+    let size = s.size()?;
+    let n = s.lanes as usize;
     let mut out = Vec::with_capacity(n * size);
-    if args.len() != 2 || s.mask && !matches!(op, PrimOp::BitAnd | PrimOp::BitOr | PrimOp::BitXor) {
+    if s.mask && !matches!(op, PrimOp::BitAnd | PrimOp::BitOr | PrimOp::BitXor) {
         return None;
     }
     let rsize = if r.mask { r.size()? } else { size };
