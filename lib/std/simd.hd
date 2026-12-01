@@ -7,9 +7,9 @@
 # (docs/future-work/SIMD.md). Its body is its reference body: a lane loop
 # over `splat`, `lane` and `with_lane`, whose own bodies are the memory
 # form itself, a store or a load of one lane at byte `i * size_of(T)` of
-# a block holding the vector. Integer lanes lower to SIMD128; float lanes
-# run the reference bodies until stage 8. A method with no `@intrinsic`
-# is hd over the intrinsics, as shipped.
+# a block holding the vector; every lane type lowers to SIMD128 instead
+# (`hd_layout::simd_legalize`). A method with no `@intrinsic` is hd over
+# the intrinsics, as shipped.
 use std.collections.UniqList
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator

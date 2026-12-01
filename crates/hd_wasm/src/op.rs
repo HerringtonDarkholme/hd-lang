@@ -257,6 +257,21 @@ pub mod simd {
     /// `low_s high_s low_u high_u`, for 16, 32 and 64-bit results.
     pub const EXTEND_LOW_S: [u32; 3] = [0x87, 0xa7, 0xc7];
     pub const EXTADD_PAIRWISE_U: [u32; 2] = [0x7d, 0x7f];
+    /// Per float lane, `f32` then `f64`: `splat`, `extract_lane`,
+    /// `replace_lane`, `eq` (the compares follow it: `eq ne lt gt le
+    /// ge`), `neg`, and `add` (`sub mul div min max` follow it).
+    pub const F_SPLAT: [u32; 2] = [0x13, 0x14];
+    pub const F_EXTRACT: [u32; 2] = [0x1f, 0x21];
+    pub const F_REPLACE: [u32; 2] = [0x20, 0x22];
+    pub const F_EQ: [u32; 2] = [0x41, 0x47];
+    pub const F_NEG: [u32; 2] = [0xe1, 0xed];
+    pub const F_ADD: [u32; 2] = [0xe4, 0xf0];
+    /// `i32x4.trunc_sat_f32x4_s`; `+ 1` unsigned. `+ 2` and `+ 3`:
+    /// `f32x4.convert_i32x4_s` and `_u`; `+ 4` to `+ 7`, the same from and
+    /// to the low two lanes of an `f64x2` (`_zero`, `convert_low`).
+    pub const TRUNC_SAT_F32_S: u32 = 0xf8;
+    pub const DEMOTE_F64_ZERO: u32 = 0x5e;
+    pub const PROMOTE_LOW_F32: u32 = 0x5f;
     pub const DOT_I16X8_S: u32 = 0xba;
     /// The load of a vector piece of `bytes` bytes (`types.simd.layout`):
     /// a narrower piece moves only its bytes, the rest of the `v128` zero

@@ -33,6 +33,35 @@ fn width(s: VectorShape) -> usize {
     }
 }
 
+/// A `Simd` of float lanes' row in the `simd::F_*` tables: 0 for `f32`,
+/// 1 for `f64`. A mask's lanes are integers.
+fn float(s: VectorShape) -> Option<usize> {
+    match s.lane {
+        _ if s.mask => None,
+        Prim::F32 => Some(0),
+        Prim::F64 => Some(1),
+        _ => None,
+    }
+}
+
+/// The `splat` of a lane of `s`.
+fn splat_code(s: VectorShape) -> u32 {
+    float(s).map_or(simd::SPLAT + step(s), |f| simd::F_SPLAT[f])
+}
+
+/// Float lane-wise `op` on lanes `f` of `simd::F_*`: IEEE 754's
+/// arithmetic, sign flip and compares; `None` for an integer-only one.
+fn float_code(op: PrimOp, f: usize) -> Option<u32> {
+    use PrimOp::{Add, Div, Eq, Ge, Gt, Le, Lt, Max, Min, Mul, Ne, Sub};
+    let at =
+        |ops: &[PrimOp]| (ops.iter().position(|&p| p == op)).and_then(|k| u32::try_from(k).ok());
+    if op == PrimOp::Neg {
+        return Some(simd::F_NEG[f]);
+    }
+    (at(&[Eq, Ne, Lt, Gt, Le, Ge]).map(|k| simd::F_EQ[f] + k))
+        .or_else(|| at(&[Add, Sub, Mul, Div, Min, Max]).map(|k| simd::F_ADD[f] + k))
+}
+
 /// `width` as an opcode offset.
 fn step(s: VectorShape) -> u32 {
     s.lane_bytes().trailing_zeros()
@@ -100,7 +129,7 @@ impl Em<'_, '_, '_> {
                     if op == VecOp::MaskSplat {
                         self.mask_lane(s);
                     }
-                    self.f.op(I::Simd(simd::SPLAT + step(s), 0));
+                    self.f.op(I::Simd(splat_code(s), 0));
                 }
             }
             VecOp::Bitcast | VecOp::Join => {
@@ -300,6 +329,9 @@ impl Em<'_, '_, '_> {
         let signed = matches!(s.lane, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
         if op == PrimOp::Conv {
             let to = self.shape_of(self.ty(i))?;
+            if s.lane.is_float() || to.lane.is_float() {
+                return self.float_cast(i, x, s, to);
+            }
             for j in 0..to.pieces().0 {
                 if width(to) == w {
                     self.comp(x, j as usize)?;
@@ -320,6 +352,11 @@ impl Em<'_, '_, '_> {
                 let scalar =
                     hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(r)).is_none();
                 self.comp(r, if scalar { 0 } else { k })?;
+            }
+            if let Some(f) = float(s) {
+                let code = float_code(op, f).ok_or_else(|| bug("a float lane-wise operator"))?;
+                self.f.op(I::Simd(code, 0));
+                continue;
             }
             let code = match op {
                 PrimOp::Add => simd::ADD[w],
@@ -402,6 +439,8 @@ impl Em<'_, '_, '_> {
             self.f.op(I::Simd(simd::I8_EXTRACT_U, lane * size));
             self.f.i32(1);
             self.f.op(I::I32And);
+        } else if let Some(f) = float(s) {
+            self.f.op(I::Simd(simd::F_EXTRACT[f], lane));
         } else {
             let signed = matches!(s.lane, Prim::I8 | Prim::I16);
             let code = match width(s) {
@@ -443,12 +482,15 @@ impl Em<'_, '_, '_> {
             }
             Ok(())
         };
-        let replace = [
-            simd::I8_REPLACE,
-            simd::I16_REPLACE,
-            simd::I32_REPLACE,
-            simd::I64_REPLACE,
-        ][w];
+        let replace = float(s).map_or(
+            [
+                simd::I8_REPLACE,
+                simd::I16_REPLACE,
+                simd::I32_REPLACE,
+                simd::I64_REPLACE,
+            ][w],
+            |f| simd::F_REPLACE[f],
+        );
         if let Some(c) = self.index_const(index).filter(|&c| c < s.lanes) {
             for piece in 0..p {
                 self.comp(v, piece as usize)?;
@@ -460,7 +502,7 @@ impl Em<'_, '_, '_> {
             return self.store(i);
         }
         let ix = self.lane_index(index, s.lanes)?;
-        let splat = simd::SPLAT + step(s);
+        let splat = splat_code(s);
         for piece in 0..p {
             push_x(self)?;
             self.f.op(I::Simd(splat, 0));
@@ -583,6 +625,58 @@ impl Em<'_, '_, '_> {
         self.variant(i, u32::from(none == 0), &[some], true)?;
         self.f.op(I::End);
         Ok(())
+    }
+
+    /// Lane-wise `cast` `i` of `x`, shape `s`, to shape `to`, with a float
+    /// side, per result piece: at one width, `trunc_sat` or `convert`
+    /// (`simd_legalize` sends only `i32` and `u32` here); to twice the
+    /// width, `promote_low` or `convert_low` of a source piece's low or
+    /// high half; to half, `demote` or `trunc_sat_*_zero` of two source
+    /// pieces, their low halves joined by a shuffle.
+    fn float_cast(&mut self, i: u32, x: u32, s: VectorShape, to: VectorShape) -> StageResult<()> {
+        let (from, into) = (s.lane_bytes(), to.lane_bytes());
+        let wide = |b: u32| if b == 8 { 4 } else { 0 };
+        let code = match (s.lane.is_float(), to.lane.is_float()) {
+            _ if s.lane == to.lane => None,
+            (true, true) if from == 8 => Some(simd::DEMOTE_F64_ZERO),
+            (true, true) => Some(simd::PROMOTE_LOW_F32),
+            (true, false) => {
+                Some(simd::TRUNC_SAT_F32_S + wide(from) + u32::from(to.lane.is_unsigned()))
+            }
+            _ => Some(simd::TRUNC_SAT_F32_S + 2 + wide(into) + u32::from(s.lane.is_unsigned())),
+        };
+        let convert = |em: &mut Self| {
+            if let Some(c) = code {
+                em.f.op(I::Simd(c, 0));
+            }
+        };
+        let src = s.pieces().0;
+        for j in 0..to.pieces().0 {
+            match into.cmp(&from) {
+                std::cmp::Ordering::Greater => {
+                    self.comp(x, (j / 2) as usize)?;
+                    if j % 2 == 1 {
+                        self.comp(x, (j / 2) as usize)?;
+                        self.f.op(shuffle(|b| 8 + b % 8));
+                    }
+                    convert(self);
+                }
+                std::cmp::Ordering::Less => {
+                    for k in [2 * j, 2 * j + 1].into_iter().filter(|&k| k < src) {
+                        self.comp(x, k as usize)?;
+                        convert(self);
+                    }
+                    if 2 * j + 1 < src {
+                        self.f.op(shuffle(|b| b % 8 + 16 * (b / 8)));
+                    }
+                }
+                std::cmp::Ordering::Equal => {
+                    self.comp(x, j as usize)?;
+                    convert(self);
+                }
+            }
+        }
+        self.store(i)
     }
 
     /// Piece `j` of a cast to lane width `to` of `m`, shape `from`: a
