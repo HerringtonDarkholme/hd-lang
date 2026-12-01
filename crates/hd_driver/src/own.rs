@@ -2114,6 +2114,18 @@ impl Env<'_> {
         // (`hd_tir::own::elaborate`).
         hd_tir::own::elaborate(&mut body, self)
             .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
+        // The Wasm table's vector legalization (`hd_layout::simd_legalize`):
+        // one scan of the tags in a body with no vector.
+        if body.tags.contains(&Tag::Vector) {
+            let known = &self.run.names().known;
+            let target = hd_layout::simd_legalize::Target {
+                pool: &self.run.pool,
+                env: self,
+                simd: known.simd,
+                mask: known.mask,
+            };
+            hd_layout::simd_legalize::simd_legalize(&mut body, &target)?;
+        }
         Ok((body, summary, relies))
     }
 

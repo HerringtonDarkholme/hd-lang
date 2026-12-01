@@ -31,6 +31,7 @@
 pub mod facts;
 pub mod layouts;
 pub mod shims;
+pub mod simd_legalize;
 pub mod work;
 
 pub use layouts::{Fields, Layout, LayoutId, Layouts, Repr, Tag, Variants, layout, layouts};
@@ -382,6 +383,13 @@ impl VectorShape {
             niche: None,
             uninhabited: false,
         }
+    }
+
+    /// The pieces of the register form, and the lanes each holds.
+    #[must_use]
+    pub fn pieces(self) -> (u32, u32) {
+        let per = 16 / self.lane_bytes();
+        (self.lanes.div_ceil(per), per)
     }
 }
 
