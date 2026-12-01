@@ -1260,6 +1260,20 @@ struct Program:
     # it reads, ends or waits for the end (RE2's anchor_start,
     # regex-automata's NFA::is_always_start_anchored).
     anchored: bool
+    # The backtracker's visited bit of each instruction, or -1 for none,
+    # and the bits a byte takes, at least 1. Only an instruction that two
+    # or more edges lead into has one, counting the search's entry as an
+    # edge into instruction 0 (selective memoization, Davis, Servant and
+    # Lee, IEEE S&P 2021). Every other instruction has one way in, from an
+    # instruction the search visits at most once at each byte, and the
+    # bytes before an instruction determine the byte after it, so it too is
+    # visited at most once at each byte: its bit could never stop a search.
+    # A loop always has a way in from outside it, so every cycle has a bit.
+    # The search visits the same pairs in the same order with the bits of
+    # every instruction, still at most once each, and a span takes fewer
+    # bits: 4 a byte for the diagnostic-table pattern, not 70.
+    marks: UniqList[i64]
+    marked: usize
 
 fn lower(program: List[Inst]) -> Program:
     let mut ops = UniqList::[i32].new()
@@ -1330,8 +1344,26 @@ fn lower(program: List[Inst]) -> Program:
         ascii: ascii,
         contextual: contextual,
         anchored: false,
+        marks: UniqList::[i64].new(),
+        marked: 0,
     }
     lowered.anchored = !restarts(&lowered)
+    let mut into = zeros(lowered.ops.len())
+    into[0] = 1
+    for pc in 0..lowered.ops.len():
+        op := lowered.ops[pc]
+        if op == 5 || op == 6:
+            into[lowered.left[pc]] += 1
+        if op == 5:
+            into[lowered.right[pc]] += 1
+        else if op != 4 && op != 6:
+            into[pc + 1] += 1
+    let marked: usize = 0
+    for pc in 0..lowered.ops.len():
+        lowered.marks.push(if into[pc] > 1: i64(marked) else: -1)
+        if into[pc] > 1:
+            marked += 1
+    lowered.marked = if marked > 0: marked else: 1
     lowered
 
 # The bits of word `word` of an ASCII bitmap, scalars 64 * word to
@@ -2026,25 +2058,6 @@ fn count_bits(set: List[u64]) -> u32:
 fn continuation(byte: u8) -> bool:
     byte >= 128 && byte < 192
 
-# The two thread lists of a search: the instructions reached at one text
-# position, as sparse sets (Briggs and Torczon, as RE2 uses them) that keep
-# them in the order they were added, so clearing one and testing or adding
-# a member each take constant time. Both lists share `dense`, `sparse`, and
-# `slots`: the list at `side` 0 uses the first `width` entries and the one
-# at `side` `width` the rest, so trading the two lists at each step trades
-# two numbers. A list's length is a local of the search. `slots` holds
-# `slot_count` slots for each instruction, as byte offsets with -1 for an
-# unset slot.
-fn has(
-    dense: &UniqList[usize],
-    sparse: &UniqList[usize],
-    side: usize,
-    count: usize,
-    pc: usize,
-) -> bool:
-    place := sparse[side + pc]
-    place < count && dense[side + place] == pc
-
 fn filled(count: usize) -> List[i64]:
     let mut values: List[i64] = []
     while values.len() < count:
@@ -2080,16 +2093,49 @@ struct Vm:
     text: string
     size: usize
     slot_count: usize
+    # The Pike VM's two thread lists: the instructions that wait for the
+    # next character or are `Done`, reached at one text position, in
+    # priority order. The list at `side` 0 uses the first `width` entries of
+    # `dense` and `rows` and the one at `side` `width` the rest, so trading
+    # the lists at each step trades two numbers, and a list's length is a
+    # local of the search. `seen[pc]` is the stamp of the last list the
+    # epsilon walk reached instruction pc for, epsilon ones included, and
+    # each new list takes the next `stamp`, so starting a list clears
+    # nothing and a member test is one read (RE2 and regex-automata keep
+    # every instruction reached in a sparse set; this list holds only the
+    # threads a step reads).
     dense: UniqList[usize]
-    sparse: UniqList[usize]
+    seen: UniqList[i64]
+    stamp: i64
+    # The slot table: row r is `slots` from r * slot_count, a thread's
+    # groups as byte offsets with -1 for unset. `rows[side + pc]` is the row
+    # of the thread at pc, and `free` up to `spare` holds the rows no thread
+    # owns. A step hands its thread's row to the last thread its walk adds
+    # and copies it only for the others, when the walk splits (RE2's
+    # nfa.cc shares a thread's capture array the same way and copies it
+    # at a split's save). `kept` is whether the last walk took its row.
     slots: UniqList[i64]
+    rows: UniqList[usize]
+    free: UniqList[usize]
+    spare: usize
+    kept: bool
+    # Whether each instruction, as the place a one-pass search waits at, is
+    # unchecked (0), one-pass (1) or not (2), and whether no place has been
+    # found not one-pass (see `single`).
+    single: UniqList[i32]
+    one_pass: bool
+    # The work of the last call: Pike VM searches the backtracker sent on
+    # for want of visited bits, threads the Pike VM added, and rows it copied.
+    fallbacks: usize
+    threads: usize
+    copies: usize
     # The epsilon walk's stack: an entry of at least 0 is an instruction to
     # visit; an entry -1 - s puts `values` at the same place back into slot s.
     stack: UniqList[i64]
     values: UniqList[i64]
     scratch: UniqList[i64]
-    # The backtracker's visited set, one bit per instruction and byte of
-    # the span it searches, byte-major, and its trail: pairs of an
+    # The backtracker's visited set, one bit per marked instruction and
+    # byte of the span it searches, byte-major, and its trail: pairs of an
     # instruction and the byte to try it at, or of -1 - s and the value to
     # put back into slot s. A search zeroes the words of a byte before it
     # first reaches it, and `clean` counts the words the last search zeroed.
@@ -2129,14 +2175,27 @@ fn new_vm(regex: &Regex, text: string, slot_count: usize) -> Vm:
 # A VM with the thread lists and stack `program` needs and no slots yet.
 fn blank_vm(program: *Program, filter: Prefilter, forward: *mut Dfa, reverse: *mut Dfa) -> Vm:
     width := program.ops.len()
+    let mut single = UniqList::[i32].with_capacity(width)
+    while single.len() < width:
+        single.push(0)
     Vm {
         program: program,
         text: "",
         size: 0,
         slot_count: 0,
         dense: uniq_zeros(2 * width),
-        sparse: uniq_zeros(2 * width),
+        seen: uniq_filled(width),
+        stamp: 0,
         slots: UniqList::[i64].new(),
+        rows: uniq_zeros(2 * width),
+        free: uniq_zeros(2 * width + 1),
+        spare: 0,
+        kept: false,
+        single: single,
+        one_pass: true,
+        fallbacks: 0,
+        threads: 0,
+        copies: 0,
         stack: uniq_filled(width + 1),
         values: uniq_filled(width + 1),
         scratch: UniqList::[i64].new(),
@@ -2169,7 +2228,7 @@ fn ready(vm: &mut Vm, text: string, slot_count: usize, first: i64) -> void:
     vm.text = text
     vm.size = bytes_len(text)
     vm.slot_count = slot_count
-    need := 2 * vm.program.ops.len() * slot_count
+    need := (2 * vm.program.ops.len() + 1) * slot_count
     while vm.slots.len() < need:
         vm.slots.push(-1)
     while vm.scratch.len() < slot_count:
@@ -2184,6 +2243,9 @@ fn ready(vm: &mut Vm, text: string, slot_count: usize, first: i64) -> void:
     vm.hit = first
     vm.near_from = 0
     vm.near_until = -1
+    vm.fallbacks = 0
+    vm.threads = 0
+    vm.copies = 0
 
 impl Vm:
     # Where the match found starts and ends; it always has both.
@@ -2231,8 +2293,13 @@ fn advance(vm: &mut Vm) -> bool:
     false
 
 # The next match at byte `from` or later, its slots in `vm.found`. A call
-# that wants groups on a text short enough for the backtracker's visited
-# set runs it alone, as Go's regexp does for small inputs, unless the
+# that wants groups on a short text runs the backtracker alone, as Go's
+# regexp does for small inputs: one of at most max_visited / width bytes
+# for a program of width instructions, as many as a visited bit for each
+# instruction would fit. The visited set needs fewer bits (see
+# `Program.marks`), but past that length the DFAs plus the backtracker
+# over the match measured faster than the backtracker alone (#2514's
+# duplicate check: 920 ms against 970). Not alone either when the
 # pattern is anchored: a match then has one start, and the forward DFA
 # turns a text away at the first byte no match can take, where the
 # backtracker would first try every choice before it, as for `^\s*>` on
@@ -2240,8 +2307,8 @@ fn advance(vm: &mut Vm) -> bool:
 # every capture search, meta/strategy.rs, Core::search_slots). Otherwise
 # the DFAs find the match's bounds; a call that wants groups gets them by running the
 # Pike VM over just those bounds, anchored at the match's start, which
-# finds the same match (`backtrack`, or the Pike VM when the span is too
-# long for its visited set): a thread it no longer starts before that byte
+# finds the same match (`backtrack`, or `single` or the Pike VM when the
+# span is too long for its visited set): a thread it no longer starts before that byte
 # could reach no `Done`, or the match would start there, and a thread
 # alive past its end could reach no `Done`, or the match would end later.
 # regex-automata's meta engine narrows a capture search to the lazy DFA's
@@ -2297,13 +2364,21 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
         if start < 0:
             return false
         at = usize(start)
-    restart(&mut vm.scratch, slot_count, at)
-    count = add_thread(vm, program, current, 0, 0, at)
-    if earliest && has(&vm.dense, &vm.sparse, current, count, done):
+    # Every row is free: a search leaves its threads' rows behind, and this
+    # costs a store per row, about two per instruction, once a search.
+    rows := 2 * ops.len() + 1
+    vm.spare = 0
+    while vm.spare < rows:
+        vm.free[vm.spare] = vm.spare
+        vm.spare = vm.spare + 1
+    vm.stamp = vm.stamp + 1
+    count = start_thread(vm, program, current, 0, at)
+    if earliest && vm.seen[done] == vm.stamp:
         return true
     let matched = false
     while true:
         let next_count: usize = 0
+        vm.stamp = vm.stamp + 1
         let point: i32 = -1
         let after = at
         if at < size:
@@ -2318,6 +2393,7 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
         while index < count:
             pc := vm.dense[current + index]
             index = index + 1
+            row := vm.rows[current + pc]
             op := ops[pc]
             let step = false
             if op == 0:
@@ -2327,13 +2403,17 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
             else if op == 4:
                 # A finished thread cuts off every thread it outranks.
                 let slot: usize = 0
-                base := (current + pc) * slot_count
+                base := row * slot_count
                 while slot < slot_count:
                     vm.found[slot] = vm.slots[base + slot]
                     slot = slot + 1
                 if slot_count > 1:
                     vm.found[1] = i64(at)
                 matched = true
+                give_row(vm, row)
+                while index < count:
+                    give_row(vm, vm.rows[current + vm.dense[current + index]])
+                    index = index + 1
                 break
             else if op <= 3 && point >= 0 && point < 128:
                 step = (program.ascii[2 * pc + usize(point / 64)] >> u64(point % 64)) & 1 != 0
@@ -2347,15 +2427,14 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
                         break
                     bound = bound + 2
                 step = hit != (op == 3)
-            if step:
-                let slot: usize = 0
-                base := (current + pc) * slot_count
-                while slot < slot_count:
-                    vm.scratch[slot] = vm.slots[base + slot]
-                    slot = slot + 1
-                next_count = add_thread(vm, program, next, next_count, pc + 1, after)
-                if earliest && has(&vm.dense, &vm.sparse, next, next_count, done):
-                    return true
+            if !step:
+                give_row(vm, row)
+                continue
+            next_count = add_thread(vm, program, next, next_count, pc + 1, after, row)
+            if !vm.kept:
+                give_row(vm, row)
+            if earliest && vm.seen[done] == vm.stamp:
+                return true
         if at >= size || i64(at) == end:
             break
         at = after
@@ -2365,9 +2444,8 @@ fn run(vm: &mut Vm, from: usize, earliest: bool, end: i64) -> bool:
                 seed = start_from(vm, at, next_count > 0)
             if seed >= 0:
                 at = usize(seed)
-                restart(&mut vm.scratch, slot_count, at)
-                next_count = add_thread(vm, program, next, next_count, 0, at)
-                if earliest && has(&vm.dense, &vm.sparse, next, next_count, done):
+                next_count = start_thread(vm, program, next, next_count, at)
+                if earliest && vm.seen[done] == vm.stamp:
                     return true
             else if next_count == 0:
                 break
@@ -2395,7 +2473,9 @@ fn max_visited() -> usize:
 # tries the threads depth first in priority order, so the first `Done` it
 # reaches is the leftmost-first match, and it tries each instruction at
 # each byte at most once: a pair that failed fails again, whatever the
-# slots. So it takes time linear in the program size times the span, like
+# slots, and only a marked instruction needs a bit to know it (see
+# `Program.marks`), so its visited set grows by `marked` bits a byte, not
+# one per instruction as Go's and regex-automata's do. So it takes time linear in the program size times the span, like
 # the Pike VM, but a thread costs no copy of its slots: a `Save` puts the
 # old value on the trail and takes it back when the thread fails. No
 # thread reads past `end`: one that could match there would make the
@@ -2403,7 +2483,14 @@ fn max_visited() -> usize:
 fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
     program := vm.program
     ops := &program.ops
-    if ops.len() * (end - from + 1) > max_visited():
+    if program.marked * (end - from + 1) > max_visited():
+        # A one-pass pattern needs no visited set (`single`); the Pike VM
+        # takes the rest.
+        if exact && vm.one_pass:
+            found := single(vm, from, end)
+            if found >= 0:
+                return found == 1
+        vm.fallbacks = vm.fallbacks + 1
         return run(vm, from, false, if exact: i64(end) else: -1)
     if !exact && program.anchored && from > 0:
         return false
@@ -2416,7 +2503,8 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             return false
         start = usize(first)
     base := start
-    width := ops.len()
+    marks := &program.marks
+    width := program.marked
     points := &program.points
     ranges := &program.ranges
     left := &program.left
@@ -2477,12 +2565,14 @@ fn backtrack(vm: &mut Vm, from: usize, end: usize, exact: bool) -> bool:
             let pc = usize(entry)
             let at = usize(value)
             while true:
-                key := (at - base) * width + pc
-                bit := u64(1) << u64(key % 64)
-                seen := vm.visited[key / 64]
-                if seen & bit != 0:
-                    break
-                vm.visited[key / 64] = seen | bit
+                mark := marks[pc]
+                if mark >= 0:
+                    key := (at - base) * width + usize(mark)
+                    bit := u64(1) << u64(key % 64)
+                    seen := vm.visited[key / 64]
+                    if seen & bit != 0:
+                        break
+                    vm.visited[key / 64] = seen | bit
                 op := ops[pc]
                 if op <= 3:
                     if at >= stop:
@@ -2721,6 +2811,198 @@ fn find_literal(text: string, literal: string, from: usize) -> i64:
         .Some(offset) => i64(from + offset)
         .None => -1
 
+# The groups of the match that starts at byte `from`, into `vm.found`,
+# found by a one-pass search (RE2's onepass.cc, regex-automata's
+# dfa/onepass.rs) when the pattern is one-pass from each place the search
+# waits at: no instruction is reached twice by the epsilon walk from there,
+# and no two instructions it reaches read the same character. Then at most
+# one thread can step at each character, so the search follows it with one
+# set of slots in `vm.scratch`, which a step's saves write in place: it
+# keeps no thread list, copies no slots but the match's, and needs no
+# visited set, so a span of any length costs no fallback. A `Done` the walk
+# reaches before the step wins (leftmost-first); one after it is kept in
+# `vm.found` in case the step leads to no match, as regex-automata keeps
+# the match a transition passes (search_imp, Transition::match_wins). A
+# place is checked the first time a search waits there, so a pattern costs
+# nothing for places no search reaches; the first place found not one-pass
+# makes this return -1, and the caller searches another way from then on.
+# The match is known to end at `end`, as the DFAs found it, and the search
+# reads no further. Returns 1 for a match, 0 for none. Per character it
+# costs the walk of the instructions reached, one character test for each
+# that reads one, and `slot_count` for a `Done` reached. That walk costs
+# more than the backtracker's step on a short span (a 63-byte line of
+# `^(reject|panic):([a-z0-9-]+)\$` took 1.4 us against 0.8 us), so only
+# a span too long for the backtracker comes here, instead of to the Pike VM.
+fn single(vm: &mut Vm, from: usize, end: usize) -> i32:
+    program := vm.program
+    ops := &program.ops
+    left := &program.left
+    right := &program.right
+    text := vm.text
+    size := vm.size
+    slot_count := vm.slot_count
+    restart(&mut vm.scratch, slot_count, from)
+    let matched = false
+    let root: usize = 0
+    let at = from
+    while true:
+        if vm.single[root] == 0:
+            vm.single[root] = if one_pass_from(vm, program, root): 1 else: 2
+        if vm.single[root] == 2:
+            vm.one_pass = false
+            return -1
+        let point: i32 = -1
+        let after = at
+        if at < end:
+            lead := bytes_at(text, at)
+            after = at + scalar_width(lead)
+            point = if lead < 128: i32(lead) else: scalar_point(text, at, after, lead)
+        # The walk applies saves in place and puts them back, as
+        # `add_thread` does; the saves on the path to the instruction that
+        # steps are the put-back entries on the stack when it is reached,
+        # kept in `vm.trail` to apply again after the walk.
+        let taken: i64 = -1
+        let saves: usize = 0
+        let done = false
+        vm.stack[0] = i64(root)
+        let top: usize = 1
+        while top > 0:
+            top = top - 1
+            entry := vm.stack[top]
+            if entry < 0:
+                vm.scratch[usize(-1 - entry)] = vm.values[top]
+                continue
+            if done:
+                continue
+            let pc = usize(entry)
+            while true:
+                op := ops[pc]
+                if op <= 3:
+                    if taken < 0 && point >= 0 && reads(program, pc, point):
+                        taken = i64(pc)
+                        let index: usize = 0
+                        while index < top:
+                            if vm.stack[index] < 0:
+                                while saves >= vm.trail.len():
+                                    grow(&mut vm.trail)
+                                vm.trail[saves] = -1 - vm.stack[index]
+                                saves = saves + 1
+                            index = index + 1
+                    break
+                if op == 4:
+                    let slot: usize = 0
+                    while slot < slot_count:
+                        vm.found[slot] = vm.scratch[slot]
+                        slot = slot + 1
+                    if slot_count > 1:
+                        vm.found[1] = i64(at)
+                    matched = true
+                    done = true
+                    break
+                if op == 5:
+                    vm.stack[top] = i64(right[pc])
+                    top = top + 1
+                    pc = left[pc]
+                else if op == 6:
+                    pc = left[pc]
+                else if op == 7:
+                    slot := left[pc]
+                    if slot < slot_count:
+                        vm.stack[top] = -1 - i64(slot)
+                        vm.values[top] = vm.scratch[slot]
+                        top = top + 1
+                        vm.scratch[slot] = i64(at)
+                    pc = pc + 1
+                else if op == 8:
+                    if at != 0:
+                        break
+                    pc = pc + 1
+                else if op == 9:
+                    if at != size:
+                        break
+                    pc = pc + 1
+                else:
+                    if !assertion(program.points[pc], text, at, size):
+                        break
+                    pc = pc + 1
+        if taken < 0:
+            return if matched: 1 else: 0
+        let index: usize = 0
+        while index < saves:
+            vm.scratch[usize(vm.trail[index])] = i64(at)
+            index = index + 1
+        root = usize(taken) + 1
+        at = after
+    0
+
+# Whether the walk from instruction `root` reaches no instruction twice and
+# no two that read a common character: the check of RE2's onepass.cc and
+# regex-automata's onepass::Builder (stack_push, compile_transition), which
+# ignores the assertions on the way, as they do. Time linear in the
+# instructions reached, plus `meets` for each pair of those that read.
+fn one_pass_from(vm: &mut Vm, program: &Program, root: usize) -> bool:
+    ops := &program.ops
+    vm.stamp = vm.stamp + 1
+    stamp := vm.stamp
+    let reading: usize = 0
+    vm.stack[0] = i64(root)
+    let top: usize = 1
+    while top > 0:
+        top = top - 1
+        let pc = usize(vm.stack[top])
+        while true:
+            if vm.seen[pc] == stamp:
+                return false
+            vm.seen[pc] = stamp
+            op := ops[pc]
+            if op <= 3:
+                for index in 0..reading:
+                    if meets(program, vm.dense[index], pc):
+                        return false
+                vm.dense[reading] = pc
+                reading = reading + 1
+                break
+            if op == 4:
+                break
+            if op == 5:
+                vm.stack[top] = i64(program.right[pc])
+                top = top + 1
+            pc = if op == 5 || op == 6: program.left[pc] else: pc + 1
+    true
+
+# Whether instructions `a` and `b` read a common scalar. Each reads a union
+# of ranges, so the least scalar both read, if any, starts a range of one
+# of them: 128 past the ASCII bits, or a bound of one of their ranges.
+fn meets(program: &Program, a: usize, b: usize) -> bool:
+    ascii := &program.ascii
+    if ascii[2 * a] & ascii[2 * b] != 0 || ascii[2 * a + 1] & ascii[2 * b + 1] != 0:
+        return true
+    for pc in [a, b]:
+        let mut starts: List[i32] = [+128, program.points[pc], program.points[pc] + 1]
+        let bound = program.left[pc]
+        while program.ops[pc] >= 2 && bound < program.right[pc]:
+            starts.push(program.ranges[bound])
+            starts.push(program.ranges[bound + 1] + 1)
+            bound = bound + 2
+        for point in starts:
+            if point >= 128 && point <= 1114111 && reads(program, a, point) && reads(program, b, point):
+                return true
+    false
+
+# Whether instruction `pc`, one of ops 0 to 3, steps on scalar `point`.
+fn reads(program: &Program, pc: usize, point: i32) -> bool:
+    if point < 128:
+        return (program.ascii[2 * pc + usize(point / 64)] >> u64(point % 64)) & 1 != 0
+    op := program.ops[pc]
+    if op <= 1:
+        return op == 1 || point == program.points[pc]
+    let bound = program.left[pc]
+    while bound < program.right[pc]:
+        if point >= program.ranges[bound] && point <= program.ranges[bound + 1]:
+            return op == 2
+        bound = bound + 2
+    op == 3
+
 # Sets the scratch slots for a thread that starts at byte `at`.
 fn restart(scratch: &mut UniqList[i64], slot_count: usize, at: usize) -> void:
     if slot_count == 0:
@@ -2755,12 +3037,47 @@ fn scalar_point(text: string, at: usize, after: usize, lead: u8) -> i32:
         index = index + 1
     point
 
-# Adds the thread at `start`, with the slots in `vm.scratch`, to the list
-# at `side`, which holds `count` threads, following jumps, splits, saves,
-# and assertions in priority order at byte `at`, and returns the list's new
-# length. An instruction already in the list is not visited again. A save
-# sets its slot for the instructions after it and puts the old value back
-# after them, so `vm.scratch` is unchanged on return.
+# Adds a thread that starts at byte `at`, its slots in a row of its own,
+# to the list at `side`, which holds `count` threads, and returns the
+# list's new length.
+fn start_thread(vm: &mut Vm, program: &Program, side: usize, count: usize, at: usize) -> usize:
+    row := take_row(vm)
+    restart_row(vm, row, at)
+    length := add_thread(vm, program, side, count, 0, at, row)
+    if !vm.kept:
+        give_row(vm, row)
+    length
+
+fn restart_row(vm: &mut Vm, row: usize, at: usize) -> void:
+    base := row * vm.slot_count
+    let slot: usize = 0
+    while slot < vm.slot_count:
+        vm.slots[base + slot] = if slot == 0: i64(at) else: -1
+        slot = slot + 1
+
+# A row no thread owns. There is always one: each thread of the two lists
+# owns one row, a list holds at most `width` threads, and a walk adds a
+# thread only after it has taken one.
+fn take_row(vm: &mut Vm) -> usize:
+    vm.spare = vm.spare - 1
+    vm.free[vm.spare]
+
+fn give_row(vm: &mut Vm, row: usize) -> void:
+    vm.free[vm.spare] = row
+    vm.spare = vm.spare + 1
+
+# Adds the thread at `start`, with the slots in row `row`, to the list at
+# `side`, which holds `count` threads, following jumps, splits, saves, and
+# assertions in priority order at byte `at`, and returns the list's new
+# length. An instruction the walk has reached for this list is not visited
+# again. A save sets its slot in `row` for the instructions after it and
+# puts the old value back after them. A thread the walk adds while a split
+# still waits on the stack gets a copy of `row`; the one it adds with no
+# split waiting is the walk's last, and takes `row` itself, saves and all,
+# with `vm.kept` set: the thread `row` came from has stepped and no longer
+# needs it. So a step that does not split copies no slots, and one that
+# splits in two copies them once. A walk costs time linear in the
+# instructions it reaches, plus `slot_count` for each copy.
 fn add_thread(
     vm: &mut Vm,
     program: &Program,
@@ -2768,57 +3085,58 @@ fn add_thread(
     count: usize,
     start: usize,
     at: usize,
+    row: usize,
 ) -> usize:
     # Borrowed, not copied: a copy of each list would retain and release
     # it on every call, a fifth of a search's time.
     ops := &program.ops
-    slot_count := vm.slot_count
-    if ops[start] <= 4:
-        # A thread that waits for a character, the common case, needs no
-        # walk.
-        if has(&vm.dense, &vm.sparse, side, count, start):
-            return count
-        vm.sparse[side + start] = count
-        vm.dense[side + count] = start
-        base := (side + start) * slot_count
-        let slot: usize = 0
-        while slot < slot_count:
-            vm.slots[base + slot] = vm.scratch[slot]
-            slot = slot + 1
-        return count + 1
     left := &program.left
     right := &program.right
+    slot_count := vm.slot_count
+    base := row * slot_count
+    stamp := vm.stamp
     size := vm.size
+    vm.kept = false
     let length = count
     vm.stack[0] = i64(start)
     let top: usize = 1
+    let splits: usize = 1
     while top > 0:
         top = top - 1
         entry := vm.stack[top]
         if entry < 0:
-            vm.scratch[usize(-1 - entry)] = vm.values[top]
+            vm.slots[base + usize(-1 - entry)] = vm.values[top]
             continue
+        splits = splits - 1
         # Follow the first choice at each step in place; the stack holds
         # only the second choices and the slots to put back.
         let pc = usize(entry)
         while true:
-            place := vm.sparse[side + pc]
-            if place < length && vm.dense[side + place] == pc:
+            if vm.seen[pc] == stamp:
                 break
-            vm.sparse[side + pc] = length
-            vm.dense[side + length] = pc
-            length = length + 1
+            vm.seen[pc] = stamp
             op := ops[pc]
             if op <= 4:
-                base := (side + pc) * slot_count
+                vm.dense[side + length] = pc
+                length = length + 1
+                if splits == 0:
+                    vm.rows[side + pc] = row
+                    vm.kept = true
+                    vm.threads = vm.threads + length - count
+                    return length
+                copy := take_row(vm)
+                vm.copies = vm.copies + 1
+                vm.rows[side + pc] = copy
+                to := copy * slot_count
                 let slot: usize = 0
                 while slot < slot_count:
-                    vm.slots[base + slot] = vm.scratch[slot]
+                    vm.slots[to + slot] = vm.slots[base + slot]
                     slot = slot + 1
                 break
             if op == 5:
                 vm.stack[top] = i64(right[pc])
                 top = top + 1
+                splits = splits + 1
                 pc = left[pc]
             else if op == 6:
                 pc = left[pc]
@@ -2826,9 +3144,9 @@ fn add_thread(
                 slot := left[pc]
                 if slot < slot_count:
                     vm.stack[top] = -1 - i64(slot)
-                    vm.values[top] = vm.scratch[slot]
+                    vm.values[top] = vm.slots[base + slot]
                     top = top + 1
-                    vm.scratch[slot] = i64(at)
+                    vm.slots[base + slot] = i64(at)
                 pc = pc + 1
             else if op == 8:
                 if at != 0:
@@ -2842,6 +3160,7 @@ fn add_thread(
                 if !assertion(program.points[pc], vm.text, at, size):
                     break
                 pc = pc + 1
+    vm.threads = vm.threads + length - count
     length
 
 # Assertions read neighboring ASCII bytes only: a multibyte scalar cannot
@@ -3775,7 +4094,7 @@ tests:
         # Both texts fit the visited budget, so the backtracker searches
         # them alone, from byte 0, and the match ends at byte 1.
         let mut counts: List[usize] = []
-        for suffix in [1000, 10000]:
+        for suffix in [3000, 30000]:
             text := "a" + "x".repeat(suffix)
             assert(group.program.ops.len() * (suffix + 2) <= max_visited())
             found := group.captures(text).expect("a match")
@@ -3792,12 +4111,104 @@ tests:
         run_ab := match Regex::new("(a+)(?:b|c)"):
             .Ok(regex) => regex
             .Err(_) => panic("pattern")
-        letters := "a".repeat(400)
-        assert(run_ab.program.ops.len() * 401 > 64 * first_visited())
+        letters := "a".repeat(2000)
+        assert(run_ab.program.marked * 2001 > 64 * first_visited())
         assert(run_ab.captures(letters + "d").is_none())
         assert(run_ab.idle.clean > first_visited())
         groups := run_ab.captures(letters + "b").expect("a match")
-        assert_equal(groups.get(1).expect("run").end, 400)
+        assert_equal(groups.get(1).expect("run").end, 2000)
+
+    it("long capture spans keep their engine and copy slots only at splits"):
+        table := match Regex::new(
+            "^\\| (Error[^|]*|Warning|Lint finding[^|]*|Boundary failure) \\| (.*) \\|\$",
+        ):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        # 4 marked instructions of about 70: the loops' and the branches' joins.
+        assert_equal(table.program.marked, 4)
+        for size in [1000, 10000, 100000]:
+            text := "| Error | " + "x".repeat(size) + " |"
+            found := table.captures(text).expect("a row")
+            assert_equal(found.get(1).expect("kind").text, "Error")
+            assert_equal(found.get(2), .Some(Match { start: 10, end: 10 + size, text: "x".repeat(size) }))
+            vm := table.idle
+            # The backtracker takes spans up to max_visited / 4 bytes. Past
+            # that, the pattern is not one-pass, as `.` and the space both
+            # read " ", and the Pike VM copies a row only where `.*` splits
+            # from the space after it, once a byte, and adds two threads a
+            # byte.
+            fits := table.program.marked * (size + 23) <= max_visited()
+            assert_equal(vm.one_pass, fits, reason="$size")
+            assert_equal(vm.fallbacks, if fits: 0 else: 1, reason="$size")
+            assert(vm.copies <= (if fits: 0 else: size + 20), reason="$size copies ${vm.copies}")
+            assert(vm.threads <= (if fits: 0 else: 2 * size + 40), reason="$size threads ${vm.threads}")
+        lines := match Regex::new("^(reject|panic):([a-z0-9-]+)\$"):
+            .Ok(regex) => regex
+            .Err(_) => panic("pattern")
+        # Past the backtracker's span the one-pass search takes the groups,
+        # with no Pike VM, thread or copy.
+        assert(lines.program.marked * 200007 > max_visited())
+        for size in [10, 200000]:
+            name := "a-".repeat(size / 2)
+            found := lines.captures("panic:" + name).expect("a line")
+            assert_equal(found.get(1).expect("kind").text, "panic")
+            assert_equal(found.get(2), .Some(Match { start: 6, end: 6 + size, text: name }))
+            assert(lines.captures("panic:" + name + "!").is_none())
+            vm := lines.idle
+            assert(vm.one_pass)
+            assert_equal(vm.fallbacks + vm.threads + vm.copies, 0)
+
+    it("the one-pass search, the backtracker and the Pike VM find the same groups"):
+        # A seeded generator (MINSTD), so each run checks the same cases.
+        rng := box::[List[u64]]([u64(20261130)])
+        draw := fn(bound: usize) -> usize:
+            rng[0] = rng[0] * 48271 % 2147483647
+            usize(rng[0] >> 4) % bound
+        pick := fn(items: List[string]) -> string: items[draw(items.len())]
+        atom := fn() -> string:
+            body := pick(["a", "b", "é", ".", "[ab]", "[^a]", "\\w", "\\s", "^", "\$", "\\b", "x"])
+            match draw(8):
+                0 => "(" + body + pick(["", "|b", "|c", "|"]) + ")"
+                1 => body + pick(["*", "+", "?", "*?", "+?", "??", "{1,2}"])
+                2 => "(" + body + ")" + pick(["*", "+", "?"])
+                _ => body
+        let cases: usize = 0
+        let single_cases: usize = 0
+        while cases < 300:
+            let pattern = ""
+            for _ in 0..1 + draw(5):
+                pattern = pattern + atom()
+            if draw(3) == 0:
+                pattern = pattern + "|" + atom() + atom()
+            if draw(2) == 0:
+                pattern = "^(?:" + pattern + ")"
+            let mut parts: List[string] = []
+            for _ in 0..draw(10):
+                parts.push(pick(["a", "b", "c", "é", " ", "x", "\n"]))
+            text := parts.join("")
+            regex := match Regex::new(pattern):
+                .Ok(regex) => regex
+                .Err(error) => panic("pattern $pattern: $error")
+            slots := regex.slot_count()
+            for (from, _) in (text + "!").char_indices():
+                let mut slow = new_vm(&regex, text, slots)
+                let mut back = new_vm(&regex, text, slots)
+                matched := run(&mut slow, from, false, -1)
+                size := bytes_len(text)
+                assert_equal(backtrack(&mut back, from, size, false), matched, reason="$pattern at $from")
+                if !matched:
+                    continue
+                for slot in 0..slots:
+                    assert_equal(back.found[slot], slow.found[slot], reason="$pattern at $from slot $slot")
+                let mut exact = new_vm(&regex, text, slots)
+                start := slow.start()
+                end := slow.end()
+                if single(&mut exact, start, end) >= 0:
+                    single_cases += 1
+                    for slot in 0..slots:
+                        assert_equal(exact.found[slot], slow.found[slot], reason="$pattern one-pass $start..$end slot $slot")
+            cases += 1
+        assert(single_cases > 100, reason="$single_cases one-pass cases")
 
     it("an instruction's ASCII bits agree with its scalar ranges"):
         for pattern in ["[^`\\s]", "a", ".", "[a-cx-z]+", "\\w", "[^\\d]", "(?i)k", "\\pL", "[^é]"]:
