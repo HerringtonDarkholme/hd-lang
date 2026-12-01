@@ -232,7 +232,9 @@ pub trait OwnCx {
     /// Whether a value of `ty` lives by address in an instance (#2031,
     /// `hd_layout::by_address`). Its slot is not zeroed, so a local of it
     /// that counts or holds a hook keeps a drop flag on its whole path
-    /// (`drop_flags.rs`). Open types may be unknown. The default answers no.
+    /// (`drop_flags.rs`). It answers for the backend's layout: `Maybe`
+    /// where that may differ, an open type or one holding a closure the
+    /// link widens to its captures (#2535). The default answers no.
     fn by_address(&self, ty: Ty) -> Tri {
         let _ = ty;
         Tri::No
