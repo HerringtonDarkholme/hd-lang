@@ -920,7 +920,6 @@ pub fn round_trip_records() {
     check(&Helper::BytesIndex);
     check(&Helper::BytesIndexPair);
     check(&Helper::BytesMismatch);
-    check(&Helper::Utf8ValidLen);
     check(&Helper::HostPrim {
         name: s(11),
         args: s(12),

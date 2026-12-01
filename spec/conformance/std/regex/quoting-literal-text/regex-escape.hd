@@ -1,0 +1,88 @@
+# test: escaping quotes pattern metacharacters and preserves literal text
+# Spec std/regex Quoting Literal Text: std-regex.escape.decl, std-regex.escape.meta, std-regex.escape.other, std-regex.escape.empty, std-regex.escape.literal, std-regex.escape.cost.
+use std.regex.{Regex, RegexError, escape}
+use std.text.{StringBuilder, r}
+
+fn literal_pattern(text: string) -> Result[Regex, RegexError]:
+    Regex::new("^" + escape(text) + "$")
+
+fn generated_text(bytes: List[u8]) -> string:
+    alphabet := [
+        "a",
+        "é",
+        "λ",
+        "😀",
+        "\n",
+        "\t",
+        "\0",
+        "\\",
+        ".",
+        "+",
+        "*",
+        "?",
+        "(",
+        ")",
+        "|",
+        "[",
+        "]",
+        "{",
+        "}",
+        "^",
+        "\$",
+        "#",
+        "&",
+        "-",
+        "~",
+    ]
+    result := StringBuilder::new()
+    for byte in bytes:
+        result.push(alphabet[usize(byte) % alphabet.len()])
+    result.build()
+
+tests:
+    use std.testing.{assert, assert_equal, it_prop}
+
+    it("escape quotes every metacharacter with the fixed quoting set"):
+        assert_equal(escape(r"\.+*?()|[]{}^$#&-~"), r"\\\.\+\*\?\(\)\|\[\]\{\}\^\$\#\&\-\~")
+        assert_equal(escape(""), "")
+        assert_equal(escape("abc éλ😀 !%/:;=@_\n\t\0"), "abc éλ😀 !%/:;=@_\n\t\0")
+        assert_equal(escape(r"\n"), r"\\n")
+
+    it("escaped punctuation and Unicode match only their whole literal text"):
+        for text in ["", "a+b[0]", "(?i)a", "a{2,3}", "é.λ😀", "a\nb\t\0", "-&#~"]:
+            regex := literal_pattern(text).expect("bounded escaped literal compiles")
+            assert(regex.is_match(text))
+            found := regex.find(text).expect("literal matches")
+            assert_equal(found.start, 0)
+            assert_equal(found.end, text.len())
+            assert_equal(found.text, text)
+            assert(!regex.is_match(text + "\0"))
+            assert(!regex.is_match("\0" + text))
+
+    it_prop("escaping an arbitrary string gives exactly that literal", cases=100, prop=fn!(
+        pair: (string, string),
+    ):
+        text := pair._0
+        regex := literal_pattern(text).expect("bounded generated literal compiles")
+        assert(regex.is_match(text))
+        assert_equal(regex.is_match(pair._1), pair._1 == text)
+        assert(!regex.is_match(text + "\0"))
+    )
+
+    it_prop("escaping generated Unicode controls and metacharacters is literal", cases=100, prop=fn!(
+        bytes: List[u8],
+    ):
+        text := generated_text(bytes)
+        regex := literal_pattern(text).expect("bounded generated literal compiles")
+        assert(regex.is_match(text))
+        assert(!regex.is_match(text + "\0"))
+        assert(!regex.is_match("\0" + text))
+    )
+
+    it("escaping growing inputs preserves bytes and output-proportional size"):
+        for size in [100, 1000]:
+            plain := "é😀".repeat(size)
+            assert_equal(escape(plain), plain)
+            special := ".\\".repeat(size)
+            assert_equal(escape(special), "\\.\\\\".repeat(size))
+            assert_equal(escape(special).len(), special.len() * 2)

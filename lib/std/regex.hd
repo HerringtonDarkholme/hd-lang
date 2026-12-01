@@ -10,6 +10,8 @@ use std.collections.UniqList
 use std.format.DebugWriter
 use std.encoding.{Deserialize, Deserializer, ValueKind, member_name}
 use std.meta.{Facts, Member, VariantInfo}
+use std.num.Integer
+use std.ops.FnMut
 use std.regex.unicode.{unicode_property, unicode_folds}
 use std.rt.{
     Drop,
@@ -21,6 +23,43 @@ use std.rt.{
     char_from_scalar,
     panic_with,
 }
+use std.text.StringBuilder
+
+## Quote text for literal use in a regular expression.
+## See [std-regex.escape.decl](../../spec/std/regex.md#r-std-regex.escape.decl).
+pub fn escape(text: string) -> string:
+    result := StringBuilder::new()
+    result.reserve(text.len())
+    # cost: one visit per scalar, at most 18 comparisons per scalar and one
+    # additional byte per metacharacter; amortized O(input + output) growth.
+    for character in text.chars():
+        if is_meta_character(character):
+            result.push("\\")
+        result.push_char(character)
+    result.build()
+
+# Rust regex-syntax::is_meta_character, without a per-call collection.
+fn is_meta_character(character: char) -> bool:
+    match character:
+        '\\' => true
+        '.' => true
+        '+' => true
+        '*' => true
+        '?' => true
+        '(' => true
+        ')' => true
+        '|' => true
+        '[' => true
+        ']' => true
+        '{' => true
+        '}' => true
+        '^' => true
+        '$' => true
+        '#' => true
+        '&' => true
+        '-' => true
+        '~' => true
+        _ => false
 
 # A compiled pattern (r-std-regex.regex.decl-struct). `names[i]` is the name of
 # group i, or "" for an unnamed group and for group 0.
@@ -97,6 +136,43 @@ pub enum RegexError:
     MissingGroup(name: string)
     @error("cannot decode regex group $group as $expected")
     WrongType(group: string, expected: string)
+
+## A template string or a stateful callback that appends a match's replacement.
+## See [std-regex.replacer.decl](../../spec/std/regex.md#r-std-regex.replacer.decl).
+pub trait Replacer < ?Copy:
+    ## Appends the replacement for `captures`; group zero is the whole match.
+    ## See [std-regex.replacer.append](../../spec/std/regex.md#r-std-regex.replacer.append).
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void
+
+    ## A fixed literal replacement that needs no capture groups, or `.None`.
+    ## See [std-regex.replacer.no-expansion](../../spec/std/regex.md#r-std-regex.replacer.no-expansion).
+    fn no_expansion(&mut self) -> string?:
+        .None
+
+impl Replacer for string:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        expand_append(&*self, captures, output)
+
+    fn no_expansion(&mut self) -> string?:
+        if self.contains("\$"): .None else: .Some(*self)
+
+impl['a] Replacer for &'a string:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        expand_append(*self, captures, output)
+
+    fn no_expansion(&mut self) -> string?:
+        if self.contains("\$"): .None else: .Some(*(*self))
+
+impl['a] Replacer for &'a mut string:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        expand_append(&*(*self), captures, output)
+
+    fn no_expansion(&mut self) -> string?:
+        if self.contains("\$"): .None else: .Some(*(*self))
+
+impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F:
+    fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void:
+        output.push((*self)(captures))
 
 impl Regex:
     ## Compiles `pattern`, or returns the first error it holds.
@@ -218,48 +294,54 @@ impl Regex:
     pub fn captures_all(&self, text: string) -> CaptureMatches:
         CaptureMatches { cursor: SearchCursor::new(*self, text, self.slot_count()) }
 
-    # `text` with its first match replaced (r-std-regex.replace). The
-    # groups come from the Pike VM only when the template names one.
-    ## The text with its leftmost match replaced by `replacement`, whose `$` forms expand groups.
-    ## See [std-regex.replace](../../spec/std/regex.md#r-std-regex.replace).
-    pub fn replace(&self, text: string, replacement: string) -> string:
-        first := self.first_literal(text)
-        if first < 0:
-            return text
-        template := Pattern::of(replacement)
-        vm := self.take(text, self.replace_slots(template), first)
-        let replaced = text
-        if locate(vm, 0):
-            groups := self.groups_of(vm)
-            replaced = (
-                text.slice(0, vm.start())
-                + expand(template, groups)
-                + text.slice(vm.end(), text.len())
-            )
-        self.give(vm)
-        replaced
+    # `text` with its first match replaced (r-std-regex.replace.replacer). The
+    # groups come from the Pike VM when the replacer needs captures.
+    ## The text with its leftmost match replaced by a template or capture callback.
+    ## See [std-regex.replace.replacer](../../spec/std/regex.md#r-std-regex.replace.replacer).
+    pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string:
+        self.replacing(text, replacement, true)
 
     # `text` with each match that `find_all` returns replaced
-    # (r-std-regex.replace-all).
-    ## The text with every non-overlapping match replaced by `replacement`, whose `$` forms expand groups.
-    ## See [std-regex.replace-all](../../spec/std/regex.md#r-std-regex.replace-all).
-    pub fn replace_all(&self, text: string, replacement: string) -> string:
+    # (r-std-regex.replace-all.replacer).
+    ## The text with every non-overlapping match replaced by a template or capture callback.
+    ## See [std-regex.replace-all.replacer](../../spec/std/regex.md#r-std-regex.replace-all.replacer).
+    pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string:
+        self.replacing(text, replacement, false)
+
+    fn replacing[R < ?Copy & Replacer](
+        &self,
+        text: string,
+        mut replacement: R,
+        first_only: bool,
+    ) -> string:
         first := self.first_literal(text)
         if first < 0:
             return text
-        template := Pattern::of(replacement)
-        vm := self.take(text, self.replace_slots(template), first)
-        # The pieces are joined once at the end, since appending each to
-        # the text so far would copy that text again for every match.
-        let mut pieces: List[string] = []
+        literal := replacement.no_expansion()
+        width := if literal.is_some(): 2 else: self.slot_count()
+        vm := self.take(text, width, first)
+        let found = if first_only: locate(vm, 0) else: advance(vm)
+        if !found:
+            self.give(vm)
+            return text
+        output := StringBuilder::new()
         let last: usize = 0
-        while advance(vm):
-            pieces.push(text.slice(last, vm.start()))
-            pieces.push(expand(template, self.groups_of(vm)))
+        # cost: each search and output span is visited once; no result list
+        # or repeatedly copied output prefix. A callback runs once per match.
+        while found:
+            output.push(text.slice(last, vm.start()))
+            match literal:
+                .Some(value) => output.push(value)
+                .None =>
+                    groups := self.groups_of(&*vm)
+                    replacement.replace_append(&groups, &mut *output)
             last = vm.end()
+            if first_only:
+                break
+            found = advance(vm)
         self.give(vm)
-        pieces.push(text.slice(last, text.len()))
-        pieces.join("")
+        output.push(text.slice(last, text.len()))
+        output.build()
 
     # The pieces of `text` around each match that `find_all` returns
     # (r-std-regex.split.iterator).
@@ -294,20 +376,14 @@ impl Regex:
     fn slot_count(&self) -> usize:
         2 * self.names.len()
 
-    # The slots a replacement with `template` needs: every group's when
-    # the template names a group past 0, else group 0's.
-    fn replace_slots(&self, template: Pattern) -> usize:
-        if self.names.len() > 1 && names_groups(template): self.slot_count() else: 2
-
     # The groups of the match `vm` found, as a replacement expands them.
     fn groups_of(&self, vm: &Vm) -> Captures:
         if vm.slot_count > 2: vm.groups(self.names) else: vm.groups([""])
 
     # The VM for one call on `text`: the regex's own, readied for it, or a
-    # new one when a search holds that one. A search calls no code outside
-    # this module, so no call starts while another runs today; a call that
-    # did, from a task or a later callback, would get its own VM, since
-    # `busy` stays set from `take` to `give`.
+    # new one when a search holds that one. A replacement callback can
+    # reenter this regex and gets its own VM: `busy` stays set from `take`
+    # to `give`.
     fn take(&self, text: string, slot_count: usize, first: i64) -> *mut Vm:
         let vm = self.idle
         if vm.busy:
@@ -3713,91 +3789,112 @@ fn search(vm: &mut Vm, from: usize, earliest: bool) -> bool:
     vm.found[1] = end
     true
 
-# A reference in a replacement (r-std-regex.replace.expand).
+# Replacement references use byte offsets. Their syntax is ASCII, so every
+# substring boundary lies at a UTF-8 boundary even in a Unicode template.
 enum Reference:
     Dollar
-    Index(value: usize)
+    Index(value: usize?)
     Name(value: string)
 
 struct Found:
     reference: Reference
     next: usize
 
-# The reference that the `$` at `at` starts, if any; any other `$` is
-# itself (r-std-regex.replace.literal).
-fn reference_at(template: Pattern, at: usize) -> Found?:
-    match template.at(at + 1):
-        .Some('$') => .Some(Found { reference: Reference.Dollar, next: at + 2 })
-        .Some('{') =>
-            let close = at + 2
-            while close < template.chars.len() && !template.has(close, '}'):
-                close = close + 1
-            if close >= template.chars.len():
-                return .None
-            digits := number_at(template, at + 2)?
-            if digits.next == close && close > at + 2:
-                return .Some(Found { reference: Reference.Index(digits.value), next: close + 1 })
-            if group_name(template, at + 2, close):
-                return .Some(
-                    Found {
-                        reference: Reference.Name(template.piece(at + 2, close)),
-                        next: close + 1,
-                    },
-                )
-            .None
-        _ =>
-            digits := number_at(template, at + 1)?
-            if digits.next == at + 1:
-                return .None
-            .Some(Found { reference: Reference.Index(digits.value), next: digits.next })
+struct ReferenceDigits:
+    value: usize?
+    next: usize
 
-# `template` with each reference replaced by the text it names
-# (r-std-regex.replace.expand). Join pieces once instead of repeatedly
-# copying the already-expanded prefix for each reference.
-fn expand(template: Pattern, groups: Captures) -> string:
-    let mut pieces: List[string] = []
+fn reference_digits(template: &string, start: usize, end: usize) -> ReferenceDigits:
+    let value: usize? = .Some(0)
+    let at = start
+    while at < end:
+        byte := template[at]
+        if byte < 48 || byte > 57:
+            break
+        value = match value:
+            .Some(previous) =>
+                match previous.checked_mul(10):
+                    .Some(product) => product.checked_add(usize(byte - 48))
+                    .None => .None
+            .None => .None
+        at += 1
+    ReferenceDigits { value: value, next: at }
+
+fn reference_name(template: &string, start: usize, end: usize) -> bool:
+    if end <= start:
+        return false
+    first := template[start]
+    if first >= 48 && first <= 57:
+        return false
+    for at in start..end:
+        byte := template[at]
+        if !(
+            (byte >= 48 && byte <= 57)
+            || (byte >= 65 && byte <= 90)
+            || (byte >= 97 && byte <= 122)
+            || byte == 95
+        ):
+            return false
+    true
+
+# `closing` advances monotonically to the next closing brace. Repeated
+# malformed `${` prefixes therefore never rescan an unclosed suffix.
+fn reference_at(template: &string, at: usize, closing: &mut usize) -> Found?:
+    size := template.len()
+    if at + 1 >= size:
+        return .None
+    next := template[at + 1]
+    if next == 36:
+        return .Some(Found { reference: Reference.Dollar, next: at + 2 })
+    if next == 123:
+        if *closing < at + 2:
+            *closing = at + 2
+        while *closing < size && template[*closing] != 125:
+            *closing += 1
+        end := *closing
+        if end >= size:
+            return .None
+        digits := reference_digits(template, at + 2, end)
+        if digits.next == end && end > at + 2:
+            return .Some(Found { reference: Reference.Index(digits.value), next: end + 1 })
+        if reference_name(template, at + 2, end):
+            return .Some(
+                Found { reference: Reference.Name(template.slice(at + 2, end)), next: end + 1 },
+            )
+        return .None
+    digits := reference_digits(template, at + 1, size)
+    if digits.next == at + 1:
+        return .None
+    .Some(Found { reference: Reference.Index(digits.value), next: digits.next })
+
+# Rust Replacer appends directly into one output builder. The template scan
+# and monotone brace scan cost O(template bytes + expanded output), plus
+# the existing linear name lookup per named reference. No per-match UTF-32
+# arrays or repeatedly copied output prefixes.
+fn expand_append(template: &string, groups: &Captures, output: &mut StringBuilder) -> void:
     let literal: usize = 0
     let at: usize = 0
-    while at < template.chars.len():
-        if !template.has(at, '$'):
-            at = at + 1
+    let mut closing: usize = 0
+    while at < template.len():
+        if template[at] != 36:
+            at += 1
             continue
-        match reference_at(template, at):
-            .None => at = at + 1
+        match reference_at(template, at, &mut closing):
+            .None => at += 1
             .Some(found) =>
                 if literal < at:
-                    pieces.push(template.piece(literal, at))
-                pieces.push(reference_text(found.reference, groups))
+                    output.push(template.slice(literal, at))
+                match found.reference:
+                    .Dollar => output.push("\$")
+                    .Index(index) =>
+                        match index:
+                            .Some(value) => output.push(group_text(groups.get(value)))
+                            .None => pass
+                    .Name(name) => output.push(group_text(groups.name(name)))
                 at = found.next
                 literal = at
-    if literal < template.chars.len():
-        pieces.push(template.piece(literal, template.chars.len()))
-    pieces.join("")
-
-# Whether `template` refers to a group other than group 0.
-fn names_groups(template: Pattern) -> bool:
-    let at: usize = 0
-    while at < template.chars.len():
-        if template.has(at, '$'):
-            match reference_at(template, at):
-                .Some(found) =>
-                    match found.reference:
-                        .Index(value) =>
-                            if value > 0:
-                                return true
-                        .Name(_) => return true
-                        .Dollar => pass
-                    at = found.next
-                    continue
-                .None => pass
-        at += 1
-    false
-
-fn reference_text(reference: Reference, groups: Captures) -> string:
-    match reference:
-        .Dollar => "\$"
-        .Index(value) => group_text(groups.get(value))
-        .Name(value) => group_text(groups.name(value))
+    if literal < template.len():
+        output.push(template.slice(literal, template.len()))
 
 fn group_text(group: Match?) -> string:
     match group:

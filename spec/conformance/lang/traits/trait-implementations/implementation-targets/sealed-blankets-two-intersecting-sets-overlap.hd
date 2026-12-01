@@ -1,0 +1,14 @@
+# test: two sealed blankets whose sets share a type overlap
+# Spec 09 Overlap: trait.overlap.sealed-blanket.two.
+use std.num.{Integer, Num}
+
+trait Size:
+    fn size(self) -> i64
+
+impl[N < Num] Size for N:
+    fn size(self) -> i64:
+        1
+
+impl[N < Integer] Size for N: # diagnostic: overlapping-impl
+    fn size(self) -> i64:
+        2

@@ -907,10 +907,16 @@ constructor.
 7. r[trait.target.option] An optional target is the prelude enum `Option` applied to its contained type. `impl Validate for string?` targets `Option[string]`, and by [Overlap](#overlap) it does not overlap an implementation for `i32?`.
 8. r[trait.target.arguments] The constructor's arguments may be any types, including implementation parameters, as in `impl[T < Display] Printable for Box[T]`.
 9. r[trait.target.bare-parameter] A target that is a bare type parameter, as in `impl[T] Describe for T`, is an error. Error: `bare-parameter-impl-target`.
-10. r[trait.target.numeric-family] The one exception is a standard-library implementation in which every type parameter is bounded by exactly one of `Num`, `Integer`, and `Float`, as in `impl[N < Num] Add for N`.
+10. r[trait.target.numeric-family] One exception is a standard-library implementation in which every type parameter is bounded by exactly one of `Num`, `Integer`, and `Float`, as in `impl[N < Num] Add for N`.
 11. r[trait.target.numeric-family.each] Such an implementation stands for one implementation per way of replacing each parameter with a type that [Sealed Traits](#sealed-traits) lists for its bound.
 12. r[trait.target.numeric-family.per-type] So `impl[N < Integer] Shl[u32] for N` stands for 9 implementations, one per integer type.
 13. r[trait.target.no-blanket] hd-lang has no blanket implementations over every type.
+14. r[trait.target.sealed-blanket] A trait implementation may target a bare type parameter bounded by `Fn`, `FnMut`, or a sealed trait whose types [Sealed Traits](#sealed-traits) names one by one. Those are `Num`, `Integer`, `Float`, `Lane`, `IntLane`, `FloatLane`, `SignedLane`, `AtomicValue` and `AtomicInt`. Such an implementation is a **sealed blanket**, as in `impl[F < FnMut(&Caps) -> string] Replace for F`.
+15. r[trait.target.sealed-blanket.types] A sealed blanket implements its trait for each type that meets every bound of its parameter.
+16. r[trait.target.sealed-blanket.set] The first such bound in the written order is the blanket's **sealed bound**. Its **set** is the types the bound's trait lists, or for `Fn[I, O, $R]` and `FnMut[I, O, $R]` the function types with those inputs, output and row. [Overlap](#overlap) reads the set.
+17. r[trait.target.sealed-blanket.other] A bare parameter target with no such bound is still `bare-parameter-impl-target`, whatever its bounds, `Copy`, `Any` and the other sealed traits included.
+18. r[trait.target.sealed-blanket.parameter-methods] A value of a type parameter that meets a sealed blanket's bounds has the blanket trait's methods, as a value of a concrete type does. A bound of the parameter that declares the method name is found first.
+19. r[trait.target.sealed-blanket.closure] A closure literal passed for a type parameter bounded by a trait takes its parameter types from a callable sealed blanket's bound when that blanket is the trait's one implementation a function type may meet. It takes them as it would from the same bound written on the parameter.
 14. r[trait.target.function-type.valid] A function type is an ordinary target under the ownership and overlap rules below, so `impl Marker for fn(i32) -> i32` is valid in the package that declares `Marker`.
 15. r[trait.target.row-argument] A row argument in an implementation head, such as a function type's row, is a row parameter or a concrete row.
 16. r[trait.target.row-argument.extension] A row argument that lists a row parameter beside other keys, as in `Fn[(), i32, $ R + Log]`, is an error in an implementation head. Error: `invalid-impl-target`.
@@ -948,8 +954,58 @@ impl[Args < Tuple, O, $R] Describe for Fn[Args, O, $ R]:
         "function"
 ```
 
-> **Note.** A later revision may add blanket implementations as a compatible
-> extension.
+A sealed blanket beside an implementation for one type, as the regular
+expression `Replacer` shape has:
+
+```text
+use std.ops.FnMut
+use std.num.{Integer, Num}
+
+struct Caps:
+    whole: string
+
+trait Replace:
+    fn replace(&mut self, caps: &Caps) -> string
+
+impl Replace for string:
+    fn replace(&mut self, caps: &Caps) -> string:
+        *self
+
+impl[F < ?Copy & FnMut(&Caps) -> string] Replace for F:
+    fn replace(&mut self, caps: &Caps) -> string:
+        (*self)(caps)
+
+fn apply[R < ?Copy & Replace](mut r: R) -> string:
+    r.replace(&Caps { whole: "ab" })
+
+fn uses() -> string:
+    apply("x") + apply(fn(c): c.whole)  # valid: `c` is a `&Caps`
+
+trait Size:
+    fn size(self) -> i64
+
+impl[N < Num] Size for N:
+    fn size(self) -> i64:
+        1
+
+impl[N < Integer] Size for N:  # error: overlapping-impl
+    fn size(self) -> i64:
+        2
+```
+
+> **Why.** Only the compiler and the standard library implement a sealed
+> trait ([`trait.sealed.no-user-impl`](#r-trait.sealed.no-user-impl)).
+> So a sealed blanket's set is closed: no implementation written elsewhere
+> can add a type to it, and the overlap answer never changes later. Rust
+> gets the same guarantee for its `Fn` traits by marking them
+> `#[fundamental]`, which lets the `regex` crate implement `Replacer` for
+> strings beside a blanket over `FnMut(&Captures) -> String`.
+
+> **Why.** A blanket over an open trait such as `Display` would overlap
+> according to implementations anywhere in the program, so it stays an
+> error. The structural sealed traits (`Copy`, `Send`, `Inspectable` and
+> the rest) are left out too: their sets follow the fields of user types,
+> and `Any`'s is every type.
 
 #### Derived Tuple Implementations
 
@@ -1136,7 +1192,11 @@ impl[T < Display] Printable for Box[T]:
 7. r[trait.overlap.heads-only] Overlap is decided from the implementation heads alone.
 8. r[trait.overlap.no-bounds] Bounds, including associated type bindings, are never used to claim that two implementations are disjoint.
 9. r[trait.overlap.numeric-family] An implementation with a [numeric-family target](#r-trait.target.numeric-family) overlaps another implementation when one of the implementations it stands for does.
-10. r[trait.overlap.error] Overlapping implementations are an error. Error: `overlapping-impl`.
+10. r[trait.overlap.sealed-blanket] A [sealed blanket](#r-trait.target.sealed-blanket) stands for one implementation per type of its sealed bound's set, and overlaps another implementation when one of those does.
+11. r[trait.overlap.sealed-blanket.concrete] So a sealed blanket overlaps another implementation of its trait only when that implementation's target can be a type of the set.
+12. r[trait.overlap.sealed-blanket.two] Two sealed blankets of one trait overlap when their sets share a type. A set of function types never shares a type with a listed set.
+13. r[trait.overlap.sealed-blanket.other-bounds] A sealed blanket's other bounds are never used to claim that two implementations are disjoint.
+14. r[trait.overlap.error] Overlapping implementations are an error. Error: `overlapping-impl`.
 
 | First implementation | Second implementation | Overlap |
 | --- | --- | --- |
@@ -1146,6 +1206,14 @@ impl[T < Display] Printable for Box[T]:
 | `impl Add[i32] for Money` | `impl Add[Money] for Money` | no |
 | `impl[Args < Tuple, O, R] Marker for Fn[Args, O, $ R]` | `impl Marker for fn(i32) -> i32` | yes |
 | `impl Marker for fn(i32) -> i32` | `impl Marker for fn(string) -> i32` | no |
+| `impl[N < Num] Marker for N` | `impl Marker for u8` | yes |
+| `impl[N < Num] Marker for N` | `impl Marker for Point` | no |
+| `impl[N < Num] Marker for N` | `impl[N < Integer] Marker for N` | yes |
+| `impl[N < Float] Marker for N` | `impl[N < Integer] Marker for N` | no |
+| `impl[F < FnMut(i32) -> i32] Marker for F` | `impl Marker for fn(i32) -> i32` | yes |
+| `impl[F < FnMut(i32) -> i32] Marker for F` | `impl[F < Fn(i32) -> i32] Marker for F` | yes |
+| `impl[F < FnMut(i32) -> i32] Marker for F` | `impl[F < FnMut(string) -> i32] Marker for F` | no |
+| `impl[F < FnMut(i32) -> i32] Marker for F` | `impl Marker for string` | no |
 
 ```text
 struct Box[T]:

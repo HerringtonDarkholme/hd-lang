@@ -7,9 +7,9 @@
 # (docs/future-work/SIMD.md). Its body is its reference body: a lane loop
 # over `splat`, `lane` and `with_lane`, whose own bodies are the memory
 # form itself, a store or a load of one lane at byte `i * size_of(T)` of
-# a block holding the vector. Integer lanes lower to SIMD128; float lanes
-# run the reference bodies until stage 8. A method with no `@intrinsic`
-# is hd over the intrinsics, as shipped.
+# a block holding the vector; every lane type lowers to SIMD128 instead
+# (`hd_layout::simd_legalize`). A method with no `@intrinsic` is hd over
+# the intrinsics, as shipped.
 use std.collections.UniqList
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
@@ -27,7 +27,7 @@ pub trait Lane < Num & Debug:
 ## An integer lane, `i8` to `u64`. Sealed. Bit operations, shifts and saturating arithmetic need it.
 pub trait IntLane < Lane & Integer
 
-## A float lane, `f32` or `f64`. Sealed. Stage two: floats come after integer lanes, with the exact rules in SIMD.md.
+## A float lane, `f32` or `f64`. Sealed. Arithmetic is IEEE 754's, rounded once to nearest, ties to even, with nothing fused or reordered and subnormals kept.
 pub trait FloatLane < Lane
 
 ## A lane unary `-` accepts, as the scalar rule `expr.arith.unary-minus` does: `i8` to `i64`, `f32` and `f64`. Sealed.
@@ -344,7 +344,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
     pub fn cast[U < Lane](self) -> Simd[U, N]:
         let out = Simd::[U, N]::splat(U::zero())
         for i in 0..Simd::[U, N]::lanes():
-            out = out.with_lane(i, U::from_lane_bits(self.lane(i).to_lane_bits()))
+            out = out.with_lane(i, U(self.lane(i)))
         out
 
     ## The same bytes read as `M` lanes of `U`: lane `i` is at byte `i * size_of(T)`, little-endian, on every target. `M * size_of(U)` must equal `N * size_of(T)`, else `simd-bitcast-size` (question 7).
@@ -590,20 +590,30 @@ fn mask_lane[T < Lane](value: bool) -> T:
     T::from_lane_bits(if value: ~u64(0) else: 0)
 
 # One lane of each lane-wise operation. Integer `+`, `-`, `*` and unary
-# `-` wrap (question 4): the low bits of the 64-bit result. Floats are
-# stage 8 of SIMD.md.
+# `-` wrap (question 4): the low bits of the 64-bit result. Float lanes
+# take the IEEE 754 operation, rounded once to nearest, ties to even, with
+# nothing fused or reordered and subnormals kept (SIMD.md, "Floats").
 fn lane_add[T < Lane](a: T, b: T) -> T:
+    if float_lane::[T]():
+        return a + b
     T::from_lane_bits(a.to_lane_bits().wrapping_add(b.to_lane_bits()))
 
 fn lane_sub[T < Lane](a: T, b: T) -> T:
+    if float_lane::[T]():
+        return a - b
     T::from_lane_bits(a.to_lane_bits().wrapping_sub(b.to_lane_bits()))
 
 fn lane_mul[T < Lane](a: T, b: T) -> T:
+    if float_lane::[T]():
+        return a * b
     T::from_lane_bits(a.to_lane_bits().wrapping_mul(b.to_lane_bits()))
 
-# Truncates toward zero; a zero divisor panics, and `MIN / -1` wraps to
-# `MIN`, the negation of `MIN`.
+# Integers truncate toward zero; a zero divisor panics, and `MIN / -1`
+# wraps to `MIN`, the negation of `MIN`. Floats divide as IEEE 754 does: a
+# zero divisor gives an infinity or NaN, and never panics.
 fn lane_div[T < Lane](a: T, b: T) -> T:
+    if float_lane::[T]():
+        return a / b
     zero := T::zero()
     if b == zero:
         panic_with("integer-division-by-zero", "division by zero")
@@ -611,6 +621,17 @@ fn lane_div[T < Lane](a: T, b: T) -> T:
     if minus_one < zero && b == minus_one:
         return lane_sub(zero, a)
     a / b
+
+# Unary `-`: integers wrap; a float's sign bit flips, NaN and zero included.
+fn lane_neg[T < Lane](a: T) -> T:
+    if float_lane::[T]():
+        return T::from_lane_bits(a.to_lane_bits() ^ u64(1) << u32(size_of::[T]() * 8 - 1))
+    lane_sub(T::zero(), a)
+
+# Whether `T` is `f32` or `f64`: `one`'s lane bits are 1 for every integer
+# lane, and its IEEE 754 encoding for a float.
+fn float_lane[T < Lane]() -> bool:
+    T::one().to_lane_bits() != 1
 
 # One step of a reduction: `how` is 0 for the sum, 1 for the minimum and 2
 # for the maximum.
@@ -620,11 +641,27 @@ fn combine[T < Lane](how: u32, a: T, b: T) -> T:
         1 => lane_min(a, b)
         _ => lane_max(a, b)
 
+# IEEE 754-2019 `minimumNumber`, which is the integer order for integers: a
+# NaN `b` gives `a`, else a NaN `a` gives `b`; of equal lanes, `-0.0` and
+# `0.0`, the one whose sign bit is set. The result is an input, bit for bit.
 fn lane_min[T < Lane](a: T, b: T) -> T:
-    if b < a: b else: a
+    if b != b:
+        return a
+    if a != a || b < a:
+        return b
+    if a < b:
+        return a
+    if b.to_lane_bits() > a.to_lane_bits(): b else: a
 
+# `maximumNumber`: as `lane_min`, with `0.0` above `-0.0`.
 fn lane_max[T < Lane](a: T, b: T) -> T:
-    if b > a: b else: a
+    if b != b:
+        return a
+    if a != a || b > a:
+        return b
+    if a > b:
+        return a
+    if b.to_lane_bits() < a.to_lane_bits(): b else: a
 
 # The count of a shift taken modulo the lane width.
 fn lane_shift[T < Lane](count: u32) -> u32:
@@ -633,7 +670,8 @@ fn lane_shift[T < Lane](count: u32) -> u32:
 # Lane-wise operators. Integer `+`, `-`, `*` and unary `-` wrap (question
 # 4). Integer `/` truncates toward zero (`-7 / 2` is `-3`), panics
 # `integer-division-by-zero` when a live lane of `rhs` is zero, and wraps
-# `MIN / -1`. A shift count is taken modulo the lane width.
+# `MIN / -1`. Float lanes are IEEE 754's, and unary `-` flips the sign bit.
+# A shift count is taken modulo the lane width.
 impl[T < Lane, N < const usize] Add for Simd[T, N]:
     type Out = Simd[T, N]
     fn add(self, rhs: Simd[T, N]) -> Simd[T, N]:
@@ -671,7 +709,7 @@ impl[T < SignedLane, N < const usize] Neg for Simd[T, N]:
     fn neg(self) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
         for i in 0..Simd::[T, N]::lanes():
-            out = out.with_lane(i, lane_sub(T::zero(), self.lane(i)))
+            out = out.with_lane(i, lane_neg(self.lane(i)))
         out
 
 impl[T < IntLane, N < const usize] BitAnd for Simd[T, N]:

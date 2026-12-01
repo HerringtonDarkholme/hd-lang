@@ -532,8 +532,9 @@ in `lib/std/rt/memory.hd`). The hand-over needs the room to keep those 16
 bytes in front of element 0: 16 bytes more per `UniqList` buffer. Then
 `into_list` writes the capacity, the length and the header's descriptor
 word as a list buffer's (its release glue for `T`, §23.4) and returns the
-address, in constant time (question 11). Until then `into_list` is `to_list`, one copy
-at the end of a kernel. A kernel that returns a string needs no copy from
+address, in constant time (question 11). Until then `into_list` moves
+the elements with one copy of their bytes at the end of a kernel (owner,
+2026-12-01). A kernel that returns a string needs no copy from
 the list: `string::from_utf8` takes the `List[u8]` buffer over.
 
 ## Cost
@@ -856,7 +857,9 @@ of `spec/` and `docs/compiler/` Markdown. Outputs match across builds.
   commit per scan, revertible alone.
 
 **Stages, each about one to two hours, each with its test.** Integer lanes
-in stages 1 to 7; floats in stage 8.
+in stages 1 to 7; floats in stage 8. Order (owner, 2026-12-01, features
+before perf): 1 to 5, then 8, then the Mandelbrot acceptance port (#875),
+then 6 and 7. Built: stages 1 to 4 (5 in CI, 8 in progress).
 
 1. `Simd`, `Mask`, the sealed lane traits as known types; the lane count;
    the memory layout and `BackendRepr::Vector`. Test: `hd check` of

@@ -1,0 +1,23 @@
+# test: a type parameter that meets a sealed blanket's bound has its trait's methods
+# Spec 09 Implementation Targets: trait.target.sealed-blanket.parameter-methods.
+use std.num.Num
+
+trait Size:
+    fn size(self) -> i64
+
+impl[N < Num] Size for N:
+    fn size(self) -> i64:
+        1
+
+fn sized[S < Size](s: S) -> i64:
+    s.size()
+
+fn twice[N < Num](n: N) -> i64:
+    n.size() + sized(n)
+
+tests:
+    use std.testing.assert_equal
+
+    it("calls the blanket's method on a parameter"):
+        assert_equal(twice(7), 2, reason="N < Num meets the blanket's bound")
+        assert_equal(twice(1.5), 2, reason="for every type of the set")

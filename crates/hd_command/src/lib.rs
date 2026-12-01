@@ -2509,3 +2509,4 @@ mod limit_tests {
 }
 
 mod stdlib;
+pub use stdlib::use_installed_std;

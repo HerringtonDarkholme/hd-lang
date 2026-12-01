@@ -719,6 +719,10 @@ dependencies = [
 [[package]]
 name = "hd-lang"
 version = "0.0.6"
+dependencies = [
+ "hd_command",
+ "hd_driver",
+]
 
 [[package]]
 name = "hd_base"

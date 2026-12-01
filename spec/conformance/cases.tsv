@@ -105,6 +105,8 @@ lang/types/opaque-result-types/impl-trait-associated-and-nested.hd	runtime	accep
 lang/types/opaque-result-types/impl-trait-operator-bound.hd	runtime	accept	lang/04-type-system.md#r-types.opaque.head-only
 lang/types/opaque-result-types/impl-trait-for-loop.hd	runtime	accept	lang/04-type-system.md#r-types.opaque.codegen
 lang/functions/declarations/impl-trait-functions.hd	runtime	accept	lang/07-functions.md#opaque-results
+std/iter/buffered-lookahead/peekable.hd	runtime	accept	std/iter.md#buffered-lookahead
+std/iter/buffered-lookahead/peek-conflicting-next.hd	type	reject:conflicting-access	std/iter.md#buffered-lookahead
 std/iter/iterator-adapters/impl-trait-iterator-filter.hd	runtime	accept	std/iter.md#iterator-adapters
 lang/traits/trait-implementations/implementation-declarations/impl-trait-method-chains.hd	runtime	accept	lang/09-traits.md#r-trait.opaque.codegen-selected
 lang/traits/trait-implementations/implementation-declarations/impl-trait-method-concrete-default.hd	runtime	accept	lang/09-traits.md#r-trait.opaque.impl-result
@@ -3764,6 +3766,7 @@ std/cli/parsing/cli-parse-args.hd	runtime	accept	std/cli.md#parsing
 std/cli/parsing/cli-error-exit.hd	runtime	accept	std/cli.md#r-std-cli.error.exit-help
 std/cli/declaring-arguments/cli-duplicate-option.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.parser.duplicate
 std/regex/searching/regex-lazy-offsets.hd	runtime	accept	std/regex.md#searching
+std/regex/quoting-literal-text/regex-escape.hd	runtime	accept	std/regex.md#quoting-literal-text
 std/regex/pattern-syntax/regex-literals-escapes.hd	runtime	accept	std/regex.md#literals-and-escapes
 std/regex/pattern-syntax/regex-classes.hd	runtime	accept	std/regex.md#classes
 std/regex/pattern-syntax/regex-anchors-groups.hd	runtime	accept	std/regex.md#anchors-groups-and-alternation
@@ -3775,6 +3778,8 @@ std/regex/pattern-errors/regex-errors.hd	runtime	accept	std/regex.md#pattern-err
 std/regex/searching/regex-find-all.hd	runtime	accept	std/regex.md#all-matches
 std/regex/captures/regex-captures.hd	runtime	accept	std/regex.md#captures
 std/regex/captures/regex-named-groups.hd	runtime	accept	std/regex.md#captures
+std/regex/replacing-and-splitting/regex-replacer-callbacks.hd	runtime	accept	std/regex.md#replacing-and-splitting
+std/regex/replacing-and-splitting/regex-replacer-protocol.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/replacing-and-splitting/regex-replace.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/replacing-and-splitting/regex-split.hd	runtime	accept	std/regex.md#replacing-and-splitting
 std/regex/searching/regex-captures-linear-time.hd	runtime	accept	std/regex.md#time-bound
@@ -7184,6 +7189,14 @@ lang/types/nominal-and-structural-types/impl-head-binds-only-in-a-tuple-rest.hd	
 lang/traits/trait-implementations/implementation-targets/impl-head-a-concrete-union-is-a-target.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.valid
 lang/traits/trait-implementations/implementation-targets/impl-head-a-generic-union-binds-two-instantiations.hd	runtime	accept	lang/09-traits.md#r-trait.target.union
 lang/traits/trait-implementations/implementation-targets/impl-head-union-arity-and-nesting-are-distinct.hd	runtime	accept	lang/09-traits.md#r-trait.target.union.nesting
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-callable-blanket-beside-a-string-impl.hd	runtime	accept	lang/09-traits.md#r-trait.target.sealed-blanket.closure
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-num-blanket-beside-a-struct-impl.hd	runtime	accept	lang/09-traits.md#r-trait.overlap.sealed-blanket.concrete
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-parameter-has-the-blanket-methods.hd	runtime	accept	lang/09-traits.md#r-trait.target.sealed-blanket.parameter-methods
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-two-intersecting-sets-overlap.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket.two
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-concrete-impl-in-the-set-overlaps.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket.concrete
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-function-type-impl-in-the-set-overlaps.hd	type	reject:overlapping-impl	lang/09-traits.md#r-trait.overlap.sealed-blanket
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-disjoint-sets-do-not-overlap.hd	type	accept	lang/09-traits.md#r-trait.overlap.sealed-blanket.two
+lang/traits/trait-implementations/implementation-targets/sealed-blankets-a-copy-bound-is-no-sealed-blanket.hd	type	reject:bare-parameter-impl-target	lang/09-traits.md#r-trait.target.sealed-blanket.other
 lang/types/generics/const-generic-arguments/union-type-arguments-preserve-named-const-pipes.hd	runtime	accept	lang/04-type-system.md#r-types.generic.const.evaluate
 lang/references/element-references/temporary-map-reference-keeps-its-buffer-through-the-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.elem.access.live
 lang/requirements/cancellation/join-cold.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.combinator.join-cold-tuple
@@ -7736,6 +7749,15 @@ std/simd/across-lanes/simd-reverse-turns-the-lanes-around.hd	runtime	accept	std/
 std/simd/across-lanes/simd-shuffle-of-64-bytes-takes-every-index.hd	runtime	accept	std/simd.md#r-std-simd.shuffle-dyn
 std/simd/across-lanes/simd-shuffle-of-one-lane-picks-from-both.hd	runtime	accept	std/simd.md#r-std-simd.shuffle-dyn
 std/simd/across-lanes/simd-swizzle-and-lookup16-give-zero-past-the-table.hd	runtime	accept	std/simd.md#r-std-simd.swizzle-dyn
+std/simd/floats/simd-float-arithmetic-rounds-once-per-operation.hd	runtime	accept	std/simd.md#r-std-simd.float.arith
+std/simd/floats/simd-float-casts-saturate-and-round-to-even.hd	runtime	accept	std/simd.md#r-std-simd.cast
+std/simd/floats/simd-float-compares-follow-ieee.hd	runtime	accept	std/simd.md#r-std-simd.float.compare
+std/simd/floats/simd-float-example-skips-nan-and-orders-zeros.hd	runtime	accept	std/simd.md#r-std-simd.float.min-max
+std/simd/floats/simd-float-mask-selects-integer-counts.hd	runtime	accept	std/simd.md#r-std-simd.mask.cast
+std/simd/floats/simd-float-min-and-max-are-minimum-and-maximum-number.hd	runtime	accept	std/simd.md#r-std-simd.float.min-max
+std/simd/floats/simd-float-moves-keep-nan-bits.hd	runtime	accept	std/simd.md#r-std-simd.float.nan-bits
+std/simd/floats/simd-float-negation-flips-the-sign-bit.hd	runtime	accept	std/simd.md#r-std-simd.float.neg
+std/simd/floats/simd-float-reductions-never-pick-a-nan.hd	runtime	accept	std/simd.md#r-std-simd.float.reduce
 std/simd/lane-wise/simd-arithmetic-wraps-in-every-build.hd	runtime	accept	std/simd.md#r-std-simd.arith.wrap
 std/simd/lane-wise/simd-bit-operators-act-per-lane.hd	runtime	accept	std/simd.md#r-std-simd.bits
 std/simd/lane-wise/simd-cast-truncates-or-extends-by-the-source.hd	runtime	accept	std/simd.md#r-std-simd.cast
@@ -7751,6 +7773,7 @@ std/simd/lane-wise/simd-vectors-are-equal-lane-by-lane.hd	runtime	accept	std/sim
 std/simd/lanes/simd-lane-past-the-count-panics.hd	runtime	panic:index-out-of-bounds	std/simd.md#r-std-simd.lane.read
 std/simd/lanes/simd-lanes-sit-little-endian-in-memory.hd	runtime	accept	std/simd.md#r-std-simd.lane.layout
 std/simd/lanes/simd-with-lane-past-the-count-panics.hd	runtime	panic:index-out-of-bounds	std/simd.md#r-std-simd.lane.write
+std/simd/making-vectors/simd-constant-list-lanes-preserve-values.hd	runtime	accept	std/simd.md#r-std-simd.from-list.constant
 std/simd/making-vectors/simd-from-fn-and-splat-make-lanes.hd	runtime	accept	std/simd.md#r-std-simd.from-fn
 std/simd/making-vectors/simd-from-fn-of-the-index-is-the-same-in-every-build.hd	runtime	accept	std/simd.md#r-std-simd.from-fn.constant
 std/simd/making-vectors/simd-from-list-of-the-wrong-length-panics.hd	runtime	panic:explicit-panic	std/simd.md#r-std-simd.from-list

@@ -1,0 +1,37 @@
+# test: an escape-time step on f32 x 8: a float compare's mask, cast to u32 lanes, selects counts
+# Spec std/simd.md: std-simd.mask.cast.
+# expect-stdout: [50, 50, 50, 50, 50, 50, 11, 4]
+# expect-stdout: [50, 50, 50, 50, 50, 50, 11, 4]
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    cx := Simd::[f32, 8]::from_list([-2.0, -1.5, -1.0, -0.5, 0.0, 0.25, 0.3, 0.5])
+    cy := Simd::[f32, 8]::splat(0.0)
+    let x = cx
+    let y = cy
+    let counts = Simd::[u32, 8]::splat(0)
+    for _ in 0..50:
+        inside := (x * x + y * y).simd_le(Simd::splat(4.0)).cast_mask::[u32]()
+        if !inside.any():
+            break
+        counts = inside.select(counts + Simd::splat(1), counts)
+        next_x := x * x - y * y + cx
+        y = Simd::splat(2.0) * x * y + cy
+        x = next_x
+    println(debug(counts))
+    # The same counts, one point at a time.
+    let mut each: List[u32] = []
+    for i in 0..8:
+        let px = cx.lane(i)
+        let py = f32(0.0)
+        let n: u32 = 0
+        for _ in 0..50:
+            if px * px + py * py > 4.0:
+                break
+            n += 1
+            next_x := px * px - py * py + cx.lane(i)
+            py = 2.0 * px * py
+            px = next_x
+        each.push(n)
+    println(debug(each))

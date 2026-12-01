@@ -37,10 +37,7 @@
 
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv;
-use hd_mono::simd::float_reference;
-use hd_tir::ir::{
-    Body, Callee, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag, Topology, VecOp,
-};
+use hd_tir::ir::{Body, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag, Topology, VecOp};
 use hd_tir::own::{BatchInsert, insert_batch};
 use hd_types::{AdtId, ConstValue, InternPool, Prim, Ty, TyData};
 
@@ -77,15 +74,8 @@ pub fn simd_legalize(b: &mut Body, target: &Target<'_>) -> StageResult<usize> {
             continue;
         }
         (lz.blk, lz.pos, lz.syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
-        let args = b.record(b.data[i][1]).to_vec();
-        let tys: Vec<Ty> = args.iter().map(|&r| lz.ty_of(b, r)).collect();
-        let op = (b.tags[i], b.data[i][0]);
-        if let Some((def, targs)) = float_reference(target.pool, target.env, op, &tys, b.ty[i]) {
-            // Float lanes run their reference bodies until stage 8.
-            let callee = b.push_record(&Callee::Item { def, targs }.words());
-            let args = b.push_record(&[&args[..], &[0, 0, 0]].concat());
-            (b.tags[i], b.data[i]) = (Tag::Call, [callee, args]);
-        } else if b.tags[i] == Tag::Prim {
+        if b.tags[i] == Tag::Prim {
+            let args = b.record(b.data[i][1]).to_vec();
             lz.prim_one(b, i, &args)?;
         } else {
             lz.one(b, i)?;
@@ -120,6 +110,16 @@ pub fn vector_at(b: &Body, pool: &InternPool, env: &dyn ProgramEnv, i: usize) ->
 fn konst(b: &mut Body, ty: Ty, bits: u64) -> u32 {
     b.consts.push((ty, bits));
     (u32_of(b.consts.len()) - 1) | Ref::CONST_BIT
+}
+
+/// The least and the greatest value of an integer lane below 32 bits.
+fn int_bounds(s: VectorShape) -> (i64, i64) {
+    let bits = s.lane_bytes() * 8;
+    if matches!(s.lane, Prim::I8 | Prim::I16) {
+        (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+    } else {
+        (0, (1 << bits) - 1)
+    }
 }
 
 fn u32_of(n: usize) -> u32 {
@@ -365,8 +365,11 @@ impl Lz<'_> {
     }
 
     /// Lane-wise `min` (`max`) of vectors of type `t`: SIMD128's below 64
-    /// bits, else a compare and a select.
+    /// bits, else a compare and a select; floats by `float_min_max`.
     fn min_max(&mut self, b: &mut Body, x: u32, y: u32, t: Ty, max: bool) -> u32 {
+        if self.shape(t).is_ok_and(|s| s.lane.is_float()) {
+            return self.float_min_max(b, x, y, t, max);
+        }
         if self.shape(t).is_ok_and(|s| s.lane_bytes() < 8) {
             return self.prim(b, if max { PrimOp::Max } else { PrimOp::Min }, &[x, y], t);
         }
@@ -394,10 +397,12 @@ impl Lz<'_> {
         self.vop(b, VecOp::Bitcast, &[m], mt)
     }
 
-    /// A lane-wise `Prim` on integer vectors: SIMD128's own instruction,
-    /// or the Wasm table's sequence for an 8-bit multiply, a 64-bit
-    /// unsigned compare, minimum or maximum, a 32 or 64-bit saturating
-    /// `+` or `-`, and division, which Wasm has no vector form of.
+    /// A lane-wise `Prim`: SIMD128's own instruction, or the Wasm table's
+    /// sequence for an 8-bit multiply, a 64-bit unsigned compare, minimum
+    /// or maximum, a 32 or 64-bit saturating `+` or `-`, integer division,
+    /// which Wasm has no vector form of, a float minimum or maximum, and a
+    /// cast with a float side. Float `+ - * /`, unary `-` and the compares
+    /// are SIMD128's: IEEE 754, one rounding, no fusing, subnormals kept.
     fn prim_one(&mut self, b: &mut Body, i: usize, args: &[u32]) -> StageResult<()> {
         let op = PrimOp::from_u32(b.data[i][0])
             .ok_or_else(|| NotImplemented::bug(Stage::Emit, "an unknown operator"))?;
@@ -407,7 +412,11 @@ impl Lz<'_> {
         let size = s.lane_bytes();
         let signed = matches!(s.lane, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
         let (x, y) = (args[0], args.get(1).copied().unwrap_or(NONE));
+        let float = s.lane.is_float();
         let r = match op {
+            PrimOp::Conv if float || self.shape(t)?.lane.is_float() => self.convert(b, x, s, t)?,
+            PrimOp::Min | PrimOp::Max if float => self.float_min_max(b, x, y, t, op == PrimOp::Max),
+            PrimOp::Div if float => return Ok(()),
             PrimOp::Mul if size == 1 => self.mul8(b, x, y, t)?,
             PrimOp::Lt | PrimOp::Le | PrimOp::Gt | PrimOp::Ge if s.lane == Prim::U64 => {
                 self.compare(b, op, x, y, at)
@@ -445,6 +454,82 @@ impl Lz<'_> {
         };
         self.become_(b, i, r);
         Ok(())
+    }
+
+    /// IEEE 754-2019 `minimumNumber` (`maximumNumber`) of float vectors
+    /// `x` and `y` (`std-simd.float.min-max`), the Wasm table's five
+    /// instructions: SIMD128's `min`, which puts `-0.0` below `0.0` but
+    /// gives NaN for a NaN lane, then a NaN `x` lane takes `y`'s and a NaN
+    /// `y` lane `x`'s, so two NaNs give `x`'s bits.
+    fn float_min_max(&mut self, b: &mut Body, x: u32, y: u32, t: Ty, max: bool) -> u32 {
+        let m = self.prim(b, if max { PrimOp::Max } else { PrimOp::Min }, &[x, y], t);
+        let mt = self.retag(t, self.t.mask);
+        let nan_x = self.prim(b, PrimOp::Ne, &[x, x], mt);
+        let m = self.prim(b, PrimOp::Select, &[nan_x, y, m], t);
+        let nan_y = self.prim(b, PrimOp::Ne, &[y, y], mt);
+        self.prim(b, PrimOp::Select, &[nan_y, x, m], t)
+    }
+
+    /// `cast` of `x`, shape `s`, to `to`, with a float side
+    /// (`std-simd.cast`), as the Wasm table's rows. Float to and from
+    /// `i32`/`u32`, and `f32` to and from `f64`, are one SIMD128
+    /// conversion per piece, which saturates (NaN to 0) or rounds to
+    /// nearest even as the scalar cast does. A float to an 8 or 16-bit
+    /// integer truncates to `i32`, saturating, is clamped to the target's
+    /// bounds, then keeps its low bits, now exact; an 8 or 16-bit integer
+    /// widens to `i32`, exact, then converts. SIMD128 converts no 64-bit
+    /// integer: each lane converts as a scalar.
+    fn convert(&mut self, b: &mut Body, x: u32, s: VectorShape, to: Ty) -> StageResult<u32> {
+        let ts = self.shape(to)?;
+        let n = s.lanes;
+        let int = |v: VectorShape| {
+            if v.lane.is_float() {
+                0
+            } else {
+                v.lane_bytes() * 8
+            }
+        };
+        let i32t = self.vec_ty(self.t.simd, Prim::I32, n);
+        Ok(match (int(s), int(ts)) {
+            (64, _) | (_, 64) => self.scalar_convert(b, x, s, (to, ts)),
+            (0 | 32, 0 | 32) => self.prim(b, PrimOp::Conv, &[x], to),
+            (0, _) => {
+                let w = self.prim(b, PrimOp::Conv, &[x], i32t);
+                let (lo, hi) = int_bounds(ts);
+                let [lo, hi] = [lo, hi].map(|v| self.lanes(b, i32t, |_| v.cast_unsigned()));
+                let w = self.prim(b, PrimOp::Max, &[w, lo], i32t);
+                let w = self.prim(b, PrimOp::Min, &[w, hi], i32t);
+                self.prim(b, PrimOp::Conv, &[w], to)
+            }
+            _ => {
+                let w = self.prim(b, PrimOp::Conv, &[x], i32t);
+                self.prim(b, PrimOp::Conv, &[w], to)
+            }
+        })
+    }
+
+    /// `cast` of `x`, shape `s`, to `to`, lane by lane as scalars: the
+    /// first lane splatted, then each other lane written.
+    fn scalar_convert(
+        &mut self,
+        b: &mut Body,
+        x: u32,
+        s: VectorShape,
+        (to, ts): (Ty, VectorShape),
+    ) -> u32 {
+        let (from, lane) = (Ty::prim(s.lane), Ty::prim(ts.lane));
+        let mut acc = NONE;
+        for k in 0..s.lanes {
+            let at = konst(b, Ty::prim(Prim::Usize), u64::from(k));
+            let p = self.vop(b, VecOp::Lane, &[x, at], from);
+            let q = self.prim(b, PrimOp::Conv, &[p], lane);
+            acc = if k == 0 {
+                self.vop(b, VecOp::Splat, &[q], to)
+            } else {
+                self.vop(b, VecOp::WithLane, &[acc, at, q], to)
+            };
+        }
+        acc
     }
 
     /// An 8-bit multiply, which SIMD128 lacks, as two 16-bit ones per

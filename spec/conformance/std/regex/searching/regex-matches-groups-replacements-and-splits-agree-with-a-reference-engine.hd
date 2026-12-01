@@ -1,5 +1,5 @@
 # test: the byte-reading Pike VM with sparse thread sets finds the same matches, groups, replacements and pieces as the character-list VM it replaced
-# Spec std/regex Searching, All Matches, Captures, Replacing And Splitting: std-regex.find.chars, std-regex.find.leftmost-first, std-regex.is-match.find, std-regex.find-all.next, std-regex.find-all.empty, std-regex.find-all.drop, std-regex.captures.path, std-regex.captures.last, std-regex.captures.empty-loop, std-regex.replace-all, std-regex.split.pieces (issue 354).
+# Spec std/regex Searching, All Matches, Captures, Replacing And Splitting: std-regex.find.chars, std-regex.find.leftmost-first, std-regex.is-match.find, std-regex.find-all.next, std-regex.find-all.empty, std-regex.find-all.drop, std-regex.captures.path, std-regex.captures.last, std-regex.captures.empty-loop, std-regex.replace-all.replacer, std-regex.split.pieces (issue 354).
 use std.regex.{Regex, Match, Captures}
 use std.testing.{assert_equal, Choices, it_prop_with}
 

@@ -6,6 +6,7 @@ This chapter defines `std.regex`, which `lib/std` writes in ordinary hd
 over the language tier:
 
 - `Regex`, a compiled pattern, and `Regex::new`, which compiles one;
+- `escape`, which quotes literal text for a pattern;
 - the pattern syntax, a subset of RE2's;
 - `is_match`, `find`, and `find_all`, which search a text in linear time;
 - `captures` and `captures_all`, which report the text of each group;
@@ -54,6 +55,33 @@ fn whole_number(line: string) -> bool:
         .Ok(pattern) => pattern.is_match(line)
         .Err(_) => false
 ```
+
+## Quoting Literal Text
+
+`escape` quotes text so its punctuation has no pattern meaning.
+
+```text
+use std.regex.{Regex, RegexError, escape}
+
+fn literal_pattern(text: string) -> Result[Regex, RegexError]:
+    Regex::new("^" + escape(text) + "$")
+```
+
+1. r[std-regex.escape.decl] `std.regex` declares `pub fn escape(text: string) -> string`.
+2. r[std-regex.escape.meta] `escape` prefixes a backslash to each occurrence of a character in this table.
+
+| Quoted characters |
+| --- |
+| `\` `.` `+` `*` `?` `(` `)` `\|` `[` `]` `{` `}` `^` `$` `#` `&` `-` `~` |
+
+3. r[std-regex.escape.other] Every other Unicode scalar value is unchanged, in its original order.
+4. r[std-regex.escape.empty] Escaping the empty string returns the empty string.
+5. r[std-regex.escape.literal] With default flags, `Regex::new("^" + escape(text) + "$")`, when successful, matches exactly `text`.
+6. r[std-regex.escape.cost] Escaping takes linear time in the input length and storage proportional to its output length.
+
+> **Why.** This is Rust's fixed quoting set, including punctuation that
+> has meaning inside character classes. Quoting does not change matching
+> flags or bypass the pattern-size rule.
 
 ## Pattern Syntax
 
@@ -437,15 +465,15 @@ its `Deserialize` implementation. `pattern.decode::[Hit](line)` combines
 
 | Rule | Method | Result |
 | --- | --- | --- |
-| r[std-regex.replace] `replace` | `pub fn replace(&self, text: string, replacement: string) -> string` | `text` with the match `find` returns replaced |
-| r[std-regex.replace-all] `replace_all` | `pub fn replace_all(&self, text: string, replacement: string) -> string` | `text` with each match `find_all` returns replaced |
+| r[std-regex.replace.replacer] `replace` | `pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string` | `text` with the match `find` returns replaced |
+| r[std-regex.replace-all.replacer] `replace_all` | `pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string` | `text` with each match `find_all` returns replaced |
 | r[std-regex.split.iterator] `split` | `pub fn split(&self, text: string) -> Split` | the pieces of `text` around each match `find_all` returns |
 
 1. r[std-regex.split.type] `std.regex.Split` implements `Iterator[string]`, yielding the pieces in order as their separating matches are found.
 
 1. r[std-regex.replace.none] With no match, `replace` and `replace_all` return `text` unchanged.
-2. r[std-regex.replace.expand] A match is replaced by `replacement`, with each reference in the table below replaced by the text it names in that match's groups.
-3. r[std-regex.replace.once] `replacement` is read once, from left to right, for each match. A group's text is never read for references.
+2. r[std-regex.replace.expand] For a string replacer, each reference in the table below is replaced by the text it names in that match's groups.
+3. r[std-regex.replace.once] A string replacement is read once, from left to right, for each match. A group's text is never read for references.
 
 | Rule | Reference | Replaced by |
 | --- | --- | --- |
@@ -477,7 +505,7 @@ fn fields(line: string) -> List[string]:
     Regex::new(r"\s*,\s*").expect("compiles").split(line).collect()  # ",a , b" gives ["", "a", "b"]
 ```
 
-> **Note.** A replacement is a string literal, so its `$` follows
+> **Note.** In a string literal used as a template, `$` follows
 > [Interpolation](../lang/01-lexical-structure.md#interpolation). `$1` and
 > `$$` are text as written, by
 > [`lex.interp.dollar-text`](../lang/01-lexical-structure.md#r-lex.interp.dollar-text).
@@ -489,6 +517,51 @@ fn fields(line: string) -> List[string]:
 > Rust. A bare `$name` is left out, since an hd string would interpolate
 > it. So `$1a` is group 1 then `a`, where Go and Rust read a group named
 > `1a`.
+
+### Replacers
+
+1. r[std-regex.replacer.decl] `std.regex` exports `pub trait Replacer < ?Copy`, which describes how a match is replaced.
+
+| Rule | Method | Meaning |
+| --- | --- | --- |
+| r[std-regex.replacer.append] `replace_append` | `fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void` | append the current match's replacement to `output` |
+| r[std-regex.replacer.no-expansion] `no_expansion` | `fn no_expansion(&mut self) -> string?` | optionally supply one fixed literal replacement |
+
+2. r[std-regex.replacer.default] The default `no_expansion` returns `.None`.
+3. r[std-regex.replacer.literal] If `no_expansion` returns `.Some(text)`, the operation uses that literal text for every match without calling `replace_append` or expanding references.
+4. r[std-regex.replacer.literal.once] A replacement operation calls `no_expansion` at most once.
+5. r[std-regex.replacer.string] `string`, `&string` and `&mut string` implement `Replacer` with the template expansion above.
+6. r[std-regex.replacer.string.literal] Their `no_expansion` returns `.Some` of the string when it contains no `$`, and `.None` otherwise.
+7. r[std-regex.replacer.callable] `impl[F < ?Copy & FnMut(&Captures) -> string] Replacer for F` appends the string returned by `(*self)(captures)`.
+8. r[std-regex.replacer.callback.once] Each match being replaced invokes a callable replacer exactly once, in source order.
+9. r[std-regex.replacer.callback.none] With no match, a callable replacer is not invoked.
+10. r[std-regex.replacer.callback.groups] The callback receives that match's [Captures](#captures), with group zero holding the whole match.
+11. r[std-regex.replacer.callback.literal] The callback's returned string is appended literally, without template expansion.
+12. r[std-regex.replacer.callback.empty] Callback replacement follows the empty-match stepping of [All Matches](#all-matches).
+13. r[std-regex.replacer.callback.state] The same replacement value is used for every match in an operation, so its mutable state carries between calls.
+
+```text
+use std.regex.{Regex, Replacer}
+
+fn rewrite[R < ?Copy & Replacer](text: string, replacement: R) -> string:
+    Regex.new("[a-z]+").expect("pattern").replace_all(text, replacement)
+
+fn numbered(text: string) -> string:
+    let mut names: Map[string, string] = {}
+    rewrite(text, fn(c):
+        word := c.get(0).expect("whole match").text
+        match names.get(word):
+            .Some(known) => known
+            .None =>
+                name := "v${names.len() + 1}"
+                names[word] = name
+                name
+    )
+```
+
+> **Note.** The callable [sealed blanket](../lang/09-traits.md#r-trait.target.sealed-blanket.closure) infers `c` as `&Captures`. A mutable capture uses the language's ordinary shared capture cell.
+
+> **Why.** Rust's [`Replacer` protocol](https://docs.rs/regex/latest/regex/trait.Replacer.html) combines template strings and stateful callbacks while allowing literal replacements to skip capture groups. hd uses its value string and `StringBuilder` in that protocol.
 
 ## Pattern Errors
 
@@ -545,5 +618,4 @@ fn broken() -> RegexError?:
 
 ## Not Yet Specified
 
-A replacement computed by a function from each match's `Captures` is not
-yet specified.
+No additional replacement API is pending; callback replacement is specified in [Replacers](#replacers).

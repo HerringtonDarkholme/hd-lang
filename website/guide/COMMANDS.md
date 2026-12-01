@@ -24,8 +24,9 @@ upgrading. `HD_STD` overrides the std directory with another matching tree.
 There is no embedded fallback.
 
 On GitHub Actions, `HerringtonDarkholme/setup-hd@v1` installs the complete
-archive. Cargo installation is retired; new `hd-lang` crate versions contain
-only a retirement notice.
+archive. With Rust 1.97 or newer, `cargo install hd-lang` builds `hd` from
+[crates.io](https://crates.io/crates/hd-lang) instead, and puts std's sources
+in `~/.hd/std/<hash>/` (`HD_HOME` moves it).
 
 `hd help` lists every command. `hd --version` prints the installed compiler release version.
 

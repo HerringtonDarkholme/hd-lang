@@ -1,0 +1,7 @@
+# test: a peeked local reference keeps its cursor borrowed until last use
+# Spec std/iter Buffered Lookahead: std-iter.peekable.peek.
+pub fn main() -> void $ Console:
+    let mut cursor = "ab".chars().peekable()
+    found := cursor.peek().expect("first character exists")
+    _ := cursor.next() # diagnostic: conflicting-access
+    println(*found)

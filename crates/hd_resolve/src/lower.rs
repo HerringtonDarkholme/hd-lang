@@ -6647,13 +6647,24 @@ impl Lower<'_, '_, '_> {
         }
         // A target is a type constructor, never a bare type parameter
         // (`trait.target.bare-parameter`). A derivation template is no
-        // implementation (`trait.target.template`), and a standard-library
-        // numeric family is the one exception (`trait.target.numeric-family`).
+        // implementation (`trait.target.template`). The exceptions are a
+        // standard-library numeric family (`trait.target.numeric-family`)
+        // and a trait implementation whose target parameter has a sealed
+        // bound (`trait.target.sealed-blanket`).
         let numeric_family = bare_param
             && by.as_deref() != Some("Structure")
             && self.in_std()
             && self.numeric_family(&generics);
-        if bare_param && by.as_deref() != Some("Structure") && !numeric_family {
+        let sealed_blanket = bare_param
+            && by.is_none()
+            && trait_ != DefId::NONE
+            && match pool.get(self_ty) {
+                TyData::Param(p) => generics
+                    .get(usize::from(p.index))
+                    .is_some_and(|g| g.sealed_bound(&self.names).is_some()),
+                _ => false,
+            };
+        if bare_param && by.as_deref() != Some("Structure") && !numeric_family && !sealed_blanket {
             if self.r.frozen.is_none() {
                 self.diags.error(
                     Code::BareParameterImplTarget,
@@ -6843,10 +6854,15 @@ impl Lower<'_, '_, '_> {
     /// `Integer` and `Float`: the standard library's numeric families
     /// (`trait.target.numeric-family`).
     fn numeric_family(&self, generics: &[Generic]) -> bool {
-        generics
-            .iter()
-            .filter(|g| !g.row)
-            .all(|g| g.numeric_family(&self.names).is_some())
+        let numeric = [
+            self.names.known.num,
+            self.names.known.integer,
+            self.names.known.float,
+        ];
+        generics.iter().filter(|g| !g.row).all(|g| {
+            g.sealed_bound(&self.names)
+                .is_some_and(|(b, ..)| numeric.contains(&b))
+        })
     }
 
     /// Whether the target of an inherent implementation is a tuple or a

@@ -19,9 +19,13 @@ pub fn std_library() -> &'static hd_driver::StandardLibrary {
                 (root, manifest)
             },
         );
-        let source =
-            hd_deps::stdlib::StdSources::open(&root, &manifest, hd_driver::NATIVE_STD_HASH)
-                .expect("matching native std source fixture");
+        let source = hd_deps::stdlib::StdSources::open(
+            &root,
+            &manifest,
+            hd_driver::NATIVE_STD_HASH,
+            "set HD_STD",
+        )
+        .expect("matching native std source fixture");
         hd_driver::StandardLibrary::new(Arc::new(source), hd_driver::NATIVE_STD_HASH)
     })
 }

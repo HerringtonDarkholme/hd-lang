@@ -54,7 +54,6 @@ fn read() -> i32:
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $0 slot
->   storage sub 1: $0 cell
 >   summary kept [] writes
 
 pub fn main() -> void $ Console:

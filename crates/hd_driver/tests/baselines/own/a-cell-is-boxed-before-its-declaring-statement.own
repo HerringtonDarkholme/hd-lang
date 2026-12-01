@@ -401,7 +401,7 @@ fn early(n: i32) -> string:
 >   exit sub 0 drops [$1]
 >   exit sub 1 drops [$1]
 >   storage sub 0: $1 slot, $3 slot
->   storage sub 1: $1 cell, $3 cell
+>   storage sub 1: $1 cell
 
 fn maker(n: i32) -> fn() -> string:
     if n > 1:
@@ -524,7 +524,6 @@ fn maker(n: i32) -> fn() -> string:
 >   exit sub 0 drops [$1]
 >   exit sub 2 drops [$1]
 >   storage sub 0: $1 cell
->   storage sub 1: $1 cell
 >   storage sub 2: $1 cell
 
 fn rounds(n: i32) -> string:

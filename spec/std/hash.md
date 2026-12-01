@@ -263,7 +263,7 @@ fn check_values() -> (u32, u32):
 2. r[std-hash.crc32.value] `crc32(bytes, start)` is the CRC-32 of RFC 1952, section 8: the ISO 3309 CRC with the reflected polynomial `0xedb88320`. The register starts as the complement of `start` and takes each byte low bit first. The result is the register's complement. With `start` 0 it is the CRC-32 of `bytes` alone.
 3. r[std-hash.adler32.value] `adler32(bytes, start)` is the Adler-32 of RFC 1950, section 8.2. The sum `a` starts as `start & 0xffff` and `b` as `start >> 16`. Each byte adds to `a`, then `a` adds to `b`, both modulo 65521. The result is `(b << 16) | a`. With `start` 1 it is the Adler-32 of `bytes` alone.
 4. r[std-hash.checksum.fold] For byte lists `a` and `b`, `crc32(b, crc32(a))` equals `crc32(a + b)` and `adler32(b, adler32(a))` equals `adler32(a + b)`. Empty `bytes` returns `start`.
-5. r[std-hash.checksum.cost] Each call takes time linear in `bytes.len()` and allocates nothing.
+5. r[std-hash.checksum.cost] Each call takes time linear in `bytes.len()`. `crc32` allocates nothing. `adler32` allocates nothing below a length that std sets as a tuning constant. From that length on, it copies `bytes` once into a `UniqList`: one allocation and one copy, linear in the length.
 6. r[std-hash.checksum.vectors] The functions give these values:
 
 | Bytes | `crc32` | `adler32` |

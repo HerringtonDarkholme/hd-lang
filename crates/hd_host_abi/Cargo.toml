@@ -1,13 +1,12 @@
 [package]
 name = "hd_host_abi"
 version.workspace = true
-publish.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 repository.workspace = true
 include.workspace = true
-description = "Host import and ABI descriptions (hd compiler internals, no stable API; use the native release archive)"
+description = "Host import and ABI descriptions (hd compiler internals, no stable API; install `hd-lang`)"
 
 [dev-dependencies]
 # Reads std's declarations for the ABI model (`tests/abi_model.rs`).

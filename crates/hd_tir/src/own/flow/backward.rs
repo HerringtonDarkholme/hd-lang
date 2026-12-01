@@ -311,6 +311,8 @@ pub(super) fn run<A: Backward>(b: &Body, _topo: &Topology, s: &mut Flow, a: &mut
     let blocks = Blocks::new(&graph);
     let words = s.arena.words;
     let count = blocks.actions.len();
+    #[cfg(test)]
+    super::work::storage(3 * count * words * size_of::<u64>());
     let mut generated = vec![0u64; count * words];
     let mut keep = generated.clone();
     let scratch = s.arena.alloc(None);

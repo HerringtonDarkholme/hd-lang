@@ -8,6 +8,7 @@
 use std.format.debug
 use std.testing.Choices
 use std.text.Utf8Error
+use std.rt.utf8_valid_len
 use std.rt.bytes.{
     bytes_len,
     bytes_at,
@@ -20,9 +21,6 @@ use std.rt.bytes.{
     bytes_index_pair,
 }
 
-@intrinsic("utf8_valid_len")
-fn utf8_valid_len(bytes: List[u8]) -> usize:
-    panic("intrinsic")
 
 # The reference body of `bytes_index_set` in lib/std/rt/bytes.hd.
 fn reference_set(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize:
@@ -928,6 +926,37 @@ tests:
                                 reason="mix $mix, kind $kind, pick $pick, at $at",
                             )
                         at = at + 1
+                    pick = pick + 1
+                kind = kind + 1
+            mix = mix + 1
+
+    # The vector scan checks 16 bytes at a time, 64 while all are ASCII,
+    # each block with the three bytes before it: an error of every
+    # category just before, at and after each block edge up to 256, after
+    # each fill style, is found where the reference loop finds it.
+    it("utf8_valid_len finds every malformed category on both sides of every 16-byte block edge"):
+        let mix: usize = 0
+        while mix < 4:
+            let kind: usize = 0
+            while kind < 10:
+                let pick: usize = 0
+                while pick < 3:
+                    let edge: usize = 16
+                    while edge <= 256:
+                        let at = edge - 3
+                        while at <= edge + 3:
+                            bytes := utf8_bytes(mix, at, kind, pick, at + 40)
+                            got := utf8_valid_len(bytes)
+                            want := reference_valid_len(bytes)
+                            if got != want || want != at:
+                                assert_equal(
+                                    got,
+                                    want,
+                                    reason="mix $mix, kind $kind, pick $pick, at $at",
+                                )
+                                assert_equal(want, at, reason="the sequence starts at $at")
+                            at = at + 1
+                        edge = edge + 16
                     pick = pick + 1
                 kind = kind + 1
             mix = mix + 1

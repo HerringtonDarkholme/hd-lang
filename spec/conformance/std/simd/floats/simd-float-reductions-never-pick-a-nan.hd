@@ -1,0 +1,22 @@
+# test: float reductions use the halves tree; a NaN lane never wins min or max, wherever it is
+# Spec std/simd.md: std-simd.float.reduce.
+# expect-stdout: 1.0
+# expect-stdout: 1.0
+# expect-stdout: 3.0
+# expect-stdout: true
+# expect-stdout: 2.0
+# expect-stdout: 9223372036854775808 0
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    zero := f32(0.0)
+    nan := zero / zero
+    println(Simd::[f32, 4]::from_list([1.0, 2.0, 3.0, nan]).reduce_min())
+    println(Simd::[f32, 4]::from_list([nan, 1.0, 2.0, 3.0]).reduce_min())
+    println(Simd::[f32, 4]::from_list([nan, 1.0, nan, 3.0]).reduce_max())
+    println(Simd::[f32, 4]::splat(nan).reduce_min().is_nan())
+    # (1e8 + -1e8) + (1 + 1) is 2; left to right, 1e8 + 1 rounds to 1e8 and gives 1.
+    println(Simd::[f32, 4]::from_list([100000000.0, 1.0, -100000000.0, 1.0]).reduce_sum())
+    wide := f64(nan)
+    zeros := Simd::[f64, 8]::from_list([0.0, -0.0, 0.0, wide, 0.0, 0.0, 0.0, 0.0])
+    println("${zeros.reduce_min().to_bits()} ${zeros.reduce_max().to_bits()}")

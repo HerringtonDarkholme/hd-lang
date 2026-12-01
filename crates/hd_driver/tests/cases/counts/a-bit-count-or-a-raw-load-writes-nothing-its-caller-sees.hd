@@ -1,0 +1,15 @@
+# @dump: counts
+# @build: std release
+# `scan` only reads, through `trailing_zeros`, `leading_zeros`,
+# `count_ones` and a raw `load_u8`, which write nothing, so the string
+# `text` refers to cannot change during the call and `caller` lends it as
+# it is, with no count.
+use std.rt.{bytes_len, load_u8, string_bytes}
+
+fn scan(text: string, bits: u64) -> u32:
+    first := u64(load_u8(string_bytes(text).address))
+    zeros := bits.trailing_zeros() + bits.leading_zeros()
+    zeros + (bits ^ first).count_ones() + u32(bytes_len(text))
+
+fn caller(text: &string, bits: u64) -> u32:
+    scan(*text, bits) + 1

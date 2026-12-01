@@ -1,0 +1,23 @@
+# test: float simd_min and simd_max skip one NaN, keep self's of two, and order the zeros
+# Spec std/simd.md: std-simd.float.min-max.
+# expect-stdout: 1077936128 1073741824 2143289345 2147483648
+# expect-stdout: 1077936128 1073741824 4290772994 2147483648
+# expect-stdout: 1077936128 1073741824 2143289345 0
+# expect-stdout: 1077936128 1073741824 4290772994 0
+use std.simd.Simd
+
+fn show(v: Simd[f32, 4]) -> void $ Console:
+    println(
+        "${v.lane(0).to_bits()} ${v.lane(1).to_bits()} ${v.lane(2).to_bits()} ${v.lane(3).to_bits()}",
+    )
+
+pub fn main() -> void $ Console:
+    first := f32::from_bits(0x7fc00001)
+    second := f32::from_bits(0xffc00002)
+    zero := f32(0.0)
+    a := Simd::[f32, 4]::from_list([first, 2.0, first, -zero])
+    b := Simd::[f32, 4]::from_list([3.0, second, second, zero])
+    show(a.simd_min(b))
+    show(b.simd_min(a))
+    show(a.simd_max(b))
+    show(b.simd_max(a))

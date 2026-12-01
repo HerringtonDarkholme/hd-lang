@@ -667,7 +667,6 @@ wire_enum!(Helper {
         78 => BytesIndex,
         79 => BytesIndexPair,
         80 => BytesMismatch,
-        81 => Utf8ValidLen,
         82 => HostPrim { name, args, result },
         83 => ForbidCheck,
         84 => HostCold { module, method, args, area, counts, res },
@@ -1203,7 +1202,7 @@ fn get_func(i: &mut In<'_>, symbols: &Symbols) -> Option<Func> {
 /// The version of the listings above: a stored unit of another version
 /// is a miss. Bump it with any change to a listing or to what a unit
 /// holds.
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 
 /// Unit `e`'s stored form and the types it names, or `None` for a unit
 /// that is not stored: one the merge emits again in order, one whose

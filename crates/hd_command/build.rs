@@ -11,6 +11,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The listing `scripts/ship-host.ts` prints, kept beside a staged host.
+const LISTING: &str = "ship-host.txt";
+
 fn main() {
     // The target triple whose `native/<target-triple>/` folder a C provider's
     // library is found in (`cli.host.c.file`).
@@ -19,7 +22,19 @@ fn main() {
         std::env::var("TARGET").expect("TARGET")
     );
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
-    let (host, listing) = strip_host(&manifest);
+    // A published package holds the host already stripped, as `host/`:
+    // `scripts/publish-crates.ts` stages it, so `cargo install hd-lang` needs
+    // no Node and reads nothing outside the package. A checkout never has
+    // that directory, because the script stages outside the source tree.
+    let staged = Path::new(&manifest).join("host");
+    let (host, listing) = if staged.is_dir() {
+        println!("cargo::rerun-if-changed={}", staged.display());
+        let listing = std::fs::read_to_string(staged.join(LISTING))
+            .unwrap_or_else(|e| panic!("the staged host has no {LISTING}: {e}"));
+        (staged, listing)
+    } else {
+        strip_host(&manifest)
+    };
     let mut code = String::from(
         "/// The Node host's modules as plain JavaScript, by their path in the\n\
          /// directory a run writes them to (`build.rs`).\n\

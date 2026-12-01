@@ -38,7 +38,7 @@ fn total[T < IntLane, N < const usize](v: Simd[T, N]) -> T:
 
 1. r[std-simd.lane.bits] `Lane` has `to_lane_bits(self) -> u64`, the lane's value as 64 bits, an integer sign- or zero-extended by its type, and `from_lane_bits(bits: u64) -> Self`, the lane whose bits are the low bits of `bits`.
 2. r[std-simd.lane.integer] [`IntLane`](#r-std-simd.int-lane) is also `Integer`, so an integer lane has the integer operators and methods of [Numbers](num.md).
-3. r[std-simd.float.later] The operations below are specified for integer lanes. Float lanes are a later stage of the design ([SIMD.md](../../docs/future-work/SIMD.md), "Floats").
+3. r[std-simd.lane.float] Every operation below applies to float lanes too, unless it needs an [`IntLane`](#r-std-simd.int-lane). [Float Lanes](#float-lanes) gives the rules that differ.
 
 ## Making Vectors
 
@@ -57,7 +57,8 @@ pub fn main() -> void $ Console:
 3. r[std-simd.from-fn.constant] Some `from_fn` calls are evaluated when the program is built, in every build profile: the vector is a constant, and no lane loop runs. Such a call has a lane type and count known where it is written. Its argument is a closure literal that captures nothing. The closure computes its result from its parameter with literals, integer operators, conversions and `if`.
 4. r[std-simd.from-fn.constant-panic] When evaluating such a closure for some lane would panic in a debug build, the call is not evaluated when building, and runs as [`std-simd.from-fn`](#r-std-simd.from-fn) says.
 5. r[std-simd.from-list] `Simd::from_list(values)` is the vector whose lane `i` is `values[i]`. A list whose length is not `N` panics.
-6. r[std-simd.lanes] `Simd::lanes()` is `N`.
+6. r[std-simd.from-list.constant] A `from_list` call with a list literal of `N` build-time constant lane values is evaluated when building, in every build profile. It produces a vector constant, with no list allocation or lane loop.
+7. r[std-simd.lanes] `Simd::lanes()` is `N`.
 
 ## Lanes
 
@@ -82,17 +83,39 @@ The memory operations read a `UniqList` or a string, and write a
 Each of these computes lane `i` of its result from lane `i` of its
 operands alone.
 
-1. r[std-simd.arith.wrap] `+`, `-`, `*` and, for a [`SignedLane`](#r-std-simd.signed-lane), unary `-` wrap to the lane type in every build profile.
-2. r[std-simd.arith.divide] `/` truncates toward zero, and `MIN / -1` wraps to `MIN`. A zero lane in the divisor panics. Panic: `integer-division-by-zero`.
+1. r[std-simd.arith.wrap] On integer lanes, `+`, `-`, `*` and, for a [`SignedLane`](#r-std-simd.signed-lane), unary `-` wrap to the lane type in every build profile.
+2. r[std-simd.arith.divide] On integer lanes, `/` truncates toward zero, and `MIN / -1` wraps to `MIN`. A zero lane in the divisor panics. Panic: `integer-division-by-zero`.
 3. r[std-simd.bits] For an [`IntLane`](#r-std-simd.int-lane), `&`, `|`, `^` and `~` are the lane type's bitwise operators.
 4. r[std-simd.shift] For an `IntLane`, `v << n` and `v >> n` shift every lane as the lane type's `<<` and `>>` do, by `n` modulo the lane's bit width, so no count is an invalid shift.
 5. r[std-simd.saturating] For an `IntLane`, `saturating_add` and `saturating_sub` are the lane type's saturating operations ([`std-num.saturating.add`](num.md#r-std-num.saturating.add)).
-6. r[std-simd.min-max] `simd_min` and `simd_max` give the smaller and the larger lane, by the lane type's order.
+6. r[std-simd.min-max] On integer lanes, `simd_min` and `simd_max` give the smaller and the larger lane, by the lane type's order.
 7. r[std-simd.compare] `simd_eq`, `simd_ne`, `simd_lt`, `simd_le`, `simd_gt` and `simd_ge` give the `Mask[T, N]` of the lane type's comparison; an unsigned lane compares unsigned.
-8. r[std-simd.cast] `v.cast::[U]()` converts each integer lane as the cast `U(x)` does: it keeps the low bits, or sign- or zero-extends by the source type ([`types.cast.int-int-wrap`](../lang/04-type-system.md#r-types.cast.int-int-wrap)).
+8. r[std-simd.cast] `v.cast::[U]()` converts each lane as the scalar cast `U(x)` does. Integer to integer keeps the low bits, or sign- or zero-extends by the source type ([`types.cast.int-int-wrap`](../lang/04-type-system.md#r-types.cast.int-int-wrap)). Float to integer truncates toward zero and saturates, and NaN gives 0 ([`types.cast.saturate`](../lang/04-type-system.md#r-types.cast.saturate)). Integer to float, and `f64` to `f32`, round to nearest, ties to even; `f32` to `f64` is exact.
 9. r[std-simd.select] `m.select(a, b)` is lane `i` of `a` where lane `i` of the mask `m` is true, else lane `i` of `b`.
 10. r[std-simd.eq] `==` on two vectors is true when every lane is equal; on two masks, when every lane is.
 11. r[std-simd.debug] A vector's `Debug` form is its lanes as a list prints them, `[1, 2, 3, 4]`; a mask's, its lanes as `bool`s.
+
+## Float Lanes
+
+```hd
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    zero := f32(0.0)
+    nan := zero / zero
+    v := Simd::[f32, 4]::from_list([1.0, 2.0, 3.0, nan])
+    println(v.reduce_min())                                    # 1.0: a NaN lane never wins
+    println(v.simd_min(Simd::splat(-zero)).lane(3))            # -0.0
+    println(Simd::[f32, 4]::splat(zero).simd_max(Simd::splat(-zero)).lane(0))   # 0.0
+    println((v * Simd::splat(2.0)).cast::[u8]().lane(3))       # 0: NaN casts to 0
+```
+
+1. r[std-simd.float.arith] On float lanes, `+`, `-`, `*` and `/` are the lane type's IEEE 754 operations, each rounded once to nearest, ties to even. No two are fused into one rounding or reordered, and subnormal inputs and results are kept. A zero divisor gives an infinity or NaN and never panics.
+2. r[std-simd.float.neg] Unary `-` on a float lane flips its sign bit, a zero's and a NaN's included.
+3. r[std-simd.float.compare] The compares on float lanes are IEEE 754's: a NaN lane equals nothing, itself included, so `simd_ne` is true there and the other five are false. `-0.0` equals `0.0`.
+4. r[std-simd.float.min-max] `simd_min` on float lanes is IEEE 754-2019 `minimumNumber`. If exactly one lane of a pair is NaN, the result is the other, unchanged; two NaN lanes give `self`'s. `-0.0` is below `0.0`, in either order. `simd_max` is `maximumNumber`, with `0.0` above `-0.0`. Each result lane is one of its inputs, bit for bit.
+5. r[std-simd.float.reduce] `reduce_sum` on float lanes adds in the order of [`std-simd.reduce`](#r-std-simd.reduce), so its rounding is the same on every target. `reduce_min` and `reduce_max` combine by [`std-simd.float.min-max`](#r-std-simd.float.min-max): a NaN lane never wins, wherever it is, and the result is NaN only when every lane is.
+6. r[std-simd.float.nan-bits] A NaN that `+`, `-`, `*`, `/` or a cast between float types produces has an unspecified payload, as a scalar's does ([`expr.float.basic`](../lang/05-expressions.md#r-expr.float.basic)). Every other operation keeps a NaN lane's bits exactly, unary `-` flipping only the sign: the lane and memory operations, `select`, `bitcast`, `reverse`, `interleave`, the swizzles, `simd_min` and `simd_max`.
 
 ## Across Lanes
 

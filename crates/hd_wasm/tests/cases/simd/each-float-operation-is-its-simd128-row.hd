@@ -1,0 +1,104 @@
+# @dump: wat
+# @build: release
+# SIMD stage 8 (docs/future-work/SIMD.md, "Floats (Stage Two)" and the
+# float rows of "What A Target Lacks"): float `+ - * /`, unary `-` and the
+# compares are one IEEE 754 instruction each, per piece. `simd_min` and
+# `simd_max` are `min` (`max`), two `ne` and two `bitselect`: a NaN lane
+# takes the other input. Casts: `trunc_sat` and `convert` at 32 bits,
+# `demote` and `promote`, `trunc_sat_*_zero` and `convert_low` for `f64`;
+# a float to `u8` truncates to `i32` and is clamped before its packs; a
+# 64-bit integer side converts lane by lane as scalars. The reductions
+# combine pieces, then halves of one piece, by the same min fix-up.
+# expected: `to_u8` packs only its one live piece; today the integer
+# narrowing cast also packs absent pieces as `v128.const 0` and masks them.
+use std.simd.{Mask, Simd}
+
+fn add_f32(a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4]:
+    a + b
+
+fn sub_f64(a: Simd[f64, 2], b: Simd[f64, 2]) -> Simd[f64, 2]:
+    a - b
+
+fn mul_f32x8(a: Simd[f32, 8], b: Simd[f32, 8]) -> Simd[f32, 8]:
+    a * b
+
+fn div_f64(a: Simd[f64, 2], b: Simd[f64, 2]) -> Simd[f64, 2]:
+    a / b
+
+fn neg_f32(a: Simd[f32, 4]) -> Simd[f32, 4]:
+    -a
+
+fn below_f32(a: Simd[f32, 4], b: Simd[f32, 4]) -> Mask[f32, 4]:
+    a.simd_lt(b)
+
+fn at_most_f64(a: Simd[f64, 2], b: Simd[f64, 2]) -> Mask[f64, 2]:
+    a.simd_le(b)
+
+fn least_f32(a: Simd[f32, 4], b: Simd[f32, 4]) -> Simd[f32, 4]:
+    a.simd_min(b)
+
+fn most_f64(a: Simd[f64, 2], b: Simd[f64, 2]) -> Simd[f64, 2]:
+    a.simd_max(b)
+
+fn to_i32(a: Simd[f32, 4]) -> Simd[i32, 4]:
+    a.cast::[i32]()
+
+fn to_u32(a: Simd[f32, 4]) -> Simd[u32, 4]:
+    a.cast::[u32]()
+
+fn from_i32(a: Simd[i32, 4]) -> Simd[f32, 4]:
+    a.cast::[f32]()
+
+fn from_u32(a: Simd[u32, 4]) -> Simd[f32, 4]:
+    a.cast::[f32]()
+
+fn demote(a: Simd[f64, 4]) -> Simd[f32, 4]:
+    a.cast::[f32]()
+
+fn promote(a: Simd[f32, 4]) -> Simd[f64, 4]:
+    a.cast::[f64]()
+
+fn f64_to_i32(a: Simd[f64, 2]) -> Simd[i32, 2]:
+    a.cast::[i32]()
+
+fn i32_to_f64(a: Simd[i32, 2]) -> Simd[f64, 2]:
+    a.cast::[f64]()
+
+fn to_u8(a: Simd[f32, 4]) -> Simd[u8, 4]:
+    a.cast::[u8]()
+
+fn from_u8(a: Simd[u8, 4]) -> Simd[f32, 4]:
+    a.cast::[f32]()
+
+fn to_i64(a: Simd[f64, 2]) -> Simd[i64, 2]:
+    a.cast::[i64]()
+
+fn smallest(a: Simd[f32, 8]) -> f32:
+    a.reduce_min()
+
+fn total(a: Simd[f64, 4]) -> f64:
+    a.reduce_sum()
+
+fn splat_f32(x: f32) -> Simd[f32, 4]:
+    Simd::splat(x)
+
+fn lane_f64(a: Simd[f64, 2], x: f64) -> f64:
+    a.with_lane(1, x).lane(0)
+
+# Mandelbrot's step: `Simd[f32, 8]` arithmetic, `simd_le` to a mask,
+# `cast_mask` to `Mask[u32, 8]`, `select` and `any`.
+fn escaped(x: Simd[f32, 8], y: Simd[f32, 8], counts: Simd[u32, 8]) -> (Simd[u32, 8], bool):
+    inside := (x * x + y * y).simd_le(Simd::splat(4.0))
+    m := inside.cast_mask::[u32]()
+    (m.select(counts + Simd::splat(1), counts), m.any())
+
+# At 64 lanes, each row repeats per piece: 16 for `f32`, 32 for `f64`;
+# `demote` joins its 32 pieces into 16.
+fn add_f64x64(a: Simd[f64, 64], b: Simd[f64, 64]) -> Simd[f64, 64]:
+    a + b
+
+fn least_f32x64(a: Simd[f32, 64], b: Simd[f32, 64]) -> Simd[f32, 64]:
+    a.simd_min(b)
+
+fn demote_x64(a: Simd[f64, 64]) -> Simd[f32, 64]:
+    a.cast::[f32]()

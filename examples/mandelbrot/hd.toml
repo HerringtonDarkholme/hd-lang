@@ -1,0 +1,5 @@
+[package]
+name = "mandelbrot"
+
+[capabilities]
+FsWrite = ["mandelbrot.ppm"]

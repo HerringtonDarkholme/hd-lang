@@ -1,0 +1,26 @@
+# test: float lane casts truncate and saturate, NaN to 0; to float, ties round to even
+# Spec std/simd.md: std-simd.cast.
+# expect-stdout: [255, 0, 0, 255]
+# expect-stdout: [127, -1, 0, 127]
+# expect-stdout: [300, -1, 0, 2147483647]
+# expect-stdout: [300, 0, 0, 18446744073709551615]
+# expect-stdout: [0, 4294967295]
+# expect-stdout: [16777216, 16777220]
+# expect-stdout: [4294967296, 4294967296, 4294967296, 4294967296]
+# expect-stdout: 4591870180174331904
+use std.format.debug
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    zero := f32(0.0)
+    v := Simd::[f32, 4]::from_list([300.0, -1.5, zero / zero, 1.0 / zero])
+    println(debug(v.cast::[u8]()))
+    println(debug(v.cast::[i8]()))
+    println(debug(v.cast::[i32]()))
+    println(debug(v.cast::[u64]()))
+    println(debug(Simd::[f64, 2]::from_list([-2147483649.5, 4294967295.9]).cast::[u32]()))
+    # 2 ** 24 + 1 and 2 ** 24 + 3 are ties: to even, 2 ** 24 and 2 ** 24 + 4.
+    println(debug(Simd::[i64, 2]::from_list([16777217, 16777219]).cast::[f32]().cast::[i64]()))
+    println(debug(Simd::[u32, 4]::splat(4294967295).cast::[f32]().cast::[u64]()))
+    # f64 to f32 rounds to nearest; back to f64 is exact.
+    println(Simd::[f64, 2]::splat(0.1).cast::[f32]().cast::[f64]().lane(0).to_bits())

@@ -62,6 +62,7 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
     let at: usize = 0
     # cost: six declaration scans and two word scans, with indexed names.
     # Builders append each original/replacement span once; no per-name replace.
+    # gap: #2520: keep this loop until the pinned stage0 std includes Replacer.
     for found in patterns.words.find_all(text):
         word := found.text
         first := word[0]
