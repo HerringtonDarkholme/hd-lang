@@ -3,49 +3,35 @@
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "rt:panic" (func $rt:panic))
   (import "fixture" "heap" (memory $heap 1))
-  (func $copy_out (param $xs i32) (param $i i32) (local $c.items i32) (local $c.name.1 i32) (local $c.b i64) (local $c.name.0 i32) (local $t0 i64)
-    ;; 14 |     let mut c = xs[i]
+  (func $copy_out (param $xs i32) (param $i i32) (local $t0 i32) (local $t1 i32) (local $t2 i64)
+    ;; 16 |     let mut c = xs[i]
     local.get $i
     local.get $xs
     local.get $xs
     i32.load $heap
     call $rt:list_unique
     i32.store $heap
+    ;; 17 |     c.a += 1
     local.get $xs
     i32.load $heap
-    local.set $c.items
-    local.tee $c.name.1
-    local.get $c.items
+    local.set $t0
+    local.tee $t1
+    local.get $t0
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic
       unreachable
     end
-    local.get $c.items
-    local.get $c.name.1
+    local.get $t0
+    local.get $t1
     i32.const 32
     i32.mul
     i32.add
-    local.tee $c.items
     i64.load $heap offset=24
-    local.get $c.items
-    i64.load $heap offset=32
-    local.get $c.items
-    i32.load $heap offset=16
-    local.get $c.items
-    i32.load $heap offset=20
-    local.get $c.items
-    i32.load $heap offset=40
-    local.set $c.items
-    local.set $c.name.1
-    local.set $c.name.0
-    local.set $c.b
-    ;; 15 |     c.a += 1
     i64.const 1
     i64.add
-    ;; 16 |     xs[i] = c
-    local.set $t0
+    local.set $t2
     local.get $xs
     i32.load $heap
     local.set $xs
@@ -62,20 +48,7 @@
     i32.const 32
     i32.mul
     i32.add
-    local.tee $xs
-    local.get $t0
+    local.get $t2
     i64.store $heap offset=24
-    local.get $xs
-    local.get $c.b
-    i64.store $heap offset=32
-    local.get $xs
-    local.get $c.name.0
-    i32.store $heap offset=16
-    local.get $xs
-    local.get $c.name.1
-    i32.store $heap offset=20
-    local.get $xs
-    local.get $c.items
-    i32.store $heap offset=40
   )
 )

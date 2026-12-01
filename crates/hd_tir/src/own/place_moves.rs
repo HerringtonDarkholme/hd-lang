@@ -37,6 +37,11 @@
 //! `Store` that one path reaches moved and another not would need a flag,
 //! so every move of that place stays a copy instead.
 //!
+//! A local that holds the moved value for the whole window, stored only
+//! in parts, becomes the place itself ([`in_place`]): `let mut c = xs[i];
+//! c.a += 1; xs[i] = c` reads and writes `xs[i].a`, with no copy of the
+//! other fields, as `xs[i].a += 1` does.
+//!
 //! A move out of an element makes each list on its path unique first (an
 //! `IsUnique` before the read), so no second owner sees the moved value
 //! through a shared buffer; nothing can share the list again before the
@@ -106,6 +111,12 @@ pub(crate) struct Tables {
     mixed: Vec<bool>,
     reached: Vec<u8>,
     unique_by: Vec<u32>,
+    /// Per local: the bit of the move its one whole store takes, which
+    /// makes it the place's holder, or `NONE`; that store; and whether
+    /// something uses it outside the move's window.
+    holder: Vec<u32>,
+    init: Vec<u32>,
+    outside: Vec<bool>,
     flow: Flow,
     scratch: Vec<u32>,
     ops: Vec<Operand>,
@@ -275,6 +286,7 @@ pub(crate) fn run(
     t.reached.resize(b.len(), 0);
     t.unique_by.clear();
     t.unique_by.resize(b.len(), NONE);
+    holders(b, t, &moved);
     flow.arena.free(0);
     flow.arena.words = (2 * k).div_ceil(64);
     let st = flow.arena.alloc(None);
@@ -294,13 +306,16 @@ pub(crate) fn run(
     );
     t.flow = flow;
     refills(b, topo, t, &moved);
-    let mut edited = false;
+    let gone = in_place(b, t, edits);
+    let mut edited = gone.iter().any(|&g| g);
     for &i in &moved {
         let i = i as usize;
         if t.mixed[t.exact[i] as usize] {
             continue;
         }
-        b.data[i][1] = ReadMode::Move as u32;
+        if !gone[i] {
+            b.data[i][1] = ReadMode::Move as u32;
+        }
         let word = b.data[i][0];
         let p = b.view(word);
         let mut x = p.from;
@@ -321,18 +336,148 @@ pub(crate) fn run(
             x += 1;
         }
     }
-    for i in 0..b.len() {
+    for (i, gone) in gone.into_iter().enumerate() {
         let bit = t.exact[i];
         let live = |bit: u32| bit != NONE && !t.mixed[bit as usize];
         if live(t.unique_by[i]) {
             edits.remove(u32_of(i));
             edited = true;
         }
-        if b.tags[i] == Tag::Store && t.reached[i] == 1 && live(bit) {
+        if b.tags[i] == Tag::Store && t.reached[i] == 1 && live(bit) && !gone {
             t.empty_stores.push(u32_of(i));
         }
     }
     edited
+}
+
+/// The holders: a local whose one whole store is of a move's value, the
+/// value's one use, that no `Ref`, capture or check reaches and that only
+/// part stores change otherwise (`let mut c = xs[i]; c.a += 1; xs[i] =
+/// c`). A local changed as a collection (`block.push(b)`) keeps its
+/// header in a Wasm local instead, which a loop of changes reads for
+/// nothing.
+fn holders(b: &Body, t: &mut Tables, moved: &[u32]) {
+    let locals = b.local_ty.len();
+    for v in [&mut t.holder, &mut t.init] {
+        v.clear();
+        v.resize(locals, NONE);
+    }
+    t.outside.clear();
+    t.outside.resize(locals, false);
+    let mut uses = vec![(0u32, NONE); b.len()];
+    let mut ops = std::mem::take(&mut t.ops);
+    for i in 0..b.len() {
+        operands(b, i, &mut ops);
+        for op in &ops {
+            let u = &mut uses[op.value as usize];
+            *u = (u.0 + 1, u32_of(i));
+        }
+        let changed = match b.tags[i] {
+            Tag::Ref | Tag::IsUnique => b.view(b.data[i][0]).local(),
+            _ => None,
+        };
+        if let Some(l) = changed {
+            t.outside[l as usize] = true;
+        }
+    }
+    t.ops = ops;
+    for c in &b.cap_local {
+        t.outside[c.idx()] = true;
+    }
+    for &r in moved {
+        let (count, taker) = uses[r as usize];
+        let Some((l, true)) = (count == 1)
+            .then(|| b.stored_local(taker as usize))
+            .flatten()
+        else {
+            continue;
+        };
+        let l = l.idx();
+        let fresh = t.holder[l] == NONE && t.root[l] == NONE;
+        t.outside[l] |= !fresh || b.local_flags[l] & crate::ir::local_flags::PARAM != 0;
+        t.holder[l] = t.exact[r as usize];
+        t.init[l] = taker;
+    }
+    for i in 0..b.len() {
+        if let Some((l, whole)) = b.stored_local(i)
+            && t.holder[l.idx()] != NONE
+            && whole
+            && t.init[l.idx()] != u32_of(i)
+        {
+            t.outside[l.idx()] = true;
+        }
+    }
+}
+
+/// Each holder whose every use lies in its move's window becomes the place
+/// itself, as Swift's `modify` lends its storage: its reads and part
+/// stores are the place's, and the move, the holder's store, its drops and
+/// the stores of it back go. Per instruction: whether it went.
+fn in_place(b: &mut Body, t: &Tables, edits: &mut splice::Tables) -> Vec<bool> {
+    let mut gone = vec![false; b.len()];
+    let mut place = vec![NONE; b.local_ty.len()];
+    for (l, at) in place.iter_mut().enumerate() {
+        let bit = t.holder[l];
+        if bit == NONE || t.outside[l] || t.mixed[bit as usize] {
+            continue;
+        }
+        let init = t.init[l] as usize;
+        let Some(read) = Ref(b.data[init][1]).as_inst().map(|r| r.0 as usize) else {
+            continue;
+        };
+        *at = b.data[read][0];
+        gone[init] = true;
+        gone[read] = true;
+    }
+    if !place.iter().any(|&p| p != NONE) {
+        return gone;
+    }
+    let held = |b: &Body, w: u32| b.view(w).local().filter(|&l| place[l as usize] != NONE);
+    // A store of the holder back into its place.
+    for i in 0..b.len() {
+        if b.tags[i] == Tag::Store
+            && let Some(v) = Ref(b.data[i][1]).as_inst().map(|v| v.0 as usize)
+            && b.tags[v] == Tag::Read
+            && b.view(b.data[v][0]).whole()
+            && held(b, b.data[v][0]).is_some_and(|l| t.exact[i] == t.holder[l as usize])
+        {
+            gone[i] = true;
+            gone[v] = true;
+        }
+    }
+    for (i, out) in gone.iter_mut().enumerate() {
+        let tag = b.tags[i];
+        if !matches!(tag, Tag::Read | Tag::Store | Tag::Drop) || *out {
+            continue;
+        }
+        let Some(l) = held(b, b.data[i][0]) else {
+            continue;
+        };
+        if tag == Tag::Drop {
+            *out = true;
+            continue;
+        }
+        // The holder's place word, then its own steps.
+        let (p, v) = (place[l as usize], b.view(b.data[i][0]));
+        if v.from < v.to {
+            let len = b.extra[p as usize];
+            let at = u32_of(b.extra.len());
+            b.extra.push(len + v.to - v.from);
+            b.extra
+                .extend_from_within(p as usize + 1..(p + 1 + len) as usize);
+            b.extra.extend_from_within(v.from as usize..v.to as usize);
+            b.data[i][0] = at;
+        } else {
+            b.data[i][0] = p;
+        }
+    }
+    for (i, &g) in gone.iter().enumerate() {
+        if g {
+            edits.remove(u32_of(i));
+        }
+    }
+    b.exit_drops.retain(|&(_, l)| place[l.idx()] == NONE);
+    gone
 }
 
 /// A store refills its mover's place only with the mover's own index
@@ -738,6 +883,13 @@ impl Forward for Check<'_> {
         let (i, t) = (x as usize, &mut *self.t);
         let k = u32_of(t.bit_root.len());
         let moved = |s: &BitArena, bit: u32| s.get(st, bit) && !s.get(st, k + bit);
+        if matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref | Tag::IsUnique)
+            && let Root::Local(l) = b.view(b.data[i][0]).root
+            && let Some(&bit) = t.holder.get(l as usize).filter(|&&h| h != NONE)
+            && t.init[l as usize] != x
+        {
+            t.outside[l as usize] |= !moved(s, bit);
+        }
         if b.tags[i] == Tag::IsUnique
             && b.data[i][1] == 0
             && let Some(bit) = rows_at(&t.checks, x).find(|&bit| moved(s, bit))

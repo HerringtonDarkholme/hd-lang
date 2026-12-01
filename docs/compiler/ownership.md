@@ -193,7 +193,11 @@ statically uninitialized at an assignment. Rust itself forbids the move
 out of `*r` (E0507) because unwinding would drop it, and takes
 `mem::take`; Swift's `modify` accessor lends the storage for the same
 window. A `Store` that one path reaches moved and another not would need
-a flag, so the place's moves stay copies. A move out of an element makes
+a flag, so the place's moves stay copies. A local that holds the moved
+value for the whole window and is changed only in parts becomes the
+place itself, as `modify` does: `let mut c = xs[i]; c.a += 1; xs[i] = c`
+writes `xs[i].a` alone. A local changed as a collection (`block.push`)
+stays a local, whose header a loop of pushes keeps in a register. A move out of an element makes
 the list unique first; the checks of that list inside the window then
 go. Map values change through `MapSet`, which releases the old value
 itself, so they keep their copies.
