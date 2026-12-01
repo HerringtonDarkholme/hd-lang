@@ -304,7 +304,7 @@ fn run() -> string:
 >   %4 = Break L4 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
->   %7 = Prim Add [0:usize 9:usize] : usize
+>   %7 = Coerce 9:usize [Identity -] : usize
 >   %8 = Prim Add [%7 %6] : usize
 >   %9 = Store [$10] %8 : ()
 >   %10 = Read copy [$10] : usize
@@ -372,7 +372,7 @@ pub fn main() -> void $ Console:
 >     uses $1: %15 -> %16 lend last
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
->   %2 = Prim Add [0:usize 9:usize] : usize
+>   %2 = Coerce 9:usize [Identity -] : usize
 >   %3 = Prim Add [%2 %1] : usize
 >   %4 = Call std/text/impl StringBuilder.value_new[] (%3) : string
 >   %5 = Call std/text/impl StringBuilder.value_text[] (%4, 0:usize, "original:") : ()
@@ -452,7 +452,7 @@ fn run() -> string:
 >   %4 = Break L4 %3 : never
 >   %5 = Block - : usize
 >   %6 = Scope %5 [] : usize
->   %7 = Prim Add [0:usize 9:usize] : usize
+>   %7 = Coerce 9:usize [Identity -] : usize
 >   %8 = Prim Add [%7 %6] : usize
 >   %9 = Store [$10] %8 : ()
 >   %10 = Read copy [$10] : usize
@@ -520,7 +520,7 @@ pub fn main() -> void $ Console:
 >     uses $1: %15 -> %16 lend last
 >   %0 = Coerce 1:u64 [Identity -] : u64
 >   %1 = Call std/text/impl StringBuilder.unsigned_width[] (%0) : usize
->   %2 = Prim Add [0:usize 9:usize] : usize
+>   %2 = Coerce 9:usize [Identity -] : usize
 >   %3 = Prim Add [%2 %1] : usize
 >   %4 = Call std/text/impl StringBuilder.value_new[] (%3) : string
 >   %5 = Call std/text/impl StringBuilder.value_text[] (%4, 0:usize, "original:") : ()

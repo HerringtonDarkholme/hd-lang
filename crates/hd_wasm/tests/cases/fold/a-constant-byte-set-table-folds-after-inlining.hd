@@ -1,7 +1,7 @@
 # @dump: wat
 # @build: release
-# expected: `json_specials` inlines `in_set` with constant words: its table
-# is one `v128.const`, and `(w2 | w3) != 0` is false, so no second lookup.
+# `json_specials` inlines `in_set` with constant words: its table is one
+# `v128.const`, and `(w2 | w3) != 0` is false, so no second lookup.
 use std.meta.inline
 use std.simd.{Simd, lookup16}
 

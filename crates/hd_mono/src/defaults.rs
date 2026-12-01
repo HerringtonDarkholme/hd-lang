@@ -3,8 +3,17 @@
 //! and call targets; code generation receives this same body.
 
 use hd_base::{Hash128, Range32, StableHasher};
-use hd_tir::ir::{Body, Coercion, NONE, Op, PrimOp, Ref, Tag, Word, local_flags, ref_word, slots};
+use hd_tir::ir::{
+    Body, Coercion, NONE, Op, PlaceRoot, PrimOp, Ref, Tag, VecOp, Word, local_flags, ref_word,
+    slots,
+};
 use hd_types::Ty;
+
+use crate::lanes::{self, Arg, Out, Shape};
+
+/// The lanes of a vector type, `None` for any other type: the backend's
+/// vector shape, which the driver supplies.
+pub type Shapes<'a> = &'a dyn Fn(Ty) -> Option<Shape>;
 
 /// Values that can be copied without allocating or repeating an effect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -150,6 +159,11 @@ struct Values {
     /// PURE permits erasure; LITERAL copies construction IR intact.
     /// Constructors keep their ownership effects and cleanup scopes.
     pure: Vec<u8>,
+    /// With vector shapes: a known vector's bytes in `bytes`, as an
+    /// offset and a length, or `NONE` (an instruction that copies one
+    /// shares its range); empty without shapes.
+    vec: Vec<(u32, u32)>,
+    bytes: Vec<u8>,
 }
 
 impl Values {
@@ -176,16 +190,18 @@ impl Values {
         defaults: &[(usize, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
     ) -> Self {
-        Self::compute_with(body, defaults, calls, false, &mut || {})
+        Self::compute_with(body, defaults, calls, false, None, &mut || {})
     }
 
     /// With `arithmetic`, integer operators fold too, where exact
-    /// ([`crate::scalar::arithmetic`]).
+    /// ([`crate::scalar::arithmetic`]); with `shapes`, `std.simd`
+    /// operations too, lane by lane ([`crate::lanes`]), into `vec`.
     fn compute_with(
         body: &Body,
         defaults: &[(usize, Value)],
         calls: &dyn Fn(usize) -> Option<Value>,
         arithmetic: bool,
+        shapes: Option<Shapes<'_>>,
         visit: &mut impl FnMut(),
     ) -> Self {
         let n = body.len();
@@ -244,6 +260,19 @@ impl Values {
             val: vec![None; n],
             decision: vec![NONE; n],
             pure: vec![0; n],
+            vec: if shapes.is_some() {
+                vec![(NONE, 0); n]
+            } else {
+                Vec::new()
+            },
+            bytes: Vec::new(),
+        };
+        // A body with no closure captures nothing, whatever its checker
+        // flags say (a template's derived body).
+        let unread_flags = if body.sub_root.len() > 1 {
+            local_flags::PARAM | local_flags::CAPTURED_ASSIGNED
+        } else {
+            local_flags::PARAM
         };
         let mut arms = Arms::new(body);
         for i in 0..n {
@@ -384,10 +413,113 @@ impl Values {
                 }
                 _ => None,
             };
+            let mut v = v;
+            if let Some(shapes) = shapes
+                && v.is_none()
+            {
+                // The one word whose vector this instruction copies.
+                let copied = match body.tags[i] {
+                    Tag::Scope => Some(a),
+                    Tag::Coerce if transparent(body, i) => Some(a),
+                    Tag::Read => match body.local_read(i) {
+                        Some(l) => (writes[l.idx()] == 1
+                            && body.local_flags[l.idx()] & unread_flags == 0)
+                            .then_some(assigned[l.idx()]),
+                        None => body.decode_place(a).and_then(|p| match p.root {
+                            PlaceRoot::Value(r) if p.proj.is_empty() => Some(r.0),
+                            _ => None,
+                        }),
+                    },
+                    _ => None,
+                };
+                if let Some(w) = copied {
+                    out.vec[i] = out.vector(w).unwrap_or((NONE, 0));
+                } else if body.tags[i] == Tag::Block {
+                    let breaks = &breaks[from[i] as usize..from[i + 1] as usize];
+                    let tail = (b != NONE).then_some(b);
+                    let live = breaks
+                        .iter()
+                        .filter(|&&k| arms.live(k, index(i)))
+                        .map(|&k| body.data[k as usize][1]);
+                    out.vec[i] = out.vector_agree(tail.into_iter().chain(live));
+                } else {
+                    match out.lanes(body, i, shapes) {
+                        Some(Out::Scalar(bits)) => v = Some(Value::Scalar(bits)),
+                        Some(Out::Vector(bytes)) => {
+                            out.vec[i] = (index(out.bytes.len()), index(bytes.len()));
+                            out.bytes.extend_from_slice(&bytes);
+                        }
+                        None => {}
+                    }
+                }
+            }
             out.val[i] = v;
             out.pure[i] = out.pure_at(body, i);
         }
         out
+    }
+
+    /// The known vector of word `w`, as its range in `bytes`.
+    fn vector(&self, w: u32) -> Option<(u32, u32)> {
+        self.vec
+            .get(w as usize)
+            .copied()
+            .filter(|&(at, _)| at != NONE && w & Ref::CONST_BIT == 0)
+    }
+
+    fn vector_bytes(&self, w: u32) -> Option<&[u8]> {
+        let (at, len) = self.vector(w)?;
+        self.bytes.get(at as usize..(at + len) as usize)
+    }
+
+    /// The one vector every word in `words` has, as [`Values::agree`].
+    fn vector_agree(&self, words: impl Iterator<Item = u32>) -> (u32, u32) {
+        let mut out: Option<(u32, u32)> = None;
+        for w in words {
+            let (Some(v), Some(bytes)) = (self.vector(w), self.vector_bytes(w)) else {
+                return (NONE, 0);
+            };
+            if let Some(o) = out
+                && self.bytes.get(o.0 as usize..(o.0 + o.1) as usize) != Some(bytes)
+            {
+                return (NONE, 0);
+            }
+            out = Some(v);
+        }
+        out.unwrap_or((NONE, 0))
+    }
+
+    /// `Prim` or `Vector` instruction `i` on known operands, lane by
+    /// lane; a `Prim` only on vectors (its scalar form is above).
+    fn lanes(&self, body: &Body, i: usize, shapes: Shapes<'_>) -> Option<Out> {
+        let [a, b] = body.data[i];
+        if !matches!(body.tags[i], Tag::Prim | Tag::Vector) {
+            return None;
+        }
+        let words = body.record(b);
+        let args: Option<Vec<Arg<'_>>> = words
+            .iter()
+            .map(|&w| match self.vector_bytes(w) {
+                Some(bytes) => Some(Arg::Vector(bytes)),
+                None => match self.word(body, w)? {
+                    Value::Scalar(bits) => Some(Arg::Scalar(bits)),
+                    Value::Variant(_) => None,
+                },
+            })
+            .collect();
+        let shape = |w: u32| shapes(word_ty(body, w));
+        match body.tags[i] {
+            Tag::Prim => {
+                let first = shape(*words.first()?)?;
+                lanes::prim(PrimOp::from_u32(a)?, first, shapes(body.ty[i])?, &args?)
+                    .map(Out::Vector)
+            }
+            Tag::Vector => {
+                let operands: Vec<Option<Shape>> = words.iter().map(|&w| shape(w)).collect();
+                lanes::vector(VecOp::from_u32(a)?, shapes(body.ty[i]), &operands, &args?)
+            }
+            _ => None,
+        }
     }
 
     /// Erasure/copy flags from operands, in the existing topological walk.
@@ -426,10 +558,16 @@ impl Values {
             Tag::NewStruct | Tag::NewVariant => LITERAL & words(body.record(b)),
             Tag::NewTuple => LITERAL & word(a) & words(body.record(b)),
             Tag::Coerce if transparent(body, i) => word(a),
-            Tag::Prim if total_primitive(a) => words(body.record(b)),
+            Tag::Prim if total_primitive(a) || self.known(i) => words(body.record(b)),
+            Tag::Vector if self.known(i) => words(body.record(b)),
             Tag::And | Tag::Or => word(a) & word(b),
             _ => 0,
         }
+    }
+
+    /// Whether instruction `i`'s scalar or vector value is known.
+    fn known(&self, i: usize) -> bool {
+        self.val[i].is_some() || self.vector(index(i)).is_some()
     }
 
     /// The value of operand word `w`: a constant, or an instruction's.
@@ -657,7 +795,7 @@ fn index(n: usize) -> u32 {
 pub fn result_given(body: &Body, param: usize, value: u64) -> Option<u64> {
     let root = *body.sub_root.first()?;
     let seed = [(param, Value::Scalar(value))];
-    match Values::compute_with(body, &seed, &|_| None, true, &mut || {}).word(body, root)? {
+    match Values::compute_with(body, &seed, &|_| None, true, None, &mut || {}).word(body, root)? {
         Value::Scalar(bits) => Some(bits),
         Value::Variant(_) => None,
     }
@@ -687,7 +825,26 @@ fn params(body: &Body) -> Vec<usize> {
 /// walk, O(n).
 #[must_use]
 pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
-    let values = Values::new(body, defaults, &|_| None)?;
+    specialize_values(body, &Values::new(body, defaults, &|_| None)?, None)
+}
+
+/// [`specialize`] after inlining, in a release build: the integer
+/// operators fold too where exact ([`crate::scalar::arithmetic`]), and
+/// each `std.simd` operation on known operands becomes its constant
+/// ([`crate::lanes`]), as LLVM's `InstCombine` and `SCCP` fold an inlined
+/// callee's vector constants; then each value only folded operations
+/// read goes, as LLVM's trivially dead instructions do. A vector result
+/// is a `Vector` `Const`, or a `Splat` of its one lane, a form each
+/// backend lowers; a `Splat` or `Const` already is one, and a mask stays
+/// as built. Cost: [`Values`], O(n) plus the folded vectors' bytes, then
+/// as [`specialize`], and one backward sweep for the dead values.
+#[must_use]
+pub fn fold(body: &Body, shapes: Shapes<'_>) -> Option<Body> {
+    let values = Values::compute_with(body, &[], &|_| None, true, Some(shapes), &mut || {});
+    specialize_values(body, &values, Some(shapes))
+}
+
+fn specialize_values(body: &Body, values: &Values, shapes: Option<Shapes<'_>>) -> Option<Body> {
     // A decisive short-circuit operand is itself a branch. Replace the
     // operator, not just an enclosing decision, so reachability does not
     // retain the unevaluated right-hand block. Keep the left operand as an
@@ -718,12 +875,23 @@ pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
             }
             // Primitive evaluation records scalar bits or no value. Share
             // the fallback with every other operation that cannot fold.
-            Tag::Prim
-                if total_primitive(body.data[i][0])
-                    && values.pure[i] & PURE != 0
+            Tag::Prim | Tag::Vector
+                if values.pure[i] & PURE != 0
                     && let Some(Value::Scalar(bits)) = values.val[i] =>
             {
                 Some((i, Fold::Scalar(bits)))
+            }
+            Tag::Prim | Tag::Vector
+                if values.pure[i] & PURE != 0
+                    && !(body.tags[i] == Tag::Vector
+                        && matches!(
+                            VecOp::from_u32(body.data[i][0]),
+                            Some(VecOp::Const | VecOp::Splat)
+                        ))
+                    && let Some(shape) = shapes.and_then(|f| f(body.ty[i])).filter(|s| !s.mask)
+                    && let Some(bytes) = values.vector_bytes(index(i)) =>
+            {
+                Some((i, Fold::Vector(shape, bytes)))
             }
             // A literal condition is the backend's to fold, as it folds
             // `if true:` (with no block left around the arm): this pass
@@ -803,6 +971,7 @@ pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
                 out.consts.push((body.ty[i], bits));
                 identity_value(&mut out, i, Ref::konst(at).0);
             }
+            Fold::Vector(shape, bytes) => constant_vector(&mut out, i, shape, bytes),
         }
     }
     // Remove unreachable instructions, not just their calls: otherwise the
@@ -814,6 +983,10 @@ pub fn specialize(body: &Body, defaults: &[(u32, Value)]) -> Option<Body> {
             out.data[i] = [empty, NONE];
             out.ty[i] = Ty::VOID;
         }
+    }
+    let mut live = live;
+    if shapes.is_some() {
+        dead_values(&mut out, values, &mut live, empty);
     }
     // A block whose tail comes after a member that never finishes has no
     // value, as a dead arm's block has none (`unreachable_arm`).
@@ -1150,9 +1323,11 @@ fn collapsed(body: &Body, root: u32, value: Value) -> Option<Body> {
 }
 
 /// How [`specialize`] folds one decision.
-enum Fold {
+enum Fold<'a> {
     /// A pure scalar operation's concrete result.
     Scalar(u64),
+    /// A pure vector operation's lanes, little-endian.
+    Vector(Shape, &'a [u8]),
     /// A pure identity left operand, so only the right operand runs.
     Right,
     /// A decisive `&&` or `||`: its left operand.
@@ -1161,6 +1336,70 @@ enum Fold {
     Arm(usize),
     /// A `Match`: the arm block that runs.
     Scope(u32),
+}
+
+/// Instruction `i` as the constant vector of `shape` with lanes `bytes`:
+/// a `Splat` of the one lane when every lane is the same, else a `Const`.
+fn constant_vector(out: &mut Body, i: usize, shape: Shape, bytes: &[u8]) {
+    let size = bytes.len() / shape.lanes.max(1) as usize;
+    let lane = |k: usize| {
+        let mut word = [0u8; 8];
+        word[..size].copy_from_slice(&bytes[k * size..(k + 1) * size]);
+        u64::from_le_bytes(word)
+    };
+    let n = shape.lanes as usize;
+    let uniform = (1..n).all(|k| lane(k) == lane(0));
+    let refs: Vec<u32> = (0..if uniform { 1 } else { n })
+        .map(|k| {
+            out.consts.push((Ty::prim(shape.lane), lane(k)));
+            Ref::konst(index(out.consts.len() - 1)).0
+        })
+        .collect();
+    let op = if uniform { VecOp::Splat } else { VecOp::Const };
+    out.data[i] = [op as u32, out.push_record(&refs)];
+    out.tags[i] = Tag::Vector;
+}
+
+/// Removes each known scalar or vector value of `out` that nothing reads
+/// any more, once its readers folded to constants, and then what only it
+/// read: one backward sweep, as TIR is topological (operands first), so
+/// a value's last reader is gone before it is reached. O(n + r).
+fn dead_values(out: &mut Body, values: &Values, live: &mut [bool], empty: u32) {
+    let mut uses = vec![0u32; out.len()];
+    let count = |out: &Body, i: usize, uses: &mut [u32], by: i32| {
+        slots(out, i, |_, v, w| {
+            if matches!(w, Word::Value(_) | Word::Provider)
+                && v & Ref::CONST_BIT == 0
+                && let Some(u) = uses.get_mut(v as usize)
+            {
+                *u = u.saturating_add_signed(by);
+            }
+        });
+    };
+    for i in (0..out.len()).filter(|&i| live[i]) {
+        count(out, i, &mut uses, 1);
+    }
+    for i in (0..out.len()).rev() {
+        let known = values.val[i].is_some_and(|v| matches!(v, Value::Scalar(_)))
+            || values.vector(index(i)).is_some();
+        if !live[i]
+            || uses[i] != 0
+            || !known
+            || values.pure[i] & PURE == 0
+            || !matches!(
+                out.tags[i],
+                Tag::Prim | Tag::Vector | Tag::Coerce | Tag::Read
+            )
+            || out.sub_root.contains(&index(i))
+        {
+            continue;
+        }
+        count(out, i, &mut uses, -1);
+        out.tags[i] = Tag::Block;
+        out.data[i] = [empty, NONE];
+        out.ty[i] = Ty::VOID;
+        live[i] = false;
+    }
 }
 
 /// Makes `If` arm `dead`, which never runs, hold only an `Unreachable`:
@@ -2090,7 +2329,8 @@ mod tests {
         for (width, depth) in [(1_000, 20), (10_000, 20), (1, 20_000)] {
             let (body, decisions) = match_decision_chains(width, depth)?;
             let mut work = 0;
-            let values = Values::compute_with(&body, &[], &|_| None, false, &mut || work += 1);
+            let values =
+                Values::compute_with(&body, &[], &|_| None, false, None, &mut || work += 1);
             for decision in decisions {
                 assert_eq!(values.arm(decision), Some(0));
             }
@@ -2111,6 +2351,67 @@ mod tests {
             assert!(
                 work <= body.len() + edges + cases,
                 "{width} x {depth}: {work}"
+            );
+        }
+        Ok(())
+    }
+
+    /// A chain of `n` lane-wise `^` of splats ends in one known lane: the
+    /// fold makes it a constant, every vector it read goes, and the walk
+    /// visits each instruction once (`fold` stays linear in the body).
+    #[test]
+    fn a_vector_chain_folds_to_its_lane_in_linear_work() -> Result<(), String> {
+        // `Ty::STRING` stands for `Simd[u8, 16]` in this body.
+        let v = Ty::STRING;
+        let shapes = |t: Ty| {
+            (t == v).then_some(Shape {
+                lane: hd_types::Prim::U8,
+                lanes: 16,
+                mask: false,
+            })
+        };
+        let u8_ty = Ty::prim(hd_types::Prim::U8);
+        for n in [10_u64, 1_000, 10_000] {
+            let at = NodeIdx::NONE;
+            let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
+            let root = b.open_block();
+            let seven = b.const_value(u8_ty, 7);
+            let rec = b.refs_record(&[seven]);
+            let mut acc = b.emit(Tag::Vector, VecOp::Splat as u32, rec, v, at);
+            let mut expected = 7_u64;
+            for k in 0..n {
+                let lane = b.const_value(u8_ty, k & 255);
+                let rec = b.refs_record(&[lane]);
+                let splat = b.emit(Tag::Vector, VecOp::Splat as u32, rec, v, at);
+                let rec = b.refs_record(&[acc, splat]);
+                acc = b.emit(Tag::Prim, PrimOp::BitXor as u32, rec, v, at);
+                expected ^= k & 255;
+            }
+            let three = b.const_value(Ty::prim(hd_types::Prim::Usize), 3);
+            let rec = b.refs_record(&[acc, three]);
+            let lane = b.emit(Tag::Vector, VecOp::Lane as u32, rec, u8_ty, at);
+            let root = b.close_block(root, Some(lane), u8_ty, at);
+            let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
+            let mut work = 0;
+            let values =
+                Values::compute_with(&body, &[], &|_| None, true, Some(&shapes), &mut || {
+                    work += 1;
+                });
+            // One visit per instruction and one per block member.
+            let members: usize = (0..body.len())
+                .filter(|&i| body.tags[i] == Tag::Block)
+                .map(|i| body.record(body.data[i][0]).len())
+                .sum();
+            assert!(work <= body.len() + members, "{n}: {work}");
+            assert_eq!(values.word(&body, lane.0), Some(Value::Scalar(expected)));
+            let out = fold(&body, &shapes).ok_or("the chain must fold")?;
+            let tail = out.data[out.sub_root[0] as usize][1] as usize;
+            assert_eq!(out.tags[tail], Tag::Coerce, "{n}");
+            assert!(
+                !out.tags
+                    .iter()
+                    .any(|&t| matches!(t, Tag::Prim | Tag::Vector)),
+                "{n}: a vector only the folded lane read is left"
             );
         }
         Ok(())

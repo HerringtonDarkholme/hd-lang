@@ -1602,39 +1602,24 @@
     end
     local.get $t0
   )
-  (func $main#1'2 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $base i32) (local $t0 i32)
+  (func $main#1'2 (param $frame i32) (param $env i32) (param $ctx i32) (result i32 i32 i32) (local $t0 i32)
     ;; 9 |     other := fn!() -> Result[i32, string]: .Ok(base + 2)
     local.get $frame
     if
       local.get $frame
       local.get $frame
       i32.load $heap offset=12
-      local.tee $ctx
+      local.tee $env
       i32.const 128
       i32.and
       local.set $t0
-      local.get $ctx
+      local.get $env
       i32.const 128
       i32.or
       i32.store $heap offset=12
     end
-    local.get $frame
-    i32.eqz
-    if
-      local.get $env
-      i32.load $heap offset=4
-      local.set $base
-    end
-    local.get $frame
-    if
-      local.get $frame
-      i32.load $heap offset=32
-      local.set $base
-    end
     i32.const 0
-    local.get $base
-    i32.const 2
-    i32.add
+    i32.const 42
     local.get $frame
     if
       local.get $frame
@@ -1775,10 +1760,6 @@
       local.get $t2
       call $retain
     end
-    local.get $t0
-    local.get $t1
-    i32.load $heap offset=4
-    i32.store $heap offset=32
     local.get $t0
   )
   (func $rt:frame_ensure'1 (param $t0 i32) (param $t1 i32) (param $t2 i32) (param $t3 i32) (result i32 i32)

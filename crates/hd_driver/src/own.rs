@@ -2944,9 +2944,24 @@ impl Env<'_> {
             hd_opt::known_ctor::run(body, &copies)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
-        if (decided || self.run.const_fold)
-            && let Some(specialized) = hd_mono::defaults::specialize(body, &[])
-        {
+        // In a release build, the result's integer operators and its
+        // `std.simd` operations on known operands fold too, lane by lane.
+        let shapes = |t| {
+            let s = hd_layout::vector_shape(&self.run.pool, self, t)?.ok()?;
+            Some(hd_mono::lanes::Shape {
+                lane: s.lane,
+                lanes: s.lanes,
+                mask: s.mask,
+            })
+        };
+        let folded = if self.run.const_fold {
+            hd_mono::defaults::fold(body, &shapes)
+        } else if decided {
+            hd_mono::defaults::specialize(body, &[])
+        } else {
+            None
+        };
+        if let Some(specialized) = folded {
             *body = specialized;
         }
         Ok(hash)

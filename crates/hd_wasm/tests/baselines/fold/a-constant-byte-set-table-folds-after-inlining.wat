@@ -2,8 +2,7 @@
 (module
   (func $in_set (param $v v128) (param $w0 i64) (param $w1 i64) (param $w2 i64) (param $w3 i64) (result i64) (local $bit v128) (local $entry v128) (local $t0 v128) (local $t1 v128)
     ;; 15 |     bits := Simd::[u64, 2]::splat(0x8040_2010_0804_0201).bitcast::[u8, 16]()
-    i64.const -9205322385119247871
-    i64x2.splat
+    v128.const i32x4 0x08040201 0x80402010 0x08040201 0x80402010
     local.set $bit
     ;; 16 |     bit := lookup16(bits, v & Simd::[u8, 16]::splat(7))
     i32.const 7
@@ -77,21 +76,20 @@
     i8x16.bitmask
     i64.extend_i32_u
   )
-  (func $json_specials (param $v v128) (result i64) (local $w2 i64) (local $w3 i64) (local $bit v128) (local $entry v128) (local $low i64) (local $high i64) (local $t0 v128) (local $t1 v128)
+  (func $json_specials (param $v v128) (result i64) (local $bit v128) (local $t0 v128) (local $t1 i64)
     ;; 24 |     in_set(v, 0x0000_0004_FFFF_FFFF, 0x1000_0000, 0, 0)
     block
-      i64.const -9205322385119247871
-      i64x2.splat
+      v128.const i32x4 0x08040201 0x80402010 0x08040201 0x80402010
       local.set $bit
       i32.const 7
       i8x16.splat
-      local.set $entry
+      local.set $t0
       local.get $v
-      local.get $entry
+      local.get $t0
       v128.and
-      local.set $entry
+      local.set $t0
       local.get $bit
-      local.get $entry
+      local.get $t0
       i8x16.swizzle
       local.set $bit
       local.get $v
@@ -99,48 +97,13 @@
       i8x16.shr_u
       local.set $v
       block
-        i64.const 21474836479
-        i64x2.splat
-        i64.const 268435456
-        i64x2.replace_lane 1
-        local.set $entry
+        v128.const i32x4 0xffffffff 0x00000004 0x10000000 0x00000000
+        local.set $t0
         br 0
       end
-      local.get $entry
+      local.get $t0
       local.get $v
       i8x16.swizzle
-      local.set $entry
-      local.get $w2
-      local.get $w3
-      i64.or
-      i64.const 0
-      i64.ne
-      if
-        block
-          local.get $low
-          i64x2.splat
-          local.get $high
-          i64x2.replace_lane 1
-          local.set $t0
-          br 0
-        end
-        i32.const 16
-        i8x16.splat
-        local.set $t1
-        local.get $v
-        local.get $t1
-        v128.xor
-        local.set $v
-        local.get $t0
-        local.get $v
-        i8x16.swizzle
-        local.set $v
-        local.get $entry
-        local.get $v
-        v128.or
-        local.set $entry
-      end
-      local.get $entry
       local.get $bit
       v128.and
       local.get $bit
@@ -149,7 +112,7 @@
       i64.extend_i32_u
       return
     end
-    local.get $w2
+    local.get $t1
   )
   (func $table (param $low i64) (param $high i64) (result v128)
     ;; 10 |     Simd::[u64, 2]::splat(low).with_lane(1, high).bitcast::[u8, 16]()
