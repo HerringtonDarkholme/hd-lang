@@ -2985,7 +2985,12 @@ fn meets(program: &Program, a: usize, b: usize) -> bool:
             starts.push(program.ranges[bound + 1] + 1)
             bound = bound + 2
         for point in starts:
-            if point >= 128 && point <= 1114111 && reads(program, a, point) && reads(program, b, point):
+            if (
+                point >= 128
+                && point <= 1114111
+                && reads(program, a, point)
+                && reads(program, b, point)
+            ):
                 return true
     false
 
@@ -4130,7 +4135,10 @@ tests:
             text := "| Error | " + "x".repeat(size) + " |"
             found := table.captures(text).expect("a row")
             assert_equal(found.get(1).expect("kind").text, "Error")
-            assert_equal(found.get(2), .Some(Match { start: 10, end: 10 + size, text: "x".repeat(size) }))
+            assert_equal(
+                found.get(2),
+                .Some(Match { start: 10, end: 10 + size, text: "x".repeat(size) }),
+            )
             vm := table.idle
             # The backtracker takes spans up to max_visited / 4 bytes. Past
             # that, the pattern is not one-pass, as `.` and the space both
@@ -4141,7 +4149,10 @@ tests:
             assert_equal(vm.one_pass, fits, reason="$size")
             assert_equal(vm.fallbacks, if fits: 0 else: 1, reason="$size")
             assert(vm.copies <= (if fits: 0 else: size + 20), reason="$size copies ${vm.copies}")
-            assert(vm.threads <= (if fits: 0 else: 2 * size + 40), reason="$size threads ${vm.threads}")
+            assert(
+                vm.threads <= (if fits: 0 else: 2 * size + 40),
+                reason="$size threads ${vm.threads}",
+            )
         lines := match Regex::new("^(reject|panic):([a-z0-9-]+)\$"):
             .Ok(regex) => regex
             .Err(_) => panic("pattern")
@@ -4195,18 +4206,30 @@ tests:
                 let mut back = new_vm(&regex, text, slots)
                 matched := run(&mut slow, from, false, -1)
                 size := bytes_len(text)
-                assert_equal(backtrack(&mut back, from, size, false), matched, reason="$pattern at $from")
+                assert_equal(
+                    backtrack(&mut back, from, size, false),
+                    matched,
+                    reason="$pattern at $from",
+                )
                 if !matched:
                     continue
                 for slot in 0..slots:
-                    assert_equal(back.found[slot], slow.found[slot], reason="$pattern at $from slot $slot")
+                    assert_equal(
+                        back.found[slot],
+                        slow.found[slot],
+                        reason="$pattern at $from slot $slot",
+                    )
                 let mut exact = new_vm(&regex, text, slots)
                 start := slow.start()
                 end := slow.end()
                 if single(&mut exact, start, end) >= 0:
                     single_cases += 1
                     for slot in 0..slots:
-                        assert_equal(exact.found[slot], slow.found[slot], reason="$pattern one-pass $start..$end slot $slot")
+                        assert_equal(
+                            exact.found[slot],
+                            slow.found[slot],
+                            reason="$pattern one-pass $start..$end slot $slot",
+                        )
             cases += 1
         assert(single_cases > 100, reason="$single_cases one-pass cases")
 
