@@ -192,8 +192,12 @@ impl Regex:
         compile(parsed.node, &mut program)
         program.push(Inst.Done)
         # Boxed because every copy of the regex and every search share it.
-        lowered := box(lower(program))
         filter := prefilter(parsed.node)
+        let mut plain = lower(program)
+        pair := rare_pair(filter.literal)
+        plain.rare1 = pair._0
+        plain.rare2 = pair._1
+        lowered := box(plain)
         built := automaton(lowered)
         done := lowered.ops.len() - 1
         forward := new_dfa(built.forward, &built, built.nodes, done, true, filter.literal != "")
@@ -371,8 +375,14 @@ impl Regex:
         if self.program.anchored && self.filter.hi >= 0:
             end := usize(self.filter.hi) + width
             if end < bytes_len(text):
-                return find_literal(bytes_slice(text, 0, end), &self.filter, self.filter.lo)
-        find_literal(text, &self.filter, start)
+                return find_literal(
+                    bytes_slice(text, 0, end),
+                    self.filter.literal,
+                    self.program.rare1,
+                    self.program.rare2,
+                    self.filter.lo,
+                )
+        find_literal(text, self.filter.literal, self.program.rare1, self.program.rare2, start)
 
     # Two slots per group, group 0 included.
     fn slot_count(&self) -> usize:
@@ -1450,6 +1460,12 @@ struct Program:
     # jumps with no visited bit, so a loop costs no dispatch for its jump.
     # The skipped jumps have one way in, so no search loses a bit by it.
     steps: UniqList[usize]
+    # The offsets of the prefilter literal's packed pair (`rare_pair`),
+    # kept in the box every copy of the regex shares: a `Regex` is copied
+    # whole into each closure and iterator that captures it, so it stays
+    # narrow.
+    rare1: usize
+    rare2: usize
 
 fn lower(program: List[Inst]) -> Program:
     let mut ops = UniqList::[i32].new()
@@ -1524,6 +1540,8 @@ fn lower(program: List[Inst]) -> Program:
         marks: UniqList::[i64].new(),
         marked: 0,
         steps: UniqList::[usize].new(),
+        rare1: 0,
+        rare2: 0,
     }
     lowered.anchored = !restarts(&lowered)
     lowered.look = lookahead(&lowered)
@@ -1939,8 +1957,7 @@ fn utf8_byte(point: i32, width: usize, index: usize) -> i32:
 # match that starts at byte s holds `literal` at a byte from s + `lo` up
 # to s + `hi` (`hi` -1 when there is no bound), unless `literal` is "".
 # `firsts` is the set of bytes a match can start with, 256 bits in four
-# words, or empty when it would skip too little. `rare1` and `rare2` are
-# the offsets of the literal's packed pair (`rare_pair`). A search starts threads
+# words, or empty when it would skip too little. A search starts threads
 # only where both allow a match to start. That leaves the matches as they
 # were: a thread that starts elsewhere never reaches `Done`, and a thread
 # that never reaches `Done` changes no other thread's result.
@@ -1949,8 +1966,6 @@ struct Prefilter:
     lo: usize
     hi: i64
     firsts: List[u64]
-    rare1: usize
-    rare2: usize
 
 # What every match of a piece of the tree has, in bytes: at least `min`
 # and at most `max` of them (`max` -1 for no bound); `exact`, its text when
@@ -1973,20 +1988,12 @@ fn prefilter(node: Node) -> Prefilter:
     summary := summarize(node)
     if summary.min == 0:
         # An empty match holds no literal and has no first byte.
-        return Prefilter { literal: "", lo: 0, hi: 0, firsts: [], rare1: 0, rare2: 0 }
+        return Prefilter { literal: "", lo: 0, hi: 0, firsts: [] }
     let firsts: List[u64] = summary.firsts
     if count_bits(firsts) >= 128:
         # A set this full skips too little to pay for testing each byte.
         firsts = []
-    pair := rare_pair(summary.literal)
-    Prefilter {
-        literal: summary.literal,
-        lo: usize(summary.lo),
-        hi: summary.hi,
-        firsts: firsts,
-        rare1: pair._0,
-        rare2: pair._1,
-    }
+    Prefilter { literal: summary.literal, lo: usize(summary.lo), hi: summary.hi, firsts: firsts }
 
 # The offsets of the two rarest bytes among the first 255 of `literal`,
 # the first the rarer, as memchr's packed pair picks them
@@ -3087,7 +3094,7 @@ fn literal_near(vm: &mut Vm, at: usize) -> bool:
         return false
     if vm.hit_from > want || (vm.hit >= 0 && usize(vm.hit) < want):
         vm.hit_from = want
-        vm.hit = find_literal(vm.text, &vm.filter, want)
+        vm.hit = find_literal(vm.text, vm.filter.literal, vm.program.rare1, vm.program.rare2, want)
         if vm.hit >= 0:
             if vm.filter.hi < 0:
                 vm.near_from = i64(at)
@@ -3097,7 +3104,8 @@ fn literal_near(vm: &mut Vm, at: usize) -> bool:
                 vm.near_until = vm.hit - i64(vm.filter.lo)
     vm.hit >= 0 && (vm.filter.hi < 0 || usize(vm.hit) <= at + usize(vm.filter.hi))
 
-# The first of `filter`'s literal at or after byte `from`, or -1. One
+# The first `literal` at or after byte `from`, or -1, with `rare1` and
+# `rare2` the offsets of its packed pair (`rare_pair`). One
 # byte is `bytes_index`'s scan. A longer literal is memchr's packed pair
 # (arch/generic/packedpair.rs, Finder::find): each step compares the
 # literal's two rarest bytes (`rare_pair`) at their offsets from 16
@@ -3107,8 +3115,7 @@ fn literal_near(vm: &mut Vm, at: usize) -> bool:
 # ones already tried; a text too short for one step tests each start
 # alone. Rarer bytes give fewer candidates than the first and last byte
 # that std.text's search compares, and nothing is built per call.
-fn find_literal(text: string, filter: &Prefilter, from: usize) -> i64:
-    literal := filter.literal
+fn find_literal(text: string, literal: string, rare1: usize, rare2: usize, from: usize) -> i64:
     size := bytes_len(text)
     width := bytes_len(literal)
     if width == 1:
@@ -3116,8 +3123,6 @@ fn find_literal(text: string, filter: &Prefilter, from: usize) -> i64:
         return if at < size: i64(at) else: -1
     if from > size || width > size - from:
         return -1
-    rare1 := filter.rare1
-    rare2 := filter.rare2
     byte1 := bytes_at(literal, rare1)
     byte2 := bytes_at(literal, rare2)
     last := size - width
@@ -4757,14 +4762,6 @@ tests:
             ("é#", "é"),
         ]:
             pair := rare_pair(literal)
-            filter := Prefilter {
-                literal: literal,
-                lo: 0,
-                hi: -1,
-                firsts: [],
-                rare1: pair._0,
-                rare2: pair._1,
-            }
             width := bytes_len(literal)
             for size in [0, 1, width, 15, 16, 17, 31, 32, 33, 47, 70]:
                 for place in [0, 1, 5, 15, 16, 17, 30, 40, 69]:
@@ -4790,7 +4787,7 @@ tests:
                                 expected = i64(at)
                                 break
                             at += 1
-                        assert_equal(find_literal(text, &filter, from), expected)
+                        assert_equal(find_literal(text, literal, pair._0, pair._1, from), expected)
 
     it("a lookahead set holds every ASCII byte its instruction's walk can step on"):
         # Each set against a plain walk of the instruction's jumps, splits
