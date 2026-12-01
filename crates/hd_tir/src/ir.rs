@@ -412,10 +412,18 @@ pub enum PrimOp {
     /// `a ** b`: checked integer power with an unsigned exponent, or the
     /// IEEE 754 `pow` of two floats (`expr.power.*`).
     Pow,
+    /// Lane-wise, on `std.simd` vectors (no scalar code writes them yet):
+    /// the lesser and the greater by the lane type, `+` and `-` held at
+    /// the lane type's bounds, and `(mask, if_true, if_false)` lane by lane.
+    Min,
+    Max,
+    SatAdd,
+    SatSub,
+    Select,
 }
 
 impl PrimOp {
-    pub const ALL: [PrimOp; 22] = [
+    pub const ALL: [PrimOp; 27] = [
         PrimOp::Add,
         PrimOp::Sub,
         PrimOp::Mul,
@@ -438,11 +446,44 @@ impl PrimOp {
         PrimOp::Not,
         PrimOp::Conv,
         PrimOp::Pow,
+        PrimOp::Min,
+        PrimOp::Max,
+        PrimOp::SatAdd,
+        PrimOp::SatSub,
+        PrimOp::Select,
     ];
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
         Self::ALL.get(v as usize).copied()
     }
+
+    /// The lane-wise operator a `std.simd` method's `@intrinsic` key
+    /// names: a call of it is this `Prim` on vector operands.
+    #[must_use]
+    pub fn from_simd_key(key: &str) -> Option<Self> {
+        Some(match key.strip_prefix("simd_")? {
+            "eq" => PrimOp::Eq,
+            "ne" => PrimOp::Ne,
+            "lt" => PrimOp::Lt,
+            "le" => PrimOp::Le,
+            "gt" => PrimOp::Gt,
+            "ge" => PrimOp::Ge,
+            "min" => PrimOp::Min,
+            "max" => PrimOp::Max,
+            "saturating_add" => PrimOp::SatAdd,
+            "saturating_sub" => PrimOp::SatSub,
+            "cast" => PrimOp::Conv,
+            "select" => PrimOp::Select,
+            _ => return None,
+        })
+    }
+}
+
+/// Whether `@intrinsic(key)` is a `std.simd` operation: a `Vector` or a
+/// lane-wise `Prim`, never a call, whose hd body is its reference body.
+#[must_use]
+pub fn simd_key(key: &str) -> bool {
+    VecOp::from_key(key).is_some() || PrimOp::from_simd_key(key).is_some()
 }
 
 /// Language-tier built-in operations (the `Meta` word of an `Intrinsic`

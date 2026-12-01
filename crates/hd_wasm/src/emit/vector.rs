@@ -38,10 +38,6 @@ fn step(s: VectorShape) -> u32 {
     s.lane_bytes().trailing_zeros()
 }
 
-fn float(s: VectorShape) -> bool {
-    matches!(s.lane, Prim::F32 | Prim::F64)
-}
-
 /// The 16 bytes of `bytes` (zero past them) as `v128.const`.
 fn konst(bytes: &[u8]) -> I {
     let mut word = [0u8; 16];
@@ -104,12 +100,7 @@ impl Em<'_, '_, '_> {
                     if op == VecOp::MaskSplat {
                         self.mask_lane(s);
                     }
-                    let code = if float(s) {
-                        0x13 + u32::from(s.lane == Prim::F64)
-                    } else {
-                        simd::SPLAT + step(s)
-                    };
-                    self.f.op(I::Simd(code, 0));
+                    self.f.op(I::Simd(simd::SPLAT + step(s), 0));
                 }
             }
             VecOp::Bitcast | VecOp::Join => {
@@ -205,7 +196,7 @@ impl Em<'_, '_, '_> {
             VecOp::CastMask => {
                 let (from, to) = (self.shape_of(at)?, self.shape_of(t)?);
                 for j in 0..to.pieces().0 {
-                    self.cast_piece(arg(0)?, from, width(to), j)?;
+                    self.cast_piece(arg(0)?, from, width(to), j, None)?;
                 }
             }
             VecOp::SumPairs => {
@@ -297,7 +288,8 @@ impl Em<'_, '_, '_> {
         Ok(())
     }
 
-    /// Lane-wise `Prim` instruction `i` on vector operands: per piece.
+    /// Lane-wise `Prim` instruction `i` on integer vector operands: per
+    /// piece, after `simd_legalize` wrote the Wasm table's sequences.
     pub(super) fn vector_prim(&mut self, i: u32, op: PrimOp, ops: &[u32]) -> StageResult<()> {
         let x = ops
             .first()
@@ -306,14 +298,30 @@ impl Em<'_, '_, '_> {
         let s = self.shape_of(self.ty_of(x))?;
         let w = width(s);
         let signed = matches!(s.lane, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
+        if op == PrimOp::Conv {
+            let to = self.shape_of(self.ty(i))?;
+            for j in 0..to.pieces().0 {
+                if width(to) == w {
+                    self.comp(x, j as usize)?;
+                } else {
+                    self.cast_piece(x, s, width(to), j, Some(!signed))?;
+                }
+            }
+            return self.store(i);
+        }
+        // `select(mask, if_true, if_false)` is `bitselect(if_true, if_false, mask)`.
+        let mut order = ops.to_vec();
+        if op == PrimOp::Select {
+            order.rotate_left(1);
+        }
+        let unsigned = u32::from(!signed);
         for k in 0..s.pieces().0 as usize {
-            for &r in ops {
+            for &r in &order {
                 let scalar =
                     hd_layout::vector_shape(self.pool(), self.env(), self.ty_of(r)).is_none();
                 self.comp(r, if scalar { 0 } else { k })?;
             }
             let code = match op {
-                PrimOp::Add if float(s) => [0xe4, 0xf0][w - 2],
                 PrimOp::Add => simd::ADD[w],
                 PrimOp::Sub => simd::SUB[w],
                 PrimOp::Mul => simd::MUL[w].ok_or_else(|| bug("an 8-bit multiply"))?,
@@ -325,6 +333,14 @@ impl Em<'_, '_, '_> {
                 PrimOp::Shl => simd::SHL[w],
                 PrimOp::Shr if signed => simd::SHR_S[w],
                 PrimOp::Shr => simd::SHR_U[w],
+                PrimOp::Select => simd::BITSELECT,
+                // `min_s min_u max_s max_u`, below 64 bits.
+                PrimOp::Min | PrimOp::Max if w < 3 => {
+                    [0x76, 0x96, 0xb6][w] + 2 * u32::from(op == PrimOp::Max) + unsigned
+                }
+                // `add_sat_s add_sat_u`, `sub_sat_s sub_sat_u`, below 32 bits.
+                PrimOp::SatAdd if w < 2 => [0x6f, 0x8f][w] + unsigned,
+                PrimOp::SatSub if w < 2 => [0x72, 0x92][w] + unsigned,
                 PrimOp::Eq | PrimOp::Ne | PrimOp::Lt | PrimOp::Le | PrimOp::Gt | PrimOp::Ge => {
                     self.compare(op, s, signed)?;
                     continue;
@@ -388,15 +404,11 @@ impl Em<'_, '_, '_> {
             self.f.op(I::I32And);
         } else {
             let signed = matches!(s.lane, Prim::I8 | Prim::I16);
-            let code = match s.lane {
-                Prim::F32 => 0x1f,
-                Prim::F64 => 0x21,
-                _ => match width(s) {
-                    0 => simd::I8_EXTRACT_U - u32::from(signed),
-                    1 => simd::I16_EXTRACT_U - u32::from(signed),
-                    2 => simd::I32_EXTRACT,
-                    _ => simd::I64_EXTRACT,
-                },
+            let code = match width(s) {
+                0 => simd::I8_EXTRACT_U - u32::from(signed),
+                1 => simd::I16_EXTRACT_U - u32::from(signed),
+                2 => simd::I32_EXTRACT,
+                _ => simd::I64_EXTRACT,
             };
             self.f.op(I::Simd(code, lane));
         }
@@ -431,16 +443,12 @@ impl Em<'_, '_, '_> {
             }
             Ok(())
         };
-        let replace = match s.lane {
-            Prim::F32 => 0x20,
-            Prim::F64 => 0x22,
-            _ => [
-                simd::I8_REPLACE,
-                simd::I16_REPLACE,
-                simd::I32_REPLACE,
-                simd::I64_REPLACE,
-            ][w],
-        };
+        let replace = [
+            simd::I8_REPLACE,
+            simd::I16_REPLACE,
+            simd::I32_REPLACE,
+            simd::I64_REPLACE,
+        ][w];
         if let Some(c) = self.index_const(index).filter(|&c| c < s.lanes) {
             for piece in 0..p {
                 self.comp(v, piece as usize)?;
@@ -452,11 +460,7 @@ impl Em<'_, '_, '_> {
             return self.store(i);
         }
         let ix = self.lane_index(index, s.lanes)?;
-        let splat = if float(s) {
-            0x13 + u32::from(w == 3)
-        } else {
-            simd::SPLAT + step(s)
-        };
+        let splat = simd::SPLAT + step(s);
         for piece in 0..p {
             push_x(self)?;
             self.f.op(I::Simd(splat, 0));
@@ -581,10 +585,20 @@ impl Em<'_, '_, '_> {
         Ok(())
     }
 
-    /// Piece `j` of a `cast_mask` to lane width `to` of mask `m`, shape
-    /// `from`: each step twice as wide takes a sign-extended half; each
-    /// step half as wide packs two pieces (exact, lanes are 0 or -1).
-    fn cast_piece(&mut self, m: u32, from: VectorShape, to: usize, j: u32) -> StageResult<()> {
+    /// Piece `j` of a cast to lane width `to` of `m`, shape `from`: a
+    /// `cast_mask` (`unsigned` none) or a lane-wise `cast` of `unsigned`
+    /// source lanes. Each step twice as wide takes a half, sign-extended
+    /// (zero-extended for a cast of unsigned lanes); each step half as wide
+    /// packs two pieces: a mask by a signed pack, exact as its lanes are 0
+    /// or -1, a value by its low bits, then an unsigned pack.
+    fn cast_piece(
+        &mut self,
+        m: u32,
+        from: VectorShape,
+        to: usize,
+        j: u32,
+        unsigned: Option<bool>,
+    ) -> StageResult<()> {
         let w = width(from);
         let pieces = from.pieces().0;
         if to >= w {
@@ -596,16 +610,24 @@ impl Em<'_, '_, '_> {
                 let half = (16 >> x) / 2;
                 let high = off >= half;
                 off -= if high { half } else { 0 };
+                let zero = 2 * u32::from(unsigned == Some(true));
                 self.f
-                    .op(I::Simd(simd::EXTEND_LOW_S[x] + u32::from(high), 0));
+                    .op(I::Simd(simd::EXTEND_LOW_S[x] + u32::from(high) + zero, 0));
             }
             return Ok(());
         }
         // Two pieces of the next wider width per piece.
-        self.narrow_piece(m, from, to, j)
+        self.narrow_piece(m, from, to, j, unsigned.is_some())
     }
 
-    fn narrow_piece(&mut self, m: u32, from: VectorShape, x: usize, j: u32) -> StageResult<()> {
+    fn narrow_piece(
+        &mut self,
+        m: u32,
+        from: VectorShape,
+        x: usize,
+        j: u32,
+        value: bool,
+    ) -> StageResult<()> {
         let w = width(from);
         for half in 0..2 {
             let k = 2 * j + half;
@@ -616,10 +638,19 @@ impl Em<'_, '_, '_> {
                     self.f.op(I::V128Const(0, 0));
                 }
             } else {
-                self.narrow_piece(m, from, x + 1, k)?;
+                self.narrow_piece(m, from, x + 1, k, value)?;
+            }
+            if value && x < 2 {
+                // The low bits of each lane, which the pack keeps.
+                let low: Vec<u8> = (0..16)
+                    .map(|b| if b % (2 << x) < (1 << x) { 0xff } else { 0 })
+                    .collect();
+                self.f.op(konst(&low));
+                self.f.op(I::Simd(simd::AND, 0));
             }
         }
         self.f.op(match x {
+            0 | 1 if value => I::Simd(simd::NARROW_S[x] + 1, 0),
             0 | 1 => I::Simd(simd::NARROW_S[x], 0),
             // 64 to 32 bits: the low half of each lane, a shuffle.
             _ => shuffle(|b| (b / 4) * 8 + b % 4),

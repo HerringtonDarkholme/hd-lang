@@ -4821,6 +4821,13 @@ impl Em<'_, '_, '_> {
                 }
             }
             PrimOp::Conv => self.convert(ops[0], v, (signed, float), ty)?,
+            // ruled out: the checker writes these on `std.simd` vectors alone.
+            PrimOp::Min | PrimOp::Max | PrimOp::SatAdd | PrimOp::SatSub | PrimOp::Select => {
+                return Err(hd_base::NotImplemented::bug(
+                    hd_base::Stage::Emit,
+                    "a lane-wise operator on a scalar",
+                ));
+            }
         }
         Ok(())
     }
@@ -5063,7 +5070,12 @@ impl Em<'_, '_, '_> {
                 | PrimOp::Not
                 | PrimOp::Conv
                 | PrimOp::Rem
-                | PrimOp::Pow,
+                | PrimOp::Pow
+                | PrimOp::Min
+                | PrimOp::Max
+                | PrimOp::SatAdd
+                | PrimOp::SatSub
+                | PrimOp::Select,
                 _,
             ) => unreachable!("ruled out: the operator {op:?} on a float"),
         });

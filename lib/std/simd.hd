@@ -3,12 +3,13 @@
 # memory form the compiler lays out (spec/lang/04-type-system.md#simd-types),
 # and the lane traits are sealed (spec/lang/09-traits.md#sealed-traits).
 # A call of an `@intrinsic("simd_...")` is its one TIR `Vector`
-# operation (docs/future-work/SIMD.md). Its body is its reference body: a
-# lane loop over `splat`, `lane` and `with_lane`, whose own bodies are the
-# memory form itself, a store or a load of one lane at byte
-# `i * size_of(T)` of a block holding the vector. Until the backends lower
-# vector operations (stage 4), each runs as its reference body. A method
-# with no `@intrinsic` is hd over the intrinsics, as shipped.
+# operation, or a lane-wise `Prim`, as is an operator on vectors
+# (docs/future-work/SIMD.md). Its body is its reference body: a lane loop
+# over `splat`, `lane` and `with_lane`, whose own bodies are the memory
+# form itself, a store or a load of one lane at byte `i * size_of(T)` of
+# a block holding the vector. Integer lanes lower to SIMD128; float lanes
+# run the reference bodies until stage 8. A method with no `@intrinsic`
+# is hd over the intrinsics, as shipped.
 use std.collections.UniqList
 use std.format.{Debug, DebugWriter}
 use std.iter.Iterator
@@ -203,6 +204,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         taken::[Simd[T, N]](at)
 
     ## Lane-wise `==`.
+    @intrinsic("simd_eq")
     pub fn simd_eq(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -211,6 +213,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `!=`.
+    @intrinsic("simd_ne")
     pub fn simd_ne(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -219,6 +222,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `<`, by the lane type: unsigned lanes compare unsigned.
+    @intrinsic("simd_lt")
     pub fn simd_lt(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -227,6 +231,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `<=`.
+    @intrinsic("simd_le")
     pub fn simd_le(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -235,6 +240,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `>`.
+    @intrinsic("simd_gt")
     pub fn simd_gt(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -243,6 +249,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `>=`.
+    @intrinsic("simd_ge")
     pub fn simd_ge(self, other: Simd[T, N]) -> Mask[T, N]:
         let out = Mask::[T, N]::splat(false)
         for i in 0..Simd::[T, N]::lanes():
@@ -251,6 +258,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## The smaller of each pair of lanes. For floats, the scalar rule (`std-num.float-minmax.nan`): if exactly one lane is NaN, the result is the other, unchanged; two NaN lanes give `self`'s. `-0.0` is below `0.0`, in either order. The result is always one of the inputs, bit for bit.
+    @intrinsic("simd_min")
     pub fn simd_min(self, other: Simd[T, N]) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
         for i in 0..Simd::[T, N]::lanes():
@@ -258,6 +266,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         out
 
     ## The larger of each pair of lanes, with `simd_min`'s NaN rule; `0.0` is above `-0.0`, in either order.
+    @intrinsic("simd_max")
     pub fn simd_max(self, other: Simd[T, N]) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
         for i in 0..Simd::[T, N]::lanes():
@@ -331,6 +340,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
         (low, high)
 
     ## Each lane converted to `U`. Integer to narrower integer keeps the low bits; to wider, it sign- or zero-extends by the source type. Float to integer saturates and NaN gives 0. Integer to float, and `f64` to `f32`, round to nearest, ties to even.
+    @intrinsic("simd_cast")
     pub fn cast[U < Lane](self) -> Simd[U, N]:
         let out = Simd::[U, N]::splat(U::zero())
         for i in 0..Simd::[U, N]::lanes():
@@ -354,6 +364,7 @@ impl[T < Lane, N < const usize] Simd[T, N]:
 
 impl[T < IntLane, N < const usize] Simd[T, N]:
     ## Lane-wise `+`, held at the lane type's bounds.
+    @intrinsic("simd_saturating_add")
     pub fn saturating_add(self, other: Simd[T, N]) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
         for i in 0..Simd::[T, N]::lanes():
@@ -361,6 +372,7 @@ impl[T < IntLane, N < const usize] Simd[T, N]:
         out
 
     ## Lane-wise `-`, held at the lane type's bounds.
+    @intrinsic("simd_saturating_sub")
     pub fn saturating_sub(self, other: Simd[T, N]) -> Simd[T, N]:
         let out = Simd::[T, N]::splat(T::zero())
         for i in 0..Simd::[T, N]::lanes():
@@ -451,6 +463,7 @@ impl[T < Lane, N < const usize] Mask[T, N]:
         MaskLanes { bits: self.to_bitmask(), shift: 0 }
 
     ## Lane `i` of `if_true` where lane `i` is true, else of `if_false`.
+    @intrinsic("simd_select")
     pub fn select(self, if_true: Simd[T, N], if_false: Simd[T, N]) -> Simd[T, N]:
         let out = if_false
         for i in 0..Simd::[T, N]::lanes():

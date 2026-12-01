@@ -14,6 +14,16 @@ thread_local! {
     static MEMBER_LAYOUTS: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_LEAVES: Cell<Option<u64>> = const { Cell::new(None) };
     static LAYOUT_PARTS: Cell<Option<u64>> = const { Cell::new(None) };
+    static SIMD_INSERTS: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// Counts the instructions `simd_legalize` adds on this thread.
+pub fn count_simd_inserts<R>(run: impl FnOnce() -> R) -> (R, u64) {
+    count(&SIMD_INSERTS, run)
+}
+
+pub fn simd_inserts(n: usize) {
+    add(&SIMD_INSERTS, n);
 }
 
 /// Counts the members the layout's struct and tuple member memo lays

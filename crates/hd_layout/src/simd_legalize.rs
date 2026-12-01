@@ -37,7 +37,10 @@
 
 use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_mono::ProgramEnv;
-use hd_tir::ir::{Body, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag, Topology, VecOp};
+use hd_mono::simd::float_reference;
+use hd_tir::ir::{
+    Body, Callee, NONE, Place, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Tag, Topology, VecOp,
+};
 use hd_tir::own::{BatchInsert, insert_batch};
 use hd_types::{AdtId, ConstValue, InternPool, Prim, Ty, TyData};
 
@@ -56,12 +59,9 @@ pub struct Target<'a> {
 /// instructions it added.
 ///
 /// # Errors
-/// A vector of no vector type, a float `reduce_min` or `reduce_max`
-/// (stage 8), or a refused splice.
+/// A vector of no vector type, a `bitcast` between sizes, or a refused
+/// splice.
 pub fn simd_legalize(b: &mut Body, target: &Target<'_>) -> StageResult<usize> {
-    if !b.tags.contains(&Tag::Vector) {
-        return Ok(0);
-    }
     let topo = Topology::new(b);
     let mut lz = Lz {
         t: target,
@@ -73,15 +73,47 @@ pub fn simd_legalize(b: &mut Body, target: &Target<'_>) -> StageResult<usize> {
         syn: b.syn[0],
     };
     for i in 0..b.len() {
-        if b.tags[i] == Tag::Vector {
-            (lz.blk, lz.pos, lz.syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
+        if !vector_at(b, target.pool, target.env, i) {
+            continue;
+        }
+        (lz.blk, lz.pos, lz.syn) = (topo.blk[i], topo.pos[i], b.syn[i]);
+        let args = b.record(b.data[i][1]).to_vec();
+        let tys: Vec<Ty> = args.iter().map(|&r| lz.ty_of(b, r)).collect();
+        let op = (b.tags[i], b.data[i][0]);
+        if let Some((def, targs)) = float_reference(target.pool, target.env, op, &tys, b.ty[i]) {
+            // Float lanes run their reference bodies until stage 8.
+            let callee = b.push_record(&Callee::Item { def, targs }.words());
+            let args = b.push_record(&[&args[..], &[0, 0, 0]].concat());
+            (b.tags[i], b.data[i]) = (Tag::Call, [callee, args]);
+        } else if b.tags[i] == Tag::Prim {
+            lz.prim_one(b, i, &args)?;
+        } else {
             lz.one(b, i)?;
         }
     }
     if !lz.ins.is_empty() {
         insert_batch(b, &topo, &lz.ins).map_err(|e| NotImplemented::bug(Stage::Emit, e))?;
     }
+    crate::work::simd_inserts(lz.ins.len());
     Ok(lz.ins.len())
+}
+
+/// Whether instruction `i` of `b` is a vector operation at concrete
+/// types: a `Vector`, or a `Prim` on a `std.simd` vector. A generic
+/// body's owned form only summarizes it; its instances are legalized. One
+/// type test per `Prim`.
+#[must_use]
+pub fn vector_at(b: &Body, pool: &InternPool, env: &dyn ProgramEnv, i: usize) -> bool {
+    if !matches!(b.tags[i], Tag::Vector | Tag::Prim) {
+        return false;
+    }
+    let t = match b.record(b.data[i][1]).first() {
+        Some(&r) if r & Ref::CONST_BIT == 0 => b.ty[r as usize],
+        _ => b.ty[i],
+    };
+    let vector = b.tags[i] == Tag::Vector
+        || matches!(pool.get(t), TyData::Adt(AdtId::Declared(d), _) if env.vector(d).is_some());
+    vector && !pool.has_param(t) && !pool.has_param(b.ty[i])
 }
 
 /// Constant `bits` of type `ty`, as a reference.
@@ -292,13 +324,6 @@ impl Lz<'_> {
         let t = self.ty_of(b, v);
         let s = self.shape(t)?;
         let pt = self.piece_ty(t)?;
-        if matches!(s.lane, Prim::F32 | Prim::F64) && op != VecOp::ReduceSum {
-            // gap: #875: the float rows (`simd_min`'s NaN rule) are stage 8.
-            return Err(NotImplemented::new(
-                Stage::Emit,
-                "a float vector's `reduce_min` or `reduce_max`",
-            ));
-        }
         let ps = self.pieces(b, v, t)?;
         let combine = |lz: &mut Self, b: &mut Body, x: u32, y: u32| match op {
             VecOp::ReduceSum => lz.prim(b, PrimOp::Add, &[x, y], pt),
@@ -339,27 +364,141 @@ impl Lz<'_> {
         ps[0]
     }
 
-    /// Lane-wise `min` (`max`) of pieces of type `t`: a compare, then
-    /// `(x & m) | (y & ~m)`. Wasm has no unsigned 64-bit compare: both
-    /// sides flip their sign bits and compare signed.
+    /// Lane-wise `min` (`max`) of vectors of type `t`: SIMD128's below 64
+    /// bits, else a compare and a select.
     fn min_max(&mut self, b: &mut Body, x: u32, y: u32, t: Ty, max: bool) -> u32 {
-        let Ok(s) = self.shape(t) else { return x };
-        let (mut cx, mut cy, mut ct) = (x, y, t);
-        if s.lane == Prim::U64 {
-            ct = self.vec_ty(self.t.simd, Prim::I64, 2);
-            let sign = self.lanes(b, ct, |_| 1 << 63);
-            for v in [&mut cx, &mut cy] {
-                let raw = self.vop(b, VecOp::Bitcast, &[*v], ct);
-                *v = self.prim(b, PrimOp::BitXor, &[raw, sign], ct);
-            }
+        if self.shape(t).is_ok_and(|s| s.lane_bytes() < 8) {
+            return self.prim(b, if max { PrimOp::Max } else { PrimOp::Min }, &[x, y], t);
         }
-        let mt = self.retag(ct, self.t.mask);
-        let m = self.prim(b, if max { PrimOp::Gt } else { PrimOp::Lt }, &[cx, cy], mt);
-        let m = self.vop(b, VecOp::Bitcast, &[m], t);
-        let kept = self.prim(b, PrimOp::BitAnd, &[x, m], t);
-        let not = self.prim(b, PrimOp::Not, &[m], t);
-        let other = self.prim(b, PrimOp::BitAnd, &[y, not], t);
-        self.prim(b, PrimOp::BitOr, &[kept, other], t)
+        let m = self.compare(b, if max { PrimOp::Gt } else { PrimOp::Lt }, x, y, t);
+        self.prim(b, PrimOp::Select, &[m, x, y], t)
+    }
+
+    /// The lane-wise compare `op` of `x` and `y` of type `t`, as its mask.
+    /// Wasm has no unsigned 64-bit compare: both sides flip their sign
+    /// bits and compare signed.
+    fn compare(&mut self, b: &mut Body, op: PrimOp, x: u32, y: u32, t: Ty) -> u32 {
+        let mt = self.retag(t, self.t.mask);
+        let unsigned64 = self.shape(t).is_ok_and(|s| s.lane == Prim::U64);
+        if !unsigned64 || matches!(op, PrimOp::Eq | PrimOp::Ne) {
+            return self.prim(b, op, &[x, y], mt);
+        }
+        let n = self.shape(t).map_or(2, |s| s.lanes);
+        let st = self.vec_ty(self.t.simd, Prim::I64, n);
+        let sign = self.lanes(b, st, |_| 1 << 63);
+        let [x, y] = [x, y].map(|v| {
+            let raw = self.vop(b, VecOp::Bitcast, &[v], st);
+            self.prim(b, PrimOp::BitXor, &[raw, sign], st)
+        });
+        let m = self.prim(b, op, &[x, y], self.retag(st, self.t.mask));
+        self.vop(b, VecOp::Bitcast, &[m], mt)
+    }
+
+    /// A lane-wise `Prim` on integer vectors: SIMD128's own instruction,
+    /// or the Wasm table's sequence for an 8-bit multiply, a 64-bit
+    /// unsigned compare, minimum or maximum, a 32 or 64-bit saturating
+    /// `+` or `-`, and division, which Wasm has no vector form of.
+    fn prim_one(&mut self, b: &mut Body, i: usize, args: &[u32]) -> StageResult<()> {
+        let op = PrimOp::from_u32(b.data[i][0])
+            .ok_or_else(|| NotImplemented::bug(Stage::Emit, "an unknown operator"))?;
+        let t = b.ty[i];
+        let at = self.ty_of(b, args[0]);
+        let s = self.shape(at)?;
+        let size = s.lane_bytes();
+        let signed = matches!(s.lane, Prim::I8 | Prim::I16 | Prim::I32 | Prim::I64);
+        let (x, y) = (args[0], args.get(1).copied().unwrap_or(NONE));
+        let r = match op {
+            PrimOp::Mul if size == 1 => self.mul8(b, x, y, t)?,
+            PrimOp::Lt | PrimOp::Le | PrimOp::Gt | PrimOp::Ge if s.lane == Prim::U64 => {
+                self.compare(b, op, x, y, at)
+            }
+            PrimOp::Min | PrimOp::Max if size == 8 => self.min_max(b, x, y, t, op == PrimOp::Max),
+            PrimOp::SatAdd | PrimOp::SatSub if size >= 4 => {
+                let add = op == PrimOp::SatAdd;
+                let plain = self.prim(b, if add { PrimOp::Add } else { PrimOp::Sub }, &[x, y], t);
+                let (m, bound) = if signed {
+                    // Overflow where the result's sign differs from both
+                    // inputs' (`+`), or from `x`'s and `x ^ y`'s (`-`); it
+                    // saturates to `MIN` or `MAX` by `x`'s sign.
+                    let p = self.prim(b, PrimOp::BitXor, &[if add { y } else { x }, plain], t);
+                    let q = self.prim(b, PrimOp::BitXor, &[x, if add { plain } else { y }], t);
+                    let o = self.prim(b, PrimOp::BitAnd, &[p, q], t);
+                    let top = konst(b, Ty::prim(Prim::U32), u64::from(size * 8 - 1));
+                    let [o, sx] = [o, x].map(|v| self.prim(b, PrimOp::Shr, &[v, top], t));
+                    let most = self.lanes(b, t, |_| u64::MAX >> (65 - size * 8));
+                    let bound = self.prim(b, PrimOp::BitXor, &[sx, most], t);
+                    (
+                        self.vop(b, VecOp::Bitcast, &[o], self.retag(t, self.t.mask)),
+                        bound,
+                    )
+                } else {
+                    // Unsigned: past the top when the sum is below `x`,
+                    // below zero when `x < y`.
+                    let (lo, hi) = if add { (plain, x) } else { (x, y) };
+                    let m = self.compare(b, PrimOp::Lt, lo, hi, t);
+                    (m, self.lanes(b, t, |_| if add { u64::MAX } else { 0 }))
+                };
+                self.prim(b, PrimOp::Select, &[m, bound, plain], t)
+            }
+            PrimOp::Div => self.divide(b, x, y, t, s, signed),
+            _ => return Ok(()),
+        };
+        self.become_(b, i, r);
+        Ok(())
+    }
+
+    /// An 8-bit multiply, which SIMD128 lacks, as two 16-bit ones per
+    /// piece: the low bytes' product, and the high bytes' shifted up.
+    fn mul8(&mut self, b: &mut Body, x: u32, y: u32, t: Ty) -> StageResult<u32> {
+        let w = self.vec_ty(self.t.simd, Prim::U16, 8);
+        let (xs, ys) = (self.pieces(b, x, t)?, self.pieces(b, y, t)?);
+        let pt = self.piece_ty(t)?;
+        let low = self.lanes(b, w, |_| 0xff);
+        let eight = konst(b, Ty::prim(Prim::U32), 8);
+        let mut out = Vec::new();
+        for (p, q) in xs.into_iter().zip(ys) {
+            let [p, q] = [p, q].map(|v| self.vop(b, VecOp::Bitcast, &[v], w));
+            let even = self.prim(b, PrimOp::Mul, &[p, q], w);
+            let even = self.prim(b, PrimOp::BitAnd, &[even, low], w);
+            let hi = self.prim(b, PrimOp::Shr, &[p, eight], w);
+            let not_low = self.prim(b, PrimOp::Not, &[low], w);
+            let qh = self.prim(b, PrimOp::BitAnd, &[q, not_low], w);
+            let odd = self.prim(b, PrimOp::Mul, &[hi, qh], w);
+            let both = self.prim(b, PrimOp::BitOr, &[even, odd], w);
+            out.push(self.vop(b, VecOp::Bitcast, &[both], pt));
+        }
+        self.join(b, &out, t)
+    }
+
+    /// Integer `/`, which SIMD128 lacks: each live lane divided as a
+    /// scalar, in order, so a zero in a live lane panics and a dead lane
+    /// is never read. A signed `-1` divisor takes the vector's wrapping
+    /// negation instead (`MIN / -1` wraps), its lane divided by 1.
+    fn divide(&mut self, b: &mut Body, x: u32, y: u32, t: Ty, s: VectorShape, signed: bool) -> u32 {
+        let lane = Ty::prim(s.lane);
+        let (mut by, mut minus) = (y, None);
+        if signed {
+            let all = self.lanes(b, t, |_| u64::MAX);
+            let m = self.compare(b, PrimOp::Eq, y, all, t);
+            let one = self.lanes(b, t, |_| 1);
+            by = self.prim(b, PrimOp::Select, &[m, one, y], t);
+            minus = Some(m);
+        }
+        let mut acc = x;
+        for k in 0..s.lanes {
+            let at = konst(b, Ty::prim(Prim::Usize), u64::from(k));
+            let p = self.vop(b, VecOp::Lane, &[x, at], lane);
+            let q = self.vop(b, VecOp::Lane, &[by, at], lane);
+            let d = self.prim(b, PrimOp::Div, &[p, q], lane);
+            acc = self.vop(b, VecOp::WithLane, &[acc, at, d], t);
+        }
+        match minus {
+            Some(m) => {
+                let neg = self.prim(b, PrimOp::Neg, &[x], t);
+                self.prim(b, PrimOp::Select, &[m, neg, acc], t)
+            }
+            None => acc,
+        }
     }
 
     /// Mask `m`'s bits as a `u64`: piece `k`'s bitmask shifted left by
