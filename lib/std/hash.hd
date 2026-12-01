@@ -20,6 +20,8 @@ pub use std.core.{Hash, Hasher}
 use std.rt.{FoldHasher}
 use std.format.DebugWriter
 use std.hash_crc32_internal.{crc32_tables}
+use std.collections.UniqList
+use std.simd.Simd
 
 # `Fnv1a`: 64-bit FNV-1a with no seed, whose digests are published
 # (spec/std/hash.md#fnv-1a-hasher). The state starts at the FNV offset
@@ -221,11 +223,27 @@ pub fn crc32(bytes: List[u8], start: u32 = 0) -> u32:
 
 # The two sums of RFC 1950, reduced modulo 65521 once per 5552 bytes, as
 # zlib's adler32.c NMAX: 5552 is the most bytes after which `b` still fits
-# 32 bits from sums below 65521, so no add overflows. cost: about 0.35 ns
-# per byte in release.
+# 32 bits from sums below 65521, so no add overflows. From 64 bytes on,
+# 32 bytes per step over `std.simd`, the vectorized form of zlib's and
+# Chromium's adler32_simd.c (SSSE3 and NEON): per 16 bytes, `sum_pairs`
+# twice adds them into `a`'s lanes, and `widen` then `dot_pairs` with
+# the weights 32 down to 1 adds them into `b`'s; `b` gains 32 times `a`
+# before each step, kept as a running sum of `a`'s lanes and shifted once
+# per block. A block is 173 steps, 5536 bytes, under NMAX, so the modulo
+# waits for its end. The rest runs the byte loop. Below 64 bytes, a
+# tuning constant, the byte loop runs alone: the `List` to `UniqList`
+# copy would cost more than it saves. The two paths are separate bodies
+# behind an inlined length check, so a caller of the byte loop lends its
+# list with no count. cost: one copy of the input, about 0.08 ns per byte
+# in release on V8 (0.32 before).
 ## The Adler-32 of `bytes`, continuing from `start`: zlib's checksum. `adler32(b, adler32(a))` equals `adler32(a + b)`.
 ## See [std-hash.adler32.value](../../spec/std/hash.md#r-std-hash.adler32.value).
+@inline(.Always)
 pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
+    if bytes.len() < 64: adler32_bytes(bytes, start) else: adler32_vectors(bytes, start)
+
+# The byte loop.
+fn adler32_bytes(bytes: List[u8], start: u32) -> u32:
     let a = start & 65535
     let b = start >> 16
     n := bytes.len()
@@ -251,3 +269,121 @@ pub fn adler32(bytes: List[u8], start: u32 = 1) -> u32:
         a = a % 65521
         b = b % 65521
     (b << 16) | a
+
+# The Adler-32 from `start` over the whole 32-byte steps of `bytes`, then
+# the byte loop over the rest.
+fn adler32_vectors(bytes: List[u8], start: u32) -> u32:
+    let a = start & 65535
+    let b = start >> 16
+    n := bytes.len()
+    items := UniqList::from_list(bytes)
+    # The weights of the 32 bytes of a step, 32 down to 1.
+    first := Simd::[i16, 8]::from_fn(fn(i): i16(32 - i))
+    second := Simd::[i16, 8]::from_fn(fn(i): i16(24 - i))
+    third := Simd::[i16, 8]::from_fn(fn(i): i16(16 - i))
+    fourth := Simd::[i16, 8]::from_fn(fn(i): i16(8 - i))
+    let at: usize = 0
+    while n - at >= 32:
+        let steps = (n - at) / 32
+        if steps > 173:
+            steps = 173
+        # `a` from before the block, once per byte of it.
+        b = b + a * u32(steps * 32)
+        let sums = Simd::[u32, 4]::splat(0)
+        let prefix = Simd::[u32, 4]::splat(0)
+        let weighted = Simd::[i32, 4]::splat(0)
+        for _ in 0..steps:
+            low := Simd::[u8, 16]::load(&items, at)
+            high := Simd::[u8, 16]::load(&items, at + 16)
+            prefix = prefix + sums
+            sums = sums + low.sum_pairs().sum_pairs() + high.sum_pairs().sum_pairs()
+            let (w0, w1) = low.widen()
+            let (w2, w3) = high.widen()
+            weighted = (
+                weighted
+                + w0.dot_pairs(first)
+                + w1.dot_pairs(second)
+                + w2.dot_pairs(third)
+                + w3.dot_pairs(fourth)
+            )
+            at += 32
+        a = (a + sums.reduce_sum()) % 65521
+        b = (b + (prefix << 5).reduce_sum() + u32(weighted.reduce_sum())) % 65521
+    # The fewer than 32 bytes left; from sums below 65521 they cannot
+    # overflow.
+    while at < n:
+        a = a + u32(items[at])
+        b = b + a
+        at += 1
+    ((b % 65521) << 16) | (a % 65521)
+
+tests:
+    # The loop of `adler32` before SIMD stage 5, kept as the oracle.
+    fn oracle(bytes: List[u8], start: u32) -> u32:
+        let a = start & 65535
+        let b = start >> 16
+        n := bytes.len()
+        let at: usize = 0
+        while at < n:
+            let end = n
+            if n - at > 5552:
+                end = at + 5552
+            while at < end:
+                a = a + u32(bytes[at])
+                b = b + a
+                at += 1
+            a = a % 65521
+            b = b % 65521
+        (b << 16) | a
+
+    # `count` bytes of xorshift64 from `seed`.
+    fn random_bytes(count: usize, seed: u64) -> List[u8]:
+        let mut out = UniqList::[u8]::filled(count, 0)
+        let state = seed * 2 + 1
+        for index in 0..count:
+            state = state ^ (state << 13)
+            state = state ^ (state >> 7)
+            state = state ^ (state << 17)
+            out[index] = u8(state >> 32)
+        out.into_list()
+
+    it("adler32 equals the byte loop at every length to 300 and at 1 MiB"):
+        for count in 0..301:
+            bytes := random_bytes(count, u64(count))
+            assert_equal(adler32(bytes), oracle(bytes, 1), reason="length $count")
+            start := u32(count).wrapping_mul(2654435761)
+            assert_equal(adler32(bytes, start), oracle(bytes, start), reason="start at $count")
+        big := random_bytes(1 << 20, 1)
+        assert_equal(adler32(big), oracle(big, 1), reason="1 MiB")
+
+    it("adler32 holds at the NMAX bounds with the largest sums"):
+        # 5552 is NMAX and 5536 one vector block of 173 steps; 0xff bytes
+        # from sums of 65520 make the largest `b`.
+        for count in [
+            5535,
+            5536,
+            5537,
+            5551,
+            5552,
+            5553,
+            5568,
+            11071,
+            11072,
+            11073,
+            11104,
+            11105,
+            16608,
+        ]:
+            ones := UniqList::[u8]::filled(count, 255).into_list()
+            for start in [1u32, 0xfff0fff0, 0xffffffff]:
+                assert_equal(
+                    adler32(ones, start),
+                    oracle(ones, start),
+                    reason="0xff x $count from $start",
+                )
+            bytes := random_bytes(count, u64(count))
+            assert_equal(
+                adler32(bytes, 0xfff0fff0),
+                oracle(bytes, 0xfff0fff0),
+                reason="random x $count",
+            )
