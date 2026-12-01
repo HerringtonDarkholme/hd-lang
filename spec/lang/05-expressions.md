@@ -93,8 +93,8 @@ fn swap(xs: &mut List[string], i: usize, j: usize) -> void:
     (xs[i], xs[j]) = (xs[j], xs[i])
 
 fn halves(total: i32) -> (i32, i32):
-    let mut low = 0
-    let mut high = 0
+    let low = 0
+    let high = 0
     (low, (_, high)) = (total / 2, (total, total - total / 2))
     (low, high)
 ```
@@ -112,8 +112,8 @@ fn halves(total: i32) -> (i32, i32):
 fn label() -> string: "x"
 
 fn invalid() -> void:
-    let mut count = 0
-    let mut name = ""
+    let count = 0
+    let name = ""
     (count, label()) = (1, "y")  # error: invalid-assignment-target
     (count, name) = (1, 2)       # error: type-mismatch
     (count, name) = (1, "y", 2)  # error: type-mismatch

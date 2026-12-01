@@ -4,5 +4,5 @@ fn label() -> string:
     "x"
 
 fn invalid() -> void:
-    let mut count = 0
+    let count = 0
     (count, label()) = (1, "y") # diagnostic: invalid-assignment-target

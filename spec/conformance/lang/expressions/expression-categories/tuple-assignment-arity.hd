@@ -4,6 +4,6 @@ fn triple() -> (i32, string, i32):
     (1, "y", 2)
 
 fn invalid() -> void:
-    let mut count = 0
-    let mut name = ""
+    let count = 0
+    let name = ""
     (count, name) = triple() # diagnostic: type-mismatch

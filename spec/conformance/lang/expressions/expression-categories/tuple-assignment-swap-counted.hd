@@ -44,12 +44,12 @@ tests:
         assert_equal(before.items, ["a"])
 
     it("a skipped counted value is dropped"):
-        let mut kept = ""
+        let kept = ""
         (_, kept) = (["dropped"], "kept")
         assert_equal(kept, "kept")
 
     it("skipped elements of a tuple value are dropped"):
-        let mut kept = ""
+        let kept = ""
         let mut tail: List[string] = []
         (_, (kept, _)) = made("a")
         (_, (_, tail)) = made("b")

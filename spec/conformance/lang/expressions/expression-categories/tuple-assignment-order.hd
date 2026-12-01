@@ -28,7 +28,7 @@ tests:
         assert_equal(xs, [1, 0, 3], reason="the skipped element stores nothing")
 
     it("a later place sees an earlier store"):
-        let mut i: usize = 0
+        let i: usize = 0
         let mut xs = [0, 0, 0]
         (i, xs[i]) = (1, 9)
         assert_equal(i, 1)
@@ -36,6 +36,6 @@ tests:
 
     it("a swap reads both values before either store"):
         let mut xs = [1, 2]
-        let mut i: usize = 0
+        let i: usize = 0
         (xs[i], xs[i + 1]) = (xs[i + 1], xs[i])
         assert_equal(xs, [2, 1])

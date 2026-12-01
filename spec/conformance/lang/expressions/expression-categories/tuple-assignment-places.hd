@@ -20,8 +20,8 @@ fn swap(xs: &mut List[string], i: usize, j: usize) -> void:
     (xs[i], xs[j]) = (xs[j], xs[i])
 
 fn halves(total: i32) -> (i32, i32):
-    let mut low = 0
-    let mut high = 0
+    let low = 0
+    let high = 0
     (low, (_, high)) = (total / 2, (total, total - total / 2))
     (low, high)
 
@@ -59,8 +59,8 @@ tests:
     use std.testing.assert_equal
 
     it("locals swap"):
-        let mut a = "first"
-        let mut b = "second"
+        let a = "first"
+        let b = "second"
         (a, b) = (b, a)
         assert_equal(a, "second")
         assert_equal(b, "first")
@@ -90,8 +90,8 @@ tests:
 
     it("nested tuples and skipped elements"):
         assert_equal(halves(7), (3, 4))
-        let mut a = ""
-        let mut b = 0
+        let a = ""
+        let b = 0
         let value = ("x", ("skipped", 5))
         (a, (_, b)) = value
         assert_equal(a, "x")
@@ -113,7 +113,7 @@ tests:
         set_globals()
         assert_equal(total, 3)
         assert_equal(label, "global")
-        let mut count = 0
+        let count = 0
         let mut bump = fn() -> void: (count, _) = (count + 1, "unused")
         bump()
         bump()
