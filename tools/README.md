@@ -79,7 +79,7 @@ log. `GATE_RANGE` and `GATE_STAGES_DONE` retain their existing meanings.
 `check-spec` replaces the former shell check and five specification checker
 entry points. It preserves their order and diagnostics, reuses fixture text
 between inventory, header and tier checks, and shares the directory walker.
-The existing pointer-matrix generator, formatter, rule-reference/glossary
+The existing pointer-matrix generator, formatter, rule-reference
 commands and fuzzer import gate still run
 in their original positions; their ports are separate batches.
 
@@ -87,6 +87,9 @@ in their original positions; their ports are separate batches.
 sharing the prose scanner and preserving JSON member order.
 `spec audit [--strict] [--list] [--json]` reports the existing prose, rule and
 diagnostic warnings in hd, sharing corpus metadata and report tables with counts.
+`spec glossary [--markdown|--json|--check]` generates the glossary and its
+missing-term or duplicate reports. The website consumes its Markdown through
+the shared launcher, using an installed Wasmtime-enabled hd (`HD`, or `hd` on PATH).
 `spec phase-audit [--json]` runs phase ownership checks in hd. Other `spec`
 subcommands retain their direct TypeScript route until their migration batch,
 so routing through the shared launcher adds no intermediate hd process.

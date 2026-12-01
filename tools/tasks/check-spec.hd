@@ -2,6 +2,7 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
 use pkg.fixture_index.{check as check_fixtures}
+use pkg.spec_glossary.{load as load_glossary, duplicates as glossary_duplicates}
 use pkg.spec_anchors.{check as check_anchors}
 use pkg.spec_tiers.{check as check_tiers}
 use pkg.spec_style.{check as check_style}
@@ -107,14 +108,12 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     )?
     if status != 0:
         return .Ok(ExitCode(u8(status)))
-    status = script!(
-        root,
-        "spec/tools/spec.ts",
-        ["glossary", "--check"],
-        "duplicate glossary terms (pnpm run spec glossary --check)",
-    )?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
+    duplicate_terms := glossary_duplicates(load_glossary!(root.join("spec"))?)
+    if !duplicate_terms.is_empty():
+        for term in duplicate_terms:
+            println(term)
+        eprintln("spec check failed: duplicate glossary terms (pnpm run spec glossary --check)")
+        return .Ok(ExitCode(1))
     tier_failures := check_tiers!(root.join("spec"), fixtures.fixtures)?
     if !tier_failures.is_empty():
         for problem in tier_failures:
