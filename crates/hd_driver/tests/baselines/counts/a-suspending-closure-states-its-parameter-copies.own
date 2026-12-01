@@ -42,7 +42,6 @@ fn make() -> (fn!(string) -> usize $ Clock):
 >   %17 = LoanEnd [%15] : ()
 >   %18 = Drop [$0] : ()
 >   exit sub 1 drops [$0]
->   storage sub 0: $0 cell
 >   storage sub 1: $0 cell
 >   summary kept [] writes
 >   cancel %13 releases [%2147483648 %4294967295]

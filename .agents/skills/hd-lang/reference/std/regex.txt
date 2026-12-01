@@ -11,8 +11,8 @@ std.regex.Regex.find_all  pub fn find_all(&self, text: string) -> List[Match]  -
 std.regex.Regex.captures  pub fn captures(&self, text: string) -> Captures?  -- The capture groups of the leftmost match, or `.None`.
 std.regex.Regex.decode  pub fn decode[T < Deserialize](self, text: string) -> Result[T, RegexError]  -- Decodes the first match as a record through its Deserialize implementation.
 std.regex.Regex.captures_all  pub fn captures_all(&self, text: string) -> List[Captures]  -- The capture groups of every non-overlapping match, from left to right.
-std.regex.Regex.replace  pub fn replace(&self, text: string, replacement: string) -> string  -- The text with its leftmost match replaced by `replacement`, whose `$` forms expand groups.
-std.regex.Regex.replace_all  pub fn replace_all(&self, text: string, replacement: string) -> string  -- The text with every non-overlapping match replaced by `replacement`, whose `$` forms expand groups.
+std.regex.Regex.replace  pub fn replace[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string  -- The text with its leftmost match replaced by a template or capture callback.
+std.regex.Regex.replace_all  pub fn replace_all[R < ?Copy & Replacer](&self, text: string, replacement: R) -> string  -- The text with every non-overlapping match replaced by a template or capture callback.
 std.regex.Regex.split  pub fn split(&self, text: string) -> List[string]  -- The text's pieces between the matches, in order.
 std.regex.Match  pub struct Match  -- One match of a regex in a text.
 std.regex.Match.start  pub start: usize  -- The byte offset where the match starts.
@@ -24,3 +24,6 @@ std.regex.Captures.get  pub fn get(&self, index: usize) -> Match?  -- The match 
 std.regex.Captures.name  pub fn name(&self, name: string) -> Match?  -- The match of the group named `name`, or `.None` when there is no such group or it took no part.
 std.regex.Captures.decode  pub fn decode[T < Deserialize](self) -> Result[T, RegexError]  -- Decodes this capture set as a record through its Deserialize implementation.
 std.regex.RegexError  pub enum RegexError  -- Why a pattern failed to compile, a match was absent, or a group could not be decoded.
+std.regex.Replacer  pub trait Replacer < ?Copy  -- A template string or a stateful callback that appends a match's replacement.
+std.regex.Replacer.replace_append  fn replace_append(&mut self, captures: &Captures, output: &mut StringBuilder) -> void  -- Append the current match's replacement.
+std.regex.Replacer.no_expansion  fn no_expansion(&mut self) -> string?  -- A fixed literal replacement or None; default None.

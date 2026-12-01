@@ -57,7 +57,8 @@ pub fn main() -> void $ Console:
 3. r[std-simd.from-fn.constant] Some `from_fn` calls are evaluated when the program is built, in every build profile: the vector is a constant, and no lane loop runs. Such a call has a lane type and count known where it is written. Its argument is a closure literal that captures nothing. The closure computes its result from its parameter with literals, integer operators, conversions and `if`.
 4. r[std-simd.from-fn.constant-panic] When evaluating such a closure for some lane would panic in a debug build, the call is not evaluated when building, and runs as [`std-simd.from-fn`](#r-std-simd.from-fn) says.
 5. r[std-simd.from-list] `Simd::from_list(values)` is the vector whose lane `i` is `values[i]`. A list whose length is not `N` panics.
-6. r[std-simd.lanes] `Simd::lanes()` is `N`.
+6. r[std-simd.from-list.constant] A `from_list` call with a list literal of `N` build-time constant lane values is evaluated when building, in every build profile. It produces a vector constant, with no list allocation or lane loop.
+7. r[std-simd.lanes] `Simd::lanes()` is `N`.
 
 ## Lanes
 

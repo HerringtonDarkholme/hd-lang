@@ -106,7 +106,6 @@ fn stored!(key: string, keys: List[string]) -> usize:
 >   %46 = Drop [%33] : ()
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$2 $3]
->   storage sub 0: $5 cell
 >   storage sub 1: $5 cell
 >   summary none
 >   cancel %15 releases [%2147483650 %2147483651 %4294967295]
@@ -185,7 +184,6 @@ fn cancel(key: string, keys: List[string]) -> void:
 >   %33 = Drop [%32] : ()
 >   %34 = Drop [%28] : ()
 >   exit sub 1 drops [$2 $3]
->   storage sub 0: $5 cell
 >   storage sub 1: $5 cell
 >   summary kept [] borrows [$0 $1] writes
 >   cancel %10 releases [%2147483650 %2147483651 %4294967295]
@@ -278,8 +276,8 @@ fn live!(key: string, keys: List[string]) -> usize:
 >   %55 = Prim Add [%50 %53] : usize
 >   exit sub 0 drops [$0 $1]
 >   exit sub 1 drops [$2 $3]
->   storage sub 0: $0 cell, $5 cell
->   storage sub 1: $0 cell, $5 cell
+>   storage sub 0: $0 cell
+>   storage sub 1: $5 cell
 >   summary none
 >   cancel %16 releases [%2147483650 %2147483651 %4294967295]
 >   cancel %31 releases [%16 %78 %16 %82]

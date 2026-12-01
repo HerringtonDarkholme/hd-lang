@@ -1,0 +1,13 @@
+# @dump: wat
+# @build: wasmtime release std
+# @helper: std/regex/impl Regex.replacing
+# A literal replacement chooses two VM slots; a callback chooses all groups.
+# The same generic replacement value is lent on every iteration; results
+# append into one output buffer and no eager match list is constructed.
+use std.regex.Regex
+
+fn literal(regex: &Regex, text: string) -> string:
+    regex.replace_all(text, "x")
+
+fn callback(regex: &Regex, text: string) -> string:
+    regex.replace_all(text, fn(c): c.get(0).expect("whole").text + "!")

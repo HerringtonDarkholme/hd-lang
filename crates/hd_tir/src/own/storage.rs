@@ -16,7 +16,7 @@
 
 use super::{OwnCx, splice};
 use crate::ir::{
-    Body, BodyKind, CaptureMode, NONE, Nest, Proj, Root, Storage, Tag, Topology, box_word,
+    Body, BodyKind, CaptureMode, NONE, Nest, Op, Proj, Root, Storage, Tag, Topology, box_word,
     local_flags, ref_word, u32_of,
 };
 use hd_base::{LocalId, SubId};
@@ -335,9 +335,11 @@ fn cell_kinds(b: &Body, mut work: impl FnMut(usize)) -> Vec<Storage> {
     out
 }
 
-/// Writes `b.storage` in O(instructions + locals + captures + storage rows),
-/// plus the existing reference-path walks.
-/// Copy marks reset only touched entries, not the whole local universe.
+/// Writes `b.storage` in linear time in instructions, locals, sub-bodies,
+/// place accesses, captures and storage rows, plus reference-path walks.
+///
+/// Like rustc's per-MIR-body locals, only locals present in a sub-body have
+/// rows there. hd's shared local IDs require an explicit incidence index.
 pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
     run_with(b, topo, cx, framed, |_| {});
 }
@@ -351,60 +353,74 @@ fn run_with(
 ) {
     let n = b.local_ty.len();
     let recursive = RecursiveBindings::new(b);
-    let mut closures = vec![None; b.sub_root.len()];
-    work(n + closures.len());
+    let mut uses = vec![Vec::new(); n];
+    let mut copies = hd_base::HashSet::default();
+    work(n + b.sub_root.len());
     let (refs, shared) = census(b, cx, &recursive, &topo.sub, |i| {
         work(1);
+        let sub = topo.sub[i];
+        let (a, w) = b.tags[i].operands();
+        for (kind, word) in [(a, b.data[i][0]), (w, b.data[i][1])] {
+            if kind == Op::Place
+                && let Root::Local(l) = b.view(word).root
+            {
+                work(1);
+                uses[l as usize].push(sub);
+            }
+        }
         if b.tags[i] == Tag::Closure {
-            closures[b.data[i][0] as usize].get_or_insert(i);
+            let child = b.data[i][0];
+            for (l, shared) in captures(b, i, &recursive) {
+                work(1);
+                uses[l].extend([sub, child]);
+                if !shared {
+                    copies.insert((child, l));
+                }
+            }
         }
     });
+    for &(sub, capture) in &b.inlined_shared {
+        work(1);
+        uses[b.cap_local[capture as usize].idx()].push(sub.raw());
+    }
     let roots: Vec<bool> = refs.iter().map(|&r| r > 0).collect();
-    let cells: Vec<usize> = (0..n).filter(|&l| roots[l] || shared[l]).collect();
-    let mut rows = Vec::new();
-    if !cells.is_empty() {
+    let mut rows = vec![Vec::new(); b.sub_root.len()];
+    if roots
+        .iter()
+        .zip(&shared)
+        .any(|(&root, &shared)| root || shared)
+    {
         let slot = if framed {
             awaited_slots(b, topo, &roots)
         } else {
             slots(b, topo, &roots)
         };
         let kinds = cell_kinds(b, &mut work);
-        let mut copy = vec![false; n];
-        let mut touched = Vec::new();
-        for (s, ci) in closures.into_iter().enumerate() {
+        let mut seen = vec![NONE; b.sub_root.len()];
+        // Visiting locals in order makes each sub-body's rows sorted without
+        // sorting or scanning all locals again for every closure.
+        for (l, subs) in uses.into_iter().enumerate() {
             work(1);
-            // A closure's copy of a capture is a value of its own.
-            if s != 0
-                && let Some(ci) = ci
-            {
-                for (l, shared) in captures(b, ci, &recursive) {
-                    work(1);
-                    if !shared && !copy[l] {
-                        copy[l] = true;
-                        touched.push(l);
-                    }
-                }
+            if !roots[l] && !shared[l] {
+                continue;
             }
-            for &l in &cells {
+            for sub in subs {
                 work(1);
-                if copy[l] {
+                let s = sub as usize;
+                if s >= rows.len() || seen[s] == u32_of(l) || copies.contains(&(sub, l)) {
                     continue;
                 }
+                seen[s] = u32_of(l);
                 let storage = match (s, slot[l]) {
                     (0, true) => Storage::Slot,
                     (0, false) => kinds[l],
                     _ => Storage::Cell,
                 };
-                let (s, l) = (crate::ir::u32_of(s), crate::ir::u32_of(l));
-                rows.push((SubId::from_raw(s), LocalId::from_raw(l), storage));
-            }
-            for l in touched.drain(..) {
-                work(1);
-                copy[l] = false;
+                rows[s].push((SubId::from_raw(sub), LocalId::from_raw(u32_of(l)), storage));
             }
         }
     }
-    b.storage = rows;
+    b.storage = rows.into_iter().flatten().collect();
 }
 
 /// Each local's declaration, by instruction: its first whole store

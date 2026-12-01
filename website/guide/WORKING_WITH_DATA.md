@@ -478,6 +478,35 @@ tests:
 Write the pattern as a raw string, `r"..."`, so `\d` needs no second
 backslash. A pattern that does not compile is a `RegexError`, not a panic.
 
+`replace` and `replace_all` accept a template string or a callback. A callback
+receives `&Captures`; its result is literal text, and mutable captures retain
+state across matches:
+
+```hd
+use std.regex.Regex
+
+fn label_words(text: string) -> string:
+    words := Regex.new("[a-z]+").expect("pattern")
+    let mut names: Map[string, string] = {}
+    words.replace_all(text, fn(c):
+        word := c.get(0).expect("whole match").text
+        match names.get(word):
+            .Some(known) => known
+            .None =>
+                label := "word${names.len() + 1}"
+                names[word] = label
+                label
+    )
+
+tests:
+    it("numbers words by first use"):
+        assert_equal(label_words("one two one"), "word1 word2 word1")
+```
+
+The callable blanket infers the callback parameter. Generic helpers can accept
+`R < ?Copy & Replacer` after importing `std.regex.Replacer`; [Replacers](../../spec/std/regex.md#replacers)
+describes custom appenders and the literal replacement fast path.
+
 ## Wiring A Program
 
 An application's own traits, such as a `Mailer` and a `Repo`, are not host
