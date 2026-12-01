@@ -347,16 +347,18 @@ impl<'a> Universe<'a> {
                     deps: FnDeps::NONE,
                 })
             };
-            let mut heads = vec![head(output, false)];
-            match pool.get(output) {
-                TyData::Param(q) if q.owner == imp.def => heads.push(head(output, true)),
+            // A suspending function's output is `Suspend[result]`, so it
+            // meets the bound when the output is a parameter or a `Suspend`.
+            let suspending = match pool.get(output) {
+                TyData::Param(q) => (q.owner == imp.def).then_some(output),
                 TyData::Adt(AdtId::Declared(d), xs) if d == self.names.known.suspend => {
-                    if let [x] = *pool.list_items(xs) {
-                        heads.push(head(x, true));
-                    }
+                    pool.list_items(xs).first().copied()
                 }
-                _ => {}
-            }
+                _ => None,
+            };
+            let heads = std::iter::once(head(output, false))
+                .chain(suspending.map(|x| head(x, true)))
+                .collect();
             return Some((p, heads));
         }
         let members: Vec<Ty> = self
