@@ -2,6 +2,7 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
 use pkg.fixture_index.{check as check_fixtures}
+use pkg.pointer_loan_files.check as check_pointer_loans
 use pkg.spec_refs.{build_index, dead_citations, dead_report}
 use pkg.spec_glossary.{load as load_glossary, duplicates as glossary_duplicates}
 use pkg.spec_anchors.{check as check_anchors}
@@ -72,10 +73,9 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
         for problem in fixtures.failures:
             eprintln("spec check failed: $problem")
         return .Ok(ExitCode(1))
-    let status = script!(root, "spec/tools/generate-pointer-loan-matrix.ts", ["--check"])?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
-    status = external!(
+    pointer_count := check_pointer_loans!(root.join("spec"), fixtures.fixtures)?
+    println("checked $pointer_count pointer-loan cases")
+    let status = external!(
         root,
         "cargo",
         [

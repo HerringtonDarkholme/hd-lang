@@ -17,7 +17,7 @@ implementation APIs, so they serve any implementation.
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
 | `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
 | `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
-| `generate-pointer-loan-matrix.ts` | the checked-in pointer-loan runtime matrix of #1323 (reference kind, path, lifetime, alias action); regenerate without arguments, or verify with `--check` |
+| `tools/tasks/generate-pointer-loan-matrix.hd` | the checked-in pointer-loan runtime matrix (reference kind, path, lifetime, alias action); `bash scripts/hd-tools.sh generate-pointer-loan-matrix` regenerates it; `--check` verifies it |
 | `fuzz/` | the implementation-neutral fuzzer ([README](fuzz/README.md)) |
 | `spec-tools.test.ts` | remaining TS import-boundary and diagnostic-registry tests |
 
