@@ -2,9 +2,9 @@
 # @dump: own counts
 # @build: release
 # A value parameter changed and returned, called as `x = f(x)`, inlined
-# and kept out of line.
-# expected: the slot is moved out of, into the call, and the store
-# refills it: no retain, and no release of the slot's old value.
+# and kept out of line: the slot is moved out of, into the call, and the
+# store refills it, with no retain and no release of its old value
+# (`own::place_moves`).
 use std.meta.inline
 
 struct Big:
@@ -33,6 +33,4 @@ fn inlined(xs: &mut List[Big], i: usize) -> void:
 fn out_of_line(xs: &mut List[Big], i: usize) -> void:
     xs[i] = bump_out_of_line(xs[i])
 > app/main/out_of_line
->   retain app.main.Big [name.0, items] (stored)
 >   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)

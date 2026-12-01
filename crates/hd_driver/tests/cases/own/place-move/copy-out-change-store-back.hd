@@ -2,8 +2,8 @@
 # @build: release
 # A copy out of a list, a field changed, and the copy stored back: the
 # slot is overwritten before it is read again, so the read moves out of
-# it and the store refills it, with no retain or release.
-# expected: a move out of the slot and a store with no release.
+# it after one check that the list is unique, and the store refills it
+# with no retain, release or second check (`own::place_moves`).
 struct Big:
     a: i64
     b: i64

@@ -1,9 +1,9 @@
 # @dump: own counts
 # @build: release
 # A value parameter changed and returned, called as `x = f(x)`, inlined
-# and kept out of line.
-# expected: the slot is moved out of, into the call, and the store
-# refills it: no retain, and no release of the slot's old value.
+# and kept out of line: the slot is moved out of, into the call, and the
+# store refills it, with no retain and no release of its old value
+# (`own::place_moves`).
 use std.meta.inline
 
 struct Big:

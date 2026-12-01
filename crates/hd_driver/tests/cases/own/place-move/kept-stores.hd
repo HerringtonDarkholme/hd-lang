@@ -1,8 +1,11 @@
 # @dump: counts
 # @build: release
-# Copies out of a place that something may read or write before the
-# store refills it: each keeps its retain, and the store releases what
-# it replaces, as a whole-value store does.
+# Copies out of a place that something may see before a store refills
+# it (`own::place_moves`): a call given the list or a reference whose
+# callee reads the place, a write or a read of the place, another index
+# or a changed one, a store round a loop, a store some path reaches with
+# the place still full, and a `return`, whose caller reads the place.
+# Each keeps its retain, and the store releases what it replaces.
 use std.meta.inline
 
 struct Big:
@@ -15,8 +18,8 @@ fn touch(xs: &mut List[Big]) -> void:
     xs[0].name = "touched"
 
 @inline(.Never)
-fn change(b: &mut Big) -> void:
-    b.name = "changed"
+fn first_name(xs: &List[Big]) -> string:
+    xs[0].name
 
 fn call_between(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
@@ -40,11 +43,6 @@ fn index_changed(xs: &mut List[Big], i: usize) -> void:
     at += 1
     xs[at] = c
 
-fn through_a_reference(xs: &mut List[Big], i: usize) -> void:
-    let mut c = xs[i]
-    change(&mut c)
-    xs[i] = c
-
 fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
     for _ in 0..3:
@@ -55,4 +53,25 @@ fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
     let mut c = Big { a: 0, name: "", items: [] }
     if up:
         c = xs[i]
+    xs[i] = c
+
+fn callee_reads_it(xs: &mut List[Big], i: usize) -> string:
+    let mut c = xs[i]
+    c.a += 1
+    name := first_name(xs)
+    xs[i] = c
+    name
+
+fn read_between(xs: &mut List[Big], i: usize) -> i64:
+    let mut c = xs[i]
+    c.a += 1
+    n := xs[i].a
+    xs[i] = c
+    n
+
+fn returned_between(xs: &mut List[Big], i: usize, stop: bool) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    if stop:
+        return
     xs[i] = c

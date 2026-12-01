@@ -1,0 +1,15 @@
+# @dump: wat
+# @build: release
+# @helper: std/compress.inflate/impl Inflater.dynamic_tables
+# `dynamic_tables` copies `self.lengths` into a local, changes it across
+# calls of `need`, `bits_of` and `symbol`, which take all of `self`, and
+# stores it back on every way out. Each callee's release summary names
+# the fields of `self` it touches (`OwnCx::param_fields`), none of them
+# `lengths`, so the read moves out of the field and each store refills
+# it: one `retain_coll` is left, for `code_lengths := self.lit`, which no
+# store refills.
+use std.compress
+
+fn main() -> void:
+    packed := compress.compress([1u8, 2u8, 3u8], .Deflate)
+    _ := compress.decompress(packed, .Deflate, 100)

@@ -2,9 +2,9 @@
 # @dump: own counts
 # @build: release
 # A value parameter changed and returned, called as `x = f(x)`, inlined
-# and kept out of line.
-# expected: the slot is moved out of, into the call, and the store
-# refills it: no retain, and no release of the slot's old value.
+# and kept out of line: the slot is moved out of, into the call, and the
+# store refills it, with no retain and no release of its old value
+# (`own::place_moves`).
 use std.meta.inline
 
 struct Big:
@@ -94,16 +94,14 @@ fn out_of_line(xs: &mut List[Big], i: usize) -> void:
     xs[i] = bump_out_of_line(xs[i])
 > app/main/out_of_line
 >   local $0 xs: &mut List[Big] [param read] value
->     uses $0: entry -> %2 lend, %6 lend last
+>     uses $0: entry -> %3 lend, %5 lend last
 >   local $1 i: usize [param read] value
 >     uses $1: entry -> %0 lend, %1 lend last
 >   %0 = Read copy [$1] : usize
 >   %1 = Read copy [$1] : usize
->   %2 = Read copy [*$0 [%1]] : Big
->   %3 = Retain %2 Value #0 : ()
->   %4 = Call app/main/bump_out_of_line[] (%2) : Big
->   %5 = IsUnique [*$0] : ()
->   %6 = Store [*$0 [%0]] %4 : ()
->   %7 = Release %6 Operation #3 : ()
->   %8 = Block - : ()
+>   %2 = IsUnique [*$0] : ()
+>   %3 = Read move [*$0 [%1]] : Big
+>   %4 = Call app/main/bump_out_of_line[] (%3) : Big
+>   %5 = Store [*$0 [%1]] %4 : ()
+>   %6 = Block - : ()
 >   summary kept [$0] writes

@@ -2,9 +2,17 @@
 # @dump: counts
 # @build: release
 # Copy out, change, store back through each container and path: a
-# place overwritten before it is read again is moved out of, so no
-# counted part has a retain or a release.
-# expected: every form but `local_field`'s moves out of its place.
+# place overwritten before it is read again is moved out of
+# (`own::place_moves`), so no counted part has a retain or a release. A
+# local's own field moves by the local rule; a copy only read, as in
+# `rebuild` and `unchanged_enum`, is borrowed instead.
+# expected: `map_value` copies: `MapSet` releases the old value itself,
+# so no store refills the moved value's place.
+# expected: `payload` copies: its store writes the whole variant, which
+# holds the moved field; that store would need to skip the field's
+# release.
+use std.meta.inline
+
 struct Big:
     a: i64
     name: string
@@ -18,6 +26,16 @@ enum Shape:
     Circle(Big)
     Empty
 
+@inline(.Never)
+fn change(b: &mut Big) -> void:
+    b.name = "changed"
+> app/main/change
+>   release counted reference (overwritten)
+
+@inline(.Never)
+fn count(h: &mut Holder) -> void:
+    h.n += 1
+
 trait Bump:
     fn bump(&mut self) -> void
 
@@ -27,12 +45,10 @@ impl Bump for Big:
 
 fn element(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
+> app/main/element
+>   unique List[app.main.Big] (may be shared)
     c.a += 1
     xs[i] = c
-> app/main/element
->   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
 
 fn map_value(m: &mut Map[string, Big], k: string) -> void:
     let mut c = m[k]
@@ -47,17 +63,11 @@ fn field(h: &mut Holder) -> void:
     let mut c = h.big
     c.a += 1
     h.big = c
-> app/main/field
->   retain app.main.Big [name.0, items] (stored)
->   release counted reference (overwritten)
 
 fn tuple(h: &mut (Big, i64)) -> void:
     let mut c = h._0
     c.a += 1
     h._0 = c
-> app/main/tuple
->   retain app.main.Big [name.0, items] (stored)
->   release counted reference (overwritten)
 
 fn local_field(n: i64) -> i64:
     let mut h = Holder { big: Big { a: n, name: "x", items: [] }, n: 0 }
@@ -89,30 +99,24 @@ fn unchanged_enum(xs: &mut List[Shape], i: usize) -> void:
 fn push_items(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
 > app/main/push_items
->   retain app.main.Big [name.0, items] (stored)
+>   unique List[app.main.Big] (may be shared)
     c.items.push("z")
 >   unique List[string] (may be shared)
     xs[i] = c
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
 
 fn method(xs: &mut List[Big], i: usize) -> void:
     let mut c = xs[i]
+> app/main/method
+>   unique List[app.main.Big] (may be shared)
     c.bump()
     xs[i] = c
-> app/main/method
->   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
 
 fn generic[T < Bump](xs: &mut List[T], i: usize) -> void:
     let mut c = xs[i]
+> app/main/generic
+>   unique List[app.main.Big] (may be shared)
     c.bump()
     xs[i] = c
-> app/main/generic
->   retain app.main.Big [name.0, items] (stored)
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
 
 fn generic_big(xs: &mut List[Big], i: usize) -> void:
     generic(xs, i)
@@ -126,15 +130,13 @@ fn rebuild(xs: &mut List[Big], i: usize) -> void:
 fn in_a_branch(xs: &mut List[Big], i: usize, up: bool) -> void:
     let mut c = xs[i]
 > app/main/in_a_branch
->   retain app.main.Big [name.0, items] (stored)
+>   unique List[app.main.Big] (may be shared)
     if up:
         c.a += 1
     else:
         c.name = "down"
 >   release string (overwritten)
     xs[i] = c
->   unique List[app.main.Big] (may be shared)
->   release app.main.Big [name.0, items] (overwritten)
 
 fn in_a_loop(xs: &mut List[Big]) -> void:
     for i in 0..xs.len():
@@ -143,5 +145,16 @@ fn in_a_loop(xs: &mut List[Big]) -> void:
         let mut c = xs[i]
         c.a += 1
         xs[i] = c
->   retain app.main.Big [name.0, items] (stored)
->   release app.main.Big [name.0, items] (overwritten)
+
+fn through_a_local_reference(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+> app/main/through_a_local_reference
+>   unique List[app.main.Big] (may be shared)
+    change(&mut c)
+    xs[i] = c
+
+fn call_given_another_field(h: &mut Holder) -> void:
+    let mut c = h.big
+    count(h)
+    c.a += 1
+    h.big = c

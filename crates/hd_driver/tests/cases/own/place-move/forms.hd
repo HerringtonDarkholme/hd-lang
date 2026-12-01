@@ -1,9 +1,17 @@
 # @dump: counts
 # @build: release
 # Copy out, change, store back through each container and path: a
-# place overwritten before it is read again is moved out of, so no
-# counted part has a retain or a release.
-# expected: every form but `local_field`'s moves out of its place.
+# place overwritten before it is read again is moved out of
+# (`own::place_moves`), so no counted part has a retain or a release. A
+# local's own field moves by the local rule; a copy only read, as in
+# `rebuild` and `unchanged_enum`, is borrowed instead.
+# expected: `map_value` copies: `MapSet` releases the old value itself,
+# so no store refills the moved value's place.
+# expected: `payload` copies: its store writes the whole variant, which
+# holds the moved field; that store would need to skip the field's
+# release.
+use std.meta.inline
+
 struct Big:
     a: i64
     name: string
@@ -16,6 +24,14 @@ struct Holder:
 enum Shape:
     Circle(Big)
     Empty
+
+@inline(.Never)
+fn change(b: &mut Big) -> void:
+    b.name = "changed"
+
+@inline(.Never)
+fn count(h: &mut Holder) -> void:
+    h.n += 1
 
 trait Bump:
     fn bump(&mut self) -> void
@@ -98,3 +114,14 @@ fn in_a_loop(xs: &mut List[Big]) -> void:
         let mut c = xs[i]
         c.a += 1
         xs[i] = c
+
+fn through_a_local_reference(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    change(&mut c)
+    xs[i] = c
+
+fn call_given_another_field(h: &mut Holder) -> void:
+    let mut c = h.big
+    count(h)
+    c.a += 1
+    h.big = c
