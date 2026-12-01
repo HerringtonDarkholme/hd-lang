@@ -1,0 +1,25 @@
+use pkg.doc_files.ToolError
+use pkg.spec_rules.pattern
+use std.regex.Regex
+use std.text.r
+
+pub struct Patterns:
+    html: Regex
+    emphasis: Regex
+    punctuation: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                html: pattern(r"<[^>]+>")?,
+                emphasis: pattern(r"[`*_~]")?,
+                punctuation: pattern(r"[^\p{L}\p{N}_\- ]")?,
+            },
+        )
+
+## The existing website/spec-tool heading slug spelling.
+pub fn slug(text: string, patterns: &Patterns) -> string:
+    clean := patterns.html.replace_all(text, "").trim().lower()
+    plain := patterns.emphasis.replace_all(clean, "")
+    patterns.punctuation.replace_all(plain, "").replace(" ", "-")

@@ -4,10 +4,10 @@
 // (or with a second revision) and reports rule counts, retired and added rule
 // IDs, IDs kept with changed text, lost diagnostic codes, lost examples, and
 // retired IDs that the repository still cites. Example matching is
-// rule-inventory.ts's diff(); citations come from spec-refs.ts.
+// rule-inventory.ts's diff(); citations come from spec-hd-index.ts.
 import { diff, type ExampleStatus, type Inventory, textSimilarity } from "./rule-inventory.ts";
 import { allRules, type Corpus, ruleTotals, type Tier } from "./spec-corpus.ts";
-import { buildIndex, deadCitations } from "./spec-refs.ts";
+import { buildIndex, deadCitations } from "./spec-hd-index.ts";
 
 /** What `--fail-on` may name. */
 export const FAIL_KINDS = ["lost-codes", "lost-examples", "reused-ids"] as const;
@@ -118,7 +118,7 @@ interface RewriteOptions {
   /** The repository whose files are scanned for citations; none when undefined. */
   readonly repoRoot?: string;
   /**
-   * Rule IDs in the chapters' history up to the base, as spec-refs.ts
+   * Rule IDs in the chapters' history up to the base, as spec-hd-index.ts
    * historicalIds gives them; undefined skips the reuse check.
    */
   readonly earlierIds?: ReadonlySet<string>;

@@ -1,5 +1,5 @@
 use std.collections.UniqList
-use std.rt.{ByteBuffer, char_width, write_char_sized}
+use std.rt.{ByteBuffer, Ptr, address_of, char_width, write_char_sized}
 
 # std.iter: user-defined cursors and lazy, named adapter values.
 use std.ops.FnMut
@@ -18,6 +18,11 @@ pub trait Iterator[T < ?Copy] < ?Copy:
 
     fn by_ref(*mut self) -> ByRef[Self]:
         ByRef { inner: self }
+
+    ## Buffers the next result for borrowed lookahead, including an exhausted result.
+    ## See [std-iter.peekable.method](../../spec/std/iter.md#r-std-iter.peekable.method).
+    fn peekable(self) -> Peekable[Self, T]:
+        Peekable { source: self, peeked: .None }
 
     fn map[U < ?Copy, F < FnMut(T) -> U](self, transform: F) -> MapIter[Self, T, U, F]:
         MapIter { source: self, transform: transform }
@@ -200,6 +205,48 @@ impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for ByRef[I]:
     fn next(&mut self) -> T?:
         self.inner.next()
 
+## A cursor with one cached next result, including a cached exhausted result.
+pub struct Peekable[I < ?Copy & Iterator[T], T < ?Copy]:
+    source: I
+    peeked: (T?)?
+
+impl[I < ?Copy & Iterator[T], T < ?Copy] Peekable[I, T]:
+    ## Borrows the next item without consuming it from this cursor.
+    ## See [std-iter.peekable.peek](../../spec/std/iter.md#r-std-iter.peekable.peek).
+    pub fn peek(&mut self) -> (&T)?:
+        # cost: one source call only when the inline cache is empty; no allocation.
+        if self.peeked.is_none():
+            self.peeked = .Some(self.source.next())
+        match self.peeked.as_ref():
+            .Some(item) => item.as_ref()
+            .None => .None
+
+    ## Consumes the next item only when `predicate` accepts a reference to it.
+    ## See [std-iter.peekable.next-if](../../spec/std/iter.md#r-std-iter.peekable.next-if).
+    pub fn next_if[F < ?Copy & FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?:
+        # Rust Peekable::next_if restores a rejected item or an exhausted result.
+        # cost: at most one source call and one predicate call, with inline storage.
+        match self.next():
+            .Some(item) =>
+                if predicate(&item):
+                    return .Some(item)
+                self.peeked = .Some(.Some(item))
+            .None => self.peeked = .Some(.None)
+        .None
+
+impl[I < ?Copy & Iterator[T], T < ?Copy] Iterator[T] for Peekable[I, T]:
+    fn next(&mut self) -> T?:
+        # Transfer and immediately replace the optional through the existing raw
+        # move primitives: no Copy bound, allocation, user call, or panic between
+        # the read and write. The slot stays initialized before any source call.
+        # The exclusive receiver keeps this slot unaliased for the transfer.
+        slot := Ptr::[(T?)?] { address: address_of(&self.peeked) }
+        cached := slot.read()
+        slot.write(.None)
+        match cached:
+            .Some(item) => item
+            .None => self.source.next()
+
 ## A total built from the items of a cursor.
 pub trait Sum[T < ?Copy]:
     fn sum[I < ?Copy & Iterator[T]](items: I) -> Self
@@ -253,6 +300,9 @@ impl[T < ?Copy] dyn Iterator[T]:
 
     pub fn by_ref(*mut self) -> DynIterator[T]:
         DynIterator { source: self }
+
+    pub fn peekable(*mut self) -> Peekable[DynIterator[T], T]:
+        DynIterator { source: self }.peekable()
 
     pub fn map[U < ?Copy, F < FnMut(T) -> U](
         *mut self,

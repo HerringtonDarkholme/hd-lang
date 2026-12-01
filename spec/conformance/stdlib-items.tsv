@@ -10,6 +10,7 @@ std.net	std/net.md#net-trait
 std.host.Sys	std/host.md#system-reads
 std.testing.temp_dir	std/testing.md#temporary-directories
 std.testing.arbitrary	std/testing.md#derived-arbitrary
+std.iter.Peekable	std/iter.md#buffered-lookahead
 std.iter.FromIterator	std/iter.md#what-collect-builds
 std.text.r	std/text.md#raw-text-prefix
 std.text.Utf8Error	std/text.md#utf-8-conversion

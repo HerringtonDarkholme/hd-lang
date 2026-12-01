@@ -1,0 +1,41 @@
+# Transitional data adapter for the remaining TS rewrite command.
+# The implementation lives only in HD; delete this task with its last caller.
+use pkg.doc_files.ToolError
+use pkg.spec_refs.{Patterns, build_index, rule_history, dead_citations, dead_json}
+use std.cli.{Args, args}
+use std.console.{ConsoleInput, read_all, print, eprintln}
+use std.encoding.json.{Json, JsonObject, to_json, decode}
+use std.fs.FsRead
+use std.path.Path
+use std.process.{ExitCode, Process}
+
+fn run!(
+    values: List[string],
+) -> Result[void, ToolError] $ FsRead + Process + Console + ConsoleInput:
+    root := Path(values.get(0).unwrap_or("."))
+    let mut result = JsonObject::new()
+    if values.get(1) == .Some("history"):
+        patterns := Patterns::new()?
+        history := rule_history!(root, &patterns, values.get(2).unwrap_or("HEAD"))
+        result.set("ids", to_json(history.ids.keys().collect::[List[string]]()))
+        result.set("removedIn", to_json(history.removed.entries()))
+    else:
+        input := read_all!().map_err(fn(error): ToolError.Host("$error"))?
+        live := decode::[Map[string, string]](input).map_err(fn(error): ToolError.Host("$error"))?
+        index := build_index!(root, .Some(live))?
+        result.set("live", to_json(index.live.entries()))
+        let mut history = JsonObject::new()
+        history.set("ids", to_json(index.history.ids.keys().collect::[List[string]]()))
+        history.set("removedIn", to_json(index.history.removed.entries()))
+        result.set("history", .Object(history))
+        result.set("citations", to_json(index.citations))
+        result.set("dead", dead_json(dead_citations(&index)))
+    print(Json.Object(result).pretty() + "\n")
+    .Ok(())
+
+pub fn main!() -> ExitCode $ Args + FsRead + Process + Console + ConsoleInput:
+    match run!(args()):
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

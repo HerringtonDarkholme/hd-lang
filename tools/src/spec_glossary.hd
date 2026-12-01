@@ -1,0 +1,597 @@
+use pkg.doc_files.ToolError
+use pkg.markdown_slug.{Patterns as SlugPatterns, slug}
+use pkg.spec_corpus.{Chapter, load as load_corpus, prefixes}
+use pkg.spec_rules.{Block, group, pattern, table_cells}
+use pkg.spec_style.{Patterns as ProsePatterns, sentences, normalized, space}
+use pkg.spec_table.width
+use std.encoding.{Serialize, skip_none}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.path.posix
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+@derive(Serialize, Eq, Debug)
+pub struct Term:
+    pub term: string
+    pub definition: string
+    pub chapter: string
+    pub anchor: string
+    @skip_none()
+    pub rule: string?
+    pub label: string
+    pub source: string
+    pub at: string
+
+@derive(Serialize)
+pub struct Glossary:
+    pub handWritten: bool
+    pub terms: List[Term]
+    pub missing: List[Term]
+
+pub struct Patterns:
+    slug: SlugPatterns
+    prose: ProsePatterns
+    glossary: Regex
+    row: Regex
+    see: Regex
+    link: Regex
+    links: Regex
+    scheme: Regex
+    code: Regex
+    bold: Regex
+    stars: Regex
+    letter: Regex
+    ending: Regex
+    leading: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                slug: SlugPatterns::new()?,
+                prose: ProsePatterns::new()?,
+                glossary: pattern(r"^## Glossary\s*$")?,
+                row: pattern(r"^\|\s*\*\*(.+?)\*\*\s*\|\s*(.*?)\s*\|\s*$")?,
+                see: pattern(r"\s*See \[([^\]]*)\]\(([^)\s]+)\)\.\s*$")?,
+                link: pattern(r"\[([^\]]*)\]\(([^)\s]+)\)")?,
+                links: pattern(r"\]\(([^)\s]+)\)")?,
+                scheme: pattern(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|/)")?,
+                code: pattern(r"`[^`]*`")?,
+                bold: pattern(r"\*\*([^*]+?)\*\*")?,
+                stars: pattern(r"\*+")?,
+                letter: pattern(r"\p{L}")?,
+                ending: pattern(r"[.:!?]$")?,
+                leading: pattern(r"^r\[([^\]]+)\]\s*")?,
+            },
+        )
+
+fn joined(directory: string, href: string) -> string:
+    # Node posix.join concatenates before normalization, including a later
+    # rooted component. std.path.join uses Rust's reset-on-rooted behavior.
+    raw := if directory.is_empty(): href else: "$directory/$href"
+    value := string(posix.normalize(Path(raw)))
+    if raw.ends_with("/") && !value.ends_with("/"): value + "/" else: value
+
+pub fn rebase(markdown: string, directory: string, file: string?, patterns: &Patterns) -> string:
+    if !markdown.contains("]("):
+        return markdown
+    output := StringBuilder::new()
+    let start: usize = 0
+    for found in patterns.links.captures_all(markdown):
+        whole := found.get(0).expect("link match")
+        href := group(found, 1)
+        replacement := if href.starts_with("#"):
+            file.map(fn(file): "]($file$href)").unwrap_or(whole.text)
+        else if directory == "" || directory == "." || patterns.scheme.is_match(href):
+            whole.text
+        else:
+            "](${joined(directory, href)})"
+        output.push(markdown.slice(start, whole.start))
+        output.push(replacement)
+        start = whole.end
+    output.push(markdown.slice(start, markdown.len()))
+    output.build()
+
+pub fn term_keys(term: string) -> List[string]:
+    key := normalized(term.lower().replace("`", ""))
+    let mut keys = [key]
+    # Legacy JS's length is UTF-16 units, not UTF-8 bytes.
+    size := width(key)
+    if key.ends_with("es") && size > 4:
+        keys.push(key.slice(0, key.len() - 2))
+    if key.ends_with("s") && size > 3:
+        keys.push(key.slice(0, key.len() - 1))
+    keys
+
+pub fn duplicate_key(term: string) -> string:
+    source := term.lower().replace("`", "")
+    key := normalized(source)
+    if source.chars().next().map(space).unwrap_or(false):
+        return key
+    for article in ["a ", "an ", "the "]:
+        if key.starts_with(article):
+            return key.slice(article.len(), key.len()).trim()
+    key
+
+fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[Term]:
+    lines := readme.split("\n")
+    let mut out: List[Term] = []
+    let index: usize = 0
+    while index < lines.len() && !patterns.glossary.is_match(lines[index]):
+        index += 1
+    if index == lines.len():
+        return out
+    index += 1
+    file := joined(joined("spec", directory), "README.md")
+    while index < lines.len() && !lines[index].starts_with("## "):
+        let .Some(row) = patterns.row.captures(lines[index]) else:
+            index += 1
+            continue
+        definition := group(row, 2)
+        see := patterns.see.captures(definition)
+        link := see.or_else(fn(): patterns.link.captures(definition))
+        match link:
+            .Some(link) =>
+                target := joined(directory, group(link, 2))
+                at := target.find("#").unwrap_or(target.len())
+                anchor := if at < target.len(): target.slice(at + 1, target.len()) else: ""
+                if anchor != "glossary":
+                    body := match see:
+                        .Some(see) =>
+                            definition.slice(0, see.get(0).expect("see match").start).trim()
+                        .None => definition
+                    out.push(
+                        Term {
+                            term: group(row, 1),
+                            definition: rebase(body, directory, .None, patterns),
+                            chapter: target.slice(0, at),
+                            anchor,
+                            rule: anchor.strip_prefix("r-"),
+                            label: group(link, 1),
+                            source: "glossary",
+                            at: "$file:${index + 1}",
+                        },
+                    )
+            .None => pass
+        index += 1
+    out
+
+fn bold_terms(text: string, patterns: &Patterns) -> List[string]:
+    output := StringBuilder::new()
+    let start: usize = 0
+    for code in patterns.code.find_all(text):
+        output.push(text.slice(start, code.start))
+        output.push(code.text.replace("*", " "))
+        start = code.end
+    output.push(text.slice(start, text.len()))
+    ignored := [
+        "must",
+        "must not",
+        "should",
+        "should not",
+        "may",
+        "shall",
+        "is an error",
+        "is invalid",
+        "is rejected",
+        "not",
+        "never",
+        "only",
+        "all",
+        "any",
+        "one",
+        "none",
+        "no",
+        "every",
+        "exactly",
+        "both",
+        "either",
+        "neither",
+        "why",
+        "note",
+        "example",
+    ]
+    let mut terms: List[string] = []
+    for found in patterns.bold.captures_all(output.build()):
+        term := group(found, 1).trim()
+        if (
+            patterns.ending.is_match(term)
+            || ignored.contains(&term.lower())
+            || !patterns.letter.is_match(term)
+        ):
+            continue
+        if normalized(term).split(" ").len() <= 6:
+            terms.push(term)
+    terms
+
+struct Section:
+    line: usize
+    title: string
+    level: usize
+    anchor: string
+    first: Block? = .None
+
+fn sections(chapter: Chapter, patterns: &Patterns) -> List[Section]:
+    lines := chapter.text.split("\n")
+    let mut counts: Map[string, usize] = {}
+    let mut sections: List[Section] = []
+    for block in chapter.blocks:
+        if block.kind == .Heading:
+            raw := lines[block.line - 1]
+            let level: usize = 0
+            while level < raw.len() && raw[level] == 35:
+                level += 1
+            base := slug(block.text.trim(), &patterns.slug)
+            count := counts.get(base).unwrap_or(0)
+            counts[base] = count + 1
+            sections.push(
+                Section {
+                    line: block.line,
+                    title: block.text.trim(),
+                    level,
+                    anchor: (if count == 0: base else: "$base-$count")
+                }
+            )
+        else if !sections.is_empty() && (block.kind == .Paragraph || block.kind == .Item):
+            at := sections.len() - 1
+            if sections[at].first.is_none():
+                sections[at].first = .Some(block)
+    sections
+
+fn leading(text: string, patterns: &Patterns) -> string?:
+    patterns.leading.captures(text).map(fn(found): group(found, 1))
+
+# Every literal **term** occurrence, including overlapping delimiter pairs.
+fn literal_terms(text: string, patterns: &Patterns) -> List[string]:
+    let end: usize? = .None
+    let wide = false
+    let mut terms: List[string] = []
+    for run in patterns.stars.find_all(text):
+        match end:
+            .Some(before) =>
+                if wide && run.text.len() >= 2:
+                    terms.push(text.slice(before, run.start))
+            .None => pass
+        end = .Some(run.end)
+        wide = run.text.len() >= 2
+    terms
+
+fn definitions(
+    block: Block,
+    parts: List[string],
+    terms: List[string],
+    patterns: &Patterns,
+) -> Map[string, string]:
+    let mut found: Map[string, string] = {}
+    if block.kind != .Row:
+        # Index each sentence once. Repeated terms still select the first
+        # literal occurrence, including an occurrence inside inline code.
+        for sentence in sentences(block.text, &patterns.prose):
+            for raw in literal_terms(sentence, patterns):
+                if !found.contains_key(raw):
+                    found[raw] = sentence
+        fallback := patterns.leading.replace(block.text, "")
+        for term in terms:
+            if !found.contains_key(term):
+                found[term] = fallback
+        return found
+    let mut after: Map[string, usize] = {}
+    let mut kept: List[string] = []
+    let mut offsets: List[usize] = [0]
+    for index in 0..parts.len():
+        for raw in literal_terms(parts[index], patterns):
+            if !after.contains_key(raw):
+                after[raw] = index + 1
+        plain := patterns.leading.replace(parts[index], "")
+        if !plain.is_empty():
+            kept.push(plain)
+        offsets.push(kept.len())
+    let mut rendered: Map[usize, string] = {}
+    for term in terms:
+        next := after.get(term).unwrap_or(0)
+        begin := if next > 0 && next < parts.len(): offsets[next] else: 0
+        if !rendered.contains_key(begin):
+            rendered[begin] = kept.slice(begin, kept.len()).join(" | ")
+        found[term] = rendered[begin]
+    found
+
+fn escape_pattern(text: string) -> string:
+    output := StringBuilder::new()
+    special := ['.', '*', '+', '?', '^', '$', '{', '}', '(', ')', '|', '[', ']', '\\']
+    for character in text.chars():
+        if special.contains(&character):
+            output.push("\\")
+        output.push_char(character)
+    output.build()
+
+fn chapter_terms(chapter: Chapter, patterns: &Patterns) -> Result[List[Term], ToolError]:
+    sections := sections(chapter, patterns)
+    directory := string(posix.parent(Path(chapter.name)).unwrap_or(Path(".")))
+    let mut out: List[Term] = []
+    let section_at: usize = 0
+    for block in chapter.blocks:
+        while section_at < sections.len() && sections[section_at].line <= block.line:
+            section_at += 1
+        if block.kind != .Paragraph && block.kind != .Item && block.kind != .Row:
+            continue
+        parts := if block.kind == .Row: table_cells(block.text) else: [block.text]
+        let rule: string? = .None
+        for part in parts:
+            rule = leading(part, patterns)
+            if rule.is_some():
+                break
+        terms := bold_terms(block.text, patterns)
+        if terms.is_empty():
+            continue
+        definitions := definitions(block, parts, terms, patterns)
+        for term in terms:
+            let anchor = ""
+            let label = chapter.name
+            if section_at > 0:
+                anchor = sections[section_at - 1].anchor
+                label = sections[section_at - 1].title
+            match rule:
+                .Some(rule) =>
+                    anchor = "r-$rule"
+                    label = "`$rule`"
+                .None => pass
+            out.push(
+                Term {
+                    term,
+                    definition: rebase(definitions[term], directory, .Some(chapter.name), patterns),
+                    chapter: chapter.name,
+                    anchor,
+                    rule,
+                    label,
+                    source: "chapter-bold",
+                    at: "spec/${chapter.name}:${block.line}",
+                },
+            )
+    for section in sections:
+        if section.level < 2:
+            continue
+        let .Some(first) = section.first else:
+            continue
+        sentence := sentences(first.text, &patterns.prose).get(0).unwrap_or("")
+        title := section.title.replace("`", "").lower()
+        let opens = false
+        for key in term_keys(title):
+            expression := pattern(
+                "(?i)^(?:an?|the)\\s+(?:\\*\\*)?${escape_pattern(key)}(?:\\*\\*)?\\s+(?:is (?:an?|the|one|any)(?:$|[^A-Za-z0-9_])|are(?:$|[^A-Za-z0-9_]))",
+            )?
+            if expression.is_match(patterns.leading.replace(sentence, "")):
+                opens = true
+                break
+        if !opens:
+            continue
+        rule := leading(first.text, patterns)
+        anchor := rule.map(fn(rule): "r-$rule").unwrap_or(section.anchor)
+        label := rule.map(fn(rule): "`$rule`").unwrap_or(section.title)
+        out.push(
+            Term {
+                term: title,
+                definition: rebase(
+                    patterns.leading.replace(sentence, ""),
+                    directory,
+                    .Some(chapter.name),
+                    patterns,
+                ),
+                chapter: chapter.name,
+                anchor,
+                rule,
+                label,
+                source: "chapter-heading",
+                at: "spec/${chapter.name}:${section.line}",
+            },
+        )
+    .Ok(out)
+
+pub fn glossary(
+    chapters: List[Chapter],
+    readme: string,
+    std_readme: string,
+    patterns: &Patterns,
+) -> Result[Glossary, ToolError]:
+    listed := [handwritten(readme, "", patterns)..., handwritten(std_readme, "std", patterns)...]
+    let mut known: Map[string, bool] = {}
+    for term in listed:
+        for key in term_keys(term.term):
+            known[key] = true
+    let mut missing: List[Term] = []
+    for chapter in chapters:
+        for term in chapter_terms(chapter, patterns)?:
+            keys := term_keys(term.term)
+            if keys.any(fn(key): known.contains_key(*key)):
+                continue
+            for key in keys:
+                known[key] = true
+            missing.push(term)
+    .Ok(
+        Glossary {
+            handWritten: !listed.is_empty(),
+            terms: [listed..., missing...].sorted_by_key(
+                fn(term): (term.term.lower(), term.chapter)
+            ),
+            missing: missing.sorted_by_key(fn(term): (term.term.lower(), term.chapter))
+        }
+    )
+
+pub fn load!(spec: Path) -> Result[Glossary, ToolError] $ FsRead:
+    patterns := Patterns::new()?
+    metadata := prefixes!(spec)?
+    glossary(
+        load_corpus!(spec, metadata.values)?,
+        read_text!(spec.join("README.md")).unwrap_or(""),
+        read_text!(spec.join("std/README.md")).unwrap_or(""),
+        &patterns,
+    )
+
+pub fn duplicates(result: Glossary) -> List[string]:
+    let mut groups: Map[string, List[Term]] = {}
+    for term in result.terms:
+        key := duplicate_key(term.term)
+        if !groups.contains_key(key):
+            groups[key] = []
+        groups[key].push(term)
+    let mut out: List[string] = []
+    for (_, terms) in groups:
+        let mut raw: Map[string, bool] = {}
+        let handwritten: usize = 0
+        for term in *terms:
+            raw[term.term] = true
+            if term.source == "glossary":
+                handwritten += 1
+        if raw.len() < 2 && handwritten < 2:
+            continue
+        for term in *terms:
+            out.push("${term.term} at ${term.at}")
+    out.sorted()
+
+pub fn report(result: Glossary) -> string:
+    let mut counts: Map[string, usize] = { "glossary": 0, "chapter-bold": 0, "chapter-heading": 0 }
+    for term in result.terms:
+        counts[term.source] += 1
+    let mut out = [
+        "Glossary terms: ${result.terms.len()} (${counts["glossary"]} hand-written, ${counts["chapter-bold"]} bold in a chapter, ${counts["chapter-heading"]} from a heading)",
+    ]
+    if !result.handWritten:
+        out.push("spec/README.md has no hand-written glossary.")
+    out.push(
+        "Defined in a chapter but missing from the hand-written glossaries: ${result.missing.len()}",
+    )
+    for term in result.missing:
+        out.push("  ${term.at}: ${term.term} (${term.rule.unwrap_or("#${term.anchor}")})")
+    out.join("\n") + "\n"
+
+fn escaped(text: string) -> string:
+    if !text.contains("|"):
+        return text
+    output := StringBuilder::new()
+    let start: usize = 0
+    for (at, character) in text.char_indices():
+        if character == '|' && (at == 0 || text[at - 1] != 92):
+            output.push(text.slice(start, at))
+            output.push("\\|")
+            start = at + 1
+    output.push(text.slice(start, text.len()))
+    output.build()
+
+pub fn markdown(result: Glossary, patterns: &Patterns) -> string:
+    let mut out = [
+        "# Glossary",
+        "",
+        "This page is generated by `pnpm run spec glossary --markdown`. It",
+        "collects the [language glossary](README.md#glossary), the",
+        "[Standard Library glossary](std/README.md#glossary), and the terms the",
+        "chapters define in bold that those glossaries do not list yet. Each term",
+        "links to the rule, or the section, that defines it, and each definition",
+        "is quoted from the specification.",
+    ]
+    let letter = ""
+    for term in result.terms:
+        let initial = "#"
+        for character in term.term.chars():
+            if patterns.letter.is_match("$character"):
+                initial = ("$character").upper()
+                break
+        if initial != letter:
+            letter = initial
+            out.extend(
+                ["", "## $letter", "", "| Term | Definition | Defined in |", "| --- | --- | --- |"],
+            )
+        href := if term.anchor.is_empty(): term.chapter else: "${term.chapter}#${term.anchor}"
+        note := if term.source == "glossary": "" else: " (not in a hand-written glossary)"
+        out.push(
+            "| [**${escaped(term.term)}**]($href) | ${escaped(term.definition)} |[${escaped(term.label)}]($href)$note |",
+        )
+    out.join("\n") + "\n"
+
+tests:
+    use pkg.spec_corpus.parse
+    use pkg.spec_rules.ProsePatterns as BlockPatterns
+
+    it("glossary preserves hand-written entries, chapter definitions and missing terms"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        readme := "## Glossary\n\n| Term | Definition |\n| --- | --- |\n| **widget** | A blue thing. See [`lex.widget.one`](lang/01-lexical-structure.md#r-lex.widget.one). |\n| **map adapter** | A stdlib term, in the [Standard Library glossary](std/README.md#glossary). |\n"
+        std_readme := "## Glossary\n\n| Term | Definition |\n| --- | --- |\n| **map adapter** | A lazy `map`. See [Adapters](iter.md#adapters). |\n"
+        text := "# Lexical Structure\n\n## Widgets\n\n1. r[lex.widget.one] A **widget** must be blue.\n\nA **gadget** sits beside a widget. It **must** be green.\n\n> **Note.** A **callout term** is not a definition.\n\n## Sprockets\n\nA sprocket is a small gear.\n"
+        chapter := parse(
+            "lang/01-lexical-structure.md",
+            .Some("lex"),
+            text,
+            &blocks,
+            &patterns.prose,
+        )
+        result := glossary([chapter], readme, std_readme, &patterns).expect("glossary")
+        assert(result.handWritten)
+        assert_equal(
+            result.terms.map(fn(term): (term.term, term.source, term.chapter, term.anchor)),
+            [
+                ("gadget", "chapter-bold", "lang/01-lexical-structure.md", "widgets"),
+                ("map adapter", "glossary", "std/iter.md", "adapters"),
+                ("sprockets", "chapter-heading", "lang/01-lexical-structure.md", "sprockets"),
+                ("widget", "glossary", "lang/01-lexical-structure.md", "r-lex.widget.one"),
+            ],
+        )
+        assert_equal(result.missing.map(fn(term): term.term), ["gadget", "sprockets"])
+        assert_equal(result.terms[3].definition, "A blue thing.")
+        assert_equal(result.terms[0].definition, "A **gadget** sits beside a widget.")
+        assert(markdown(result, &patterns).contains("## M\n"))
+        assert(report(result).contains("missing from the hand-written glossaries: 2"))
+
+    it("glossary duplicate terms remove articles without conflating plurals"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        readme := "## Glossary\n\n| Term | Definition |\n| --- | --- |\n| **same thing** | One. See [`lex.widget.one`](lang/test.md#r-lex.widget.one). |\n| **mutable edge** | Two. See [`lex.widget.one`](lang/test.md#r-lex.widget.one). |\n"
+        text := "# Lexical Structure\n\n1. r[lex.widget.one] The **the same thing** is one.\n\nA **mutable edges** list follows.\n"
+        chapter := parse("lang/test.md", .Some("lex"), text, &blocks, &patterns.prose)
+        result := glossary([chapter], readme, "", &patterns).expect("glossary")
+        assert_equal(
+            duplicates(result),
+            ["same thing at spec/README.md:5", "the same thing at spec/lang/test.md:3"],
+        )
+        assert_equal(duplicate_key("  The Same Thing"), "the same thing")
+
+    it("glossary row definitions index overlapping bold delimiters"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        text := "# Terms\n\n| r[lex.row] **alpha**beta** | ** | **beta** | body |\n"
+        chapter := parse("lang/test.md", .Some("lex"), text, &blocks, &patterns.prose)
+        result := glossary([chapter], "", "", &patterns).expect("glossary")
+        assert_equal(result.terms.len(), 2)
+        assert_equal(result.terms[0].definition, "** | **beta** | body")
+        assert_equal(result.terms[1].definition, "** | **beta** | body")
+
+    it("glossary definition indexing handles one hundred and one thousand terms in a block"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        for size in [100, 1000]:
+            text := [for index in 0..size => "**word$index** is defined."].join(" ")
+            chapter := parse("lang/test.md", .Some("lex"), text, &blocks, &patterns.prose)
+            result := glossary([chapter], "", "", &patterns).expect("glossary")
+            assert_equal(result.terms.len(), size)
+            assert(
+                result.terms.all(
+                    fn(term): term.definition.starts_with("**${term.term}** is defined.")
+                )
+            )
+
+    it("glossary helpers rebase links and preserve the existing plural keys"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(
+            rebase("[a](iter.md#x) [b](../README.md#y)", "std", .None, &patterns),
+            "[a](std/iter.md#x) [b](README.md#y)",
+        )
+        assert_equal(
+            rebase("[a](https://e.com/x.md)", "std", .None, &patterns),
+            "[a](https://e.com/x.md)",
+        )
+        assert_equal(
+            rebase("[r](#r-x.y)", "lang", .Some("lang/13-values.md"), &patterns),
+            "[r](lang/13-values.md#r-x.y)",
+        )
+        assert(term_keys("trait candidates").contains(&"trait candidate"))
+        assert(term_keys("mutable edges").contains(&"mutable edge"))
+        assert_equal(duplicate_key("The Same Thing"), "same thing")

@@ -51,7 +51,7 @@ impl Patterns:
         )
 
 # ECMAScript WhiteSpace and LineTerminator, including BOM but excluding NEL.
-fn space(character: char) -> bool:
+pub fn space(character: char) -> bool:
     code := character.to_u32()
     (
         (code >= 9 && code <= 13)
@@ -99,7 +99,7 @@ fn plain_emphasis(text: string) -> string:
     output.push(text.slice(start, text.len()))
     output.build()
 
-fn normalized(text: string) -> string:
+pub fn normalized(text: string) -> string:
     output := StringBuilder::new()
     let started = false
     let gap = false

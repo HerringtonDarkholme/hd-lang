@@ -5,6 +5,7 @@ name = "repo-tools"
 Args = true
 Env = true
 Console = true
+ConsoleInput = true
 Process = true
 FsRead = true
 FsWrite = true

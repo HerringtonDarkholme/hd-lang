@@ -1,0 +1,11 @@
+# @dump: wat
+# @build: dev | release
+# Inline one-result cache; peeking does not allocate a collection.
+fn peek_then_next(text: string) -> char?:
+    let mut cursor = text.chars().peekable()
+    _ := cursor.peek()
+    cursor.next()
+
+fn next_non_space(text: string) -> char?:
+    let mut cursor = text.chars().peekable()
+    cursor.next_if(fn(character): character != ' ')

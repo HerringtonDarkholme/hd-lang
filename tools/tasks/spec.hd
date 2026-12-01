@@ -2,9 +2,18 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.phase_audit.{check, report}
 use pkg.spec_counts.{load as load_counts, report as counts_report}
 use pkg.spec_audit.{load as load_audit, json as audit_json, report as audit_report}
+use pkg.spec_glossary.{
+    Patterns as GlossaryPatterns,
+    load as load_glossary,
+    duplicates,
+    report as glossary_report,
+    markdown as glossary_markdown,
+}
+use pkg.spec_refs.{build_index, dead_citations, dead_json, dead_report, refs_report}
+use pkg.spec_coverage.{load as load_coverage, report as coverage_report}
 use std.cli.{Args, args}
 use std.console.{print, eprintln}
-use std.encoding.json.encode_pretty
+use std.encoding.json.{encode_pretty, to_json, Json, JsonObject}
 use std.fs.FsRead
 use std.process.{Command, ExitCode, Process, Stdio}
 
@@ -54,8 +63,128 @@ fn count_options(values: List[string]) -> Result[(bool, string), string]:
         return .Err("unknown counts view $view")
     .Ok((json, view))
 
+fn coverage_options(values: List[string]) -> Result[(bool, bool, string?), string]:
+    let json = false
+    let compiler = false
+    let uncovered: string? = .None
+    let positional = false
+    let index: usize = 0
+    while index < values.len():
+        value := values[index]
+        if value == "--uncovered":
+            index += 1
+            let .Some(next) = values.get(index) else:
+                return .Err("--uncovered needs a value")
+            uncovered = .Some(next)
+        else if value == "--json":
+            json = true
+        else if value == "--compiler":
+            compiler = true
+        else if value.starts_with("--"):
+            return .Err("unknown option $value")
+        else:
+            positional = true
+        index += 1
+    if positional:
+        return .Err("coverage takes no arguments")
+    .Ok((json, compiler, uncovered))
+
 fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
+    if values.get(0) == .Some("coverage"):
+        let (json, compiler, uncovered) = match coverage_options(values.slice(1, values.len())):
+            .Ok(found) => found
+            .Err(message) =>
+                eprintln("$message\n$USAGE")
+                return .Ok(ExitCode(2))
+        result := load_coverage!(root, compiler)?
+        if json:
+            print(encode_pretty(result) + "\n")
+        else:
+            match coverage_report(result, uncovered):
+                .Ok(text) => print(text)
+                .Err(error) =>
+                    eprintln("$error\n$USAGE")
+                    return .Ok(ExitCode(2))
+        return .Ok(ExitCode(0))
+    if values.get(0) == .Some("refs"):
+        let json = false
+        let dead = false
+        let brief = false
+        let all = false
+        let mut positional: List[string] = []
+        for value in values.slice(1, values.len()):
+            if value == "--json":
+                json = true
+            else if value == "--dead":
+                dead = true
+            else if value == "--brief":
+                brief = true
+            else if value == "--all":
+                all = true
+            else if value.starts_with("--"):
+                eprintln("unknown option $value\n$USAGE")
+                return .Ok(ExitCode(2))
+            else:
+                positional.push(value)
+        if (dead && !positional.is_empty()) || (!dead && positional.len() != 1):
+            message := if dead: "refs --dead takes no rule ID" else: "refs needs one rule ID"
+            eprintln("$message\n$USAGE")
+            return .Ok(ExitCode(2))
+        index := build_index!(root)?
+        if dead:
+            found := dead_citations(&index)
+            print(if json: dead_json(found).pretty() + "\n" else: dead_report(found, brief, all))
+            return .Ok(ExitCode(if found.any(fn(item): item.failing): 1 else: 0))
+        original := positional[0]
+        bare := original.strip_prefix("#").unwrap_or(original)
+        id := if bare.starts_with("r-"): bare.slice(2, bare.len()) else: original
+        if json:
+            let mut object = JsonObject::new()
+            object.set("id", .Text(id))
+            object.set("defined", to_json(index.live.get(id)))
+            object.set(
+                "citations",
+                to_json(index.citations.filter(fn(citation): citation.id == id))
+            )
+            print(Json.Object(object).pretty() + "\n")
+        else:
+            print(refs_report(&index, id))
+        return .Ok(ExitCode(0))
+    if values.get(0) == .Some("glossary"):
+        let json = false
+        let markdown = false
+        let duplicates_only = false
+        let positional = false
+        for value in values.slice(1, values.len()):
+            if value == "--json":
+                json = true
+            else if value == "--markdown":
+                markdown = true
+            else if value == "--check":
+                duplicates_only = true
+            else if value.starts_with("--"):
+                eprintln("unknown option $value\n$USAGE")
+                return .Ok(ExitCode(2))
+            else:
+                positional = true
+        if positional:
+            eprintln("glossary takes no arguments\n$USAGE")
+            return .Ok(ExitCode(2))
+        result := load_glossary!(root.join("spec"))?
+        if duplicates_only:
+            found := duplicates(result)
+            if !found.is_empty():
+                print(found.join("\n") + "\n")
+            return .Ok(ExitCode(if found.is_empty(): 0 else: 1))
+        if json:
+            print(encode_pretty(result) + "\n")
+        else if markdown:
+            patterns := GlossaryPatterns::new()?
+            print(glossary_markdown(result, &patterns))
+        else:
+            print(glossary_report(result))
+        return .Ok(ExitCode(0))
     if values.get(0) == .Some("audit"):
         let json = false
         let strict = false
@@ -119,6 +248,19 @@ pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
             ExitCode(1)
 
 tests:
+    it("coverage command options preserve last values and error precedence"):
+        assert_equal(
+            coverage_options(["--json", "--compiler", "--uncovered", "01", "--uncovered", "02"]),
+            .Ok((true, true, .Some("02"))),
+        )
+        assert_equal(coverage_options(["--uncovered"]), .Err("--uncovered needs a value"))
+        assert_equal(
+            coverage_options(["--uncovered", "--json"]),
+            .Ok((false, false, .Some("--json"))),
+        )
+        assert_equal(coverage_options(["extra", "--bad"]), .Err("unknown option --bad"))
+        assert_equal(coverage_options(["extra"]), .Err("coverage takes no arguments"))
+
     it("counts command options preserve last values and error precedence"):
         assert_equal(
             count_options(["--by", "topic", "--by", "kind", "--json"]),

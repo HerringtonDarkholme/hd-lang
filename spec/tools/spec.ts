@@ -16,14 +16,11 @@
 // `refs --dead` finds a failing citation (a dead citation in spec/, a
 // fixture, website/guide/, or lib/std that does not record history), or when
 // `rewrite --fail-on` names a kind the rewrite trips; 2 on a usage error.
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
-import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { glossary, glossaryDuplicates, glossaryMarkdown, glossaryReport } from "./spec-glossary.ts";
-import { buildIndex, deadCitations, deadReport, historicalIds, refsReport } from "./spec-refs.ts";
+import { historicalIds } from "./spec-hd-index.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
 
 const USAGE = `usage: spec.ts counts [--by chapter|prefix|topic|kind] [--json]
@@ -78,56 +75,6 @@ export function run(
 ): { status: number; stdout: string } {
   const [command, ...rest] = args;
   const handlers: Record<string, () => { status: number; stdout: string }> = {
-    coverage: () => {
-      const options = parse(rest, ["--compiler", "--json"], ["--uncovered"]);
-      if (options.positional.length > 0) {
-        throw new UsageError("coverage takes no arguments");
-      }
-      const corpus = loadCorpus(roots.spec);
-      const passes = options.flags.has("--compiler")
-        ? compilerPasses(
-            readFileSync(resolve(roots.spec, "conformance", "cases.tsv"), "utf8"),
-            readFileSync(resolve(roots.spec, "conformance", "cli-cases.tsv"), "utf8"),
-            readFileSync(resolve(roots.repo, "KNOWN_FAILURES.tsv"), "utf8"),
-          )
-        : undefined;
-      const result = coverage(corpus, buildIndex(corpus, roots.repo), passes);
-      try {
-        const stdout = options.flags.has("--json")
-          ? json(result)
-          : coverageReport(result, options.values.get("--uncovered"));
-        return { status: 0, stdout };
-      } catch (error) {
-        throw new UsageError((error as Error).message);
-      }
-    },
-    refs: () => {
-      const options = parse(rest, ["--dead", "--brief", "--all", "--json"], []);
-      const dead = options.flags.has("--dead");
-      if (dead ? options.positional.length !== 0 : options.positional.length !== 1) {
-        throw new UsageError(dead ? "refs --dead takes no rule ID" : "refs needs one rule ID");
-      }
-      const index = buildIndex(loadCorpus(roots.spec), roots.repo);
-      if (dead) {
-        const found = deadCitations(index);
-        const stdout = options.flags.has("--json")
-          ? json(found)
-          : deadReport(found, {
-              brief: options.flags.has("--brief"),
-              all: options.flags.has("--all"),
-            });
-        return { status: found.some((citation) => citation.failing) ? 1 : 0, stdout };
-      }
-      const id = options.positional[0]!.replace(/^#?r-/, "");
-      const stdout = options.flags.has("--json")
-        ? json({
-            id,
-            defined: index.live.get(id) ?? null,
-            citations: index.citations.filter((item) => item.id === id),
-          })
-        : refsReport(index, id);
-      return { status: 0, stdout };
-    },
     rewrite: () => {
       const options = parse(rest, ["--json"], ["--fail-on"]);
       if (options.positional.length < 1 || options.positional.length > 2) {
@@ -162,29 +109,6 @@ export function run(
         ? json({ ...result, failed: tripped })
         : rewriteReport(result) + (tripped.length > 0 ? `Failed: ${tripped.join(", ")}\n` : "");
       return { status: tripped.length > 0 ? 1 : 0, stdout };
-    },
-    glossary: () => {
-      const options = parse(rest, ["--markdown", "--json", "--check"], []);
-      if (options.positional.length > 0) {
-        throw new UsageError("glossary takes no arguments");
-      }
-      const result = glossary(loadCorpus(roots.spec));
-      if (options.flags.has("--check")) {
-        const dups = glossaryDuplicates(result);
-        return {
-          status: dups.length > 0 ? 1 : 0,
-          stdout: dups.length > 0 ? `${dups.join("\n")}\n` : "",
-        };
-      }
-      let stdout: string;
-      if (options.flags.has("--json")) {
-        stdout = json(result);
-      } else if (options.flags.has("--markdown")) {
-        stdout = glossaryMarkdown(result);
-      } else {
-        stdout = glossaryReport(result);
-      }
-      return { status: 0, stdout };
     },
   };
   const handler = command === undefined ? undefined : handlers[command];

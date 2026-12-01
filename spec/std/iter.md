@@ -236,6 +236,36 @@ fn first_two[I < Iterator[i32]](source: *mut I) -> List[i32]:
 4. r[std-iter.by-ref.progress] Adapting or draining a `ByRef` value advances the original cursor.
 5. r[std-iter.by-ref.permission] Calling `by_ref` requires a writable cursor place or a mutable reference. Error: `not-writable`.
 
+## Buffered Lookahead
+
+`peekable` adds one-item lookahead without collecting the remaining input:
+
+```text
+fn leading_digits(text: string) -> string:
+    let mut cursor = text.chars().peekable()
+    let mut digits: List[char] = []
+    while true:
+        match cursor.next_if(fn(character): character.is_ascii_digit()):
+            .Some(character) => digits.push(character)
+            .None => break
+    digits.iter().collect()
+```
+
+1. r[std-iter.peekable.method] `Iterator[T]` provides `fn peekable(self) -> Peekable[Self, T]`, consuming its source without advancing it.
+2. r[std-iter.peekable.type] `std.iter` declares `Peekable[I < ?Copy & Iterator[T], T < ?Copy]`, which implements `Iterator[T]`.
+3. r[std-iter.peekable.storage] A `Peekable` stores its source and at most one result of that source's `next`, including a `.None` result.
+4. r[std-iter.peekable.peek] `Peekable[I, T].peek(&mut self) -> Option[&T]` returns a local reference to the cached item, fetching one result only when uncached.
+5. r[std-iter.peekable.next] `Peekable.next` consumes a cached result when present, or calls the source's `next` once otherwise.
+6. r[std-iter.peekable.next-if] `Peekable[I, T].next_if[F < ?Copy & FnMut(&T) -> bool](&mut self, mut predicate: F) -> T?` consumes the next item only when `predicate` accepts it.
+7. r[std-iter.peekable.rejected] `next_if` retains a rejected item for subsequent lookahead or consumption and returns `.None`.
+8. r[std-iter.peekable.empty] When no item is present, `next_if` retains the `.None` result, returns `.None`, and does not call `predicate`.
+9. r[std-iter.peekable.nonfused] Consuming a cached `.None` permits the next operation to query the source again, so `Peekable` does not fuse a non-fused source.
+10. r[std-iter.peekable.cost] Each operation calls the source's `next` at most once, and `next_if` calls its predicate at most once.
+
+> **Why.** These are Rust's cached-result semantics. Remembering `.None`
+> keeps repeated peeks from advancing a non-fused source. Borrowing the
+> cached item lets lookahead work for items that do not implement `Copy`.
+
 ## Numeric Aggregation
 
 `Sum[T]` and `Product[T]` build an aggregate from cursor items.

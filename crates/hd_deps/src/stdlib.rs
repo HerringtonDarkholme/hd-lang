@@ -1,7 +1,9 @@
 //! Installed std sources: one manifest read, then only requested source files.
-//! The distributor supplies hashes; loading never hashes or walks the tree.
+//! The distributor supplies hashes; opening never walks or hashes the tree.
+//! Each requested file is verified once before its bytes can back cached facts.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hd_base::Hash128;
@@ -19,6 +21,7 @@ struct Inner {
     root: PathBuf,
     files: Vec<File>,
     errors: Mutex<Vec<String>>,
+    failed: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -68,6 +71,7 @@ impl StdSources {
             root: root.to_owned(),
             files,
             errors: Mutex::new(Vec::new()),
+            failed: AtomicBool::new(false),
         })))
     }
 
@@ -79,6 +83,14 @@ impl StdSources {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// Whether a requested file could not attest the manifest's input identity.
+    /// Monotone within this immutable source set; cache publication needs only
+    /// this atomic read, not a lock or a copy of the diagnostic strings.
+    #[must_use]
+    pub fn has_read_errors(&self) -> bool {
+        self.0.failed.load(Ordering::Relaxed)
     }
 }
 
@@ -98,17 +110,21 @@ impl SourceSet for StdSources {
             .binary_search_by(|file| file.entry.path.as_str().cmp(path))
             .ok()?;
         let file = &self.0.files[index];
-        // cost: one O(log F) indexed lookup; a file's B bytes read/validated
-        // once per process. No directory scan, content hash or repeated copy.
+        // cost: one O(log F) indexed lookup; a requested file's B bytes are
+        // read, hashed and validated once per process. Unrequested files and
+        // warm cache hits require no source read or hash.
         file.text.get_or_init(|| {
             let full = self.0.root.join(path);
             let result = std::fs::read_to_string(&full).map_err(|error| format!("cannot read std source {}: {error}", full.display())).and_then(|text| {
-                if text.len() as u64 != file.entry.size {
+                if text.len() as u64 != file.entry.size
+                    || file.entry.stamp != Some(hd_project::content_stamp(text.as_bytes()))
+                {
                     return Err(format!("std source {} does not match its manifest; rebuild or reinstall the std source tree", full.display()));
                 }
                 Ok(Arc::from(text))
             });
             if let Err(error) = &result {
+                self.0.failed.store(true, Ordering::Relaxed);
                 self.0.errors.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(error.clone());
             }
             result
@@ -180,6 +196,7 @@ mod tests {
             .expect("manifest alone opens; b.hd is not needed");
         assert_eq!(sources.list().len(), 2);
         assert!(sources.errors().is_empty());
+        assert!(!sources.has_read_errors());
         let text = sources.text("a.hd").expect("a.hd");
         std::fs::remove_file(fixture.0.join("a.hd")).expect("remove after first read");
         assert!(Arc::ptr_eq(
@@ -189,6 +206,7 @@ mod tests {
         assert!(sources.text("b.hd").is_none());
         assert!(sources.text("b.hd").is_none());
         assert_eq!(sources.errors().len(), 1);
+        assert!(sources.has_read_errors());
         assert!(sources.errors()[0].contains("b.hd"));
     }
 
@@ -202,5 +220,19 @@ mod tests {
         std::fs::write(fixture.0.join("a.hd"), "different length").expect("changed source");
         assert!(sources.text("a.hd").is_none());
         assert!(sources.errors()[0].contains("does not match its manifest"));
+    }
+
+    #[test]
+    fn same_length_content_must_attest_its_declared_stamp() {
+        let fixture = Fixture::new();
+        let hash = fixture.manifest();
+        std::fs::write(fixture.0.join("a.hd"), "CONTENTS").expect("same-sized changed source");
+        let sources = fixture.open(hash).expect("matching manifest identity");
+        assert!(!sources.has_read_errors());
+        assert!(sources.text("a.hd").is_none());
+        assert!(sources.has_read_errors());
+        assert!(sources.errors()[0].contains("does not match its manifest"));
+        assert!(sources.text("a.hd").is_none());
+        assert_eq!(sources.errors().len(), 1, "a failed read is retained once");
     }
 }

@@ -1,4 +1,5 @@
 use pkg.doc_files.{ToolError, files}
+use pkg.markdown_slug.{Patterns as SlugPatterns, slug}
 use pkg.spec_rules.{ProsePatterns, group, pattern, scan_rule_ids}
 use std.fs.{FsRead, read_text, stat}
 use std.path.Path
@@ -11,9 +12,7 @@ type Cache = Map[string, Anchors]
 
 struct Patterns:
     heading: Regex
-    html: Regex
-    emphasis: Regex
-    punctuation: Regex
+    slug: SlugPatterns
     fences: Regex
     links: Regex
     prose: ProsePatterns
@@ -23,25 +22,18 @@ impl Patterns:
         .Ok(
             Patterns {
                 heading: pattern(r"(?m)^#{1,6}\s+(.+?)\s*#*\s*$")?,
-                html: pattern(r"<[^>]+>")?,
-                emphasis: pattern(r"[`*_~]")?,
-                punctuation: pattern(r"[^\p{L}\p{N}_\- ]")?,
+                slug: SlugPatterns::new()?,
                 fences: pattern(r"(?ms)^```.*?^```\s*$")?,
                 links: pattern(r"\[[^\]]*\]\(([^)]+)\)")?,
                 prose: ProsePatterns::new()?,
             },
         )
 
-fn slug(text: string, patterns: &Patterns) -> string:
-    clean := patterns.html.replace_all(text, "").trim().lower()
-    plain := patterns.emphasis.replace_all(clean, "")
-    patterns.punctuation.replace_all(plain, "").replace(" ", "-")
-
 fn anchors(text: string, patterns: &Patterns, markdown: bool = true) -> Anchors:
     let mut counts: Map[string, usize] = {}
     let mut result: Anchors = {}
     for heading in patterns.heading.captures_all(text):
-        base := slug(group(heading, 1), patterns)
+        base := slug(group(heading, 1), &patterns.slug)
         index := counts.get(base).unwrap_or(0)
         counts[base] = index + 1
         name := if index == 0: base else: "$base-$index"

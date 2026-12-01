@@ -2,6 +2,8 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
 use pkg.fixture_index.{check as check_fixtures}
+use pkg.spec_refs.{build_index, dead_citations, dead_report}
+use pkg.spec_glossary.{load as load_glossary, duplicates as glossary_duplicates}
 use pkg.spec_anchors.{check as check_anchors}
 use pkg.spec_tiers.{check as check_tiers}
 use pkg.spec_style.{check as check_style}
@@ -99,22 +101,19 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
         eprintln("unresolved specification links:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
     println("specification links and anchors passed")
-    status = script!(
-        root,
-        "spec/tools/spec.ts",
-        ["refs", "--dead", "--brief"],
-        "a dead rule citation in spec/, a fixture, website/guide/, or lib/std (pnpm run spec refs --dead)",
-    )?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
-    status = script!(
-        root,
-        "spec/tools/spec.ts",
-        ["glossary", "--check"],
-        "duplicate glossary terms (pnpm run spec glossary --check)",
-    )?
-    if status != 0:
-        return .Ok(ExitCode(u8(status)))
+    dead := dead_citations(&build_index!(root)?)
+    print(dead_report(dead, true, false))
+    if dead.any(fn(found): found.failing):
+        eprintln(
+            "spec check failed: a dead rule citation in spec/, a fixture, website/guide/, or lib/std (pnpm run spec refs --dead)",
+        )
+        return .Ok(ExitCode(1))
+    duplicate_terms := glossary_duplicates(load_glossary!(root.join("spec"))?)
+    if !duplicate_terms.is_empty():
+        for term in duplicate_terms:
+            println(term)
+        eprintln("spec check failed: duplicate glossary terms (pnpm run spec glossary --check)")
+        return .Ok(ExitCode(1))
     tier_failures := check_tiers!(root.join("spec"), fixtures.fixtures)?
     if !tier_failures.is_empty():
         for problem in tier_failures:

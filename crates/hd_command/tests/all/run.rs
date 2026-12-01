@@ -707,3 +707,93 @@ fn std_override_rejects_mismatched_manifest() -> Result<(), Box<dyn std::error::
     assert!(stderr.contains("does not match"), "{stderr}");
     Ok(())
 }
+
+/// A failed std read is an invalid compiler input, not a cacheable language
+/// diagnostic. Reuse an existing stage's HD input; the multi-process SDK/cache
+/// lifecycle is what this CLI integration test adds.
+#[test]
+fn std_source_restore_does_not_replay_cached_failure() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = cache("std-restored-source-cache");
+    let sdk = directory.join("std");
+    std::fs::create_dir_all(&sdk)?;
+    let (source, manifest) = std::env::var_os("HD_STD").map_or_else(
+        || {
+            (
+                PathBuf::from(hd_driver::DEV_STD_ROOT),
+                PathBuf::from(hd_driver::DEV_STD_MANIFEST),
+            )
+        },
+        |root| {
+            let root = PathBuf::from(root);
+            let manifest = root.join(hd_deps::stdlib::MANIFEST);
+            (root, manifest)
+        },
+    );
+    let manifest = std::fs::read(manifest)?;
+    let decoded = hd_project::std_bundle::decode_manifest(&manifest)?;
+    // cost: one copy per manifest-listed file; no recursive tree walk.
+    for file in decoded.files {
+        let destination = sdk.join(file.path);
+        std::fs::create_dir_all(destination.parent().ok_or("std file has no parent")?)?;
+        std::fs::copy(source.join(file.path), destination)?;
+    }
+    std::fs::write(sdk.join(hd_deps::stdlib::MANIFEST), manifest)?;
+    let input = directory.join("probe.hd");
+    std::fs::write(
+        &input,
+        include_str!(
+            "../../../hd_driver/tests/cases/std-regex/capture-names-keep-group-indices.hd"
+        ),
+    )?;
+    let run = |cache: &Path| {
+        let mut command = hd_own_objects(cache);
+        command
+            .arg("check")
+            .arg(&input)
+            .args(["--format", "json"])
+            .env("HD_STD", &sdk)
+            .env("HD_JOBS", "2");
+        hd_testkit::cdylib::output_within(command, std::time::Duration::from_secs(20))
+    };
+    let control = run(&directory.join("control-cache"))?;
+    assert!(
+        control.status.success(),
+        "matching SDK control: {}{}",
+        String::from_utf8_lossy(&control.stdout),
+        String::from_utf8_lossy(&control.stderr)
+    );
+    let regex = sdk.join("regex.hd");
+    let original = std::fs::read(&regex)?;
+    let mut changed = original.clone();
+    *changed
+        .first_mut()
+        .ok_or("regex fixture must not be empty")? ^= 1;
+    for (name, bytes) in [
+        ("size", Some(Vec::new())),
+        ("missing", None),
+        ("content", Some(changed)),
+        ("utf8", Some(vec![0xff; original.len()])),
+    ] {
+        match bytes {
+            Some(bytes) => std::fs::write(&regex, bytes)?,
+            None => std::fs::remove_file(&regex)?,
+        }
+        let shared_cache = directory.join(format!("shared-cache-{name}"));
+        let bad = run(&shared_cache)?;
+        assert!(!bad.status.success(), "{name}: invalid SDK must fail");
+        assert!(
+            String::from_utf8_lossy(&bad.stderr).contains("std source"),
+            "{name}: invalid SDK must be the failing input: {}",
+            String::from_utf8_lossy(&bad.stderr)
+        );
+        std::fs::write(&regex, &original)?;
+        let restored = run(&shared_cache)?;
+        assert!(
+            restored.status.success(),
+            "{name}: restored SDK must compile with the same cache: {}{}",
+            String::from_utf8_lossy(&restored.stdout),
+            String::from_utf8_lossy(&restored.stderr)
+        );
+    }
+    Ok(())
+}
