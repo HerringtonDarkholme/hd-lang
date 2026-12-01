@@ -1,0 +1,58 @@
+# test: an Arc beside a closure holding 16 scalars, passed by value and moved on in its callee, gives back exactly its one strong count
+# Spec std/sync: std-sync.arc.counts, std-sync.arc.clone, std-sync.arc.drop.
+# expect-stdout: 0 before 2 after 1 true x1
+# expect-stdout: 1 before 2 after 1 true x1
+# expect-stdout: 2 before 2 after 1 true x1
+use std.ops.Fn
+use std.sync.Arc
+
+struct Fifteen:
+    a: string
+    b: string
+    c: string
+    d: List[string]
+    e: usize
+    f: usize
+    g: usize
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+    l: usize
+
+# 17 scalars: the closure's 16 and the Arc.
+struct Holder[F]:
+    keep: F
+    arc: Arc[string]
+
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)(*holder.arc.get())
+
+fn consume[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
+    let mut own = holder
+    poke(&mut own)
+
+pub fn main() -> void $ Console:
+    arc := Arc::new("x" + "1")
+    fifteen := Fifteen {
+        a: "x" + "1",
+        b: "y" + "2",
+        c: "z" + "3",
+        d: ["q" + "r"],
+        e: 1,
+        f: 2,
+        g: 3,
+        h: 4,
+        i: 5,
+        j: 6,
+        k: 7,
+        l: 8,
+    }
+    for round in 0..3:
+        holder := Holder {
+            keep: fn(s: string) -> bool: s == fifteen.a && fifteen.d[0] == "qr",
+            arc: arc.clone(),
+        }
+        before := Arc::strong_count(&arc)
+        kept := consume(holder)
+        println("$round before $before after ${Arc::strong_count(&arc)} $kept ${arc.get()}")

@@ -5840,6 +5840,7 @@ lang/functions/declarations/impl-trait-nested-optional-lift.hd	runtime	accept	la
 std/iter/iterator-adapters/std-iter-impl-trait-result-filter.hd	runtime	accept	std/iter.md#r-std-iter.adapter.filter.borrow-fn-mut
 std/iter/iterator-adapters/iterator-min-max.hd	runtime	accept	std/iter.md#r-std-iter.adapter.min-max.tie
 std/iter/iterator-adapters/iterator-max-needs-ord.hd	type	reject:unsatisfied-trait-bound	std/iter.md#r-std-iter.adapter.min-max.bound
+std/iter/iterator-adapters/count-drains-a-wide-filter-once.hd	runtime	accept	std/iter.md#r-std-iter.adapter.count.owned-drain
 lang/functions/declarations/impl-trait-nested-return-mismatch.hd	type	reject:type-mismatch	lang/07-functions.md#r-fn.opaque.occurrence-same-type
 lang/types/opaque-result-types/impl-trait-nested-distinct-occurrences.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.opaque.distinct-position
 lang/grammar/declarations/impl-trait-inside-opaque-bound.hd	parse	reject:syntax-error	lang/02-grammar.md#r-grammar.fn.opaque-bound.no-nesting
@@ -7207,6 +7208,13 @@ lang/requirements/requirement-rows/row-parameters/a-row-generic-function-calls-a
 lang/requirements/requirement-rows/row-parameters/a-local-row-holder-method-uses-the-enclosing-context.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.param.data-substitute
 lang/requirements/requirement-rows/row-parameters/a-row-method-preserves-parent-and-own-argument-order.hd	runtime	accept	lang/11-requirements-and-suspension.md#r-req.row.param.data-substitute
 lang/functions/parameters/mono-default-boolean-and-scalar-decisions.hd	runtime	accept	lang/07-functions.md#r-fn.default.eval
+lang/functions/parameters/a-wide-argument-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-receiver-moved-on-in-its-method-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-argument-moved-on-in-a-generic-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-argument-moved-on-in-a-closure-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-argument-moved-on-through-a-dyn-call-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-argument-moved-on-in-an-inlined-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
+lang/functions/parameters/a-wide-holder-of-a-not-copy-value-moved-on-in-its-callee-is-released-once.hd	runtime	accept	lang/07-functions.md#r-fn.param.value-copy
 lang/traits/generic-bounds-and-static-dispatch/a-thirty-trait-supertrait-chain-reaches-the-root-trait.hd	runtime	accept	lang/09-traits.md#r-trait.bound.supertraits
 lang/traits/trait-declarations/a-supertrait-cycle-is-the-only-error-of-code-using-it.hd	type	reject:supertrait-cycle	lang/09-traits.md#r-trait.super.acyclic
 lang/traits/trait-declarations/a-dyn-widening-across-a-cut-supertrait-edge-is-no-second-error.hd	type	reject:supertrait-cycle	lang/09-traits.md#r-trait.super.cycle-report
@@ -7479,6 +7487,7 @@ std/sync/arc/an-arc-of-a-value-that-is-not-sync-is-not-send.hd	type	reject:unsat
 std/sync/arc/an-arc-is-never-wire.hd	type	reject:unsatisfied-trait-bound	std/sync.md#r-std-sync.arc.send
 std/sync/arc/an-arc-of-a-sync-value-is-send-and-sync-as-a-part.hd	type	accept	std/sync.md#r-std-sync.arc.send
 std/sync/arc/a-crossing-reaches-a-top-level-arc-only-of-a-sync-value.hd	type	reject:crossing-top-level-binding	std/sync.md#r-std-sync.arc.send
+std/sync/arc/an-arc-in-a-wide-argument-is-released-once-by-its-callee.hd	runtime	accept	std/sync.md#r-std-sync.arc.counts
 std/sync/atomic/each-atomic-step-returns-the-value-before-and-writes-its-result.hd	runtime	accept	std/sync.md#r-std-sync.atomic.load
 std/sync/atomic/threads-add-to-a-top-level-atomic-without-losing-a-step.hd	runtime	accept	std/sync.md#r-std-sync.atomic.step
 std/sync/atomic/a-load-may-not-release.hd	type	reject:unknown-variant	std/sync.md#r-std-sync.ordering.invalid

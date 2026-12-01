@@ -1,0 +1,37 @@
+# test: count drains a filter whose closure captures a struct, so the adapter holds over 16 scalars, and releases it once
+# Spec std/iter: std-iter.adapter.count.owned-drain.
+# expect-stdout: 0 2 x1 qr
+# expect-stdout: 1 2 x1 qr
+# expect-stdout: 2 2 x1 qr
+# expect-stdout: 3 2 x1 qr
+struct Wide:
+    a: string
+    b: string
+    c: string
+    d: List[u64]
+    e: List[string]
+    f: i64
+    g: i64
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+
+pub fn main() -> void $ Console:
+    wide := Wide {
+        a: "x" + "1",
+        b: "y" + "2",
+        c: "z" + "3",
+        d: [1, 2],
+        e: ["q" + "r"],
+        f: 1,
+        g: 2,
+        h: 3,
+        i: 4,
+        j: 5,
+        k: 6,
+    }
+    lines := ["x1", "b", "x1"]
+    for k in 0..4:
+        n := lines.iter().filter(fn(line): *line == wide.a && wide.e[0] == "qr").count()
+        println("$k $n ${wide.a} ${wide.e[0]}")

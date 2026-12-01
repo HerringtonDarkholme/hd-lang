@@ -1,0 +1,59 @@
+# test: a holder of a closure of 16 scalars and a `!Copy` value, passed by value and moved on in its callee, is released once
+# Spec 07: fn.param.value-copy. Spec 13 Copy: ref.copy.opt-out, ref.copy.moves.
+# expect-stdout: 0 true t0 x1 qr
+# expect-stdout: 1 true t1 x1 qr
+# expect-stdout: 2 true t2 x1 qr
+use std.ops.Fn
+
+struct Fifteen:
+    a: string
+    b: string
+    c: string
+    d: List[string]
+    e: usize
+    f: usize
+    g: usize
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+    l: usize
+
+struct Ticket:
+    name: string
+
+impl !Copy for Ticket
+
+# 18 scalars: the closure's 16 and the ticket's string.
+struct Holder[F]:
+    keep: F
+    ticket: Ticket
+
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)("x1")
+
+fn consume[F < Fn(string) -> bool](holder: Holder[F]) -> string:
+    let mut own = holder
+    "${poke(&mut own)} ${own.ticket.name}"
+
+pub fn main() -> void $ Console:
+    fifteen := Fifteen {
+        a: "x" + "1",
+        b: "y" + "2",
+        c: "z" + "3",
+        d: ["q" + "r"],
+        e: 1,
+        f: 2,
+        g: 3,
+        h: 4,
+        i: 5,
+        j: 6,
+        k: 7,
+        l: 8,
+    }
+    for round in 0..3:
+        holder := Holder {
+            keep: fn(s: string) -> bool: s == fifteen.a && fifteen.d[0] == "qr",
+            ticket: Ticket { name: "t$round" },
+        }
+        println("$round ${consume(holder)} ${fifteen.a} ${fifteen.d[0]}")

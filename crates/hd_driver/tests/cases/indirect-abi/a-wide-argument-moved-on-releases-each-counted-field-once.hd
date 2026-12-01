@@ -1,0 +1,52 @@
+# @dump: counts
+# The holder is 17 scalars: its closure's code and the 16 of the
+# `Sixteen` it captures, so it passes by address. `consume` moves it into
+# `own` and releases `own` once at the end; the moved-from parameter
+# releases nothing (#2535).
+# expected: one release of `own`, none of `holder`
+use std.ops.Fn
+
+struct Sixteen:
+    a: string
+    b: string
+    c: string
+    d: List[string]
+    e: usize
+    f: usize
+    g: usize
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+    l: usize
+    m: usize
+
+struct Holder[F]:
+    keep: F
+
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)("x1")
+
+# subject
+fn consume[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
+    let mut own = holder
+    poke(&mut own)
+
+fn main():
+    sixteen := Sixteen {
+        a: "x" + "1",
+        b: "y",
+        c: "z",
+        d: ["q"],
+        e: 1,
+        f: 2,
+        g: 3,
+        h: 4,
+        i: 5,
+        j: 6,
+        k: 7,
+        l: 8,
+        m: 9,
+    }
+    wide := Holder { keep: fn(s: string) -> bool: s == sixteen.a && sixteen.d[0] == "q" }
+    _ := consume(wide)

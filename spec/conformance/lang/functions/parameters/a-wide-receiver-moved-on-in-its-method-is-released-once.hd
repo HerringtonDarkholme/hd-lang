@@ -1,0 +1,86 @@
+# test: a holder of a closure, of 16 and of 17 scalars, passed by value through a method call and moved
+# on there, is released once: its captured strings and list keep their values
+# Spec 07: fn.param.value-copy.
+# expect-stdout: 0 true true x1 qr x1 qr
+# expect-stdout: 1 true true x1 qr x1 qr
+# expect-stdout: 2 true true x1 qr x1 qr
+use std.ops.Fn
+
+struct Fifteen:
+    a: string
+    b: string
+    c: string
+    d: List[string]
+    e: usize
+    f: usize
+    g: usize
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+    l: usize
+
+struct Sixteen:
+    a: string
+    b: string
+    c: string
+    d: List[string]
+    e: usize
+    f: usize
+    g: usize
+    h: usize
+    i: usize
+    j: usize
+    k: usize
+    l: usize
+    m: usize
+
+# A closure capturing a `Fifteen` holds 16 scalars, one capturing a
+# `Sixteen` holds 17, past which a holder passes in memory.
+struct Holder[F]:
+    keep: F
+
+fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
+    (holder.keep)("x1")
+
+impl[F < Fn(string) -> bool] Holder[F]:
+    fn consume(self) -> bool:
+        let mut own = self
+        poke(&mut own)
+
+pub fn main() -> void $ Console:
+    fifteen := Fifteen {
+        a: "x" + "1",
+        b: "y" + "2",
+        c: "z" + "3",
+        d: ["q" + "r"],
+        e: 1,
+        f: 2,
+        g: 3,
+        h: 4,
+        i: 5,
+        j: 6,
+        k: 7,
+        l: 8,
+    }
+    sixteen := Sixteen {
+        a: "x" + "1",
+        b: "y" + "2",
+        c: "z" + "3",
+        d: ["q" + "r"],
+        e: 1,
+        f: 2,
+        g: 3,
+        h: 4,
+        i: 5,
+        j: 6,
+        k: 7,
+        l: 8,
+        m: 9,
+    }
+    for round in 0..3:
+        exact := Holder { keep: fn(s: string) -> bool: s == fifteen.a && fifteen.d[0] == "qr" }
+        wide := Holder { keep: fn(s: string) -> bool: s == sixteen.a && sixteen.d[0] == "qr" }
+        println(
+            "$round ${exact.consume()} ${wide.consume()} ${fifteen.a} ${fifteen.d[0]} ${sixteen.a} ${sixteen.d[0]}",
+        )
