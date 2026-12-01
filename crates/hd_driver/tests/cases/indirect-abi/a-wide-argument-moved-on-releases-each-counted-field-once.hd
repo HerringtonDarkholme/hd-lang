@@ -1,9 +1,12 @@
 # @dump: counts
+# @build: dev | release
 # The holder is 17 scalars: its closure's code and the 16 of the
 # `Sixteen` it captures, so it passes by address. `consume` moves it into
-# `own` and releases `own` once at the end; the moved-from parameter
-# releases nothing (#2535).
-# expected: one release of `own`, none of `holder`
+# `own` and releases `own` once at the end. Dev lists the parameter's
+# release too, under its drop flag, which the move clears (#2535; the wat
+# fixture `calls/a-moved-wide-parameter-drops-under-its-flag` shows it):
+# release folds the flag and lists only `own`'s.
+use std.meta.inline
 use std.ops.Fn
 
 struct Sixteen:
@@ -27,6 +30,7 @@ struct Holder[F]:
 fn poke[F < Fn(string) -> bool](holder: &mut Holder[F]) -> bool:
     (holder.keep)("x1")
 
+@inline(.Never)
 # subject
 fn consume[F < Fn(string) -> bool](holder: Holder[F]) -> bool:
     let mut own = holder

@@ -176,6 +176,7 @@ fn the_type_table_indexes_pool_types_and_maps_body_local_ones() {
         mode: None,
         function_input: None,
         collection: None,
+        by_address: None,
     };
     let mut table = TypeTable::default();
     let (far, near, local) = (Ty(1_000), Ty(3), Ty(Ty::I32.0 | 0x8000_0000));

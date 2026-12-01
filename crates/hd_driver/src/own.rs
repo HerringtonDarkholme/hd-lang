@@ -643,13 +643,29 @@ impl OwnCx for Env<'_> {
     }
 
     fn by_address(&self, ty: Ty) -> Tri {
+        // A function value is one address in every instance.
+        if matches!(self.run.pool.get(ty), TyData::Fn { .. }) {
+            return Tri::No;
+        }
         if self.is_open(ty) {
-            Tri::Maybe
-        } else if hd_layout::by_address(&self.run.pool, self, ty).is_ok_and(|b| b) {
+            return Tri::Maybe;
+        }
+        if let Some(hit) = lock(&self.run.own_types).get(ty).and_then(|f| f.by_address) {
+            return hit;
+        }
+        let pool = &self.run.pool;
+        let answer = if hd_layout::by_address(pool, self, ty).is_ok_and(|b| b) {
             Tri::Yes
+        } else if self.may_widen(ty) {
+            Tri::Maybe
         } else {
             Tri::No
+        };
+        self.ref_facts(ty);
+        if let Some(f) = lock(&self.run.own_types).get_mut(ty) {
+            f.by_address = Some(answer);
         }
+        answer
     }
 
     fn own_drop(&self, ty: Ty) -> Tri {
@@ -1541,6 +1557,8 @@ pub struct TypeFacts {
     pub mode: Option<hd_tir::own::ParameterMode>,
     pub function_input: Option<hd_tir::own::FunctionInput>,
     pub collection: Option<bool>,
+    /// Whether it may live by address in the link ([`OwnCx::by_address`]).
+    pub by_address: Option<Tri>,
 }
 
 /// The references a value of a type may hold, from its own kind and its
@@ -1674,6 +1692,7 @@ pub fn ref_facts(pool: &hd_types::InternPool, ptr: DefId, t: Ty, memo: &mut Type
                 mode: None,
                 function_input: None,
                 collection: None,
+                by_address: None,
             },
         );
     }
@@ -2046,6 +2065,67 @@ impl Env<'_> {
             keep_facts(self.run.layout_key, t, *entry);
         }
         facts
+    }
+
+    /// Whether a value of `t` may live by address in the link though not
+    /// in this run (#2535). The link lays out each closure's own type held
+    /// by value as the tuple of its code and captures
+    /// (`LayoutEnv::closure_repr`); ownership work sees its signature's
+    /// function value, one address (#2485). So this bounds the link's
+    /// scalars: this run's count, plus per closure held by value each
+    /// capture's bound, at least one (a shared capture is its cell's
+    /// address), and one more for the loan counter the ownership passes
+    /// may add (`own::loans`). A generic item's closure keeps its
+    /// function value in the link too. Cost: one visit per distinct type
+    /// held by value that holds a function type, on an explicit stack.
+    fn may_widen(&self, t: Ty) -> bool {
+        let (pool, types) = (&self.run.pool, self.run.pool.types());
+        let past = hd_layout::INDIRECT + 1;
+        let own = |u: Ty| hd_layout::layout(pool, self, u).map_or(past, |l| l.scalars as usize);
+        let closure = |u: Ty| match pool.get(u) {
+            TyData::Closure { args, captures, .. } if args == TyList::EMPTY => Some(captures),
+            _ => None,
+        };
+        let parts = |u: Ty| match closure(u) {
+            Some(captures) => pool.list_items(captures).to_vec(),
+            None => hd_layout::value_parts(pool, self, hd_layout::strip_newtype(pool, self, u)),
+        };
+        // Per type, the scalars its closures add in the link, saturated.
+        let mut extra: HashMap<Ty, usize> = HashMap::default();
+        let mut open = hd_base::HashSet::default();
+        let mut stack = vec![(t, false)];
+        while let Some((u, ready)) = stack.pop() {
+            if extra.contains_key(&u) {
+                continue;
+            }
+            if !types.has_fn(u) {
+                extra.insert(u, 0);
+                continue;
+            }
+            let ps = parts(u);
+            if !ready {
+                // A part met again while open is a cell's (a recursive
+                // closure's own binding): its address adds nothing.
+                open.insert(u);
+                stack.push((u, true));
+                stack.extend(
+                    ps.into_iter()
+                        .filter(|p| !open.contains(p))
+                        .map(|p| (p, false)),
+                );
+                continue;
+            }
+            let of = |p: &Ty| extra.get(p).copied().unwrap_or(0);
+            let added = match closure(u) {
+                Some(_) => ps.iter().fold(0usize, |n, c| {
+                    n.saturating_add(own(*c).saturating_add(of(c)).max(1) + 1)
+                }),
+                None => ps.iter().fold(0usize, |n, p| n.saturating_add(of(p))),
+            };
+            open.remove(&u);
+            extra.insert(u, added.min(past));
+        }
+        own(t).saturating_add(extra.get(&t).copied().unwrap_or(0)) >= past
     }
 
     /// `t`'s reference facts from the run's layout memo ([`ref_facts`]).

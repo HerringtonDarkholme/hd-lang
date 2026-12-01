@@ -256,16 +256,19 @@ pub(crate) fn cells(b: &Body) -> (Vec<bool>, Vec<bool>) {
 
 /// Whether the drops of `key`, no cell, read its flags: its value holds a
 /// hook, or it is a local kept by address that counts or holds one
-/// ([`elaborate`](super::elaborate)).
+/// ([`elaborate`](super::elaborate)). A closure kept by address has no
+/// parts here to open, and no path under its whole one.
 pub(crate) fn read(b: &Body, cx: &dyn OwnCx, key: Key) -> bool {
     let ty = match key {
         Key::Local(l) => b.local_ty[l as usize],
         Key::Value(v) => b.ty[v as usize],
     };
     let mut parts = Vec::new();
-    (cx.holds_drop(ty) != Tri::No
-        || matches!(key, Key::Local(_)) && cx.by_address(ty) != Tri::No && cx.counted(ty))
-        && (cx.drop_parts(ty, None, &mut parts) || cx.drop_parts(ty, Some(0), &mut parts))
+    let memory = matches!(key, Key::Local(_)) && cx.by_address(ty) != Tri::No && cx.counted(ty);
+    (cx.holds_drop(ty) != Tri::No || memory)
+        && (cx.drop_parts(ty, None, &mut parts)
+            || cx.drop_parts(ty, Some(0), &mut parts)
+            || memory && cx.function_value(ty))
 }
 
 /// The insertion point just after instruction `i`: past the count
