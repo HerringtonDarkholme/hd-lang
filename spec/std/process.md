@@ -101,10 +101,10 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 ```
 
 1. r[std-process.command.decl-struct] `Command` is the struct type that [`module.process.decl-struct`](../lang/10-modules.md#r-module.process.decl-struct) declares, with public fields `program`, `args`, `env`, `current_dir`, and `stdin`. `std.process` gives it the methods below.
-2. r[std-process.command.new-ref] `Command::new(program: string) -> *mut Command` returns a new object holding a command for `program` with no arguments, no environment pairs, no `current_dir`, and an empty `stdin`.
+2. r[std-process.command.new-ref] `Command::new(program: string) -> *mut Command` returns a new object holding a command for `program` with no arguments, no environment edits, no `current_dir`, and an empty `stdin`.
 3. r[std-process.command.arg-ref] `arg(*mut self, value: string) -> *mut Command` appends `value` to `args` as one item and returns the reference it was called through.
 4. r[std-process.command.args-ref] `args(*mut self, values: List[string]) -> *mut Command` appends each item of `values` to `args`, in order, as its own item and returns the reference.
-5. r[std-process.command.env-ref] `env(*mut self, name: string, value: string) -> *mut Command` appends the pair `(name, value)` to `env` and returns the reference. A later pair for a name replaces an earlier one, as [`module.process.env`](../lang/10-modules.md#r-module.process.env) says.
+5. r[std-process.command.env-set] `env(*mut self, name: string, value: string) -> *mut Command` appends `(name, .Some(value))` to `env` and returns the reference.
 6. r[std-process.command.current-dir-ref] `current_dir(*mut self, dir: Path) -> *mut Command` sets `current_dir` to `.Some(dir)`, replacing an earlier directory, and returns the reference.
 7. r[std-process.command.stdin-ref] `stdin(*mut self, text: string) -> *mut Command` sets `stdin` to `text`, replacing an earlier text, and returns the reference. A command that gets no `stdin` call passes the empty string.
 8. r[std-process.command.run] `run!(self) -> Result[ProcessOutput, ProcessError] $ Process` calls `run!(self)` on the covering `Process` provider, so a program need not write `$.use(Process)`. Its row is exactly `Process`, and it is a bang function, as the method it calls is.
@@ -113,6 +113,12 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 11. r[std-process.command.eq-stdio] `Command` implements `Eq`; two commands are equal when every field, including `stdout` and `stderr`, is equal.
 12. r[std-process.command.debug] `Command` implements `Debug`, by [`std-format.debug.std-types`](format.md#r-std-format.debug.std-types).
 13. r[std-process.command.compare-ref] Two commands that `Command::new` returned are two counted references, so `==` between them is an error by [`ref.identity.no-equality`](../lang/13-values-and-references.md#r-ref.identity.no-equality). A program compares their values with `*left == *right`.
+14. r[std-process.command.env-field] `Command.env` has type `List[(string, string?)]` and defaults to `[]`.
+15. r[std-process.command.env-clear-field] `Command` has the public field `env_cleared: bool`, defaulting to `false`.
+16. r[std-process.command.env-remove] `env_remove(*mut self, name: string) -> *mut Command` appends `(name, .None)` to `env` and returns the reference.
+17. r[std-process.command.env-clear] `env_clear(*mut self) -> *mut Command` empties `env`, sets `env_cleared` to `true`, and returns the reference.
+18. r[std-process.command.env-name-comparison] Environment names compare case-insensitively on Windows and exactly on other operating systems.
+19. r[std-process.command.env-parent] A command's environment edits and clearing affect only its child, never its caller's environment.
 
 > **Why.** Rust's `Command` and Go's `exec.Cmd` carry the arguments, the
 > environment, and the directory beside the program, so no call fixes one
@@ -120,7 +126,8 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 > `subprocess.run` take no stdin by default. A non-zero status stays `.Ok`,
 > as [`module.process.nonzero-ok`](../lang/10-modules.md#r-module.process.nonzero-ok)
 > says. `arg` and `env` append in place, in O(1), and the output text
-> passes on without a copy.
+> passes on without a copy. Removals and the clear flag follow Rust's
+> `CommandEnv`: inherited and explicit settings share one edit model.
 
 ## Standard output destinations
 

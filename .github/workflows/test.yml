@@ -217,7 +217,8 @@ jobs:
       # Keep repository tools on the released compiler, independently of
       # the main-branch compiler downloaded below for its own gates.
       HD: hd
-      HD_STD: ${{ github.workspace }}/target/tools/lib/std
+      # Stage0 uses its adjacent released SDK. Main's downloaded compiler
+      # uses target/tools/lib/std beside its own executable.
     steps:
       # Change quality and the count steps read earlier commits.
       - name: Check out

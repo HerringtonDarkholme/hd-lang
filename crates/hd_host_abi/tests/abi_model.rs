@@ -732,7 +732,7 @@ fn rs_type(ty: &Ty, scope: &[String], types: &BTreeMap<String, Reached<'_>>) -> 
         Ty::Named(name, args) => match (name.as_str(), args.as_slice()) {
             ("void", []) => "()".to_owned(),
             ("string", []) => "String".to_owned(),
-            (n @ ("u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64"), []) => {
+            (n @ ("bool" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64"), []) => {
                 n.to_owned()
             }
             // Its own codec: the length, then the bytes.

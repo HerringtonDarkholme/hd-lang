@@ -741,7 +741,7 @@ fn process_command(
     command.args = argv.iter().map(|arg| (*arg).into()).collect();
     command.env = env
         .iter()
-        .map(|(key, value)| ((*key).into(), (*value).into()))
+        .map(|(key, value)| ((*key).into(), Some((*value).into())))
         .collect();
     command.current_dir = dir.map(|dir| Path(dir.into()));
     // The host's string decoder normalizes invalid UTF-8 the same way.

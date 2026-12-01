@@ -8,6 +8,7 @@
 
 // module.profile.panic-status).
 
+import { childEnvironment as editedEnvironment } from "./process-env.ts";
 import { isatty } from "node:tty";
 import { sysProvider } from "./node-sys.ts";
 import { signalSource } from "./signals.ts";
@@ -765,7 +766,7 @@ function envProvider({ grant, sink, st, flush }: DynamicRecord): DynamicRecord {
 const refusal = (
   name: string,
   argv: string[],
-  pairs: [string, string][],
+  pairs: [string, string | null][],
   dir: string | null,
 ): Dynamic => {
   const other = (message: string) => Err({ tag: "Other", message });
@@ -780,7 +781,7 @@ const refusal = (
   if (bad >= 0) {
     return other(`process environment name ${bad} is empty or holds = or a NUL byte`);
   }
-  const nul = pairs.findIndex(([, value]) => value.includes("\0"));
+  const nul = pairs.findIndex(([, value]) => value !== null && value.includes("\0"));
   if (nul >= 0) {
     return other(`process environment value ${nul} contains a NUL byte`);
   }
@@ -799,16 +800,8 @@ const isDirectory = (path: string): boolean => {
 const noDirectory = (dir: string | null): Dynamic =>
   Err({ tag: "Other", message: `working directory not found: ${dir}` });
 
-function childEnvironment(pairs: [string, string][]): NodeJS.ProcessEnv {
-  const childEnv = { ...process.env };
-  for (const [key, value] of pairs) {
-    const own =
-      platform() === "win32"
-        ? Object.keys(childEnv).find((candidate) => candidate.toUpperCase() === key.toUpperCase())
-        : undefined;
-    childEnv[own ?? key] = value;
-  }
-  return childEnv;
+function childEnvironment(pairs: [string, string | null][], cleared = false): NodeJS.ProcessEnv {
+  return editedEnvironment(process.env, pairs, cleared, platform() === "win32");
 }
 
 function processCommand({ env, name, argv, pairs, dir }: DynamicRecord): Dynamic {
@@ -879,7 +872,7 @@ function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): D
       return Err({ tag: "OutputNotGranted", path: destination.path });
     }
   }
-  return Ok({ ...prepared, env: childEnvironment(pairs) });
+  return Ok({ ...prepared, env: childEnvironment(pairs, command.env_cleared) });
 }
 
 function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {

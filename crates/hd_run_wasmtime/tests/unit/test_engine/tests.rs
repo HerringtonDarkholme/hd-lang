@@ -323,7 +323,8 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
         stdin: "input".into(),
         input: None,
         current_dir: None,
-        env: vec![("HD_NAMED_CHILD".into(), "override".into())],
+        env: vec![("HD_NAMED_CHILD".into(), Some("override".into()))],
+        env_cleared: false,
     };
     let mut encoded = Enc::default();
     call.enc(&mut encoded);
@@ -331,7 +332,8 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
         encoded.done(),
         &Grants::default(),
         &environment,
-        &[("HD_NAMED_CHILD".into(), "parent".into())],
+        &hd_run_wasmtime::internals::process::Environment::default()
+            .child(&[("HD_NAMED_CHILD".into(), Some("parent".into()))], false),
         None,
         false,
     )
@@ -369,7 +371,7 @@ fn start_child(
         arguments.done(),
         &Grants::default(),
         environment,
-        &[],
+        &hd_run_wasmtime::internals::process::Environment::default(),
         deadline,
         false,
     )

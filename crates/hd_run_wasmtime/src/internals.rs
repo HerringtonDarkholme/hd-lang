@@ -510,6 +510,7 @@ pub mod prim {
     }
 }
 pub mod process {
+    pub use crate::process::environment::Environment;
     pub mod native {
         pub use crate::process::native::*;
     }

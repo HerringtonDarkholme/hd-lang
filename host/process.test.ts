@@ -247,6 +247,7 @@ function processHost(testContext: TestContext, method = "run", env: Dynamic = {}
         program: process.execPath,
         args: ["-e", script],
         env: [],
+        env_cleared: false,
         current_dir: null,
         stdin: "",
         stdout: null,
@@ -361,6 +362,7 @@ test(
       program: process.execPath,
       args: ["-e", "process.exit(99)"],
       env: [],
+      env_cleared: false,
       current_dir: null,
       stdin: "",
       stdout: null,
@@ -564,3 +566,54 @@ test("Process output destinations report open failures as Other with the path", 
   assert.equal(result.error.tag, "Other");
   assert.ok(result.error.message.includes(path));
 });
+
+test(
+  "Process environment removes inherited values and preserves its parent",
+  { skip: process.platform === "win32" && !process.env.HD_PROCESS_LAUNCHER },
+  (context) => {
+    const before = process.env.PATH;
+    const { run, take } = processHost(context);
+    const result = take(
+      "run",
+      run(
+        "process.stdout.write(JSON.stringify({path:Object.hasOwn(process.env,'PATH'),value:process.env.HD_PROCESS_ENV_EDIT}))",
+        {
+          env: [
+            ["PATH", null],
+            ["HD_PROCESS_ENV_EDIT", "first"],
+            ["HD_PROCESS_ENV_EDIT", null],
+            ["HD_PROCESS_ENV_EDIT", "last"],
+          ],
+          env_cleared: false,
+        },
+      ),
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.value.stdout, '{"path":false,"value":"last"}');
+    assert.equal(result.value.status, 0);
+    assert.equal(process.env.PATH, before);
+  },
+);
+
+test(
+  "Process environment clear does not inherit the parent",
+  { skip: process.platform === "win32" && !process.env.HD_PROCESS_LAUNCHER },
+  (context) => {
+    const before = process.env.PATH;
+    const { run, take } = processHost(context);
+    const result = take(
+      "run",
+      run(
+        "process.stdout.write(JSON.stringify({path:Object.hasOwn(process.env,'PATH'),only:process.env.ONLY}))",
+        {
+          env: [["ONLY", "child"]],
+          env_cleared: true,
+        },
+      ),
+    );
+    assert.equal(result.ok, true);
+    assert.equal(result.value.stdout, '{"path":false,"only":"child"}');
+    assert.equal(result.value.status, 0);
+    assert.equal(process.env.PATH, before);
+  },
+);

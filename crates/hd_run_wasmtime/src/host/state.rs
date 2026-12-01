@@ -108,7 +108,7 @@ pub struct Host {
     /// Pairs a test child's command added to the process's environment,
     /// in order: `Env` reads a later pair for a name before the process's
     /// own value.
-    pub(crate) env_overlay: Vec<(String, String)>,
+    pub(crate) env_overlay: crate::process::environment::Environment,
     base_deadline: Option<Instant>,
     /// A session's stop flag: set from another thread, read at every
     /// deadline check and epoch tick.
@@ -168,7 +168,7 @@ impl Host {
             testing: None,
             environment: None,
             process_cwd: None,
-            env_overlay: Vec::new(),
+            env_overlay: crate::process::environment::Environment::default(),
             base_deadline: deadline,
             interrupt: None,
             timeout_millis: None,

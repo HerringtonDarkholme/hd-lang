@@ -4875,6 +4875,7 @@ lang/grammar/statements/top-level-pattern-binding.hd	runtime	accept	lang/02-gram
 lang/control-flow/let-patterns/top-level-refutable-let-without-else.hd	type	reject:refutable-let-pattern	lang/06-control-flow.md#r-flow.let.refutable.else
 std/fs/file-helpers/fs-helpers-all.hd	runtime	accept	std/fs.md#r-std-fs.helper.stat
 std/process/command/process-command-run.hd	runtime	accept	std/process.md#r-std-process.command.run
+std/process/command/process-environment-edits.hd	runtime	accept	std/process.md#r-std-process.command.env-remove
 std/process/command/process-command-streams.hd	runtime	accept	std/process.md#standard-output-destinations
 std/process/command/process-command-handle-shared.hd	runtime	accept	std/process.md#r-std-process.command.new-ref
 std/process/command/command-reference-equality.hd	type	reject:reference-equality	std/process.md#r-std-process.command.compare-ref
