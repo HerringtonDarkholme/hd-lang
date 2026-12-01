@@ -6,8 +6,7 @@ import { parseArgs } from "node:util";
 
 import * as esbuild from "esbuild";
 
-import { loadCorpus } from "../spec/tools/spec-corpus.ts";
-import { glossary, glossaryMarkdown } from "../spec/tools/spec-glossary.ts";
+import { generatedGlossary } from "./src/generated-glossary.ts";
 import { buildOptions, buildPlayground } from "./playground/build.ts";
 import { renderHome } from "./src/home.ts";
 import { renderLayout, REPL_SCRIPT } from "./src/layout.ts";
@@ -232,7 +231,7 @@ export async function buildSite(options: BuildOptions): Promise<BuildResult> {
     PAGES.map(async (entry) => {
       let markdown: string;
       if (entry.generated === "glossary") {
-        markdown = glossaryMarkdown(glossary(loadCorpus(join(REPO_DIR, "spec"))));
+        markdown = await generatedGlossary(REPO_DIR);
       } else if (entry.generated === "metrics") {
         markdown = "Daily goal metrics: trend charts for every target.";
       } else {

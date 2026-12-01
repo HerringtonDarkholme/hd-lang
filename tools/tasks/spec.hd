@@ -2,6 +2,13 @@ use pkg.doc_files.{ToolError, repository_root}
 use pkg.phase_audit.{check, report}
 use pkg.spec_counts.{load as load_counts, report as counts_report}
 use pkg.spec_audit.{load as load_audit, json as audit_json, report as audit_report}
+use pkg.spec_glossary.{
+    Patterns as GlossaryPatterns,
+    load as load_glossary,
+    duplicates,
+    report as glossary_report,
+    markdown as glossary_markdown,
+}
 use std.cli.{Args, args}
 use std.console.{print, eprintln}
 use std.encoding.json.encode_pretty
@@ -56,6 +63,40 @@ fn count_options(values: List[string]) -> Result[(bool, string), string]:
 
 fn run!(values: List[string]) -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
+    if values.get(0) == .Some("glossary"):
+        let json = false
+        let markdown = false
+        let duplicates_only = false
+        let positional = false
+        for value in values.slice(1, values.len()):
+            if value == "--json":
+                json = true
+            else if value == "--markdown":
+                markdown = true
+            else if value == "--check":
+                duplicates_only = true
+            else if value.starts_with("--"):
+                eprintln("unknown option $value\n$USAGE")
+                return .Ok(ExitCode(2))
+            else:
+                positional = true
+        if positional:
+            eprintln("glossary takes no arguments\n$USAGE")
+            return .Ok(ExitCode(2))
+        result := load_glossary!(root.join("spec"))?
+        if duplicates_only:
+            found := duplicates(result)
+            if !found.is_empty():
+                print(found.join("\n") + "\n")
+            return .Ok(ExitCode(if found.is_empty(): 0 else: 1))
+        if json:
+            print(encode_pretty(result) + "\n")
+        else if markdown:
+            patterns := GlossaryPatterns::new()?
+            print(glossary_markdown(result, &patterns))
+        else:
+            print(glossary_report(result))
+        return .Ok(ExitCode(0))
     if values.get(0) == .Some("audit"):
         let json = false
         let strict = false

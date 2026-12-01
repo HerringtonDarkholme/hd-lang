@@ -6,11 +6,11 @@ source, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, and `phase-audit`; other commands temporarily route to `spec.ts` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, `glossary`, and `phase-audit`; other commands temporarily route to `spec.ts` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
-| `spec-glossary.ts` | the terms, the Markdown page, and the missing-term report of `glossary` |
+| `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
 | `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
 | `rule-inventory.ts` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
 | `generate-pointer-loan-matrix.ts` | the checked-in pointer-loan runtime matrix of #1323 (reference kind, path, lifetime, alias action); regenerate without arguments, or verify with `--check` |

@@ -22,7 +22,6 @@ import { fileURLToPath } from "node:url";
 
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
-import { glossary, glossaryDuplicates, glossaryMarkdown, glossaryReport } from "./spec-glossary.ts";
 import { buildIndex, deadCitations, deadReport, historicalIds, refsReport } from "./spec-refs.ts";
 import { FAIL_KINDS, failures, type FailKind, rewrite, rewriteReport } from "./spec-rewrite.ts";
 
@@ -162,29 +161,6 @@ export function run(
         ? json({ ...result, failed: tripped })
         : rewriteReport(result) + (tripped.length > 0 ? `Failed: ${tripped.join(", ")}\n` : "");
       return { status: tripped.length > 0 ? 1 : 0, stdout };
-    },
-    glossary: () => {
-      const options = parse(rest, ["--markdown", "--json", "--check"], []);
-      if (options.positional.length > 0) {
-        throw new UsageError("glossary takes no arguments");
-      }
-      const result = glossary(loadCorpus(roots.spec));
-      if (options.flags.has("--check")) {
-        const dups = glossaryDuplicates(result);
-        return {
-          status: dups.length > 0 ? 1 : 0,
-          stdout: dups.length > 0 ? `${dups.join("\n")}\n` : "",
-        };
-      }
-      let stdout: string;
-      if (options.flags.has("--json")) {
-        stdout = json(result);
-      } else if (options.flags.has("--markdown")) {
-        stdout = glossaryMarkdown(result);
-      } else {
-        stdout = glossaryReport(result);
-      }
-      return { status: 0, stdout };
     },
   };
   const handler = command === undefined ? undefined : handlers[command];

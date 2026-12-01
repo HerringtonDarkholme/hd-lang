@@ -12,7 +12,7 @@ shift
 # During the spec-tool migration, unported subcommands keep their original
 # direct route rather than paying for an extra hd process. Each batch moves
 # its subcommand to the hd task; remove this route when none remain.
-if [[ "$tools_task" == spec && "${1:-}" != phase-audit && "${1:-}" != counts && "${1:-}" != audit ]]; then
+if [[ "$tools_task" == spec && "${1:-}" != phase-audit && "${1:-}" != counts && "${1:-}" != audit && "${1:-}" != glossary ]]; then
   # cost: one original process, with no hd intermediary.
   exec node --experimental-strip-types "$tools_root/spec/tools/spec.ts" "$@"
 fi
