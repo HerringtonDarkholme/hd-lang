@@ -191,6 +191,10 @@ pub enum CallMemory {
     Derive(u8),
     /// The call writes through argument `k`.
     Write(u8),
+    /// The call reads the memory at argument `k`'s address, and no other.
+    Load(u8),
+    /// The call returns the address its reference argument `k` points at.
+    Address(u8),
 }
 
 /// The facts the passes read besides the body (`docs/compiler/tir-v2.md`,
@@ -1496,6 +1500,8 @@ struct AllocationOrigins<'a> {
     values: Vec<OriginState>,
     locals: Vec<OriginState>,
     rooms: Vec<Option<memory_effects::Origin>>,
+    /// [`Self::list_headers`], built on the first raw load.
+    headers: Vec<bool>,
 }
 
 impl<'a> AllocationOrigins<'a> {
@@ -1506,7 +1512,68 @@ impl<'a> AllocationOrigins<'a> {
             values: vec![OriginState::New; body.len()],
             locals: vec![OriginState::New; body.local_ty.len()],
             rooms: vec![None; body.len()],
+            headers: Vec::new(),
         }
+    }
+
+    /// Per value, whether it is `address_of(&list)` ([`CallMemory::Address`])
+    /// of a local list whose buffer no caller can reach: no parameter or
+    /// capture, each whole store a new list, each reference to all of it
+    /// an argument of a reserve (`OwnCx::keeps_unique`, which copies a
+    /// buffer it does not own) or of `address_of`, or ended. A read of the
+    /// list may hand its buffer on, but only into a place whose own write
+    /// the summary already has. One pass over the body and its operands.
+    fn list_headers(&self) -> Vec<bool> {
+        let b = self.body;
+        let mut unshared: Vec<bool> = (b.local_flags.iter())
+            .map(|&f| f & crate::ir::local_flags::PARAM == 0)
+            .collect();
+        for c in &b.cap_local {
+            unshared[c.idx()] = false;
+        }
+        // Per value, the local all of which it references, or `NONE`.
+        let mut refs = vec![NONE; b.len()];
+        let (mut ops, mut headers) = (Vec::new(), Vec::new());
+        for i in 0..b.len() {
+            #[cfg(test)]
+            effect_places::work(1);
+            let [a, w] = b.data[i];
+            let p = b.view(a);
+            match (b.tags[i], p.local()) {
+                (Tag::Store, Some(l)) if p.whole() => {
+                    unshared[l as usize] &= Ref(w)
+                        .as_inst()
+                        .is_some_and(|v| b.tags[v.0 as usize] == Tag::NewList);
+                }
+                (Tag::Ref, Some(l)) if p.whole() => refs[i] = l,
+                // A coercion of such a reference is that reference again.
+                (Tag::Coerce, _) if refs.get(a as usize).is_some_and(|&l| l != NONE) => {
+                    refs[i] = refs[a as usize];
+                    continue;
+                }
+                _ => {}
+            }
+            let memory = (b.tags[i] == Tag::Call)
+                .then(|| Callee::from_words(b.record(a)))
+                .flatten()
+                .map(|c| (self.cx.keeps_unique(&c), self.cx.call_memory(&c)));
+            operands(b, i, &mut ops);
+            for op in &ops {
+                let Some(&l) = refs.get(op.value as usize).filter(|&&l| l != NONE) else {
+                    continue;
+                };
+                match memory {
+                    Some((_, CallMemory::Address(_))) => headers.push((i, l)),
+                    Some((true, _)) => {}
+                    _ => unshared[l as usize] &= matches!(b.tags[i], Tag::Drop | Tag::LoanEnd),
+                }
+            }
+        }
+        let mut out = vec![false; b.len()];
+        for (i, l) in headers {
+            out[i] = unshared[l as usize];
+        }
+        out
     }
 
     /// The storage a raw address writes into when it derives from a
@@ -1549,6 +1616,21 @@ impl<'a> AllocationOrigins<'a> {
             Tag::Call => match Callee::from_words(b.record(a)).map(|c| self.cx.call_memory(&c)) {
                 Some(CallMemory::Derive(k)) => (b.call_args(i).get(k as usize))
                     .map_or(Origin::External, |&v| self.room(places, v)),
+                // A header load from a local list's own address.
+                Some(CallMemory::Load(k)) => {
+                    if self.headers.is_empty() {
+                        self.headers = self.list_headers();
+                    }
+                    let header = b
+                        .call_args(i)
+                        .get(usize::from(k))
+                        .and_then(|&v| Ref(v).as_inst());
+                    if header.is_some_and(|v| self.headers[v.0 as usize]) {
+                        Origin::Private
+                    } else {
+                        Origin::External
+                    }
+                }
                 _ => Origin::External,
             },
             Tag::Read if !p.kinds(b).1 && self.cx.room_pointer(b, a) => places.source_at(b, a, i),
@@ -1558,10 +1640,12 @@ impl<'a> AllocationOrigins<'a> {
                 Root::Value(v) => self.room(places, v),
                 _ => Origin::External,
             },
+            // A conversion keeps an address, as a `u32` header word read
+            // into a `usize`.
             Tag::Prim
                 if matches!(
                     crate::ir::PrimOp::from_u32(a),
-                    Some(crate::ir::PrimOp::Add | crate::ir::PrimOp::Sub)
+                    Some(crate::ir::PrimOp::Add | crate::ir::PrimOp::Sub | crate::ir::PrimOp::Conv)
                 ) =>
             {
                 many(self, b.record(w))
@@ -1677,7 +1761,10 @@ impl<'a> AllocationOrigins<'a> {
                             .get(k as usize)
                             .copied()
                             .map_or(AllocationOrigin::NONE, |v| self.value(v)),
-                        CallMemory::None | CallMemory::Write(_) => AllocationOrigin::NONE,
+                        CallMemory::None
+                        | CallMemory::Write(_)
+                        | CallMemory::Load(_)
+                        | CallMemory::Address(_) => AllocationOrigin::NONE,
                     }
                 })
             }
@@ -1912,7 +1999,10 @@ impl<'a> WriteEffects<'a> {
                                 transfer: Transfer::Arguments(arguments),
                             });
                         }
-                        CallMemory::Allocate | CallMemory::Derive(_) => {}
+                        CallMemory::Allocate
+                        | CallMemory::Derive(_)
+                        | CallMemory::Load(_)
+                        | CallMemory::Address(_) => {}
                         CallMemory::Write(k) => {
                             let address = origins.call_args(i).get(k as usize).copied();
                             if !address.is_some_and(|value| origins.fresh_before(value, i)) {
@@ -2450,17 +2540,18 @@ pub(crate) mod tests {
         Ok(())
     }
 
-    /// #2530: a write through an address derived from a parameter's room
-    /// pointer is that parameter's, one through an unknown address stays
-    /// external, and the walk visits each value once: work linear in the
-    /// body across derivation width and depth.
+    /// #2530: a raw write through an address derived from a parameter's
+    /// room pointer is that parameter's, one through the header of a local
+    /// list only new lists fill is private, and one through an unknown
+    /// address or a list a call filled stays external. Each walk visits a
+    /// value once: work linear across width 1 to 1000 and depth 1 to 20.
     #[test]
-    fn room_writes_name_their_owner_in_linear_work() -> Result<(), String> {
+    fn raw_writes_name_their_owner_in_linear_work() -> Result<(), String> {
         use super::memory_effects::Writes;
-        use crate::ir::{Place, PlaceRoot, PrimOp, Proj};
-        struct Rooms;
+        use crate::ir::{Place, PlaceRoot, PrimOp, Proj, ref_word};
+        struct Raw;
         crate::own_cx!(
-            Rooms,
+            Raw,
             [
                 temporary_owner_name,
                 counted,
@@ -2475,32 +2566,55 @@ pub(crate) mod tests {
                 fn room_pointer(&self, b: &Body, word: u32) -> bool {
                     b.view(word).steps(b).last() == Some(Proj::Field(0))
                 }
+                fn call_memory(&self, callee: &Callee) -> super::CallMemory {
+                    match callee {
+                        Callee::Item { def, .. } if def.raw() == 20 => {
+                            super::CallMemory::Address(0)
+                        }
+                        Callee::Item { def, .. } if def.raw() == 21 => super::CallMemory::Load(0),
+                        _ => super::CallMemory::None,
+                    }
+                }
                 fn holds_drop(&self, _: Ty) -> super::Tri {
                     super::Tri::No
                 }
             }
         );
-        for (width, depth, unknown) in [
-            (1, 1, false),
-            (1000, 1, false),
-            (1, 20, false),
-            (1000, 20, false),
-            (1, 1, true),
-        ] {
+        // The address's source: 0 a room, 1 unknown, 2 a new list's
+        // header, 3 the header of a list a call filled.
+        let (ptr, unknown, list) = (0, 1, 2);
+        let cases = [(1, 1, 0), (1000, 1, 0), (1, 20, 0), (1000, 20, 0)];
+        let cases = cases
+            .into_iter()
+            .chain([(1, 1, 1), (1000, 1, 2), (1, 20, 2), (1, 1, 3)]);
+        for (width, depth, source) in cases {
             let n = NodeIdx::from_raw(1);
             let mut b = TirBuilder::new(DefId::from_raw(4), BodyKind::Fn);
             let block = b.open_block();
             let parameter = b.local(Ty::I32, Symbol::NONE, local_flags::PARAM, n);
+            let local = b.local(LIST, Symbol::NONE, 0, n);
+            let value = if source == list {
+                let empty = b.words_record(&[]);
+                b.emit(Tag::NewList, NONE, empty, LIST, n)
+            } else {
+                call(&mut b, 7, &[], LIST)
+            };
+            b.set(local, value, n);
             let one = b.const_value(Ty::I32, 1);
             for _ in 0..width {
-                let mut address = if unknown {
-                    call(&mut b, 8, &[], Ty::I32)
-                } else {
+                let mut address = if source == ptr {
                     let word = b.place(&Place {
                         root: PlaceRoot::Local(parameter),
                         proj: vec![Proj::Deref, Proj::Field(0)],
                     });
                     b.emit(Tag::Read, word, ReadMode::Use as u32, Ty::I32, n)
+                } else if source == unknown {
+                    call(&mut b, 8, &[], Ty::I32)
+                } else {
+                    let word = b.place(&Place::local(local));
+                    let reference = b.emit(Tag::Ref, word, ref_word::LOCAL, LIST, n);
+                    let address = call(&mut b, 20, &[reference], Ty::I32);
+                    call(&mut b, 21, &[address], Ty::I32)
                 };
                 for _ in 0..depth {
                     address = b.prim(PrimOp::Add as u32, &[address, one], Ty::I32, n);
@@ -2514,14 +2628,14 @@ pub(crate) mod tests {
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             super::effect_places::take_work();
-            let effects = super::WriteEffects::new(&body).equation(&Rooms);
+            let effects = super::WriteEffects::new(&body).equation(&Raw);
             let work = super::effect_places::take_work();
-            let expected = if unknown {
-                Writes::EXTERNAL
-            } else {
-                Writes::parameter(0)
+            let expected = match source {
+                0 => Writes::parameter(0),
+                2 => Writes::default(),
+                _ => Writes::EXTERNAL,
             };
-            assert_eq!(effects.direct, expected, "{width}x{depth}");
+            assert_eq!(effects.direct, expected, "{width}x{depth} {source}");
             assert!(
                 work <= 64 + 16 * (body.len() + body.local_ty.len()),
                 "{width}x{depth}: {work}"

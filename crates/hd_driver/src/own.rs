@@ -380,6 +380,10 @@ impl Env<'_> {
         match self.intrinsic(*def).as_deref() {
             Some("mem_new_string") => CallMemory::Allocate,
             Some("mem_string_bytes" | "ptr_offset") => CallMemory::Derive(0),
+            Some("mem_load_u8" | "mem_load_u16" | "mem_load_u32" | "mem_load_u64") => {
+                CallMemory::Load(0)
+            }
+            Some("mem_ref_address") => CallMemory::Address(0),
             Some(
                 "mem_store_u8"
                 | "mem_store_u16"
@@ -1262,7 +1266,11 @@ impl OwnCx for Env<'_> {
         {
             return effects;
         }
-        if self.declared_may_write(callee) {
+        if self.keeps_unique(callee) {
+            // A reserve changes only the list it is lent (its buffer, and
+            // a shared one's count), dropping no element.
+            Writes::parameter(0)
+        } else if self.declared_may_write(callee) {
             Writes::EXTERNAL
         } else {
             Writes::default()

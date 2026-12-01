@@ -23,7 +23,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 46 funcref))
+  (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     i32.const 72 ;; &empty-buffer
@@ -1794,7 +1794,7 @@
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 46 funcref))
+  (import "fixture" "table0" (table $table0 45 funcref))
   (func $"impl[K < Eq & Hash, V] Map[K, V] #2.entries[string, i32]" (param $t1 i32) (result i32) (local $t0 i32) (local $t2 i32) (local $t3 i32) (local $t4 i32) (local $t5 i32) (local $t6 i32) (local $t7 i32) (local $t8 i32) (local $t9 i32)
     ;; (no span)
     i32.const 72 ;; &empty-buffer

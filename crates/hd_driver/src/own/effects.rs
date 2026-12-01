@@ -160,6 +160,9 @@ impl OwnCx for View<'_, '_> {
     fn room_pointer(&self, b: &Body, word: u32) -> bool {
         OwnCx::room_pointer(self.env, b, word)
     }
+    fn keeps_unique(&self, callee: &Callee) -> bool {
+        OwnCx::keeps_unique(self.env, &self.callee(callee))
+    }
     fn call_memory(&self, callee: &Callee) -> CallMemory {
         OwnCx::call_memory(self.env, &self.callee(callee))
     }
