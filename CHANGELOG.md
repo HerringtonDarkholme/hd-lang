@@ -1,5 +1,330 @@
 # Changelog
 
+## v0.0.7 — 2026-12-01
+
+Changes since v0.0.6.
+
+### Breaking
+
+- Retired `std-regex.find-all` (std/regex.md).
+- Retired `std-regex.captures-all` (std/regex.md).
+- Retired `std-regex.replace` (std/regex.md).
+- Retired `std-regex.replace-all` (std/regex.md).
+- Retired `std-regex.split` (std/regex.md).
+
+### [#2500](https://github.com/HerringtonDarkholme/hd-lang/issues/2500) Closure mismatch across bodies prints two identical signatures
+
+- fix(check): retain closure origins across checked bodies (`d24e4cf5c`).
+
+### [#2469](https://github.com/HerringtonDarkholme/hd-lang/issues/2469) Port the repo scripts to hd, wave 3: check-change, lane-gate, coverage
+
+- Migrate lane-gate to native hd with stage0 v0.0.6 (`7505978e6`).
+
+### [#2503](https://github.com/HerringtonDarkholme/hd-lang/issues/2503) A UniqList grown inside a Mutex by a worker thread leaks or outlives its thread's heap
+
+- An init's store makes no top-level binding a loan object (`9b470611a`).
+
+### [#2504](https://github.com/HerringtonDarkholme/hd-lang/issues/2504) Inferred type arguments skip an impl's bounds on an associated call
+
+- Check inferred type arguments against selected impl bounds (`690f08951`).
+
+### [#2509](https://github.com/HerringtonDarkholme/hd-lang/issues/2509) Windows: a thread stopping while holding a lock exits 3 but loses its panic message
+
+- wasmtime: a thread that stops holding a lock drains its report before exit (`8e560be5f`).
+- wasmtime: a thread that stops holding a lock drains its report before exit (`5918d60ec`).
+
+### [#2515](https://github.com/HerringtonDarkholme/hd-lang/issues/2515) Binary operators give their right operand no expected type (a * Simd::splat(g) cannot infer)
+
+- Check an operator's right operand against the selected implementation (`f5b0a2f40`).
+
+### [#2511](https://github.com/HerringtonDarkholme/hd-lang/issues/2511) Dev builds retain code under false threads_reachable guards
+
+- Build no code under a false threads_reachable() guard, in any build (`4f0f3b9d2`).
+
+### [#2510](https://github.com/HerringtonDarkholme/hd-lang/issues/2510) Attached documentation is rehashed once per comment line
+
+- Hash each attached documentation block once (`68797634d`).
+
+### [#2513](https://github.com/HerringtonDarkholme/hd-lang/issues/2513) Ownership verifier accepts a part left unreleased on one path (union join)
+
+- Ownership verifier: a part taken on one path still holds on the other (`3d7fba997`).
+
+### [#2512](https://github.com/HerringtonDarkholme/hd-lang/issues/2512) Send marker checking stalls on a growing recursive enum family
+
+- Structural markers: judge each declaration once, with its parameters abstract (`a4e82d5b0`).
+
+### [#2508](https://github.com/HerringtonDarkholme/hd-lang/issues/2508) Checked builds leak a thread's wake and node tables when its block_on waits for the host
+
+- Transfer worker cycle candidates to their result owner (`74c9a3d91`).
+
+### [#2519](https://github.com/HerringtonDarkholme/hd-lang/issues/2519) Regex captures initialize scratch for an unused input suffix
+
+- Zero std.regex's backtracker visited words only as far as the search reaches (`555ff1a35`).
+
+### [#2526](https://github.com/HerringtonDarkholme/hd-lang/issues/2526) HD_CACHE serves results from a run with a different std set
+
+- Prevent invalid std inputs from poisoning compiler caches (`e49ea432f`).
+
+### [#2524](https://github.com/HerringtonDarkholme/hd-lang/issues/2524) Should iterators provide buffered peekable lookahead?
+
+- Add borrowed lookahead with Peekable iterators (`5e6f3eb38`).
+
+### [#2525](https://github.com/HerringtonDarkholme/hd-lang/issues/2525) Allow blanket impls bounded by a sealed trait: impl[T < Sealed] Trait for T
+
+- Spec and conformance for blanket impls bounded by a sealed trait (`c06e4fdfe`).
+- Merge origin/main (lanes 386 and 387) into lane 388 (`3331f9d50`).
+
+### [#2522](https://github.com/HerringtonDarkholme/hd-lang/issues/2522) Should Regex expose lazy match and capture iteration?
+
+- Make regex multi-match search lazy and add offset searches (`b4d9baf4d`).
+
+### [#2531](https://github.com/HerringtonDarkholme/hd-lang/issues/2531) Simd::load_str retains and releases its string around every load
+
+- A `std.simd` operation lends its operands, as a `Prim` does (`253f3c0df`).
+
+### [#2529](https://github.com/HerringtonDarkholme/hd-lang/issues/2529) hd_tir owned verifier test uses over 4 GB at 1,000 closures, depth 20; work is counted linear, memory is not
+
+- Scope ownership storage and flow states to their sub-bodies (`2abee3cf3`).
+
+### [#2532](https://github.com/HerringtonDarkholme/hd-lang/issues/2532) Simd::from_list of a constant literal allocates a list on every call instead of folding to a constant
+
+- A `from_list` of build-time constant lanes is a vector constant (`8e92e7e60`).
+
+### [#2523](https://github.com/HerringtonDarkholme/hd-lang/issues/2523) Long capture spans hit an expensive Pike VM fallback
+
+- Regex: a step lands past the jumps that have no visited bit (`c8a414cfd`).
+
+### [#2535](https://github.com/HerringtonDarkholme/hd-lang/issues/2535) A value passed in memory (over 16 scalars) is released twice: Iterator.count over a wide closure corrupts memory
+
+- A value moved on in its callee is released once, whatever its width (#2535) (`cd793519a`).
+
+### Other changes
+
+- std.rt: 64-bit atomics and atomic swap, and, or, xor (owner-approved intrinsics for std.sync) (`67299f883`).
+- std.sync: Atomic[T] with Rust's orderings (sync design step 1) (`3443b16a4`).
+- Cleanup: remove concluded branches and completed build artifacts (`cd1239c25`).
+- Merge commit 'd24e4cf5ca16edddbcf95e1e4ccbe6858c9031b3' (`beb99189f`).
+- Install from prebuilt releases in the README and website guide (`5504ec543`).
+- Merge branch 'release/v0.0.6' (`ec4311076`).
+- std.sync: Mutex holding no counted buffer (sync design step 2) (`22a582436`).
+- std.sync: inline lock and atomic fast paths, literal lock states, wat baselines (`cc5447fb1`).
+- Seal AtomicValue by path, so std.sync is no language prerequisite (`13ab386bf`).
+- Retire diagnostic names left by the data declaration migration (`c61a35a8f`).
+- Replace retired REPL highlighter examples with current syntax (`0bbcfcbc7`).
+- std.sync: a thread that stops holding a lock stops the program (sync design step 3) (`40b5368a1`).
+- Use current struct and record terms in parser diagnostics (`78e1c99b1`).
+- std.sync: OnceLock and LazyLock (sync design step 4) (`fd368ace2`).
+- std.sync: RwLock (sync design step 5) (`8ac28fc80`).
+- Remove unused Wasmtime test compiler dependency (`0e4e41c99`).
+- Remove redundant platform serde_json dependency (`aeaba133d`).
+- Remove test-only public lint metadata APIs (`c5be7d569`).
+- Keep unconsumed host helpers private (`4e275b9e7`).
+- Index std/sync.md's six new examples (`a198977eb`).
+- Delete obsolete private entry error renderer (`1975f4ca1`).
+- Format specs, step 1: lex and parse `${x:>8.2}` (`37c80d3ab`).
+- Merge commit 'a198977eb87dda9745684d60455de2fab8404ac1' (`6349d58de`).
+- Format specs, step 2: check a spec against its value's type (`a09e8e0a0`).
+- Remove unused Rust diagnostic phase projection (`82ee0a700`).
+- Format specs, step 3: lower a spec'd piece inside the one allocation (`236af9861`).
+- Format specs, step 4: spec rules, conformance, skill and guide (`5ad5e1689`).
+- Retire TIR forms with no production producer (`ff8aa3d17`).
+- Format specs: checked-build float text, std line positions, gate fixes (`d4a1faafc`).
+- Derive syntax corpus exclusions from its conformance index (`253bd80ef`).
+- Merge commit '1975f4ca17e45ee895f112fe30c27311781f8662' (`509e2e533`).
+- Cover Atomic constructor inferred impl bounds (`c674399fd`).
+- Split the highlighter's interpolation scan under the complexity limit (`b81df02d8`).
+- Merge commit '253bd80efa891727d31edd5e1516cc08f6038073' (`c69c8f4d2`).
+- STD_SYNC: the suspending lock's API, AsyncMutex (`498ae3e7d`).
+- Merge commit 'c674399fd7ba85d71a69be85bf54bd7d88e67a2a' (`e8fc6784c`).
+- host: a Node thread's block_on may wait for the host under JSPI (`6b08ccabf`).
+- Format specs: give spec'd writes their own type, with no unreachable arms (`c6269c55e`).
+- Remove unused solver metadata and migration scaffolding (`9daddfcc9`).
+- Merge remote-tracking branch 'origin/main' into merge365 (`f954dd4d5`).
+- Merge commit '9daddfcc9b2aae70e62601973fe7dd901ee2b131' (`b0bce7890`).
+- std.sync: AsyncMutex, the suspending lock (`53ca5f694`).
+- docs: when to use Mutex and when AsyncMutex (`a0897a0d4`).
+- std.sync: an AsyncMutex release finds the line emptied by a cancel (`68bfecaa4`).
+- host: a Node thread's block_on may wait for the host under JSPI (`f4213043d`).
+- Remove obsolete solver records and duplicate memo metadata (`ed5f28949`).
+- KNOWN_FAILURES.tsv: a row may name checked builds (`79945ab87`).
+- Known failure: a thread whose block_on waits for the host leaks in checked builds (`b730d9262`).
+- Index the guide's sixteenth example (`7dc699f71`).
+- Merge remote-tracking branch 'origin/lane/367-2509-alone' into tmpm (`356dbc421`).
+- Merge remote-tracking branch 'origin/lane/367-2509-alone' into tmpm (`b0cd81e90`).
+- Merge commit 'ed5f28949ecebd7d4168b4a8a0db5fe451f08bd7' (`97cf43367`).
+- Record web compiler size attribution from its existing link (`0290cf447`).
+- Merge commit 'b0cd81e908abfc037849d2bc38b4d7f308ca60e2' (`b8a3fe8ef`).
+- Merge commit '356dbc421211c1e155457caaab179f0645390268' (`8973dd338`).
+- A thread frees its runtime tables before its heap retires (`6ecfdd575`).
+- Known failure: cyclic garbage a thread drops is never collected (`0434542a7`).
+- Merge origin/main into lane 367: lane 366's AsyncMutex for its threaded host-wait case (`dc7e7d634`).
+- AsyncMutex's threaded host-wait case returns to conformance (`32ec2dc7d`).
+- Honor web LTO and attribute functions by defining crate (`346bfcc00`).
+- Bless the threaded AsyncMutex WAT baseline for the thread's exit slot (`03610cf67`).
+- Merge current main into web size work (`ffbb0cfce`).
+- Design: compression, archives and hashes, the hd way (`e569ed5c5`).
+- STD_COMPRESS: the owner's decisions, all seven as recommended (`9881b1a9c`).
+- Keep web build fixture on the pinned Rust toolchain (`8b9570dd0`).
+- Merge commit '8b9570dd05ee52f804d768ae441c90c0466724b6' (`032592c8d`).
+- An unread top-level table takes no static data (`5dfff043e`).
+- std.hash gains crc32 and adler32, the checksums of gzip, zip and zlib (`e0f3c50c3`).
+- std.crypto gains md5 and sha1; every hasher is a Write sink (`392542afb`).
+- A module init the constant fold empties costs no call in any build (`6ae11a943`).
+- Merge commit '6ae11a943ef5bfd7defe7e82ace547f0b493b759' (`0c5cc4aa1`).
+- Reduce web compiler gzip with pinned Binaryen passes (`777315b99`).
+- Externalize std sources and retire Cargo compiler installs (`fb5446625`).
+- Pack generated std sidecars with split CI test artifacts (`2188705c2`).
+- Create the host build directory portably on Windows (`6a71e0e1e`).
+- std.compress decodes DEFLATE: decompress under a bound, and Decompressor (`d01e2dc34`).
+- std.compress encodes DEFLATE at levels 0 to 6: compress and Compressor (`a42abb3b0`).
+- std.compress encodes at levels 7 to 9, Go's BestCompression (`9cafefc14`).
+- std.compress gains zlib and gzip, Encoder and Decoder; IoError.InvalidData (`d933c7ce1`).
+- Merge remote-tracking branch 'origin/main' into fix1558 (`84c0f243c`).
+- Merge main; give lane 369's unread-table test the std library (`271c5eb2b`).
+- Use all-z web profile with pinned Binaryen (`db6e6b49b`).
+- Merge commit 'db6e6b49b3fc38a7b07b1db588223cc4cf7c9bbf' (`4027910aa`).
+- std.archive.tar reads tar streams; unpack! never leaves its destination (`1f1134032`).
+- Merge remote-tracking branch 'origin/main' into m370 (`df262de94`).
+- std.archive.tar writes tar streams: Builder and append_dir_all! (`447e1d7eb`).
+- Merge remote-tracking branch 'origin/lane/370-deflate' into lane/371-archives (`13037a431`).
+- std.io gains ReadAt; fs.File reads at any offset with one host call (`7dd87b179`).
+- std.archive.zip reads zips through their central directory; extract! (`46ac952bb`).
+- std.archive.zip writes zips as a stream: Writer, FileOptions, Zip64 (`e0352e8e5`).
+- hd_web DESIGN: the all-z profile, Binaryen and today's measured sizes (`55f6875ef`).
+- std.archive gates: a sticky EntryReader error, the ABI model's names, checked leaks (`9138a36f1`).
+- std.compress: a Compressor costs 13 us to make, not 231 (`8f1508b90`).
+- Merge commit '8f1508b90b6a6ed7d9fcffab380f3d1c2ac685a3' (`e6a01a28d`).
+- hd_wasm: a void value has no locals, whatever instruction made it (`05e4e9c3d`).
+- known-null: a part counts as taken only when every path took it (`18911142c`).
+- hd_wasm: release glue reloads a leaf a test read only under its own if (`6b5154d4f`).
+- std.compress: decompress lets its input go once the decoder copied it (`6b129280e`).
+- Merge remote-tracking branch 'origin/main' into lane/372-2474-closeout (`57210f618`).
+- Delete the sync, format-spec and compression designs: all three are in std and the spec (`d635ae3a0`).
+- Cleanup: retire the built process/fs design; refresh std and streaming status (`d86c6e1ae`).
+- Merge commit '57210f618f7ace2a4317a75fb86020f428870040' (`c56e3241b`).
+- docs/future-work: the SIMD design, Simd[T, N] for Wasm and native (`df21a98b5`).
+- Take the SIMD design off main; it goes up as a PR for the owner's review (`b97f9bc55`).
+- Known failure: an `all` predicate in the right operand of `||` traps (Refs #2517) (`b9f92f8e0`).
+- Free a fresh buffer at its drop only where every path holds it (Fixes #2517) (`fe26e71a4`).
+- Fold no-thread build guards to literals and selected branches (`f4335e65e`).
+- Merge commit 'f4335e65efd2d66c75d4b2e504ede4b7bc2c3461' (`039d96e27`).
+- Design: SIMD, Simd[T, N] for Wasm and native backends (accepted) (`26210b9de`).
+- Known failure: `Self::f` in an impl reports private-member (Refs #2518) (`1fa76cad6`).
+- `Self::f` and `Self.Variant` in an impl resolve as the target's name (Fixes #2518) (`64acad98b`).
+- Merge remote-tracking branch 'origin/main' into lane/380-simd-stage1 (`0264b5cf6`).
+- Merge commit '64acad98b6f28595a8d9c294dcba9efdd7c3976b' (`77d5d6270`).
+- Merge commit '74c9a3d91a383c3df1a329e8d0c9f46a3fe21014' (`ba385e178`).
+- SIMD stage 1: `Simd` and `Mask` as known types, the lane count and the layout (`b01e30e8e`).
+- WIP: draft unified specification checks in hd (`7950b7485`).
+- SIMD stage 2: the TIR `Vector` tag and its 28 operations (`093c88594`).
+- WIP: reuse fixture contents across specification checks (`d08216ec5`).
+- SIMD stage 1: import bytes_at through std.rt, cite the lane-count rule (`f03eac783`).
+- Move specification checks into the hd tools task (`48c21e045`).
+- Merge commit 'f03eac783ea8fc088517bc9cc7a52fa4773b9aab' (`4d7a0451b`).
+- Merge commit '48c21e04562192121b722303af50081e844c53e5' (`63c168bbe`).
+- Match TS type candidates in fixture normalization (`b6355660b`).
+- Website: render the archive, compress and simd std chapters (`f07d6a962`).
+- Merge commit 'b6355660b75b4d2376ca2a36a9afb2361a18cfcc' (`489a574ef`).
+- Move phase-audit from TypeScript into the hd spec task (`8f1d8be48`).
+- Merge commit 'f07d6a96286ebb42ff7980356ed5458328443416' (`f08fdbb93`).
+- Merge commit '8f1d8be48f387a77b18966c83a7a77f2dd7a72f2' (`d0d3d40ab`).
+- Generate diagnostic codes with the hd tools task (`fcaa98d5c`).
+- SIMD stage 3: `std.simd` reference bodies, the memory form and property tests (`bb9743eee`).
+- Merge commit 'fcaa98d5c3ad2a433aaeb811f2f099fe9ae36c2b' (`597ef1367`).
+- Move spec rule counts into the hd tools task (`89a54c448`).
+- Merge commit 'bb9743eeea8ed71b8cc5635596603f87b10a0ab6' (`e94f26880`).
+- Merge commit '89a54c44841fd19b27598027702833a4f20fb2c7' (`8689702be`).
+- Move spec audit warnings into the hd tools task (`b92e6c702`).
+- Merge commit 'b92e6c70200dc304ff598ce328381ef0b301d600' (`e55766826`).
+- Merge commit '555ff1a35ddf1373753930d3d213ed407280ecff' (`75eafd247`).
+- Move glossary generation into the hd tools task (`6cfc886a2`).
+- Shrink std.regex's long-span capture fallback: selective visited bits, moved Pike VM rows, a one-pass search (`b930f34c2`).
+- Merge commit '6cfc886a2f635ee6d2aa33b54f335c38c31f8cb8' (`52fae3dae`).
+- Format std.regex after the long-span capture change (`4aa0640b3`).
+- Bless two std.regex WAT baselines for the long-span capture layout (`e7f834346`).
+- Merge commit 'e49ea432f274e81d712b436e67d1a82bb1f40396' (`b42339a34`).
+- SIMD stage 4: `simd_legalize`, the Wasm table's vector legalization (`f941d3e1a`).
+- Merge commit 'e7f8343466c6ef764316eac73d3f7b40d1b7da83' (`ed1415089`).
+- SIMD stage 4: vectors in `v128` registers, one SIMD128 row per operation (`64481e602`).
+- Move specification reference reporting into the hd tools task (`76c3415d5`).
+- Merge commit '76c3415d5c5e838a0f306c2356c67be7a5690987' (`9f75a9ef9`).
+- SIMD stage 4: lane-wise operations as `Prim` on vectors (`a25f83b08`).
+- SIMD stage 4: the Wasm table's fixtures and the legalizer's counted test (`f14384384`).
+- Move fixture coverage reports into the hd tools task (`1d06cc0b2`).
+- Merge commit '1d06cc0b2ee6ba02bad5a5578c60c9ef327f2427' (`41bcd4fa3`).
+- Cite std-simd.reduce, the rule simd_legalize's reduction follows (`12876138d`).
+- Merge commit '12876138d824ac58cd583e6082739ceadf73896c' (`9de45fbdf`).
+- SIMD stage 5: hex encode and decode over `std.simd` (`c77f53538`).
+- SIMD stage 5: base64 encode and decode over `std.simd` (`f925d3450`).
+- SIMD stage 5: adler32 over `std.simd` (`fdc9322ea`).
+- Merge remote-tracking branch 'origin/main' into lane/385-simd-stage5 (`560a5e601`).
+- SIMD stage 5: `UniqList::into_list` moves its elements with one copy (`f588b72ac`).
+- SIMD stage 5: the checksum and base64 cost rules state the UniqList copy (`380c5d68d`).
+- Add literal regex escaping with fixed-set character matching (`3c7cf4bdf`).
+- SIMD stage 8: float reference bodies, IEEE 754 per lane (`32039353d`).
+- Import std.rt's string_from_bytes in braces in the hex and base64 tests (`07548b463`).
+- SIMD stage 8: float lanes lower to SIMD128, the legalize table's float rows (`715792623`).
+- Cleanup: SIMD stage status and the owner's stage order (`1fbe47467`).
+- Merge commit '3c7cf4bdf0b79748a06552980de81aac06b1b506' (`4ccb1fae7`).
+- SIMD stage 8: float property case, the Wasm float rows' fixture (`6a7c54e62`).
+- Merge commit '07548b4634f51520d8365ad212369c5bafda5a7d' (`06dfcc67d`).
+- Merge remote-tracking branch 'origin/main' into lane/386-simd-floats (`1208fc27c`).
+- Port the owner's Odin Mandelbrot to hd as the SIMD acceptance example (`47d88f68a`).
+- Select and check overlap of blanket impls bounded by a sealed trait (`a56aaa1fb`).
+- Closures and parameters reach a callable or sealed blanket's trait (`f3111b4ef`).
+- A callable blanket's suspending head without an empty catch-all (`cee47fb1c`).
+- Restore cargo install hd-lang, with std's sources in ~/.hd (`a3f0fca79`).
+- Merge remote-tracking branch 'origin/main' into lane/389-cargo-install-std (`c194e7974`).
+- Run the crate package job only when packaging can change (`b23e314f6`).
+- SIMD stage 6: a `load_str` loop's retain and release, as a known failure (`f2999d073`).
+- Keep regex counter functions in an hd fixture (`5a981ea18`).
+- SIMD stage 6: `utf8_valid_len` in hd over `std.simd`; its helper goes (`ac737dcfa`).
+- SIMD stage 6: a caller's count around a call that only counts bits or loads, as a known failure (`24712b7f6`).
+- Bit counts, integer bounds and raw loads write nothing a caller sees (`c7e45659d`).
+- Lend lazy regex VMs while advancing and extracting matches (`2745e746d`).
+- Review sparse storage metadata in the affected ownership baselines (`3a4059d4f`).
+- Accept templates and stateful callbacks through regex Replacer (`a02f9014d`).
+- Record constant-list SIMD construction as a folding failure (`ab0022fb4`).
+- Merge commit 'c7e45659d0e01e3281a215d2803c200691486a31' (`ff765e1b1`).
+- Merge commit '3a4059d4f3d138acc243b16db46a287e76dc9562' (`0715c281b`).
+- Merge commit 'a02f9014d1f242b1196b7a088adea0a34c0a6242' (`74b1624d2`).
+- Fold after inlining: a constant byte-set table, as a known failure (`27ab729b0`).
+- Merge commit 'ab0022fb4e3883b686a99a231d09b8f200149e8a' (`c6bb88dac`).
+- Fold integer and `std.simd` operations on known operands after inlining (`1e5d4446e`).
+- Merge remote-tracking branch 'origin/main' into lane/391-opt-fold-bounds (`e0ba116e2`).
+- Merge Replacer and current main into the lazy regex delivery (`f7e0cb84a`).
+- Vector accesses under a proven loop guard, as a known failure (`3cbef4e55`).
+- Clear a vector access's bounds check where its loop test proves it (`8e1de3f8a`).
+- RELEASING: list the tool migrations a stage0 pin move unlocks (`08d29aa17`).
+- Point the tools' stage0 stand-ins at RELEASING.md, not closed issues (`46dc4e139`).
+- Move spec rewrite and its history bridge to HD (`c6631ceab`).
+- A lane-wise `Prim` folds its binary operators in their own function (`b5f6554ad`).
+- Move the constant byte-set table fixture under `constant-fold/` (`841b64c6b`).
+- Port chapter rule inventory and restyle comparisons to HD (`e397be3f8`).
+- Regex prefilter: memchr's packed pair over std.simd (SIMD stage 7) (`302065f24`).
+- Port the pointer-loan fixture generator to HD (`1336705da`).
+- Regex: keep each DFA state's end-of-input answer; skip dead branches (`b73c8204b`).
+- The fold after inlining keeps local functions' sub-bodies and shift counts' types (`498173d1a`).
+- Move the fuzzer import audit to HD (`02589a4ba`).
+- Merge commit '498173d1a483fc4a17b016c7dea759c8c634a0e3' (`2573a9f28`).
+- Regex: keep the packed pair in the shared program, not in each Regex (`04200053c`).
+- Merge remote-tracking branch 'origin/main' into lane/392-regex-prefilter-spans (`f090cc8cd`).
+- Merge commit '02589a4baf998ea8b2c8e0debcd93ae1fa15019b' (`c314f36c0`).
+- Rebless two std regex WAT baselines for the rank table's static data (`146d34401`).
+- Cleanup: SIMD status after stages 5, 6 and 8 (`cbe3b6fd3`).
+- Regex prefilter: test a step's candidates in one shared function (`cc4460906`).
+- Delete the unused spec fuzzer and its import gate (`c5be30a9e`).
+- Explain regex-scan's six extra no-op calls (`ac6958dee`).
+- Merge commit 'c5be30a9ebd04f723d1ccd2fc0f3c9bef1ebd98d' (`a0f759db0`).
+- Port local release preparation to hd (`d960c131f`).
+- Known failures: a value over 16 scalars moved on in its callee is released twice (#2535) (`207f8c086`).
+- Merge commit 'ac6958deeddf898ef8f0f5990d4a7524d96335da' (`6e0a053e0`).
+- Known failure: a closure over 16 scalars moved on in its callee is released twice (#2535) (`4509aa275`).
+- Merge commit 'd960c131f6ed6bf606e9b1eb9a50d7d21250db6c' (`e7a67bff2`).
+- RELEASING: fix a garbled sentence in Cut a version (`49b6ae496`).
+- Merge remote-tracking branch 'origin/main' into lane/393-spilled-param-release (`07d53e229`).
+- OwnCx::by_address: say it answers for the backend layout (#2535) (`fadf4c72b`).
+
 ## v0.0.6 — 2026-11-29
 
 Changes since v0.0.5.
