@@ -3,8 +3,8 @@ use pkg.fixture_guards.Fixture
 use pkg.fixture_text.{Patterns as TextPatterns, program}
 use pkg.spec_rules.{group, pattern, ascii_boundary_before as boundary}
 use std.crypto.sha256.Sha256
-use std.regex.Regex
-use std.text.{StringBuilder, r}
+use std.regex.{Regex, Captures}
+use std.text.r
 
 pub struct PackageTree:
     pub name: string
@@ -58,12 +58,10 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
             declared[group(found, 1)] = true
     bytes := text.to_utf8()
     let mut names: Map[string, string] = {}
-    output := StringBuilder::new()
-    let at: usize = 0
     # cost: six declaration scans and two word scans, with indexed names.
-    # Builders append each original/replacement span once; no per-name replace.
-    # Kept until the stage0 pin includes Replacer (RELEASING.md, "Moving the stage0 pin").
-    for found in patterns.words.find_all(text):
+    # Replacer appends each original/replacement span once; no per-name replace.
+    values := patterns.words.replace_all(text, fn(captures: &Captures) -> string:
+        found := captures.get(0).expect("successful replacement has group zero")
         word := found.text
         first := word[0]
         if (
@@ -72,37 +70,27 @@ pub fn renamed(program: string, patterns: &Patterns) -> string:
             || (first >= 65 && first <= 90)
             || !declared.contains_key(word)
         ):
-            continue
-        replacement := match names.get(word):
+            return word
+        match names.get(word):
             .Some(cached) => cached
             .None =>
                 value := "v${names.len() + 1}"
                 names[word] = value
                 value
-        output.push(text.slice(at, found.start))
-        output.push(replacement)
-        at = found.end
-    output.push(text.slice(at, text.len()))
-    values := output.build()
+    )
     let mut types: Map[string, string] = {}
     for found in patterns.type_names.captures_all(values):
         name := group(found, 1)
         if !types.contains_key(name):
             types[name] = "T${types.len() + 1}"
     value_bytes := values.to_utf8()
-    result := StringBuilder::new()
-    at = 0
-    for found in patterns.type_words.find_all(values):
-        if !boundary(value_bytes, found.start):
-            continue
-        match types.get(found.text):
-            .Some(replacement) =>
-                result.push(values.slice(at, found.start))
-                result.push(replacement)
-                at = found.end
-            .None => pass
-    result.push(values.slice(at, values.len()))
-    result.build()
+    patterns.type_words.replace_all(values, fn(captures: &Captures) -> string:
+        found := captures.get(0).expect("successful replacement has group zero")
+        if boundary(value_bytes, found.start):
+            types.get(found.text).unwrap_or(found.text)
+        else:
+            found.text
+    )
 
 struct First:
     path: string
