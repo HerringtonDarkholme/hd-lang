@@ -8,6 +8,8 @@ use std.rt.memory.{Ptr, grow, load_u32, pages, string_bytes}
 use std.rt.checked.released
 use std.text.StringBuilder
 use std.rt.bytes.{string_from_bytes}
+use std.rt.alloc.block_of
+use std.collections.UniqList
 
 struct Row:
     name: string
@@ -61,6 +63,23 @@ fn list_reserve[T](items: &mut List[T], count: usize) -> void:
 
 tests:
     use std.testing.{assert, it}
+
+    # The holder count of the buffer that holds `text`'s bytes.
+    fn holders(text: string) -> u32:
+        load_u32(block_of(string_bytes(text).address))
+
+    # `count` copies of `text` moved through `into_list`: the holders of its
+    # buffer gain exactly `count` from `filled`, none from the move, and lose
+    # them when the list goes.
+    fn move_through_into_list(text: string, count: usize) -> void:
+        before := holders(text)
+        items := UniqList::[string]::filled(count, text)
+        assert(holders(text) == before + u32(count), "filled takes one count per element")
+        list := items.into_list()
+        assert(holders(text) == before + u32(count), "into_list moves: no count taken or dropped")
+        assert(list.len() == count, "into_list keeps every element")
+        if count > 0:
+            assert(list[0] == text && list[count - 1] == text, "the elements are the same strings")
 
     it("a growing list keeps every element in order"):
         let mut xs: List[i32] = []
@@ -263,3 +282,14 @@ tests:
         assert(total == 3000 * 110, "each built string was whole while held")
         if released() == 0:
             assert(pages() == start, "each builder's buffer is freed with its string")
+
+    it("into_list moves counted elements with one copy, at 0, 1 and 1 MiB elements"):
+        text := label(42) + "-held"
+        before := holders(text)
+        for count in [0, 1, 1 << 20]:
+            move_through_into_list(text, count)
+            assert(holders(text) == before, "the list's release drops each element once")
+        let mut bytes = UniqList::[u8]::filled(1 << 20, 7)
+        bytes[1 << 19] = 9
+        list := bytes.into_list()
+        assert(list.len() == 1 << 20 && list[0] == 7 && list[1 << 19] == 9, "bytes move in order")

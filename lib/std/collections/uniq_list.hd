@@ -26,10 +26,12 @@ use std.rt.{
     Ptr,
     address_of,
     copy_bytes,
+    load_u32,
     load_u8,
     needs_drop,
     new_string,
     size_of,
+    store_u32,
     string_bytes,
 }
 
@@ -532,10 +534,24 @@ impl[T < Copy] UniqList[T]:
             out.push(value)
         out
 
-    ## The elements, in order, as a `List`, consuming the list: one copy of the elements.
+    # The elements move: their bits are copied once into a new list buffer,
+    # with no count taken, and the room is freed with none of them dropped.
+    # A list's value is its buffer's address; the length is the word at 4
+    # and the elements start at 16 (crates/hd_wasm/DESIGN.md §23.7).
+    ## The elements, in order, as a `List`, consuming the list: one allocation and one copy of the elements' bytes.
     ## See [std-collections.uniq-list.into-list](../../../spec/std/collections.md#r-std-collections.uniq-list.into-list).
     pub fn into_list(self) -> List[T]:
-        self.to_list()
+        let mut items = self
+        size := items.len
+        let mut out: List[T] = []
+        if size == 0:
+            return out
+        list_reserve(&mut out, size)
+        at := usize(load_u32(address_of(&out)))
+        copy_bytes(at + 16, items.buffer.at(0).address, size * size_of::[T]())
+        store_u32(at + 4, u32(size))
+        items.len = 0
+        out
 
     ## Returns `.Some` of a copy of the element at `index`, or `.None` outside the list.
     ## See [std-collections.uniq-list.get](../../../spec/std/collections.md#r-std-collections.uniq-list.get).

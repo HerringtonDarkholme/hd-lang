@@ -532,8 +532,9 @@ in `lib/std/rt/memory.hd`). The hand-over needs the room to keep those 16
 bytes in front of element 0: 16 bytes more per `UniqList` buffer. Then
 `into_list` writes the capacity, the length and the header's descriptor
 word as a list buffer's (its release glue for `T`, §23.4) and returns the
-address, in constant time (question 11). Until then `into_list` is `to_list`, one copy
-at the end of a kernel. A kernel that returns a string needs no copy from
+address, in constant time (question 11). Until then `into_list` moves
+the elements with one copy of their bytes at the end of a kernel (owner,
+2026-12-01). A kernel that returns a string needs no copy from
 the list: `string::from_utf8` takes the `List[u8]` buffer over.
 
 ## Cost
