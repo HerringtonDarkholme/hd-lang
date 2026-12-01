@@ -394,6 +394,9 @@ pub fn render(names: &Names<'_>, b: &Body, fields: &FieldNames<'_>) -> String {
                             && let Some(op) = hd_tir::ir::VecOp::from_u32(word) =>
                     {
                         ops.push(op.key().trim_start_matches("simd_").to_owned());
+                        if hd_tir::ir::VecOp::unchecked(word) {
+                            ops.push("unchecked".into());
+                        }
                     }
                     Op::Meta if tag == Tag::Return && word == NONE => {}
                     Op::Meta if tag == Tag::Return && word == hd_tir::ir::return_word::BORROWED => {

@@ -18,13 +18,7 @@
         i32.add
         local.set $t0
     ;; 40 |         total += v.lane(k)
-        local.tee $t1
-        i32.const 8
-        i32.ge_u
-        if
-          call $rt:panic'1
-          unreachable
-        end
+        local.set $t1
         local.get $v.0
         local.get $t1
         i32.const 2
@@ -96,19 +90,6 @@
         i32.eqz
         br_if 1
     ;; 15 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
-        local.get $at
-        local.get $text.1
-        i32.gt_u
-        i32.const 16
-        local.get $text.1
-        local.get $at
-        i32.sub
-        i32.gt_u
-        i32.or
-        if
-          call $rt:panic'2
-          unreachable
-        end
         local.get $text.0
         local.get $at
         i32.add
@@ -245,19 +226,6 @@
         i32.eqz
         br_if 1
     ;; 25 |         lines += Simd::[u8, 16]::load_str(text, at).simd_eq(Simd::[u8, 16]::splat(10)).count()
-        local.get $from
-        local.get $text.1
-        i32.gt_u
-        i32.const 16
-        local.get $text.1
-        local.get $from
-        i32.sub
-        i32.gt_u
-        i32.or
-        if
-          call $rt:panic'2
-          unreachable
-        end
         local.get $text.0
         local.get $from
         i32.add

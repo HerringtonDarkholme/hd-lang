@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: release
-# expected: a `load_str` whose loop test proves `at + 16 <= text.len()`
-# has no bounds check: in `from_start`, `at` starts at 0, and in
-# `from_inside`, at `from` after a test that `from < size`; every step
-# adds at most the 16 the test proved. `lane(k)` in a `0..8` loop over 8
-# lanes has none either. Each `unchecked_` twin keeps its check: a start
-# past the end makes `size - at` wrap in a release build, and `0..n` may
-# pass the lanes.
+# A `load_str` whose loop test proves `at + 16 <= text.len()` has no
+# bounds check: in `from_start`, `at` starts at 0, and in `from_inside`,
+# at `from` after a test that `from < size`; every step adds at most the
+# 16 the test proved. `lane(k)` in a `0..8` loop over 8 lanes has none
+# either. Each `unchecked_` twin keeps its check: a start past the end
+# makes `size - at` wrap in a release build, and `0..n` may pass the
+# lanes.
 use std.simd.Simd
 
 fn from_start(text: string) -> usize:

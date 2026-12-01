@@ -332,9 +332,22 @@ impl VecOp {
         (VecOp::Join, "legal_join", None),
     ];
 
+    /// The bit of a `Vector` operation word that says a proof cleared
+    /// its bounds check (`hd_opt::prove`): a load's, a store's or a
+    /// lane index's. [`VecOp::from_u32`] reads the operation past it.
+    pub const UNCHECKED: u32 = 1 << 31;
+
     #[must_use]
     pub fn from_u32(v: u32) -> Option<Self> {
-        Self::TABLE.get(v as usize).map(|row| row.0)
+        Self::TABLE
+            .get((v & !Self::UNCHECKED) as usize)
+            .map(|row| row.0)
+    }
+
+    /// Whether operation word `v` has its bounds check cleared.
+    #[must_use]
+    pub fn unchecked(v: u32) -> bool {
+        v & Self::UNCHECKED != 0
     }
 
     /// The operation an `@intrinsic(key)` declaration names: one prefix

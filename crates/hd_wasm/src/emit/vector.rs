@@ -103,6 +103,8 @@ impl Em<'_, '_, '_> {
     /// `Vector` instruction `i` of operation word `op` on operand record
     /// `rec`.
     pub(super) fn vector(&mut self, i: u32, op: u32, rec: u32) -> StageResult<()> {
+        // A proof cleared the check of a load, store or lane index.
+        let checked = !VecOp::unchecked(op);
         let op = VecOp::from_u32(op).ok_or_else(|| bug("an unknown operation"))?;
         let args = self.rec(rec);
         let t = self.ty(i);
@@ -150,9 +152,13 @@ impl Em<'_, '_, '_> {
                     .ok_or_else(|| bug("a piece of no constant"))?;
                 self.comp(arg(0)?, k as usize)?;
             }
-            VecOp::Lane | VecOp::Test => return self.lane(i, op, arg(0)?, arg(1)?, at),
-            VecOp::WithLane => return self.with_lane(i, arg(0)?, arg(1)?, arg(2)?, t),
-            VecOp::Load | VecOp::LoadStr | VecOp::Store => return self.vector_memory(i, op, &args),
+            VecOp::Lane | VecOp::Test => return self.lane(i, op, arg(0)?, arg(1)?, at, checked),
+            VecOp::WithLane => {
+                return self.with_lane(i, arg(0)?, arg(1)?, arg(2)?, t, checked);
+            }
+            VecOp::Load | VecOp::LoadStr | VecOp::Store => {
+                return self.vector_memory(i, op, &args, checked);
+            }
             VecOp::Lookup16 | VecOp::SwizzleDyn => {
                 let (s, table) = (self.shape_of(t)?, op == VecOp::Lookup16);
                 for k in 0..s.pieces().0 as usize {
@@ -397,7 +403,15 @@ impl Em<'_, '_, '_> {
     /// `lane` (`test`) `index` of vector `v` of type `t`: a bounds check
     /// unless the index is a constant below `N`, then the lane's extract,
     /// or a byte swizzle per piece that brings it to lane 0.
-    fn lane(&mut self, i: u32, op: VecOp, v: u32, index: u32, t: Ty) -> StageResult<()> {
+    fn lane(
+        &mut self,
+        i: u32,
+        op: VecOp,
+        v: u32,
+        index: u32,
+        t: Ty,
+        checked: bool,
+    ) -> StageResult<()> {
         let s = self.shape_of(t)?;
         let (p, k) = s.pieces();
         let size = s.lane_bytes();
@@ -406,7 +420,7 @@ impl Em<'_, '_, '_> {
             self.comp(v, (c / k) as usize)?;
             c % k
         } else {
-            let ix = self.lane_index(index, s.lanes)?;
+            let ix = self.lane_index(index, s.lanes, checked)?;
             for piece in 0..p {
                 self.comp(v, piece as usize)?;
                 // Byte `b` of the lane, from piece `piece`: past 15, zero.
@@ -460,10 +474,13 @@ impl Em<'_, '_, '_> {
     }
 
     /// A local holding index `r`, checked below `n` (`index-out-of-bounds`).
-    fn lane_index(&mut self, r: u32, n: u32) -> StageResult<u32> {
+    fn lane_index(&mut self, r: u32, n: u32, checked: bool) -> StageResult<u32> {
         let ix = self.f.local(Val::I32);
         self.comp(r, 0)?;
         self.f.set(ix);
+        if !checked {
+            return Ok(ix);
+        }
         self.f.get(ix);
         self.f.u32(n);
         self.f.op(I::I32GeU);
@@ -476,7 +493,15 @@ impl Em<'_, '_, '_> {
     /// `with_lane(v, index, x)` of type `t`: `replace_lane` at a constant
     /// index, else per piece a `bitselect` of `x` where the lane indices
     /// equal `index`.
-    fn with_lane(&mut self, i: u32, v: u32, index: u32, x: u32, t: Ty) -> StageResult<()> {
+    fn with_lane(
+        &mut self,
+        i: u32,
+        v: u32,
+        index: u32,
+        x: u32,
+        t: Ty,
+        checked: bool,
+    ) -> StageResult<()> {
         let s = self.shape_of(t)?;
         let (p, k) = s.pieces();
         let w = width(s);
@@ -506,7 +531,7 @@ impl Em<'_, '_, '_> {
             }
             return self.store(i);
         }
-        let ix = self.lane_index(index, s.lanes)?;
+        let ix = self.lane_index(index, s.lanes, checked)?;
         let splat = splat_code(s);
         for piece in 0..p {
             push_x(self)?;
@@ -523,7 +548,7 @@ impl Em<'_, '_, '_> {
 
     /// `load`, `load_str` or `store`: the bounds check
     /// `at <= len && N <= len - at`, then each piece at its offset.
-    fn vector_memory(&mut self, i: u32, op: VecOp, args: &[u32]) -> StageResult<()> {
+    fn vector_memory(&mut self, i: u32, op: VecOp, args: &[u32], checked: bool) -> StageResult<()> {
         let store = op == VecOp::Store;
         let (list, at) = if store {
             (args[1], args[2])
@@ -553,18 +578,20 @@ impl Em<'_, '_, '_> {
         let ix = self.f.local(Val::I32);
         self.comp(at, 0)?;
         self.f.set(ix);
-        self.f.get(ix);
-        self.f.get(len);
-        self.f.op(I::I32GtU);
-        self.f.u32(s.lanes);
-        self.f.get(len);
-        self.f.get(ix);
-        self.f.op(I::I32Sub);
-        self.f.op(I::I32GtU);
-        self.f.op(I::I32Or);
-        self.f.op(I::If(BlockType::Empty));
-        self.panic("index-out-of-bounds: vector load or store out of bounds");
-        self.f.op(I::End);
+        if checked {
+            self.f.get(ix);
+            self.f.get(len);
+            self.f.op(I::I32GtU);
+            self.f.u32(s.lanes);
+            self.f.get(len);
+            self.f.get(ix);
+            self.f.op(I::I32Sub);
+            self.f.op(I::I32GtU);
+            self.f.op(I::I32Or);
+            self.f.op(I::If(BlockType::Empty));
+            self.panic("index-out-of-bounds: vector load or store out of bounds");
+            self.f.op(I::End);
+        }
         self.f.get(base);
         self.f.get(ix);
         self.f.u32(s.lane_bytes().trailing_zeros());
