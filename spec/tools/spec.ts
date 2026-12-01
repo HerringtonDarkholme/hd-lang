@@ -20,7 +20,6 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { audit, auditReport, auditTotals } from "./spec-audit.ts";
 import { loadCorpus, loadCorpusAt, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
 import { glossary, glossaryDuplicates, glossaryMarkdown, glossaryReport } from "./spec-glossary.ts";
@@ -79,17 +78,6 @@ export function run(
 ): { status: number; stdout: string } {
   const [command, ...rest] = args;
   const handlers: Record<string, () => { status: number; stdout: string }> = {
-    audit: () => {
-      const options = parse(rest, ["--strict", "--list", "--json"], []);
-      if (options.positional.length > 0) {
-        throw new UsageError("audit takes no arguments");
-      }
-      const warnings = audit(loadCorpus(roots.spec));
-      const stdout = options.flags.has("--json")
-        ? json({ totals: auditTotals(warnings), warnings })
-        : auditReport(warnings, options.flags.has("--list"));
-      return { status: options.flags.has("--strict") && warnings.length > 0 ? 1 : 0, stdout };
-    },
     coverage: () => {
       const options = parse(rest, ["--compiler", "--json"], ["--uncovered"]);
       if (options.positional.length > 0) {

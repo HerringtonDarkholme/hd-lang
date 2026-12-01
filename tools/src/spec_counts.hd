@@ -1,9 +1,11 @@
+use pkg.spec_table.table
+use pkg.spec_corpus.{chapter_names, prefixes as read_prefixes}
 use pkg.doc_files.ToolError
 use pkg.diagnostic_text.{Patterns as DiagnosticPatterns, codes}
 use pkg.spec_rules.{ProsePatterns, pattern, prose_blocks, rule_markers}
 use pkg.spec_style.{Patterns as StylePatterns, display}
-use std.encoding.json.{Json, JsonObject, decode, to_json}
-use std.fs.{FsRead, list_dir, read_text}
+use std.encoding.json.{Json, JsonObject, to_json}
+use std.fs.{FsRead, read_text}
 use std.path.Path
 use std.regex.Regex
 use std.text.{StringBuilder, r}
@@ -78,7 +80,6 @@ pub struct Patterns:
     intrinsic: Regex
     segment: Regex
     syntax_code: Regex
-    language: Regex
 
 struct Heading:
     level: usize
@@ -134,7 +135,6 @@ impl Patterns:
                 )?,
                 segment: pattern(r"^(?:intrinsics?|lang-items?|prelude)$")?,
                 syntax_code: pattern(r"`syntax-error`")?,
-                language: pattern(r"^\d\d-.*\.md$")?,
             },
         )
 
@@ -210,10 +210,7 @@ pub fn add(
     result.chapters.push(Chapter { name, tier, prefix, rules: markers.len(), kinds: own })
 
 pub fn load!(spec: Path) -> Result[Counts, ToolError] $ FsRead:
-    prefixes := decode::[Map[string, string]](
-        read_text!(spec.join("tools/chapter-prefixes.json")).unwrap_or("{}"),
-    )
-        .map_err(fn(error): ToolError.Host("$error"))?
+    prefixes := read_prefixes!(spec)?.values
     readme := read_text!(spec.join("README.md")).unwrap_or("")
     # syntax-error is recognized only if the normative diagnostic table names it.
     diagnostics := DiagnosticPatterns::new()?
@@ -221,56 +218,16 @@ pub fn load!(spec: Path) -> Result[Counts, ToolError] $ FsRead:
     known := codes(readme, flow, &diagnostics).contains_key("syntax-error")
     patterns := Patterns::new()?
     let mut result = Counts::new()
-    for directory in ["lang", "std", "cli"]:
-        entries := list_dir!(spec.join(directory)).unwrap_or([])
-        names := entries.map(fn(entry): entry.path.file_name().unwrap_or("")).sorted()
-        for name in names:
-            if (
-                !name.ends_with(".md")
-                || name == "README.md"
-                || (directory == "lang" && !patterns.language.is_match(name))
-            ):
-                continue
-            path := "$directory/$name"
-            add(
-                &mut result,
-                path,
-                prefixes.get(path).unwrap_or("-"),
-                read_text!(spec.join(path)).unwrap_or(""),
-                &patterns,
-                known,
-            )
-    .Ok(result)
-
-fn width(text: string) -> usize:
-    # Preserve JS table widths. std.text padding counts Unicode scalars,
-    # so it cannot substitute for UTF-16 widths when a name contains emoji.
-    text.chars()
-        .map(fn(character):
-            (if character.to_u32() > 65535: 2 else: 1)
+    for path in chapter_names!(spec)?:
+        add(
+            &mut result,
+            path,
+            prefixes.get(path).unwrap_or("-"),
+            read_text!(spec.join(path)).unwrap_or(""),
+            &patterns,
+            known,
         )
-        .sum()
-
-fn table(header: List[string], rows: List[List[string]], numeric_from: usize) -> List[string]:
-    let mut widths = header.map(fn(cell): width(*cell))
-    for row in rows:
-        for at in 0..header.len():
-            size := width(row[at])
-            if size > widths[at]:
-                widths[at] = size
-    let mut output: List[string] = []
-    for index in 0..=rows.len():
-        row := if index == 0: header else: rows[index - 1]
-        let mut cells: List[string] = []
-        for at in 0..header.len():
-            padding := " ".repeat(widths[at] - width(row[at]))
-            cells.push(
-                if index > 0 && at >= numeric_from: padding + row[at] else: row[at] + padding
-            )
-        output.push(cells.join("  ").trim_end())
-        if index == 0:
-            output.push(widths.map(fn(size): "-".repeat(*size)).join("  "))
-    output
+    .Ok(result)
 
 pub fn report(result: Counts, view: string = "chapter") -> string:
     let mut out: List[string] = []

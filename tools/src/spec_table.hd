@@ -1,0 +1,40 @@
+pub fn width(text: string) -> usize:
+    # Preserve JS table widths. std.text padding counts Unicode scalars,
+    # so it cannot substitute for UTF-16 widths when a name contains emoji.
+    text.chars()
+        .map(fn(character):
+            (if character.to_u32() > 65535: 2 else: 1)
+        )
+        .sum()
+
+pub fn table(
+    header: List[string],
+    rows: List[List[string]],
+    numeric_from: usize,
+    numeric_header: bool = false,
+    separator: bool = true,
+    trim: bool = true,
+) -> List[string]:
+    let mut widths = header.map(fn(cell): width(*cell))
+    for row in rows:
+        for at in 0..header.len():
+            size := width(row[at])
+            if size > widths[at]:
+                widths[at] = size
+    let mut output: List[string] = []
+    for index in 0..=rows.len():
+        row := if index == 0: header else: rows[index - 1]
+        let mut cells: List[string] = []
+        for at in 0..header.len():
+            padding := " ".repeat(widths[at] - width(row[at]))
+            cells.push(
+                if (index > 0 || numeric_header) && at >= numeric_from:
+                    padding + row[at]
+                else:
+                    row[at] + padding
+            )
+        text := cells.join("  ")
+        output.push(if trim: text.trim_end() else: text)
+        if index == 0 && separator:
+            output.push(widths.map(fn(size): "-".repeat(*size)).join("  "))
+    output

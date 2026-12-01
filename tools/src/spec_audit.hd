@@ -1,0 +1,509 @@
+use pkg.doc_files.ToolError
+use pkg.diagnostic_text.{Patterns as DiagnosticPatterns, codes}
+use pkg.spec_corpus.{Chapter, load as load_corpus, prefixes}
+use pkg.spec_rules.{Block, ascii_word_byte, group, pattern}
+use pkg.spec_style.{Patterns as ProsePatterns, display, readable, sentences, words}
+use pkg.removed_forms.preview
+use pkg.spec_table.table
+use std.encoding.Serialize
+use std.encoding.json.{Json, JsonObject, to_json}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+KINDS := [
+    "long-sentence",
+    "long-paragraph",
+    "no-example",
+    "duplicate-rule",
+    "bad-rule-id",
+    "unknown-code",
+    "unused-code",
+]
+
+@derive(Serialize, Eq, Debug)
+pub struct Warning:
+    pub kind: string
+    pub file: string
+    pub line: usize
+    pub message: string
+
+pub struct Patterns:
+    prose: ProsePatterns
+    named: Regex
+    code: Regex
+    code_name: Regex
+    rule_block: Regex
+    definition: Regex
+    letter: Regex
+    allowed: Regex
+    diagnostic: Regex
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                prose: ProsePatterns::new()?,
+                named: pattern(r"(Error|Warning|Panic):((?:\s*(?:,|and|or)?\s*`[a-z0-9-]+`)+)")?,
+                code: pattern(r"`([a-z0-9-]+)`")?,
+                code_name: pattern(r"^[a-z0-9-]+$")?,
+                rule_block: pattern(r"(?:^|\| )r\[")?,
+                definition: pattern(r"^\[\^[^\]]+\]:")?,
+                letter: pattern(r"^[\p{L}\p{N}]$")?,
+                allowed: pattern(r"[^\p{L}\p{N}`_.-]+")?,
+                diagnostic: pattern(r"^(?:Error|Warning|Panic):")?,
+            },
+        )
+
+fn clip(text: string) -> string:
+    units := text.chars()
+        .map(fn(character):
+            (if character.to_u32() > 65535: 2 else: 1)
+        )
+        .sum::[usize]()
+    if units > 70: preview(text, 67) + "..." else: text
+
+fn warn(out: &mut List[Warning], kind: string, file: string, line: usize, message: string) -> void:
+    out.push(Warning { kind, file, line, message })
+
+fn prose_warnings(chapter: Chapter, patterns: &Patterns) -> List[Warning]:
+    let mut out: List[Warning] = []
+    for block in chapter.blocks:
+        if block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote:
+            continue
+        for sentence in sentences(block.text, &patterns.prose):
+            count := words(sentence, &patterns.prose)
+            if count > 25:
+                warn(
+                    &mut out,
+                    "long-sentence",
+                    chapter.name,
+                    block.line,
+                    "sentence has $count words: ${clip(readable(sentence, &patterns.prose))}",
+                )
+    for block in chapter.blocks:
+        if (
+            (block.kind != .Paragraph && block.kind != .Item && block.kind != .Quote)
+            || patterns.definition.is_match(block.text)
+        ):
+            continue
+        count := words(block.text, &patterns.prose)
+        if count > 90:
+            warn(&mut out, "long-paragraph", chapter.name, block.line, "paragraph has $count words")
+    let section: Block? = .None
+    let count: usize = 0
+    let example = false
+    let marker: usize = 0
+    # cost: section intervals partition the source. Advance each marker
+    # once rather than filtering all chapter rules for every section.
+    for block in chapter.blocks:
+        if block.kind == .Heading:
+            match section:
+                .Some(previous) =>
+                    if count > 0 && !example:
+                        plural := if count == 1: "" else: "s"
+                        warn(
+                            &mut out,
+                            "no-example",
+                            chapter.name,
+                            previous.line,
+                            "section \"${previous.text.trim()}\" has $count rule$plural and no example",
+                        )
+                .None => pass
+            section = .Some(block)
+            count = 0
+            example = false
+        else if section.is_some():
+            if block.kind == .Code:
+                example = true
+            while (
+                marker < chapter.scan.markers.len()
+                && chapter.scan.markers[marker].line <= block.line
+            ):
+                if chapter.scan.markers[marker].line > section.expect("section").line:
+                    count += 1
+                marker += 1
+    match section:
+        .Some(previous) =>
+            if count > 0 && !example:
+                plural := if count == 1: "" else: "s"
+                warn(
+                    &mut out,
+                    "no-example",
+                    chapter.name,
+                    previous.line,
+                    "section \"${previous.text.trim()}\" has $count rule$plural and no example",
+                )
+        .None => pass
+    out
+
+## Preserve inline code while normalizing sentence keys for duplicate rules.
+pub fn normalize(sentence: string, patterns: &Patterns) -> string:
+    source := patterns.allowed.replace_all(display(sentence, &patterns.prose).lower(), " ")
+    characters := source.chars().collect::[List[char]]()
+    output := StringBuilder::new()
+    let at: usize = 0
+    let gap = false
+    let started = false
+    while at < characters.len():
+        character := characters[at]
+        if character == '.' || character == '-':
+            begin := at
+            while at < characters.len() && (characters[at] == '.' || characters[at] == '-'):
+                at += 1
+            before := begin > 0 && patterns.letter.is_match("${characters[begin - 1]}")
+            after := at < characters.len() && patterns.letter.is_match("${characters[at]}")
+            if at - begin > 1 || !before || !after:
+                gap = started
+                continue
+        else:
+            at += 1
+        if character == ' ':
+            gap = started
+        else:
+            if gap:
+                output.push(" ")
+            output.push_char(character)
+            started = true
+            gap = false
+    output.build()
+
+struct Entry:
+    file: string
+    line: usize
+    id: string
+
+struct Group:
+    key: string
+    entries: List[Entry] = []
+    ids: Map[string, bool] = {}
+
+fn duplicate_warnings(chapters: List[Chapter], patterns: &Patterns) -> List[Warning]:
+    let mut groups: List[Group] = []
+    let mut index: Map[string, usize] = {}
+    for chapter in chapters:
+        for rule in chapter.rules:
+            for sentence in sentences(rule.text, &patterns.prose):
+                if (
+                    patterns.diagnostic.is_match(sentence.trim())
+                    || words(sentence, &patterns.prose) < 6
+                ):
+                    continue
+                key := normalize(sentence, patterns)
+                at := match index.get(key):
+                    .Some(found) => found
+                    .None =>
+                        found := groups.len()
+                        index[key] = found
+                        groups.push(Group { key })
+                        found
+                if !groups[at].ids.contains_key(rule.id):
+                    groups[at].ids[rule.id] = true
+                    groups[at].entries.push(
+                        Entry { file: chapter.name, line: rule.line, id: rule.id },
+                    )
+    let mut out: List[Warning] = []
+    for group in groups:
+        if group.entries.len() < 2:
+            continue
+        first := group.entries[0]
+        for at in 1..group.entries.len():
+            entry := group.entries[at]
+            out.push(
+                Warning {
+                    kind: "duplicate-rule",
+                    file: entry.file,
+                    line: entry.line,
+                    message: "${entry.id} repeats a sentence of ${first.id} (${first.file}:${first.line}): ${clip(group.key)}",
+                },
+            )
+    out
+
+# Includes-based legacy code checks see overlapping backtick pairs too.
+fn tokens(text: string, patterns: &Patterns) -> List[string]:
+    parts := text.split("`")
+    let mut names: List[string] = []
+    if parts.len() < 3:
+        return names
+    for index in 1..parts.len() - 1:
+        if patterns.code_name.is_match(parts[index]):
+            names.push(parts[index])
+    names
+
+pub fn audit(
+    chapters: List[Chapter],
+    metadata: List[(string, string)],
+    readme: string,
+    flow: string,
+    patterns: &Patterns,
+) -> Result[List[Warning], ToolError]:
+    let mut out: List[Warning] = []
+    for chapter in chapters:
+        out.extend(prose_warnings(chapter, patterns))
+    let mut seen: Map[string, string] = {}
+    for chapter in chapters:
+        for problem in chapter.scan.problems:
+            let (line, message) = problem.split_once(": ").expect("marker diagnostic separator")
+            warn(
+                &mut out,
+                "bad-rule-id",
+                chapter.name,
+                line.parse::[usize]().expect("marker line"),
+                message,
+            )
+        for rule in chapter.scan.markers:
+            match chapter.prefix:
+                .None =>
+                    warn(
+                        &mut out,
+                        "bad-rule-id",
+                        chapter.name,
+                        rule.line,
+                        "rule ID ${rule.id} is in a chapter with no prefix in CHAPTER_PREFIXES",
+                    )
+                .Some(prefix) =>
+                    if rule.id.split(".")[0] != prefix:
+                        warn(
+                            &mut out,
+                            "bad-rule-id",
+                            chapter.name,
+                            rule.line,
+                            "rule ID ${rule.id} lacks this chapter's prefix $prefix",
+                        )
+            match seen.get(rule.id):
+                .Some(first) =>
+                    warn(
+                        &mut out,
+                        "bad-rule-id",
+                        chapter.name,
+                        rule.line,
+                        "rule ID ${rule.id} duplicates $first",
+                    )
+                .None => seen[rule.id] = "${chapter.name}:${rule.line}"
+    let mut prefix_counts: Map[string, usize] = {}
+    let mut prefix_order: List[string] = []
+    for (_, prefix) in metadata:
+        if !prefix_counts.contains_key(prefix):
+            prefix_order.push(prefix)
+        prefix_counts[prefix] = prefix_counts.get(prefix).unwrap_or(0) + 1
+    for prefix in prefix_order:
+        if prefix_counts[prefix] > 1:
+            out.push(
+                Warning {
+                    kind: "bad-rule-id",
+                    file: "tools/spec-prose.ts",
+                    line: 0,
+                    message: "prefix $prefix names two chapters in CHAPTER_PREFIXES",
+                },
+            )
+    out.extend(duplicate_warnings(chapters, patterns))
+    diagnostics := DiagnosticPatterns::new()?
+    table := codes(readme, "", &diagnostics)
+    panics := codes("", flow, &diagnostics)
+    let mut rule_names: Map[string, bool] = {}
+    let mut prose_names: Map[string, bool] = {}
+    for chapter in chapters:
+        for token in tokens(chapter.text, patterns):
+            prose_names[token] = true
+        for block in chapter.blocks:
+            if block.kind == .Code || block.kind == .Heading:
+                continue
+            if patterns.rule_block.is_match(block.text):
+                for token in tokens(block.text, patterns):
+                    rule_names[token] = true
+            for named in patterns.named.captures_all(block.text):
+                whole := named.get(0).expect("named diagnostic match")
+                if whole.start > 0 && ascii_word_byte(block.text[whole.start - 1]):
+                    continue
+                category := group(named, 1)
+                known := if category == "Panic": panics else: table
+                for named_code in patterns.code.captures_all(group(named, 2)):
+                    code := group(named_code, 1)
+                    if !known.contains_key(code):
+                        list := if category == "Panic":
+                            "panic category list"
+                        else:
+                            "README Diagnostics table"
+                        warn(
+                            &mut out,
+                            "unknown-code",
+                            chapter.name,
+                            block.line,
+                            "$category: `$code` is not in the $list",
+                        )
+    let mut table_lines: Map[string, usize] = {}
+    lines := readme.split("\n")
+    for index in 0..lines.len():
+        for token in tokens(lines[index], patterns):
+            if !table_lines.contains_key(token):
+                table_lines[token] = index + 1
+    for code in [for code in table.keys() => code].sorted():
+        if !rule_names.contains_key(code):
+            suffix := if prose_names.contains_key(code): " (chapter prose does)" else: ""
+            out.push(
+                Warning {
+                    kind: "unused-code",
+                    file: "README.md",
+                    line: table_lines.get(code).unwrap_or(0),
+                    message: "`$code` is in the Diagnostics table, but no rule names it$suffix",
+                },
+            )
+    .Ok(out)
+
+pub fn load!(spec: Path) -> Result[List[Warning], ToolError] $ FsRead:
+    patterns := Patterns::new()?
+    metadata := prefixes!(spec)?
+    audit(
+        load_corpus!(spec, metadata.values)?,
+        metadata.entries,
+        read_text!(spec.join("README.md")).unwrap_or(""),
+        read_text!(spec.join("lang/06-control-flow.md")).unwrap_or(""),
+        &patterns,
+    )
+
+pub fn totals(warnings: List[Warning]) -> Map[string, usize]:
+    let mut totals: Map[string, usize] = {for kind in KINDS => kind: 0}
+    for warning in warnings:
+        totals[warning.kind] += 1
+    totals
+
+pub fn json(warnings: List[Warning]) -> Json:
+    counts := totals(warnings)
+    let mut totals = JsonObject::new()
+    for kind in KINDS:
+        totals.set(kind, to_json(counts[kind]))
+    let mut result = JsonObject::new()
+    result.set("totals", .Object(totals))
+    result.set("warnings", to_json(warnings))
+    .Object(result)
+
+pub fn report(warnings: List[Warning], list_all: bool = false) -> string:
+    short := ["sent>25", "para>90", "no-ex", "dup", "bad-id", "unk-code", "unused"]
+    let mut out: List[string] = []
+    if list_all:
+        for warning in warnings:
+            out.push(
+                "spec/${warning.file}:${warning.line}: warning: ${warning.kind}: ${warning.message}",
+            )
+    let mut files: Map[string, Map[string, usize]] = {}
+    for warning in warnings:
+        if !files.contains_key(warning.file):
+            files[warning.file] = {for kind in KINDS => kind: 0}
+        files[warning.file][warning.kind] += 1
+    let mut rows: List[List[string]] = []
+    for name in [for name in files.keys() => name].sorted():
+        counts := files[name]
+        total := KINDS.map(fn(kind): counts[*kind]).sum()
+        rows.push([name, KINDS.map(fn(kind): "${counts[*kind]}")..., "$total"])
+    counts := totals(warnings)
+    rows.push(["total", KINDS.map(fn(kind): "${counts[*kind]}")..., "${warnings.len()}"])
+    if !out.is_empty():
+        out.push("")
+    out.push("Audit summary (spec/STYLE.md targets: sentences <= 25 words, paragraphs <= 90 words)")
+    out.push("")
+    out.extend(
+        table(
+            ["File", short..., "total"],
+            rows,
+            1,
+            numeric_header=true,
+            separator=false,
+            trim=false,
+        ),
+    )
+    out.push("")
+    labels := [for at in 0..KINDS.len() => "${short[at]} = ${KINDS[at]}"]
+    out.push("Kinds: ${labels.join(", ")}.")
+    out.join("\n") + "\n"
+
+tests:
+    use pkg.spec_corpus.parse
+    use pkg.spec_rules.ProsePatterns as BlockPatterns
+
+    it("audit reproduces the original miniature specification warnings"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        text := """# Lexical Structure
+
+## Widgets
+
+1. r[lex.widget.one] A widget must be blue. Error: `bad-thing`.
+2. r[lex.widget.two] A widget may be round and must sit on the left of the gadget line.
+3. r[lex.widget.three] This sentence has far too many words because it keeps going on and on and on, well past the twenty-five word target that the style guide sets for every sentence.
+
+```text
+widget
+```
+
+## Gadgets
+
+1. r[lex.gadget.one] A widget may be round and must sit on the left of the gadget line.
+2. r[lex.gadget.two] A gadget is bad. Error: `unlisted-code`.
+"""
+        chapter := parse(
+            "lang/01-lexical-structure.md",
+            .Some("lex"),
+            text,
+            &blocks,
+            &patterns.prose,
+        )
+        readme := "| Error | `bad-thing`, `never-named`, `syntax-error` |\n"
+        warnings := audit([chapter], [], readme, "", &patterns).expect("audit")
+        counts := totals(warnings)
+        assert_equal(warnings.len(), 6)
+        assert_equal(counts["long-sentence"], 1)
+        assert_equal(counts["no-example"], 1)
+        assert_equal(counts["duplicate-rule"], 1)
+        assert_equal(counts["unknown-code"], 1)
+        assert_equal(counts["unused-code"], 2)
+        assert(
+            warnings[2].message.starts_with("lex.gadget.one repeats a sentence of lex.widget.two"),
+        )
+
+    it("audit keeps adjacent named diagnostics and duplicate-prefix order"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        chapter := parse(
+            "lang/test.md",
+            .Some("lex"),
+            "r[lex.one] Error: `missing-a`Warning: `missing-b`.\n",
+            &blocks,
+            &patterns.prose,
+        )
+        warnings := audit(
+            [chapter],
+            [("a", "z"), ("b", "z"), ("c", "a"), ("d", "a")],
+            "",
+            "",
+            &patterns,
+        )
+            .expect("audit")
+        assert_equal(warnings.len(), 4)
+        assert(warnings[0].message.starts_with("prefix z"))
+        assert(warnings[1].message.starts_with("prefix a"))
+        assert(warnings[2].message.starts_with("Error: `missing-a`"))
+        assert(warnings[3].message.starts_with("Warning: `missing-b`"))
+
+    it("audit duplicate groups count a rule identifier only once"):
+        patterns := Patterns::new().expect("patterns")
+        blocks := BlockPatterns::new().expect("blocks")
+        sentence := "Every widget must retain its original color."
+        text := "r[lex.same] $sentence $sentence\n\nr[lex.same] $sentence\n\nr[lex.other] $sentence $sentence\n"
+        chapter := parse("lang/test.md", .Some("lex"), text, &blocks, &patterns.prose)
+        warnings := duplicate_warnings([chapter], &patterns)
+        assert_equal(warnings.len(), 1)
+        assert(warnings[0].message.starts_with("lex.other repeats a sentence of lex.same"))
+
+    it("audit normalization preserves code, Unicode letters and single internal punctuation"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(
+            normalize("Fields may *appear* in any order.", &patterns),
+            "fields may appear in any order",
+        )
+        assert(normalize("`a` is an error.", &patterns) != normalize("`b` is an error.", &patterns))
+        assert_equal(normalize("Été a-b a..b a.--b _.-_", &patterns), "été a-b a b a b")
+
+    it("audit code indexing includes overlapping backtick spans"):
+        patterns := Patterns::new().expect("patterns")
+        assert_equal(tokens("`one`two`", &patterns), ["one", "two"])

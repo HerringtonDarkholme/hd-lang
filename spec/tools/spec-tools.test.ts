@@ -6,7 +6,6 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 import { knownCodes } from "./spec-prose.ts";
-import { audit, auditTotals, normalizeSentence } from "./spec-audit.ts";
 import { loadCorpus, REPO_ROOT, SPEC_ROOT } from "./spec-corpus.ts";
 import { compilerPasses, coverage, coverageReport } from "./spec-coverage.ts";
 import {
@@ -80,50 +79,6 @@ const STD_ITER = `# std.iter
 xs.map(f)
 \`\`\`
 `;
-
-async function withSpec(run: (spec: string) => Promise<void>): Promise<void> {
-  const root = await mkdtemp(join(tmpdir(), "hd-spec-tools-"));
-  try {
-    const spec = join(root, "spec");
-    await mkdir(join(spec, "std"), { recursive: true });
-    await mkdir(join(spec, "lang"), { recursive: true });
-    await writeFile(join(spec, "README.md"), README);
-    await writeFile(join(spec, "lang", "01-lexical-structure.md"), LEXICAL);
-    await writeFile(join(spec, "std", "README.md"), "# Std\n");
-    await writeFile(join(spec, "std", "iter.md"), STD_ITER);
-    await run(spec);
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-}
-
-test("audit reports each STYLE.md target as a warning kind", async () => {
-  await withSpec(async (spec) => {
-    const warnings = audit(loadCorpus(spec));
-    const totals = auditTotals(warnings);
-    assert.equal(totals["long-sentence"], 1);
-    assert.equal(totals["no-example"], 1, "Gadgets has rules and no example");
-    assert.equal(totals["duplicate-rule"], 1);
-    assert.equal(totals["unknown-code"], 1);
-    assert.equal(totals["bad-rule-id"], 0);
-    assert.deepEqual(
-      warnings
-        .filter((item) => item.kind === "unused-code")
-        .map((item) => item.message.split(" ")[0]),
-      ["`never-named`", "`syntax-error`"],
-    );
-    const duplicate = warnings.find((item) => item.kind === "duplicate-rule")!;
-    assert.match(duplicate.message, /lex\.gadget\.one repeats a sentence of lex\.widget\.two/);
-  });
-});
-
-test("audit keeps inline code apart when it compares sentences", () => {
-  assert.notEqual(normalizeSentence("`a` is an error."), normalizeSentence("`b` is an error."));
-  assert.equal(
-    normalizeSentence("Fields may *appear* in any order."),
-    "fields may appear in any order",
-  );
-});
 
 test("refs finds anchors and bare IDs in prose and comments, not code", () => {
   const live = new Set(["data.embed.width"]);

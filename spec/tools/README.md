@@ -6,7 +6,7 @@ source, so they serve any implementation.
 
 | File | Purpose |
 | --- | --- |
-| `tools/tasks/spec.hd` | `pnpm run spec counts` and `phase-audit`; other commands temporarily route to `spec.ts` |
+| `tools/tasks/spec.hd` | `pnpm run spec counts`, `audit`, and `phase-audit`; other commands temporarily route to `spec.ts` |
 | `tools/src/phase_audit.hd` | fixture phase tags checked against the diagnostic phase table |
 | `spec-corpus.ts` | every chapter with its rule inventory, read from a directory or a git revision |
 | `spec-rewrite.ts` | the before/after report of `rewrite` |
