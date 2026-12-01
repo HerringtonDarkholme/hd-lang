@@ -1743,9 +1743,6 @@ struct Run<'a> {
     /// Whether the pipeline sends an inlined body's known constructors to
     /// the arms of the match on them (`known_ctor`, `hd_opt::known_ctor`).
     known_ctor: bool,
-    /// Whether the pipeline narrows a store to the parts of its value
-    /// that may differ from its place's (`narrow`, `hd_opt::narrow`).
-    narrow: bool,
     /// The build profile emitted code follows ([`Packages::build_profile`]).
     build_profile: BuildProfile,
     /// The selected optimization pipeline, separate from arithmetic semantics.
@@ -3097,9 +3094,6 @@ fn build_packages_inner(
         known_ctor: hd_opt::passes::pipeline(packages.target, packages.level)
             .tir
             .contains(&"known_ctor"),
-        narrow: hd_opt::passes::pipeline(packages.target, packages.level)
-            .tir
-            .contains(&"narrow"),
         sroa_spill: hd_opt::passes::pipeline(packages.target, packages.level)
             .knob("sroa", "cold_spill")
             == Some(1),

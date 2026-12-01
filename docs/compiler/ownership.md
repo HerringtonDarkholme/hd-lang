@@ -162,6 +162,46 @@ Interprocedural facts stay release-only. The cost: in dev, a callee
 that stores a parameter takes one retain where today's by-type
 convention moved it. Dev is not a performance target.
 
+### Moves Out Of A Place
+
+A `copy` read of a place behind a `&mut T` parameter (a field, a variant
+payload, a list element, nested) whose value a use keeps, and that every
+path overwrites whole before anything can see it again, is a `move`: no
+`Retain`, and the overwriting `Store` releases nothing
+(`hd_tir/src/own/place_moves.rs`). It is the place form of the move at a
+local's last use, and runs before the borrow derivation, which reads the
+`move` as a write. `let mut block = self.block; block.push(b); self.block
+= block` and `xs[i] = f(xs[i])` cost what an in-place change does. A read
+only lent, or bound to a local nothing changes, stays a copy for the
+derivation to borrow: `*s += t` and a store keeping fields of its place
+change in place already.
+
+Anything that could see the moved place ends the move: a read, reference,
+check, drop or partial store of an overlapping place, a store into an
+index's local, a call or intrinsic given a reference into it, a
+suspension, a `return` and the body's end. A call given the whole
+reference touches only the fields its release summary names (the same
+census, run over the callee's body); in dev it touches all of them.
+Nothing else reaches the referent: `ref.excl.mut` makes the `&mut` the
+only way to it, and any other path to an object holding it meets a
+run-time loan that panics (`ref.excl.alias.conflict`).
+
+No drop flag is needed: a panic runs no cleanup (`flow.cleanup.panic`)
+and every other way out ends the move, so no cleanup or caller finds the
+place moved, as rustc's drop elaboration needs no flag for a place
+statically uninitialized at an assignment. Rust itself forbids the move
+out of `*r` (E0507) because unwinding would drop it, and takes
+`mem::take`; Swift's `modify` accessor lends the storage for the same
+window. A `Store` that one path reaches moved and another not would need
+a flag, so the place's moves stay copies. A local that holds the moved
+value for the whole window and is changed only in parts becomes the
+place itself, as `modify` does: `let mut c = xs[i]; c.a += 1; xs[i] = c`
+writes `xs[i].a` alone. A local changed as a collection (`block.push`)
+stays a local, whose header a loop of pushes keeps in a register. A move out of an element makes
+the list unique first; the checks of that list inside the window then
+go. Map values change through `MapSet`, which releases the old value
+itself, so they keep their copies.
+
 ### Proving No Redundant Count Remains
 
 1. **One producer.** Only the ownership pass writes count statements.

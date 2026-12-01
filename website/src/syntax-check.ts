@@ -1,5 +1,4 @@
 import { readCompilerStd } from "./std-assets.ts";
-import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -25,9 +24,9 @@ const cache = new Map<string, boolean>();
 function load(): { exports: CompilerExports; syntax: ReadonlySet<string> } {
   if (compiler === undefined) {
     if (!existsSync(COMPILER_WASM)) {
-      execFileSync(process.execPath, [join(REPO_DIR, "scripts/build-web-compiler.ts")], {
-        stdio: "inherit",
-      });
+      throw new Error(
+        `Missing documentation compiler ${COMPILER_WASM}; run pnpm run build:web-compiler or provide the prebuilt compiler and std assets before building the website`,
+      );
     }
     const module = new WebAssembly.Module(readFileSync(COMPILER_WASM));
     compiler = instantiateCompilerModule(module, readCompilerStd())

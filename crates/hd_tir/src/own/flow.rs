@@ -223,6 +223,9 @@ pub(crate) trait Backward {
     fn ran(&mut self, _: &Body, _x: u32, _s: &mut BitArena, _live: usize) {}
     /// Block `blk` over `live`, the state at its start: observation only.
     fn enter(&mut self, _: &Body, _blk: u32, _s: &mut BitArena, _live: usize) {}
+    /// Root block `blk`'s end, where a path falls out of its sub-body: what
+    /// the caller reads there.
+    fn end(&mut self, _: &Body, _blk: u32, _s: &mut BitArena, _live: usize) {}
 }
 
 /// Walks each sub-body of `b` backward, from nothing live at its end, with

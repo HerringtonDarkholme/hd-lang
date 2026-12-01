@@ -165,6 +165,10 @@ pub(super) struct Summaries {
     /// run over the component. Calls map the parameter mask through their
     /// actual reference roots; unknown external effects remain conservative.
     memory: std::sync::Mutex<HashMap<Node, hd_tir::own::memory_effects::Writes>>,
+    /// Per instance outside a recursive component, the fields of each
+    /// reference parameter's referent it may touch
+    /// ([`hd_tir::own::OwnScratch::param_fields`]).
+    fields: std::sync::Mutex<HashMap<Node, hd_tir::own::ParamFields>>,
     effect_indices:
         std::sync::Mutex<HashMap<(DefId, Ty), std::sync::Arc<hd_tir::own::EffectIndex>>>,
     effect_depths: std::sync::Mutex<HashMap<Ty, u32>>,
@@ -1300,6 +1304,20 @@ impl OwnCx for Env<'_> {
             .entry_roots
             .get()
             .is_some_and(|roots| roots.contains(&item))
+    }
+
+    fn param_fields(&self, callee: &Callee, k: usize, out: &mut Vec<u32>) -> bool {
+        out.clear();
+        let fields = self.run.summaries.as_ref().and_then(|all| {
+            let node = self.callee_node(callee)?;
+            let rows = lock(&all.fields);
+            let row = rows.get(&node)?.iter().find(|r| r.0 as usize == k)?;
+            row.1.clone()
+        });
+        fields.is_some_and(|f| {
+            *out = f;
+            true
+        })
     }
 
     fn local_ref_param(&self, item: DefId, k: usize, n: usize) -> bool {
@@ -3090,12 +3108,6 @@ impl Env<'_> {
             hd_opt::known_ctor::run(body, &copies)
                 .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
         }
-        // A copy changed and stored back writes only what changed.
-        if self.run.narrow {
-            let copies = |t| hd_tir::own::OwnCx::copies(self, t) == hd_tir::own::Tri::Yes;
-            hd_opt::narrow::run(body, &copies)
-                .map_err(|e| NotImplemented::bug(Stage::Collect, e))?;
-        }
         // In a release build, the result's integer operators and its
         // `std.simd` operations on known operands fold too, lane by lane.
         let shapes = |t| {
@@ -3528,6 +3540,12 @@ impl Env<'_> {
             && (0..n).any(|k| self.local_ref_param(body.item, k, n)))
         .then(|| body.clone());
         let (body, summary, relies) = self.own_passes(body, self.run.summaries.is_some())?;
+        if let Some(all) = &self.run.summaries
+            && !lock(&all.cycle).contains_key(&node)
+        {
+            let fields = SCRATCH.with(|s| s.borrow().param_fields());
+            lock(&all.fields).insert(node, fields);
+        }
         let relies = relies | self.forwarded_relies(&body);
         if let (Some(all), Some(mut plain)) = (&self.run.summaries, plain)
             && relies != 0

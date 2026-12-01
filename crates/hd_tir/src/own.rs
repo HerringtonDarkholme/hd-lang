@@ -10,7 +10,8 @@
 //!   materializes before the next stage reads its changed instructions.
 //! - **Insert ownership:** frame/cell analysis and storage planning feed
 //!   insertion's initial read modes, lifetime ends and uniqueness checks.
-//! - **Derive and optimize:** borrowing, moves, capture moves, known-null,
+//! - **Derive and optimize:** moves out of places, which apply their own
+//!   edits first, then borrowing, moves, capture moves, known-null,
 //!   hoisting and arm drops share one edit batch. Self-store narrowing and
 //!   copied-parameter lending then consume the materialized result, each
 //!   applying its own edits when needed.
@@ -19,8 +20,8 @@
 //!   latter three share one splice; stable edit order puts a result's retain
 //!   before its operation cleanup. Normalize anchors and check non-Copy reads.
 //!
-//! There are eleven possible materialization boundaries, including the
-//! optional self-store and copied-parameter rewrites. Empty batches do not
+//! There are twelve possible materialization boundaries, including the
+//! optional place-move, self-store and copied-parameter rewrites. Empty batches do not
 //! rebuild. The main analyses reuse dense instruction/local tables in
 //! [`OwnScratch`]; edits retain stable instruction numbers within a batch.
 //! Frame-use queries analyze an immutable body and discard sparse marks;
@@ -82,6 +83,7 @@ pub use moves::part_hook_guard;
 pub(crate) mod overwrites;
 pub(crate) mod parameter_copy;
 pub(crate) mod parts;
+mod place_moves;
 mod plain;
 pub mod pointer;
 pub mod promote;
@@ -483,6 +485,14 @@ pub trait OwnCx {
     fn call_memory(&self, callee: &Callee) -> CallMemory {
         let _ = callee;
         CallMemory::None
+    }
+    /// The first fields of the referent of `callee`'s reference parameter
+    /// `k` that it or its callees may touch, sorted, into `out`: true when
+    /// a release summary names them ([`OwnScratch::param_fields`]), false
+    /// for any part.
+    fn param_fields(&self, callee: &Callee, k: usize, out: &mut Vec<u32>) -> bool {
+        let _ = (callee, k, out);
+        false
     }
     /// Whether parameter `k` of `n` of `item` is declared `&T` or `&mut T`,
     /// no counted reference: the reads behind it that exclusive mode may
@@ -1029,6 +1039,10 @@ pub fn consumers(b: &Body, topo: &Topology, cx: &dyn OwnCx, out: &mut Vec<u32>) 
     }
 }
 
+/// Per reference parameter, by position, the first fields of its referent
+/// a body and its callees may touch, sorted, or `None` for any part.
+pub type ParamFields = Vec<(u32, Option<Vec<u32>>)>;
+
 /// The tables the passes reuse across bodies: the driver keeps one for
 /// the whole run (`docs/compiler/tir-v2.md`, "Data layout of the passes").
 #[derive(Default)]
@@ -1044,6 +1058,7 @@ pub struct OwnScratch {
     pub(crate) known: known::Tables,
     pub(crate) late: late::Tables,
     pub(crate) moves: moves::Tables,
+    place_moves: place_moves::Tables,
     pub(crate) splice: splice::Tables,
     pub(crate) values: values::Tables,
     /// The copy verifier's findings in the body the passes ran over last.
@@ -1059,6 +1074,14 @@ impl OwnScratch {
     #[must_use]
     pub fn relies(&self) -> u64 {
         self.derive.relies | self.hoist.relies
+    }
+
+    /// Per reference parameter of the body the passes ran over last, by
+    /// position: the first fields of its referent the body and its callees
+    /// may touch, or `None` for any part.
+    #[must_use]
+    pub fn param_fields(&self) -> ParamFields {
+        self.place_moves.param_fields()
     }
 
     /// The copies of a non-copyable value the copy verifier found in the
@@ -1178,12 +1201,25 @@ pub fn run(b: &mut Body, cx: &dyn OwnCx, scratch: &mut OwnScratch) -> Result<(),
     loans::share_counters(b, cx.temporary_owner_name())?;
     insert::run(b, cx, scratch)?;
     scratch.topo.build(b);
+    scratch.splice.clear();
+    if place_moves::run(
+        b,
+        &scratch.topo,
+        cx,
+        &mut scratch.place_moves,
+        &mut scratch.splice,
+    ) {
+        splice::apply(b, &scratch.topo, &mut scratch.splice)?;
+        scratch.splice.remap(&mut scratch.place_moves.empty_stores);
+        scratch.topo.build(b);
+    }
     let (topo, edits) = (&scratch.topo, &mut scratch.splice);
     derive::run(b, topo, cx, &mut scratch.derive);
     derive::apply(b, topo, &scratch.derive, edits);
     moves::run(b, topo, cx, &mut scratch.moves, edits);
     values::capture_moves(b, topo, cx, &mut scratch.values, edits);
     known::run(b, topo, cx, &mut scratch.known, edits);
+    (scratch.known.empty_stores).extend_from_slice(&scratch.place_moves.empty_stores);
     hoist::run(b, topo, cx, &mut scratch.hoist, edits);
     known::place_arm_drops(b, &scratch.known, edits);
     splice::apply(b, topo, edits)?;

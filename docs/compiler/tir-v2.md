@@ -724,8 +724,10 @@ after a `Drop`; full after a `Store`. It joins at the ends of `If` and
    no zeroing.
 
 `own/known.rs` builds rules 1 and 3. Rule 2 is `own/overwrites.rs`: a
-store known to find its place empty gets no `Release`. Rule 4 is not
-built.
+store known to find its place empty gets no `Release`. Rule 4 is built
+only for a place behind a `&mut` parameter (`own/place_moves.rs`,
+[Moves Out Of A Place](ownership.md#moves-out-of-a-place)), whose
+overwriting stores join rule 2's.
 
 A celled local needs no rule: its `Box`, right before the statement that
 declares it in the block holding every use (`own::storage::boxes`), makes

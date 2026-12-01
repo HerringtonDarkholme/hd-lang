@@ -126,7 +126,7 @@ continue building the sources they test.
 ## Moving the stage0 pin
 
 The repository's tools build with the pinned stage0 (`version: vX.Y.Z` for
-`setup-hd` in `.github/workflows/test.yml` and `pages.yml`), so they use only
+`setup-hd` in `.github/workflows/test.yml`, `pages.yml` and `release.yml`), so they use only
 std APIs that release has. When the pin moves to a newer release, move the
 tools to the std APIs that release added, and delete their local stand-ins.
 Check every task against the new SDK, including return types that changed

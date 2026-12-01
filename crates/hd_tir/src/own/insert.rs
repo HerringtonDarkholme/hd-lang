@@ -1274,7 +1274,7 @@ fn graft(b: &mut Body, base: u32, word: u32, end: u32) -> u32 {
 
 /// The `MapEntry` instruction an element step's index is, if any: the
 /// step is a map value's.
-fn entry(b: &Body, ix: u32) -> Option<usize> {
+pub(super) fn entry(b: &Body, ix: u32) -> Option<usize> {
     let e = Ref(ix).as_inst()?.0 as usize;
     (e < b.len()
         && b.tags[e] == Tag::Intrinsic
@@ -1359,7 +1359,7 @@ fn path_lists(b: &Body, t: &mut Tables, word: u32) -> bool {
 
 /// A place of the root and the projections of the place at `word` before
 /// the projection word at `end`: the list an element projection indexes.
-fn prefix(b: &mut Body, word: u32, end: u32) -> u32 {
+pub(super) fn prefix(b: &mut Body, word: u32, end: u32) -> u32 {
     let rec = word + 1;
     let p = b.view(word);
     if let Root::Local(l) = p.root
