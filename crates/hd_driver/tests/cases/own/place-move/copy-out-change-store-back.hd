@@ -1,0 +1,16 @@
+# @dump: tir own wat
+# @build: release
+# A copy out of a list, a field changed, and the copy stored back: the
+# slot is overwritten before it is read again, so the read moves out of
+# it and the store refills it, with no retain or release.
+# expected: a move out of the slot and a store with no release.
+struct Big:
+    a: i64
+    b: i64
+    name: string
+    items: List[string]
+
+fn copy_out(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[i] = c

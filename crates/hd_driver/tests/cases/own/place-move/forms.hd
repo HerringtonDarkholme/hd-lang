@@ -1,13 +1,9 @@
 # @dump: counts
 # @build: release
-# Copy out, change, store back through each container and path
-# (`hd_opt::narrow`): only the changed parts are stored, so an unchanged
-# counted part has no retain or release.
-# expected: `push_items` copies the list it pushes to, which its slot
-# still holds: a move out of the slot would make the push in place.
-# expected: `payload` stores the whole variant: its binding is made in
-# the match's decision block, whose copies the pass does not follow
-# into the arm it jumps to.
+# Copy out, change, store back through each container and path: a
+# place overwritten before it is read again is moved out of, so no
+# counted part has a retain or a release.
+# expected: every form but `local_field`'s moves out of its place.
 struct Big:
     a: i64
     name: string
