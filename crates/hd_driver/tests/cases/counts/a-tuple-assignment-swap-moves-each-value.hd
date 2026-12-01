@@ -1,9 +1,9 @@
 # @dump: own counts wat
 # @build: dev | release
-# expected: `(x, y) = (y, x)` moves each string into the other local, with no
-# count. Two list elements or two fields should move the same way; today each
-# value is copied out (retain) and the overwritten one released, the pair a
-# copy out of a place overwritten before it is read again (#2538).
+# expected: `(x, y) = (y, x)` and the two fields move each string, with no
+# count. Of two list elements only `names[i]` moves: `i` may equal `j`, so the
+# store into `names[i]` may change `names[j]` before its own store, and
+# `names[j]` is copied out (retain) and released when overwritten.
 struct Pair:
     left: string
     right: string

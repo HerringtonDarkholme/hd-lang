@@ -41,6 +41,15 @@
       local.get $names
       i32.load $heap
       local.set $t2
+      local.get $t2
+      call $rt:list_unique
+      local.set $t2
+      local.get $names
+      local.get $t2
+      i32.store $heap
+      local.get $names
+      i32.load $heap
+      local.set $t2
       local.get $i
       local.set $t3
       local.get $t3
@@ -63,17 +72,9 @@
       i32.load $heap offset=20
       local.set $t2
       local.set $t3
-      local.get $t3
-      call $retain
       local.get $names
       i32.load $heap
       local.set $t4
-      local.get $t4
-      call $rt:list_unique
-      local.set $t4
-      local.get $names
-      local.get $t4
-      i32.store $heap
       local.get $i
       local.get $t4
       i32.load $heap offset=4
@@ -88,9 +89,6 @@
       i32.mul
       i32.add
       local.set $i
-      local.get $i
-      i32.load $heap offset=16
-      call $rt:release_ref
       local.get $i
       local.get $t1
       i32.store $heap offset=16
@@ -125,7 +123,7 @@
       i32.store $heap offset=20
     end
   )
-  (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32) (local $t5 i32)
+  (func $swap_fields (param $pair i32) (local $t1 i32) (local $t0 i32) (local $t3 i32) (local $t2 i32) (local $t4 i32)
     ;; 21 |     (pair.left, pair.right) = (pair.right, pair.left)
     block
       local.get $pair
@@ -134,30 +132,24 @@
       i32.load $heap offset=12
       local.set $t0
       local.set $t1
-      local.get $t1
-      call $retain
       local.get $pair
       i32.load $heap
       local.get $pair
       i32.load $heap offset=4
       local.set $t2
       local.set $t3
-      local.get $t3
-      call $retain
       local.get $pair
       i32.load $heap
       local.set $t4
       local.get $pair
       i32.load $heap offset=4
-      local.set $t5
+      local.set $t4
       local.get $pair
       local.get $t1
       i32.store $heap
       local.get $pair
       local.get $t0
       i32.store $heap offset=4
-      local.get $t4
-      call $rt:release_ref
       local.get $pair
       i32.const 8
       i32.add
@@ -167,15 +159,13 @@
       local.set $t0
       local.get $pair
       i32.load $heap offset=4
-      local.set $t1
+      local.set $t0
       local.get $pair
       local.get $t3
       i32.store $heap
       local.get $pair
       local.get $t2
       i32.store $heap offset=4
-      local.get $t0
-      call $rt:release_ref
     end
   )
   (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $x.0 i32) (local $x.1 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
@@ -312,10 +302,16 @@
       local.get $t1
       call $retain
     end
+    local.get $i
+    local.get $names
+    local.get $names
+    i32.load $heap
+    call $rt:list_unique
+    i32.store $heap
     local.get $names
     i32.load $heap
     local.set $t2
-    local.get $i
+    local.tee $t3
     local.get $t2
     i32.load $heap offset=4
     i32.ge_u
@@ -324,7 +320,7 @@
       unreachable
     end
     local.get $t2
-    local.get $i
+    local.get $t3
     i32.const 8
     i32.mul
     i32.add
@@ -333,18 +329,10 @@
     local.get $t2
     i32.load $heap offset=20
     local.set $t2
-    local.tee $t3
-    if
-      local.get $t3
-      call $retain
-    end
+    local.set $t3
     local.get $names
     i32.load $heap
-    call $rt:list_unique
     local.set $t4
-    local.get $names
-    local.get $t4
-    i32.store $heap
     local.get $i
     local.get $t4
     i32.load $heap offset=4
@@ -359,13 +347,6 @@
     i32.mul
     i32.add
     local.tee $i
-    i32.load $heap offset=16
-    local.tee $t4
-    if
-      local.get $t4
-      call $rt:release_ref
-    end
-    local.get $i
     local.get $t1
     i32.store $heap offset=16
     local.get $i
@@ -408,50 +389,28 @@
     local.get $pair
     i32.load $heap offset=12
     local.set $t0
-    local.tee $t1
-    if
-      local.get $t1
-      call $retain
-    end
+    local.set $t1
     local.get $pair
     i32.load $heap
     local.get $pair
     i32.load $heap offset=4
     local.set $t2
-    local.tee $t3
-    if
-      local.get $t3
-      call $retain
-    end
-    local.get $pair
-    i32.load $heap
+    local.set $t3
     local.get $pair
     local.get $t1
     i32.store $heap
     local.get $pair
     local.get $t0
     i32.store $heap offset=4
-    local.tee $t0
-    if
-      local.get $t0
-      call $rt:release_ref
-    end
     local.get $pair
     i32.const 8
     i32.add
     local.tee $pair
-    i32.load $heap
-    local.get $pair
     local.get $t3
     i32.store $heap
     local.get $pair
     local.get $t2
     i32.store $heap offset=4
-    local.tee $pair
-    if
-      local.get $pair
-      call $rt:release_ref
-    end
   )
   (func $swap_locals (param $a.0 i32) (param $a.1 i32) (param $b.0 i32) (param $b.1 i32) (result i32 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     ;; 15 |     x + y

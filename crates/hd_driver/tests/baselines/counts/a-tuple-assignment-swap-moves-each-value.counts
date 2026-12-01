@@ -2,10 +2,10 @@
 == @build: dev
 # @dump: own counts wat
 # @build: dev | release
-# expected: `(x, y) = (y, x)` moves each string into the other local, with no
-# count. Two list elements or two fields should move the same way; today each
-# value is copied out (retain) and the overwritten one released, the pair a
-# copy out of a place overwritten before it is read again (#2538).
+# expected: `(x, y) = (y, x)` and the two fields move each string, with no
+# count. Of two list elements only `names[i]` moves: `i` may equal `j`, so the
+# store into `names[i]` may change `names[j]` before its own store, and
+# `names[j]` is copied out (retain) and released when overwritten.
 struct Pair:
     left: string
     right: string
@@ -25,25 +25,18 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
->   retain string (stored)
 >   unique List[string] (may be shared)
->   release string (overwritten)
 >   release string (overwritten)
 
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)
-> app/main/swap_fields
->   retain string (stored)
->   retain string (stored)
->   release counted reference (overwritten)
->   release counted reference (overwritten)
 == @build: release
 # @dump: own counts wat
 # @build: dev | release
-# expected: `(x, y) = (y, x)` moves each string into the other local, with no
-# count. Two list elements or two fields should move the same way; today each
-# value is copied out (retain) and the overwritten one released, the pair a
-# copy out of a place overwritten before it is read again (#2538).
+# expected: `(x, y) = (y, x)` and the two fields move each string, with no
+# count. Of two list elements only `names[i]` moves: `i` may equal `j`, so the
+# store into `names[i]` may change `names[j]` before its own store, and
+# `names[j]` is copied out (retain) and released when overwritten.
 struct Pair:
     left: string
     right: string
@@ -61,15 +54,8 @@ fn swap_elements(names: &mut List[string], i: usize, j: usize) -> void:
     (names[i], names[j]) = (names[j], names[i])
 > app/main/swap_elements
 >   retain string (stored)
->   retain string (stored)
 >   unique List[string] (may be shared)
->   release string (overwritten)
 >   release string (overwritten)
 
 fn swap_fields(pair: &mut Pair) -> void:
     (pair.left, pair.right) = (pair.right, pair.left)
-> app/main/swap_fields
->   retain string (stored)
->   retain string (stored)
->   release counted reference (overwritten)
->   release counted reference (overwritten)
