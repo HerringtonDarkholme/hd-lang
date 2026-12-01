@@ -18,7 +18,7 @@ fn run!(
         range = rest[0]
         rest = rest.slice(1, rest.len())
     if !plan_only && rest.is_empty():
-        eprintln("usage: scripts/lane-gate.sh STEP [CASES] | --plan [A..B] [CASES]")
+        eprintln("usage: bash scripts/hd-tools.sh lane-gate STEP [CASES] | --plan [A..B] [CASES]")
         return .Ok(ExitCode(2))
     name := if plan_only: "STEP" else: rest[0]
     named := rest.get(if plan_only: 0 else: 1).unwrap_or("none")

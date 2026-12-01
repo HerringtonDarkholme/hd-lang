@@ -7,7 +7,7 @@ The tasks require released hd v0.0.7. The lane gate uses its process stdio and p
 From the repository root:
 
 ```sh
-bash scripts/lane-gate.sh --plan origin/main...HEAD none
+bash scripts/hd-tools.sh lane-gate --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh diagnostic-codes --check
 bash scripts/hd-tools.sh spec phase-audit --json
@@ -71,7 +71,7 @@ Count-audit merges JSONL reports with exact u64 counts and rejects overflow.
 Equal totals sort by function, file, line and reason using hd byte order.
 Both behaviors follow the owner decisions on #2467 and #2466.
 
-Lane-gate keeps the existing `scripts/lane-gate.sh STEP [CASES]` entry point.
+Lane-gate runs through `bash scripts/hd-tools.sh lane-gate STEP [CASES]`.
 `--plan [A..B] [CASES]` prints the selected commands without executing them.
 The planner reads Git changes and Cargo metadata once, then follows reverse
 workspace dependencies with an explicit stack. Execution stops at the first
