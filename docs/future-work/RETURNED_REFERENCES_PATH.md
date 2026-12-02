@@ -5,7 +5,9 @@
 [spec chapter 13](../../spec/lang/13-values-and-references.md); the
 checker's side is [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver).
 This record keeps the stage map and the parts that are accepted but not
-built (#1357). The full study, with stage 1's rules, the per-slice log
+built. They are parked: view types closed with #1357 (owner, 2026-11-11:
+"park"), reopening when the owner asks or real hd code hits the borrow
+conflict; phantom markers reopen as stated below. The full study, with stage 1's rules, the per-slice log
 and the prior art, is in git history at 7ccbb4ea8,
 `docs/future-work/RETURNED_REFERENCES_PATH.md`.
 
@@ -88,9 +90,8 @@ Slice 9c applied by #1127 (`ref.result.path.counted`): a path may cross a `*mut`
 
 - **View types for `&mut` parameters** (Rust's view types,
   `fn bump(&mut self.count)`): stage 9's paths on a `&mut` parameter, so
-  a caller locks only the named fields across the call. Not now (owner,
-  2026-10-31); #1357 asks the owner to schedule or close it, with copies
-  through `&mut`.
+  a caller locks only the named fields across the call. Parked (owner,
+  2026-11-11; #1357 closed): priced at 900 to 1,500 checker lines.
 - **Phantom markers** (slice 6i, `Phantom[T]`, Rust's `PhantomData`): not
   now (owner, 2026-10-30). hd has no implicit destructor, its cleanup is
   explicit and LIFO, and variance is declared, so drop checking has

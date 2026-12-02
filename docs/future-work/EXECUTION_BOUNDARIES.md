@@ -4,8 +4,9 @@ Status: accepted by the owner 2026-11-21 (proposed 2026-11-02); domain: language
 crossings) and std. The language rules are in the specification (stage 0 of #2288):
 [Execution Domains](../../spec/lang/10-modules.md#execution-domains),
 [Crossing Closures](../../spec/lang/07-functions.md#crossing-closures) and
-[Frozen Loans](../../spec/lang/13-values-and-references.md#frozen-loans). The compiler does not
-implement them yet; [EXECUTION_BOUNDARIES_PLAN.md](EXECUTION_BOUNDARIES_PLAN.md) stages the work.
+[Frozen Loans](../../spec/lang/13-values-and-references.md#frozen-loans). The compiler work is
+[EXECUTION_BOUNDARIES_PLAN.md](EXECUTION_BOUNDARIES_PLAN.md): stages 0 to 5 are built and stage 6 is
+part built; `Mutex[T]` waits on the owner (2026-11-24).
 
 - [1. Context And Goal](#1-context-and-goal)
 - [2. Eight Programs That Cross](#2-eight-programs-that-cross)

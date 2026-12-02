@@ -926,13 +926,15 @@ fn integer(s: *mut Shrinker, at: usize) -> bool:
 # above it. A signed node's keys alternate above and below the simplest (1
 # is one above, 2 one below); an unsigned node's key is its distance
 # (r-std-testing.choices.node-key). Past the nearer bound the keys run on
-# one side, so a distance there is approximate, and the run decides.
+# one side, so a distance there is approximate, and the run decides. Keys
+# are unsigned: the whole `i64` range's last key, 2^64 - 1, is distance
+# 2^63, and no step here overflows.
 fn distance(s: *mut Shrinker, at: usize) -> u64:
     key := u64(s.best.draws[at])
-    if s.best.kinds[at] == 257: (key + 1) / 2 else: key
+    if s.best.kinds[at] == 257: key / 2 + key % 2 else: key
 
 fn above(s: *mut Shrinker, at: usize) -> bool:
-    s.best.kinds[at] != 257 || s.best.draws[at] % 2 == 1
+    s.best.kinds[at] != 257 || u64(s.best.draws[at]) % 2 == 1
 
 # The key of node `at`'s value at distance `d`, on the side `up`.
 fn key_at(s: *mut Shrinker, at: usize, d: u64, up: bool) -> i64:
@@ -941,7 +943,8 @@ fn key_at(s: *mut Shrinker, at: usize, d: u64, up: bool) -> i64:
     if up: i64(2 * d - 1) else: i64(2 * d)
 
 # Hegel's `try_at_distance` (integers.rs:294): key `at` at distance `d`
-# above the simplest, then, if that is rejected, below it.
+# above the simplest, then, if that is rejected, below it. Past 2^63 - 1
+# only the last key is left, which is never simpler.
 fn at_distance(s: *mut Shrinker, at: usize, d: u64) -> List[i64]?:
     if !integer(s, at) || d > 0x7fffffffffffffff:
         return .None
@@ -953,9 +956,10 @@ fn at_distance(s: *mut Shrinker, at: usize, d: u64) -> List[i64]?:
         s.w.alt = other
     .Some(c)
 
-# A key one value nearer its node's simplest.
+# A key one value nearer its node's simplest, on the same side.
 fn lower(kind: i64, key: i64) -> i64:
-    if kind == 257 && key > 2: key - 2 else: key - 1
+    k := u64(key)
+    i64(if kind == 257 && k > 2: k - 2 else: k - 1)
 
 fn bits(d: u64) -> u64:
     let mut n: u64 = 0
@@ -1321,7 +1325,7 @@ fn lower_integers_together(s: *mut Shrinker, ok: bool) -> List[i64]?:
     .None
 
 # Hegel's `sort_values` (sequence.rs:19): the keys of signed integer nodes,
-# then those of unsigned ones, sorted at once; when that is rejected, by
+# then those of unsigned ones, sorted at once as unsigned keys; when that is rejected, by
 # adjacent swaps, each kept while it holds. `j` is the kind, `i` the
 # position being inserted and `k` where it is now, both among `list`, the
 # kind's positions.
@@ -1331,11 +1335,11 @@ fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
         b := s.best.draws
         if s.w.phase == 0:
             s.w.list = []
-            let mut keys: List[i64] = []
+            let mut keys: List[u64] = []
             for at in 0..b.len():
                 if s.best.kinds[at] == kind:
                     s.w.list.push(i64(at))
-                    keys.push(b[at])
+                    keys.push(u64(b[at]))
             s.w.phase = 3
             s.w.i = 1
             s.w.k = 1
@@ -1344,7 +1348,7 @@ fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
             if sorted != keys:
                 let mut c = b
                 for x in 0..keys.len():
-                    c[usize(s.w.list[x])] = sorted[x]
+                    c[usize(s.w.list[x])] = i64(sorted[x])
                 s.w.phase = 2
                 return .Some(c)
         else if s.w.phase == 2:
@@ -1846,6 +1850,10 @@ tests:
                 words.push(if e == -1: 7 else: 8)
             else:
                 words.push(if e == -3: 260 else: 4)
+        framed(status, words)
+
+    # A draw buffer of format 1 holding `status` and the entry words `words`.
+    fn framed(status: u64, words: List[u64]) -> List[u8]:
         let mut b: List[u8] = []
         for w32 in [1, status, u64(words.len() * 8), 4096]:
             for shift in [0, 8, 16, 24]:
@@ -2201,6 +2209,74 @@ tests:
         let s = session([5, 3])
         assert_equal(lower_integers_together(s, false), .Some([4, 2]))
         assert_equal(lower_integers_together(s, false), .None)
+
+    # The value of key `k` of a signed node over the whole `i64` range
+    # (r-std-testing.choices.node-key): 0, 1, -1, 2, -2, and so on, and
+    # last, key 2^64 - 1, `i64::MIN`, which the cast wraps to.
+    fn whole(k: i64) -> i64:
+        if u64(k) % 2 == 1: i64(u64(k) / 2 + 1) else: -i64(u64(k) / 2)
+
+    # #2565: a pair at the ends of `i64`, as the whole-range draws of
+    # `c.int` give them, shrinks to the least pair by key order. `(a, b)`
+    # splits `a` into `b` equal shares, which fail to add up to `a`; a
+    # division by zero, `i64::MIN / -1` and too many shares fail at other
+    # origins.
+    it("shrinks a signed pair from i64::MIN and i64::MAX to the least pair"):
+        # A guided replay's missing key takes the simplest, 0.
+        fn pair(keys: List[i64]) -> CaseRecord:
+            let mut words: List[u64] = []
+            for x in 0..2:
+                k := if x < keys.len(): keys[x] else: 0
+                words.extend([257, u64(k), u64(whole(k))])
+            a := i64(words[2])
+            b := i64(words[5])
+            site := if b == 0 || b == -1 && a == -9223372036854775807 - 1 || b > 1000000:
+                20
+            else if a / b * (if b > 0: b else: 0) != a:
+                10
+            else:
+                -1
+            let mut r = rec([], if site < 0: .None else: .Some("assertion-failed"), site, false)
+            r.buffer = .Some(framed(0, words))
+            r.shown = .Some("($a, $b)")
+            r
+        # (i64::MIN, i64::MIN), then (i64::MAX, i64::MIN).
+        for start in [[-1, -1], [-3, -1]]:
+            _ := advance(.Start(spec(1, 500)))
+            let mut best: List[i64] = start
+            let step = advance(.Batched(BatchResult { passed: 0, stopped: .Some(pair(best)) }))
+            while true:
+                match step:
+                    .Run(r) =>
+                        keys := if r.request.mode == 2: best else: r.request.replay
+                        run := pair(keys)
+                        if run.frames == [(1 << 32) | 10]:
+                            best = keys
+                        step = advance(.Ran(run))
+                    .Report(r) =>
+                        assert_equal(r.input, .Some("(1, -1)"))
+                        break
+                    _ => assert(false, reason="out of turn")
+
+    # A session over signed nodes of the whole `i64` range, at `keys`.
+    fn signed_session(keys: List[i64]) -> *mut Shrinker:
+        let s = session([])
+        let mut words: List[u64] = []
+        for k in keys:
+            words.extend([257, u64(k), u64(whole(k))])
+        let mut r = failing([])
+        r.buffer = .Some(framed(0, words))
+        s.best = read(current(), r)
+        s
+
+    it("reads signed keys as unsigned at the ends of i64"):
+        # i64::MAX is key 2^64 - 3, and i64::MIN key 2^64 - 1.
+        let s = signed_session([-3, -1])
+        assert_equal(distance(s, 0), 9223372036854775807)
+        assert_equal(distance(s, 1), 9223372036854775808)
+        assert(above(s, 0))
+        assert_equal(lower(257, -3), -5)
+        assert_equal(sort_values(signed_session([5, -3]), false), .None)
 
     it("sorts integer keys, then swaps adjacent ones"):
         let s = session([3, 1, 2])

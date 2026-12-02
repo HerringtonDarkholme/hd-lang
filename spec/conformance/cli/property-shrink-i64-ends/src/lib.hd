@@ -1,0 +1,26 @@
+use std.contract.ensure
+use std.testing.{Choices, it_prop_with}
+
+# #2565's bill split, with its shares counted instead of listed, so no
+# case runs out of heap.
+fn split(cents: i64, people: i64) -> i64:
+    share := cents / people
+    count := if people > 0: people else: 0
+    ensure("the shares add up to the bill"):
+        share * count == cents
+    share
+
+# Any two `i64` values: each draw's range is the whole type, so its keys
+# reach 2^64 - 1, the key of `i64::MIN`.
+fn pair(c: &mut Choices) -> (i64, i64):
+    a := c.int(-9223372036854775807 - 1..=9223372036854775807)
+    b := c.int(-9223372036854775807 - 1..=9223372036854775807)
+    (a, b)
+
+# One property per seed, so no run replays another's saved failure.
+tests:
+    it_prop_with("seed-1", gen=pair, prop=fn!(input: (i64, i64)): _ := split(input._0, input._1))
+    it_prop_with("seed-2", gen=pair, prop=fn!(input: (i64, i64)): _ := split(input._0, input._1))
+    it_prop_with("seed-3", gen=pair, prop=fn!(input: (i64, i64)): _ := split(input._0, input._1))
+    it_prop_with("seed-4", gen=pair, prop=fn!(input: (i64, i64)): _ := split(input._0, input._1))
+    it_prop_with("seed-5", gen=pair, prop=fn!(input: (i64, i64)): _ := split(input._0, input._1))
