@@ -111,11 +111,22 @@ struct Origin:
 fn same(a: Origin, b: Origin) -> bool:
     a.category == b.category && a.site == b.site && a.caller == b.caller
 
+# A span of a run's record (`std-testing.runner.buffer`): its keys
+# `start..end`, its label, its parent's index or -1, and whether the case
+# was discarded inside it.
+struct Span:
+    start: usize
+    end: usize
+    label: i64
+    parent: i64
+    discarded: bool
+
 # One run, read: its request, its outcome (`std-testing.prop.outcome`: 0
 # passed, 1 discarded, 2 past the draw limit, 3 an invalid replay, 4
 # failed, 5 ended with no case to run), whether its replay was valid, its
-# origin, its node keys and its nodes (entry tag and value bits each), as
-# an exact replay reads them, and what its report shows.
+# origin, its node keys with each one's entry tag, its spans over those
+# keys, its nodes (entry tag and value bits each), as an exact replay reads
+# them, and what its report shows.
 struct Run:
     request: CaseRequest?
     outcome: i32
@@ -123,6 +134,8 @@ struct Run:
     origin: Origin
     available: bool
     draws: List[i64]
+    kinds: List[i64]
+    spans: List[Span]
     nodes: List[i64]
     shown: string?
     panic: string
@@ -182,6 +195,9 @@ fn word32(b: List[u8], at: usize) -> u64:
 fn read(p: *mut Prop, record: CaseRecord) -> Run:
     let mut status: u64 = 0
     let mut draws: List[i64] = []
+    let mut kinds: List[i64] = []
+    let mut spans: List[Span] = []
+    let mut open: List[usize] = []
     let mut nodes: List[i64] = []
     available := record.buffer.is_some()
     match record.buffer:
@@ -213,9 +229,30 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
                 if keys > 0 && w + width <= words.len():
                     for k in 1..(keys + 1):
                         draws.push(words[w + k])
+                        kinds.push(words[w])
                     nodes.push(words[w])
                     nodes.push(words[w + width - 1])
+                else if tag == 3 && w + width <= words.len():
+                    parent := if open.len() > 0: i64(open[open.len() - 1]) else: -1
+                    open.push(spans.len())
+                    spans.push(
+                        Span {
+                            start: draws.len(),
+                            end: draws.len(),
+                            label: words[w + 1],
+                            parent: parent,
+                            discarded: false,
+                        },
+                    )
+                else if tag == 4 && open.len() > 0:
+                    at := open[open.len() - 1]
+                    open.truncate(open.len() - 1)
+                    spans[at].end = draws.len()
+                    spans[at].discarded = words[w] & 256 != 0
                 w = w + width
+            # A span still open at a trap ends with the record.
+            for at in open:
+                spans[at].end = draws.len()
         .None => pass
     let outcome: i32 = 0
     if record.ended:
@@ -236,6 +273,8 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
         origin: origin(p, record),
         available: available,
         draws: draws,
+        kinds: kinds,
+        spans: spans,
         nodes: nodes,
         shown: record.shown,
         panic: panic_text,
@@ -271,17 +310,16 @@ fn origin(p: *mut Prop, record: CaseRecord) -> Origin:
 fn min(a: usize, b: usize) -> usize:
     if a < b: a else: b
 
-# A shrink session (`std-testing.prop.generate-and-shrink`): today's three
-# passes, deletion of blocks of 8, 4, 2 and 1 keys, zeroing of such blocks,
-# and bisection of each key toward 0 among the keys of its parity (which
-# keeps an integer key's sign, Hegel's zigzag index), repeated while a round
-# improves and attempts are left. The engine answers between attempts, so
-# each pass is a resumable state machine: `propose` moves to the next
-# candidate, `judge` takes its outcome. A candidate is kept only when it
-# failed at the target's origin with keys strictly simpler, by shortlex
-# over the unsigned keys. Cost per attempt: one copy of the best keys.
+# A shrink session (`std-testing.prop.generate-and-shrink`), Hegel's
+# shrinker (shrinker/mod.rs) over the best failure's keys: its passes,
+# stepped in rounds while a round improves and attempts are left. The
+# engine answers between attempts, so each pass is a resumable state
+# machine: `w` holds its loop state, and each call of its step gets the
+# verdict on the candidate it proposed last and proposes the next, or ends
+# the step. A candidate is kept only when it failed at the target's origin
+# with keys strictly simpler, by shortlex over the unsigned keys.
 struct Shrinker:
-    best: List[i64]
+    best: Run
     size: i32
     seed: i64
     left: usize
@@ -317,6 +355,14 @@ struct Shrinker:
     last: bool
     round: bool
     candidate: List[i64]
+    # The run of the last candidate judged, which some passes read.
+    seen: Run?
+    # The passes in their order, the one stepping, the improvements when the
+    # round began, and the stepping pass's state.
+    order: List[usize]
+    slot: usize
+    began: usize
+    w: Walk
 
 let mut shrinker: *mut Shrinker? = .None
 
@@ -335,7 +381,7 @@ fn simpler(a: List[i64], b: List[i64]) -> bool:
 
 fn propose(s: *mut Shrinker) -> bool:
     while s.left > 0:
-        n := s.best.len()
+        n := s.best.draws.len()
         if s.stage == 0 || s.stage == 1:
             w := widths()[s.width]
             if s.index + w <= n:
@@ -343,15 +389,15 @@ fn propose(s: *mut Shrinker) -> bool:
                     let mut c: List[i64] = []
                     for at in 0..n:
                         if at < s.index || at >= s.index + w:
-                            c.push(s.best[at])
+                            c.push(s.best.draws[at])
                     s.candidate = c
                     return true
                 let mut nonzero = false
                 for at in s.index..(s.index + w):
-                    if s.best[at] != 0:
+                    if s.best.draws[at] != 0:
                         nonzero = true
                 if nonzero:
-                    let mut c: List[i64] = s.best
+                    let mut c: List[i64] = s.best.draws
                     for at in s.index..(s.index + w):
                         c[at] = 0
                     s.candidate = c
@@ -368,7 +414,7 @@ fn propose(s: *mut Shrinker) -> bool:
             if s.index >= n:
                 s.stage = 3
             else:
-                value := u64(s.best[s.index])
+                value := u64(s.best.draws[s.index])
                 if value <= s.low:
                     s.index = s.index + 1
                     s.low = 0
@@ -379,7 +425,7 @@ fn propose(s: *mut Shrinker) -> bool:
                     if s.last:
                         middle = value - 1
                     s.middle = middle
-                    let mut c: List[i64] = s.best
+                    let mut c: List[i64] = s.best.draws
                     c[s.index] = i64(middle)
                     s.candidate = c
                     return true
@@ -406,18 +452,19 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     if !stopped:
         note(&mut s.asked, digest(s.candidate), r)
         note(&mut s.traces, digest(r.draws), r)
+    s.seen = .Some(r)
     holds := !stopped && r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin)
     let accepted = if stopped:
         s.left = 0
         s.halted = true
         false
-    else if !holds || !simpler(r.draws, s.best):
+    else if !holds || !simpler(r.draws, s.best.draws):
         false
     else if r.reused && !s.strict && !s.confirming && s.left > 0:
         s.confirming = true
         return .None
     else:
-        s.best = r.draws
+        s.best = r
         true
     if s.confirming:
         s.confirming = false
@@ -426,10 +473,16 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     if accepted:
         s.round = true
         s.improvements = s.improvements + 1
-    moved(s, accepted)
     .Some(accepted)
 
-# Moves the passes past the candidate just judged.
+# Stage 2's three passes, as one pass step: moves past the candidate just
+# judged, then proposes the next.
+fn legacy(s: *mut Shrinker, accepted: bool) -> List[i64]?:
+    if s.w.phase == 1:
+        moved(s, accepted)
+    s.w.phase = 1
+    if propose(s): .Some(s.candidate) else: .None
+
 fn moved(s: *mut Shrinker, accepted: bool) -> void:
     if s.stage == 0:
         if !accepted:
@@ -442,6 +495,429 @@ fn moved(s: *mut Shrinker, accepted: bool) -> void:
             s.low = 0
         else:
             s.low = s.middle + 1
+
+# The next candidate to run, and whether there is one. Passes propose; a
+# candidate equal to the best, one that cannot beat it, or one the cache
+# holds is judged here without a run, as Hegel's `consider` does
+# (shrinker/mod.rs:424). A cache hit is no improvement: the best only gets
+# simpler, so a run already judged cannot beat it now. `ok` is the verdict
+# on the last candidate.
+fn next_candidate(s: *mut Shrinker, verdict: bool) -> bool:
+    let mut ok = verdict
+    while s.left > 0:
+        match schedule(s, ok):
+            .Some(c) => s.candidate = c
+            .None => return false
+        s.seen = .None
+        ok = s.candidate == s.best.draws
+        if !ok && below(s.candidate, s.best.draws):
+            match cached(s):
+                .Some(r) =>
+                    s.hits = s.hits + 1
+                    s.seen = .Some(r)
+                .None => return true
+    false
+
+# Whether a candidate may beat the best: Hegel runs one longer than the
+# best unless its first keys alone are above it (shrinker/mod.rs:428).
+fn below(c: List[i64], best: List[i64]) -> bool:
+    !simpler(best, if c.len() > best.len(): c.slice(0, best.len()) else: c)
+
+# The passes in Hegel's order, each stepped to its end, in rounds while a
+# round improves.
+fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
+    let mut ok = verdict
+    while true:
+        match pass_step(s, s.order[s.slot], ok):
+            .Some(c) => return .Some(c)
+            .None => pass
+        ok = false
+        s.w = walk()
+        s.slot = s.slot + 1
+        if s.slot == s.order.len():
+            if s.improvements == s.began:
+                return .None
+            s.began = s.improvements
+            s.slot = 0
+    .None
+
+# One step of pass `id`, numbered as Hegel lists its passes
+# (shrinker/mod.rs:700); 12 is stage 2's three.
+fn pass_step(s: *mut Shrinker, id: usize, ok: bool) -> List[i64]?:
+    match id:
+        0 => remove_discarded(s, ok)
+        1 => delete_spans(s, ok)
+        3 => try_trivial_spans(s, ok)
+        4 => pass_to_descendant(s)
+        5 => reorder_spans(s, ok)
+        _ => legacy(s, ok)
+
+# One step of a pass: its phase, counters, a snapshot of keys, a list the
+# pass keeps, a search, the improvement count it last saw, and the keys a
+# probe at a distance tries next when its first side is rejected.
+struct Walk:
+    phase: i32
+    i: usize
+    j: usize
+    k: usize
+    base: List[i64]
+    list: List[i64]
+    perm: List[i64]
+    trial: List[i64]
+    kept: List[i64]
+    search: Search
+    epoch: usize
+    alt: List[i64]
+
+fn walk() -> Walk:
+    Walk {
+        phase: 0,
+        i: 0,
+        j: 0,
+        k: 0,
+        base: [],
+        list: [],
+        perm: [],
+        trial: [],
+        kept: [],
+        search: finding(),
+        epoch: 0,
+        alt: [],
+    }
+
+# Hegel's two searches (shrinker/search.rs), driven one probe at a time:
+# `FindInteger` (:49) probes 1, 2, 3, 4, then doubles from 5 and bisects
+# back, for the largest value whose probe holds, kept in `lo` once done;
+# `BinSearchDown` (:129) probes `lo`, then bisects `lo..hi` for the
+# smallest value that holds, assuming `hi` does. Stages: 0 linear (find)
+# or the probe of `lo` (down), 1 growing, 2 narrowing, 3 done.
+struct Search:
+    find: bool
+    stage: i32
+    lo: u64
+    hi: u64
+
+fn finding() -> Search:
+    Search { find: true, stage: 0, lo: 1, hi: 0 }
+
+fn down(lo: u64, hi: u64) -> Search:
+    Search { find: false, stage: if lo < hi: 0 else: 3, lo: lo, hi: hi }
+
+fn probe(q: Search) -> u64?:
+    if q.stage == 3:
+        return .None
+    if q.stage == 0:
+        return .Some(q.lo)
+    if q.stage == 1:
+        return .Some(q.hi)
+    .Some(q.lo + (q.hi - q.lo) / 2)
+
+fn record(q: Search, ok: bool) -> Search:
+    let mut r = q
+    if q.find && q.stage == 0:
+        if !ok:
+            r.lo = q.lo - 1
+            r.stage = 3
+        else if q.lo < 4:
+            r.lo = q.lo + 1
+        else:
+            r = Search { find: true, stage: 1, lo: 4, hi: 5 }
+        return r
+    if q.find && q.stage == 1 && ok:
+        if q.hi > 0x7fffffffffffffff:
+            r.lo = q.hi
+            r.stage = 3
+        else:
+            r.lo = q.hi
+            r.hi = q.hi * 2
+        return r
+    if q.stage == 0 && ok:
+        r.hi = q.lo
+        r.stage = 3
+        return r
+    if q.stage == 2:
+        mid := q.lo + (q.hi - q.lo) / 2
+        if ok == q.find:
+            r.lo = mid
+        else:
+            r.hi = mid
+    r.stage = if r.lo + 1 < r.hi: 2 else: 3
+    if r.stage == 3 && q.find:
+        r.hi = r.lo
+    r
+
+# The keys without `start..end`.
+fn cut(keys: List[i64], start: usize, end: usize) -> List[i64]:
+    let mut c = keys.slice(0, start)
+    c.extend(keys.slice(end, keys.len()))
+    c
+
+# Hegel's `remove_discarded` (shrinker/spans.rs:188): deletes every
+# discarded span that does not overlap the one before it, at once, while
+# that improves. Its phase ends at 1 when nothing is left to delete, 2 when
+# a deletion was rejected.
+fn remove_discarded(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 2 && !ok:
+        return .None
+    b := s.best.draws
+    let mut c: List[i64] = []
+    let mut at: usize = 0
+    for sp in s.best.spans:
+        if sp.end > sp.start && sp.discarded && sp.start >= at && sp.end <= b.len():
+            c.extend(b.slice(at, sp.start))
+            at = sp.end
+    if at == 0:
+        s.w.phase = 1
+        return .None
+    c.extend(b.slice(at, b.len()))
+    s.w.phase = 2
+    .Some(c)
+
+# Hegel's `delete_spans` (shrinker/spans.rs:68): deletes each span, then
+# the span widened to the next span's start; a span of one key goes with
+# the spanless key before it (a collection's continue bit) or else widened.
+# A rejected deletion is retried with the key after the enclosing span
+# moved one key down, then up. `i` is the span, `j` its extent, `k` the
+# try: 0 plain, 1 and 2 nudged; `list` holds the extents tried since the
+# last improvement.
+fn delete_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 1:
+        if ok:
+            s.w.i = s.w.i + 1
+            s.w.j = 0
+        s.w.k = if ok: 0 else: s.w.k + 1
+    s.w.phase = 1
+    while s.w.i < s.best.spans.len():
+        if s.improvements != s.w.epoch:
+            s.w.epoch = s.improvements
+            s.w.list = []
+        b := s.best.draws
+        n := b.len()
+        sp := s.best.spans[s.w.i]
+        let mut widened = n
+        let mut after = false
+        for o in s.best.spans:
+            if o.start >= sp.end && o.start < widened:
+                widened = o.start
+            if o.end == sp.start && o.start < sp.start:
+                after = true
+        let mut lo = sp.start
+        let mut hi = if s.w.j == 1: widened else: sp.end
+        let mut extents: usize = 2
+        if sp.end > n:
+            extents = 0
+        else if sp.end - sp.start < 2:
+            extents = 1
+            if sp.start > 0 && !after:
+                lo = sp.start - 1
+            else if widened > sp.end:
+                hi = widened
+            else:
+                extents = 0
+        if s.w.j >= extents || s.w.k > 2:
+            if s.w.j < extents:
+                s.w.j = s.w.j + 1
+            else:
+                s.w.i = s.w.i + 1
+                s.w.j = 0
+            s.w.k = 0
+            continue
+        tried := (i64(lo) << 32) | i64(hi)
+        c := cut(b, lo, hi)
+        if s.w.k == 0:
+            if (lo == 0 && hi == n) || s.w.list.contains(&tried):
+                s.w.k = 3
+                continue
+            s.w.list.push(tried)
+            return .Some(c)
+        match follower(s, s.w.i, hi):
+            .Some(f) =>
+                at := f - (hi - lo)
+                if s.w.k == 2 || c[at] != 0:
+                    let mut nudged = c
+                    nudged[at] = if s.w.k == 1: c[at] - 1 else: c[at] + 1
+                    return .Some(nudged)
+                s.w.k = 2
+            .None => s.w.k = 3
+    .None
+
+# The first key after the innermost span that encloses span `at` and ends
+# after `end`, Hegel's `node_after_enclosing_span` (shrinker/spans.rs:150).
+fn follower(s: *mut Shrinker, at: usize, end: usize) -> usize?:
+    let mut parent = s.best.spans[at].parent
+    while parent >= 0:
+        sp := s.best.spans[usize(parent)]
+        if sp.end > end:
+            return if sp.end < s.best.draws.len(): .Some(sp.end) else: .None
+        parent = sp.parent
+    .None
+
+# Hegel's `try_trivial_spans` (shrinker/spans.rs:225): sets each span's
+# keys to 0; when that is rejected, splices in what the span drew in that
+# run instead.
+fn try_trivial_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 1 && !ok:
+        s.w.phase = 2
+        match s.seen:
+            .Some(r) =>
+                sp := s.best.spans[s.w.i]
+                if s.w.i < r.spans.len() && r.spans[s.w.i].end <= r.draws.len():
+                    got := r.spans[s.w.i]
+                    let mut c = s.best.draws.slice(0, sp.start)
+                    c.extend(r.draws.slice(got.start, got.end))
+                    c.extend(s.best.draws.slice(sp.end, s.best.draws.len()))
+                    return .Some(c)
+            .None => pass
+    if s.w.phase != 0:
+        s.w.i = s.w.i + 1
+    s.w.phase = 1
+    while s.w.i < s.best.spans.len():
+        sp := s.best.spans[s.w.i]
+        let mut c = s.best.draws
+        if sp.end <= c.len():
+            let mut zeroed = false
+            for at in sp.start..sp.end:
+                zeroed = zeroed || c[at] != 0
+                c[at] = 0
+            if zeroed:
+                return .Some(c)
+        s.w.i = s.w.i + 1
+    .None
+
+# Hegel's `pass_to_descendant` (shrinker/spans.rs:289): puts in each
+# span's place a shorter span of the same label inside it. The pairs come
+# from the spans the step started with, four keys' positions each.
+fn pass_to_descendant(s: *mut Shrinker) -> List[i64]?:
+    if s.w.phase == 0:
+        s.w.phase = 1
+        spans := s.best.spans
+        let mut order: List[usize] = []
+        for at in 0..spans.len():
+            order.push(at)
+        order.sort_by_key(fn(at: &usize) -> i64: spans[*at].label)
+        for x in 0..order.len():
+            a := spans[order[x]]
+            for y in (x + 1)..order.len():
+                d := spans[order[y]]
+                if d.label != a.label || d.start >= a.end:
+                    break
+                if d.end > d.start && d.end - d.start < a.end - a.start:
+                    for v in [a.start, a.end, d.start, d.end]:
+                        s.w.list.push(i64(v))
+    while s.w.i + 4 <= s.w.list.len():
+        q := s.w.list.slice(s.w.i, s.w.i + 4)
+        s.w.i = s.w.i + 4
+        b := s.best.draws
+        if usize(q[1]) <= b.len():
+            let mut c = b.slice(0, usize(q[0]))
+            c.extend(b.slice(usize(q[2]), usize(q[3])))
+            c.extend(b.slice(usize(q[1]), b.len()))
+            return .Some(c)
+    .None
+
+# Hegel's `reorder_spans` (shrinker/spans.rs:348) with the first two
+# phases of `shrink_ordering` (shrinker/ordering.rs:40): the children of
+# one parent with one label are tried sorted by their keys, then, from each
+# child on, a region that `FindInteger` grows is sorted. `list` holds each
+# group as its count and its children's start and end; `j` is the group,
+# `base` the keys it started from, `perm` its children's order, `i` the
+# region's start, `trial` the outstanding order and `kept` the region's
+# best accepted one.
+fn reorder_spans(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 0:
+        # cost: quadratic in the spans, which the draw limit bounds.
+        spans := s.best.spans
+        for at in 0..spans.len():
+            let mut kids: List[i64] = []
+            for o in 0..spans.len():
+                if spans[o].parent == spans[at].parent && spans[o].label == spans[at].label:
+                    if o < at:
+                        break
+                    kids.push(i64(spans[o].start))
+                    kids.push(i64(spans[o].end))
+            if kids.len() > 2:
+                s.w.list.push(i64(kids.len() / 2))
+                s.w.list.extend(kids)
+        s.w.phase = 1
+    while s.w.j < s.w.list.len():
+        count := usize(s.w.list[s.w.j])
+        if s.w.phase == 1:
+            s.w.base = s.best.draws
+            s.w.perm = []
+            for x in 0..count:
+                s.w.perm.push(i64(x))
+            s.w.phase = 5
+            if usize(s.w.list[s.w.j + 2 * count]) <= s.w.base.len():
+                s.w.trial = ordered(s, s.w.perm, 0, count)
+                s.w.phase = 3
+                if s.w.trial != s.w.perm:
+                    s.w.phase = 2
+                    return .Some(arranged(s, s.w.trial))
+        else if s.w.phase == 2:
+            s.w.phase = if ok: 5 else: 3
+        if s.w.phase == 3:
+            s.w.i = 0
+            s.w.k = 0
+            s.w.search = finding()
+            s.w.phase = 4
+        if s.w.phase == 4:
+            if s.w.k == 1 && ok:
+                s.w.kept = s.w.trial
+            if s.w.k == 1:
+                s.w.search = record(s.w.search, ok)
+            s.w.k = 0
+            match probe(s.w.search):
+                .Some(size) =>
+                    end := s.w.i + usize(size)
+                    let mut region = s.w.perm
+                    if end <= count:
+                        region = ordered(s, s.w.perm, s.w.i, end)
+                    if end > count || region == s.w.perm:
+                        s.w.search = record(s.w.search, end <= count)
+                        continue
+                    s.w.trial = region
+                    s.w.k = 1
+                    return .Some(arranged(s, region))
+                .None =>
+                    if s.w.kept.len() > 0:
+                        s.w.perm = s.w.kept
+                        s.w.kept = []
+                    s.w.i = s.w.i + (if s.w.search.lo > 1: usize(s.w.search.lo) else: 1)
+                    s.w.search = finding()
+                    if s.w.i + 1 < count:
+                        continue
+                    s.w.phase = 5
+        s.w.j = s.w.j + 1 + 2 * count
+        s.w.phase = 1
+    .None
+
+# The group's children's keys in `base`, as `ordered` compares them.
+fn child(s: *mut Shrinker, at: i64) -> List[i64]:
+    e := s.w.j + 1 + 2 * usize(at)
+    s.w.base.slice(usize(s.w.list[e]), usize(s.w.list[e + 1]))
+
+# `perm` with `from..to` sorted by its children's keys, stably.
+fn ordered(s: *mut Shrinker, perm: List[i64], from: usize, to: usize) -> List[i64]:
+    let mut out = perm
+    for x in (from + 1)..to:
+        let mut y = x
+        while y > from && simpler(child(s, out[y]), child(s, out[y - 1])):
+            out.swap(y, y - 1)
+            y = y - 1
+    out
+
+# `base` with the group's children in the order `perm`.
+fn arranged(s: *mut Shrinker, perm: List[i64]) -> List[i64]:
+    count := usize(s.w.list[s.w.j])
+    let mut c: List[i64] = []
+    let mut at: usize = 0
+    for x in 0..count:
+        e := s.w.j + 1 + 2 * x
+        c.extend(s.w.base.slice(at, usize(s.w.list[e])))
+        c.extend(child(s, perm[x]))
+        at = usize(s.w.list[e + 1])
+    c.extend(s.w.base.slice(at, s.w.base.len()))
+    c
 
 # The 64-bit FNV-1a digest of keys, eight bytes each, little-endian: the
 # cache's key (exec_cache.rs:46 digests with FNV-1a too). A collision can
@@ -490,13 +966,8 @@ fn attempt(p: *mut Prop, s: *mut Shrinker, judged: bool?) -> EngineStep:
         return run(p, guided(s), true, stopped(p, s))
     if s.halted:
         return report(p, failure(p, s.chain[s.chain.len() - 1], .Some(s)))
-    # A candidate the cache holds is judged without a run: the best only
-    # gets simpler, so a run already judged is no improvement now.
-    while propose(s):
-        if cached(s).is_none():
-            return run(p, guided(s), s.strict, stopped(p, s))
-        s.hits = s.hits + 1
-        moved(s, false)
+    if next_candidate(s, judged == .Some(true)):
+        return run(p, guided(s), s.strict, stopped(p, s))
     if s.improvements > 0:
         p.stage = 4
         s.validating = s.improvements
@@ -840,7 +1311,7 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
         return report(p, failure(p, at, .None))
     let s: *mut Shrinker = box(
         Shrinker {
-            best: t.draws,
+            best: t,
             size: request.size,
             seed: request.seed,
             left: p.shrink,
@@ -862,6 +1333,11 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             last: false,
             round: false,
             candidate: [],
+            seen: .None,
+            order: [0, 1, 3, 4, 5, 12],
+            slot: 0,
+            began: 0,
+            w: walk(),
         },
     )
     shrinker = .Some(s)
@@ -874,11 +1350,26 @@ tests:
 
     # A draw buffer: format 1, `status`, and an unsigned integer node per key.
     fn buffer(status: u64, keys: List[i64]) -> List[u8]:
-        let mut words: List[u64] = []
+        let mut entries: List[i64] = []
         for k in keys:
-            words.push(1)
-            words.push(u64(k))
-            words.push(u64(k))
+            entries.push(k)
+        laid(status, entries)
+
+    # A draw buffer of entries: a key at least 0 is an unsigned integer
+    # node; -1 starts a span labelled 7 and -4 one labelled 8; -2 stops a
+    # span, and -3 stops one the case was discarded in.
+    fn laid(status: u64, entries: List[i64]) -> List[u8]:
+        let mut words: List[u64] = []
+        for e in entries:
+            if e >= 0:
+                words.push(1)
+                words.push(u64(e))
+                words.push(u64(e))
+            else if e == -1 || e == -4:
+                words.push(3)
+                words.push(if e == -1: 7 else: 8)
+            else:
+                words.push(if e == -3: 260 else: 4)
         let mut b: List[u8] = []
         for w32 in [1, status, u64(words.len() * 8), 4096]:
             for shift in [0, 8, 16, 24]:
@@ -1139,6 +1630,61 @@ tests:
                     assert(r.shrink.unwrap_or("").contains(", improvements 0, "))
                     break
                 _ => assert(false, reason="out of turn")
+
+    # A session shrinking a failure that drew `entries`, its first pass
+    # step not yet taken.
+    fn session(entries: List[i64]) -> *mut Shrinker:
+        _ := advance(.Start(spec(1, 100)))
+        let mut r = failing([])
+        r.buffer = .Some(laid(0, entries))
+        _ := batched(0, .Some(r))
+        let s = match shrinker:
+            .Some(s) => s
+            .None => panic("no session")
+        s.w = walk()
+        s
+
+    # Hegel's span passes (shrinker/spans.rs), one candidate each.
+    it("deletes discarded spans at once"):
+        let s = session([-1, 7, -3, 5, -1, 6, -3])
+        assert_equal(s.best.draws, [7, 5, 6])
+        assert_equal(remove_discarded(s, false), .Some([5]))
+        assert_equal(remove_discarded(s, false), .None)
+        assert_equal(s.w.phase, 2)
+
+    it("deletes a span with its continue bit, then nudges the key after it"):
+        # A list of three elements inside a span, then a key after it.
+        let s = session([-4, 1, -1, 9, -2, 1, -1, 4, -2, 0, -2, 3])
+        # The whole list, then the list widened to the end, which is everything.
+        assert_equal(delete_spans(s, false), .Some([3]))
+        # The first element with its bit, then with the key after the list
+        # moved down and up; then the second element with its bit.
+        assert_equal(delete_spans(s, false), .Some([1, 4, 0, 3]))
+        assert_equal(delete_spans(s, false), .Some([1, 4, 0, 2]))
+        assert_equal(delete_spans(s, false), .Some([1, 4, 0, 4]))
+        assert_equal(delete_spans(s, false), .Some([1, 9, 0, 3]))
+
+    it("zeroes a span, then splices in what the span drew"):
+        let s = session([1, -1, 9, 8, -2, 5])
+        assert_equal(try_trivial_spans(s, false), .Some([1, 0, 0, 5]))
+        let mut r = failing([])
+        r.buffer = .Some(laid(0, [1, -1, 2, -2, 5]))
+        s.seen = .Some(read(current(), r))
+        assert_equal(try_trivial_spans(s, false), .Some([1, 2, 5]))
+        assert_equal(try_trivial_spans(s, false), .None)
+
+    it("puts a shorter span of the same label in a span's place"):
+        let s = session([-1, 4, -1, 6, -2, 9, -2, 3])
+        assert_equal(pass_to_descendant(s), .Some([6, 3]))
+        assert_equal(pass_to_descendant(s), .None)
+
+    it("sorts sibling spans of one label, then regions of them"):
+        let s = session([1, -1, 9, -2, 1, -1, 2, -2, 1, -1, 5, -2, 0])
+        assert_equal(reorder_spans(s, false), .Some([1, 2, 1, 5, 1, 9, 0]))
+        # Rejected: a region of the first two children, sorted; then the
+        # region from the second child is sorted already.
+        assert_equal(reorder_spans(s, false), .Some([1, 2, 1, 9, 1, 5, 0]))
+        assert_equal(reorder_spans(s, false), .None)
 
     # r-std-testing.prop.validate: a final improvement that does not fail
     # again walks back to the failure shrinking started from.
