@@ -16,6 +16,7 @@ fn metrics_fixtures_check_with_this_hd() {
         .env("HD", std::env::var_os("HD").unwrap_or_else(|| "hd".into()))
         .current_dir(&repo)
         .env_remove("HD_ENGINE")
+        .env_remove("HD_STD")
         .output()
         .expect("released hd runs the check-metrics-fixtures task");
     let report = format!(
