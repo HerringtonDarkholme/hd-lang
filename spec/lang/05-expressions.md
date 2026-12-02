@@ -1998,18 +1998,20 @@ pub trait Neg:
 11. r[expr.op.no-use] The call needs no `use` of the trait.
 12. r[expr.op.left-dispatch] The left operand's type selects the implementation. Its instantiations of the trait are the candidates, and [Instantiations Of One Generic Trait](09-traits.md#instantiations-of-one-generic-trait) chooses among them by the right operand.
 13. r[expr.op.left-dispatch.example] So `price * 3` checks `3` against `i64` in `Mul[i64]`.
-14. r[expr.op.left-dispatch.exact-function] A left operand of function type selects implementations by its own type. [Row subsumption](11-requirements-and-suspension.md#row-subsumption) does not apply, so an implementation for a function type with a wider row does not fit. Error: `type-mismatch`.
-15. r[expr.op.left-dispatch.exact-function.message] That error's message should suggest a binding typed with the implementation's function type, as in `let handler: fn(i32) -> i32 $ Db = get`.
-16. r[expr.op.generic] When an operand's type is a type parameter, the candidates come from its bounds and their supertraits.
-17. r[expr.op.out] The operator's result type is the chosen implementation's `Out`. Implementations are unique per trait instantiation and target, so `a + b` has one type.
-18. r[expr.op.order] The left operand is evaluated, then the right one, and then the method is called.
-19. r[expr.op.left-literal.join] A literal left operand with a non-primitive right operand takes its width by [`types.literal.local.class.meet`](04-type-system.md#r-types.literal.local.class.meet). An implementation alone never names a width, so with only `impl Mul[Money] for i64`, write `i64(3) * price`.
-20. r[expr.op.left-literal.no-fit] With only `impl Mul[i64] for Money`, no width of `3` lets `3 * price` type-check, so it is an error; write `price * 3`. Error: `type-mismatch`.
-23. r[expr.op.no-impl] An operator for which no implementation fits is an error, and its message should name the missing trait. Error: `type-mismatch`.
-24. r[expr.op.newtype] A newtype has only the operators its author implements. It inherits none from its base type, and no derivation supplies an operator trait.
-25. r[expr.op.fixed] Operator traits never change precedence or associativity, and they add no operator symbols.
-26. r[expr.op.not-overloaded] `&&`, `||`, prefix `!`, unary `+`, `**`, `is`, `=`, `:=`, and postfix `?` have no trait and keep their built-in meaning.
-27. r[expr.op.comparison] `==`, `!=`, and the relational operators call `Eq` and `PartialOrd`, as [Equality](#equality) and [Ordering](#ordering) define. `std.ops` declares no comparison trait.
+14. r[expr.op.left-dispatch.right-type] The right operand's own type decides which candidates it applies to, even while that type's arguments are still open. So with `impl Mul for Pair[f32]` and `impl Mul[f32] for Pair[f32]`, `pair * Pair::splat(2.0)` applies only to `Mul[Pair[f32]]`, and `2.0` is an `f32`.
+15. r[expr.op.left-dispatch.right-type.tie] Two candidates whose `Rhs` is the same type with other arguments, such as `Mul[Scale[i64]]` and `Mul[Scale[f64]]`, leave the type of `gain * Scale::empty()`'s right operand unknown. Error: `cannot-infer-type`.
+16. r[expr.op.left-dispatch.exact-function] A left operand of function type selects implementations by its own type. [Row subsumption](11-requirements-and-suspension.md#row-subsumption) does not apply, so an implementation for a function type with a wider row does not fit. Error: `type-mismatch`.
+17. r[expr.op.left-dispatch.exact-function.message] That error's message should suggest a binding typed with the implementation's function type, as in `let handler: fn(i32) -> i32 $ Db = get`.
+18. r[expr.op.generic] When an operand's type is a type parameter, the candidates come from its bounds and their supertraits.
+19. r[expr.op.out] The operator's result type is the chosen implementation's `Out`. Implementations are unique per trait instantiation and target, so `a + b` has one type.
+20. r[expr.op.order] The left operand is evaluated, then the right one, and then the method is called.
+21. r[expr.op.left-literal.join] A literal left operand with a non-primitive right operand takes its width by [`types.literal.local.class.meet`](04-type-system.md#r-types.literal.local.class.meet). An implementation alone never names a width, so with only `impl Mul[Money] for i64`, write `i64(3) * price`.
+22. r[expr.op.left-literal.no-fit] With only `impl Mul[i64] for Money`, no width of `3` lets `3 * price` type-check, so it is an error; write `price * 3`. Error: `type-mismatch`.
+25. r[expr.op.no-impl] An operator for which no implementation fits is an error, and its message should name the missing trait. Error: `type-mismatch`.
+26. r[expr.op.newtype] A newtype has only the operators its author implements. It inherits none from its base type, and no derivation supplies an operator trait.
+27. r[expr.op.fixed] Operator traits never change precedence or associativity, and they add no operator symbols.
+28. r[expr.op.not-overloaded] `&&`, `||`, prefix `!`, unary `+`, `**`, `is`, `=`, `:=`, and postfix `?` have no trait and keep their built-in meaning.
+29. r[expr.op.comparison] `==`, `!=`, and the relational operators call `Eq` and `PartialOrd`, as [Equality](#equality) and [Ordering](#ordering) define. `std.ops` declares no comparison trait.
 
 ```text
 use std.ops.Mul

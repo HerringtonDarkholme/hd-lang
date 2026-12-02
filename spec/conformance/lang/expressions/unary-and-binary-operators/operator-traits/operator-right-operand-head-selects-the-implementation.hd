@@ -1,0 +1,38 @@
+# test: a right operand whose type arguments are still open selects the one implementation its type fits
+# Spec 05 Operator Traits: expr.op.left-dispatch, expr.op.left-dispatch.right-type, trait.resolve.applies.
+# expect-stdout: 3.0 3.0
+# expect-stdout: 6.0
+# expect-stdout: 12
+# expect-stdout: 1.5 6.0
+use std.ops.Mul
+
+struct Pair[T]:
+    a: T
+    b: T
+
+impl[T] Pair[T]:
+    fn splat(value: T) -> Pair[T]:
+        Pair { a: value, b: value }
+
+impl[T < Mul[Out = T]] Mul for Pair[T]:
+    type Out = Pair[T]
+    fn mul(self, rhs: Pair[T]) -> Pair[T]:
+        Pair { a: self.a * rhs.a, b: self.b * rhs.b }
+
+impl[T < Mul[Out = T]] Mul[T] for Pair[T]:
+    type Out = Pair[T]
+    fn mul(self, rhs: T) -> Pair[T]:
+        self * Pair::[T]::splat(rhs)
+
+fn twice[V < Mul[Pair[f32], Out = V] & Mul[f32]](value: V) -> V:
+    value * Pair::splat(2.0)
+
+pub fn main() -> void $ Console:
+    p := Pair::[f32]::splat(1.5)
+    q := p * Pair::splat(2.0)
+    println("${q.a} ${q.b}")
+    println((p * 4.0).a)
+    println((Pair::[i64]::splat(3) * Pair::splat(4)).b)
+    let mut r = p
+    r *= Pair::splat(2.0)
+    println("${p.a} ${twice(r).b}")
