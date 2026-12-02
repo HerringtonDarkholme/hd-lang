@@ -49,7 +49,7 @@ fn link_target(raw: string) -> string:
         match value.find(">"):
             .Some(end) => return value.slice(1, end)
             .None => pass
-    value.split_whitespace().get(0).unwrap_or("")
+    [for split_piece in value.split_whitespace() => split_piece].get(0).unwrap_or("")
 
 fn file!(path: Path) -> bool $ FsRead:
     match stat!(path):
@@ -86,9 +86,9 @@ fn reference!(
         || destination.starts_with("mailto:")
     ):
         return .Ok(.None)
-    parts := destination.split("#")
+    parts := [for split_piece in destination.split("#") => split_piece]
     decoded := decode_component(parts[0]).map_err(fn(error): ToolError.Host("$error"))?
-    target_text := decoded.split("?")[0]
+    target_text := [for split_piece in decoded.split("?") => split_piece][0]
     target := if target_text.is_empty():
         source
     else:
@@ -115,15 +115,15 @@ pub fn check!(specification: Path, cases: Path) -> Result[List[string], ToolErro
     patterns := Patterns::new()?
     let mut cache: Cache = {}
     let mut failures: List[string] = []
-    rows := load!(cases)?.split("\n")
+    rows := [for split_piece in load!(cases)?.split("\n") => split_piece]
     for index in 1..rows.len():
         row := rows[index].strip_suffix("\r").unwrap_or(rows[index])
         if row.is_empty():
             continue
-        fields := row.split("\t")
+        fields := [for split_piece in row.split("\t") => split_piece]
         fixture := fields[0]
         citation := fields.get(3).unwrap_or("")
-        parts := citation.split("#")
+        parts := [for split_piece in citation.split("#") => split_piece]
         target := specification.join(parts[0]).normalize()
         fragment := parts.get(1).unwrap_or("")
         if !file!(target):

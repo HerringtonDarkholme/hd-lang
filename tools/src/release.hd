@@ -175,8 +175,8 @@ pub fn cut!(
             continue
         # Keep the original loose tag filter; a leading-zero version fails validation.
         if (
-            text.split(".").len() != 3
-            || text.split(".").any(fn(part): part.is_empty())
+            [for split_piece in text.split(".") => split_piece].len() != 3
+            || [for split_piece in text.split(".") => split_piece].any(fn(part): part.is_empty())
             || !text.chars().all(fn(c): c == '.' || c.is_ascii_digit())
         ):
             continue

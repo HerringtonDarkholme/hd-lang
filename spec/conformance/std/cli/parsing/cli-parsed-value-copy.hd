@@ -16,4 +16,6 @@ pub fn main() -> void $ Console:
                 "${parsed.flag("verbose")} ${parsed.positionals().len()} ${changed.len()} ${parsed == copied}",
             )
     more := base.arg(Arg { name: "file", kind: .Positional, required: true, help: "input" })
-    println("${base.usage().lines().len()} ${more.usage().lines().len()} ${base is more}")
+    println(
+        "${base.usage().lines().collect::[List[string]]().len()} ${more.usage().lines().collect::[List[string]]().len()} ${base is more}",
+    )

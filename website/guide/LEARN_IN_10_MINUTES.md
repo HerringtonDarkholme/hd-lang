@@ -52,7 +52,7 @@ pub fn main!() -> Result[void, ConsoleError] $ Console + ConsoleInput:
         line := match read_line!()?:
             .Some(text) => text
             .None => break
-        words = words + line.split_whitespace().len()
+        words = words + line.split_whitespace().count()
     $.use(Console).write_sync("words: $words\n")
 ```
 
@@ -352,9 +352,9 @@ are in the [text module](../../spec/std/text.md).
 | `s.len()` | byte count, `usize` |
 | `s.is_empty()` | `bool` |
 | `s.chars()` | an iterator of `char`; `for c in s.chars()` |
-| `s.lines()` | `List[string]`, without line endings |
-| `s.split(",")` | `List[string]`, keeping empty pieces |
-| `s.split_whitespace()` | `List[string]` of the words |
+| `s.lines()` | `Lines`, a lazy iterator without line endings |
+| `s.split(",")` | `Split`, a lazy iterator keeping empty pieces |
+| `s.split_whitespace()` | `SplitWhitespace`, a lazy iterator of words |
 | `s.split_once("=")` | `(string, string)?` around the first match |
 | `s.trim()`, `s.trim_start()`, `s.trim_end()` | `string` |
 | `s.lower()`, `s.upper()` | `string` |

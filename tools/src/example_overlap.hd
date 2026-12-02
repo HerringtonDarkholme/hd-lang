@@ -107,11 +107,11 @@ pub fn check!(specification: Path, index: Path) -> Result[List[string], ToolErro
     let mut failures: List[string] = []
     # cost: each source file is read and scanned once. Each inventory row
     # compares its example's identifiers with the named fixtures' cached sets.
-    for row in text.split("\n").iter().skip(1):
+    for row in [for split_piece in text.split("\n") => split_piece].iter().skip(1):
         line := row.strip_suffix("\r").unwrap_or(row)
         if line.is_empty():
             continue
-        fields := line.split("\t")
+        fields := [for split_piece in line.split("\t") => split_piece]
         name := fields.get(0).unwrap_or("")
         block := fields.get(1).unwrap_or("")
         classification := fields.get(2).unwrap_or("")

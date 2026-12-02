@@ -5,7 +5,7 @@ tests:
 
     it("empty input with a nonempty separator"):
         assert_equal(
-            "".split(","),
+            "".split(",").collect::[List[string]](),
             [""],
             reason="one empty piece, as for any input without the separator",
         )

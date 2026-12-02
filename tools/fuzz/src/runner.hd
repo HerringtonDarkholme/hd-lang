@@ -154,10 +154,13 @@ fn trial!(
 fn panic_kind(output: &ProcessOutput) -> string:
     text := output.stderr + output.stdout
     for marker in ["panic: ", "panicked at ", "internal compiler error: "]:
-        parts := text.split(marker)
+        parts := [for split_piece in text.split(marker) => split_piece]
         if parts.len() > 1:
-            tail := parts[1].split("\n")[0]
-            return if marker == "panic: ": tail.split(":")[0].split(" ")[0] else: tail
+            tail := [for split_piece in parts[1].split("\n") => split_piece][0]
+            if marker == "panic: ":
+                first := [for split_piece in tail.split(":") => split_piece][0]
+                return [for split_piece in first.split(" ") => split_piece][0]
+            return tail
     if output.status == 0: "ok" else: "exit-${output.status}"
 
 # A checked run passed its one case and its count audit reported nothing.
@@ -265,7 +268,7 @@ fn reduce_lines!(
     signature: string,
     stats: *mut Stats,
 ) -> Result[string, RunError] $ FsWrite + Process + Clock:
-    lines := source.split("\n")
+    lines := [for split_piece in source.split("\n") => split_piece]
     let mut removed = [for _ in lines => false]
     plan := LinePlan::new(lines.len())
     let best = source
@@ -494,7 +497,7 @@ pub fn main() -> void: pass
             assert(!reduced.contains("irrelevant"))
             assert(reduced.contains("fn checksum() -> i64: 0i64"))
             assert(reduced.contains("pub fn main()"))
-        assert(stats.reductions <= 4 * source.split("\n").len())
+        assert(stats.reductions <= 4 * [for split_piece in source.split("\n") => split_piece].len())
         assert(!process.received().is_empty())
 
     it("intentional checked overflow compares release to a wrapping reference"):

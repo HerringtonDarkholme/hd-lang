@@ -112,7 +112,9 @@ fn rewrite_options(values: List[string]) -> Result[(bool, List[string], List[str
         at += 1
     if positional.is_empty() || positional.len() > 2:
         return .Err("rewrite needs a base revision and at most one head revision")
-    kinds := fail_on.split(",").filter(fn(kind): !kind.is_empty())
+    kinds := [for split_piece in fail_on.split(",") => split_piece].filter(
+        fn(kind): !kind.is_empty()
+    )
     for kind in kinds:
         if !["lost-codes", "lost-examples", "reused-ids"].contains(&kind):
             return .Err("unknown --fail-on kind $kind")

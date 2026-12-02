@@ -42,9 +42,9 @@ std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/fs/impl MemoryFs.key#0
+std/text/split_searcher#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/path_windows_internal/drive#0
-std/text/impl string.split#0
 std/text/impl StringBuilder.push#0
 std/fs/impl MemoryFs.link_target#0
 std/rt.alloc/unlink#0
@@ -81,6 +81,7 @@ std/text/impl string.slice#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/path/Dialect.structure handle 0#0
+std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
 std/collections.list/impl[T] List[T].slice#0 [u8]
@@ -109,6 +110,7 @@ std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
 std/text/byte_find#0
 std/text/scalar_end#0
+std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
@@ -141,6 +143,8 @@ std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.text.Split]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0
@@ -285,8 +289,8 @@ std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/fs/impl MemoryFs.key#0
+std/text/split_searcher#0
 std/path_windows_internal/drive#0
-std/text/impl string.split#0
 std/text/impl StringBuilder.push#0
 std/fs/impl MemoryFs.link_target#0
 std/rt.alloc/unlink#0
@@ -318,6 +322,7 @@ std/text/impl string.slice#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/path/Dialect.structure handle 0#0
+std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
 std/fs/impl MemoryFs.dir_at#0
 std/text/maximal_suffix#0
 std/collections.list/impl[T] List[T].slice#0 [u8]
@@ -345,6 +350,8 @@ std/path_windows_internal/append_clean#0
 std/text/search_from#0
 std/text/impl StringBuilder.build#0
 std/text/byte_find#0
+std/text/scalar_end#0
+std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
@@ -375,6 +382,8 @@ std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
+std/rt.alloc/release_value#0 [std.text.Split]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0

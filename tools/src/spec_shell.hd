@@ -68,7 +68,7 @@ pub fn headers!(spec: Path, loaded: Map[string, string?]) -> Result[Failure?, To
             .Some(.Some(found)) => found
             _ => load!(file)?
         let mut tree_values: List[string] = []
-        lines := text.split("\n")
+        lines := [for split_piece in text.split("\n") => split_piece]
         for index in 0..lines.len():
             line := lines[index]
             is_header := header.is_match(line)
@@ -105,8 +105,8 @@ pub fn headers!(spec: Path, loaded: Map[string, string?]) -> Result[Failure?, To
                 ),
             )
     for (path, value) in trees.sorted_by_key(fn(pair): pair._0):
-        tier := path.split("/")[0]
-        tree := value.split("/")[0]
+        tier := [for split_piece in path.split("/") => split_piece][0]
+        tree := [for split_piece in value.split("/") => split_piece][0]
         directory := root.join(tier).join("trees")
         metadata := stat!(directory.join(tree)).map_err(fn(error): ToolError.Host("$error"))?
         exists := match metadata:
@@ -124,7 +124,7 @@ pub fn headers!(spec: Path, loaded: Map[string, string?]) -> Result[Failure?, To
 
 fn examples(text: string) -> bool:
     let mut seen: Map[string, bool] = {}
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     # awk accepts an empty input, but otherwise checks every row including
     # blank rows; a single trailing newline is a separator, not another row.
     for index in 0..lines.len():
@@ -134,7 +134,7 @@ fn examples(text: string) -> bool:
             if lines[index] != "specification\tblock\tclassification\tfixture":
                 return false
             continue
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         if fields.len() != 4 || fields.any(fn(field): field.is_empty()):
             return false
         digits := fields[1].to_utf8()
@@ -169,7 +169,7 @@ fn grammar(text: string) -> Result[Failure?, ToolError]:
     .Ok(.None)
 
 fn numbered(path: string) -> bool:
-    parts := path.split("/")
+    parts := [for split_piece in path.split("/") => split_piece]
     if parts.len() != 2:
         return false
     if parts[0] == "std" || parts[0] == "cli":
@@ -217,7 +217,7 @@ pub fn closing!(root: Path) -> Result[Failure?, ToolError] $ FsRead:
     for path in markdown:
         relative := string(path.strip_prefix(spec).unwrap_or(path))
         chapter := numbered(relative)
-        lines := load!(path)?.split("\n")
+        lines := [for split_piece in load!(path)?.split("\n") => split_piece]
         for index in 0..lines.len():
             if labels.is_match(lines[index]):
                 versioned.push(location(path, index, lines[index]))

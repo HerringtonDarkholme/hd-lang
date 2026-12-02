@@ -155,7 +155,7 @@ pub fn add(
         "language"
     blocks := prose_blocks(text, &patterns.prose, true)
     markers := rule_markers(blocks, &patterns.prose).markers
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     let mut stack: List[Heading] = []
     let block_at: usize = 0
     let syntax = false
@@ -179,7 +179,7 @@ pub fn add(
                 intrinsic = context.intrinsic
                 stack.push(context)
             block_at += 1
-        segments := marker.id.split(".")
+        segments := [for split_piece in marker.id.split(".") => split_piece]
         first := segments[0]
         topic := segments.slice(0, if segments.len() < 2: segments.len() else: 2).join(".")
         result.prefixes.add(first)

@@ -17,19 +17,21 @@ pub struct SourceResult:
     pub failures: List[string]
 
 pub fn parse_rows(text: string) -> Result[List[Row], ToolError]:
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     let mut rows: List[Row] = []
     for index in 1..lines.len():
         line := lines[index]
         if line.trim().is_empty():
             continue
-        fields := line.split("\t")
+        fields := [for split_piece in line.split("\t") => split_piece]
         expression := fields.get(4).unwrap_or("-")
         let compiled: Regex? = if expression == "-": .None else: .Some(pattern(expression)?)
         rows.push(
             Row {
                 form: fields.get(0).unwrap_or(""),
-                names: fields.get(1).unwrap_or("").split(" ").filter(fn(name): !name.is_empty()),
+                names: [for split_piece in fields.get(1)
+                    .unwrap_or("")
+                    .split(" ") => split_piece].filter(fn(name): !name.is_empty()),
                 ticket: fields.get(2).unwrap_or("-"),
                 doc_pattern: compiled,
             }
@@ -113,14 +115,14 @@ pub fn check_docs!(
     for document in documents:
         let fenced = false
         let in_code = false
-        lines := document.text.split("\n")
+        lines := [for split_piece in document.text.split("\n") => split_piece]
         for index in 0..lines.len():
             line := lines[index]
             if fence.is_match(line):
                 fenced = !fenced
             if fenced || history.is_match(line):
                 continue
-            parts := line.split("`")
+            parts := [for split_piece in line.split("`") => split_piece]
             prose := [for piece in 0..parts.len() if (piece % 2 == 0) != in_code => parts[
                 piece
             ]].join(" ")
@@ -128,7 +130,7 @@ pub fn check_docs!(
             let mut found: List[string] = []
             parent := Path(document.file).parent().unwrap_or(Path(""))
             for captured in link.captures_all(prose):
-                target := group(captured, 1).split("#")[0]
+                target := [for split_piece in group(captured, 1).split("#") => split_piece][0]
                 if target.is_empty() || scheme.is_match(target):
                     continue
                 reference := parsed_link(target)?

@@ -33,7 +33,7 @@ pub enum ImportError:              # `pub`: the public `main` returns it
 fn parse(text: string) -> Result[List[Order], ImportError]:
     row := Regex::new(r"^ *(?<customer>[^,]*?) *, *(?<item>[^,]*?) *, *(?<cents>[^,]*?) *$").expect("a valid pattern")
     let mut orders: List[Order] = []
-    for (index, line) in text.lines().iter().enumerate():
+    for (index, line) in text.lines().enumerate():
         if index == 0 || line.trim() == "":     # the header, and blank lines
             continue
         match row.decode::[Order](line):        # match, then build an Order from the groups

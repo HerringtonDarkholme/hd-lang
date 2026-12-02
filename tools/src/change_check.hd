@@ -59,7 +59,7 @@ impl Context:
             return .Ok(.None)
         if !self.test_lines.contains_key(file):
             text := self.git!(["show", "${self.head}:$file"])?
-            lines := text.split("\n")
+            lines := [for split_piece in text.split("\n") => split_piece]
             let start: usize? = .None
             for index in 0..lines.len():
                 if lines[index].starts_with("#[cfg(test)]"):
@@ -264,7 +264,8 @@ fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
         )?
         let additions: usize = 0
         for line in stat.split("\n"):
-            additions += line.split("\t")[0].parse::[usize]().unwrap_or(0)
+            additions += [for split_piece in line.split("\t") => split_piece][0].parse::[usize]()
+                .unwrap_or(0)
         if additions == 0:
             continue
         message := stripped.replace_all(context.git!(["log", "-1", "--format=%s%n%b", commit])?, "")
@@ -287,7 +288,9 @@ fn check_fixes!(context: &mut Context) -> Result[void, ToolError] $ Process:
         )?
         if rust_test.is_match(diff) || other_test.is_match(diff):
             continue
-        untested.push("${prefix(commit, 9)} ${prefix(message.split("\n")[0], 100)}")
+        untested.push(
+            "${prefix(commit, 9)} ${prefix([for split_piece in message.split("\n") => split_piece][0], 100)}",
+        )
     context.report(
         "NO TEST FOR A FIX: add a runtime fixture or a test, or name the existing one in a `No-fixture-OK:` trailer",
         untested,
@@ -299,7 +302,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
     for line in text.split("\n"):
         if line.is_empty():
             continue
-        fields := line.split("\t")
+        fields := [for split_piece in line.split("\t") => split_piece]
         changes.push(Change { status: fields[0], path: fields[fields.len() - 1] })
     emitter := pattern(
         r"^crates/(hd_wasm/src|hd_layout/src|hd_tir/src/own|hd_tir/src/inline|hd_opt/src|hd_mono/src)|^lib/std/",
@@ -318,7 +321,7 @@ fn check_price!(context: &mut Context) -> Result[void, ToolError] $ Process:
     index := context.git!(["show", "${context.head}:spec/conformance/cases.tsv"])?
     let mut runtime: Map[string, bool] = {}
     for line in index.split("\n"):
-        cols := line.split("\t")
+        cols := [for split_piece in line.split("\t") => split_piece]
         if cols.get(1) == .Some("runtime"):
             runtime["spec/conformance/${cols[0]}"] = true
     let mut programs: List[string] = []

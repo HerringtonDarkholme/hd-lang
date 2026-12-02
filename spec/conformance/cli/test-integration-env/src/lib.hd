@@ -1,2 +1,2 @@
 pub fn order_count(csv: string) -> usize:
-    csv.lines().len() - 1
+    csv.lines().collect::[List[string]]().len() - 1

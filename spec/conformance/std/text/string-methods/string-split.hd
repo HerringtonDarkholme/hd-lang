@@ -1,7 +1,7 @@
 # test: string split preserves empty pieces and splits an empty separator at Unicode scalars
 
 fn separated() -> i32:
-    pieces := ",a,,β,".split(",")
+    pieces := ",a,,β,".split(",").collect::[List[string]]()
     if (
         pieces.len() == 5
         && pieces[0] == ""
@@ -15,11 +15,11 @@ fn separated() -> i32:
         0
 
 fn scalars() -> i32:
-    pieces := "Aβ🙂".split("")
+    pieces := "Aβ🙂".split("").collect::[List[string]]()
     if pieces.len() == 3 && pieces[0] == "A" && pieces[1] == "β" && pieces[2] == "🙂": 1 else: 0
 
 fn empty_input() -> i32:
-    if "".split("").len() == 0: 1 else: 0
+    if "".split("").collect::[List[string]]().len() == 0: 1 else: 0
 
 tests:
     use std.testing.assert_equal

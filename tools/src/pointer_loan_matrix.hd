@@ -142,7 +142,8 @@ fn acting(cs: Selection, indent: string, data: &Catalog) -> string:
     # ruled out: only actions()'s enumerated legal path/action pairs reach
     # this table; the complete generated matrix is checked for coverage.
     statement := data.actions["$target:${cs.action}"]
-    lines := statement.split("\n").map(fn(line): "$indent$line").join("\n")
+    lines := [for split_piece in statement.split("\n") => split_piece].map(fn(line): "$indent$line")
+        .join("\n")
     marker := if panics(cs): " # panic: borrow-conflict" else: ""
     read := if cs.action == "read": "\n${indent}_ := seen_alias.len()" else: ""
     "$lines$marker\n${indent}junk := churn()$read"
@@ -368,7 +369,9 @@ pub fn directories() -> List[string]:
 
 pub fn index(previous: string, generated: List[Fixture]) -> string:
     # cost: one index pass and one pass over generated rows; no per-row search.
-    kept := previous.split("\n").filter(fn(line): !line.is_empty() && !line.starts_with("$TOPIC/"))
+    kept := [for split_piece in previous.split("\n") => split_piece].filter(
+        fn(line): !line.is_empty() && !line.starts_with("$TOPIC/")
+    )
     [kept..., generated.map(fn(item): item.row)...].join("\n") + "\n"
 
 tests:

@@ -10,7 +10,7 @@ entry points, and the Wasm boundary.
 
 ```hd
 fn demo(text: string) -> List[string]:
-    text.trim().split(" ")   # names resolve through modules
+    text.trim().split(" ").collect()   # names resolve through modules
 ```
 
 ## Package Manifest

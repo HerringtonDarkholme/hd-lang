@@ -3,8 +3,9 @@
 # @build: v8 release
 # Feature: `StringBuilder` and `string.split` (spec/std/text.md, #1364).
 # expected: `build` appends each part into one buffer with no
-# temporary string and no count per part; `fields` makes one string
-# per field and reads each length with no count.
+# temporary string and no count per part; `fields` keeps a lazy cursor
+# rather than a pieces list. Its current owned string? yield is released
+# once per piece; ideally a length-only consumer eliminates those counts.
 use std.text.StringBuilder
 
 fn build(parts: &List[string]) -> string:
@@ -87,64 +88,62 @@ fn build(parts: &List[string]) -> string:
 >   loop %47 keeps [$2] (%11..%48)
 
 fn fields(line: string) -> usize:
-    let mut n = 0
 > app/main/fields
 >   local $0 line: string [param read] value
->     uses $0: entry -> %1 lend last
+>     uses $0: entry -> %3 consume last
 >   local $1 n: usize [read assigned mutated] place
->   local $2 $coll: List[string] [assigned] value
->     uses $2: %4 -> %5 lend, %13 lend
->   local $4 $pos: usize [assigned] place
->   local $5 $end: usize [assigned] value
->     uses $5: %7 -> %10 lend
->   local $6 f: string [read assigned] value
->     uses $6: %27 -> %18 lend last
->   %0 = Store [$1] 0:usize : ()
->   %39 = Intrinsic ParamOwned [0:i32] : bool
->   %40 = Drop [$0] : ()
->   %41 = Block - : ()
->   %42 = If %39 [%41 -] : ()
->   %43 = Release %44 Exit local $0 #2 : ()
->   %44 = Block %38 : usize
+>   local $2 $ref: Split [read assigned captured captured-assigned] place
+>   local $3 $iter: &mut Split [assigned] value
+>     uses $3: %15 -> %16 lend
+>   local $4 f: string [read assigned] value
+>     uses $4: %30 -> %19 lend last
+>   local $7 separator: string [read] value
+>     uses $7: %2 -> %5 consume last
+>   %0 = Retain %45 Entry local $0 #0 : ()
+    let mut n = 0
+>   %1 = Store [$1] 0:usize : ()
+>   %12 = Box #2 #0 : ()
+>   %44 = Drop [$0] : ()
+>   %45 = Block %43 : usize
     for f in line.split(","):
->   %1 = Read borrow [$0] : string
->   %2 = Call std/text/impl string.split[] (%1, ",") : List[string]
->   %3 = Retain %2 Operation operand 0 #0 : ()
->   %4 = Store [$2] %2 : ()
->   %5 = Read borrow [$2] : List[string]
->   %6 = Intrinsic ListLen [%5] : usize
->   %7 = Store [$5] %6 : ()
->   %8 = Store [$4] 0:usize : ()
->   %9 = Read copy [$4] : usize
->   %10 = Read copy [$5] : usize
->   %11 = Prim Lt [%9 %10] : bool
->   %12 = Read copy [$4] : usize
->   %13 = Read borrow [$2 [%12]] : string
->   %14 = Read copy [$4] : usize
->   %15 = Prim Add [%14 1:usize] : usize
->   %16 = Store [$4] %15 : ()
->   %25 = Block - : ()
->   %26 = Read borrow [%13] : string
->   %27 = Store [$6] %26 : ()
->   %29 = Block - : never
->   %30 = Match %13 [%29 %25] : ()
->   %31 = Block - : ()
->   %32 = Break L0 - : never
->   %33 = Block - : ()
->   %34 = If %11 [%31 %33] : ()
->   %35 = Block - : ()
->   %36 = Loop %35 - : ()
->   %37 = Drop [$2] : ()
+>   %2 = Store [$7] "," : ()
+>   %3 = Read move [$0] : string
+>   %4 = Intrinsic Empty [] : ()
+>   %5 = Read move [$7] : string
+>   %6 = Intrinsic Empty [] : ()
+>   %7 = Call std/text/split_searcher[] (%5) : SplitSearcher
+>   %8 = NewStruct [%3 %7 0:usize 0:bool] : Split
+>   %9 = Break L2 %8 : never
+>   %10 = Block - : Split
+>   %11 = Scope %10 [] : Split
+>   %13 = Store [$2] %11 : ()
+>   %14 = Ref mut local frame [$2] : &mut Split
+>   %15 = Store [$3] %14 : ()
+>   %16 = Read borrow [$3] : &mut Split
+>   %17 = Call std/iter/Iterator.next for Split [string] via Impl (%16) : string?
+>   %26 = Block - : ()
+>   %27 = Break L0 - : never
+>   %28 = Block - : ()
+>   %29 = Read borrow [%17 as #1 .0] : string
+>   %30 = Store [$4] %29 : ()
+>   %36 = Block - : never
+>   %37 = Match %17 [%36 %26 %28] : ()
+>   %38 = Drop [%17] : ()
+>   %39 = Block - : ()
+>   %40 = Loop %39 - : ()
+>   %41 = LoanEnd [$3] : ()
+>   %42 = Drop [$2] : ()
         n += f.len()
->   %17 = Read copy [$1] : usize
->   %18 = Read borrow [$6] : string
->   %19 = Call std/core/bytes_len[] (%18) : usize
->   %20 = Break L1 %19 : never
->   %21 = Block - : usize
->   %22 = Scope %21 [] : usize
->   %23 = Prim Add [%17 %22] : usize
->   %24 = Store [$1] %23 : ()
+>   %18 = Read copy [$1] : usize
+>   %19 = Read borrow [$4] : string
+>   %20 = Call std/core/bytes_len[] (%19) : usize
+>   %21 = Break L1 %20 : never
+>   %22 = Block - : usize
+>   %23 = Scope %22 [] : usize
+>   %24 = Prim Add [%18 %23] : usize
+>   %25 = Store [$1] %24 : ()
     n
->   %38 = Read copy [$1] : usize
->   summary kept [] borrows [$0]
->   loop %36 keeps [$2] (%4..%37)
+>   %43 = Read copy [$1] : usize
+>   exit sub 0 drops [$0]
+>   storage sub 0: $2 slot
+>   summary kept [$0]

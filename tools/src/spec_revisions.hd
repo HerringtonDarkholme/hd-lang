@@ -131,7 +131,7 @@ pub fn entries(tree: string) -> List[Entry]:
     for record in tree.split("\0"):
         let .Some(tab) = record.find("\t") else:
             continue
-        header := record.slice(0, tab).split(" ")
+        header := [for split_piece in record.slice(0, tab).split(" ") => split_piece]
         if header.len() == 3 && header[1] == "blob":
             output.push(Entry { hash: header[2], path: record.slice(tab + 1, record.len()) })
     output
@@ -145,7 +145,7 @@ fn canonical(path: string, modern: bool, patterns: &Patterns) -> string?:
         name.starts_with("std/")
         || (modern && (name.starts_with("lang/") || name.starts_with("cli/")))
     ):
-        fields := name.split("/")
+        fields := [for split_piece in name.split("/") => split_piece]
         if fields.len() != 2 || !fields[1].ends_with(".md") || fields[1] == "README.md":
             return .None
         if fields[0] == "lang" && !patterns.language.is_match(fields[1]):
@@ -167,7 +167,7 @@ pub fn batch(text: string) -> Result[Map[string, string], ToolError]:
         let end = at
         while end < text.len() && text[end] != 10:
             end += 1
-        header := text.slice(at, end).split(" ")
+        header := [for split_piece in text.slice(at, end).split(" ") => split_piece]
         if header.len() != 3 || header[1] != "blob":
             return .Err(.Host("invalid git cat-file batch header"))
         size := header[2].parse::[usize]().map_err(fn(error): ToolError.Host("$error"))?
@@ -326,7 +326,10 @@ tests:
                 ],
             )
             assert_equal(requests[1].args, ["-C", "repo", "cat-file", "--batch"])
-            assert_equal(requests[1].stdin.split("\n").len(), count + 1)
+            assert_equal(
+                [for split_piece in requests[1].stdin.split("\n") => split_piece].len(),
+                count + 1,
+            )
 
     it("example error markers retain Unicode whitespace and JS line endings"):
         patterns := Patterns::new().expect("patterns")

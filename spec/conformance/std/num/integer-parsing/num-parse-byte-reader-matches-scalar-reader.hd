@@ -20,7 +20,7 @@ fn old_digit(scalar: string) -> i32?:
         _ => .None
 
 fn old_signed(text: string, low: i64, high: i64) -> Result[i64, ParseNumberError]:
-    scalars := text.split("")
+    scalars := text.split("").collect::[List[string]]()
     if scalars.len() == 0:
         return .Err(ParseNumberError.Empty)
     negative := scalars[0] == "-"
@@ -44,7 +44,7 @@ fn old_signed(text: string, low: i64, high: i64) -> Result[i64, ParseNumberError
     .Ok(value)
 
 fn old_unsigned(text: string, high: u64) -> Result[u64, ParseNumberError]:
-    scalars := text.split("")
+    scalars := text.split("").collect::[List[string]]()
     if scalars.len() == 0:
         return .Err(ParseNumberError.Empty)
     let index: usize = if scalars[0] == "+": 1 else: 0
@@ -102,7 +102,7 @@ fn old_word_error(scalars: List[string], start: usize) -> usize?:
 
 # The old float grammar check: the error, or `.None` when the text is a number.
 fn old_float_error(text: string) -> ParseNumberError?:
-    scalars := text.split("")
+    scalars := text.split("").collect::[List[string]]()
     if scalars.len() == 0:
         return .Some(ParseNumberError.Empty)
     negative := scalars[0] == "-"

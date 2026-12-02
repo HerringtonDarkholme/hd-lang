@@ -179,12 +179,12 @@ tests:
         separator := if raw.is_empty(): "\u{1F600}" else: raw
         expected := split_model(text, separator)
         assert_equal(
-            text.split(separator),
+            text.split(separator).collect::[List[string]](),
             expected,
             reason="split matches the independent byte scan",
         )
         assert_equal(
-            text.split(separator).join(separator),
+            text.split(separator).collect::[List[string]]().join(separator),
             text,
             reason="join restores every separator and empty piece",
         )
@@ -314,7 +314,7 @@ tests:
         ("\u{E9}\u{1F600}", "", ["\u{E9}", "\u{1F600}"]),
     ], body=fn!(row: (string, string, List[string])):
         assert_equal(
-            row._0.split(row._1),
+            row._0.split(row._1).collect::[List[string]](),
             row._2,
             reason="empty pieces and scalar boundaries are explicit",
         )

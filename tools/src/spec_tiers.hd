@@ -103,15 +103,15 @@ fn tsv!(
     name: string,
     header: string,
 ) -> Result[List[List[string]], ToolError] $ FsRead:
-    let mut lines = read!(directory.join(name))?.split("\n")
+    let mut lines = [for split_piece in read!(directory.join(name))?.split("\n") => split_piece]
     if lines.last() == .Some(""):
         _ := lines.pop()
     if lines.get(0) != .Some(header):
         return .Err(ToolError.Host("conformance/$name: header must be $header"))
-    width := header.split("\t").len()
+    width := [for split_piece in header.split("\t") => split_piece].len()
     let mut rows: List[List[string]] = []
     for index in 1..lines.len():
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         if fields.len() != width || fields.any(fn(field): field.trim().is_empty()):
             return .Err(
                 ToolError.Host("conformance/$name:${index + 1}: expected $width non-empty fields"),
@@ -167,7 +167,9 @@ pub fn check!(
         listed.insert(item, index)
         if !patterns.item.is_match(item):
             problems.push("stdlib-items.tsv: $item is not a std path such as std.time.s")
-        exists := stat!(specification.join(chapter.split("#")[0]))
+        exists := stat!(
+            specification.join([for split_piece in chapter.split("#") => split_piece][0]),
+        )
             .map(fn(entry): entry.is_some())
             .unwrap_or(false)
         if !chapter.starts_with("std/") || !exists:
@@ -195,7 +197,12 @@ pub fn check!(
             present := if item.starts_with("std."):
                 source.index.overlap(item).is_some()
             else:
-                patterns.method.is_match(item) && source.methods.contains_key(item.split(".")[1])
+                (
+                    patterns.method.is_match(item)
+                    && source.methods.contains_key(
+                        [for split_piece in item.split(".") => split_piece][1],
+                    )
+                )
             if !present:
                 problems.push(
                     "tier-crossings.tsv: $path no longer uses $item; update or delete its row",

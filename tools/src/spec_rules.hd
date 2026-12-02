@@ -89,7 +89,7 @@ impl ProsePatterns:
 
 ## Scan prose once; detailed callers also retain headings and fenced bodies.
 pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = false) -> List[Block]:
-    lines := text.split("\n")
+    lines := [for split_piece in text.split("\n") => split_piece]
     let mut blocks: List[Block] = []
     let mut open = OpenBlock {}
     let index: usize = 0
@@ -102,7 +102,10 @@ pub fn prose_blocks(text: string, patterns: &ProsePatterns, detailed: bool = fal
                 open.flush(&mut blocks)
                 mark := group(marker, 2)
                 start := index + 1
-                info := group(marker, 3).trim().split_whitespace().get(0).unwrap_or("")
+                info := [for split_piece in group(marker, 3)
+                    .trim()
+                    .split_whitespace() => split_piece].get(0)
+                    .unwrap_or("")
                 let mut body: List[string] = []
                 index += 1
                 while index < lines.len():

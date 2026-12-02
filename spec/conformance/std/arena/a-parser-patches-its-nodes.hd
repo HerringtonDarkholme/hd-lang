@@ -30,7 +30,7 @@ pub fn annotate(e: &mut Expr) -> void:
 pub fn run(source: string) -> string:
     arena := Arena::new()
     let mut at: usize = 0
-    words := source.split(" ")
+    words := source.split(" ").collect::[List[string]]()
     tree := parse(&arena, &words, &mut at)
     annotate(tree)
     tree.ty

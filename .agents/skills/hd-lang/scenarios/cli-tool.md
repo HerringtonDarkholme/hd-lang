@@ -35,7 +35,7 @@ struct Options:
 # The work is a plain function: no row, so it is easy to test.
 fn top_words(text: string, options: &Options) -> List[(string, usize)]:
     source := if options.ignore_case: text.lower() else: text
-    counts(source.split_whitespace()).most_common(options.top)
+    counts(source.split_whitespace().collect::[List[string]]()).most_common(options.top)
 
 pub fn main!() -> ExitCode $ Args + Console + FsRead:
     options := match Options::parse_args():

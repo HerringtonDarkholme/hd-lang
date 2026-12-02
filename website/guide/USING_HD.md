@@ -75,7 +75,7 @@ use std.path.Path
 
 fn count_lines!(path: string) -> usize $ FsRead:
     match read_text!(Path(path)):
-        .Ok(text) => text.lines().len()
+        .Ok(text) => text.lines().count()
         .Err(_) => 0
 
 pub fn main!() -> void $ Console + FsRead:
