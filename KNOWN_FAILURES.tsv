@@ -1,2 +1,1 @@
 path	issue	engine	reason
-cli/property-threaded-shrink	#2554	wasmtime	Wasmtime has no safe view of a shared heap, so the runner cannot read a threaded program's draw buffer and reports its failure unshrunk

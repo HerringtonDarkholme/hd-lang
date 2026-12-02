@@ -1,7 +1,6 @@
 # A property failure in a program that starts threads shrinks like any
 # other: the runner reads the case's draw buffer in the shared heap
-# (std-testing.runner.buffer). Wasmtime gives no safe view of a shared
-# heap, so there the failure is reported unshrunk (#2554).
+# (std-testing.runner.buffer), on every engine.
 run: hd test --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:16: a threaded program shrinks

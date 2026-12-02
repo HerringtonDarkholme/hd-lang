@@ -2,7 +2,7 @@ use std.testing.{assert, Choices, it_prop_with}
 use std.thread.{Scope, scope}
 
 # A program that starts threads has a shared heap, where the case's draw
-# buffer lives (#2554).
+# buffer lives.
 fn doubled(n: i64) -> i64:
     scope(fn(s: &mut Scope) -> i64:
         handle := s.spawn(fn() -> i64: n * 2)
