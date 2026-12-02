@@ -174,7 +174,7 @@ one chapter, `cli/command-line.md`, uses `cli`. The
 [stdlib chapter table](std/README.md#chapters) lists each chapter; a later
 move task adds its file.
 
-`spec/tools/spec-prose.ts` holds the same table for the checks; change both
+`tools/chapter-prefixes.json` holds the same table for the checks; change both
 together.
 
 ### Stability

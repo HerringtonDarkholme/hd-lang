@@ -15,7 +15,7 @@
     "format": "oxfmt --write 'host/**/*.ts' 'spec/**/*.ts' 'bench/**/*.ts' 'scripts/**/*.js' 'scripts/**/*.ts' 'website/*.ts' 'website/src/**/*.ts' 'website/client/**/*.ts' 'website/test/**/*.ts' 'website/assets/**/*.js' 'website/playground/**/*.ts' package.json .oxfmtrc.json .oxlintrc.json",
     "format:check": "oxfmt --check 'host/**/*.ts' 'spec/**/*.ts' 'bench/**/*.ts' 'scripts/**/*.js' 'scripts/**/*.ts' 'website/*.ts' 'website/src/**/*.ts' 'website/client/**/*.ts' 'website/test/**/*.ts' 'website/assets/**/*.js' 'website/playground/**/*.ts' package.json .oxfmtrc.json .oxlintrc.json",
     "lint": "oxlint .",
-    "test": "node --test --experimental-strip-types 'host/*.test.ts' 'bench/metrics/*.test.ts' 'spec/tools/*.test.ts' 'scripts/*.test.ts'",
+    "test": "node --test --experimental-strip-types 'host/*.test.ts' 'bench/metrics/*.test.ts' 'scripts/*.test.ts'",
     "test:all": "pnpm test && pnpm run test:ui",
     "test:ui": "node --test --experimental-strip-types 'website/test/*.test.ts' 'website/playground/test/**/*.test.ts'",
     "fuzz:programs": "bash scripts/hd-tools.sh fuzz-programs",

@@ -1,4 +1,4 @@
-use pkg.doc_files.ToolError
+use pkg.doc_files.{ToolError, chapter_prefixes_path}
 use pkg.prose_inline.{spans, without_code}
 use pkg.removed_forms.preview
 use pkg.spec_rules.{
@@ -245,7 +245,7 @@ fn read!(path: Path) -> Result[string, ToolError] $ FsRead:
 ## Validate markers and error examples; retain the original prose warning text.
 pub fn check!(specification: Path, all: bool = false) -> Result[StyleResult, ToolError] $ FsRead:
     patterns := Patterns::new()?
-    metadata := read!(specification.join("tools/chapter-prefixes.json"))?
+    metadata := read!(chapter_prefixes_path(specification))?
     chapters := decode::[Map[string, string]](metadata)
         .map_err(fn(error): ToolError.Host("$error"))?
     codes := known_codes(
@@ -328,3 +328,15 @@ tests:
             "Hello world CODE",
         )
         assert_equal(plain_emphasis("one * two ** three *** four"), "one * two  three  four")
+
+    it("style registry preserves lint code identities beside loading errors"):
+        patterns := Patterns::new().expect("patterns")
+        codes := known_codes(
+            "| Error | `unknown-manifest-key` |\n| Lint finding (default warning) | `unsigned-comparison-always`, `private-main` |\n",
+            "",
+            &patterns,
+        )
+        assert_equal(
+            codes.keys().collect::[List[string]]().sorted(),
+            ["private-main", "unknown-manifest-key", "unsigned-comparison-always"],
+        )

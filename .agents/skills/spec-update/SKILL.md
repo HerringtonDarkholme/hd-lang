@@ -78,8 +78,7 @@ the spec, and it adds exactly what the decision says, no more.
      `["testing", "Testing"]`;
    - a link from its row in the chapter table of `spec/std/README.md`;
    - for a module not yet in that table, a new row there, a prefix row in
-     `spec/STYLE.md`, and a key in `CHAPTER_PREFIXES` in
-     `spec/tools/spec-prose.ts`.
+     `spec/STYLE.md`, and a key in `tools/chapter-prefixes.json`.
 5. **Update `spec/README.md`.** Add any new diagnostic code to the
    Diagnostics table and remove one the decision withdraws. A diagnostic
    stays in this table even when its rule is stdlib-tier. Add no history:

@@ -1,4 +1,4 @@
-use pkg.doc_files.ToolError
+use pkg.doc_files.{ToolError, chapter_prefixes_path}
 use pkg.spec_rules.{
     Block,
     MarkerScan,
@@ -59,7 +59,7 @@ pub struct Prefixes:
     pub entries: List[(string, string)] = []
 
 pub fn prefixes!(spec: Path) -> Result[Prefixes, ToolError] $ FsRead:
-    parsed := decode::[Json](read_text!(spec.join("tools/chapter-prefixes.json")).unwrap_or("{}"))
+    parsed := decode::[Json](read_text!(chapter_prefixes_path(spec)).unwrap_or("{}"))
         .map_err(fn(error): ToolError.Host("$error"))?
     let .Object(fields) = parsed else:
         return .Err(.Host("chapter-prefixes.json must be an object"))

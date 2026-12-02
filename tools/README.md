@@ -46,13 +46,20 @@ Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
 wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them on pinned stage0 in
 release mode, matching the task launcher.
 
-`generate-bench` writes the existing 10,000-line benchmark package to
-`bench/generated/out/package` by default. An explicit output directory is
-resolved from the launcher's invocation directory. Generation does not compile
-or run the package.
+`generate-bench` creates the existing 10,000-line benchmark package:
+
+```sh
+bash scripts/hd-tools.sh generate-bench # default output: bench/generated/out/package
+```
+
+An explicit output directory is resolved from the launcher's invocation
+directory. Generation does not compile or run the package.
 
 These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
+
+See [Spec Text Tools](spec.md) for the specification task options and examples.
+Chapter prefix metadata lives in `tools/chapter-prefixes.json`.
 
 `gen-std-api` regenerates the skill's existing std module references and index
 from `hd doc`. `--check` leaves those files unchanged. Local `check-spec`

@@ -167,7 +167,7 @@ Owner direction, 2026-09-28 and 2026-09-30.
 Batch agents take rule counts from `pnpm run spec counts`, not from a
 hand-written script. `pnpm run spec audit` reports STYLE.md warnings, and
 `pnpm run spec refs ID` lists every citation of a rule. See
-[spec/tools/README.md](spec/tools/README.md).
+[tools/spec.md](tools/spec.md).
 After a spec pass, a batch agent runs `pnpm run spec rewrite <base>` and
 quotes its `Summary:` line in its report.
 
