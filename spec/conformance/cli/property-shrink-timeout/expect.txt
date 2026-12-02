@@ -1,0 +1,15 @@
+# The first shrink attempt, the simplest price, never ends: it runs past
+# its timeout, which ends shrinking on both hosts, and the property reports
+# and saves the failure it started from (std-testing.prop.shrink-timeout).
+run: hd test --seed 1
+exit: 1
+stdout: PANIC src/lib.hd:11: stops at a hanging attempt
+stdout:     panic: assertion-failed: a large price
+stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     src/lib.hd:15 test "stops at a hanging attempt"
+stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     src/lib.hd:16 test "stops at a hanging attempt"
+stdout:     input: 1000
+stdout:     repro: hd test src/lib.hd --filter "stops at a hanging attempt" --seed 1
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
+file: __regressions__/pkg/stops-at-a-hanging-attempt

@@ -583,23 +583,20 @@ class Case {
 }
 
 // A property's host side (spec/std/testing.md#runner-capabilities): its
-// `shrink` cap and regression file, the case the engine answered last,
-// and a case the host runs itself, a replay or a shrink attempt.
+// regression file, the case the engine answered last, and a case the host
+// runs ahead of it, a replay or a shrink attempt.
 class Property {
-  shrink: number;
   seed: bigint;
   regression: Dynamic;
   // The notice of a regression file in another format, for the record.
   notice: string | null = null;
   engine: EngineSteps;
   queued: Dynamic = null;
-  pending: Dynamic = null;
   retry: Dynamic = null;
 
   // Starts the property in the engine with the caps the first execution
   // reports, its base seed (cli.test.seed) and its saved failure.
   constructor({ c, files, cases, shrink, examples, engine }: DynamicRecord) {
-    this.shrink = shrink;
     this.seed = BigInt(c.seed ?? 0);
     this.engine = engine;
     this.regression = c.regression ?? null;
@@ -627,13 +624,6 @@ class Property {
       const plan = this.retry;
       this.retry = null;
       return plan;
-    }
-    if (this.pending !== null) {
-      // A guided replay of a shrink candidate's keys
-      // (std-testing.runner.case.mode).
-      const { replay, size } = this.pending;
-      this.pending = null;
-      return { example: null, seed: this.seed, size, replay, mode: 1 };
     }
     const plan = this.queued;
     this.queued = null;
@@ -671,113 +661,6 @@ const outcome = (run: Run, result: Dynamic): string => {
   return failed ? "fail" : "pass";
 };
 
-// `a` is simpler than `b`: shorter, or as long and smaller key by key. A
-// key is an unsigned node key that the `i64` exchange carries as its bit
-// pattern.
-const simpler = (left: bigint[], right: bigint[]): boolean => {
-  if (left.length !== right.length) {
-    return left.length < right.length;
-  }
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) {
-      return BigInt.asUintN(64, left[i]!) < BigInt.asUintN(64, right[i]!);
-    }
-  }
-  return false;
-};
-
-// Shrinks a failing case's choice stream (std-testing.prop.generate-and-shrink): deletes
-// blocks of draws, zeroes them, and moves each draw toward 0 by halving
-// the distance, keeping each attempt that still fails with a simpler
-// stream. Each attempt is a run of its own; there are at most `budget`.
-async function tryShrink(state: Dynamic, stream: bigint[]): Promise<boolean> {
-  if (state.left <= 0) {
-    return false;
-  }
-  state.left -= 1;
-  const got = await state.attempt(stream);
-  if (got !== null && simpler(got.run.draws, state.best.run.draws)) {
-    state.best = got;
-    return true;
-  }
-  return false;
-}
-
-async function deleteDraws(state: Dynamic): Promise<void> {
-  for (const k of [8, 4, 2, 1]) {
-    for (let i = 0; i + k <= state.best.run.draws.length && state.left > 0;) {
-      const draws = state.best.run.draws;
-      if (await tryShrink(state, [...draws.slice(0, i), ...draws.slice(i + k)])) {
-        state.improved = true;
-      } else {
-        i += 1;
-      }
-    }
-  }
-}
-
-async function zeroDraws(state: Dynamic): Promise<void> {
-  for (const k of [8, 4, 2, 1]) {
-    for (let i = 0; i + k <= state.best.run.draws.length && state.left > 0; i++) {
-      const draws = state.best.run.draws;
-      if (draws.slice(i, i + k).every((value: bigint) => value === 0n)) {
-        continue;
-      }
-      const candidate = [...draws];
-      candidate.fill(0n, i, i + k);
-      if (await tryShrink(state, candidate)) {
-        state.improved = true;
-      }
-    }
-  }
-}
-
-// Moves each key toward 0 by bisection among the keys of its parity, which
-// keeps an integer key's sign (Hegel's zigzag index), then tries the key
-// just below it once.
-async function reduceDraws(state: Dynamic): Promise<void> {
-  for (let i = 0; i < state.best.run.draws.length && state.left > 0; i++) {
-    let lo = 0n;
-    while (state.left > 0) {
-      const draws = state.best.run.draws;
-      const key = i < draws.length ? BigInt.asUintN(64, draws[i]) : 0n;
-      if (key <= lo) {
-        break;
-      }
-      let mid = lo + (key - lo) / 2n;
-      mid += (mid ^ key) & 1n;
-      const last = mid >= key;
-      if (last) {
-        mid = key - 1n;
-      }
-      const candidate = [...draws];
-      candidate[i] = BigInt.asIntN(64, mid);
-      if (await tryShrink(state, candidate)) {
-        state.improved = true;
-      } else if (last) {
-        break;
-      } else {
-        lo = mid + 1n;
-      }
-    }
-  }
-}
-
-async function shrink(
-  failing: Dynamic,
-  attempt: (stream: bigint[]) => Promise<Dynamic>,
-  budget: number,
-): Promise<Dynamic> {
-  const state = { best: failing, left: budget, attempt, improved: true };
-  while (state.improved && state.left > 0) {
-    state.improved = false;
-    await deleteDraws(state);
-    await zeroDraws(state);
-    await reduceDraws(state);
-  }
-  return state.best;
-}
-
 // Where a property's failure comes from (std-testing.prop.origin): its
 // category, its site, the first raw frame that `classes` (the program's
 // frame classes) does not class hidden, and the site's caller, the next
@@ -805,14 +688,14 @@ const originOf = (record: Dynamic, classes: string): string => {
 async function reproduce(
   current: Dynamic,
   property: Property,
-  again: (pending: Dynamic) => Promise<Dynamic>,
+  again: () => Promise<Dynamic>,
   origin: (got: Dynamic) => string,
 ): Promise<{ replayed: Dynamic; note: string } | { failure: string }> {
   const { run } = current;
   const replay = async (): Promise<Dynamic> => {
     // An exact replay of the nodes the case drew.
     property.retry = { ...run.plan, replay: [...run.nodes], mode: 2 };
-    return again(null);
+    return again();
   };
   const replayed = await replay();
   const input = `input ${run.shown ?? ""} (seed ${run.plan.seed})`;
@@ -838,13 +721,14 @@ async function reproduce(
   return { replayed, note: "" };
 }
 
-// Saves a shrunk failure's nodes at its origin
-// (std-testing.prop.regression-file).
-function saveRegression(runner: Runner, property: Property, failing: Dynamic): void {
-  if (property.regression) {
-    const origin = failing.r.trapped ? (failing.r.panic?.category ?? "failure") : "failure";
-    runner.files.write(property.regression.file, writeRegression(origin, failing.run.nodes));
+// A shrunk failure's regression file and its text, saved at its origin
+// (std-testing.prop.regression-file), or null without one.
+function regressionOf(property: Property, failing: Dynamic): { file: string; text: string } | null {
+  if (!property.regression) {
+    return null;
   }
+  const origin = failing.r.trapped ? (failing.r.panic?.category ?? "failure") : "failure";
+  return { file: property.regression.file, text: writeRegression(origin, failing.run.nodes) };
 }
 
 async function reportPropertyFailure({
@@ -881,20 +765,59 @@ async function reportPropertyFailure({
   const expected =
     c.expectPanic != null && current.r.trapped && current.r.panic?.category === c.expectPanic;
   let failing = current;
+  // The failure's record, as the case reports it.
+  const report = (got: Dynamic): CaseRecord => {
+    const caseResult = { ...got.r, stderr: note + got.r.stderr, us: timing.total };
+    // A generator that trapped shows no input: its drawn prefix.
+    const prefix = `the generator trapped after drawing [${nodeTexts(got.run.nodes).join(", ")}]`;
+    return result(c, caseResult, { input: got.run.shown ?? prefix });
+  };
   if (run.plan && run.plan.example === null && !run.unavailable && !expected) {
-    const size = run.plan.size;
-    // Only a failure at the target's origin counts (std-testing.prop.origin).
-    const attempt = async (stream: bigint[]) => {
-      const got = await again({ replay: stream, size });
-      return got.outcome === "fail" && origin(got) === target ? got : null;
-    };
-    failing = await shrink(current, attempt, p.shrink);
-    saveRegression(runner, p, failing);
+    // The engine runs the shrink session; the host runs each attempt it
+    // names and keeps the best failure it reports
+    // (std-testing.prop.generate-and-shrink). The supervisor holds the
+    // best one, so a timeout that stops this worker still reports it.
+    const best = (got: Dynamic): void =>
+      runner.notify({
+        type: "best",
+        record: p.notice === null ? report(got) : { ...report(got), notice: p.notice },
+        regression: regressionOf(p, got),
+      });
+    best(failing);
+    const { size, seed } = run.plan;
+    let step = p.engine.step({ tag: "Shrink", target: { draws: run.draws, size, seed } });
+    let last: Dynamic = null;
+    for (;;) {
+      if (step.tag !== "Try" && step.tag !== "Shrunk") {
+        throw new Error("the property engine answered out of turn");
+      }
+      if (step.kept) {
+        failing = last;
+        best(failing);
+      }
+      if (step.tag === "Shrunk") {
+        break;
+      }
+      p.retry = step.request;
+      last = await again();
+      // Only a failure at the target's origin counts
+      // (std-testing.prop.origin); a timeout or a run that never started
+      // ends shrinking on both hosts.
+      const timedOut = last.r.trapped && last.r.panic?.category === "time-limit";
+      const outcome =
+        !last.run.plan || timedOut
+          ? { tag: "Stopped" }
+          : last.outcome === "fail" && origin(last) === target
+            ? { tag: "Failed", draws: last.run.draws }
+            : { tag: "Other" };
+      step = p.engine.step({ tag: "Attempt", outcome });
+    }
+    const saved = regressionOf(p, failing);
+    if (saved !== null) {
+      runner.files.write(saved.file, saved.text);
+    }
   }
-  const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
-  // A generator that trapped shows no input: its drawn prefix.
-  const prefix = `the generator trapped after drawing [${nodeTexts(failing.run.nodes).join(", ")}]`;
-  runner.emit(result(c, caseResult, { input: failing.run.shown ?? prefix }));
+  runner.emit(report(failing));
 }
 
 // Runs a property case to its end and reports it in one record.
@@ -977,8 +900,7 @@ async function runPropertyCases({
   const property = ctl.prop;
   let k = 1;
   const timing = { total: firstResult.us };
-  const again = async (pending: Dynamic, reuse = false): Promise<Dynamic> => {
-    property.pending = pending;
+  const again = async (reuse = false): Promise<Dynamic> => {
     const run = new Run();
     const result = await runner.runOnce(c, k++, ctl.hooks(run), reuse);
     timing.total += result.us;
@@ -1015,7 +937,7 @@ async function runPropertyCases({
       break;
     }
     // A case whose body did not run keeps its instance too (Q9).
-    current = await again(null, !current.r.trapped && current.r.status === 0);
+    current = await again(!current.r.trapped && current.r.status === 0);
   }
   runner.emit(result(c, { ...firstResult, status: 0, trapped: false, us: timing.total }));
 }

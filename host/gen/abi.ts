@@ -22,6 +22,11 @@ import {
 } from "../wire.ts";
 
 // Each std type a host method crosses, from its declaration in lib/std.
+export const AttemptOutcome = variants({
+  Failed: { draws: list(signed64) },
+  Other: {},
+  Stopped: {},
+});
 export const JsonError = variants({
   UnexpectedEnd: { position: unsigned },
   UnexpectedCharacter: { position: unsigned },
@@ -111,14 +116,27 @@ export const PropertySpec = data({
   seed: signed64,
   saved: option(list(signed64)),
 });
+export const ShrinkTarget = data({
+  draws: list(signed64),
+  size: signed,
+  seed: signed64,
+});
 export const EngineInput = variants({
   Start: { spec: PropertySpec },
   Outcome: { outcome: CaseOutcome },
+  Shrink: { target: ShrinkTarget },
+  Attempt: { outcome: AttemptOutcome },
+});
+export const ShrinkStats = data({
+  attempts: unsigned,
+  improvements: unsigned,
 });
 export const EngineStep = variants({
   Run: { request: CaseRequest },
   Done: {},
   DiscardLimit: { discarded: unsigned64, cases: unsigned },
+  Try: { request: CaseRequest, kept: boolean },
+  Shrunk: { kept: boolean, stats: ShrinkStats },
 });
 export const EntryKind = variants({
   File: {},

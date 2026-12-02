@@ -119,6 +119,9 @@ export async function supervise(
       // The label of the facts body the run is in, or null: a stop names
       // its facts (annot.fact.eval.panic-runtime).
       let fact: string | null = null;
+      // The best counterexample of the property being shrunk, which a stop
+      // reports instead of the timeout (std-testing.prop.shrink-timeout).
+      let best: Dynamic = null;
       const clear = () => {
         if (timer !== null) {
           clearTimeout(timer);
@@ -144,6 +147,14 @@ export async function supervise(
         worker.terminate();
         stoppedWorkers.push(worker);
         const context = config.cases[at.ci];
+        if (best !== null) {
+          if (best.regression !== null) {
+            nodeFiles.write(best.regression.file, best.regression.text);
+          }
+          writeOut(JSON.stringify(best.record) + "\n");
+          next({ case: at.ci + 1, row: 0, rows: 0 });
+          return;
+        }
         const shown = ms ?? config.timeLimitMs;
         const report = reportIn(fact, ms === null ? PROGRAM_TIME_LIMIT : timeLimitReport(ms));
         const line = {
@@ -178,11 +189,13 @@ export async function supervise(
           // report the same case or row a second time.
           limitAt = null;
           timeout = null;
+          best = null;
           clear();
           writeOut(message.text);
         } else if (message.type === "case") {
           limitAt = null;
           timeout = null;
+          best = null;
           arm();
           at = { ci: message.ci, row: null, rows: null };
         } else if (message.type === "rows") {
@@ -207,6 +220,8 @@ export async function supervise(
           arm();
         } else if (message.type === "fact") {
           fact = message.label;
+        } else if (message.type === "best") {
+          best = message;
         }
       });
       worker.on("error", fail);

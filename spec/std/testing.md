@@ -102,6 +102,7 @@ trait Arbitrary:
 38. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
 39. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
 40. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
+41. r[std-testing.prop.shrink-timeout] A shrink attempt that runs past its time limit ends shrinking, on every host. The property reports and saves the smallest failure that shrinking had kept, or the failure it started from.
 
 ```text
 use std.testing.{Arbitrary, Choices}

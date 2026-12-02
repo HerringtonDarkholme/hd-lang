@@ -13,6 +13,40 @@ use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};
 
 use crate::codec::{Dec, Enc, Handle, Wire};
 
+/// `AttemptOutcome` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    Failed { draws: Vec<i64> },
+    Other,
+    Stopped,
+}
+
+impl Wire for AttemptOutcome {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Failed { draws } => {
+                e.leb(0);
+                draws.enc(e);
+            }
+            Self::Other => {
+                e.leb(1);
+            }
+            Self::Stopped => {
+                e.leb(2);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Failed {
+                draws: Wire::dec(d)?,
+            },
+            1 => Self::Other,
+            _ => Self::Stopped,
+        })
+    }
+}
+
 /// `BodyError` of `lib/std/http.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyError {
@@ -319,6 +353,8 @@ impl Wire for Duration {
 pub enum EngineInput {
     Start { spec: PropertySpec },
     Outcome { outcome: CaseOutcome },
+    Shrink { target: ShrinkTarget },
+    Attempt { outcome: AttemptOutcome },
 }
 
 impl Wire for EngineInput {
@@ -332,14 +368,28 @@ impl Wire for EngineInput {
                 e.leb(1);
                 outcome.enc(e);
             }
+            Self::Shrink { target } => {
+                e.leb(2);
+                target.enc(e);
+            }
+            Self::Attempt { outcome } => {
+                e.leb(3);
+                outcome.enc(e);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(2)? {
+        Ok(match d.tag(4)? {
             0 => Self::Start {
                 spec: Wire::dec(d)?,
             },
-            _ => Self::Outcome {
+            1 => Self::Outcome {
+                outcome: Wire::dec(d)?,
+            },
+            2 => Self::Shrink {
+                target: Wire::dec(d)?,
+            },
+            _ => Self::Attempt {
                 outcome: Wire::dec(d)?,
             },
         })
@@ -352,6 +402,8 @@ pub enum EngineStep {
     Run { request: CaseRequest },
     Done,
     DiscardLimit { discarded: u64, cases: usize },
+    Try { request: CaseRequest, kept: bool },
+    Shrunk { kept: bool, stats: ShrinkStats },
 }
 
 impl Wire for EngineStep {
@@ -369,17 +421,35 @@ impl Wire for EngineStep {
                 discarded.enc(e);
                 cases.enc(e);
             }
+            Self::Try { request, kept } => {
+                e.leb(3);
+                request.enc(e);
+                kept.enc(e);
+            }
+            Self::Shrunk { kept, stats } => {
+                e.leb(4);
+                kept.enc(e);
+                stats.enc(e);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(3)? {
+        Ok(match d.tag(5)? {
             0 => Self::Run {
                 request: Wire::dec(d)?,
             },
             1 => Self::Done,
-            _ => Self::DiscardLimit {
+            2 => Self::DiscardLimit {
                 discarded: Wire::dec(d)?,
                 cases: Wire::dec(d)?,
+            },
+            3 => Self::Try {
+                request: Wire::dec(d)?,
+                kept: Wire::dec(d)?,
+            },
+            _ => Self::Shrunk {
+                kept: Wire::dec(d)?,
+                stats: Wire::dec(d)?,
             },
         })
     }
@@ -1045,6 +1115,49 @@ impl Wire for PropertySpec {
             examples: Wire::dec(d)?,
             seed: Wire::dec(d)?,
             saved: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `ShrinkStats` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShrinkStats {
+    pub attempts: usize,
+    pub improvements: usize,
+}
+
+impl Wire for ShrinkStats {
+    fn enc(&self, e: &mut Enc) {
+        self.attempts.enc(e);
+        self.improvements.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            attempts: Wire::dec(d)?,
+            improvements: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `ShrinkTarget` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShrinkTarget {
+    pub draws: Vec<i64>,
+    pub size: i32,
+    pub seed: i64,
+}
+
+impl Wire for ShrinkTarget {
+    fn enc(&self, e: &mut Enc) {
+        self.draws.enc(e);
+        self.size.enc(e);
+        self.seed.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            draws: Wire::dec(d)?,
+            size: Wire::dec(d)?,
+            seed: Wire::dec(d)?,
         })
     }
 }

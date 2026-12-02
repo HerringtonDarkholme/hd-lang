@@ -4,9 +4,8 @@ use std::rc::Rc;
 use super::case::{BodyResult, CaseRun, TestCase};
 use super::engine::PropertyEngine;
 use super::state::{BodyState, State};
-use crate::abi::{CaseOutcome, CaseRequest, EngineInput, EngineStep};
+use crate::abi::{AttemptOutcome, CaseOutcome, EngineInput, EngineStep, ShrinkTarget};
 use crate::testing::files::save_regression;
-use crate::testing::property;
 
 /// Native adapters retain the store only when `reuse` is true and its
 /// previous body succeeded. Fresh bodies run their module init export.
@@ -309,40 +308,52 @@ fn execute_property(
             if let Some(plan) = plan
                 .filter(|plan| plan.example.is_none() && !failing.draws.unavailable && !expected)
             {
-                let budget = state.lock().property.as_ref().expect("property").shrink;
-                failing = property::shrink(
-                    failing,
-                    budget,
-                    |attempt| &attempt.draws.draws,
-                    |stream| {
-                        // A guided replay of the candidate's keys
-                        // (`std-testing.runner.case.mode`).
-                        state
-                            .lock()
-                            .property
-                            .as_mut()
-                            .expect("property")
-                            .retry(CaseRequest {
-                                example: None,
-                                seed: plan.seed,
-                                size: plan.size,
-                                replay: stream.to_vec(),
-                                mode: 1,
-                            });
-                        let next = body(state, runner, 0, ordinal, false)?;
-                        ordinal += 1;
-                        total = total.saturating_add(next.result.us);
-                        // Only a failure at the target's origin counts
-                        // (`std-testing.prop.origin`).
-                        Ok(if next.draws.plan.is_none() {
-                            property::Trial::Unavailable
-                        } else if next.failed() && origin(&next, &case.frames) == target {
-                            property::Trial::Candidate(next)
-                        } else {
-                            property::Trial::NotFailed
-                        })
+                // The engine runs the shrink session; the host runs each
+                // attempt it names and keeps the best failure it reports
+                // (`std-testing.prop.generate-and-shrink`).
+                let mut step = state.lock().step(EngineInput::Shrink {
+                    target: ShrinkTarget {
+                        draws: failing.draws.draws.clone(),
+                        size: plan.size,
+                        seed: plan.seed,
                     },
-                )?;
+                })?;
+                let mut last = None;
+                loop {
+                    let (kept, request) = match step {
+                        EngineStep::Try { request, kept } => (kept, Some(request)),
+                        EngineStep::Shrunk { kept, .. } => (kept, None),
+                        _ => return Err("the property engine answered out of turn".into()),
+                    };
+                    if kept {
+                        failing = last.take().ok_or("the property engine kept no attempt")?;
+                    }
+                    let Some(request) = request else { break };
+                    state
+                        .lock()
+                        .property
+                        .as_mut()
+                        .expect("property")
+                        .retry(request);
+                    let next = body(state, runner, 0, ordinal, false)?;
+                    ordinal += 1;
+                    total = total.saturating_add(next.result.us);
+                    // Only a failure at the target's origin counts
+                    // (`std-testing.prop.origin`); a timeout or a run that
+                    // never started ends shrinking on both hosts.
+                    let outcome =
+                        if next.draws.plan.is_none() || next.category() == Some("time-limit") {
+                            AttemptOutcome::Stopped
+                        } else if next.failed() && origin(&next, &case.frames) == target {
+                            AttemptOutcome::Failed {
+                                draws: next.draws.draws.clone(),
+                            }
+                        } else {
+                            AttemptOutcome::Other
+                        };
+                    last = Some(next);
+                    step = state.lock().step(EngineInput::Attempt { outcome })?;
+                }
                 if let Some(path) = &case.regression {
                     let origin = failing.category().unwrap_or("failure").to_owned();
                     save_regression(path, &origin, &failing.draws.nodes)?;
@@ -388,6 +399,9 @@ fn execute_property(
                     ..CaseRun::default()
                 });
                 return Ok(());
+            }
+            EngineStep::Try { .. } | EngineStep::Shrunk { .. } => {
+                return Err("the property engine answered out of turn".into());
             }
         }
         current = body(state, runner, 0, ordinal, reuse)?;

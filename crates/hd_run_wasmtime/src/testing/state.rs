@@ -32,10 +32,9 @@ pub(crate) struct BodyState {
     pub(crate) snapshots: Vec<Recorded>,
 }
 
-/// A property's host side: its `shrink` cap, the case the engine answered
-/// last, and a case the host runs itself, a replay or a shrink attempt.
+/// A property's host side: the case the engine answered last, and a case
+/// the host runs ahead of it, a replay or a shrink attempt.
 pub(crate) struct Property {
-    pub(crate) shrink: u32,
     pub(crate) queued: Option<CaseRequest>,
     pending: Option<CaseRequest>,
 }
@@ -184,7 +183,6 @@ impl State {
                 load_regression(state.case.regression.as_deref(), state.files.deadline)?;
             state.notice = notice;
             state.property = Some(Property {
-                shrink,
                 queued: None,
                 pending: None,
             });

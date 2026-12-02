@@ -163,6 +163,11 @@
     ]}
   ],
   "types": {
+    "AttemptOutcome": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
+      { "name": "Failed", "fields": [{ "name": "draws", "type": "List[i64]" }] },
+      { "name": "Other", "fields": [] },
+      { "name": "Stopped", "fields": [] }
+    ] },
     "BodyError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "Used", "fields": [] },
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
@@ -200,12 +205,16 @@
     "Duration": { "kind": "data", "module": "lib/std/time.hd", "generics": [], "fields": [{ "name": "millis", "type": "i64" }] },
     "EngineInput": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
       { "name": "Start", "fields": [{ "name": "spec", "type": "PropertySpec" }] },
-      { "name": "Outcome", "fields": [{ "name": "outcome", "type": "CaseOutcome" }] }
+      { "name": "Outcome", "fields": [{ "name": "outcome", "type": "CaseOutcome" }] },
+      { "name": "Shrink", "fields": [{ "name": "target", "type": "ShrinkTarget" }] },
+      { "name": "Attempt", "fields": [{ "name": "outcome", "type": "AttemptOutcome" }] }
     ] },
     "EngineStep": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
       { "name": "Run", "fields": [{ "name": "request", "type": "CaseRequest" }] },
       { "name": "Done", "fields": [] },
-      { "name": "DiscardLimit", "fields": [{ "name": "discarded", "type": "u64" }, { "name": "cases", "type": "usize" }] }
+      { "name": "DiscardLimit", "fields": [{ "name": "discarded", "type": "u64" }, { "name": "cases", "type": "usize" }] },
+      { "name": "Try", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "kept", "type": "bool" }] },
+      { "name": "Shrunk", "fields": [{ "name": "kept", "type": "bool" }, { "name": "stats", "type": "ShrinkStats" }] }
     ] },
     "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
@@ -287,6 +296,8 @@
     ] },
     "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
     "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "List[i64]?" }] },
+    "ShrinkStats": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "attempts", "type": "usize" }, { "name": "improvements", "type": "usize" }] },
+    "ShrinkTarget": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "draws", "type": "List[i64]" }, { "name": "size", "type": "i32" }, { "name": "seed", "type": "i64" }] },
     "Signal": { "kind": "enum", "module": "lib/std/host.hd", "generics": [], "variants": [
       { "name": "Interrupt", "fields": [] },
       { "name": "Terminate", "fields": [] },

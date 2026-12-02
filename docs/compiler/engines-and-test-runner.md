@@ -310,8 +310,14 @@ grants, arguments, seed, snapshot paths and temporary directory.
 - **A pass keeps the instance** for the next generated case, and so does
   **a discard** (a status in the draw buffer,
   [`std-testing.runner.discard-read`](../../spec/std/testing.md#r-std-testing.runner.discard-read)).
-  **A failure** poisons it, and the runner takes a fresh one. Shrinking
-  runs on the host over the recorded node keys.
+  **A failure** poisons it, and the runner takes a fresh one. The engine
+  runs the shrink session over the recorded node keys (`Shrink`, then one
+  `Try` and its `Attempt` per attempt, three passes written as a
+  resumable state machine); the host runs each attempt fresh, judges its
+  origin, and keeps the best failure the engine reports. A timed-out
+  attempt ends the session on both hosts; on Node the supervisor holds
+  the best failure, so a stop reports and saves it
+  ([`std-testing.prop.shrink-timeout`](../../spec/std/testing.md#r-std-testing.prop.shrink-timeout)).
 - **One property runs on one worker.** Its cases may share an instance,
   so splitting them across workers would change their history and so the
   outcome. Workers run different properties in parallel instead, and the

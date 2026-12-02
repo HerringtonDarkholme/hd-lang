@@ -41,11 +41,38 @@ pub enum CaseOutcome:
     InvalidReplay
     Failed
 
+## What a shrink attempt came to, as the host judged it against the failure it shrinks.
+## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
+pub enum AttemptOutcome:
+    ## It failed at the target's origin, with these node keys.
+    Failed(draws: List[i64])
+    ## It passed, was discarded, or failed elsewhere.
+    Other
+    ## Its time limit ended it, or the host could not run it: shrinking stops.
+    Stopped
+
+## A failure to shrink: the node keys its case drew, at its size and seed.
+## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
+pub struct ShrinkTarget:
+    pub draws: List[i64]
+    pub size: i32
+    pub seed: i64
+
+## What a shrink session did: the attempts it ran and the improvements it kept.
+## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
+pub struct ShrinkStats:
+    pub attempts: usize
+    pub improvements: usize
+
 ## One input of a step.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
 pub enum EngineInput:
     Start(spec: PropertySpec)
     Outcome(outcome: CaseOutcome)
+    ## Shrink a failure.
+    Shrink(target: ShrinkTarget)
+    ## The outcome of the shrink attempt the last answer named.
+    Attempt(outcome: AttemptOutcome)
 
 ## The engine's answer: the next case to run, or the property's end.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
@@ -56,6 +83,10 @@ pub enum EngineStep:
     Done
     ## More cases were discarded than 10 times `cases` (`std-testing.prop.discard-limit`).
     DiscardLimit(discarded: u64, cases: usize)
+    ## Run the shrink attempt `request`. `kept` says whether the attempt before it became the best failure.
+    Try(request: CaseRequest, kept: bool)
+    ## Shrinking ended; `kept` as for `Try`.
+    Shrunk(kept: bool, stats: ShrinkStats)
 
 # The plan of one property (`std-testing.runner.start-case`): its examples,
 # then its saved failure, then generated cases until `cases` passed. Each
@@ -64,6 +95,7 @@ pub enum EngineStep:
 # each one that passed.
 struct Plan:
     cases: usize
+    shrink: usize
     examples: usize
     example: usize
     seed: i64
@@ -76,6 +108,147 @@ struct Plan:
 
 let mut plan: *mut Plan? = .None
 
+# A shrink session (`std-testing.prop.generate-and-shrink`): today's three
+# passes, deletion of blocks of 8, 4, 2 and 1 keys, zeroing of such blocks,
+# and bisection of each key toward 0 among the keys of its parity (which
+# keeps an integer key's sign, Hegel's zigzag index), repeated while a round
+# improves and attempts are left. The engine answers between attempts, so
+# each pass is a resumable state machine: `propose` moves to the next
+# candidate, `judge` takes its outcome. A candidate is kept only when it
+# failed at the target's origin with keys strictly simpler, by shortlex
+# over the unsigned keys. Cost per attempt: one copy of the best keys.
+struct Shrinker:
+    best: List[i64]
+    size: i32
+    seed: i64
+    left: usize
+    attempts: usize
+    improvements: usize
+    # 0 deletion, 1 zeroing, 2 bisection, 3 the round's end; the block
+    # width's position in `widths`, the key's index, and bisection's floor.
+    stage: i32
+    width: usize
+    index: usize
+    low: u64
+    # The outstanding bisection candidate's key, and whether it is the key
+    # just below the current one.
+    middle: u64
+    last: bool
+    round: bool
+    candidate: List[i64]
+
+let mut shrinker: *mut Shrinker? = .None
+
+fn widths() -> List[usize]:
+    [8, 4, 2, 1]
+
+# `a` is simpler than `b`: shorter, or as long and smaller at its first
+# difference, each key unsigned.
+fn simpler(a: List[i64], b: List[i64]) -> bool:
+    if a.len() != b.len():
+        return a.len() < b.len()
+    for at in 0..a.len():
+        if a[at] != b[at]:
+            return u64(a[at]) < u64(b[at])
+    false
+
+# Moves to the next candidate; false when the session is over.
+fn propose(s: *mut Shrinker) -> bool:
+    while s.left > 0:
+        n := s.best.len()
+        if s.stage == 0 || s.stage == 1:
+            w := widths()[s.width]
+            if s.index + w <= n:
+                if s.stage == 0:
+                    let mut c: List[i64] = []
+                    for at in 0..n:
+                        if at < s.index || at >= s.index + w:
+                            c.push(s.best[at])
+                    s.candidate = c
+                    return true
+                let mut nonzero = false
+                for at in s.index..(s.index + w):
+                    if s.best[at] != 0:
+                        nonzero = true
+                if nonzero:
+                    let mut c: List[i64] = s.best
+                    for at in s.index..(s.index + w):
+                        c[at] = 0
+                    s.candidate = c
+                    return true
+                s.index = s.index + 1
+            else:
+                s.width = s.width + 1
+                s.index = 0
+                if s.width == 4:
+                    s.width = 0
+                    s.stage = s.stage + 1
+                    s.low = 0
+        else if s.stage == 2:
+            if s.index >= n:
+                s.stage = 3
+            else:
+                value := u64(s.best[s.index])
+                if value <= s.low:
+                    s.index = s.index + 1
+                    s.low = 0
+                else:
+                    let mut middle = s.low + (value - s.low) / 2
+                    middle = middle + ((middle ^ value) & 1)
+                    s.last = middle >= value
+                    if s.last:
+                        middle = value - 1
+                    s.middle = middle
+                    let mut c: List[i64] = s.best
+                    c[s.index] = i64(middle)
+                    s.candidate = c
+                    return true
+        else:
+            if !s.round:
+                return false
+            s.round = false
+            s.stage = 0
+            s.index = 0
+    false
+
+# Takes the outstanding candidate's outcome; whether it became the best.
+fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool:
+    s.left = s.left - 1
+    s.attempts = s.attempts + 1
+    let accepted = match outcome:
+        .Failed(draws) =>
+            if simpler(draws, s.best):
+                s.best = draws
+                true
+            else:
+                false
+        .Other => false
+        .Stopped =>
+            s.left = 0
+            false
+    if accepted:
+        s.round = true
+        s.improvements = s.improvements + 1
+    if s.stage == 0:
+        if !accepted:
+            s.index = s.index + 1
+    else if s.stage == 1:
+        s.index = s.index + 1
+    else if s.stage == 2 && !accepted:
+        if s.last:
+            s.index = s.index + 1
+            s.low = 0
+        else:
+            s.low = s.middle + 1
+    accepted
+
+# The next attempt of the session, or its end. A shrink attempt replays its
+# candidate's keys guided (`std-testing.replay.uses`).
+fn attempt(s: *mut Shrinker, improved: bool) -> EngineStep:
+    if propose(s):
+        return .Try(CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }, improved)
+    .Shrunk(improved, ShrinkStats { attempts: s.attempts, improvements: s.improvements })
+
 # One step of the engine, the root `hd test` calls. Its cost is O(1) plus
 # the copy of the case it answers.
 fn step() -> void $ TestEngine:
@@ -87,6 +260,7 @@ fn advance(input: EngineInput) -> EngineStep:
         .Start(spec) =>
             let p: *mut Plan = box(Plan {
                 cases: spec.cases,
+                shrink: spec.shrink,
                 examples: spec.examples,
                 example: 0,
                 seed: spec.seed,
@@ -98,6 +272,33 @@ fn advance(input: EngineInput) -> EngineStep:
             })
             plan = .Some(p)
             next(p)
+        .Shrink(target) =>
+            budget := match plan:
+                .Some(p) => p.shrink
+                .None => panic("std.testing.engine: a shrink before its property started")
+            let s: *mut Shrinker = box(Shrinker {
+                best: target.draws,
+                size: target.size,
+                seed: target.seed,
+                left: budget,
+                attempts: 0,
+                improvements: 0,
+                stage: 0,
+                width: 0,
+                index: 0,
+                low: 0,
+                middle: 0,
+                last: false,
+                round: false,
+                candidate: [],
+            })
+            shrinker = .Some(s)
+            attempt(s, false)
+        .Attempt(outcome) =>
+            s := match shrinker:
+                .Some(s) => s
+                .None => panic("std.testing.engine: an attempt outcome outside a shrink")
+            attempt(s, judge(s, outcome))
         .Outcome(outcome) =>
             p := match plan:
                 .Some(p) => p
@@ -141,7 +342,7 @@ fn next(p: *mut Plan) -> EngineStep:
     .Done
 
 tests:
-    use std.testing.assert_equal
+    use std.testing.{assert, assert_equal}
 
     # The step's answer, in short: what a request runs, or how the plan ended.
     fn shape(step: EngineStep) -> string:
@@ -153,6 +354,8 @@ tests:
                 "example $example seed ${r.seed} size ${r.size} mode ${r.mode} replay ${r.replay.len()}"
             .Done => "done"
             .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
+            .Try(r, _) => "try ${r.replay.len()}"
+            .Shrunk(_, stats) => "shrunk after ${stats.attempts}"
 
     fn outcome(o: CaseOutcome) -> string:
         shape(advance(.Outcome(o)))
@@ -184,3 +387,47 @@ tests:
     it("ends a property with no cases at once"):
         spec := PropertySpec { cases: 0, shrink: 0, examples: 0, seed: 5, saved: .None }
         assert_equal(shape(advance(.Start(spec))), "done")
+
+    # Runs a shrink session of `draws` with `budget` attempts, where a
+    # candidate fails when `fails` says so; the kept keys, and the
+    # candidates tried.
+    fn shrink_with(draws: List[i64], budget: usize, fails: fn(List[i64]) -> bool) -> (List[i64], List[List[i64]]):
+        spec := PropertySpec { cases: 1, shrink: budget, examples: 0, seed: 0, saved: .None }
+        _ := advance(.Start(spec))
+        let mut best = draws
+        let mut tried: List[List[i64]] = []
+        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0 }))
+        while true:
+            match step:
+                .Try(request, kept) =>
+                    tried.push(request.replay)
+                    step = advance(.Attempt(if fails(request.replay): .Failed(request.replay) else: .Other))
+                .Shrunk(_, _) => break
+                _ => panic("out of turn")
+        best = match shrinker:
+            .Some(s) => s.best
+            .None => best
+        (best, tried)
+
+    # r-std-testing.prop.generate-and-shrink: only a failing, strictly
+    # simpler candidate is kept, within the attempt budget.
+    it("keeps failing simpler candidates within its budget"):
+        shrunk := shrink_with([10], 100, fn(c: List[i64]) -> bool: c.len() == 1 && c[0] >= 3)
+        assert_equal(shrunk._0, [3])
+        assert(shrunk._1.len() <= 100)
+        assert_equal(shrunk._1[0], [])
+        bounded := shrink_with([9, 9, 9, 9], 2, fn(c: List[i64]) -> bool: false)
+        assert_equal(bounded._1.len(), 2)
+        assert_equal(bounded._0, [9, 9, 9, 9])
+        none := shrink_with([5], 0, fn(c: List[i64]) -> bool: true)
+        assert_equal(none._1.len(), 0)
+        assert_equal(none._0, [5])
+
+    # A stopped attempt, a timeout or one that never ran, ends the session.
+    it("stops at a stopped attempt"):
+        spec := PropertySpec { cases: 1, shrink: 50, examples: 0, seed: 0, saved: .None }
+        _ := advance(.Start(spec))
+        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0 }))
+        assert_equal(shape(first), "try 0")
+        assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1")
+
