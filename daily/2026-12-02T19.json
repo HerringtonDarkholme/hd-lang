@@ -1,0 +1,836 @@
+{
+  "hd": "target/dist/hd",
+  "commit": "c2637ddf2a74a2ceca8f1364f5aa3a7773d51578",
+  "finished": "2026-12-02T19:13:34.548Z",
+  "results": [
+    {
+      "metric": "edit-latency",
+      "name": "p50 check after an edit",
+      "value": "-",
+      "target": "≤ 50 ms",
+      "status": "fail",
+      "note": "the warm-up check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "edit-latency",
+      "name": "p95 check after an edit",
+      "value": "-",
+      "target": "≤ 200 ms",
+      "status": "fail",
+      "note": "the warm-up check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cold-check",
+      "name": "median cold check, 10k lines",
+      "value": "-",
+      "target": "≤ 1000 ms",
+      "status": "fail",
+      "note": "cold check 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "test-latency",
+      "name": "median edit-then-test",
+      "value": "-",
+      "target": "≤ 300 ms",
+      "status": "fail",
+      "note": "the warm-up test exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "mistakes",
+      "name": "programs with exactly one diagnostic",
+      "value": "100.0%",
+      "target": "≥ 95.0%",
+      "status": "pass",
+      "note": "69 of 69"
+    },
+    {
+      "metric": "mistakes",
+      "name": "one diagnostic with the expected code",
+      "value": "0.0%",
+      "target": "≥ 95.0%",
+      "status": "fail",
+      "note": "0 of 69; first misses: accidental-interpolation, as-cast, assert-without-import, bang-call-in-plain-fn, bang-in-use-list, bound-without-import, braces-in-match-arm, comma-row-separator"
+    },
+    {
+      "metric": "mistakes",
+      "name": "fix-it makes hd check pass",
+      "value": "-",
+      "target": "≥ 80.0%",
+      "status": "n/a",
+      "note": "not supported by this hd: no fix-it field in --format json"
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic text (bytes / 4)",
+      "value": "35 tokens",
+      "target": "≤ 60 tokens",
+      "status": "pass",
+      "note": "largest: accidental-interpolation; median 35 tokens, 138 B; 69 of 69 within"
+    },
+    {
+      "metric": "mistakes",
+      "name": "largest diagnostic JSON (bytes / 4)",
+      "value": "59 tokens",
+      "target": "≤ 60 tokens",
+      "status": "pass",
+      "note": "largest: accidental-interpolation, 233 B; median 59 tokens, 233 B; 69 diagnostics"
+    },
+    {
+      "metric": "answer-size",
+      "name": "hd doc of a data type",
+      "value": "-",
+      "target": "≤ 1000 B",
+      "status": "fail",
+      "note": "hd doc failed: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing hd test, text",
+      "value": "138 B",
+      "target": "≤ 800 B",
+      "status": "pass"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one failing test, JSON object",
+      "value": "-",
+      "target": "≤ 400 B",
+      "status": "fail",
+      "note": "no failed test object"
+    },
+    {
+      "metric": "answer-size",
+      "name": "one diagnostic, JSON object",
+      "value": "233 B",
+      "target": "≤ 600 B",
+      "status": "pass"
+    },
+    {
+      "metric": "determinism",
+      "name": "inputs with byte-identical output",
+      "value": "8 of 8",
+      "target": "all identical",
+      "status": "pass"
+    },
+    {
+      "metric": "pathological",
+      "name": "start-up check",
+      "value": "-",
+      "target": "succeeds",
+      "status": "fail",
+      "note": "hd check of a one-line program failed: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "scale",
+      "name": "warm std cache",
+      "value": "-",
+      "target": "builds",
+      "status": "fail",
+      "note": "error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, private body edit",
+      "value": "-",
+      "target": "≤ 1",
+      "status": "fail",
+      "note": "the warm-up check exited 101: {\"kind\":\"diagnostic\",\"code\":null,\"severity\":\"error\",\"message\":\"std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD\",\"file\":null,\"line\":null,\"column\":null} | {\"kind\":\"summary\",\"errors\":1,\"warnings\":0,\"status\":101,\"modules_"
+    },
+    {
+      "metric": "recheck-precision",
+      "name": "modules rechecked, public signature edit",
+      "value": "-",
+      "target": "≤ 1 + dependents",
+      "status": "fail",
+      "note": "the warm-up check exited 101: {\"kind\":\"diagnostic\",\"code\":null,\"severity\":\"error\",\"message\":\"std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD\",\"file\":null,\"line\":null,\"column\":null} | {\"kind\":\"summary\",\"errors\":1,\"warnings\":0,\"status\":101,\"modules_"
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "semantic: 10 mistakes reported once",
+      "value": "0 of 10",
+      "target": "all, once",
+      "status": "fail",
+      "note": "0 reported twice or more; 1 on other lines"
+    },
+    {
+      "metric": "errors-per-run",
+      "name": "mixed: 10 mistakes reported once",
+      "value": "0 of 10",
+      "target": "all, once",
+      "status": "fail",
+      "note": "0 reported twice or more; 1 on other lines"
+    },
+    {
+      "metric": "diag-location",
+      "name": "diagnostics on the mistake's line",
+      "value": "0.0%",
+      "target": "≥ 95.0%",
+      "status": "fail",
+      "note": "0 of 69; misses: accidental-interpolation@null, as-cast@null, assert-without-import@null, bang-call-in-plain-fn@null, bang-in-use-list@null, bound-without-import@null"
+    },
+    {
+      "metric": "fixit-safety",
+      "name": "fix-its that add no error",
+      "value": "-",
+      "target": "≥ 100.0%",
+      "status": "n/a",
+      "note": "not supported by this hd: no fix-it field in --format json"
+    },
+    {
+      "metric": "fmt",
+      "name": "hd fmt, 10k lines",
+      "value": "21 ms",
+      "target": "≤ 200 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "fmt",
+      "name": "second hd fmt changes nothing",
+      "value": "no change",
+      "target": "idempotent",
+      "status": "pass"
+    },
+    {
+      "metric": "check-cost",
+      "name": "checked run time / unchecked run time",
+      "value": "-",
+      "target": "≤ 1.30x",
+      "status": "fail",
+      "note": "hd test --release (100 rounds) 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "dev-speed",
+      "name": "geomean dev / optimized",
+      "value": "-",
+      "target": "≤ 4.00x",
+      "status": "fail",
+      "note": "hd test 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "dev-speed",
+      "name": "worst case dev / optimized",
+      "value": "-",
+      "target": "≤ 10.00x",
+      "status": "fail",
+      "note": "hd test 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "warm check, 10k lines: CPU time",
+      "value": "-",
+      "target": "≤ 200 ms",
+      "status": "fail",
+      "note": "the cold run failed: cold hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "warm check, 10k lines: peak RSS",
+      "value": "-",
+      "target": "≤ 50.0 MB",
+      "status": "fail",
+      "note": "the cold run failed: cold hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "check, small, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "check, small, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "test, small, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd test exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "test, small, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "build, small, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd build exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "build, small, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 10k, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 10k, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 10k, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd test exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 10k, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 10k, cold",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "cold hd build exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 10k, warm",
+      "value": "-",
+      "target": "completes ≤ 30 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 50k, cold",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "cold hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "check, 50k, warm",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 50k, cold",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "cold hd test exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "test, 50k, warm",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 50k, cold",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "cold hd build exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "resources",
+      "name": "build, 50k, warm",
+      "value": "-",
+      "target": "completes ≤ 150 s",
+      "status": "fail",
+      "note": "skipped: the cold run failed"
+    },
+    {
+      "metric": "long-session",
+      "name": "RSS growth, REPL inputs 100 to 1000",
+      "value": "734.7 MB",
+      "target": "≤ 22.0 MB",
+      "status": "fail",
+      "note": "RSS 96.8 MB at input 100, 831.5 MB at input 1000; build per input 90 ms at 50, 998 ms at 1000; 4 KiB pages"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: wall time",
+      "value": "4.5 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: CPU time",
+      "value": "0.0 ms",
+      "target": "≤ 20 ms",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd --version: peak RSS",
+      "value": "9.7 MB",
+      "target": "≤ 10.0 MB",
+      "status": "pass"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: wall time",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "hd check empty.hd, just written, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: CPU time",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "hd check empty.hd, just written, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, just written: peak RSS",
+      "value": "-",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "hd check empty.hd, just written, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: wall time",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "hd check empty.hd, settled, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: CPU time",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "hd check empty.hd, settled, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "startup",
+      "name": "hd check empty.hd, settled: peak RSS",
+      "value": "-",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "hd check empty.hd, settled, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "concurrency",
+      "name": "p95 latency at N = 4 vs N = 1",
+      "value": "-",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "check 1 of 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "concurrency",
+      "name": "p95 latency at N = 16 vs N = 1",
+      "value": "-",
+      "target": "≤ 6.00x",
+      "status": "fail",
+      "note": "check 1 of 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "concurrency",
+      "name": "total CPU growth exponent, N = 1 to 16",
+      "value": "-",
+      "target": "< 1.00",
+      "status": "fail",
+      "note": "check 1 of 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "disk",
+      "name": "artifacts per worktree",
+      "value": "-",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "parallel-speedup",
+      "name": "speedup, 50k lines, 4 threads vs 1",
+      "value": "-",
+      "target": "≥ 2.40x",
+      "status": "fail",
+      "note": "the 1-thread check of 50k exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: no corruption",
+      "value": "-",
+      "target": "no corruption",
+      "status": "fail",
+      "note": "the single check 1 of 1 exited 101: hd: fetching hd-metrics.invalid/acme/dep.git@1.0.0 | error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "dependency cache, 8 concurrent fetches: fetched once",
+      "value": "-",
+      "target": "computed once",
+      "status": "fail",
+      "note": "the single check 1 of 1 exited 101: hd: fetching hd-metrics.invalid/acme/dep.git@1.0.0 | error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: no corruption",
+      "value": "-",
+      "target": "no corruption",
+      "status": "fail",
+      "note": "the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cache-contention",
+      "name": "compilation cache, 8 concurrent checks: written once",
+      "value": "-",
+      "target": "computed once",
+      "status": "fail",
+      "note": "the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "cache-growth",
+      "name": "cache size after 100 edits, cap 5 MB",
+      "value": "-",
+      "target": "≤ 5.0 MB",
+      "status": "fail",
+      "note": "the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "io-per-check",
+      "name": "source files read, warm check after one edit",
+      "value": "-",
+      "target": "≤ 1",
+      "status": "fail",
+      "note": "the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "fetch-dedup",
+      "name": "connections to the remote, 4 worktrees",
+      "value": "-",
+      "target": "= the first worktree's",
+      "status": "fail",
+      "note": "hd check in worktree 1 exited 101: hd: fetching hd-metrics.invalid/acme/dep.git@1.0.0 | error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "property cases per second",
+      "value": "-",
+      "target": "≥ 100k/s",
+      "status": "fail",
+      "note": "the property suite (package 1, hd test --seed 7) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "proptest-perf",
+      "name": "time to shrink a known failure",
+      "value": "0.3 ms",
+      "target": "≤ 1000 ms",
+      "status": "pass",
+      "note": "shrink=500 minus shrink=0, median of 3; the failure did not name the property"
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "1,000 unit tests, warm",
+      "value": "-",
+      "target": "≤ 1000 ms",
+      "status": "fail",
+      "note": "the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "unit-test-perf",
+      "name": "overhead per unit test",
+      "value": "-",
+      "target": "≤ 1.0 ms",
+      "status": "fail",
+      "note": "the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "setup per integration test program",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "the integration tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "total time growth in programs",
+      "value": "-",
+      "target": "exponent < 1 (sublinear)",
+      "status": "fail",
+      "note": "the integration tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "integration-test-perf",
+      "name": "cost per doc test",
+      "value": "-",
+      "target": "≤ 20 ms",
+      "status": "fail",
+      "note": "the doc tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "runtime",
+      "name": "geomean hd / Node",
+      "value": "-",
+      "target": "≤ 1.50x",
+      "status": "fail",
+      "note": "5 of 5 cases not measured"
+    },
+    {
+      "metric": "runtime",
+      "name": "fib: hd / Node",
+      "value": "-",
+      "target": "≤ 3.00x",
+      "status": "fail",
+      "note": "hd build --release (runtime-fib) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "runtime",
+      "name": "sum: hd / Node",
+      "value": "-",
+      "target": "≤ 3.00x",
+      "status": "fail",
+      "note": "hd build --release (runtime-sum) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "runtime",
+      "name": "string-build: hd / Node",
+      "value": "-",
+      "target": "≤ 3.00x",
+      "status": "fail",
+      "note": "hd build --release (runtime-string-build) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "runtime",
+      "name": "map: hd / Node",
+      "value": "-",
+      "target": "≤ 3.00x",
+      "status": "fail",
+      "note": "hd build --release (runtime-map) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "runtime",
+      "name": "sort: hd / Node",
+      "value": "-",
+      "target": "≤ 3.00x",
+      "status": "fail",
+      "note": "hd build --release (runtime-sort) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "allocations",
+      "name": "counted loop, bytes per iteration",
+      "value": "-",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "fail",
+      "note": "hd build --release (alloc-0-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "allocations",
+      "name": "list loop, bytes per iteration",
+      "value": "-",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "fail",
+      "note": "hd build --release (alloc-1-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "allocations",
+      "name": "map loop, bytes per iteration",
+      "value": "-",
+      "target": "0 allocations (< 1 B/iter)",
+      "status": "fail",
+      "note": "hd build --release (alloc-2-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "allocations",
+      "name": "iterator chain, bytes per iteration",
+      "value": "-",
+      "target": "≤ 1 allocation (≤ 32 B/iter)",
+      "status": "fail",
+      "note": "hd build --release (alloc-3-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "size-startup-heap",
+      "name": "tiny program, release Wasm size",
+      "value": "-",
+      "target": "≤ 2048 B",
+      "status": "fail",
+      "note": "hd build --release (size-startup-heap-tiny) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Console println, per call",
+      "value": "-",
+      "target": "≤ 1.0 µs",
+      "status": "fail",
+      "note": "hd build --release (host-call-overhead-println) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "Fs read_text!, per call",
+      "value": "-",
+      "target": "≤ 10 µs",
+      "status": "fail",
+      "note": "hd build --release (host-call-overhead-read-text) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "host-call-overhead",
+      "name": "serde boundary (list_dir!), per call",
+      "value": "-",
+      "target": "≤ 5.0 µs",
+      "status": "fail",
+      "note": "hd build --release (host-call-overhead-list-dir) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "await of a ready value, per await",
+      "value": "-",
+      "target": "≤ 100 ns",
+      "status": "fail",
+      "note": "hd build --release (suspension-overhead-empty) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "all! of two ready tasks, throughput",
+      "value": "-",
+      "target": "≥ 1.0M/s",
+      "status": "fail",
+      "note": "hd build --release (suspension-overhead-empty) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "suspension-overhead",
+      "name": "race! of two ready tasks, throughput",
+      "value": "-",
+      "target": "≥ 1.0M/s",
+      "status": "fail",
+      "note": "hd build --release (suspension-overhead-empty) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON encode, hd / Node MB/s",
+      "value": "-",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "hd build --release (serde-throughput-encode-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "serde-throughput",
+      "name": "JSON decode, hd / Node MB/s",
+      "value": "-",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "hd build --release (serde-throughput-decode-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "string build, hd / Node MB/s",
+      "value": "-",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "hd build --release (text-throughput-build-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "split, hd / Node MB/s",
+      "value": "-",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "hd build --release (text-throughput-split-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "text-throughput",
+      "name": "regex find_all, hd / Node MB/s",
+      "value": "-",
+      "target": "≥ 0.50x",
+      "status": "fail",
+      "note": "hd build --release (text-throughput-regex-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "dead-code",
+      "name": "Wasm bytes per 1,000 lines",
+      "value": "-",
+      "target": "≤ 10240 B",
+      "status": "fail",
+      "note": "hd build --release (dead-small) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "dead-code",
+      "name": "no unused std in the program",
+      "value": "-",
+      "target": "none",
+      "status": "fail",
+      "note": "hd build --release (dead-code-std-free) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "long-run-memory",
+      "name": "RSS growth after warm-up, 1 min",
+      "value": "-",
+      "target": "≤ 10.0 MB",
+      "status": "fail",
+      "note": "hd build --release (long-run-memory-service) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    },
+    {
+      "metric": "conformance",
+      "name": "pass rate, known failures excluded",
+      "value": "100.0%",
+      "target": "≥ 100.0%",
+      "status": "pass",
+      "note": "9827 of 9827 unlisted cases passed"
+    },
+    {
+      "metric": "conformance",
+      "name": "listed known failures",
+      "value": "1",
+      "target": "≤ 0",
+      "status": "fail",
+      "note": "KNOWN_FAILURES.tsv"
+    },
+    {
+      "metric": "incremental-soundness",
+      "name": "incremental equals clean, after each edit",
+      "value": "-",
+      "target": "≥ 100.0%",
+      "status": "fail",
+      "note": "the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD"
+    }
+  ],
+  "machine": {
+    "runner": "ubuntu-latest",
+    "cpus": 4,
+    "cpu": "AMD EPYC 9V45 96-Core Processor"
+  }
+}
