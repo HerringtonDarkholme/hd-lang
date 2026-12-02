@@ -161,6 +161,51 @@ fn single_module_compilers_obey_the_job_budget() {
     }
 }
 
+/// The property engine's module (`std.testing.engine`) is built once per
+/// toolchain, so a warm `hd test` loads its image and translates none of
+/// it: the run's only compile is the test module's.
+#[test]
+fn a_warm_property_run_loads_the_engine_image() {
+    let dir = program(
+        "property-image",
+        include_str!("programs/wasmtime_engine/a_warm_property_run_loads_the_engine_image.hd"),
+    );
+    // A cache of its own, so the first run is cold.
+    let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), "property-image-cache");
+    // The run's module compiles and image loads.
+    let phases = |label: &str| {
+        let trace = dir.join(format!("{label}.json"));
+        let mut command = hd(&dir);
+        let env = [("HD_TRACE", &*trace), ("HD_CACHE", &*cache)];
+        command.envs(env).env("HD_ENGINE", "wasmtime");
+        let out = run(command, &["test", "main.hd"], "");
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&trace).expect("trace")).expect("json");
+        let names: Vec<_> = json["traceEvents"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .filter_map(|event| event["name"].as_str())
+            .collect();
+        let count = |prefix| names.iter().filter(|name| name.starts_with(prefix)).count();
+        (count("wasmtime compile"), count("wasmtime load image"))
+    };
+    assert_eq!(
+        phases("cold"),
+        (2, 0),
+        "the test module and the engine compile"
+    );
+    // Windows keeps no compiled code across runs (no Unix ownership check,
+    // `code_cache::compile_image`), so both modules compile again there.
+    let warm = if cfg!(unix) { (1, 1) } else { (2, 0) };
+    assert_eq!(
+        phases("warm"),
+        warm,
+        "a warm run's compiles and image loads"
+    );
+}
+
 fn assert_compile_jobs(trace: &Path, jobs: &str) {
     let json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(trace).expect("trace")).expect("json");

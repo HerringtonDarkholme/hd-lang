@@ -1,0 +1,23 @@
+# test: extracting special tar entries creates no special files and keeps later entries readable
+# Spec std/archive: std-archive.tar.unpack, std-archive.tar.kind.
+use std.archive.tar.{Archive, Builder, Header}
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.io.Cursor
+use std.path.Path
+use std.testing.assert_equal
+
+tests:
+    it("device, FIFO and unknown type flags are skipped"):
+        let mut builder = Builder::new(Cursor::new([]))
+        for flag in [51u8, 52, 54, 255]:
+            let mut body = Cursor::new([])
+            builder.append!(Header::new("special-$flag", .Other(flag), 0), &mut body).unwrap()
+        let mut body = Cursor::new([120u8])
+        builder.append!(Header::new("regular", .File, 1), &mut body).unwrap()
+        bytes := builder.finish!().unwrap().into_inner()
+        files := MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            let mut archive = Archive::new(Cursor::new(bytes))
+            archive.unpack!(Path("out")).unwrap()
+        assert_equal(files.list_dir!(Path("out")).unwrap().map(fn(entry): entry.name), ["regular"])
+        assert_equal(files.read_text!(Path("out/regular")), .Ok("x"))

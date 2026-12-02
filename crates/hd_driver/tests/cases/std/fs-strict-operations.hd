@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: wasmtime dev
+# expected: one provider call through the standard suspension path; no tree walk or retry
+use std.fs.{FsError, FsWrite, create_dir}
+use std.path.Path
+
+fn make!(path: Path) -> Result[void, FsError] $ FsWrite:
+    create_dir!(path)

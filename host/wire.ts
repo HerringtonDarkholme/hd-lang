@@ -82,6 +82,10 @@ export class Enc {
     return this.lebBigInt(BigInt(value));
   }
   private lebBigInt(bigInt: bigint): this {
+    // A negative arithmetic shift never reaches zero. Reject before writing.
+    if (bigInt < 0n) {
+      throw new HostContract("an unsigned integer cannot be negative");
+    }
     // Emit 28-bit limbs: four LEB groups fit exactly in one JS integer.
     do {
       let limb = Number(bigInt & 0xfffffffn);

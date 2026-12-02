@@ -265,11 +265,21 @@ const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
 
 // An Entry's change time is ctime, never birthtime.
 export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
-  let kind = "File";
-  if (st.isSymbolicLink()) {
+  let kind = "Other";
+  if (st.isFile()) {
+    kind = "File";
+  } else if (st.isSymbolicLink()) {
     kind = "Symlink";
   } else if (st.isDirectory()) {
     kind = "Directory";
+  } else if (st.isFIFO()) {
+    kind = "Fifo";
+  } else if (st.isSocket()) {
+    kind = "Socket";
+  } else if (st.isBlockDevice()) {
+    kind = "BlockDevice";
+  } else if (st.isCharacterDevice()) {
+    kind = "CharDevice";
   }
   return {
     path,
@@ -279,7 +289,10 @@ export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
     mode: modeBits(st, kind === "Directory"),
     name,
     changed: process.platform === "win32" ? null : timestamp(st.ctimeNs),
-    file_id: { volume: st.dev, index: st.ino },
+    // Node exposes signed OS fields (notably macOS dev_t) as signed BigInts.
+    // Match Rust MetadataExt's u64 casts without losing any identity bits.
+    // Cost: two fixed-width conversions of this same metadata result.
+    file_id: { volume: BigInt.asUintN(64, st.dev), index: BigInt.asUintN(64, st.ino) },
   };
 };
 
@@ -526,6 +539,9 @@ export const fileOperations = {
       Ok(opening(path, () => appendFileSync(path, text))),
     append_bytes: (path: string, bytes: Uint8Array) =>
       Ok(opening(path, () => appendFileSync(path, bytes))),
+    create_dir: (path: string) => Ok(opening(path, () => mkdirSync(path))),
+    remove_file: (path: string) => Ok(opening(path, () => unlinkSync(path))),
+    remove_dir: (path: string) => Ok(opening(path, () => rmdirSync(path))),
     create_dir_all: {
       run: (path: string) => {
         if (existsSync(path) && !statSync(path).isDirectory()) {

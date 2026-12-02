@@ -1,0 +1,72 @@
+# fixture-test-layout: integration
+# test: strict directory creation and file/directory removal preserve unrelated entries
+# Spec std/fs: std-fs.write.strict-methods, std-fs.write.create-dir, std-fs.write.create-dir.exists,
+# std-fs.write.create-dir.parent, std-fs.write.remove-file, std-fs.write.remove-file.directory,
+# std-fs.write.remove-dir, std-fs.write.remove-dir.nonempty, std-fs.write.strict-remove.missing,
+# std-fs.write.strict-remove.links, std-fs.write.strict.host, std-fs.write.strict.memory, std-fs.write.strict.empty.
+use std.fs
+use std.fs.{FsError, FsRead, FsWrite, MemoryFs}
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert, assert_equal, temp_dir}
+
+fn exercise!(root: Path, join: fn(Path, string) -> Path) -> void $ FsRead + FsWrite:
+    assert_equal(fs.create_dir!(Path("")), .Err(FsError.NotFound(Path(""))))
+    assert_equal(fs.remove_file!(Path("")), .Err(FsError.NotFound(Path(""))))
+    assert_equal(fs.remove_dir!(Path("")), .Err(FsError.NotFound(Path(""))))
+    directory := join(root, "one")
+    assert_equal(fs.create_dir!(directory), .Ok(()))
+    assert_equal(fs.create_dir!(directory), .Err(FsError.AlreadyExists(directory)))
+    missing := join(root, "missing/child")
+    assert_equal(fs.create_dir!(missing), .Err(FsError.NotFound(missing)))
+    assert_equal(fs.stat!(join(root, "missing")), .Ok(.None))
+    file := join(directory, "file")
+    fs.write_text!(file, "kept").unwrap()
+    assert_equal(fs.create_dir!(file), .Err(FsError.AlreadyExists(file)))
+    below := join(file, "child")
+    assert_equal(fs.create_dir!(below), .Err(FsError.NotADirectory(below)))
+    assert(fs.remove_file!(directory).is_err())
+    assert(fs.remove_dir!(directory).is_err())
+    assert(fs.remove_dir!(file).is_err())
+    assert_equal(fs.read_text!(file), .Ok("kept"))
+    assert_equal(
+        fs.remove_file!(join(root, "absent")),
+        .Err(FsError.NotFound(join(root, "absent"))),
+    )
+    assert_equal(fs.remove_dir!(join(root, "absent")), .Err(FsError.NotFound(join(root, "absent"))))
+    fs.remove_file!(file).unwrap()
+    assert_equal(fs.stat!(file), .Ok(.None))
+    fs.remove_dir!(directory).unwrap()
+    assert_equal(fs.stat!(directory), .Ok(.None))
+
+it("strict helpers work on the real host and both MemoryFs dialects"):
+    exercise!(temp_dir(), fn(root, part): root.join(part))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(root, join)
+
+it("strict operations never remove a MemoryFs symlink target"):
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        target := join(root, "target")
+        link := join(root, "link")
+        files.write_text!(target, "kept").unwrap()
+        files.symlink!(target, link).unwrap()
+        assert_equal(files.create_dir!(link), .Err(FsError.AlreadyExists(link)))
+        assert(files.remove_dir!(link).is_err())
+        assert_equal(files.read_text!(link), .Ok("kept"))
+        files.remove_file!(link).unwrap()
+        assert_equal(files.lstat!(link), .Ok(.None))
+        assert_equal(files.read_text!(target), .Ok("kept"))
+        files.symlink!(join(root, "absent"), link).unwrap()
+        assert_equal(files.create_dir!(link), .Err(FsError.AlreadyExists(link)))
+        files.remove_file!(link).unwrap()
+        assert_equal(files.lstat!(link), .Ok(.None))

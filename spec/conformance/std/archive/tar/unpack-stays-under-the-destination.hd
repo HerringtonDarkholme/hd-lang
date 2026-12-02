@@ -117,6 +117,11 @@ fn tree!(files: *mut MemoryFs) -> List[string]:
                 .File => fs.read_text!(entry.path).unwrap()
                 .Directory => "dir"
                 .Symlink => "-> ${fs.read_link!(entry.path).unwrap().unwrap()}"
+                .Fifo => "fifo"
+                .Socket => "socket"
+                .BlockDevice => "block"
+                .CharDevice => "char"
+                .Other => "other"
             lines.push("${entry.path} $mode $what")
     lines
 
@@ -139,7 +144,7 @@ tests:
                 "out/dot/x 644 dot\n",
                 "out/pkg 755 dir",
                 "out/pkg/a.txt 600 alpha\n",
-                "out/pkg/hard 644 alpha\n",
+                "out/pkg/hard 600 alpha\n",
                 "out/pkg/link 777 -> a.txt",
                 "out/pkg/run.sh 755 #!/bin/sh\n",
                 "out/pkg/up 777 -> ../pkg/a.txt",

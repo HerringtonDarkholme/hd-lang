@@ -144,6 +144,27 @@ pub fn run(
             write(&mut file, payload.unwrap_or_default(), deadline)?;
             ok(())
         }
+        "create_dir" => {
+            place
+                .create_dir()
+                .map_err(|err| Failure::new("mkdir", below_a_file(place, err)))?;
+            ok(())
+        }
+        "remove_file" | "remove_dir" => {
+            if let Some(sandbox) = sandbox {
+                sandbox.forget(place);
+            }
+            if method == "remove_file" {
+                place
+                    .remove_file()
+                    .map_err(|err| Failure::new("unlink", below_a_file(place, err)))?;
+            } else {
+                place
+                    .remove_dir()
+                    .map_err(|err| Failure::new("rmdir", below_a_file(place, err)))?;
+            }
+            ok(())
+        }
         "create_dir_all" => {
             if place.metadata().is_ok_and(|st| !st.dir) {
                 error(FsError::NotADirectory { path: path_of() })

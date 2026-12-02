@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { Dec, Enc, signed, signed64, unsigned, unsigned64 } from "./wire.ts";
@@ -140,3 +141,33 @@ for (const count of [1000, 10000]) {
     assert.equal(encoder.done().length, count * 20);
   });
 }
+
+test(
+  "negative unsigned integers fail before writing in an isolated process",
+  { timeout: 5000 },
+  () => {
+    const moduleUrl = new URL("./wire.ts", import.meta.url).href;
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import assert from "node:assert/strict";
+import { Enc, HostContract, unsigned, unsigned64 } from ${JSON.stringify(moduleUrl)};
+for (const value of [-1, -1n, -(1n << 63n)]) {
+  const encoder = new Enc().leb(7);
+  encoder.room = () => { throw new Error("negative unsigned encoding touched the buffer"); };
+  assert.throws(() => encoder.leb(value), (error) => error instanceof HostContract && error.message === "an unsigned integer cannot be negative");
+  assert.deepEqual([...encoder.done()], [7]);
+}
+for (const [codec, value] of [[unsigned, -1], [unsigned64, -1n]]) {
+  const encoder = new Enc();
+  encoder.room = () => { throw new Error("negative unsigned encoding touched the buffer"); };
+  assert.throws(() => codec.enc(encoder, value), HostContract);
+  assert.equal(encoder.done().length, 0);
+}`,
+      ],
+      { timeout: 5000, stdio: "pipe" },
+    );
+  },
+);
