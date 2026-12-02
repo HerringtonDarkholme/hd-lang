@@ -564,17 +564,32 @@ class Property {
 const isDiscard = (result: Dynamic): boolean =>
   result.trapped && result.panic?.category === "explicit-panic" && result.panic.message === DISCARD;
 
-// What a run of a property case came to: a discard is the discard panic
-// before `show` (std-testing.runner.discard-read); the same panic after it
-// is a failure (std-testing.runner.discard-after-show).
+// The failures that report as themselves, which no discard masks (Q9).
+const FATAL = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
+
+// What a run of a property case came to (std-testing.prop.outcome),
+// highest first: a fatal failure; the first of an invalid replay, a
+// discard and a draw past the limit that its draw buffer's status holds;
+// an ordinary failure; a pass. A discard is also the discard panic before
+// `show` (std-testing.runner.discard-read); the same panic after it is a
+// failure (std-testing.runner.discard-after-show). Whether a replay was
+// valid is kept apart.
+const STATUS = ["", "discard", "limit", "invalid"];
 const outcome = (run: Run, result: Dynamic): string => {
   if (result.ended) {
     return "ended";
   }
-  if (result.trapped) {
-    return run.shown === null && isDiscard(result) ? "discard" : "fail";
+  const failed = result.trapped || result.status !== 0;
+  if (failed && result.trapped && FATAL.has(result.panic?.category)) {
+    return "fail";
   }
-  return result.status === 0 ? "pass" : "fail";
+  if (run.status !== 0) {
+    return STATUS[run.status] ?? "invalid";
+  }
+  if (result.trapped && run.shown === null && isDiscard(result)) {
+    return "discard";
+  }
+  return failed ? "fail" : "pass";
 };
 
 // `a` is simpler than `b`: shorter, or as long and smaller key by key. A
@@ -688,17 +703,19 @@ async function shrink(
 // category, its site, the first raw frame that `classes` (the program's
 // frame classes) does not class hidden, and the site's caller, the next
 // such frame, when the site is a std function's. A resource exhaustion is
-// its category alone. Origins compare as raw [function, offset] frames,
-// within one run.
-const EXHAUSTION = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
+// its category and the outermost frame inside the property case (`p`),
+// or its category alone. Origins compare as raw [function, offset]
+// frames, within one run.
 const originOf = (record: Dynamic, classes: string): string => {
   const category = record.trapped ? (record.panic?.category ?? null) : null;
-  if (EXHAUSTION.has(category)) {
-    return JSON.stringify([category]);
+  const frames: [number, number][] = record.frames ?? [];
+  if (FATAL.has(category)) {
+    const at = frames.findIndex(([fn]) => classes[fn] === "p");
+    return JSON.stringify([category, at > 0 ? frames[at - 1] : null]);
   }
-  const shown = (record.frames ?? []).filter(([fn]: [number, number]) => classes[fn] !== "h");
+  const shown = frames.filter(([fn]) => classes[fn] !== "h");
   const site = shown[0] ?? null;
-  const caller = site && classes[site[0]] === "s" ? (shown[1] ?? null) : null;
+  const caller = site && "sp".includes(classes[site[0]] ?? "u") ? (shown[1] ?? null) : null;
   return JSON.stringify([category, site, caller]);
 };
 
@@ -711,7 +728,7 @@ async function reproduce(
   property: Property,
   again: (pending: Dynamic) => Promise<Dynamic>,
   origin: (got: Dynamic) => string,
-): Promise<{ replayed: Dynamic } | { failure: string }> {
+): Promise<{ replayed: Dynamic; note: string } | { failure: string }> {
   const { run } = current;
   const replay = async (): Promise<Dynamic> => {
     property.retry = { ...run.plan, replay: [...run.draws] };
@@ -719,10 +736,12 @@ async function reproduce(
   };
   const replayed = await replay();
   const input = `input ${run.shown ?? ""} (seed ${run.plan.seed})`;
-  if (replayed.outcome === "pass" || replayed.outcome === "discard") {
-    const ended = replayed.outcome === "pass" ? "passed" : "was discarded";
+  if (replayed.outcome !== "fail" || replayed.run.status === 3) {
+    const ended = { pass: "passed", fail: "drew other nodes", invalid: "drew other nodes" }[
+      replayed.outcome as string
+    ];
     return {
-      failure: `${input} failed only after earlier cases ran in the same instance and ${ended} when replayed in a fresh instance; the property depends on state left by earlier cases`,
+      failure: `${input} failed only after earlier cases ran in the same instance and ${ended ?? "was discarded"} when replayed in a fresh instance; the property depends on state left by earlier cases`,
     };
   }
   if (origin(replayed) !== origin(current)) {
@@ -732,8 +751,11 @@ async function reproduce(
         failure: `${input} failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic`,
       };
     }
+    const text = (got: Dynamic): string => `${got.r.panic?.category}: ${got.r.panic?.message}`;
+    const note = `first found at \`${text(current)}\` (state-dependent); shrinking \`${text(replayed)}\`\n`;
+    return { replayed, note };
   }
-  return { replayed };
+  return { replayed, note: "" };
 }
 
 async function reportPropertyFailure({
@@ -746,6 +768,7 @@ async function reportPropertyFailure({
 }: DynamicRecord): Promise<void> {
   const classes: string = runner.config.frames ?? "";
   const origin = (got: Dynamic): string => originOf(got.r, classes);
+  let note = "";
   if (current.reused && current.run.plan) {
     const reproduced = await reproduce(current, p, again, origin);
     if ("failure" in reproduced) {
@@ -760,6 +783,7 @@ async function reportPropertyFailure({
       return;
     }
     current = reproduced.replayed;
+    note = reproduced.note;
   }
   const { run } = current;
   const target = origin(current);
@@ -783,7 +807,7 @@ async function reportPropertyFailure({
       );
     }
   }
-  const caseResult = { ...failing.r, us: timing.total };
+  const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
   runner.emit(result(c, caseResult, { input: failing.run.shown ?? "" }));
 }
 

@@ -85,20 +85,22 @@ trait Arbitrary:
 21. r[std-testing.prop.generate-and-shrink] The runner generates inputs for `it_prop` and `it_prop_with`, shrinking a failure only after observing it in a fresh instance. A shrink candidate counts only when it fails at the origin of the failure being shrunk.
 22. r[std-testing.prop.origin] A failure's origin is its panic category, its site, and the site's caller. The site is the first frame of the failure's trap outside the runtime's helpers and `@track_caller` functions, as the failure report picks it ([`cli.test.report.frame`](../cli/command-line.md#r-cli.test.report.frame)). The caller is the next such frame.
 23. r[std-testing.prop.origin.equal] Two origins are equal when their categories and sites are, and, when the site is in a std function, their callers are too. So the two callers of one std assertion stay apart, and user code compares by its site. Sites compare as Wasm function indexes and byte offsets, within one run.
-24. r[std-testing.prop.origin.exhaustion] The origin of a `stack-exhausted`, `heap-exhausted`, or `time-limit` failure is its category alone, since the frame that runs out moves with the input.
-25. r[std-testing.prop.reproduce] A failure found in a shared instance is replayed in a fresh one. When that replay fails at another origin, a second fresh replay decides. When it fails at the first replay's origin too, that failure is shrunk. Otherwise the property fails as nondeterministic, with its input and seed, without shrinking or saving a regression.
-26. r[std-testing.prop.expect-panic] A property test with `expect_panic` passes when a case fails with a panic of that category. That failure is neither shrunk nor saved.
-27. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
-28. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
-29. r[std-testing.prop.discard] A case that `assume` discards does not count toward `cases`. The runner generates another case in its place.
-30. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
-31. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded, as Hypothesis's `filter_too_much` health check does.
-32. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
-33. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
-34. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
-35. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
-36. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
-37. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
+24. r[std-testing.prop.origin.exhaustion] The origin of a `stack-exhausted`, `heap-exhausted`, or `time-limit` failure is its category and the outermost frame inside the std body of the property case. With no such frame on the stack, it is its category alone. The frame that runs out moves with the input; the outermost one does not.
+25. r[std-testing.prop.outcome] Each case of a property test ends in one outcome: passed, discarded, an invalid replay, past its draw limit, or failed. When several apply, the first of these wins: a resource failure (`stack-exhausted`, `heap-exhausted`, `time-limit`); the case's first invalid replay, discard, or draw past the limit; any other failure; a pass. So a fatal failure is never masked, and a panic after a discard is a discard.
+26. r[std-testing.prop.replay-valid] Whether an exact replay read the nodes it was given is kept apart from its outcome. A replay that fails as it did before counts as reproducing the failure only when it was valid.
+27. r[std-testing.prop.reproduce] A failure found in a shared instance is replayed in a fresh one. When that replay fails at another origin, a second fresh replay decides. When it fails at the first replay's origin too, that failure is shrunk, and its report says where the case first failed. Otherwise the property fails as nondeterministic, with its input and seed, without shrinking or saving a regression.
+28. r[std-testing.prop.expect-panic] A property test with `expect_panic` passes when a case fails with a panic of that category. That failure is neither shrunk nor saved.
+29. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
+30. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
+31. r[std-testing.prop.discard] A case that `assume` discards does not count toward `cases`. The runner generates another case in its place.
+32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
+33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded, as Hypothesis's `filter_too_much` health check does.
+34. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
+35. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
+36. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
+37. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
+38. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
+39. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
 
 ```text
 use std.testing.{Arbitrary, Choices}

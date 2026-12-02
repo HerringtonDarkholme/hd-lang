@@ -20,17 +20,67 @@ struct Attempt {
     reused: bool,
 }
 
+/// What a run of a property case came to (`std-testing.prop.outcome`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Outcome {
+    Passed,
+    Discarded,
+    DrawLimitExceeded,
+    InvalidReplay,
+    Failed,
+}
+
+/// The failures that report as themselves, which no discard masks (Q9).
+const FATAL: [&str; 3] = ["stack-exhausted", "heap-exhausted", "time-limit"];
+
 impl Attempt {
-    fn failed(&self) -> bool {
-        !self.result.ended && (self.result.trapped || self.result.status != 0) && !self.discarded()
+    fn category(&self) -> Option<&str> {
+        self.result
+            .panic
+            .as_ref()
+            .map(|panic| panic.category.as_str())
     }
-    fn discarded(&self) -> bool {
+
+    /// The case's outcome, highest first: a fatal failure; the first of
+    /// `InvalidReplay`, `Discarded` and `DrawLimitExceeded` that its draw
+    /// buffer's status holds; an ordinary failure; a pass. An engine fault
+    /// is an error before any outcome, and `replay_valid` is kept apart.
+    fn outcome(&self) -> Outcome {
+        let failed = self.result.trapped || self.result.status != 0;
+        if failed && self.category().is_some_and(|c| FATAL.contains(&c)) {
+            return Outcome::Failed;
+        }
         // The host's recorded panic, never the standard error text, which
         // a program's own message could imitate.
-        let discard = self.result.panic.as_ref().is_some_and(|panic| {
-            panic.category == "explicit-panic" && panic.message == "std.testing: case discarded"
-        });
-        self.result.trapped && self.draws.shown.is_none() && discard
+        let discard = self.result.trapped
+            && self.draws.shown.is_none()
+            && self.result.panic.as_ref().is_some_and(|panic| {
+                panic.category == "explicit-panic" && panic.message == "std.testing: case discarded"
+            });
+        match self.draws.status {
+            1 => Outcome::Discarded,
+            2 => Outcome::DrawLimitExceeded,
+            3 => Outcome::InvalidReplay,
+            _ if discard => Outcome::Discarded,
+            _ if failed => Outcome::Failed,
+            _ => Outcome::Passed,
+        }
+    }
+    fn failed(&self) -> bool {
+        !self.result.ended && self.outcome() == Outcome::Failed
+    }
+    /// Whether an exact replay read the case's nodes as recorded.
+    fn replay_valid(&self) -> bool {
+        self.draws.status != 3
+    }
+    /// The category and message a report shows for its failure.
+    fn panic_text(&self) -> String {
+        self.result
+            .panic
+            .as_ref()
+            .map_or_else(String::new, |panic| {
+                format!("{}: {}", panic.category, panic.message)
+            })
     }
     fn reusable(&self) -> bool {
         !self.result.trapped && !self.result.ended && self.result.status == 0
@@ -40,8 +90,9 @@ impl Attempt {
 /// Where a property's failure comes from (`std-testing.prop.origin`): its
 /// category, its site, the first raw frame that `frames` does not class
 /// hidden, and the site's caller, the next such frame, when the site is a
-/// std function's. A resource exhaustion is its category alone. Origins
-/// compare as raw `(function, offset)` frames, within one run.
+/// std function's. A resource exhaustion is its category and the
+/// outermost frame inside the property case (`p`), or its category alone.
+/// Origins compare as raw `(function, offset)` frames, within one run.
 #[derive(Debug, PartialEq, Eq)]
 struct Origin {
     category: Option<String>,
@@ -55,17 +106,16 @@ fn origin(attempt: &Attempt, frames: &str) -> Origin {
         .panic
         .as_ref()
         .map(|panic| panic.category.clone());
-    if matches!(
-        category.as_deref(),
-        Some("stack-exhausted" | "heap-exhausted" | "time-limit")
-    ) {
+    let class = |f: u32| frames.as_bytes().get(f as usize).copied();
+    if attempt.category().is_some_and(|c| FATAL.contains(&c)) {
+        let raw = &attempt.result.frames;
+        let case = raw.iter().position(|(f, _)| class(*f) == Some(b'p'));
         return Origin {
             category,
-            site: None,
+            site: case.and_then(|at| at.checked_sub(1)).map(|at| raw[at]),
             caller: None,
         };
     }
-    let class = |f: u32| frames.as_bytes().get(f as usize).copied();
     let mut shown = attempt
         .result
         .frames
@@ -73,7 +123,7 @@ fn origin(attempt: &Attempt, frames: &str) -> Origin {
         .filter(|(f, _)| class(*f) != Some(b'h'));
     let site = shown.next().copied();
     let caller = site
-        .filter(|(f, _)| class(*f) == Some(b's'))
+        .filter(|(f, _)| matches!(class(*f), Some(b's' | b'p')))
         .and_then(|_| shown.next().copied());
     Origin {
         category,
@@ -186,14 +236,15 @@ fn execute_property(
                 Ok(Some(replayed))
             };
             let mut ending = None;
+            let mut note = String::new();
             if current.reused
                 && let Some(replayed) = replay(&mut ordinal, &mut total, &current)?
             {
-                if !replayed.result.ended && (!replayed.failed() || replayed.discarded()) {
-                    ending = Some(if replayed.discarded() {
-                        "was discarded"
-                    } else {
-                        "passed"
+                if !replayed.result.ended && (!replayed.failed() || !replayed.replay_valid()) {
+                    ending = Some(match replayed.outcome() {
+                        Outcome::Passed => "passed",
+                        Outcome::Failed | Outcome::InvalidReplay => "drew other nodes",
+                        _ => "was discarded",
                     });
                 } else if origin(&replayed, &case.frames) != origin(&current, &case.frames) {
                     // Discovery ran in a shared instance; a second fresh
@@ -209,6 +260,13 @@ fn execute_property(
                     }
                 }
                 if ending.is_none() {
+                    if origin(&replayed, &case.frames) != origin(&current, &case.frames) {
+                        note = format!(
+                            "first found at `{}` (state-dependent); shrinking `{}`\n",
+                            current.panic_text(),
+                            replayed.panic_text()
+                        );
+                    }
                     current = replayed;
                 }
             }
@@ -273,6 +331,7 @@ fn execute_property(
                 }
             }
             failing.result.us = total;
+            failing.result.stderr.insert_str(0, &note);
             let mut result = CaseRun::from_body(case.test, failing.result);
             result.input = Some(failing.draws.shown.unwrap_or_default());
             emit(result);
@@ -282,7 +341,8 @@ fn execute_property(
         {
             let mut state = state.lock();
             let property = state.property.as_mut().expect("property");
-            if current.discarded() {
+            let outcome = current.outcome();
+            if matches!(outcome, Outcome::Discarded | Outcome::DrawLimitExceeded) {
                 property.discarded += 1;
                 if property.discarded > 10 * u64::from(property.cases) {
                     emit(CaseRun {
@@ -297,7 +357,12 @@ fn execute_property(
                     });
                     return Ok(());
                 }
-            } else if let Some(plan) = &current.draws.plan {
+            } else if let Some(plan) = current
+                .draws
+                .plan
+                .as_ref()
+                .filter(|_| outcome == Outcome::Passed)
+            {
                 property.pass(plan.kind);
             }
             if !property.more() {

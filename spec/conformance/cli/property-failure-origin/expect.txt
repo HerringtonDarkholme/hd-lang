@@ -13,17 +13,19 @@ stdout:     input: 500
 stdout:     repro: hd test src/lib.hd --filter "keeps its failure" --seed 1
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
-# Seed 3's third case, 9, fails the first assert after two cases ran in
-# its instance. Replayed fresh, it fails the second assert, and again on a
-# second fresh replay, so that origin is shrunk (std-testing.prop.reproduce).
+# Seed 3's third case, 9 (the high edge), fails the first assert after
+# two cases ran in its instance. Replayed fresh, it fails the second
+# assert, and again on a second fresh replay, so that origin is shrunk and
+# the report says where the failure was first found (std-testing.prop.reproduce).
 run: hd test --filter moves --seed 3
 exit: 1
 stdout: PANIC src/lib.hd:21: moves to its second assert
-stdout:     panic: assertion-failed: a digit of five or more
+stdout:     panic: assertion-failed: a nine
 stdout:     <std>/testing.hd:1061 std.testing.assert
 stdout:     src/lib.hd:24 test "moves to its second assert"
 stdout:     <std>/testing.hd:1006 std.testing.prop_with_case
 stdout:     src/lib.hd:25 test "moves to its second assert"
-stdout:     input: 5
+stdout:     first found at `assertion-failed: earlier cases ran` (state-dependent); shrinking `assertion-failed: a nine`
+stdout:     input: 9
 stdout:     repro: hd test src/lib.hd --filter "moves to its second assert" --seed 3
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

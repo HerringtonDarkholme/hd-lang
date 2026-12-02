@@ -21,5 +21,5 @@ tests:
     it_prop_with("moves to its second assert", gen=digit, cases=5, prop=fn!(n: i64):
         calls = calls + 1
         assert(calls < 3, reason="earlier cases ran")
-        assert(n < 5, reason="a digit of five or more")
+        assert(n < 9, reason="a nine")
     )

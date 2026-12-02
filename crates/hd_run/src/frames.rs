@@ -293,8 +293,9 @@ impl LineTable {
     /// One class per function index, for a property failure's origin
     /// (`std-testing.prop.origin`): `h` for a function whose frames a
     /// panic's frame list leaves out (one without rows, such as a runtime
-    /// helper or a panic stub, or one whose item `hidden` names), `s` for a
-    /// std function, and `u` for any other.
+    /// helper or a panic stub, or one whose item `hidden` names), `p` for
+    /// the std body of a property case, `s` for any other std function,
+    /// and `u` for any other.
     #[must_use]
     pub fn classes(&self, hidden: impl Fn(&str) -> bool) -> String {
         let count = u32::try_from(self.starts.len()).unwrap_or(u32::MAX) + self.imports;
@@ -308,6 +309,8 @@ impl LineTable {
                     .map_or(name.as_str(), |(item, _)| item);
                 if hidden(item) {
                     'h'
+                } else if matches!(item, "std.testing.prop_case" | "std.testing.prop_with_case") {
+                    'p'
                 } else if item.starts_with("std.") {
                     's'
                 } else {

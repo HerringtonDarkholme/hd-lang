@@ -289,6 +289,10 @@ struct Built {
     program: String,
     /// What names its panics' frames, when it was built.
     frames: Option<Frames>,
+    /// Its frame classes (`LineTable::classes`), which a property
+    /// failure's origin reads (`std-testing.prop.origin`): computed when a
+    /// property case is built, and stored with the build.
+    classes: std::sync::Arc<str>,
 }
 
 /// What names one program's panic frames (`cli.test.report.frame`): its
@@ -890,7 +894,7 @@ fn stored_build(
         ..program.packages()
     };
     let key = hd_driver::result_key(&host, &program.package, &packages, &Goal::CheckTests)?;
-    let mut client = hd_base::StableHasher::new("cli-test-build-v2");
+    let mut client = hd_base::StableHasher::new("cli-test-build-v3");
     // The stored diagnostics name a single file as written.
     for part in [
         file,
@@ -939,6 +943,7 @@ fn encode_prepared(prep: &Prepared) -> Option<Vec<u8>> {
         }
         w.u8(u8::from(b.cwd.is_some()));
         w.str(&b.program);
+        w.str(&b.classes);
     }
     w.len_of(&prep.selected);
     for s in &prep.selected {
@@ -1006,6 +1011,7 @@ fn decode_prepared(bytes: &[u8], root: &Path) -> Option<Prepared> {
             cwd: (r.u8() == 1).then(|| root.to_path_buf()),
             program: r.str().to_owned(),
             frames: None,
+            classes: r.str().into(),
         })
         .collect();
     let mut selected = Vec::new();
@@ -1272,6 +1278,7 @@ fn prepare(
                 cwd: None,
                 program: String::new(),
                 frames: None,
+                classes: std::sync::Arc::default(),
             });
             continue;
         }
@@ -1286,7 +1293,9 @@ fn prepare(
                 diags.push(x);
             }
         }
+        let mut property = false;
         for (mut case, record) in std::mem::take(&mut out.tests).into_iter().zip(case_records) {
+            property |= case.kind.starts_with("it_prop");
             if let Some(d) = doc {
                 case.file.clone_from(&d.file);
                 case.line = u32::try_from(d.line(case.line as usize)).unwrap_or(u32::MAX);
@@ -1311,11 +1320,17 @@ fn prepare(
             doc: doc.map(|d| (d.path.clone(), d.file.clone(), d.test.lines.clone())),
             member: member.map(str::to_owned),
         };
+        // Only a property case reads the classes, once per program.
+        let classes = match &out.wasm {
+            Some(wasm) if property => frames.classes(wasm).into(),
+            _ => std::sync::Arc::default(),
+        };
         built.push(Built {
             wasm: out.wasm,
             cwd: path.as_ref().map(|_| root.to_path_buf()),
             program: program.sources.display(&shown),
             frames: Some(frames),
+            classes,
         });
     }
     if let Some(m) = member {
@@ -1597,17 +1612,6 @@ fn run(
     let make_cases = |program: usize| -> Vec<HostCase> {
         let prog = &built[program];
         let cases_to_run = &running[program];
-        // Only a property case reads the classes, once per program.
-        let frames: std::sync::Arc<str> = match (&prog.frames, &prog.wasm) {
-            (Some(frames), Some(wasm))
-                if cases_to_run
-                    .iter()
-                    .any(|&(i, _)| cases[i].kind.starts_with("it_prop")) =>
-            {
-                frames.classes(wasm).into()
-            }
-            _ => std::sync::Arc::default(),
-        };
         cases_to_run
             .iter()
             .map(|&(i, (test, init))| HostCase {
@@ -1615,7 +1619,7 @@ fn run(
                 init,
                 kind: cases[i].kind.clone(),
                 expect_panic: cases[i].expect_panic.clone(),
-                frames: std::sync::Arc::clone(&frames),
+                frames: std::sync::Arc::clone(&prog.classes),
                 temp_dir: temps[program].case(i),
                 seed: seeds[i],
                 snapshot: Snapshot {

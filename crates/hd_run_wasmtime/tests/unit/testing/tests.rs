@@ -418,8 +418,13 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
 /// Gives the case a draw buffer that holds one integer node of key `key`,
 /// which the runner reads as it does at `show` (`std-testing.runner.buffer`).
 fn record(state: &State, key: i64) {
+    recorded(state, key, 0);
+}
+
+/// `record`, with `status` in the buffer's header.
+fn recorded(state: &State, key: i64, status: u32) {
     let mut bytes = Vec::new();
-    for word in [1u32, 0, 24, 1024] {
+    for word in [1u32, status, 24, 1024] {
         bytes.extend(word.to_le_bytes());
     }
     for word in [1i64, key, key] {
@@ -485,4 +490,81 @@ fn fresh_replays_that_disagree_report_nondeterminism() {
         "{message}"
     );
     assert!(!path.exists());
+}
+
+/// `std-testing.prop.origin.exhaustion`: a stack overflow's innermost frame
+/// moves with the input, so its origin is the outermost frame inside the
+/// property case (`p`): shrinking goes on through deeper or shallower
+/// overflows from one body call site, but not into another site's.
+#[test]
+fn an_exhaustion_shrinks_by_its_outermost_body_frame() {
+    let mut fake = Fake(|state: State, _: bool| {
+        let encoded = encode(&state.start(1, 40, 0)?.expect("plan"));
+        let mut decoder = Dec::new(encoded.done());
+        assert_eq!(decoder.leb().expect("no example"), 0);
+        decoder.zz().expect("seed");
+        decoder.zz().expect("size");
+        let draw = if decoder.leb().expect("replay length") == 0 {
+            8
+        } else {
+            decoder.zz().expect("replay draw")
+        };
+        record(&state, draw);
+        state.show(&draw.to_string());
+        if draw < 3 {
+            return Ok(BodyResult::default());
+        }
+        let depth = u32::try_from(draw).expect("small");
+        let mut frames: Vec<(u32, u32)> = (0..depth).map(|at| (0, 10 + at)).collect();
+        // Inputs below 5 overflow through another call in the body.
+        let site = if draw < 5 { 200 } else { 100 };
+        frames.extend([(1, site), (2, 50), (3, 10)]);
+        Ok(BodyResult {
+            status: 3,
+            trapped: true,
+            panic: Some(PanicInfo {
+                category: "stack-exhausted".into(),
+                ..PanicInfo::default()
+            }),
+            frames,
+            us: 1,
+            ..BodyResult::default()
+        })
+    });
+    let case = TestCase {
+        frames: "uupu".into(),
+        ..TestCase::default()
+    };
+    let mut results = Vec::new();
+    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+    assert_eq!(results[0].input.as_deref(), Some("5"));
+}
+
+/// `std-testing.prop.outcome`: a status the draw buffer holds outranks an
+/// ordinary failure, so a case discarded before it panicked is a discard;
+/// a fatal failure outranks the status and reports as itself (Q9).
+#[test]
+fn a_status_outranks_an_ordinary_failure_but_not_a_fatal_one() {
+    for (category, failed) in [("explicit-panic", false), ("heap-exhausted", true)] {
+        let mut fake = Fake(|state: State, _: bool| {
+            state.start(1, 0, 0)?.expect("plan");
+            recorded(&state, 1, 1);
+            Ok(BodyResult {
+                status: 3,
+                trapped: true,
+                panic: Some(PanicInfo {
+                    category: category.into(),
+                    ..PanicInfo::default()
+                }),
+                us: 1,
+                ..BodyResult::default()
+            })
+        });
+        let mut results = Vec::new();
+        execute_case(&TestCase::default(), &mut fake, &mut |result| {
+            results.push(result);
+        })
+        .expect("run");
+        assert_eq!(results[0].trapped, failed, "{category}");
+    }
 }
