@@ -196,7 +196,14 @@ fn a_warm_property_run_loads_the_engine_image() {
         (2, 0),
         "the test module and the engine compile"
     );
-    assert_eq!(phases("warm"), (1, 1), "only the test module compiles");
+    // Windows keeps no compiled code across runs (no Unix ownership check,
+    // `code_cache::compile_image`), so both modules compile again there.
+    let warm = if cfg!(unix) { (1, 1) } else { (2, 0) };
+    assert_eq!(
+        phases("warm"),
+        warm,
+        "a warm run's compiles and image loads"
+    );
 }
 
 fn assert_compile_jobs(trace: &Path, jobs: &str) {

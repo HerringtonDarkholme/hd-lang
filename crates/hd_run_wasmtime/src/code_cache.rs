@@ -306,28 +306,38 @@ pub fn compile_with_jobs(
 /// wasmtime's own module cache does (`CodeBuilder::compile_cached`), and
 /// translates no function. A user's program never takes this path; its
 /// native form is a `.cwasm` (#2385).
+///
+/// The image is native code, so it lives only where packs do: on a
+/// platform without Unix permissions (Windows), [`install_code_cache`]
+/// installs no store, no ownership can be checked, and the module
+/// compiles on every run, as every module does there.
 pub(crate) fn compile_image(
     engine: &wasmtime::Engine,
     salt: Option<Hash128>,
     wasm: &[u8],
     jobs: usize,
 ) -> wasmtime::Result<wasmtime::Module> {
-    match (salt, installed()) {
-        (Some(salt), Some(packs)) => compile_image_with(&*packs, engine, salt, wasm, jobs).0,
-        _ => compile_module(engine, wasm, jobs),
-    }
+    compile_image_with(installed().as_deref(), engine, salt, wasm, jobs).0
 }
 
 /// [`compile_image`] over `packs`, with this compile's counts: none on a
 /// hit, which costs one hash of `wasm`, one read and a copy of the image
 /// into code memory. A miss compiles through the pack and stores the image.
+/// Without packs, or on an engine without the cache (`salt` is `None`), it
+/// compiles and keeps nothing.
 pub fn compile_image_with(
-    packs: &dyn Packs,
+    packs: Option<&dyn Packs>,
     engine: &wasmtime::Engine,
-    salt: Hash128,
+    salt: Option<Hash128>,
     wasm: &[u8],
     jobs: usize,
 ) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
+    let (Some(packs), Some(salt)) = (packs, salt) else {
+        return (
+            compile_module(engine, wasm, jobs),
+            CodeCacheStats::default(),
+        );
+    };
     let key = pack_key("image", salt, wasm);
     let loaded = packs.read(&key).and_then(|bytes| {
         let (header, sections) = decode_entry(&bytes).ok()?;

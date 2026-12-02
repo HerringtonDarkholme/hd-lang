@@ -3,7 +3,7 @@ mod tests {
     use hd_cache::{CacheStore, EntryKind, MemoryStore};
 
     use hd_run_wasmtime::internals::code_cache::{
-        Function, MAX_IDLE, compile_with, configure_with, decode, encode, salt,
+        Function, MAX_IDLE, Packs, compile_with, configure_with, decode, encode, salt,
     };
 
     /// A fresh engine with the code cache on, so the in-process module
@@ -206,7 +206,7 @@ mod tests {
         let packs = MemoryStore::default();
         let wasm = module(5);
         let (cold_engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
-        let (cold, stats) = compile_image_with(&packs, &cold_engine, salt, &wasm, 1);
+        let (cold, stats) = compile_image_with(Some(&packs), &cold_engine, Some(salt), &wasm, 1);
         cold.expect("cold compile");
         assert!(stats.compiled >= 5, "{stats:?}");
         let written = packs.drain_new();
@@ -219,7 +219,7 @@ mod tests {
             })
             .expect("the image entry");
         let (warm_engine, _) = engine(hd_run_wasmtime::EngineConfig::default());
-        let (loaded, stats) = compile_image_with(&packs, &warm_engine, salt, &wasm, 1);
+        let (loaded, stats) = compile_image_with(Some(&packs), &warm_engine, Some(salt), &wasm, 1);
         assert_eq!((stats.hits, stats.compiled), (0, 0), "nothing translated");
         assert!(packs.drain_new().is_empty(), "a hit writes nothing");
         assert_eq!(call(&warm_engine, &loaded.expect("image"), "f3"), 22);
@@ -229,9 +229,27 @@ mod tests {
             .to_vec();
         *bytes.last_mut().expect("byte") ^= 1;
         packs.put(EntryKind::Clpack, &image, &bytes);
-        let (again, stats) = compile_image_with(&packs, &warm_engine, salt, &wasm, 1);
+        let (again, stats) = compile_image_with(Some(&packs), &warm_engine, Some(salt), &wasm, 1);
         assert!(stats.hits >= 5, "the pack serves the miss: {stats:?}");
         assert_eq!(call(&warm_engine, &again.expect("compile"), "f1"), 8);
+    }
+
+    /// Where no store is installed (Windows: no Unix ownership check) or
+    /// the engine has no cache, the image path compiles and keeps nothing.
+    #[test]
+    fn without_packs_the_image_path_compiles_and_keeps_nothing() {
+        use hd_run_wasmtime::internals::code_cache::compile_image_with;
+        let packs = MemoryStore::default();
+        let wasm = module(2);
+        let (e, salt) = engine(hd_run_wasmtime::EngineConfig::default());
+        for (store, salt) in [(None, Some(salt)), (Some(&packs), None)] {
+            let store = store.map(|p: &MemoryStore| p as &dyn Packs);
+            for _ in 0..2 {
+                let (module, _) = compile_image_with(store, &e, salt, &wasm, 1);
+                assert_eq!(call(&e, &module.expect("compile"), "f1"), 8);
+            }
+        }
+        assert!(packs.drain_new().is_empty(), "no pack and no image");
     }
 
     #[test]
