@@ -1,0 +1,59 @@
+# test: entry change times are independent metadata, optional on unavailable hosts and absent in MemoryFs
+# Spec std/fs: std-fs.entry.changed, std-fs.entry.changed.metadata, std-fs.entry.changed.host, std-fs.entry.changed.precision, std-fs.entry.changed.unknown, std-fs.entry.changed.windows, std-fs.memory.changed-none, std-fs.types.changed-entry-metadata.
+# expect-stdout: change metadata and settling passed
+use std.fs.{Entry, FsRead, FsWrite, MemoryFs, list_dir, lstat, stat, temp_dir, walk, write_text}
+use std.host.Sys
+use std.path.Path
+use std.testing.{assert, assert_equal}
+use std.time.Timestamp
+
+# The existing cache-settling predicate: max(mtime, ctime) + 2100 ms.
+fn wait_ms(entry: &Entry, now: i64) -> i64:
+    let newest = 0i64
+    for time in [entry.modified, entry.changed]:
+        match time:
+            .Some(time) =>
+                stamp := time.unix_milliseconds()
+                if stamp > newest:
+                    newest = stamp
+            .None => pass
+    until := newest + 2100
+    if until > now: until - now else: 0i64
+
+pub fn main!() -> void $ FsRead + FsWrite + Sys + Console:
+    let mut snapshot = Entry { path: Path("entry"), kind: .File, size: 0, name: "entry" }
+    assert_equal(snapshot.changed, .None)
+    snapshot.modified = .Some(Timestamp::from_unix_milliseconds(1000))
+    snapshot.changed = .Some(Timestamp::from_unix_milliseconds(10000))
+    copied := snapshot
+    assert_equal(wait_ms(&snapshot, 10000), 2100)
+    assert_equal(wait_ms(&snapshot, 12100), 0)
+    snapshot.changed = .None
+    assert_equal(wait_ms(&snapshot, 10000), 0)
+    assert_equal(copied.changed, .Some(Timestamp::from_unix_milliseconds(10000)))
+    assert(snapshot != copied)
+    for windows in [false, true]:
+        fs := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        fs.create_dir_all!(Path("d")).unwrap()
+        fs.write_text!(Path("d/file"), "seed").unwrap()
+        fs.set_modified(Path("d/file"), Timestamp::from_unix_milliseconds(1000)).unwrap()
+        assert_equal(fs.stat!(Path("d/file")).unwrap().unwrap().changed, .None)
+        assert_equal(fs.lstat!(Path("d/file")).unwrap().unwrap().changed, .None)
+        assert_equal(fs.list_dir!(Path("d")).unwrap()[0].changed, .None)
+        $.with(FsRead=fs):
+            assert_equal(walk!(Path("d")).unwrap()[0].changed, .None)
+    using! directory = temp_dir!("hd-2556-change-metadata-").unwrap()
+    path := directory.path.join("file")
+    write_text!(path, "seed").unwrap()
+    rows := [
+        stat!(path).unwrap().unwrap(),
+        lstat!(path).unwrap().unwrap(),
+        list_dir!(directory.path).unwrap()[0],
+    ]
+    for row in rows:
+        if $.use(Sys).os().unwrap() != "windows":
+            assert(row.changed.is_some(), reason="Unix hosts report ctime")
+        match row.changed:
+            .Some(time) => assert_equal(wait_ms(&row, time.unix_milliseconds() + 2100), 0)
+            .None => pass
+    println("change metadata and settling passed")

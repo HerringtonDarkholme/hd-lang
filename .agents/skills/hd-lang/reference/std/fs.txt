@@ -3,13 +3,14 @@
 # text and examples, run `hd doc std.fs.NAME` inside any package.
 std.fs.FsError  pub enum FsError: NotFound(path: Path) PermissionDenied(path: Path) NotGranted(path: Path) AlreadyExists(path: Path) NotADirectory(path: Path) IsADirectory(path: Path) InvalidUtf8(path: Path) Other(message: string)  -- Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
 std.fs.EntryKind  pub enum EntryKind: File Directory Symlink  -- Whether a file system entry is a file, a directory, or a symlink.
-std.fs.Entry  pub struct Entry: pub path: Path pub kind: EntryKind pub size: u64 pub modified: Timestamp? = .None pub mode: u32? = .None pub name: string  -- The value that describes one file system entry.
+std.fs.Entry  pub struct Entry: pub path: Path pub kind: EntryKind pub size: u64 pub modified: Timestamp? = .None pub mode: u32? = .None pub name: string pub changed: Timestamp? = .None  -- The value that describes one file system entry.
 std.fs.Entry.path  pub path: Path  -- The entry's path.
 std.fs.Entry.kind  pub kind: EntryKind  -- The entry's kind.
 std.fs.Entry.size  pub size: u64  -- The file's length in bytes.
 std.fs.Entry.modified  pub modified: Timestamp? = .None  -- The modification time, when the provider can report it.
 std.fs.Entry.mode  pub mode: u32? = .None  -- The permission bits, `0o7777` at most, when the provider can report them; Windows synthesizes them, as Go does.
 std.fs.Entry.name  pub name: string  -- The entry’s file name, supplied by its provider without reinterpreting its path.
+std.fs.Entry.changed  pub changed: Timestamp? = .None  -- The metadata-change time, never the creation or birth time; absent when unavailable.
 std.fs.FsRead  pub trait FsRead: fn read_bytes!(self, path: Path) -> Result[List[u8], FsError] fn read_text!(self, path: Path) -> Result[string, FsError] fn list_dir!(self, path: Path) -> Result[List[Entry], FsError] fn stat!(self, path: Path) -> Result[Entry?, FsError] fn canonicalize!(self, path: Path) -> Result[Path, FsError] fn lstat!(self, path: Path) -> Result[Entry?, FsError] fn read_link!(self, path: Path) -> Result[Path?, FsError] fn open!(self, path: Path) -> Result[*mut dyn File, FsError]  -- The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 std.fs.File  pub trait File < Read & ReadAt & AsyncDisposable  -- A file opened for reading: a closable handle that a `using!` binding disposes, read in order or at any offset.
 std.fs.open  pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead  -- Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
