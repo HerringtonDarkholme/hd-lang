@@ -919,6 +919,13 @@ function testRunnerProvider({ env, st, files }: DynamicRecord): Record<string, P
       env.runner?.timeout?.(ms);
     },
     snapshot_check: snapshotCheck,
+    skip: (reason: string): never => {
+      if (!env.runner?.skip) {
+        throw new HostContract("no test runner binds this run");
+      }
+      env.runner.skip(reason);
+      throw new EndCase();
+    },
   };
 }
 

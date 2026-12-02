@@ -209,6 +209,21 @@ async function collectRecords({
 
 const cannotRun = (test: WireTest): boolean => test.unsupported !== null || test.run === null;
 
+function failureSummary(
+  name: string,
+  verdict: Extract<Verdict, { outcome: "failed" | "panicked" }>,
+): { status: RunResult["status"]; summary: string } {
+  return verdict.outcome === "panicked"
+    ? {
+        status: "panic",
+        summary: `${verdict.category}${verdict.message === "" ? "" : `: ${verdict.message}`} in test case "${name}"`,
+      }
+    : {
+        status: "failure",
+        summary: `test case "${name}" failed: ${verdict.message.split("\n")[0]}`,
+      };
+}
+
 function summarizeCases(
   cases: readonly WireTest[],
   records: CaseRecord[][],
@@ -245,6 +260,7 @@ function summarizeCases(
           category: record.category,
           message: record.message,
           failure: record.failure,
+          skipped: record.skipped,
         },
         test.expectPanic,
       );
@@ -252,18 +268,14 @@ function summarizeCases(
         passed += 1;
         continue;
       }
+      if (verdict.outcome === "ignored") {
+        ignored += 1;
+        emit(`IGNORED ${where}: ${name} (${verdict.message})`);
+        continue;
+      }
       failed += 1;
       reportLines(where, name, verdict, record.input).forEach((line) => emit(line));
-      first ??=
-        verdict.outcome === "panicked"
-          ? {
-              status: "panic",
-              summary: `${verdict.category}${verdict.message === "" ? "" : `: ${verdict.message}`} in test case "${name}"`,
-            }
-          : {
-              status: "failure",
-              summary: `test case "${name}" failed: ${verdict.message.split("\n")[0]}`,
-            };
+      first ??= failureSummary(name, verdict);
     }
   }
   return { passed, failed, ignored, unsupported, first };

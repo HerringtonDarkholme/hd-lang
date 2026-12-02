@@ -44,6 +44,8 @@ pub trait TestRunner:
     # The absolute path of the run's temporary directory, made on the run's
     # first call (r-std-testing.runner.temp-dir).
     fn temp_dir(&mut self) -> string
+    # Ends the running test with an ignored outcome and this reason.
+    fn skip(&mut self, reason: string) -> never
 
 # What a property runner's `start` returns for one case
 # (r-std-testing.runner.case-type-struct).
@@ -1312,6 +1314,11 @@ pub fn hd_run!(command: Command) -> ProcessOutput $ Process:
 ## See [std-testing.temp-dir.decl](../../spec/std/testing.md#r-std-testing.temp-dir.decl).
 pub fn temp_dir() -> Path $ TestRunner:
     Path($.use(TestRunner).temp_dir())
+
+## Ends the running test with an ignored outcome and the given reason.
+## See [std-testing.skip.outcome](../../spec/std/testing.md#r-std-testing.skip.outcome).
+pub fn skip(reason: string) -> never $ TestRunner:
+    $.use(TestRunner).skip(reason)
 
 ## Draws a bounded command history while advancing a pure model.
 ## `next` chooses a command valid for its model, or returns `.None` to stop.

@@ -1308,6 +1308,7 @@ pub enum Id {
     TestRunnerReportTimeout,
     TestRunnerSnapshotCheck,
     TestRunnerTempDir,
+    TestRunnerSkip,
     PropertyRunnerStart,
     PropertyRunnerBuffer,
     PropertyRunnerShow,
@@ -1916,6 +1917,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[],
         result: Codec::Buffer("string"),
+    },
+    HostMethod {
+        id: Id::TestRunnerSkip,
+        module: "hd:TestRunner",
+        name: "skip",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("string")],
+        result: Codec::Void,
     },
     HostMethod {
         id: Id::PropertyRunnerStart,

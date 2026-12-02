@@ -1914,7 +1914,10 @@ fn run_tests(
                 Some(code) if reports_panic(line, code) => {}
                 _ => run.panicked.push(line.to_owned()),
             }
-        } else if test.expect_panic.is_some() || !line.contains("\"status\":0,") {
+        } else if !line.contains("\"status\":0,")
+            || (test.expect_panic.is_some() && !line.contains(",\"skipped\":"))
+        {
+            // A runtime skip is ignored even when the registration expects a panic.
             run.failed = true;
         }
     }

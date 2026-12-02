@@ -192,6 +192,15 @@ fn execute_case_inner(
     }
 }
 
+/// Runtime skipping ends the entire property, including replay or shrinking.
+fn skipped(test: u32, body: &BodyResult, total: u64) -> Option<CaseRun> {
+    body.skipped.as_ref().map(|_| {
+        let mut result = CaseRun::from_body(test, body.clone());
+        result.us = total;
+        result
+    })
+}
+
 fn execute_property(
     case: &TestCase,
     state: &State,
@@ -211,6 +220,10 @@ fn execute_property(
     let mut ordinal = 1;
     let mut current = first;
     loop {
+        if let Some(result) = skipped(case.test, &current.result, total) {
+            emit(result);
+            return Ok(());
+        }
         if current.result.ended {
             break;
         }
@@ -241,6 +254,10 @@ fn execute_property(
             if current.reused
                 && let Some(replayed) = replay(&mut ordinal, &mut total, &current)?
             {
+                if let Some(result) = skipped(case.test, &replayed.result, total) {
+                    emit(result);
+                    return Ok(());
+                }
                 if !replayed.result.ended && (!replayed.failed() || !replayed.replay_valid()) {
                     ending = Some(match replayed.outcome() {
                         Outcome::Passed => "passed",
@@ -252,6 +269,10 @@ fn execute_property(
                     // replay decides between earlier cases' state and
                     // nondeterminism (`std-testing.prop.reproduce`).
                     let again = replay(&mut ordinal, &mut total, &current)?.expect("a plan");
+                    if let Some(result) = skipped(case.test, &again.result, total) {
+                        emit(result);
+                        return Ok(());
+                    }
                     if !again.failed()
                         || origin(&again, &case.frames) != origin(&replayed, &case.frames)
                     {
@@ -318,7 +339,9 @@ fn execute_property(
                         total = total.saturating_add(next.result.us);
                         // Only a failure at the target's origin counts
                         // (`std-testing.prop.origin`).
-                        Ok(if next.draws.plan.is_none() {
+                        Ok(if next.result.skipped.is_some() {
+                            property::Trial::Stopped(next)
+                        } else if next.draws.plan.is_none() {
                             property::Trial::Unavailable
                         } else if next.failed() && origin(&next, &case.frames) == target {
                             property::Trial::Candidate(next)
@@ -327,6 +350,10 @@ fn execute_property(
                         })
                     },
                 )?;
+                if let Some(result) = skipped(case.test, &failing.result, total) {
+                    emit(result);
+                    return Ok(());
+                }
                 if let Some(path) = &case.regression {
                     let origin = failing.category().unwrap_or("failure").to_owned();
                     save_regression(path, &origin, &failing.draws.nodes)?;

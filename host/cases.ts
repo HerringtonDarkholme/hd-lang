@@ -91,6 +91,7 @@ export interface CaseRecord extends DynamicRecord {
   failure?: string;
   // A notice for the case's report, such as an ignored regression file.
   notice?: string;
+  skipped?: string;
   category?: string;
   message?: string;
 }
@@ -111,6 +112,7 @@ export interface Panic {
 }
 
 export interface JudgedRecord {
+  skipped?: string;
   failure?: string;
   status: number;
   trapped: boolean;
@@ -121,6 +123,7 @@ export interface JudgedRecord {
 
 export type Verdict =
   | { outcome: "passed" }
+  | { outcome: "ignored"; message: string }
   | { outcome: "failed"; message: string }
   | ({ outcome: "panicked" } & Panic);
 
@@ -130,8 +133,9 @@ const now = () => performance.timeOrigin + performance.now();
 function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): DynamicRecord {
   const { host, io } = live;
   const { trapped, ended, frames, panic } = ran;
+  const skipped: string | undefined = live.env.runner.skipped();
   const leaks = host.leaks?.() ?? [];
-  const leaked = !trapped && ran.status === 0 && leaks.length > 0;
+  const leaked = skipped === undefined && !trapped && ran.status === 0 && leaks.length > 0;
   const status = leaked ? 1 : ran.status;
   if (leaked) {
     io.stderr += leakReport(leaks);
@@ -150,6 +154,7 @@ function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): 
       status,
       trapped,
       ended,
+      skipped,
       stdout: io.stdout,
       stderr: io.stderr,
       us: Math.round((performance.now() - started) * 1000),
@@ -321,6 +326,7 @@ const result = (context: Dynamic, result: Dynamic, extra: DynamicRecord = {}): C
     : {}),
   ...(result.trapped && result.frames?.length ? { frames: result.frames } : {}),
   ...(result.failure === undefined ? {} : { failure: result.failure }),
+  ...(result.skipped === undefined ? {} : { skipped: result.skipped }),
   ...(result.updates?.length ? { updates: encodeUpdates(result.updates) } : {}),
 });
 
@@ -343,6 +349,7 @@ const ENTRIES: Record<number, [number, number]> = { 1: [1, 3], 2: [2, 4], 3: [0,
 class Run {
   shown: string | null = null;
   plan: Dynamic = null;
+  skipped?: string;
   // The address of its draw buffer, whether that was read, its entries,
   // the status in its header, and whether the heap could not be read.
   buffer: number | null = null;
@@ -450,6 +457,10 @@ class Case {
   hooks(run: Run): DynamicRecord {
     const notify = this.runner.notify;
     return {
+      skip: (reason: string) => {
+        run.skipped = reason;
+      },
+      skipped: () => run.skipped,
       // Only an `it_each` case runs rows; any other case runs row 0.
       row: (count: number) => {
         if (this.kind === null && this.context.kind === "it_each") {
@@ -625,6 +636,11 @@ async function tryShrink(state: Dynamic, stream: bigint[]): Promise<boolean> {
   }
   state.left -= 1;
   const got = await state.attempt(stream);
+  if (got?.r.skipped !== undefined) {
+    state.best = got;
+    state.left = 0;
+    return false;
+  }
   if (got !== null && simpler(got.run.draws, state.best.run.draws)) {
     state.best = got;
     return true;
@@ -745,6 +761,9 @@ async function reproduce(
   };
   const replayed = await replay();
   const input = `input ${run.shown ?? ""} (seed ${run.plan.seed})`;
+  if (replayed.r.skipped !== undefined) {
+    return { replayed, note: "" };
+  }
   if (replayed.outcome !== "fail" || replayed.run.status === 3) {
     const ended = { pass: "passed", fail: "drew other nodes", invalid: "drew other nodes" }[
       replayed.outcome as string
@@ -755,6 +774,9 @@ async function reproduce(
   }
   if (origin(replayed) !== origin(current)) {
     const second = await replay();
+    if (second.r.skipped !== undefined) {
+      return { replayed: second, note: "" };
+    }
     if (second.outcome !== "fail" || origin(second) !== origin(replayed)) {
       return {
         failure: `${input} failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic`,
@@ -803,6 +825,10 @@ async function reportPropertyFailure({
     current = reproduced.replayed;
     note = reproduced.note;
   }
+  if (current.r.skipped !== undefined) {
+    runner.emit(result(c, { ...current.r, us: timing.total }));
+    return;
+  }
   const { run } = current;
   const target = origin(current);
   // A failure of the expected category passes, unshrunk and unsaved
@@ -815,15 +841,25 @@ async function reportPropertyFailure({
     // Only a failure at the target's origin counts (std-testing.prop.origin).
     const attempt = async (stream: bigint[]) => {
       const got = await again({ replay: stream, size, kind: "shrink" });
-      return got.outcome === "fail" && origin(got) === target ? got : null;
+      return got.r.skipped !== undefined || (got.outcome === "fail" && origin(got) === target)
+        ? got
+        : null;
     };
     failing = await shrink(current, attempt, p.shrink);
+    if (failing.r.skipped !== undefined) {
+      runner.emit(result(c, { ...failing.r, us: timing.total }));
+      return;
+    }
     saveRegression(runner, p, failing);
   }
-  const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
+  reportPropertyInput({ runner, context: c, failing, note, total: timing.total });
+}
+
+function reportPropertyInput({ runner, context, failing, note, total }: DynamicRecord): void {
+  const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: total };
   // A generator that trapped shows no input: its drawn prefix.
   const prefix = `the generator trapped after drawing [${nodeTexts(failing.run.nodes).join(", ")}]`;
-  runner.emit(result(c, caseResult, { input: failing.run.shown ?? prefix }));
+  runner.emit(result(context, caseResult, { input: failing.run.shown ?? prefix }));
 }
 
 function reportDiscardLimit(
@@ -937,6 +973,10 @@ async function runPropertyCases({
   let current = { run: first, r: firstResult, outcome: outcome(first, firstResult) };
   for (;;) {
     const { run, outcome: caseOutcome } = current;
+    if (current.r.skipped !== undefined) {
+      runner.emit(result(c, { ...current.r, us: timing.total }));
+      return;
+    }
     if (caseOutcome === "ended") {
       break;
     }
@@ -1052,6 +1092,9 @@ function panicOf(record: JudgedRecord): Panic {
 export function judge(record: JudgedRecord, expectPanic: string | null): Verdict {
   if (record.failure !== undefined) {
     return { outcome: "failed", message: record.failure };
+  }
+  if (record.skipped !== undefined) {
+    return { outcome: "ignored", message: record.skipped };
   }
   if (record.trapped) {
     const panic = panicOf(record);

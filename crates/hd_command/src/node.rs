@@ -747,6 +747,8 @@ pub struct CaseRun {
     pub test: u32,
     pub status: i64,
     pub trapped: bool,
+    /// A runtime ignored outcome and its reason.
+    pub skipped: Option<String>,
     pub stdout: String,
     pub stderr: String,
     pub us: u64,
@@ -1407,6 +1409,7 @@ fn parse_case(line: &str) -> Option<CaseRun> {
                 "input" => r.input = Some(v),
                 "failure" => r.failure = Some(v),
                 "notice" => r.notice = Some(v),
+                "skipped" => r.skipped = Some(v),
                 "updates" => r.snapshots = parse_updates(&v)?,
                 "category" => r.panic.get_or_insert_with(Panic::default).category = v,
                 "message" => r.panic.get_or_insert_with(Panic::default).message = v,

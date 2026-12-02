@@ -151,6 +151,8 @@ fn simpler(a: &[i64], b: &[i64]) -> bool {
 
 pub enum Trial<T> {
     Candidate(T),
+    /// A runtime ignored outcome ends shrinking with this result.
+    Stopped(T),
     NotFailed,
     /// Initialization/deadline failure before a replay began is not a new
     /// counterexample. Stop shrinking without replacing the recorded best.
@@ -175,6 +177,10 @@ pub fn shrink<T>(
             Trial::Candidate(got) if simpler(draws(&got), draws(best)) => {
                 *best = got;
                 return Ok(true);
+            }
+            Trial::Stopped(got) => {
+                *best = got;
+                *left = 0;
             }
             Trial::Unavailable => *left = 0,
             Trial::Candidate(_) | Trial::NotFailed => {}

@@ -138,6 +138,7 @@ fn host(
         | Id::TestRunnerReportTimeout
         | Id::TestRunnerSnapshotCheck
         | Id::TestRunnerTempDir
+        | Id::TestRunnerSkip
         | Id::PropertyRunnerStart
         | Id::PropertyRunnerBuffer
         | Id::PropertyRunnerShow => testing::provider::call(method, caller, params),

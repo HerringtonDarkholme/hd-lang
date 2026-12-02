@@ -23,6 +23,7 @@ mod tests {
                 text: "a\tb\n\"".into(),
             }],
             notice: Some("a notice".into()),
+            skipped: Some("runtime reason".into()),
         };
         assert_eq!(
             CaseRun::from_json_line(&result.to_json_line()).expect("round trip"),
@@ -36,6 +37,9 @@ mod tests {
         assert!(!result.equivalent(&different));
         let mut different = result.clone();
         different.panic = None;
+        assert!(!result.equivalent(&different));
+        let mut different = result.clone();
+        different.skipped = None;
         assert!(!result.equivalent(&different));
         let empty = CaseRun {
             test: 2,

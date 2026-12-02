@@ -6,9 +6,9 @@ run: hd test --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:16: a threaded program shrinks
 stdout:     panic: assertion-failed: a large double
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:1207 std.testing.assert
 stdout:     src/lib.hd:19 test "a threaded program shrinks"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
 stdout:     src/lib.hd:20 test "a threaded program shrinks"
 stdout:     input: 500
 stdout:     repro: hd test src/lib.hd --filter "a threaded program shrinks" --seed 1

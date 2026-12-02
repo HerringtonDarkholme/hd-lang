@@ -1899,6 +1899,11 @@ fn judge(case: &TestCase, run: &CaseRun, frames: Vec<String>) -> CaseResult {
             message: message.clone(),
         };
     }
+    if let Some(reason) = &run.skipped {
+        return CaseResult::Ignored {
+            reason: reason.clone(),
+        };
+    }
     if run.trapped {
         // The host's recorded panic, never the standard error text, which
         // a program's own message could imitate. A trap without one is

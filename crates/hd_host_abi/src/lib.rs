@@ -556,6 +556,7 @@ pub static RUNNERS: &[HostTrait] = &[
                 None,
             ),
             m("temp_dir", &[], B("string"), Wait::Never, None),
+            m("skip", &[B("string")], V, Wait::Never, None),
         ],
     },
     HostTrait {

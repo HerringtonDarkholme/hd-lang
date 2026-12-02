@@ -60,6 +60,8 @@ impl PanicInfo {
 pub struct BodyResult {
     pub status: i64,
     pub trapped: bool,
+    /// A runtime ignored outcome and its reason, distinct from a panic.
+    pub skipped: Option<String>,
     pub ended: bool,
     pub stdout: String,
     pub stderr: String,
@@ -75,6 +77,8 @@ pub struct CaseRun {
     pub test: u32,
     pub status: i64,
     pub trapped: bool,
+    /// A runtime ignored outcome and its reason, distinct from a panic.
+    pub skipped: Option<String>,
     pub stdout: String,
     pub stderr: String,
     pub us: u64,
@@ -112,6 +116,7 @@ impl CaseRun {
             test,
             status: body.status,
             trapped: body.trapped,
+            skipped: body.skipped,
             stdout: body.stdout,
             stderr: body.stderr,
             us: body.us,

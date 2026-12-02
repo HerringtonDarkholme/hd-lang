@@ -853,6 +853,12 @@ export const METHODS = {
       params: [],
       result: str,
     },
+    skip: {
+      wait: "never",
+      resource: null,
+      params: [str],
+      result: "void",
+    },
   },
   "hd:PropertyRunner": {
     start: {

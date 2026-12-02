@@ -25,6 +25,7 @@ pub(crate) struct BodyState {
     /// The status in the buffer's header: 0 drawing, 1 discarded, 2 draw
     /// limit exceeded, 3 invalid replay.
     pub(crate) status: u32,
+    pub(crate) skipped: Option<String>,
     pub(crate) shown: Option<String>,
     pub(crate) plan: Option<Plan>,
     /// The snapshots an update run recorded in this body.
@@ -90,6 +91,16 @@ impl State {
             state.files.set_row(row);
         }
         state.row
+    }
+
+    pub fn skip(&self, reason: String) {
+        let mut state = self.lock();
+        state.body.skipped = Some(reason);
+        state.ended = true;
+    }
+    #[must_use]
+    pub fn skipped(&self) -> Option<String> {
+        self.lock().body.skipped.clone()
     }
 
     pub fn report_timeout(&self, millis: i64) {

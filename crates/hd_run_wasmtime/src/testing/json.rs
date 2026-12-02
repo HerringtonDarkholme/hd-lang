@@ -107,6 +107,10 @@ impl CaseRun {
             test,
             status,
             trapped,
+            skipped: object
+                .contains_key("skipped")
+                .then(|| string("skipped"))
+                .transpose()?,
             stdout: string("stdout")?,
             stderr: string("stderr")?,
             us: integer("us")?,
@@ -159,7 +163,11 @@ impl CaseRun {
             )
             .expect("write result");
         }
-        for (key, text) in [("input", &self.input), ("notice", &self.notice)] {
+        for (key, text) in [
+            ("input", &self.input),
+            ("notice", &self.notice),
+            ("skipped", &self.skipped),
+        ] {
             if let Some(text) = text {
                 let text = serde_json::to_string(text).expect("serialize string");
                 write!(line, ",\"{key}\":{text}").expect("write string");
@@ -204,6 +212,7 @@ impl CaseRun {
             && self.test == other.test
             && self.status == other.status
             && self.trapped == other.trapped
+            && self.skipped == other.skipped
             && self.stdout == other.stdout
             && self.stderr == other.stderr
             && self.row == other.row

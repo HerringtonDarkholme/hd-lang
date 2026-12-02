@@ -30,6 +30,10 @@ impl TestRunner for FirstRow:
     fn temp_dir(&mut self) -> string:
         "/tmp/first-row"
 
+    fn skip(&mut self, reason: string) -> never:
+        # Ruled out: this row-selection fake is never asked to skip.
+        panic(reason)
+
 fn pick(rows: List[string]) -> string $ TestRunner:
     rows[$.use(TestRunner).row(rows.len())]
 

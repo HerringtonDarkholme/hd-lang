@@ -210,6 +210,7 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
         test: case.test,
         status: case.status,
         trapped: case.trapped,
+        skipped: case.skipped,
         stdout: case.stdout,
         stderr: case.stderr,
         us: case.us,

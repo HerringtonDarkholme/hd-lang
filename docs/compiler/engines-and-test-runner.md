@@ -351,10 +351,11 @@ Today it shows both values as `debug` renders them
 
 The playground runs a program's tests in its compiler worker with the same
 case loop as `hd test` on Node (`host/cases.ts`). The JS host implements
-`TestRunner` and `PropertyRunner`. Implementation differs: every body
-run, property cases included, gets a fresh `WebAssembly.Instance`, where
-§19.4 keeps the instance after a pass. Not judged: results can differ
-only for a property whose cases leave state behind.
+`TestRunner` and `PropertyRunner`. The shared case loop retains an
+instance after a successful property body, as §19.4 describes. Rows,
+failures and shrink attempts use fresh instances. Runtime `skip` ends
+its instance and reports an ignored outcome with the reason, on every
+host; guest cleanups do not unwind, and host resources are released.
 
 ## 22. Resource Limits
 
