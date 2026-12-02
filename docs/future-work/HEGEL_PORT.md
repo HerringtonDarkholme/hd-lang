@@ -1,10 +1,9 @@
 # Porting Hegel's Engine Into `std.testing`
 
-Status: proposal, 2026-12-01, revised the same day for two external reviews
-and the owner's answers; domain: `std.testing` property engine, runtime and
-host; **stage order and Q1 to Q8 decided by the owner, 2026-12-01** (see
-Owner Decisions); two new questions. Nothing here is specification. Under
-review:
+Status: proposal, 2026-12-01; revised 2026-12-02 for a third and a fourth
+external review; domain: `std.testing` property engine, runtime and host.
+**Stage order and Q1 to Q10 decided by the owner** (see Owner Decisions);
+one new question, Q11. Nothing here is specification. Under review:
 [spec/std/testing.md#property-tests](../../spec/std/testing.md#property-tests),
 [#draw-limit](../../spec/std/testing.md#draw-limit),
 [#runner-capabilities](../../spec/std/testing.md#runner-capabilities).
@@ -13,8 +12,8 @@ is not changed before stage 4.
 
 ## Owner Decisions
 
-Owner, 2026-12-01, each question asked on its own after the first external
-review (PR #2544); the owner's words in quotes:
+Owner, 2026-12-01 and 2026-12-02, each question asked on its own (PR
+#2544); the owner's words in quotes:
 
 1. "The review's order": (1) typed choices, outcomes, replay semantics and
    failure identity; (2) today's engine ported into hd, keeping
@@ -32,10 +31,19 @@ review (PR #2544); the owner's words in quotes:
    `i64` and `u64` domains, with no two-half encoding.
 6. "A continue bit per element" in every collection.
 7. "Typed entries keyed by origin, versioned", plus a secondary corpus.
-   The old `__regressions__/` format is read once.
+   **Amended 2026-12-02, "drop with a notice":** stage 1 adds a format
+   version header. A file with no header is ignored, with a notice that
+   seeded generation will find the failure again. No legacy decoder and
+   no migration.
 8. "Growth-OK for the core engine; ancillary features later": state
    machines, targeting, regex, grammar and date draws wait for their own
    decisions.
+9. `assume(false)` **returns** (2026-12-02). Re-asked the same day with the
+   third review's evidence and kept: "Returns, never mask fatal". After a
+   discard, only an ordinary panic counts as a discard. A timeout, heap
+   exhaustion, stack overflow or engine fault reports as itself.
+10. A case that tries to draw past its limit is **`DrawLimitExceeded`**
+    (2026-12-02): its body is skipped and it does not count toward `cases`.
 
 ## The Proposal
 
@@ -43,42 +51,48 @@ The property engine moves into `std.testing`, written in hd. Both hosts run
 the same engine, and the Rust and TypeScript planners and shrinkers go.
 Choices become typed nodes with spans; every case ends in a typed outcome;
 a failure is identified by its origin, and shrinking keeps that origin.
-Isolation stays as today: passing cases share an instance, and every failing
-case and shrink attempt runs fresh. Hegel's shrinker, scheduler and cache
-follow on that base. Reusing an instance after a panic is a later, separate
-design.
+The engine lives in its own instance for the whole property; each
+request runs in a disposable execution instance, so a failure never takes
+the engine with it. Isolation stays as today: passing cases share an
+instance, and every failing case and shrink attempt runs fresh. Hegel's
+shrinker, scheduler and cache follow; reuse after a panic comes later.
 
 ```text
-# lib/std/testing/engine.hd, stage 2. A failing case ends the instance; the
-# host starts a fresh one and hands the engine's state back.
-fn run_property![T < Debug, R, $ Q](
+# lib/std/testing/engine.hd, stage 2. The engine instance lives for the
+# whole property; each request runs in a disposable execution instance.
+fn run_engine(spec: PropertySpec) -> void $ TestEngine:
+    engine := Engine.start(spec, $.use(TestEngine).log())
+    while engine.next_request():
+        outcome := $.use(TestEngine).execute(engine.request())
+        engine.consume(outcome)   # each outcome exactly once
+    engine.report()
+
+# The execution instance runs one request against the property.
+fn run_request![T < Debug, R, $ Q](
     gen: fn(&mut Choices) -> T,
     prop: fn!(T) -> R $ Q,
 ) -> void $ Q + TestEngine:
-    engine := Engine.resume($.use(TestEngine).state())
-    while engine.next_case():
-        c := engine.choices()     # draws land in the host-readable buffer
+    request := $.use(TestEngine).request()
+    while request.next_case():
+        c := request.choices()    # draws land in the host-readable buffer
         value := gen(c)
-        if c.valid():             # not discarded, draw limit not spent
-            prop!(value)          # a panic here ends the instance
-        engine.conclude(c)        # Passed, Discarded or DrawLimitExceeded
-        if engine.wants_fresh_instance():
-            return $.use(TestEngine).restart(engine.state())
-    engine.report()
+        if c.valid():             # not discarded, draw limit not exceeded
+            prop!(value)          # a panic or trap ends this instance only
+        request.conclude(c)       # Passed, Discarded or DrawLimitExceeded
 ```
 
-## Decided, And New Questions
+## The New Question
 
-Q1 to Q8 are decided (Owner Decisions). Two new ones:
-
-9. `assume(false)` returns instead of panicking. It marks the case
-   discarded and spends its draw limit, so later draws give their simplest
-   values and the body is skipped. Code after `assume` still runs.
-   **Recommendation:** yes; it is ordinary control flow and needs no catch.
-10. A case that spends its draw limit becomes `DrawLimitExceeded`: its body
-    is skipped and it does not count toward `cases`, as Hypothesis treats an
-    overrun. Today its body runs on simplest values. **Recommendation:** yes;
-    a body run on a truncated input is a case nobody asked for.
+11. **A shrink attempt that passes keeps its instance.** Q1 keeps
+    `std-testing.prop.shrink-fresh`: every attempt runs fresh. Proposed: a
+    passing attempt leaves its instance to the next, as a passing
+    discovery case does (`std-testing.prop.shared-instance`). A would-be
+    improvement that was not first in its instance is rerun fresh before
+    it is accepted. The risk is the state discovery already accepts, and
+    the rerun keeps it out of the chain. A passing attempt then costs 7.5
+    µs instead of 78 on Wasmtime, 11.9 instead of 283 on Node.
+    **Recommendation:** yes, in stage 2. It narrows Q1's fresh-instance
+    isolation, so it is the owner's call.
 
 ## Problems It Solves
 
@@ -105,77 +119,85 @@ the second failure, because any failure counts. With failure identity
 **4. The engine exists twice**, in `testing/property.rs` and
 `host/cases.ts:404-700`, kept in step by hand. Stage 2 leaves one, in hd.
 
-Stages 1 to 3 cut the number of attempts, not their cost: an attempt is
-81 µs on Wasmtime and 271 µs on Node, almost all fresh instance
-([Appendix D](#appendix-d-today-in-hd)).
-
 ## How It Works
 
 **Outcomes and failure identity (stage 1).** Every case ends in one of
 `Passed`, `Discarded`, `InvalidReplay`, `DrawLimitExceeded`,
-`Failed(origin)` or `Trapped(origin)`. An origin is the panic category
-plus the stable source site: the first frame of the panic report, as
-`FILE:LINE FUNCTION` ([`cli.test.report.frame`](../../spec/cli/command-line.md#r-cli.test.report.frame)).
-`Failed` is a panic; `Trapped` is a trap with no panic (stack exhausted, a
-host trap, a timeout). The host classifies each ending and hands the engine
-the outcome. Shrinking accepts a candidate only if its outcome has the
-target's origin and its choices are strictly simpler (shortlex over the
-nodes' sort keys).
+`Failed(origin)` or `Trapped(origin)`. `Failed` is a panic; `Trapped` is a
+trap with no panic. An origin is `{category, site, caller: Option<site>}`,
+compared as raw Wasm frames within a run; resource exhaustion uses the
+outermost body frame ([Failure Origins](#failure-origins)). With
+`expect_panic=`, a `Failed` of that category passes, unshrunk and unsaved.
+Shrinking accepts a candidate only if its outcome has the target origin and
+its recorded nodes are strictly simpler.
 
-**Typed choices (stage 1).** A choice is a node with a kind (integer,
-bool, float, bytes, string), its constraint and a value. One integer kind
-covers every `i64` and `u64` range: a range has at most 2^64 values, so
-each has a `u64` index by distance from the simplest. Collections draw a
-continue bit per element, and each element is a span. Replay is exact (the
-reproduction, the final validation, a database entry) or guided (shrink
-candidates). The full specification is in [Appendix E](#typed-choices).
+**Typed choices (stage 1).** A choice is a node: a kind (integer, bool,
+float, bytes, string), its constraint and a value. One integer kind covers
+every `i64` and `u64` range. Each collection element is a span after a
+continue bit. Exact replay (reproduction, validation, saved entries) turns
+any mismatch into `InvalidReplay`; guided replay (shrink candidates) takes
+the simplest value or drops the extra ([Typed Choices](#typed-choices)).
 
-**The draw protocol.** Each case's draws go into a buffer in linear memory
-whose address the host learns once per instance. The engine writes each
-node's bytes, then advances the buffer's length, so a trap never exposes a
-half-written node. When a generator traps, as `choose([])` does, the host
-still reads the prefix it drew and replays that prefix. The buffer's
-header also holds the case's status, so a trap after `assume(false)` stays
-a discard.
+**The draw protocol.** Draws go into a byte-bounded buffer in the
+execution instance's memory, each node written before the length moves,
+so a trap leaves a readable prefix, as after `choose([])`. A node that does
+not fit makes the case `DrawLimitExceeded`. The header holds the status.
 
-**`assume(false)` is ordinary control flow.** It sets the status to
-`Discarded` and spends the draw limit
-([`std-testing.limit`](../../spec/std/testing.md#r-std-testing.limit)), so
-every later draw returns its simplest value and every collection ends. The
-generator returns; the engine skips the body. Nothing is caught.
+**`assume` returns `bool`.** `c.assume(false)` sets the status to
+`Discarded`, spends the draw limit
+([`std-testing.limit`](../../spec/std/testing.md#r-std-testing.limit)), and
+returns `false`, so a generator can return early; the body is skipped.
+After a discard an ordinary panic is still a discard, and anything fatal
+reports as itself (Q9; accepted costs in
+[Appendix A](#appendix-a-stress-test)).
+
+```text
+fn positive(c: &mut Choices) -> i64:
+    n := c.int(-100..=100)
+    if !c.assume(n > 0):
+        return 0   # the case is discarded; this value is never used
+    1000 / n
+```
+
+**Where the engine lives (stages 2 and 3).** In its own long-lived
+instance, beside disposable execution instances (option (b)): about 1 µs
+per attempt, with passes ported as Hegel writes them. A serialized
+continuation (option (a)) costs 2 to 5 µs per attempt and about 370 more
+lines, every pass a resumable state machine. Estimates, priced in
+[Engine Placement](#engine-placement); no owner decision changes.
+
+**Attempts are transactions.** A panic can come before any checkpoint.
+Each attempt: *prepare* (select, advance the scheduler), *commit* the
+pending attempt to the host, *execute* (the instance may die), *complete*
+(the host records the outcome), *resume* (consumed exactly once). The
+continuation, a pass's local state included, is the engine's live memory
+([Attempts And Traps](#attempts-and-traps)).
+
+**Traps by kind.** After a synchronous trap the host reads the buffer.
+When Node's supervisor ends the worker on a timeout, it already holds the
+pending attempt; a Node generator that itself hangs cannot be rebuilt. A
+process-level failure keeps nothing. Each context-ending timeout counts
+against `shrink=`, and its candidate never runs again.
 
 **Validation boundaries.**
 
-1. *Discover:* cases run in the shared instance, as today
-   (`std-testing.prop.shared-instance`). A failing case ends the instance;
-   the host reads its choices from the buffer.
-2. *Reproduce:* an exact replay of those choices in a fresh instance. Its
-   outcome fixes the target origin. If it passes, the failure is
-   state-dependent and is reported unshrunk, as today
-   (`std-testing.prop.state-dependent-failure`).
-3. *Shrink:* each candidate runs in a fresh instance (stages 2 and 3). The
-   engine sends each accepted improvement to the host, which keeps the
-   chain from the reproduced failure onward.
-4. *Validate:* an exact replay of the final candidate in a fresh instance.
-   If it does not reproduce the origin, the host walks back the chain to
-   the last improvement that does. The reproduced failure stays in the
-   chain until the final one is validated.
+1. *Discover:* batches of cases share an execution instance, as today
+   (`std-testing.prop.shared-instance`); the host reads a failure's buffer.
+2. *Reproduce:* exact replay in a fresh instance. A pass is reported
+   state-dependent (`std-testing.prop.state-dependent-failure`); a failure
+   at another origin is reported as **nondeterminism**, never retargeted.
+3. *Shrink:* each candidate runs fresh (Q11 would relax passing ones). The
+   chain keeps each improvement's recorded nodes, not the candidate.
+4. *Validate:* exact replay of the final improvement, fresh. On a miss the
+   host walks back the chain; before stage 4 the only cause is
+   nondeterminism.
 
-**Restarts keep engine state.** The engine hands the host a small blob
-with each restart request, and gets it back on resume: format version,
-phase, budgets consumed, PRNG state, the scheduler's ranking and position,
-the target origin and the best choices. The host adds the outcome of the
-candidate that killed the instance. The blob is O(best choices + passes).
-The execution cache (stage 3) grows with attempts, so the host stores its
-entries and the engine looks one up per candidate; the logic stays in hd.
-
-**Budgets and traps.** `shrink=` caps shrink attempts (default 500).
-Internally the engine also stops at 500 improvements (Hegel `MAX_SHRINKS`,
-`core/mod.rs:114`), at a stall limit that grows with the slowest failing
-step (`shrinker/mod.rs:532`), and at a 300 s deadline
-(`MAX_SHRINKING_SECONDS`, `core/mod.rs:121`). A deterministic trap
-(`Trapped` with a site) shrinks through restarts. A timeout is reported
-unshrunk unless the test sets `shrink_timeouts=true`.
+**Budgets.** `shrink=` caps shrink attempts (default 500). The engine also
+stops at 500 improvements, a stall limit and a 300 s deadline, as Hegel
+does (`core/mod.rs:114`, `:121`, `shrinker/mod.rs:532`). A timeout shrinks
+only with `shrink_timeouts=true`. A case that uses exactly its draw limit
+runs its body. `DrawLimitExceeded` counts against the 10 × `cases` discard
+limit until stage 5, so a generator that always overruns ends.
 
 ## Stages
 
@@ -184,53 +206,57 @@ estimates; detail and phases are in [Appendix E](#stages-in-detail).
 
 | Stage | Deliverable | Lines | Deletes | Tests |
 | --- | --- | --- | --- | --- |
-| 1 | typed nodes, spans, continue bits, outcomes, origins, draw buffer; host shrinkers work on node indexes and check origin | +570, −150 | `Choices.next`, `next_edge`, `fresh`, `offset`, the two-half `u64` path | replay mismatch fixtures; full `i64`/`u64` ranges; float order; slipping-bug fixture keeps origin |
-| 2 | engine in hd: plan, three passes, budgets, blob restarts, validation boundaries, `TestEngine` capability | +600, −930 | Rust and TS runners and shrinkers: `property.rs`, `runner.rs` property path, `cases.ts` planner and shrinker, `PropertyRunner` | every property fixture unchanged; trapping generator shrinks; walk-back fixture |
-| 3 | Hegel's span passes, scheduler, execution cache | +960, −120 | stage 2's three passes | list-sum probe reaches `[1000, 1000, 1000]`; body runs equal distinct candidates |
+| 1 | typed nodes, spans, continue bits, outcomes, origins, byte-bounded draw buffer, versioned regression file; host shrinkers work on node indexes and check origin | +630, −210 | `Choices.next`, `next_edge`, `fresh`, `offset`, the two-half `u64` path, the old-format reader | exact replay requesting an extra draw is `InvalidReplay`; full `i64`/`u64` ranges; float order; slipping-bug keeps origin; a generator trapping before its first draw reproduces from the empty prefix; over the draw limit, the body never runs; exactly the limit, it runs; discovery and reproduction at different sites report nondeterminism; a headerless regression file is ignored with a notice |
+| 2 | engine in hd in its own instance: plan, three passes, budgets, transactional attempts, validation boundaries, `TestEngine` capability | +760, −930 | Rust and TS runners and shrinkers: `property.rs`, `runner.rs` property path, `cases.ts` planner and shrinker, `PropertyRunner` | every property fixture unchanged; every shrink attempt panics and the scheduler still progresses; a timeout ends the Node context with no endless restarts; walk-back fixture; `expect_panic` property |
+| 3 | Hegel's span passes, scheduler, execution cache | +920, −120 | stage 2's three passes | list-sum probe reaches `[1000, 1000, 1000]`; body runs equal distinct candidates; a guided candidate that normalizes to a known trace is no new improvement |
 | 4 | in-instance reuse, its own design | about +350 | none known | see its section |
-| 5 | typed, versioned database by origin plus secondary corpus; health checks | +400, −90 | old-format writer; the 10 × `cases` discard rule | one-time migration; FilterTooMuch thresholds |
+| 5 | database keyed by origin plus secondary corpus; health checks | +380, −70 | stage 1's one-entry file path; the 10 × `cases` discard rule | FilterTooMuch thresholds; primary and secondary replay |
 
 ## Stage 4: In-Instance Reuse
 
 Stage 4 catches a panic as a Wasm exception, so failing cases and shrink
-attempts reuse the instance. It is its own design, after stage 3, and must
-cover ([Appendix E](#stage-4-in-detail)):
+attempts reuse their execution instance; the engine instance is never
+inside the catch. It is its own design, after stage 3, and must cover
+([Appendix E](#stage-4-in-detail)):
 
-- **A recovery contract** for loan flags, scheduler queues, suspended
-  tasks, capability scopes, host handles and half-changed objects: prove
-  each untouched, restore it, or mark the instance unusable and restart.
-- **`heap-exhausted` stays a trap**, by its own fatal helper or a category
-  check. Six sites reach `PanicWith` today.
-- **A hard heap limit** the host enforces, apart from the restart threshold
-  of min(64 MiB, a fraction of that limit).
-- **Async:** the catch wraps each poll resume; a panic in a spawned task
-  fails the case with that task's origin.
-- **Engine code inside the catch**, documented or moved out and checked.
-- **How failures surface:** Wasmtime `ThrownException`, Node
-  `WebAssembly.Exception`; timeouts and epoch interrupts stay traps.
-- **A re-measurement on hd's real stack** (Wasmtime `=49.0.2`, `gc`,
-  `gc-drc`, pooling, the real `PanicWith` path) before any speedup claim.
-- **The alternative:** an engine instance apart from the execution
-  instance, benchmarked against reuse.
+- **Three checks, kept apart:** runtime integrity (loans, tasks, scopes,
+  handles), case isolation and shrink validity; final replay answers only
+  the last. Equal loan counts are not equal state, and an interrupted
+  mutation can break invariants a completed one keeps.
+- **A recovery contract** for each: prove it untouched, restore it, or
+  restart. `heap-exhausted` stays a trap, under a hard heap limit.
+- **Async, failure surfacing, and a re-measurement** on hd's real stack
+  before any speedup claim.
 
 ## Cost
 
-Per case: the generator and body, O(choices) to write the buffer, no host
-call per draw. Per shrink attempt (stages 2 and 3): one fresh instance
-(measured 75 µs on Wasmtime, 275 µs on Node), the blob decoded in O(best
-choices + passes), one cache lookup. Per validation: one fresh replay, plus
-at most one per improvement in the chain on a walk-back (at most 500). Per
-run: the cache holds O(attempts) entries; the database reads only this
-test's entries. No step scales with the package or with other tests.
+Per discovery case: generator and body, O(choices) buffer writes, a
+share of one crossing per batch. Per shrink attempt: one fresh instance,
+O(choices) copied each way, one cache lookup. Per validation: one replay,
+plus at most one per improvement on a walk-back. Per run: O(attempts) log
+and cache entries for one shrink session. Nothing scales with the package.
 
 | Component | Lines | Runtime | Size |
 | --- | --- | --- | --- |
-| Stages 1, 2, 3, 5 (core engine) | +2,530, −1,290; net +1,240 | attempts fall; attempt cost unchanged | none |
+| Stages 1, 2, 3, 5 (core engine) | +2,690, −1,330; net +1,360 | attempts fall; attempt cost below | none |
 | Stage 4 | about +350 | to be measured | `hd` binary +197 KB (Wasmtime `gc`, `gc-drc`) |
-| End state | net about +1,590 | | web compiler unchanged |
+| End state | net about +1,710 | | web compiler unchanged; the only compiler gap (Wasm exceptions, a TIR catch) is stage 4's |
 
-The web compiler is unaffected. The only compiler gap, Wasm exceptions
-and a catch primitive in TIR, belongs to stage 4.
+**Cost before stage 4.** Is the port faster without catching panics? Per
+attempt, no: a failing case or shrink attempt still costs a fresh
+instance, 78 µs on Wasmtime and 283 µs on Node, plus about 1 µs for the
+engine crossing. Three things get faster in stages 1 to 3:
+
+- *Fewer attempts,* from span shrinking, pass ranking and the cache.
+  Unmeasured; the metric below measures it.
+- *Discards stop costing an instance* (Q9): 7.5 µs instead of 78 on
+  Wasmtime, 11.9 instead of 283 on Node.
+- *Passing shrink attempts keep their instance,* if Q11 is accepted. With
+  a share p of passing attempts, a mean attempt is p × 7.5 + (1 − p) × 78
+  µs on Wasmtime. At p = 0.8 that is 22 µs instead of 78, and 66 instead
+  of 283 on Node, before the reruns (at most one per improvement). The
+  mix is unmeasured: lane 399 counted attempts, not their outcomes.
+  Stage 2 logs it.
 
 **The metric.** Each stage reports *time to a counterexample of comparable
 quality*: wall time until the engine holds a counterexample whose sort key
@@ -249,23 +275,31 @@ Each row is a case the engine must handle, with what happens today
 | Probe: odd sum of 30+ items | about 1,300 attempts to `[0,…,0,1]`; 109 ms Wasmtime, 381 ms Node | stage 3: fewer attempts through the scheduler and integer search; projected, not measured |
 | Probe: list sum ≥ 3000, budget 500 | `[0,0,0,0,0,1000,1000,1000]` | stage 3: `[1000,1000,1000]` |
 | `assert` A fails for big inputs, `assert` B for small | shrinks into B | stage 1: candidates failing at B are rejected; reports A |
+| Discovery fails at A, the fresh reproduction at B | shrinks whatever fails | nondeterminism, both origins reported, unshrunk |
+| Shared `check(x)` helper asserts for two callers | one site | `caller` tells the two failures apart |
 | `choose([])` panics inside a generator | trap; each draw was a `record` host call, so the prefix survives | the buffer holds the prefix with no host call per draw |
-| Recursive function overflows the stack for big inputs | trap, fresh instance per attempt | `Trapped` with a site; shrinks through restarts |
-| `timeout=` expires mid-case | epoch trap | `Trapped(timeout)`, reported unshrunk unless `shrink_timeouts=true` |
-| Generator code divides by a value `assume` just rejected | `assume`'s panic ends the case first | `assume` returns, the division traps; the header says `Discarded`, so it is a discard (one fresh instance) |
+| A generator traps before its first draw | trap | the empty prefix replays exactly and reproduces |
+| Recursive function overflows the stack for big inputs | trap, fresh instance per attempt | origin: category plus outermost body frame; shrinks through restarts |
+| `timeout=` expires mid-case | epoch trap (Wasmtime), worker stopped (Node) | `Trapped(time-limit)`, unshrunk unless `shrink_timeouts=true` |
+| A shrink candidate hangs and Node stops the worker | worker stopped | engine restarts from the host's log; the candidate counts against `shrink=` and never reruns |
+| Every shrink attempt panics | each in a fresh instance | each outcome consumed once; the scheduler moves on |
+| Generator divides by a value `assume` just rejected | `assume`'s panic ends the case first | `assume` returns `false`; the division's panic is ordinary, so a discard |
+| `c.assume(false)` then `while true` | the panic ends the case | accepted cost: runs to `timeout=` and reports a timeout; with no `timeout=` and no `--time-limit` it hangs (`cli.limit.none`) |
+| `c.assume(n > 0)` then a loop on `n` | the panic ends the case | accepted cost, as above; `if !c.assume(n > 0): return 0` avoids it |
+| `c.assume(false)` then a huge allocation | the panic ends the case | accepted cost: `heap-exhausted`, reported as itself |
+| Nested or derived `Arbitrary` hands a rejected value to its parent | the panic ends the case | accepted cost: the parent runs on it; an ordinary panic is a discard, a fatal one reports |
 | `assume(false)` in 90% of cases | each discard a panic and a fresh instance | returns; no instance lost; FilterTooMuch in stage 5 |
-| Generator loops `while c.bool()` after its limit is spent | simplest `false` ends it | same; `DrawLimitExceeded`, body skipped (Q10) |
+| Generator uses exactly its draw limit | body runs | body runs |
+| Generator loops `while c.bool()` past its limit | simplest `false` ends it; body runs | `DrawLimitExceeded`, body skipped; counts against 10 × `cases` until stage 5 |
+| `it_prop(..., expect_panic="explicit-panic")` (`derived-arbitrary-no-finite-*`) | passes on the panic | `Failed` of that category passes; no shrinking, no regression file |
 | `int(0..=18446744073709551615)` on `u64` | two halves; a value moves between halves | one node, index = value; shrinks to 0 |
 | `float()` returns `-0.0`, NaN or `-inf` | fixed specials | Hegel order; `0.0` simpler than `-0.0`; one canonical NaN |
-| `c.int(0..=n)` after `n` shrinks below the saved value | the stream value is clamped | guided replay puns to the simplest; exact replay is `InvalidReplay` |
-| Saved entry after the generator changed shape | replays whatever it reads | exact replay; `InvalidReplay` drops it to the secondary corpus |
+| `c.int(0..=n)` after `n` shrinks below the saved value | the stream value is clamped | guided replay takes the simplest; exact replay is `InvalidReplay` |
+| Guided candidate normalizes to a trace already seen | not applicable | the cache maps it to that trace; no new improvement |
+| Saved entry after the generator changed shape | replays whatever it reads | exact replay; `InvalidReplay` moves it to the secondary corpus (stage 5) |
+| Saved file in today's headerless format | replayed first | ignored with a notice (Q7, amended); seeded generation finds the failure again |
 | Property mutates a `*mut` counter captured before the loop | earlier cases' state leaks (`std-testing.prop.shared-instance`) | same in discovery; reproduction is fresh, so shrinking is unaffected |
-| Final candidate fails only after an earlier attempt's state | final fresh replay reports state dependence | walk back the chain to the last improvement that reproduces |
-| `commands` model test (`commands-shrink-replay`) | shrinks the count draw first | span per command; `delete_spans` removes one command |
-| Async body `fn!` suspends between draws | each poll in the same instance | unchanged until stage 4 |
-| Saved stream from today's format | replayed first | read once as integer nodes, rewritten typed (stage 5) |
-| Engine bug: a panic in engine code | trap | `Trapped` outside any case; reported as an engine bug, never shrunk |
-| Blob from an older engine version after an upgrade | not applicable | version mismatch: the host starts the test over |
+| Engine bug: a trap in the engine instance | trap | reported as an engine bug; no restart, never shrunk |
 
 ## Appendix B. Prior Art, With Code
 
@@ -313,8 +347,8 @@ by panic location
 A replayed value that does not fit its draw puns to the simplest value
 while shrinking and stops the case otherwise (`core/state.rs:3452`); hd's
 guided and exact replay follow it. hd takes the engine and the origin
-keys. It inverts the control: the hd engine calls the body, since both are
-in one module.
+keys. Its engine-and-frontend split is the shape of hd's engine instance
+and execution instances, with the host between them.
 
 **proptest** catches each case's panic in-process; a `fork` feature runs
 cases in child processes instead
@@ -351,12 +385,15 @@ contract.
   but a caught panic leaves loan flags, tasks, scopes and half-changed
   objects behind, and the first review found no contract for them. Moved
   to stage 4 by the owner's order.
-- **Engine instance separate from execution instance.** Evaluated in stage
-  4 against reuse. If stage 2's blob decode shows in profiles, it can
-  replace the blob earlier.
-- **The execution cache inside the blob.** O(attempts) bytes copied on
-  every restart, so O(attempts²) per shrink. The host stores the entries
-  instead.
+- **A serialized engine continuation per attempt (option (a)).** Priced in
+  [Engine Placement](#engine-placement): 2 to 5 µs per attempt and about
+  370 more lines, with every pass rewritten as a resumable state machine.
+- **Rebuilding a dead engine by replaying its outcome log from the
+  start.** O(attempts) per restart, so O(attempts²) if every attempt
+  restarts. Used only after a Node timeout, where each restart already
+  cost a whole `timeout=`.
+- **Migrating old regression files through execution** (third review).
+  The owner chose to drop them with a notice (Q7, amended).
 - **BigInt or a two-half integer encoding.** Owner Q5. A `u64` index
   covers every range hd has.
 - **One length draw per collection.** Owner Q6; it blocks element deletion.
@@ -414,7 +451,8 @@ The failure report's 15 ms is the same for a plain failing `it` case (24.8
 against 9.8 ms), so it is not the property engine's. Throw costs come from
 a hand-written module run under Wasmtime 50.0.1's CLI with `-W
 exceptions=y` and under Node with no flags; stage 4 re-measures them on
-hd's stack. V8 14.6 enables `--experimental-wasm-exnref` by default.
+hd's stack. V8 14.6 enables `--experimental-wasm-exnref` by default. Lane
+399 did not count how many shrink attempts pass and how many fail.
 
 **Projections, not measurements.** Lane 399 projected a shrink attempt at
 about 10 µs on Wasmtime and 13 µs on Node with in-instance reuse (a passing
@@ -443,7 +481,7 @@ incremental release build. `wasm_gc(false)` stays.
 | Strings | eight fixed characters (`testing.hd:294`, `:518`) | Unicode intervals (`core/choices.rs:444`) |
 | Spans | none | start/stop with labels, depth, discard (`core/state.rs:1726`) |
 | Outcomes | pass, discard by panic, fail (`testing.hd:319`) | `EarlyStop`, `Invalid`, `Valid`, `Interesting` (`core/choices.rs:1924`) |
-| Failure identity | any failure counts | origin by panic location (`run_lifecycle.rs:296`) |
+| Failure identity | any failure counts; trap frames kept, `(function, offset)` (`crates/hd_run_wasmtime/src/instance.rs:61-64`, `host/cases.ts:85`) | origin by panic location (`run_lifecycle.rs:296`) |
 | Generation | examples, saved, random; edge values in four cases (`spec/std/testing.md#edge-values`) | simplest first, random batches, span and grammar mutation (`test_runner.rs:564`, `:600`, `:3489`) |
 | Shrinker | 3 passes, budget 500, twice (`property.rs:146`, `cases.ts:579`) | 33 passes (`shrinker/mod.rs:698`) |
 | Scheduling | fixed order | re-sorted by success, stall limit (`shrinker/scheduling.rs:126`) |
@@ -461,13 +499,15 @@ Hegel paths are under `libhegel/src/native/` at
 hd paths are from this repository at `ddc010caf4`.
 
 **Spec rules this changes.** Stage 1: `std-testing.choices.from-case`,
-`.choices.assume`, `std-testing.runner.discard-panic`, `std-testing.limit`
-(Q10), `.prop.generate-and-shrink` (origin). Stage 2:
-`std-testing.prop.shrink-fresh` wording, and the `PropertyRunner` rules under
+`.choices.assume` (returns `bool`; Q9), `std-testing.runner.discard-panic`,
+`std-testing.limit` (Q10), `.prop.discard-limit` (counts
+`DrawLimitExceeded`), `.prop.regression-format` (version header; Q7),
+`.prop.generate-and-shrink` (origin). Stage 2:
+`std-testing.prop.shrink-fresh` (wording, and Q11 if accepted), and the
+`PropertyRunner` rules under
 [Runner Capabilities](../../spec/std/testing.md#runner-capabilities),
 replaced by `TestEngine`. Stage 5: `.prop.regression-file`,
-`.prop.regression-format`, `.prop.discard-limit`. Stage 4, if accepted:
-`flow.panic.def`.
+`.prop.discard-limit`. Stage 4, if accepted: `flow.panic.def`.
 
 ## Appendix E. Details
 
@@ -479,40 +519,162 @@ replaced by `TestEngine`. Stage 5: `.prop.regression-file`,
   distance from the simplest, positive before negative at equal distance.
   It fits a `u64` because a range holds at most 2^64 values: the full `u64`
   range has index = value; the full `i64` range has 0, 1, −1, 2, −2, ….
-  Shrink passes work on indexes.
+  A range stores its largest index, never its size, so 2^64 never needs a
+  `u64`.
+- **Values and indexes.** A node records its semantic value and the
+  constraint it was drawn under. Replay matches values: a replayed value
+  is kept when its kind matches and the current constraint permits it,
+  even if that constraint changed. Shrink operations work on indexes under
+  the constraint in force. Improvements compare recorded traces by
+  shortlex over each node's index under its recorded constraint, a
+  deterministic order.
 - **Float order.** Hegel's float index (`core/float_index.rs`,
   `choices.rs:773`): the simplest is `0.0`, or the bound nearest `0.0`
   (`std-testing.limit.simplest.float`); then non-negative integral values,
   then other finite values by exponent and mantissa, each positive before
   its negative. `0.0` is simpler than `-0.0`; nodes compare by bits, so the
   two are different values. `inf` then `-inf` come after every finite
-  value. NaN is last, only where the constraint allows it, and is recorded
-  as the one quiet NaN `0x7ff8000000000000`.
-- **Dynamic ranges.** A node records the constraint it was drawn under. A
-  replayed value is kept when its kind matches and the current constraint
-  permits it.
-- **Replay mismatches.** Missing nodes (the record ends early) take their
-  simplest values in both modes, which is also how a spent draw limit's
-  unrecorded tail replays. Extra nodes (the generator ends early) are
-  dropped in guided replay; in exact replay they make the case
-  `InvalidReplay`. An incompatible node (other kind, or a value the
-  constraint rejects) puns to the simplest value in guided replay (Hegel
-  `Rescue::Pun`) and makes the case `InvalidReplay` in exact replay
-  (`Rescue::Stop`). An `InvalidReplay` case never runs its body.
+  value. NaN is last, only where the constraint allows it. The kind is
+  `Float { width }`: an `f32` node keeps its native 32 bits and its own
+  index, so no value outside `f32` is ever proposed.
+- **Canonical NaN, a limitation.** NaN is recorded as the one quiet NaN,
+  `0x7fc00000` for `f32` and `0x7ff8000000000000` for `f64`. No other
+  payload and no signaling NaN is drawn, so a bug that depends on a NaN's
+  payload is not found.
+- **Replay mismatches.** *Missing choice* (the generator asks past the
+  record's end): exact replay gives `InvalidReplay`; guided replay gives
+  the simplest value. *Extra choice* (the generator ends before the
+  record): exact gives `InvalidReplay`; guided drops it. *Incompatible
+  kind* or *out-of-range value*: exact gives `InvalidReplay` (Hegel
+  `Rescue::Stop`); guided gives the simplest value (`Rescue::Pun`). A
+  changed constraint that still accepts the value is kept in both. An
+  `InvalidReplay` case never runs its body. Saved failures end at their
+  trap or at the body's panic, and never overrun the limit (Q10), so exact
+  replay never needs a filled tail.
 - **Collection minimums and termination.** Before each element, a continue
   bit; no bit at `max`. A minimum, where an API has one, writes forced bits
   that shrinking leaves alone. The bit's simplest value is *stop*, so a
-  missing node or a spent limit ends the collection. Its probability gives
-  Hypothesis's average size for `many`.
+  guided replay's missing node or a spent limit ends the collection. Its
+  probability gives Hypothesis's average size for `many`.
 - **Span nesting.** The buffer records span starts (with a `u64` label) and
   stops (with a discard flag) as entries. Each collection element and each
   `draw[T]` is a span; spans nest without a depth cap. A label is a hash
   of a const string per generator, which derived `Arbitrary` writes. Spans
   still open at a trap are closed at the buffer's end by the reader.
-- **Cache keys.** A 64-bit hash of the canonical node sequence: kind tag and
-  value bits, with spans and constraints left out. A hit can only skip a
-  candidate. An accepted improvement always comes from a run, so a hash
-  collision can lose a candidate but never report a wrong one.
+- **Buffer bound.** The buffer has a fixed capacity in bytes per instance
+  (a default to set in stage 1 against the probes), since a string or
+  bytes node has no fixed size. The header, the nodes and the span
+  entries all count. A node that does not fit ends the case as
+  `DrawLimitExceeded`, the same outcome as drawing past the limit.
+- **The cache (stage 3).** Scoped to one shrink session and dropped at its
+  end. It keeps two maps: the *requested candidate* to its outcome and
+  *normalized recorded trace*, and the recorded trace to its outcome. A
+  guided candidate whose recorded trace is the current best or one already
+  seen is no new improvement. Keys are 64-bit hashes of the canonical node
+  sequence (kind tag and value bits). A hit only skips a run: improvements
+  come from runs, so a collision can lose a candidate but never report a
+  wrong one. A guided result is never reused for exact validation, and the
+  final validation always executes.
+
+### Failure Origins
+
+- **Shape.** `{category, site, caller: Option<site>}`. `site` is the first
+  frame outside runtime and `@track_caller` frames, as the report picks it
+  ([`cli.test.report.frame`](../../spec/cli/command-line.md#r-cli.test.report.frame)).
+  `caller` is the next such frame. It is used at least when `site` is in a
+  shared assertion or runtime helper, so two callers' failures stay
+  apart.
+- **Raw frames within a run.** Sites compare as `(function index, byte
+  offset)`. Wasmtime keeps them on a trap
+  (`crates/hd_run_wasmtime/src/instance.rs:61-64`); the Node host keeps the
+  same pairs in its result records (`host/cases.ts:85`, `:303`). Frames
+  are symbolized only for the report and the database key.
+- **Resource exhaustion.** For `stack-exhausted`, `heap-exhausted` and an
+  opted-in `time-limit`, the origin is the category plus the outermost
+  frame inside the property body, or the category alone when no body frame
+  is on the stack. The innermost site moves with the input, which would
+  stall Q4's trap shrinking.
+- **Across edits.** `FILE:LINE` moves when lines above the assert change,
+  so a saved origin is a hint. Loading an entry replays it exactly and
+  takes the origin this build reports.
+- **Nondeterminism.** If discovery and the fresh reproduction fail at
+  different origins, the run reports nondeterminism with both, unshrunk.
+  It never retargets the shrink.
+- **`expect_panic`.** A property test with `expect_panic=` passes when a
+  case ends `Failed` with that category, as the
+  `derived-arbitrary-no-finite-*` fixtures do. Nothing is shrunk or saved.
+
+### Engine Placement
+
+Stages 2 and 3 run each failing case and shrink attempt in a fresh
+instance, so the engine needs a home that outlives them. Both options were
+priced at a 60-node best candidate (about 1 KB), the probes' size.
+Estimates, not measurements:
+
+| | (a) serialized continuation | (b) engine instance (chosen) |
+| --- | --- | --- |
+| Per attempt | encode and decode engine state, pass-local state included: about 2 to 5 µs; Node commits it to a `SharedArrayBuffer` | candidate in, recorded nodes out: two host crossings, about 1 µs |
+| Share of a 78 µs attempt | 3% to 6% | about 1% |
+| Share of a 7.5 µs passing attempt (Q11) | 27% to 67%, since every attempt commits first | about 13% |
+| hd lines | codec +150; every pass a resumable state machine, about +300 of stage 3's 900 | no codec; passes ported as written |
+| Host lines | commit cell Rust +40, TS +60 | second store or instance Rust +80, TS +100 |
+| Net against the other | about +370 lines | |
+| Complexity | each pass names and saves its loop state; a missed field reruns candidates | the engine dies only with a Node timeout or an engine fault |
+
+(b) needs one more live instance per running property test. On Wasmtime the
+execution instance has its own store, called from a host import, so its
+epoch deadline and traps never reach the engine's store. On Node both
+instances share the worker, and the call is synchronous. Discovery sends a
+batch of seeds per crossing, so a passing case pays a share of one crossing
+plus its own trace copy. The reason for (b): it is cheaper per attempt,
+smaller, and keeps Hegel's passes line for line. Q11 makes (a)'s per-attempt
+commit dominate. Neither option changes an owner decision.
+
+### Attempts And Traps
+
+**The five steps under (b).** *Prepare* happens in the engine's memory.
+*Commit* is the `execute` call: the host stores the pending attempt
+(candidate, attempt id, budget consumed). On Node the host also writes it
+to a `SharedArrayBuffer` that the supervisor owns, so stopping the worker
+loses nothing committed. *Execute* runs in an execution instance.
+*Complete:* the host appends `{attempt id, candidate hash, trace hash,
+outcome}` to the session's attempt log, and records each accepted
+improvement's nodes in the chain. *Resume:* `execute` returns the outcome
+once, and the pending slot is cleared.
+
+**When the engine instance dies.** Only a Node timeout ends it, since the
+supervisor stops the whole worker. A new engine instance starts from the
+chain's head, the scheduler ranking committed with each improvement, and
+the attempt log, which rebuilds the cache in O(attempts) once. The current
+pass reruns from its start; its earlier candidates hit the cache and are
+not executed. A pass's PRNG is seeded by the run seed, the chain length and
+the pass, so the rerun proposes the same candidates. The timed-out
+candidate is in the log, so it never runs again. A trap inside the engine
+instance itself is an engine fault: reported as an engine bug, with no
+restart.
+
+**Traps by kind.**
+
+| Kind | Example | What survives | Input rebuilt from |
+| --- | --- | --- | --- |
+| Synchronous Wasm trap | a panic, stack or heap exhausted, a Wasmtime epoch timeout | everything but the execution instance | its buffer, read after the trap |
+| Context-ending timeout | Node's supervisor stops the worker | the supervisor's `SharedArrayBuffer`: pending attempt, chain, attempt log | a shrink candidate: the pending attempt; a discovery case: its seed, generator rerun with the body skipped |
+| Process-level failure | the host process is killed or out of memory | nothing | nothing: the run reports the crash, with no shrink and no database write |
+
+Timeout inputs that cannot be rebuilt: a Node discovery case whose
+generator itself hangs, or whose generator is nondeterministic. It is
+reported unshrunk with its seed and case index. On Wasmtime every timeout
+input is in the buffer.
+
+**No endless restarts.** Every context-ending timeout counts as one attempt
+against `shrink=`. A timeout during reproduction or validation is reported,
+never retried. Under `shrink_timeouts=true` a timing-out candidate is
+judged like any other, and its restarts stay within the budget.
+
+**Bounded retries for invalid cases.** `DrawLimitExceeded` and `Discarded`
+cases count against the 10 × `cases` discard limit
+([`std-testing.prop.discard-limit`](../../spec/std/testing.md#r-std-testing.prop.discard-limit))
+until stage 5's TestCasesTooLarge and FilterTooMuch replace it.
 
 ### The Engine's Parts
 
@@ -522,7 +684,7 @@ Each part is a port of Hegel's:
 | --- | --- | --- | --- |
 | Choice nodes, kinds, index, sort keys | `testing/choice.hd` | `core/choices.rs`, `core/float_index.rs` | 1 |
 | Spans, draw buffer | `testing/choice.hd` | `core/state.rs:1726` | 1 |
-| Plan, budgets, blob, validation | `testing/engine.hd` | `test_runner.rs:366-1125` | 2 |
+| Plan, budgets, attempts, validation | `testing/engine.hd` | `test_runner.rs:366-1125` | 2 |
 | Shrinker, 12 passes first | `testing/shrink.hd` | `shrinker/*.rs` | 3 |
 | Pass scheduler | `testing/shrink.hd` | `shrinker/scheduling.rs` | 3 |
 | Execution cache | `testing/engine.hd` | `exec_cache.rs` | 3 |
@@ -541,18 +703,23 @@ Each part is a port of Hegel's:
 **Scheduler (stage 3).** Hegel's: deterministic passes fixate after one
 non-improving step; stochastic ones get six failures; the list re-sorts by
 deletions, then shrinks; a stall limit grows with the slowest failing step
-(`scheduling.rs:126-200`). The ranking and position ride in the blob.
+(`scheduling.rs:126-200`). The ranking is committed to the host with each
+improvement.
+
+**Regression file (stage 1).** One file per test, as today, in the typed
+format: a header `hd-choices 1 <origin>`, then one node per line: `i -12`,
+`b 1`, `f 0x400921fb54442d18`, `s "é"`, `y 0a0b`. A file without the
+header is today's format: it is ignored, and a notice says seeded
+generation will find the failure again (Q7, amended). Writes are atomic
+renames, as in `files.rs:153`.
 
 **Database (stage 5).** `__regressions__/<module>/<slug>/<hash>` holds one
 primary entry per failure origin; `secondary/<hash>` holds superseded ones
 and entries that replay as `InvalidReplay`, capped at 50 (Hegel
-`SECONDARY_CORPUS_CAP`, `test_runner.rs:205`). An entry starts
-`hd-choices 1 <origin>`, then one node per line: `i -12`, `b 1`,
-`f 0x400921fb54442d18`, `s "é"`, `y 0a0b`. Reuse replays every primary
-entry exactly, then a sample of secondary (Hypothesis `engine.py:1045`).
-The old one-number-per-line file is read once as integer nodes, written in
-the new format, and removed. Writes are atomic renames, as in
-`files.rs:153` and Hegel `database.rs:111`.
+`SECONDARY_CORPUS_CAP`, `test_runner.rs:205`). Entries keep stage 1's
+header and version. Reuse replays every primary entry exactly, then a
+sample of secondary (Hypothesis `engine.py:1045`). Writes are atomic
+renames, as in Hegel `database.rs:111`.
 
 **Health checks (stage 5).** FilterTooMuch with Hegel's thresholds (50
 invalid under 10 valid; give up after 459) replaces the 10 × `cases` rule.
@@ -565,17 +732,18 @@ spans, targeting (`targeting.rs`), regex and grammar draws
 
 ### Stage 4 In Detail
 
-**The recovery contract.** For each invariant a caught panic can break:
+**The recovery contract.** For each invariant a caught panic can break,
+and which of the three checks it serves:
 
-| Invariant | After a caught panic | Contract to design |
-| --- | --- | --- |
-| loan flags (`*T` loans) | a flag set mid-case stays set | count live loans in test builds; restart if the count differs from the case's start |
-| scheduler queues, suspended tasks | tasks the case spawned stay queued | restart if any task newer than the case's mark is alive |
-| capability scopes (`$.with`) | the provider stack stays pushed | truncate to the case's mark |
-| host handles | stay open | the host closes handles opened since the case began |
-| half-changed objects reachable from before the case | stay half-changed | today's shared-instance risk; the fresh validation detects it |
-| leaked objects | drops do not run (`flow.cleanup.panic`) | growth past the restart threshold restarts; allocation counted per failed case |
-| engine state | intact only if no engine code was inside the catch | as below |
+| Invariant | Check | After a caught panic | Contract to design |
+| --- | --- | --- | --- |
+| loan flags (`*T` loans) | runtime integrity | a flag set mid-case stays set | in test builds, check each flag set since the case's mark is clear; a matching count is not enough |
+| scheduler queues, suspended tasks | runtime integrity | tasks the case spawned stay queued | restart if any task newer than the case's mark is alive |
+| capability scopes (`$.with`) | runtime integrity | the provider stack stays pushed | truncate to the case's mark |
+| host handles | runtime integrity | stay open | the host closes handles opened since the case began |
+| objects reachable from before the case, interrupted mid-mutation | case isolation | an invariant a completed mutation keeps, such as a list's length within its capacity, can be broken | restart unless no such object was written; final replay cannot see it |
+| leaked objects | case isolation | drops do not run (`flow.cleanup.panic`) | growth past the restart threshold restarts; allocation counted per failed case |
+| the final candidate | shrink validity | not affected | fresh final replay, as in stages 2 and 3 |
 
 **`heap-exhausted`.** It reaches `panic_with` at `lib/std/rt/alloc.hd:533`
 and `:605` and `lib/std/rt/memory.hd:330`, and `Helper::Panic`, which calls
@@ -583,24 +751,25 @@ and `:605` and `lib/std/rt/memory.hd:330`, and `Helper::Panic`, which calls
 `PanicWith` would make all six catchable.
 
 **Heap limits.** The hard limit uses Wasmtime store limits and the Node
-memory maximum; a breach is `Trapped`. Today the only bound is the 4 GiB
+memory maximum; a breach is `Trapped`. The restart threshold, min(64 MiB, a
+fraction of the hard limit), is separate. Today the only bound is the 4 GiB
 memory (`host/core.ts:1191`, `test_engine/engine.rs:103`).
 
 **Async.** One `try_table` per resume of the body's poll, in test builds
 only, priced in the stage 4 design. A panic in a spawned task ends the case.
 
-**Engine code inside the catch.** In lane 399's draft, `choices()`, the
-draws and `drawn()` ran inside it. Either a panic there is documented as an
-engine bug, or `drawn()` moves out and the engine checks its invariants
-(buffer length, open spans) after every catch.
+**Library code inside the catch.** The engine stays in its own instance,
+but `choices()`, the draws and `conclude` run in the execution instance.
+Either a panic there is documented as an engine bug, or the host checks the
+buffer's invariants (length, open spans) after every catch.
 
 **How failures surface.** Wasmtime returns `ThrownException` and keeps the
 exception on the store (`runtime/exception.rs:43`,
 `Store::take_pending_exception`). Node throws `WebAssembly.Exception`.
 Host callbacks must pass both through untouched. Epoch and timeout
-interrupts stay traps, never caught, classified `Trapped(timeout)`. The
-origin's site needs a backtrace per failing attempt; the host's `panic`
-import runs before the throw and can take it there. Measure that cost.
+interrupts stay traps, never caught, classified `Trapped(time-limit)`. The
+origin's frames are taken per failing attempt by the host's `panic`
+import, which runs before the throw. Measure that cost.
 
 **Re-measurement.** Wasmtime `=49.0.2` with `gc`, `gc-drc` and pooling
 (`total_gc_heaps`), through the real `PanicWith` path, its host `panic`
@@ -608,54 +777,57 @@ import and message formatting (`rt.rs:3023-3034`), and Node 26.13.1, on
 the two probes and the proptest-perf fixtures. Lane 399's 0.08 to 2.7 µs
 came from a hand-written module on Wasmtime 50.0.1's CLI.
 
-**Engine instance and execution instance.** Both are instances of the test
-module; the host only carries candidates and outcomes. The engine never
-dies with a case, so there is no blob and the cache stays in hd memory. It
-costs two live instances and two host crossings per case, which the
-passing-case loop (7.5 µs today) would feel. Benchmark it against reuse on
-both loops.
-
 ### Stages In Detail
 
 | Stage | Adds | Deletes | Net |
 | --- | --- | --- | --- |
-| 1 | hd 450 (nodes, index, spans, continue bits, outcomes, buffer); host Rust 60 and TS 60 (buffer read, origin capture, origin check in today's shrinkers) | `Choices.next`, `next_edge`, `fresh`, `offset`, two-half path 150 | +420 |
-| 2 | hd 320 (plan, three passes, budgets, blob, validation); host Rust 150 and TS 130 (`TestEngine`: buffer, restart, chain, walk-back) | `property.rs` 217; `runner.rs` property path 150; `state.rs`, `provider.rs`, `abi.rs` property parts 100; `files.rs` regression 40 (to hd); `cases.ts` 330; `core.ts` 25; `testing.hd` `PropertyRunner`, `PropertyCase`, plumbing 70 | −330 |
-| 3 | hd 900; host cache store Rust 30, TS 30 | stage 2's three passes 120 | +840 |
+| 1 | hd 470 (nodes, index, spans, continue bits, outcomes, origins, buffer, file header); host Rust 80 and TS 80 (buffer read, raw-frame origins, origin check in today's shrinkers, headerless-file notice) | `Choices.next`, `next_edge`, `fresh`, `offset`, two-half path 150; old-format reader Rust 30, TS 30 | +420 |
+| 2 | hd 300 (plan, three passes, budgets, attempts, validation, engine restart); host Rust 230 and TS 230 (`TestEngine`: engine and execution instances, pending attempt, attempt log, chain, walk-back; Node's supervisor buffer) | `property.rs` 217; `runner.rs` property path 150; `state.rs`, `provider.rs`, `abi.rs` property parts 100; `files.rs` regression 40 (to hd); `cases.ts` 330; `core.ts` 25; `testing.hd` `PropertyRunner`, `PropertyCase`, plumbing 70 | −170 |
+| 3 | hd 920 (passes, scheduler, cache, its rebuild from the log) | stage 2's three passes 120 | +800 |
 | 4 | compiler 90, Wasmtime config 10, hosts 100, hd 150 (its own design) | none known | +350 |
-| 5 | hd 200 database, 200 health checks | old-format writer 60, discard-limit code 30 | +310 |
+| 5 | hd 180 database, 200 health checks | stage 1's one-entry file path 40, discard-limit code 30 | +310 |
 
 **Phases of stage 1, about an hour each.** (1) Node kinds, index and sort
 keys; test: unit cases for full `i64` and `u64` ranges and the float
 order. (2) Spans and continue bits in `list`, `map` and `draw`; test: a
-stage fixture of a list's node sequence. (3) The draw buffer and its
-header; test: a CLI fixture where `choose([])` traps and the report shows
-the drawn prefix. (4) Outcomes and origins on both hosts; test: the
-slipping-bug fixture reports assert A on Wasmtime and Node. (5) Guided and
-exact replay; test: fixtures for missing, extra and incompatible nodes.
-(6) `assume` returns; test: a discard-heavy property runs with no instance
-restarts.
+stage fixture of a list's node sequence. (3) The draw buffer, its header
+and its byte bound; tests: a CLI fixture where `choose([])` traps and the
+report shows the drawn prefix, and one that traps before its first draw
+and reproduces from the empty prefix. (4) Outcomes and origins on both
+hosts; tests: the slipping-bug fixture reports assert A on Wasmtime and
+Node, and a fixture failing at different sites in discovery and
+reproduction reports nondeterminism. (5) Guided and exact replay; tests:
+fixtures for missing, extra and incompatible nodes in both modes. (6)
+`assume` returns `bool`, and Q10; tests: a discard-heavy property runs
+with no instance restarts, a generator past its limit never runs the body,
+one at exactly its limit does. (7) The versioned regression file; test: a
+headerless file is ignored with the notice.
 
-**Phases of stage 2.** (1) `TestEngine` capability on both hosts; test: a
-CLI fixture for a trapping case. (2) The blob and resume; test: a property
-whose every attempt traps still shrinks. (3) The hd plan and three passes;
-test: every property conformance fixture unchanged. (4) Validation and
-walk-back; test: a fixture whose final candidate fails validation reports
-the last reproducing improvement. (5) Delete the Rust and TS property
-paths; test: `property-stateful-replay` and `commands-shrink-replay` pass.
+**Phases of stage 2.** (1) `TestEngine` capability with engine and
+execution instances on both hosts; test: a CLI fixture for a trapping
+case. (2) Transactional attempts and the attempt log; tests: a property
+whose every attempt panics still shrinks and the scheduler progresses, and
+a Node timeout that ends the context stops within `shrink=`. (3) The hd
+plan and three passes; test: every property conformance fixture
+unchanged. (4) Validation and walk-back; test: a fixture whose final
+candidate fails validation reports the last reproducing improvement. (5)
+`expect_panic` on properties; test: `derived-arbitrary-no-finite-*` pass
+with no regression file. (6) Delete the Rust and TS property paths; test:
+`property-stateful-replay` and `commands-shrink-replay` pass.
 
 **Runtime and host checklist.** Parity: both hosts run the same engine, so
-plans no longer diverge. Suspension: unchanged until stage 4. Cancellation:
-time limits stay epoch traps (Wasmtime) and supervisor stops (Node), both
-`Trapped(timeout)`. Footprint: one buffer per instance, sized by the draw
-limit and string lengths. Sandbox: the engine's host capability is
-`TestEngine` (buffer, restart, chain, cache, report, database files),
-bound only for property cases. Benchmarks: the two probes join
-`bench/metrics/fixtures/proptest-perf`, reporting attempts and time to a
-counterexample of comparable quality.
+plans no longer diverge. Suspension: unchanged until stage 4.
+Cancellation: time limits stay epoch traps (Wasmtime) and supervisor stops
+(Node), both `Trapped(time-limit)`. Footprint: one engine instance per
+running property test, and one byte-bounded buffer per execution instance.
+Sandbox: the engine's host capability is `TestEngine` (instances,
+attempts, chain, log, report, database files), bound only for property
+cases. Benchmarks: the two probes join
+`bench/metrics/fixtures/proptest-perf`, reporting attempts, the share that
+pass, and time to a counterexample of comparable quality.
 
-**Parse log.** The two `text` blocks parse with the `hd_syntax`
-`parse_check` example (the parser `scripts/hd-conformance.sh parse` runs):
-block 1 clean, block 2 clean. Parsing checks syntax only. Block 2 also ran
-as the measured probe; block 1 uses the proposed engine and does not
-type-check today.
+**Parse log.** The `text` blocks parse with `hd fmt` (stage0 SDK v0.0.7),
+which parses without type-checking and would change only comment spacing
+and line breaks: block 1 (the engine sketch), block 2 (`assume`), block 3
+(the probe). Block 3 also ran as the measured probe; blocks 1 and
+2 use the proposed API and do not type-check today.
