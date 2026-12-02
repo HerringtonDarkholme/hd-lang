@@ -7832,6 +7832,7 @@ std/simd/lane-wise/scalar-zero-divisor-panics.hd	runtime	panic:integer-division-
 std/simd/lane-wise/scalar-division-by-zero-lane-panics.hd	runtime	panic:integer-division-by-zero	std/simd.md#r-std-simd.scalar.broadcast
 std/simd/lane-wise/scalar-operators-all-lanes-and-shapes.hd	runtime	accept	std/simd.md#r-std-simd.scalar.bits
 std/simd/lane-wise/scalar-operators-preserve-lane-semantics.hd	runtime	accept	std/simd.md#r-std-simd.scalar.broadcast
+std/fs/file-system-errors/entry-changed.hd	runtime	accept	std/fs.md#r-std-fs.entry.changed
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

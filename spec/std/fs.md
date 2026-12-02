@@ -45,9 +45,10 @@ pub struct Entry:
     pub modified: Timestamp? = .None
     pub mode: u32? = .None
     pub name: string
+    pub changed: Timestamp? = .None
 ```
 
-1. r[std-fs.types.named-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
+1. r[std-fs.types.changed-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
 2. r[std-fs.error.one-enum] Every method of `FsRead` and `FsWrite` reports its failure as an `FsError`.
 3. r[std-fs.error.other] `Other` holds a failure that no other variant names, with the host's message, or the message of a std call such as an invalid [glob](#walking-and-globbing) pattern.
 4. r[std-fs.error.traits] `FsError`, `EntryKind`, and `Entry` implement `Eq`, and `FsError` implements `Display`.
@@ -61,6 +62,12 @@ pub struct Entry:
 12. r[std-fs.error.eq.variant-payload] Two `FsError` values compare equal only when their variants and corresponding payloads are equal.
 13. r[std-fs.entry.name] Every `Entry` carries its provider-supplied file name in `name`, including entries from `list_dir!`, `walk!`, `stat!`, and `lstat!`.
 14. r[std-fs.entry.name.literal] A name preserves literal characters, including POSIX backslashes, without interpreting them as another dialect’s separators.
+15. r[std-fs.entry.changed] `Entry.changed` is the metadata-change time as a `Timestamp?`, defaulting to `.None`.
+16. r[std-fs.entry.changed.metadata] The change time is never the entry's creation or birth time.
+17. r[std-fs.entry.changed.host] Native Unix providers use `ctime`, and Node providers use their stat metadata's change time.
+18. r[std-fs.entry.changed.precision] An available change time has at least millisecond precision.
+19. r[std-fs.entry.changed.unknown] A provider returns `.None` when the change time is unavailable or cannot be represented as a `Timestamp`.
+20. r[std-fs.entry.changed.windows-none] Both native and Node Windows providers return `.None` for `changed`.
 
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a
@@ -584,6 +591,7 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 4. r[std-fs.memory.modified-write] A successful `write_bytes!`, `write_text!`, or `append_text!` clears that entry's scripted time to `.None`.
 5. r[std-fs.memory.modified-rename] Renaming an entry moves its scripted time, including the times of descendants moved with a directory.
 6. r[std-fs.memory.modified-remove] Removing an entry removes its scripted time.
+7. r[std-fs.memory.changed-none] `MemoryFs` returns `.None` for `changed`, including after a modification time is scripted.
 
 > **Why.** A test can script deterministic ordering without reading a
 > clock. After a write, retaining an old scripted time could hide stale

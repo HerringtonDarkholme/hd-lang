@@ -40,13 +40,50 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() {
         modules.push(out.wasm.expect("counter test program"));
     }
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut sources = MemorySources::default();
+    // cost: one pass over the flat tool source directory, once for this test.
+    // Compile the actual HD comparator, without depending on an installed hd.
+    // Its flat test root is main.hd, so the tools library facade is not a sibling module.
+    for entry in std::fs::read_dir(root.join("tools/src")).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|extension| extension == "hd")
+            && path.file_name().is_some_and(|name| name != "lib.hd")
+        {
+            sources.insert(
+                path.file_name().unwrap().to_str().unwrap(),
+                &std::fs::read_to_string(&path).unwrap(),
+            );
+        }
+    }
+    sources.insert("main.hd", include_str!("programs/count-gate-comparator.hd"));
+    let host = Host {
+        std: hd_testkit::std_library(),
+        render_tir: &[],
+        sources: &sources,
+        store: &store,
+        clock: &NoClock,
+        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
+    };
+    let out = build_packages(
+        &host,
+        "gate-comparator",
+        &Packages {
+            verify_own: true,
+            ..Packages::default()
+        },
+        &Goal::Program {
+            entry: "main".into(),
+        },
+    );
+    assert!(!out.diags.has_errors(), "{}", out.render());
+    let comparator = out.wasm.expect("HD count comparator");
     let script = format!(
         r"
       import assert from 'node:assert/strict';
       import {{pathToFileURL}} from 'node:url';
       const root=pathToFileURL({:?}+'/');
       const {{createHost}}=await import(new URL('host/node.ts',root));
-      const {{countEntry,compareCounts}}=await import(new URL('bench/counts/baseline.ts',root));
+      const {{countEntry}}=await import(new URL('host/count-operations.ts',root));
       const rows=[];
       for (const bytes of {modules:?}) {{
         const module=await WebAssembly.compile(new Uint8Array(bytes));
@@ -60,7 +97,17 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() {
       }}
       assert.equal(BigInt(rows[1].retained)-BigInt(rows[0].retained),1000n,JSON.stringify(rows));
       assert.equal(BigInt(rows[1].released)-BigInt(rows[0].released),1000n,JSON.stringify(rows));
-      assert.equal(compareCounts([rows[1]],[rows[0]]).increases.length,1);
+      const module=await WebAssembly.compile(new Uint8Array({comparator:?}));
+      let stdout='',stderr='';
+      const host=createHost({{out(x){{stdout+=x}},err(x){{stderr+=x}}}},{{
+        module,args:rows.map(row=>JSON.stringify({{programs:[row]}}))
+      }});
+      try{{
+        const instance=await WebAssembly.instantiate(module,host.imports);
+        const result=await host.run(instance,'hd.init','hd.poll');
+        assert.equal(result.status,0,stderr);
+        assert.match(stdout,/^loop: count operations .* \(\+2000\)\n$/);
+      }}finally{{host.close();}}
     ",
         root.to_str().unwrap()
     );

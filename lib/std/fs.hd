@@ -13,7 +13,7 @@ use std.rt
 use std.time.Timestamp
 
 ## Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
+## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
 @error
 @derive(Debug, Eq)
 pub enum FsError:
@@ -35,7 +35,7 @@ pub enum FsError:
     Other(message: string)
 
 ## Whether a file system entry is a file, a directory, or a symlink.
-## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
+## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
 @derive(Debug, Eq)
 pub enum EntryKind:
     File
@@ -43,14 +43,14 @@ pub enum EntryKind:
     Symlink
 
 ## The value that describes one file system entry.
-## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
+## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
 @derive(Debug, Eq)
 pub struct Entry:
     ## The entry's path.
-    ## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
+    ## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
     pub path: Path
     ## The entry's kind.
-    ## See [std-fs.types.named-entry-metadata](../../spec/std/fs.md#r-std-fs.types.named-entry-metadata).
+    ## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
     pub kind: EntryKind
     ## The file's length in bytes.
     ## See [std-fs.entry.size](../../spec/std/fs.md#r-std-fs.entry.size).
@@ -64,6 +64,9 @@ pub struct Entry:
     ## The entry’s file name, supplied by its provider without reinterpreting its path.
     ## See [std-fs.entry.name](../../spec/std/fs.md#r-std-fs.entry.name).
     pub name: string
+    ## The metadata-change time, never the creation or birth time; absent when unavailable.
+    ## See [std-fs.entry.changed](../../spec/std/fs.md#r-std-fs.entry.changed).
+    pub changed: Timestamp? = .None
 
 ## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).

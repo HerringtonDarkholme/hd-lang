@@ -203,7 +203,7 @@
       { "name": "Batch", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "count", "type": "usize" }] },
       { "name": "Report", "fields": [{ "name": "report", "type": "PropertyReport" }] }
     ] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },

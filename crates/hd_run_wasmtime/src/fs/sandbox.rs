@@ -65,6 +65,7 @@ pub(crate) struct Stat {
     pub(crate) link: bool,
     pub(crate) len: u64,
     pub(crate) modified: Option<i64>,
+    pub(crate) changed: Option<i64>,
     /// The permission bits (`std-fs.entry.mode`).
     pub(crate) mode: u32,
     /// A FIFO, a device or a socket: opening it can wait on another
@@ -96,6 +97,13 @@ impl From<std::fs::Metadata> for Stat {
             link,
             len: st.len(),
             modified: modified_millis(st.modified()),
+            #[cfg(unix)]
+            changed: changed_millis(
+                std::os::unix::fs::MetadataExt::ctime(&st),
+                std::os::unix::fs::MetadataExt::ctime_nsec(&st),
+            ),
+            #[cfg(not(unix))]
+            changed: None,
             mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
         }
@@ -114,6 +122,13 @@ impl From<cap_std::fs::Metadata> for Stat {
             link,
             len: st.len(),
             modified: modified_millis(st.modified().map(cap_std::time::SystemTime::into_std)),
+            #[cfg(unix)]
+            changed: changed_millis(
+                cap_std::fs::MetadataExt::ctime(&st),
+                cap_std::fs::MetadataExt::ctime_nsec(&st),
+            ),
+            #[cfg(not(unix))]
+            changed: None,
             mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
         }
@@ -130,6 +145,15 @@ pub fn modified_millis(time: io::Result<SystemTime>) -> Option<i64> {
         Err(error) => -i128::try_from(error.duration().as_millis()).ok()?,
     };
     i64::try_from(millis).ok()
+}
+
+/// Unix metadata-change time, truncated toward the epoch like Node's signed
+/// nanosecond division. Combine the signed pair before dividing: (-1, 999999999)
+/// is -1 ns, not -1 ms. Cost: O(1), from the existing metadata, no extra syscall.
+#[must_use]
+pub fn changed_millis(seconds: i64, nanos: i64) -> Option<i64> {
+    let nanos = i128::from(seconds) * 1_000_000_000 + i128::from(nanos);
+    i64::try_from(nanos / 1_000_000).ok()
 }
 
 /// Whether `error` reports a path that would leave the sandbox.

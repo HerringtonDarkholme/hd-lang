@@ -1,0 +1,32 @@
+# @dump: wat
+# @build: dev
+# @helpers: std/rt.alloc/release_value std/rt.alloc/retain_value
+# expected: the in-place outer enum's generated count reaches its lazy nested optional payload (#2560)
+
+pub struct Inner:
+    pub v0: u64
+    pub v1: u64
+
+pub struct Time:
+    pub millis: i64
+
+pub enum Kind:
+    File
+    Directory
+    Symlink
+
+pub struct S:
+    pub path: string
+    pub kind: Kind
+    pub size: u64
+    pub modified: Time?
+    pub mode: u32?
+    pub name: string
+    pub changed: Time?
+    pub inner: Inner?
+
+pub fn clear(value: &mut (Result[S?, string])) -> void:
+    *value = .Err("gone")
+
+pub fn copy(value: &(Result[S?, string])) -> Result[S?, string]:
+    *value

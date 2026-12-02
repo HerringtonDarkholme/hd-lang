@@ -1,0 +1,91 @@
+# Carry/borrow follows Go math/big/nat.go add/sub, in base 10 because the
+# stored counters and reports are already decimal and need no multiplication.
+# https://go.dev/src/math/big/nat.go
+pub fn natural(text: string) -> bool:
+    !text.is_empty() && text.bytes().all(fn(byte): byte >= 48u8 && byte <= 57u8)
+
+pub fn normalized(text: string) -> string:
+    let at = 0
+    while at + 1 < text.len() && text[at] == 48u8:
+        at += 1
+    text.slice(at, text.len())
+
+pub fn compare(left: string, right: string) -> i32:
+    a := normalized(left)
+    b := normalized(right)
+    if a.len() < b.len():
+        -1
+    else if a.len() > b.len():
+        +1
+    else if a < b:
+        -1
+    else if a > b:
+        +1
+    else:
+        +0
+
+pub fn add(left: string, right: string) -> string:
+    let a = left.len()
+    let b = right.len()
+    let carry: u8 = 0
+    let mut digits: List[u8] = []
+    # cost: one visit per decimal digit; retain no growing string snapshots.
+    while a > 0 || b > 0 || carry != 0:
+        let digit = carry
+        if a > 0:
+            a -= 1
+            digit += left[a] - 48u8
+        if b > 0:
+            b -= 1
+            digit += right[b] - 48u8
+        digits.push(48u8 + digit % 10u8)
+        carry = digit / 10u8
+    if digits.is_empty():
+        return "0"
+    digits.reverse()
+    # Digits are constructed in ASCII 0..9, hence valid UTF-8.
+    normalized(string::from_utf8_lossy(digits))
+
+# Requires left >= right. The caller compares once before subtracting.
+fn subtract(left: string, right: string) -> string:
+    # cost: one visit per decimal digit, including the final zero trim.
+    let a = left.len()
+    let b = right.len()
+    let borrow = +0
+    let mut digits: List[u8] = []
+    while a > 0:
+        a -= 1
+        let digit = i32(left[a] - 48u8) - borrow
+        if b > 0:
+            b -= 1
+            digit -= i32(right[b] - 48u8)
+        borrow = if digit < 0: 1 else: 0
+        if digit < 0:
+            digit += 10
+        digits.push(48u8 + u8(digit))
+    digits.reverse()
+    # Digits are constructed in ASCII 0..9, hence valid UTF-8.
+    normalized(string::from_utf8_lossy(digits))
+
+pub fn delta(before: string, after: string) -> string:
+    direction := compare(after, before)
+    if direction == 0:
+        "0"
+    else if direction > 0:
+        "+${subtract(after, before)}"
+    else:
+        "-${subtract(before, after)}"
+
+tests:
+    it("count totals: exact decimal sums and signed differences exceed u64"):
+        top := "18446744073709551615"
+        assert_equal(add(add(top, top), top), "55340232221128654845")
+        assert_equal(delta(top, "18446744073709551616"), "+1")
+        assert_equal(delta("18446744073709551616", top), "-1")
+        assert_equal(delta("0001", "1"), "0")
+        for width in [10, 1000]:
+            nines := "9".repeat(width)
+            next := "1" + "0".repeat(width)
+            assert_equal(add(nines, "1"), next)
+            assert_equal(delta(nines, next), "+1")
+            assert_equal(delta(next, "1"), "-$nines")

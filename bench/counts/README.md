@@ -24,14 +24,14 @@ from zero, so any site under it is an increase.
 Every study and runtime benchmark runs once with the optimized guest release
 pipeline, the checked runtime, default V8 and seed 0. The table records retains,
 releases, sole-owner tests and their sum, `total`. Counts use decimal strings to
-preserve u64 precision.
+preserve u64 precision; aggregate totals and deltas keep arbitrary decimal precision.
 
 Build the native tool in dev mode, then measure:
 
 ```sh
 CARGO_BUILD_JOBS=2 cargo build -j2 -p hd_driver --example count_ops
-HD_CACHE=target/count-ops/cache node bench/counts/run.ts
-HD_CACHE=target/count-ops/cache node bench/counts/run.ts --base OLD/actual.json
+bash scripts/hd-tools.sh count-operations
+bash scripts/hd-tools.sh count-operations --base OLD/actual.json
 ```
 
 `--base FILE` compares with an earlier run's `actual.json`; `--cost-ok REASON`
@@ -39,10 +39,17 @@ accepts its increases. `--only bench/study/map_count.hd` selects exact paths for
 focused check. `--output DIR` selects scratch modules, `actual.json` and the
 Markdown summary; `--compiler FILE` selects a prebuilt `count_ops` example. Each
 child program has a 60-second limit and compilation has a ten-minute limit.
+Set `HD_TOOLS_TIME_LIMIT` above the launcher's ten-minute default for longer batches.
+
+The hd task owns compilation, cache validation and reporting; the small
+`host/count-operations.ts` adapter only instantiates V8 and reads its counters.
+Moving that adapter changes the source fingerprint once, so earlier cached
+results miss without being enumerated or deleted. The result-key delimiter
+format and stored JSON schema stay unchanged.
 
 A local run executes only the modules it has not seen. Each program's counts are
 stored under `target/count-ops/results`, named by the digest of the module, the
-program path, the Node version and options, `host/` and the measuring scripts.
+program path, the Node version and options, the `host/` sources, including the V8 counter adapter.
 `--no-cache` executes every program; CI always does. A stored result would hide a
 count that changes between runs of identical bytes, and only full runs can catch
 that.
@@ -77,7 +84,7 @@ selection reads no conformance, stage, example or guide files.
 ```sh
 node bench/counts/conservative-sites.ts
 node bench/counts/conservative-sites.ts --base OLD/actual.json
-node --test bench/counts/*.test.ts
+node --test bench/counts/conservative-baseline.test.ts
 ```
 
 Only `conservative: ` reasons are judged. Named reasons are deliberate and stay
