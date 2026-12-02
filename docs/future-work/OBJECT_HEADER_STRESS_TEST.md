@@ -37,10 +37,16 @@ displaced state goes.
 | --- | --- | --- |
 | V0, today | glue slot + 1 : 16, shared loans : 5, exclusive : 1, color : 2, frame : 1, class : 5, BUFFERED, CYCLIC | none |
 | V1, as proposed | record index : 27, CYCLIC, BUFFERED, EXCL, SHARED, INFLATED | glue, class and frame to a type record; scan shapes replace glues; colors to a side bitmap; a second shared loan inflates |
-| V1a, minimal record | record index : 25, CYCLIC, BUFFERED, color : 2, EXCL, SHARED : 2 | glue slot, class and frame flag to the record; nothing else changes |
+| V1a, minimal record | record index : 25, CYCLIC, BUFFERED, color : 2, EXCL, SHARED : 2 | glue slot, class and frame flag to the record; the loan count narrows to 2 bits |
 | V2, wide glue | glue slot + 1 : 24, color : 2, frame : 1, EXCL, SHARED : 2, BUFFERED, CYCLIC | class to the glue or the page table; a third shared loan spills |
 | V3, escape | V0's word; glue value `0xFFFF` says "the full slot is in a trailer word" | the glue slot of objects past the direct range |
-| V4, wide header | 16 bytes: count, state word, descriptor address, a spare word | nothing; a control for the others |
+| V3a, overflow map | V0's word; glue value `0xFFFF` says "the full slot is in the overflow map" | the glue slot of objects past the direct range, to a per-heap map keyed by address: an insert at allocation, a lookup at final release and trace, a removal at free |
+| V4, wide header | 16 bytes: count; state word (shared loans : 16, EXCL, color : 2, frame : 1, class : 5, BUFFERED, CYCLIC, 5 spare); descriptor address; a spare word | nothing; the control for a descriptor load |
+| V4a, wide inline glue | 16 bytes: count; V4's state word; glue slot : 32; a spare word | nothing; the control for header size alone |
+
+V4 and V4a answer different questions: V4 prices a wider header with a
+descriptor load, V4a a wider header alone. V3a keeps every object's size,
+so link never resizes an allocation (P5).
 
 V1a separates the cost of the record from the four other changes V1
 bundles (scan shapes, a side mark bitmap, loan inflation, and a class
@@ -106,22 +112,26 @@ Assumptions the cases use:
 
 ## Summary
 
-| # | Case | Library shape | V0 | V1 | V1a | V2 | V3 | V4 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | small fixed nodes | binary-trees (Benchmarks Game) | works | friction | friction | friction | works | friction |
-| 2 | mutable boxed enum tree | serde_json `Value` | works | friction | friction | works | works | works |
-| 3 | thousands of generated types | prost messages | breaks | works | works | friction | friction | works |
-| 4 | many suspending instances | tonic or axum services | breaks | works | works | friction | friction | works |
-| 5 | long REPL session | IPython, evcxr | breaks | works | works | friction | friction | works |
-| 6 | closure-heavy iterator chains | itertools | works | works | works | works | works | friction |
-| 7 | nested loans on one object | `RefCell` borrows | breaks | breaks | breaks | breaks | breaks | breaks |
-| 8 | a cycle of objects | `Rc<RefCell>` ring, petgraph | works | friction | friction | works | works | friction |
-| 9 | byte buffers | bytes, ripgrep | works | works | works | works | works | works |
-| 10 | scoped threads | rayon, `std::thread::scope` | works | works | works | works | works | works |
-| 11 | checked leak report | ASan, Valgrind | works | works | works | works | works | works |
-| 12 | trait-object plugins | `Box<dyn Trait>` | works | works | works | works | works | works |
-| 13 | static objects and cells | `&'static str`, `static` | works | works | works | works | works | works |
-| 14 | a later memory64 or native target | LLVM backend | works | friction | friction | friction | works | works |
+Case 7 is judged as if P2, a loan-check bug in today's code (#2549), were
+fixed. Until it is, every variant can miss a `borrow-conflict`, at 31
+loans in V0 and at 2 or 3 in the narrower fields.
+
+| # | Case | Library shape | V0 | V1 | V1a | V2 | V3 | V3a | V4 | V4a |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | small fixed nodes | binary-trees (Benchmarks Game) | works | friction | friction | friction | works | works | friction | friction |
+| 2 | mutable boxed enum tree | serde_json `Value` | works | friction | friction | works | works | works | friction | works |
+| 3 | thousands of generated types | prost messages | breaks | works | works | friction | friction | friction | works | works |
+| 4 | many suspending instances | tonic or axum services | breaks | works | works | friction | friction | friction | works | works |
+| 5 | long REPL session | IPython, evcxr | breaks | works | works | friction | friction | friction | works | works |
+| 6 | closure-heavy iterator chains | itertools | works | works | works | works | works | works | friction | friction |
+| 7 | nested loans on one object | `RefCell` borrows | works | friction | friction | friction | works | works | works | works |
+| 8 | a cycle of objects | `Rc<RefCell>` ring, petgraph | works | friction | friction | works | works | works | friction | works |
+| 9 | byte buffers | bytes, ripgrep | works | works | works | works | works | works | friction | friction |
+| 10 | scoped threads | rayon, `std::thread::scope` | works | works | works | works | works | friction | works | works |
+| 11 | checked leak report | ASan, Valgrind | works | works | works | works | works | works | works | works |
+| 12 | trait-object plugins | `Box<dyn Trait>` | works | works | works | works | works | works | works | works |
+| 13 | static objects and cells | `&'static str`, `static` | works | works | works | works | works | works | works | works |
+| 14 | a later memory64 or native target | LLVM backend | works | friction | friction | friction | works | works | works | works |
 
 V0 breaks on three cases through the 16-bit glue field. Each other
 variant removes that failure, at a different price, and none is free:
@@ -133,15 +143,17 @@ variant removes that failure, at a different price, and none is free:
   #1536.
 - **V3** must decide escaped allocation sizes at link and order two
   trailers.
-- **V4** adds 16 bytes to about half of the small payload sizes.
+- **V3a** keeps sizes fixed, but an escaped object pays a map insert,
+  lookup and removal, and the map must follow objects across threads.
+- **V4** adds 16 bytes to about half of the small payload sizes, and a
+  descriptor load per final release and per traced object.
+- **V4a** adds the same bytes, with no descriptor load.
 
-Case 7 breaks in every variant, through a bug in today's loan check
-(P2): it ignores the spill map. V0 reaches it only at 31 loans; the
-narrower loan fields of V1, V1a and V2 reach it at 2 or 3. Whatever the
-header, that check needs fixing first. V1 as proposed is dominated by
-V1a: its other four changes cost more than they return. No variant is favored until the measurements exist. Among
-the encodings with no cap, V1a and V3 are the candidates worth measuring,
-with V4 as the control.
+V1's side bitmap and loan inflation cost more than they return; its scan
+shapes are a separate proposal whose gain is unmeasured (P10). No variant
+is favored until the measurements exist. Labeled as the evidence's lean,
+not a choice: V1a and V3 or V3a are the encodings worth prototyping, with
+V4a as the control for header size and V4 for the descriptor load.
 
 ## Cases
 
@@ -177,17 +189,18 @@ loaded word.
 
 | Variant | Final release and free | Block |
 | --- | --- | --- |
-| V0, V3 | 1 load, glue call, class from the loaded word | 16 bytes |
+| V0, V3, V3a | 1 load, glue call, class from the loaded word | 16 bytes |
 | V1 | 1 load, 1 dependent record load, shape loop or glue call | 16 bytes |
 | V1a | 1 load, 1 dependent record load, glue call, class from the record | 16 bytes |
 | V2 | 1 load, glue call, class from a class-specific glue or 1 page-table load | 16 bytes |
 | V4 | 1 load, 1 dependent descriptor load, glue call | 32 bytes |
+| V4a | 1 load of the 16-byte header, glue call, class from the state word | 32 bytes |
 
 **What breaks.** Nothing fails. V1 and V1a add a dependent load per node.
 V2 has no class bits: either every glue is specialized by size class,
 which adds glues, or the free reads the page table. V4 doubles each
-node, from 16 to 32 bytes. **Verdict:** V0, V3 work; V1, V1a, V2, V4
-friction.
+node, from 16 to 32 bytes, and so does V4a. **Verdict:** V0, V3, V3a
+work; V1, V1a, V2, V4, V4a friction.
 
 ### Case 2: A Mutable Boxed Enum Tree
 
@@ -220,8 +233,9 @@ constructor with the tag in the header (`kk_header_t.tag`,
 `lean_object.m_tag`), which works because their constructors are
 immutable. hd's `*v = Value.Null` changes the variant in place. V1 and
 V1a keep a glue here and pay the record load. A 16-byte payload takes 32
-bytes under both header sizes, so V4 costs nothing. **Verdict:** V0, V2,
-V3, V4 work; V1, V1a friction.
+bytes under both header sizes, so V4 and V4a add no memory, but V4 pays
+its descriptor load (P3). **Verdict:** V0, V2, V3, V3a, V4a work; V1,
+V1a, V4 friction.
 
 ### Case 3: Thousands Of Generated Types
 
@@ -255,8 +269,10 @@ size and helper (`new_helper`).
 no numbered field. V2 holds until an engine's table cap, which a native
 target does not have. V3 works, but an escaped glue makes its objects 4
 bytes larger, and which glues escape is known only at link. Link must
-then change sizes and helpers emission already chose. **Verdict:** V0
-breaks; V1, V1a, V4 work; V2, V3 friction.
+then change sizes and helpers emission already chose. V3a keeps every
+size, and an escaped object pays a map insert at allocation and a lookup
+at free instead. V4a holds a 32-bit slot inline. **Verdict:** V0 breaks;
+V1, V1a, V4, V4a work; V2, V3, V3a friction.
 
 ### Case 4: Many Suspending Instances
 
@@ -287,8 +303,8 @@ instances. V1 and V1a work and could also hold poll and cancel in the
 record, saving 8 bytes per frame for one more load per poll. V4 works;
 frames are large, so its 8 bytes rarely change a class. V2 holds to an
 engine's limit. V3 escapes the later instances' frames, with Case 3's
-link-time sizing. **Verdict:** V0 breaks; V1, V1a, V4 work; V2, V3
-friction.
+link-time sizing, and V3a's pay Case 3's map instead. V4a works.
+**Verdict:** V0 breaks; V1, V1a, V4, V4a work; V2, V3, V3a friction.
 
 ### Case 5: A Long REPL Session
 
@@ -317,7 +333,8 @@ record alignment. V4 works. V2 holds on V8, where `table.grow` fails at
 (`table_elements(1 << 17)`,
 `crates/hd_run_wasmtime/src/test_engine/engine.rs:100`). Under V3 the
 same input's allocation sizes depend on how long the session has run.
-**Verdict:** V0 breaks; V1, V1a, V4 work; V2, V3 friction.
+V3a's do not, but a late input's objects all escape and pay the map.
+**Verdict:** V0 breaks; V1, V1a, V4, V4a work; V2, V3, V3a friction.
 
 ### Case 6: Closure-Heavy Iterator Chains
 
@@ -344,7 +361,8 @@ both kinds of reference, unlike Koka's one.
 
 **What breaks.** Nothing under the 8-byte variants. Under V4 a closure
 with one 4-byte capture has an 8-byte payload, so its block grows from
-16 to 32 bytes. **Verdict:** V0 to V3 work; V4 friction.
+16 to 32 bytes, under V4 and V4a alike. **Verdict:** V0, V1, V1a, V2, V3,
+V3a work; V4, V4a friction.
 
 ### Case 7: Nested Loans On One Object
 
@@ -377,14 +395,15 @@ loans. A shared loan past the inline maximum goes to the spill map and
 leaves the inline count full (`rt:loan_share`); the check never reads
 the map.
 
-**What breaks.** When the inline count is full, it can equal `own` while
-another holder's loan sits in the map, and the write goes through: a
-missed `borrow-conflict` (P2). V0 and V3 reach that at 31 loans, V4 at its
-own field's maximum. V1a and V2 reach it at 3: a caller holding one loan
-across a call whose callee nests three. V1 inflates at 2, so the same
-check fails there sooner. With P2 fixed, V0, V3 and V4 work, and V1, V1a
-and V2 pay the slow path (P9). **Verdict:** breaks in every variant until
-P2 is fixed.
+**What breaks.** As written, nothing: `tally` holds two loans of its own
+and no other name holds one, so the inline count equals `own` in every
+variant. The narrow fields fail one step further. A caller holding one
+loan across the call, with a callee that nests three, fills V1a's and
+V2's 2-bit count while a loan sits in the spill map, and the check misses
+the conflict (P2, #2549). V0, V3 and V3a need 31 loans for that, and V4
+and V4a 65,535. With P2 fixed, V1 takes the slow path from its second
+loan, and V1a and V2 from their third (P9). **Verdict:** V0, V3, V3a, V4, V4a work;
+V1, V1a, V2 friction.
 
 ### Case 8: A Cycle Of Objects
 
@@ -418,9 +437,11 @@ allocated when a collection starts, so a collection can grow memory. The
 trailer is no free home either: single-threaded builds would gain 4 bytes
 per cycle-capable object, and every visit a metadata lookup. Every other
 variant keeps colors inline. V1a and V4 still pay a descriptor load per
-visit: `takes_part` (`cycle.hd`) tests the frame flag, which they move to
-the descriptor, and the trace dispatches the glue through it (P3).
-**Verdict:** V1, V1a, V4 friction; V0, V2, V3 work.
+visit (P3). Under V1a, `takes_part` (`cycle.hd`) tests the frame flag,
+which V1a moves to the descriptor. Under both, the trace dispatches the
+glue through the descriptor. V4a dispatches it from the header, and V3a
+reads the map only for an escaped object. **Verdict:** V1, V1a, V4
+friction; V0, V2, V3, V3a, V4a work.
 
 ### Case 9: Byte Buffers
 
@@ -436,10 +457,11 @@ fn count_lines(data: List[u8]) -> usize:
 ```
 
 **Paths.** A buffer has a variable size, so it already frees through the
-page table, and a `u8` buffer has no glue. No variant changes that; V4's
-8 bytes are small against a buffer. A count-only 4-byte header (Go's
-noscan spans) would save 4 bytes per buffer but needs its own span kind.
-**Verdict:** works in every variant.
+page table, and a `u8` buffer has no glue. V4 and V4a add 8 bytes to
+every buffer, which moves it up a class when it sits within 8 bytes of a
+class edge. A count-only 4-byte header (Go's noscan spans) would save 4
+bytes per buffer but needs its own span kind. **Verdict:** V4, V4a
+friction; the others work.
 
 ### Case 10: Scoped Threads
 
@@ -461,8 +483,10 @@ crosses (`std.rt.crossing`), so no header is ever written by two threads.
 A cross-heap free goes through the page registry (§23.6, Threads). V3's
 two trailers must survive `unregister`, which reads the candidate index.
 
-**What breaks.** Nothing, in any variant: no field becomes shared state.
-**Verdict:** works in every variant.
+**What breaks.** No header field becomes shared state. V3a's overflow
+map belongs to one heap, so an escaped object freed on another thread
+needs its entry moved, or a shared map. **Verdict:** V3a friction; the
+others work.
 
 ### Case 11: A Checked Leak Report
 
@@ -484,9 +508,9 @@ headers apart (§23.24). Those slots count against V0's 16 bits.
 
 **What breaks.** Nothing. A V1, V1a or V4 descriptor per (layout, kind)
 carries the kind itself, so the alias slots go, and it can point at type
-metadata for a name. V2 and V3 keep the aliases, which use V3's direct
-range faster, so checked builds escape sooner (P5). **Verdict:** works in
-every variant.
+metadata for a name (P12). V2, V3, V3a and V4a keep the aliases, which
+use V3's and V3a's direct range faster, so checked builds escape sooner
+(P5). **Verdict:** works in every variant.
 
 ### Case 12: Trait-Object Plugins
 
@@ -535,12 +559,12 @@ No new code: Case 1's block on a target with 64-bit addresses.
 **Paths.** V1 and V1a encode `(record - base) >> shift`, as HotSpot
 encodes its narrow klass (`compressedKlass.hpp`): every record must sit
 in one 4 GiB window from a base. V2's glue slot indexes a function table,
-whose bound on a native target is no engine's. V3 and V4 carry the full
-slot or address.
+whose bound on a native target is no engine's. V3, V3a, V4 and V4a carry
+the full slot or address.
 
 **What breaks.** Nothing fails, but V1 and V1a keep a limit (the record
-window) and V2 loses its bound. **Verdict:** V0, V3, V4 work; V1, V1a,
-V2 friction.
+window) and V2 loses its bound. **Verdict:** V0, V3, V3a, V4, V4a work;
+V1, V1a, V2 friction.
 
 ## Comparison With Other Runtimes
 
@@ -589,10 +613,10 @@ IDs were renumbered by rank in the second revision.
 | Rank | ID | Problem | Severity | Cases |
 | --- | --- | --- | --- | --- |
 | 1 | P1 | the 16-bit glue field caps programs | breaks, at link or in a session | 3, 4, 5 |
-| 2 | P2 | the loan check ignores the spill map | unsound: a missed `borrow-conflict`; latent in V0 at 31 loans | 7 |
+| 2 | P2 | the loan check ignores the spill map (#2549) | unsound: a missed `borrow-conflict`; latent in V0 at 31 loans | 7 |
 | 3 | P3 | a descriptor load on every final release and collector visit | silent slowdown | 1, 2, 8 |
 | 4 | P4 | V2's bound is an engine's | moves the limit; none on native | 3, 4, 5, 14 |
-| 5 | P5 | V3's escape is decided at link, after emission chose sizes | link and REPL complexity | 3, 4, 5, 11 |
+| 5 | P5 | V3's escape is decided at link, after emission chose sizes | link and REPL complexity | 3, 4, 5, 10, 11 |
 | 6 | P6 | where the size class comes from at free | an extra load or more glues | 1 |
 | 7 | P7 | a compressed descriptor address: alignment, window and static bytes | static data, or a limit | 3, 5, 14 |
 | 8 | P8 | a 16-byte header doubles small blocks | memory | 1, 6 |
@@ -612,9 +636,10 @@ is the problem the redesign exists for.
 1. Should the second word name an allocation descriptor by its aligned
    address (V1a), as HotSpot, Swift and Julia name a class?
 2. Should the 16-bit field keep an escape value whose full slot sits in a
-   trailer word (V3), as ObjC's indexed isa falls back to a pointer?
-3. Should the header grow to 16 bytes with a full descriptor address
-   (V4), as HotSpot's default and .NET's headers do?
+   trailer word (V3) or an overflow map (V3a), as ObjC's indexed isa
+   falls back to a pointer?
+3. Should the header grow to 16 bytes, with the glue slot inline (V4a)
+   or a descriptor address (V4), as HotSpot's default and .NET's do?
 
 ### P2: The Loan Check Ignores The Spill Map
 
@@ -622,38 +647,42 @@ is the problem the redesign exists for.
 and leaves the inline count full (`rt:loan_share`, `rt.rs`). The check
 before a read or write through `*T` compares the inline state with the
 function's own loans and never reads the map (`borrow_check`,
-`emit/borrow.rs`). Two failures follow:
+`emit/borrow.rs`). Two failures follow, reproduced in dev and
+`--release` builds at 472b51fe1a and filed as #2549:
 
-| Failure | How | Today (V0) | Spill at 3 (V1a, V2) |
-| --- | --- | --- | --- |
-| missed conflict | another holder's loan is in the map; the inline count equals `own` | 31 own loans | a caller's one loan, then 3 own loans in the callee |
-| spurious panic | `own` grows by `LOAN_SHARED` past the field, into the exclusive bit | 32 own loans | 4 own loans |
+| Failure | How | Hits | Today (V0) | Spill at 3 (V1a, V2) |
+| --- | --- | --- | --- | --- |
+| missed conflict | another holder's loan is in the map; the full inline count equals `own` | writes and exclusive-loan begins | 31 own loans and one other | a caller's one loan, then 3 own loans in the callee |
+| spurious panic | `own` grows past the field | reads and writes | 32 own loans | 4 own loans |
 
-V0's case needs 31 loans and is unlikely; the narrower fields make it
-ordinary. The missed conflict is a soundness bug: a write goes through
-while another holder's reference is live. This is today's code, so it
-needs its own issue whatever the header decision.
+In V0, `own` past the field sets the exclusive bit, so reads panic too:
+the read check compares `own & LOAN_EXCL`. Where it lands in another
+layout depends on that layout: V1a's top bits wrap to 0, and V2's spill
+into BUFFERED. The missed conflict is a soundness bug: a write goes
+through while another holder's reference is live. No header change
+should land before it is fixed.
 
 **Candidates.**
 
-1. Should the check read the spill map whenever `own` can reach the
-   inline maximum, emitted only where it can, since `own` is usually a
-   constant?
+1. Should the check read the spill map on the path where the inline
+   count is full, emitted only where `own` can reach it, since `own` is
+   usually a constant?
 2. Should a spilled object set a flag that sends every check through the
    slow path?
-3. Should `own` saturate at the inline maximum, with its excess kept in
-   a second local, so the comparison never overflows into the exclusive
-   bit?
+3. With either, should the function's own shared count and exclusive
+   state be tracked apart, so `own` never runs past the field? Alone
+   this prevents the spurious panic but not the missed conflict.
 
 ### P3: A Descriptor Load On Every Final Release And Collector Visit
 
 **Effect.** V1, V1a and V4 read the descriptor after the header on every
-final release (Cases 1 and 2). The collector reads it too: `takes_part`
-(`cycle.hd`) tests the frame flag on every visit, and a trace dispatches
-the glue (Case 8). The first proposal claimed a saved load; there is
-none, because an acyclic release already reads only the count
-(`release_acyclic`). The descriptor is static and hot, so the load may be
-cheap; only measurement says.
+final release (Cases 1 and 2). The collector reads it too (Case 8): a
+trace dispatches the glue through it, and under V1a `takes_part`
+(`cycle.hd`) also reads the frame flag from it on every visit. V4a does
+not: its glue slot is in the header. The first proposal claimed a saved
+load; there is none, because an acyclic release already reads only the
+count (`release_acyclic`). The descriptor is static and hot, so the load
+may be cheap; only measurement says.
 
 **Candidates.**
 
@@ -692,7 +721,9 @@ order it against the candidate index.
    emission stays session-independent?
 2. Should buffers' glues (`DropElems`, `DropEntries`) be numbered first,
    so variable-size objects never escape?
-3. Should V3 wait until P1's other candidates are measured?
+3. Should the escape go to an overflow map instead (V3a), keeping sizes
+   fixed at the cost of a map insert, lookup and removal per escaped
+   object, and a map that follows objects across threads (Case 10)?
 
 ### P6: Where The Size Class Comes From
 
@@ -717,7 +748,10 @@ A base-relative index, `(record - base) >> 5`, needs only 32-byte
 alignment but covers a 1 GiB window. REPL segments are heap-allocated
 (`Global::SessionData`), so they would have to land inside it. On
 memory64 any window bounds descriptor bytes, as HotSpot's class space
-bounds classes.
+bounds classes. Sparse descriptors also cost cache density: a 128-byte
+stride holds one 20-byte record per two cache lines. V1a trades bytes per
+object for bytes per layout, which pays for millions of objects of a few
+layouts and not for many frame layouts with few live frames.
 
 **Candidates.**
 
@@ -730,16 +764,18 @@ bounds classes.
 
 ### P8: A 16-Byte Header Doubles Small Blocks
 
-**Effect.** Small blocks, up to 128 bytes, round to 16. Eight more
-header bytes add 16 when the payload's size mod 16 is 1 to 8, and
-nothing otherwise. binary-trees' node (8 bytes of payload) and a
+**Effect.** Small blocks, up to 128 bytes, round to 16. V4's and V4a's
+eight more header bytes add 16 when the bytes after the header (the
+payload, plus a threaded build's 4-byte candidate trailer) are 1 to 8 mod
+16, and nothing otherwise. binary-trees' node (8 bytes of payload) and a
 one-capture closure go from 16 to 32 bytes; a 76-byte payload stays at
-96.
+96. A cycle-capable 80-byte payload stays at 96 without threads, but in
+a threaded build its trailer takes it from 96 to 112.
 
 **Candidates.**
 
-1. Should V4 be built only as the measured control, not as a candidate?
-2. Should V4 be a candidate if the measured memory growth on real
+1. Should V4 and V4a be built only as measured controls, not candidates?
+2. Should V4a be a candidate if the measured memory growth on real
    programs stays under an agreed bound?
 
 ### P9: Narrow Inline Loan Counts
@@ -781,39 +817,50 @@ exists only in threaded builds and needs a metadata lookup to find.
 
 **Effect.** An allocation descriptor (layout and kind), a release glue
 (destruction) and type metadata (`TypeId`, §15.2) have different
-equalities. Many descriptors may share one glue, and a descriptor may
-point at type metadata. Merging them loses glue sharing or names.
+equalities. Many descriptors may share one glue. A descriptor per
+(layout, kind) is shared by every type with that layout, so it cannot
+point at one type's metadata: an exact name needs a descriptor per (type,
+kind), each still pointing at a shared glue.
 
 **Candidates.**
 
-1. Should descriptors be per (layout, kind), each pointing at a shared
-   glue, with type metadata only in checked builds?
-2. Should descriptors also point at the `TypeId` record in every build?
+1. Should descriptors be per (layout, kind), with checked builds naming
+   only the layout?
+2. Should descriptors be per (type, kind), pointing at a shared glue and
+   the `TypeId` record, at more static bytes (P7)?
 
 ## Measurements Needed
 
 None has run yet; each needs the variants' prototypes. Each runs on all
 three V8 tiers and on wasmtime, at the sizes given, never on toy programs
 (#1536). Each variant needs a prototype behind a build constant for these
-to compare. P2 needs no measurement: a stage case with another holder's
-loan and a full inline count shows it.
+to compare. P2 needs no measurement: #2549 has the repro.
+
+- **Counts, not inputs.** Deduplication can make 100,000 layouts far fewer
+  glues. Each prototype reports the glue functions, descriptors, table
+  slots and escaped allocations it actually emitted.
+- **Reduced widths for correctness.** A test build sets the direct field
+  to 4 or 8 bits, so escapes, spills and overflow run on small modules.
+  The large runs are for performance only.
+- **Two quantities apart.** Live objects per layout and distinct layouts
+  vary independently, since V1a trades one for the other (P7).
 
 | Workload | Size | Measures | Decides |
 | --- | --- | --- | --- |
-| distinct release glues, generated | 100,000 layouts | link time, module size, static data | P1, P5, P7 |
+| distinct release glues, generated | 100,000 emitted glues, counted | link time, module size, static data | P1, P5, P7 |
 | suspending instances, generated | 100,000 instances | link, frame bytes, poll time | P1, P3 |
-| REPL session | inputs until 1,000,000 table slots | per-input link time, table and static growth | P1, P4, P5, P7 |
+| REPL session | inputs until 1,000,000 table slots, and a reduced-width run past the field | per-input link time, table and static growth | P1, P4, P5, P7 |
 | small fixed objects | 10^7 to 10^8 nodes | allocation and final-release throughput, peak memory | P3, P6, P8 |
-| nested loans on one object | depths 0 to 32 | slow-path frequency and cost | P9 |
+| nested loans on one object | depths 0 to 32, and real programs' maximum depth | slow-path frequency and cost | P9 |
 | cyclic graphs | 10^6 nodes | collection time and peak memory, per visit | P3, P11 |
 | many live layouts | 10,000 descriptors in use | descriptor cache misses on free and trace | P3, P7 |
 | copy-on-write containers | the `bench/runtime` list and map programs | release frequency, allocator behavior | P3, P6 |
 
 ## Changes After Review
 
-Two reviews of PR #2548 on 2026-12-01 found these errors. Each was
-checked against the code before the revision that fixed it. Problem IDs
-below are the current ones.
+Four reviews of PR #2548, on 2026-12-01 and 2026-12-02, found these
+errors. Each was checked against the code before the revision that fixed
+it. Problem IDs below are the current ones.
 
 | Round | Finding | Correction |
 | --- | --- | --- |
@@ -830,6 +877,13 @@ below are the current ones.
 | 2 | V1a's and V4's descriptor load was counted on release only | the collector pays it per visit; P3, Case 8 |
 | 2 | V1a's 128-byte alignment was assumed packable | P7 prices it against a base-relative window |
 | 2 | host-call frames, checked aliases under V3, problem order, the build failure | Case 4, Case 11, P5 and Method corrected; IDs renumbered by rank |
+| 3 | Case 7's row said "breaks" everywhere, which the case's code does not show | judged with P2 fixed; the hole is stated above the table |
+| 3 | V4 was said to move the frame flag | V4's per-visit cost is the glue dispatch only; V4's state word specified |
+| 3 | P2 said every overflow reaches the exclusive bit, and offered a partial fix as a full one | corrected; the repro is filed as #2549 |
+| 4 | no wide header without a descriptor load | V4a added, the control for header size alone |
+| 4 | V3's link-time sizing has an alternative | V3a, an overflow map, added |
+| 4 | Case 2 and Case 9 under V4, V1 "dominated", P12's type pointer, the threaded trailer in P8 | corrected |
+| 4 | inputs stood in for emitted counts; no small-width tests | Measurements Needed now asks for counts and reduced widths |
 
 ## Parse Log
 
