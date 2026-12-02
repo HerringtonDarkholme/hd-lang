@@ -859,7 +859,7 @@ of `spec/` and `docs/compiler/` Markdown. Outputs match across builds.
 **Stages, each about one to two hours, each with its test.** Integer lanes
 in stages 1 to 7; floats in stage 8. Order (owner, 2026-12-01, features
 before perf): 1 to 5, then 8, then the Mandelbrot acceptance port (#875),
-then 6 and 7. Built: stages 1 to 5 and 8, and the Mandelbrot port. Stage 6 is concluded: `utf8_valid_len` moved to hd, and four scans stay Rust helpers until compile-time evaluation (#875, 2026-12-01). Stage 7 is in progress.
+then 6 and 7. Built: stages 1 to 5 and 8, and the Mandelbrot port. Stage 6 is concluded: `utf8_valid_len` moved to hd, and four scans stay Rust helpers until compile-time evaluation (#875, 2026-12-01). Stage 7 (the packed-pair regex prefilter) is built (lane 392).
 
 1. `Simd`, `Mask`, the sealed lane traits as known types; the lane count;
    the memory layout and `BackendRepr::Vector`. Test: `hd check` of

@@ -38,7 +38,7 @@ std.text.string.contains  pub fn contains(&self, needle: string) -> bool  -- Tru
 std.text.string.find  pub fn find(&self, needle: string) -> usize?  -- Returns the byte offset of the first occurrence of `needle`, in `.Some`, or `.None`.
 std.text.string.rfind  pub fn rfind(&self, needle: string) -> usize?  -- Returns the byte offset of the last occurrence of `needle`, in `.Some`, or `.None`.
 std.text.string.splitn  pub fn splitn(self, separator: string, n: usize) -> List[string]  -- Splits at the first `n - 1` occurrences of `separator`; the last piece holds the rest.
-std.text.string.split  pub fn split(self, separator: string) -> List[string]  -- Splits the string around each occurrence of `separator`, in order.
+std.text.string.split  pub fn split(self, separator: string) -> Split  -- Splits the string around each occurrence of `separator`, in order.
 std.text.string.replace  pub fn replace(self, old: string, replacement: string) -> string  -- Returns the string with each occurrence of `old` replaced by `replacement`.
 std.text.string.trim  pub fn trim(self) -> string  -- Returns the string without whitespace at either end.
 std.text.string.trim_start  pub fn trim_start(self) -> string  -- Returns the string without whitespace at its start.
@@ -47,10 +47,10 @@ std.text.string.lower  pub fn lower(self) -> string  -- Returns the string in lo
 std.text.string.upper  pub fn upper(self) -> string  -- Returns the string in uppercase.
 std.text.string.strip_prefix  pub fn strip_prefix(self, prefix: string) -> string?  -- Returns the string without its `prefix` when it starts with it, in `.Some`, or `.None`.
 std.text.string.strip_suffix  pub fn strip_suffix(self, suffix: string) -> string?  -- Returns the string without its `suffix` when it ends with it, in `.Some`, or `.None`.
-std.text.string.lines  pub fn lines(self) -> List[string]  -- Splits the string into its lines, without their endings.
+std.text.string.lines  pub fn lines(self) -> Lines  -- Splits the string into its lines, without their endings.
 std.text.string.repeat  pub fn repeat(self, count: usize) -> string  -- Joins `count` copies of the string.
 std.text.string.split_once  pub fn split_once(self, separator: string) -> (string, string)?  -- Splits around the first occurrence of `separator`, in `.Some`, or `.None` when there is none.
-std.text.string.split_whitespace  pub fn split_whitespace(self) -> List[string]  -- Splits on runs of whitespace, with no empty pieces.
+std.text.string.split_whitespace  pub fn split_whitespace(self) -> SplitWhitespace  -- Splits on runs of whitespace, with no empty pieces.
 std.text.string.pad_start  pub fn pad_start(self, width: usize, fill: char = ' ') -> string  -- Pads the string on the left with `fill` until it is `width` characters long.
 std.text.string.pad_end  pub fn pad_end(self, width: usize, fill: char = ' ') -> string  -- Pads the string on the right with `fill` until it is `width` characters long.
 std.text.string.count  pub fn count(&self, needle: string) -> usize  -- Returns the number of occurrences of `needle` in the string.

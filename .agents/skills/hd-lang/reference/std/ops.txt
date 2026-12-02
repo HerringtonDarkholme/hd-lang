@@ -36,8 +36,10 @@ std.ops.Range  pub struct Range[T]  -- The range `a..b` or `a..=b`: a lower and 
 std.ops.Range.start  pub start: T  -- The range's lower bound.
 std.ops.Range.end  pub end: T  -- The range's upper bound.
 std.ops.Range.inclusive  pub inclusive: bool  -- True for the `..=` form, false for the `..` form.
+std.ops.Range.step_by  pub fn step_by(self, step: usize) -> RangeStepBy[T]  -- Yields the start, then every `step`th integer; zero panics.
 std.ops.RangeFrom  pub struct RangeFrom[T]  -- The range `a..`: a lower bound and no end.
 std.ops.RangeFrom.start  pub start: T  -- The range's lower bound.
+std.ops.RangeFrom.step_by  pub fn step_by(self, step: usize) -> RangeFromStepBy[T]  -- Yields the start, then every `step`th integer; zero panics.
 std.ops.RangeTo  pub struct RangeTo[T]  -- The range `..b` or `..=b`: an upper bound and no start.
 std.ops.RangeTo.end  pub end: T  -- The range's upper bound.
 std.ops.RangeTo.inclusive  pub inclusive: bool  -- True for the `..=` form, false for the `..` form.

@@ -15,7 +15,7 @@ std.process.Stdio  pub enum Stdio  -- A host destination for a command's standar
 std.process.Command  pub struct Command  -- A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 std.process.Command.program  pub program: string  -- The program to start.
 std.process.Command.args  pub args: List[string] = []  -- The arguments, each one item with no shell.
-std.process.Command.env  pub env: List[(string, string)] = []  -- Name and value pairs the child's environment gets beyond the program's own; a later pair for a name wins.
+std.process.Command.env  pub env: List[(string, string?)] = []  -- Name and value pairs the child's environment gets beyond the program's own; a later pair for a name wins.
 std.process.Command.current_dir  pub current_dir: Path? = .None  -- The directory the child starts in, or `.None` for the program's own.
 std.process.Command.stdin  pub stdin: string = ""  -- The text written to the child's standard input.
 std.process.Command.stdout  pub stdout: Stdio? = .None  -- An output destination, or the terminal operation's default.
@@ -25,6 +25,8 @@ std.process.Command.new  pub fn new(program: string) -> *mut Command  -- Returns
 std.process.Command.arg  pub fn arg(*mut self, value: string) -> *mut Command  -- Appends one argument and returns the command, so calls chain.
 std.process.Command.args  pub fn args(*mut self, values: List[string]) -> *mut Command  -- Appends each of `values` as its own argument and returns the command.
 std.process.Command.env  pub fn env(*mut self, name: string, value: string) -> *mut Command  -- Appends one environment pair and returns the command.
+std.process.Command.env_remove  pub fn env_remove(*mut self, name: string) -> *mut Command  -- Removes a child environment variable, including an inherited value.
+std.process.Command.env_clear  pub fn env_clear(*mut self) -> *mut Command  -- Clears earlier edits and starts the child without inherited variables.
 std.process.Command.current_dir  pub fn current_dir(*mut self, dir: Path) -> *mut Command  -- Sets the directory the child starts in and returns the command.
 std.process.Command.stdin  pub fn stdin(*mut self, text: string) -> *mut Command  -- Sets the text written to the child's standard input and returns the command.
 std.process.Command.stdout  pub fn stdout(*mut self, to: Stdio) -> *mut Command  -- Sets the child's output destination and returns this command.
