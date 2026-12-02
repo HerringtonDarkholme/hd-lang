@@ -6,8 +6,10 @@ the spec win. The design came from issue #667 (2026-10-21) and was built
 in three stages; its migration plans, commit logs and measurements are
 in git history (this file at 21fc0e06f). The owner chose Direction 3 of
 the TIR v2 alternatives record (git history at 7ccbb4ea8).
-The step plan that moves the rest of the backend's decisions into TIR is
-[BACKEND_NEUTRAL_TIR.md](../future-work/BACKEND_NEUTRAL_TIR.md).
+The backend-neutral TIR design (owner, 2026-11-18) that moved the
+backend's decisions into TIR is built; its contract is
+[Lowered TIR](#lowered-tir-what-a-backend-reads), and the design record is
+in git history at 1586da9d4, `docs/future-work/BACKEND_NEUTRAL_TIR.md`.
 
 TIR itself, its columns, catalog and invariants are
 [crates/hd_tir/DESIGN.md](../../crates/hd_tir/DESIGN.md) §4.13.11
@@ -24,7 +26,8 @@ is `crates/hd_opt/src/inline.rs`; the driver runs both
 4. [What the checker lowers](#what-the-checker-lowers)
 5. [What the checker emits](#what-the-checker-emits)
 6. [The ownership passes](#the-ownership-passes)
-7. [The inliner](#the-inliner)
+7. [Lowered TIR: what a backend reads](#lowered-tir-what-a-backend-reads)
+8. [The inliner](#the-inliner)
 
 ## Summary
 
@@ -80,7 +83,7 @@ instance, after the folds and the inliner.
   argument promotion ([crates/hd_opt/DESIGN.md §9](../../crates/hd_opt/DESIGN.md#9-release-summaries)).
   Pointer-loan decisions are a whole-program link pass in every build
   (`hd_tir/src/own/pointer.rs`). The owner allowed whole-program and
-  cross-function analysis on 2026-11-12 (docs/audit/review-2026-11-12.md
+  cross-function analysis on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`
   §13, "Owner Answers").
 - **Boundary ownership is recorded in TIR.** The driver's type-indexed
   `ParameterMode` query supplies the declaration and function-value
@@ -836,6 +839,33 @@ copies it first. An element reference counts nothing; the passes keep
 the list's holder alive while one lives, and the checker forbids
 changing the list then (`ref.elem.access.*`).
 
+## Lowered TIR: what a backend reads
+
+Owner direction, 2026-11-18: "push TIR to the end, this is what swift is
+doing". A backend lowers TIR knowing no hd rule; the test for each
+statement is that an LLVM backend could lower it as written.
+
+- **Phases** (`hd_tir::ir::Phase`). `Checked` is the checker's output and
+  may name type parameters. `Instance` is one instance body
+  (`hd_mono::instantiate`). `Elaborated` is an instance body after its
+  last lowering (`own::elaborate`): what a backend emits. `Lowered` is a
+  body built already lowered, a per-type count shim
+  (`hd_layout::shims`), on which no ownership pass runs.
+- **The contract** (invariant 25, `owned::lowered`, one walk,
+  O(instructions)). No cleanup scope or `Defer` is left: `own::scopes`
+  turns them into blocks and chains. Every suspension point names its
+  cancel block, which holds what cancelling there releases. Every drop
+  flag is a `bool` local or cell slot that TIR reads (`own::drop_flags`);
+  the backend reads none. Every move of a place is followed, past its
+  counts, by its `Empty`, so the backend moves nothing.
+- **Layout** is `hd_layout`, shared by the passes and every backend:
+  scalar leaves with offsets, rustc's field order and enum tag or niche
+  choice ([lib.rs](../../crates/hd_layout/src/lib.rs)).
+- **What stays in the backend** (owner, 2026-11-19): the frame prefix,
+  entry points and materialization, and the `ReadMode` facts it lowers.
+  Shared exit chains and step 7e are parked with perf work (owner,
+  2026-11-21).
+
 ## The inliner
 
 Much of std's collection and iterator code is hd: an element access of
@@ -1044,5 +1074,5 @@ types do not open, stays a call.
   stored owned body records the bodies the folds and the inliner read,
   each by TIR hash ([where and when the passes run](#where-and-when-the-passes-run)).
 - **Rule.** Inlining reads another body. It is cross-function work,
-  which the owner allowed on 2026-11-12 (docs/audit/review-2026-11-12.md
+  which the owner allowed on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`
   §13, "Owner Answers").

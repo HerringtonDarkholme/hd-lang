@@ -81,14 +81,14 @@ others are private to the one module that calls them.
 
 | Key | Declaration in `lib/std` | Lowering |
 | --- | --- | --- |
-| `bytes_len`, `bytes_at`, `bytes_slice` | `rt/bytes.hd`: `(text: string) -> usize`, `(text, index: usize) -> u8`, `(text, start, end: usize) -> string` | compiler |
+| `bytes_len`, `bytes_at`, `bytes_slice` | `(text: string) -> usize` in `core/mod.hd`; `(text, index: usize) -> u8` and `(text, start, end: usize) -> string` in `rt/bytes.hd` | compiler |
 | `string_from_bytes` | `(bytes: List[u8]) -> string`, in `rt/bytes.hd`; it owns its argument and takes over an unshared buffer | compiler |
 | `bytes_index_set` | `(text: string, from: usize, w0: u64, w1: u64, w2: u64, w3: u64) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_set`, one per constant set (#428) | compiler |
 | `bytes_index` | `(text: string, from: usize, byte: u8) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index` (#428) | compiler |
-| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` (#428) | compiler |
+| `bytes_mismatch` | `(left: string, right: string) -> usize`, in `core/mod.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_mismatch` (#428) | compiler |
 | `bytes_index_pair` | `(text: string, from: usize, first: u8, last: u8, gap: usize) -> usize`, in `rt/bytes.hd`; the body there is the reference, and the linear backend links the SIMD128 helper `rt:bytes_index_pair` (#428) | compiler |
 | `string_to_bytes` | the intrinsic method `string.to_utf8(self) -> List[u8]`, in `core/mod.hd`, which `Hasher.write_str` calls | compiler |
-| `char_scalar` | `(value: char) -> u32`, in `rt/bytes.hd` | compiler |
+| `char_scalar` | `(value: char) -> u32`, in `core/mod.hd` | compiler |
 | `char_from_scalar` | `(point: u32) -> char?`, in `rt/bytes.hd` | compiler |
 | `f64_to_bits`, `f64_from_bits`, `f32_to_bits`, `f32_from_bits` | `(value: f64) -> u64` and its inverse, the same for `f32` and `u32`, in `num.hd` | compiler |
 | `int_min`, `int_max` | `[N < Integer]() -> N`, in `num.hd` | compiler |
@@ -97,21 +97,21 @@ others are private to the one module that calls them.
 | `format_int` | `[N < Integer](value: N) -> string`, in `format.hd`; the runtime's `FmtInt` helper | compiler |
 | `list_truncate` | `[T](items: &mut List[T], len: usize) -> void`, in `collections/list.hd` | compiler |
 | `list_extend` | `[T](items: &mut List[T], other: List[T]) -> void`, in `collections/list.hd`; `other` is lent | compiler |
-| `list_reserve` | `[T](items: &mut List[T], count: usize) -> void`, in `text.hd`, under `StringBuilder.reserve`; the runtime's one reserve routine, which `list_extend` calls too | compiler |
+| `list_reserve` | `[T](items: &mut List[T], additional: usize) -> void`, in `collections/list.hd`; the runtime's one reserve routine, which `list_extend` calls too | compiler |
 | `map_probe` | the body of `Map.get_or_insert`, in `collections/map.hd` | compiler |
 | `map_steps` | `[K < Eq & Hash, V](entries: Map[K, V]) -> fn(usize) -> (usize, (K, V))?`, in `iter.hd`, the step function of a map cursor | compiler |
 | `map_hash_seed` | `() -> u64`, in `rt/mod.hd`; the compiler mixes the `hd:rt` `hash_seed` import with a per-run counter | compiler |
 | `fn_call`, `fn_mut_call` | the bodies of `Fn.call` and `FnMut.call_mut`, in `ops.hd` | compiler |
 | `ref_identity` | `identity_of[T](target: &T) -> RefIdentity`, in `cmp.hd` | compiler |
-| `mem_ref_address` | `address_of[T](target: &T) -> usize`, in `structure.hd`, under `MembersRecord.id` | compiler |
-| `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `debug.hd` | compiler |
+| `mem_ref_address` | `address_of[T](target: &T) -> usize`, in `rt/memory.hd`; `rt/crossing.hd` keeps a private copy | compiler |
+| `caller_location`, `caller_args` | `Location::caller()` and `Location::caller_args()`, in `meta.hd` | compiler |
 | `descriptor_glue_mask` | `() -> usize`, in `rt/checked_report/mod.hd` | compiler |
 | `snapshot_update` | `(site: string) -> bool`, in `testing.hd` | host primitive |
 | `panic` | `panic_with(category: string, message: string) -> void`, in `rt/bytes.hd`; `rt/alloc.hd` and `rt/checked/mod.hd` keep private copies that return `never` | compiler |
-| `facts_of` | `[F](f: F) -> Facts`, in `annotation.hd` | compiler |
-| `downcast_ref`, `downcast_mut` | inherent methods of `dyn Inspectable` in `inspect.hd` and `dyn Error` in `error.hd` | compiler |
-| `type_id_of` | `TypeId.of[T < Inspectable]() -> TypeId`, in `inspect.hd` | compiler |
-| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd` declares `task_wait_frame` too | compiler |
+| `facts_of` | `[F](f: F) -> Facts`, in `meta.hd` | compiler |
+| `downcast_ref`, `downcast_mut` | inherent methods of `dyn Inspectable` in `meta.hd` and `dyn Error` in `error.hd` | compiler |
+| `type_id_of` | `TypeId.of[T < Inspectable]() -> TypeId`, in `meta.hd` | compiler |
+| `block_on`, `task_cleanup_frame`, `task_abandon`, `task_pending_frame`, `task_race_frame`, `task_all_frame`, `task_wait_frame` | `task.hd`; `time.hd`, `host.hd` and `sync.hd` declare `task_wait_frame` too | compiler |
 | `task_wait_cell`, `task_wait_signal`, `task_idle_hook` | `rt/wait.hd` | compiler |
 | `debug_texts`, `dbg_printer`, `dbg_write`, `repl_write` | `format.hd` | compiler |
 | `panic_message`, `task_all`, `test_case`, `entry_write` | seeded items and `rt/entry/mod.hd` | compiler |
@@ -120,7 +120,7 @@ others are private to the one module that calls them.
 | `mem_string_bytes`, `mem_new_string` | `rt/memory.hd`: `string_bytes` and `new_string` in `std.rt.memory` (spec 10 `module.rt.string.*`); `Buffer` is hd over the allocator (`module.rt.buffer.*`) | compiler; only std can use these |
 | `format_f64`, `format_f32` | `format.hd` | host primitive |
 | `string_lower`, `string_upper` | `rt/bytes.hd`: `host_lower`, `host_upper` | host primitive |
-| `parse_f64`, `format_f64_fixed` | `num.hd` | host primitive |
+| `parse_f64`, `format_f64_fixed` | `text.hd` and `num.hd` | host primitive |
 
 ## Intrinsic And Built-In Methods
 

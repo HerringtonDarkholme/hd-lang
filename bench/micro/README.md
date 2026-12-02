@@ -34,7 +34,8 @@ HD_MICRO_RUNS=1 node --experimental-strip-types bench/micro/costs.ts string-trim
 ```
 
 Each hd source marks its target expression for the compiler's release `counts` view. The
-results and method are in [the string and collection cost audit](../../docs/audit/string-collection-costs.md).
+results and method of the 2026-11-02 run are in git history at 472b51fe1,
+`docs/audit/string-collection-costs.md`; rerun the script for current numbers.
 The companion census reports fixed string-literal lengths in the shipped benchmark
 and example programs. Run it from the repository root:
 

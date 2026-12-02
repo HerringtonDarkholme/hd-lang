@@ -29,7 +29,7 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   possible, not per instance". Per-instance work measured 1.03 times the
   per-body instructions in release, 1.04 in dev, on 25 programs. The
   owner allowed whole-program and cross-function analysis on 2026-11-12
-  (docs/audit/review-2026-11-12.md §13, "Owner Answers").
+  (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md` §13, "Owner Answers").
 - **Aliasing through `*T` is model A, loans** (owner, 2026-11-03): a
   garbage-collected language iterates `for a in arr`, a copy, so the
   friction cases are written as value loops over copy-on-write lists and
@@ -89,10 +89,10 @@ a loan through it, that count is a TIR counter local
 (`own::loans::share_counters`) the loan statements name, the closure
 captures shared, and `OwnLoans` statements use after each loan statement
 and access through the pointer, so liveness keeps it, in suspending
-frames too. The emitter still decides parameter entry and exit counts,
-cancelled-await releases and drop flags, and the peephole deletes
-releases by dataflow (#1420, #1781, #1792; docs/audit/review-2026-11-12.md
-§13).
+frames too. Drop flags, cancelled-await releases and parameters' exit
+counts are TIR statements after `own::elaborate`, checked by the
+lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads);
+#1420, #1781, #1792).
 
 ### Pipeline
 

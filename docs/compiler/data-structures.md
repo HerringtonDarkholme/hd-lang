@@ -892,7 +892,7 @@ key). An index maps `(item, sub, args, known)` to the instance.
   and computes the 128-bit instance key once per new instance. The key
   sorts the set (and would name the planned code entry).
 
-Planned, not built (#49, point 4): a code entry per instance and a
+Not built, and no open issue tracks it (#49, point 4, closed): a code entry per instance and a
 `codepack` per unit group (crates/hd_cache/DESIGN.md §5.4). Today
 `Link` emits every instance of the program in one task, and nothing
 between collection and the linked module is cached.
