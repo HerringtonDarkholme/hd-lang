@@ -365,7 +365,7 @@ fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
     let mut reuse_flags = Vec::new();
     let mut fake = Fake(|state: State, reuse: bool| {
         reuse_flags.push(reuse);
-        let encoded = encode(&state.start(1, 6, 0)?.expect("plan"));
+        let encoded = encode(&state.start(1, 20, 0)?.expect("plan"));
         let mut decoder = Dec::new(encoded.done());
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
@@ -393,15 +393,17 @@ fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
     // exact replay that validates the result runs fresh.
     assert_eq!(
         reuse_flags,
-        [false, false, false, true, false, false, true, false]
+        [
+            false, false, false, true, true, false, false, true, false, false
+        ]
     );
     assert_eq!(
         std::fs::read_to_string(&path).expect("saved"),
         "hd-choices 1 failure\ni 3\n"
     );
     assert_eq!(results[0].input.as_deref(), Some("3"));
-    // Every body's time: the case, six attempts and the validation.
-    assert_eq!(results[0].us, 8);
+    // Every body's time: the case, eight attempts and the validation.
+    assert_eq!(results[0].us, 10);
     assert!(results[0].trapped);
     let mut replayed = Vec::new();
     let mut fake = Fake(|state: State, _: bool| {

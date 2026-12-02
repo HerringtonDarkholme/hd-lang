@@ -11,6 +11,6 @@ stdout:     src/lib.hd:19 test "a threaded program shrinks"
 stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
 stdout:     src/lib.hd:20 test "a threaded program shrinks"
 stdout:     input: 500
-stdout:     shrink: attempts 22, improvements 1, cache hits 0, validation runs 1
+stdout:     shrink: attempts 33, improvements 1, cache hits 81, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "a threaded program shrinks" --seed 1
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

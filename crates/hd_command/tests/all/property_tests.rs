@@ -112,7 +112,7 @@ fn a_failing_property_shrinks_saves_and_replays() {
         text(&out.stdout),
         failure(
             "7",
-            "attempts 45, improvements 13, cache hits 0, validation runs 2"
+            "attempts 101, improvements 16, cache hits 130, validation runs 2"
         ) + "test result: FAILED. 3 passed; 1 failed; 0 ignored\n",
         "{}",
         text(&out.stderr)
@@ -129,7 +129,7 @@ fn a_failing_property_shrinks_saves_and_replays() {
         text(&out.stdout),
         failure(
             "123",
-            "attempts 15, improvements 0, cache hits 0, validation runs 0"
+            "attempts 46, improvements 0, cache hits 23, validation runs 0"
         ) + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n"
     );
 }
