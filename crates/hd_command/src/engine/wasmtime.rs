@@ -132,7 +132,7 @@ impl Session {
                         shrink_spares: 0,
                     },
                 )?;
-                let module = pool.compile(wasm)?;
+                let module = pool.compile_image(wasm)?;
                 Some(pool.prepare(&module, hd_run_wasmtime::TestHostKind::Unit)?)
             }
             None => None,
