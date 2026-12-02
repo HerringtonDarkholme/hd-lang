@@ -1,0 +1,191 @@
+{
+  "allocations/counted": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "allocations/counted.hd"
+    }
+  },
+  "allocations/list": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "allocations/list.hd"
+    }
+  },
+  "allocations/map": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "allocations/map.hd"
+    }
+  },
+  "allocations/chain": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "allocations/chain.hd"
+    }
+  },
+  "check-cost": {
+    "capabilities": ["Console"],
+    "name": "loop",
+    "files": {
+      "src/main.hd": "check-cost/main.hd",
+      "src/sum.hd": "check-cost/sum.hd"
+    }
+  },
+  "dead-code/std-free": {
+    "files": {
+      "src/main.hd": "dead-code/std-free.hd"
+    }
+  },
+  "dead-code/unused-uses": {
+    "files": {
+      "src/main.hd": "dead-code/unused-uses.hd"
+    }
+  },
+  "dev-speed/empty-test": {
+    "name": "case",
+    "files": {
+      "src/main.hd": "dev-speed/empty-test.hd"
+    }
+  },
+  "host-call-overhead/println": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/println.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "host-call-overhead/println-empty": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/println-empty.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "host-call-overhead/read-text": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/read-text.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "host-call-overhead/read-text-empty": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/read-text-empty.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "host-call-overhead/list-dir": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/list-dir.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "host-call-overhead/list-dir-empty": {
+    "capabilities": ["Console", "FsRead"],
+    "files": {
+      "src/main.hd": "host-call-overhead/list-dir-empty.hd",
+      "src/a.hd": "host-call-overhead/filler.hd",
+      "src/b.hd": "host-call-overhead/filler.hd",
+      "src/c.hd": "host-call-overhead/filler.hd"
+    }
+  },
+  "long-run-memory/service": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "long-run-memory/service.hd"
+    }
+  },
+  "proptest-perf/suite": {
+    "name": "props",
+    "files": {
+      "src/lib.hd": "proptest-perf/suite.hd",
+      "src/shop.hd": "proptest-perf/shop.hd"
+    }
+  },
+  "proptest-perf/failing": {
+    "name": "props",
+    "files": {
+      "src/lib.hd": "proptest-perf/failing.hd",
+      "src/shop.hd": "proptest-perf/shop.hd"
+    }
+  },
+  "runtime/baseline": {
+    "files": {
+      "src/main.hd": "runtime/baseline.hd"
+    }
+  },
+  "serde-throughput/encode": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "serde-throughput/encode.hd",
+      "src/orders.hd": "serde-throughput/orders.hd"
+    }
+  },
+  "serde-throughput/decode": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "serde-throughput/decode.hd",
+      "src/orders.hd": "serde-throughput/orders.hd"
+    }
+  },
+  "size-startup-heap/tiny": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "size-startup-heap/tiny.hd"
+    }
+  },
+  "suspension-overhead/empty": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "suspension-overhead/empty.hd"
+    }
+  },
+  "suspension-overhead/await": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "suspension-overhead/await.hd"
+    }
+  },
+  "suspension-overhead/all": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "suspension-overhead/all.hd"
+    }
+  },
+  "suspension-overhead/race": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "suspension-overhead/race.hd"
+    }
+  },
+  "text-throughput/build": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "text-throughput/build.hd"
+    }
+  },
+  "text-throughput/split": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "text-throughput/split.hd"
+    }
+  },
+  "text-throughput/regex": {
+    "capabilities": ["Console"],
+    "files": {
+      "src/main.hd": "text-throughput/regex.hd"
+    }
+  }
+}

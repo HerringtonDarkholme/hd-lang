@@ -1,0 +1,83 @@
+## The reference metrics generator's FNV-1a seed hash, over UTF-16 units.
+pub fn hash_seed(seed: string) -> u32:
+    let hash: u32 = 0x811c9dc5
+    # cost: one visit per scalar, and one or two fixed-width mixing steps.
+    for character in seed.chars():
+        point := character.to_u32()
+        if point < 0x10000:
+            hash = (hash ^ point).wrapping_mul(0x01000193)
+        else:
+            rest := point - 0x10000
+            hash = (hash ^ ((rest >> 10) + 0xd800)).wrapping_mul(0x01000193)
+            hash = (hash ^ ((rest & 0x3ff) + 0xdc00)).wrapping_mul(0x01000193)
+    hash
+
+pub struct Random:
+    state: u32
+
+impl Random:
+    pub fn new(seed: string) -> *mut Random:
+        box(Random { state: hash_seed(seed) })
+
+    ## mulberry32, with the reference's explicit 32-bit wrapping operations.
+    pub fn next_bits(*mut self) -> u32:
+        self.state = self.state.wrapping_add(0x6d2b79f5)
+        let mixed = self.state
+        mixed = (mixed ^ (mixed >> 15)).wrapping_mul(mixed | 1)
+        mixed = mixed ^ mixed.wrapping_add((mixed ^ (mixed >> 7)).wrapping_mul(mixed | 61))
+        mixed ^ (mixed >> 14)
+
+    pub fn next(*mut self) -> f64:
+        f64(self.next_bits()) / 4294967296.0
+
+    pub fn integer(*mut self, low: f64, high: f64) -> f64:
+        low + (self.next() * (high - low + 1.0)).floor()
+
+tests:
+    it("metrics random: reference sequence for fixtures"):
+        assert_equal(hash_seed("fixtures"), 2562337107u32)
+        random := Random::new("fixtures")
+        let expected: List[u32] = [
+            3664678088,
+            1234854428,
+            2981417928,
+            2489230969,
+            262626713,
+            3417151389,
+            3245181917,
+            1679678850,
+        ]
+        for wanted in expected:
+            assert_equal(random.next_bits(), wanted)
+
+    it("metrics random: reference sequence for α😀"):
+        assert_equal(hash_seed("α😀"), 2475550217u32)
+        random := Random::new("α😀")
+        let expected: List[u32] = [
+            3890436645,
+            4252681060,
+            489719365,
+            4051718213,
+            2905110267,
+            2205127521,
+            323914828,
+            2756727128,
+        ]
+        for wanted in expected:
+            assert_equal(random.next_bits(), wanted)
+
+    it("metrics random: reference sequence for empty"):
+        assert_equal(hash_seed(""), 2166136261u32)
+        random := Random::new("")
+        let expected: List[u32] = [
+            2625274932,
+            2119670693,
+            3324411561,
+            1770755366,
+            3488654967,
+            245707362,
+            3933777375,
+            831505780,
+        ]
+        for wanted in expected:
+            assert_equal(random.next_bits(), wanted)

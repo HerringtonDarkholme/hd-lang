@@ -1,0 +1,134 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_diagnostics.{clean, diagnostics}
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_process.{HdCommand, excerpt, invoke, supports_command}
+use std.fs.{
+    EntryKind,
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_text,
+    set_permissions,
+    temp_dir,
+    write_text,
+}
+use std.path.Path
+use std.process.Process
+use std.time.Clock
+
+pub fn write_tree!(root: Path, files: Map[string, string]) -> Result[void, ToolError] $ FsWrite:
+    for (path, text) in files:
+        full := root.join(*path)
+        create_dir_all!(full.parent().unwrap_or(root)).map_err(fn(error): ToolError.Host("$error"))?
+        write_text!(full, *text).map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
+pub fn dependency_files!(catalog: &mut Catalog) -> Result[Map[string, string], ToolError] $ FsRead:
+    .Ok({ "hd.toml": manifest("dep"), "src/lib.hd": catalog.fixture!("deps/dep.hd")? })
+
+pub fn has_git!(cwd: Path) -> bool $ Process + Clock:
+    git := HdCommand { argv: ["git"], display: "git" }
+    invoke!(&git, ["--version"], cwd).map(fn(output): output.status == 0).unwrap_or(false)
+
+fn writable!(root: Path) -> Result[void, ToolError] $ FsRead + FsWrite:
+    let mut todo = [root]
+    while !todo.is_empty():
+        let .Some(directory) = todo.pop() else:
+            break
+        set_permissions!(directory, 0o700).map_err(fn(error): ToolError.Host("$error"))?
+        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+            if entry.kind == .Symlink:
+                continue
+            if entry.kind == .Directory:
+                todo.push(entry.path)
+            else:
+                set_permissions!(entry.path, entry.mode.unwrap_or(0) | 0o600)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(())
+
+fn prepare_and_check!(
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    root: Path,
+) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
+    help := root.join("help")
+    create_dir_all!(help).map_err(fn(error): ToolError.Host("$error"))?
+    if !supports_command!(hd, "add", help)?:
+        return .Ok(.Some("no dependency to check: no hd add"))
+    repository := root.join("remotes/acme/dep.git")
+    home := root.join("home")
+    create_dir_all!(repository).map_err(fn(error): ToolError.Host("$error"))?
+    create_dir_all!(home).map_err(fn(error): ToolError.Host("$error"))?
+    upload := "echo \"\$1\" >> \"${root.join("connections.log")}\"\nexec git upload-pack \"$root/remotes/\$1\"\n"
+    write_text!(root.join("upload.sh"), upload).map_err(fn(error): ToolError.Host("$error"))?
+    config := "[user]\n\tname = hd metrics\n\temail = metrics@example.invalid\n[init]\n\tdefaultBranch = main\n[commit]\n\tgpgSign = false\n[tag]\n\tgpgSign = false\n[protocol \"ext\"]\n\tallow = always\n[url \"ext::sh $root/upload.sh \"]\n\tinsteadOf = https://hd-metrics.invalid/\n"
+    write_text!(root.join("gitconfig"), config).map_err(fn(error): ToolError.Host("$error"))?
+    env := [
+        ("HOME", string(home)),
+        ("GIT_CONFIG_GLOBAL", string(root.join("gitconfig"))),
+        ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_ALLOW_PROTOCOL", "ext"),
+        ("GIT_TERMINAL_PROMPT", "0"),
+    ]
+    source := dependency_files!(catalog)?
+    write_tree!(repository, source)?
+    git := HdCommand { argv: ["git"], display: "git" }
+    for args in [
+        ["init", "--quiet"],
+        ["add", "hd.toml", "src/lib.hd"],
+        ["commit", "--quiet", "-m", "v1.0.0"],
+        ["tag", "v1.0.0"],
+    ]:
+        result := invoke!(&git, args, repository, env)?
+        if result.status != 0:
+            return .Err(.Host("git ${args[0]} failed: ${result.stderr.trim()}"))
+    dependent := root.join("dependent")
+    write_tree!(
+        dependent,
+        { "hd.toml": manifest("app"), "src/lib.hd": catalog.fixture!("deps/dependent.hd")? },
+    )?
+    cache := root.join("cache")
+    create_dir_all!(cache).map_err(fn(error): ToolError.Host("$error"))?
+    result := invoke!(
+        hd,
+        ["add", "hd-metrics.invalid/acme/dep.git@1.0.0"],
+        dependent,
+        [env..., ("HD_CACHE", string(cache))],
+        what="hd add of a local dependency",
+    )?
+    if result.status != 0:
+        text := (result.stdout + result.stderr).trim()
+        lines := text.split("\n")
+        head := lines.slice(0, if lines.len() < 3: lines.len() else: 3).join(" | ")
+        return .Ok(
+            .Some("hd add of a local dependency exited ${result.status}: ${excerpt(head, 300)}"),
+        )
+    if files!(cache)?.is_empty():
+        return .Ok(
+            .Some(
+                "no dependency to check: no dependency cache: hd add fetched a version and wrote nothing under HD_CACHE",
+            ),
+        )
+    check_cache := root.join("check-cache")
+    create_dir_all!(check_cache).map_err(fn(error): ToolError.Host("$error"))?
+    checked := invoke!(
+        hd,
+        ["check", "--tests", "--format", "json"],
+        dependent,
+        [env..., ("HD_CACHE", string(check_cache))],
+    )?
+    .Ok(clean(diagnostics(checked.stdout + checked.stderr)?))
+
+pub fn dependent_check!(
+    hd: &HdCommand,
+    catalog: &mut Catalog,
+    cwd: Path,
+) -> Result[string?, ToolError] $ Process + Clock + FsRead + FsWrite:
+    if !has_git!(cwd):
+        return .Ok(.None)
+    using! directory = temp_dir!("hd-metrics-dependent-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    result := prepare_and_check!(hd, catalog, directory.path)
+    writable!(directory.path)?
+    result

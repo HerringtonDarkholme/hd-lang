@@ -1,0 +1,141 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_template.{Engine, space}
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.Parse
+
+pub struct Mistake:
+    pub name: string
+    pub file: string
+    pub text: string
+    pub mistake: string
+    pub log: string
+    pub code: string
+    pub tool: string
+    pub severity: string
+    pub line: usize
+    pub fixed_text: string?
+    pub cascade: List[string]
+
+pub struct Parser:
+    engine: Engine
+    separators: Regex
+    header: Regex
+    marker: Regex
+
+impl Parser:
+    pub fn new() -> Result[Parser, ToolError]:
+        whitespace := space()
+        .Ok(
+            Parser {
+                engine: Engine::new()?,
+                separators: pattern("[\n\r\u{2028}\u{2029}]")?,
+                header: pattern("^# ([a-z-]+): (.*)\$")?,
+                marker: pattern(
+                    "#[${whitespace}]*(diagnostic|warning): ([a-z0-9-]+)[${whitespace}]*\$",
+                )?,
+            },
+        )
+
+    pub fn parse(&self, name: string, file: string, text: string) -> Result[Mistake, ToolError]:
+        let mut headers: Map[string, string] = {}
+        for line in self.separators.split(text):
+            if (found := self.header.captures(line)).is_some():
+                captures := found.expect("matched header")
+                key := group(captures, 1)
+                if !headers.contains_key(key):
+                    headers[key] = group(captures, 2)
+        tool := headers.get("tool").unwrap_or("check")
+        if tool != "check" && tool != "lint":
+            return .Err(.Host("$file: tool must be check or lint, got $tool"))
+        code := headers.get("expect").unwrap_or("")
+        mistake := headers.get("mistake").unwrap_or("")
+        log := headers.get("log").unwrap_or("")
+        if code.is_empty() || mistake.is_empty() || log.is_empty():
+            return .Err(.Host("$file: needs mistake, log, and expect headers"))
+        lines := text.split("\n")
+        let mut marked: List[(usize, string, string)] = []
+        for index in 0..lines.len():
+            if !lines[index].starts_with("#"):
+                if (found := self.marker.captures(lines[index])).is_some():
+                    captures := found.expect("matched marker")
+                    marked.push((index, group(captures, 1), group(captures, 2)))
+        if marked.len() != 1:
+            return .Err(.Host("$file: needs exactly one line marker"))
+        let (index, kind, marked_code) = marked[0]
+        if marked_code != code:
+            return .Err(.Host("$file: marker $marked_code differs from expect $code"))
+        let fixed_text: string? = .None
+        if (fixed := headers.get("fixed")).is_some():
+            span_text := self.engine.trim(headers.get("fixed-lines").unwrap_or("1"))
+            span := if span_text.is_empty(): 0.0 else: f64::parse(span_text).unwrap_or(0.0 / 0.0)
+            end := slice_index(f64(index) + span, lines.len())
+            fixed_text = .Some(
+                [
+                    lines.slice(0, index)...,
+                    fixed.unwrap_or("").split("\\n")...,
+                    lines.slice(end, lines.len())...,
+                ].join("\n"),
+            )
+        cascade := [for entry in headers.get("cascade")
+            .unwrap_or("")
+            .split(",") => self.engine.trim(entry)]
+        .Ok(
+            Mistake {
+                name,
+                file,
+                text,
+                mistake,
+                log,
+                code,
+                tool,
+                severity: if kind == "warning": "warning" else: "error",
+                line: index + 1,
+                fixed_text,
+                cascade: [for entry in cascade if !entry.is_empty() => entry],
+            }
+        )
+
+# Array.slice converts its start to an integer, then clamps relative to length.
+fn slice_index(value: f64, length: usize) -> usize:
+    if value.is_nan():
+        return 0
+    if value < 0.0:
+        relative := f64(length) + value.ceil()
+        return if relative <= 0.0: 0 else: usize(relative)
+    if value >= f64(length): length else: usize(value)
+
+tests:
+    it("metrics corpus: fixed spans, warning tools, cascades and first headers"):
+        parser := Parser::new().expect("parser")
+        text := "# mistake: wrong\n# mistake: ignored\n# log: trial\n# expect: wrong-code\n# tool: lint\n# cascade: extra, , other\n# fixed: good\\nnext\n# fixed-lines: 2\nbad # warning: wrong-code\ncontinued\nlast\n"
+        parsed := parser.parse("sample", "sample.hd", text).expect("mistake")
+        assert_equal(parsed.mistake, "wrong")
+        assert_equal(parsed.line, 9)
+        assert_equal(parsed.tool, "lint")
+        assert_equal(parsed.severity, "warning")
+        assert_equal(parsed.cascade, ["extra", "other"])
+        assert_equal(
+            parsed.fixed_text.expect("fixed"),
+            "# mistake: wrong\n# mistake: ignored\n# log: trial\n# expect: wrong-code\n# tool: lint\n# cascade: extra, , other\n# fixed: good\\nnext\n# fixed-lines: 2\ngood\nnext\nlast\n",
+        )
+
+    it("metrics corpus: invalid headers and marker errors retain reference messages"):
+        parser := Parser::new().expect("parser")
+        assert_equal(
+            parser.parse("x", "x.hd", "# tool: other").err().expect("tool").to_string(),
+            "x.hd: tool must be check or lint, got other",
+        )
+        assert_equal(
+            parser.parse("x", "x.hd", "").err().expect("headers").to_string(),
+            "x.hd: needs mistake, log, and expect headers",
+        )
+        head := "# mistake: x\n# log: x\n# expect: x\n"
+        assert_equal(
+            parser.parse("x", "x.hd", head).err().expect("marker").to_string(),
+            "x.hd: needs exactly one line marker",
+        )
+        assert_equal(
+            parser.parse("x", "x.hd", "$head bad # diagnostic: y").err().expect("code").to_string(),
+            "x.hd: marker y differs from expect x",
+        )

@@ -1,0 +1,266 @@
+use pkg.doc_files.{ToolError, files}
+use pkg.metrics_corpus.{Mistake, Parser}
+use pkg.metrics_dependency.{dependency_files, dependent_check, write_tree}
+use pkg.metrics_diagnostics.{
+    Diagnostic,
+    clean,
+    describe,
+    diagnostics,
+    marker_problem,
+    mistake_problem,
+}
+use pkg.metrics_files.Catalog
+use pkg.metrics_generate.{
+    doc_test_package,
+    edit_signature,
+    executable,
+    generate_package,
+    integration_package,
+    reach_every_module,
+    unit_package,
+}
+use pkg.metrics_process.{HdCommand, excerpt, invoke}
+use pkg.metrics_programs.{load_programs, micro_names, micro_package, program_files}
+use pkg.metrics_shapes.{
+    pathological_names,
+    pathological_program,
+    scale_names,
+    scale_package,
+    scale_templates,
+}
+use std.fs.{FsRead, FsWrite, list_dir, read_text, temp_dir}
+use std.iter.Iterator
+use std.path.Path
+use std.process.Process
+use std.task.map_join
+use std.time.{Clock, elapsed, monotonic}
+
+enum Input:
+    Package(files: Map[string, string])
+    File(file: string, text: string, tool: string)
+    Dependent
+
+enum Judgment:
+    Clean
+    Mistake(value: Mistake)
+    Markers(text: string)
+
+struct Check:
+    name: string
+    input: Result[Input, ToolError]
+    judgment: Judgment = .Clean
+
+fn package(name: string, files: Result[Map[string, string], ToolError]) -> Check:
+    Check { name, input: files.map(fn(value): Input.Package(value)) }
+
+fn single(name: string, text: Result[string, ToolError]) -> Check:
+    Check { name, input: text.map(fn(value): Input.File("case.hd", value, "check")) }
+
+fn generated!(
+    catalog: &mut Catalog,
+    kind: usize,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    let mut package = generate_package!(catalog, "fixtures", 400)?
+    if kind == 0:
+        package.files["src/main.hd"] = executable!(catalog)?
+    else if kind == 1:
+        package.files["src/main.hd"] = reach_every_module!(catalog, &package)?
+    else:
+        for module in package.modules:
+            package.files[module.file] = edit_signature(package.files[module.file])?
+    .Ok(package.files)
+
+fn plan!(catalog: &mut Catalog, root: Path) -> Result[List[Check], ToolError] $ FsRead:
+    let mut checks: List[Check] = []
+    programs := load_programs!(root)?
+    for name in programs.order:
+        spec := programs.programs[name]
+        for (_path, source) in spec.files:
+            _ := catalog.fixture!(*source)?
+        checks.push(package("program $name", program_files!(catalog, spec)))
+    for path in [
+        "package/module.hd.tmpl",
+        "package/helpers.hd.tmpl",
+        "package/lib.hd",
+        "package/smoke.hd",
+        "package/main.hd",
+        "package/reach-all.hd.tmpl",
+        "unit-test-perf/module.hd.tmpl",
+        "unit-test-perf/module_test.hd.tmpl",
+        "integration-test-perf/lib.hd.tmpl",
+        "integration-test-perf/export.hd.tmpl",
+        "dev-speed/case-test.hd.tmpl",
+        "deps/dep.hd",
+        "deps/dependent.hd",
+        "pathological/startup.hd",
+        [for name in pathological_names() => "pathological/$name.hd.tmpl"]...,
+    ]:
+        _ := catalog.fixture!(path)?
+    for (index, label) in (
+        ["with its executable", "reaching every module", "signatures edited"].iter()
+            .enumerate()
+    ):
+        checks.push(package("generated package, $label", generated!(catalog, index)))
+    checks.push(package("unit-test package", unit_package!(catalog, 20)))
+    checks.push(package("integration-test package", integration_package!(catalog, 2)))
+    checks.push(package("doc-test package", doc_test_package!(catalog, 2)))
+    checks.push(package("dependency package", dependency_files!(catalog)))
+    checks.push(Check { name: "dependent package, after hd add", input: .Ok(.Dependent) })
+    checks.push(
+        single("pathological start-up program", catalog.fixture!("pathological/startup.hd")),
+    )
+    for name in pathological_names():
+        checks.push(single("pathological $name, scale 1", pathological_program!(catalog, name, 1)))
+    for name in micro_names():
+        checks.push(package("micro case $name", micro_package!(catalog, root, name, false)))
+        checks.push(
+            package("micro case $name as a test", micro_package!(catalog, root, name, true)),
+        )
+    parser := Parser::new()?
+    let mut names: List[string] = []
+    for entry in (
+        list_dir!(root.join("bench/metrics/fixtures/mistakes"))
+            .map_err(fn(error): ToolError.Host("$error"))?
+    ):
+        name := entry.path.file_name().unwrap_or("")
+        if name.ends_with(".hd"):
+            names.push(name)
+    names.sort()
+    for name in names:
+        text := catalog.fixture!("mistakes/$name")?
+        base := name.strip_suffix(".hd").unwrap_or(name)
+        mistake := parser.parse(
+            base,
+            string(root.join("bench/metrics/fixtures/mistakes/$name")),
+            text,
+        )?
+        checks.push(
+            Check {
+                name: "mistake $base",
+                input: .Ok(.File(name, text, mistake.tool)),
+                judgment: .Mistake(mistake),
+            },
+        )
+        if (fixed := mistake.fixed_text).is_some():
+            checks.push(
+                Check {
+                    name: "mistake $base, fixed",
+                    input: .Ok(.File(name, fixed.unwrap_or(""), mistake.tool)),
+                },
+            )
+    for name in ["semantic", "mixed"]:
+        text := catalog.fixture!("errors-per-run/$name.hd")?
+        checks.push(
+            Check {
+                name: "errors-per-run $name",
+                input: .Ok(.File("$name.hd", text, "check")),
+                judgment: .Markers(text),
+            },
+        )
+    for path in scale_templates():
+        _ := catalog.fixture!(path)?
+    for name in scale_names():
+        checks.push(package("scale $name, k = 2", scale_package!(catalog, name, 2)))
+    .Ok(checks)
+
+fn check_at!(
+    hd: &HdCommand,
+    directory: Path,
+    file: string?,
+    tool: string,
+) -> Result[List[Diagnostic], ToolError] $ FsWrite + Process + Clock:
+    using! cache = temp_dir!("hd-metrics-cache-").map_err(fn(error): ToolError.Host("$error"))?
+    args := [
+        tool,
+        "--tests",
+        "--format",
+        "json",
+        (if file.is_some(): [file.unwrap_or("")] else: [])...
+    ]
+    output := invoke!(hd, args, directory, [("HD_CACHE", string(cache.path))])?
+    found := diagnostics(output.stdout + output.stderr)?
+    if output.status != 0 && found.is_empty():
+        return .Err(
+            .Host(
+                "hd $tool exited ${output.status}: ${excerpt((output.stdout + output.stderr).trim(), 300)}",
+            ),
+        )
+    .Ok(found)
+
+fn execute!(
+    check: Check,
+    hd: &HdCommand,
+    root: Path,
+    verbose: bool,
+) -> Result[string?, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    input := check.input?
+    dependent := match input:
+        .Dependent => true
+        _ => false
+    if dependent:
+        let mut catalog = Catalog::new(root)?
+        return dependent_check!(hd, &mut catalog, root)
+    using! directory = temp_dir!("hd-metrics-fixture-")
+        .map_err(fn(error): ToolError.Host("$error"))?
+    found := match input:
+        .Package(files) =>
+            write_tree!(directory.path, files)?
+            check_at!(hd, directory.path, .None, "check")?
+        .File(file, text, tool) =>
+            write_tree!(directory.path, { file: text })?
+            check_at!(hd, directory.path, .Some(file), tool)?
+        .Dependent => []
+    match check.judgment:
+        .Clean => .Ok(clean(found))
+        .Markers(text) => marker_problem(text, found)
+        .Mistake(mistake) =>
+            if verbose:
+                println("${mistake.name}: ${describe(found)}")
+            .Ok(mistake_problem(&mistake, found))
+
+pub fn run!(
+    root: Path,
+    hd: HdCommand,
+    verbose: bool,
+) -> Result[usize, ToolError] $ FsRead + FsWrite + Process + Clock + Console:
+    started := monotonic()
+    let mut catalog = Catalog::new(root)?
+    checks := plan!(&mut catalog, root)?
+    used := {for path in catalog.used() => path: true}
+    fixture_root := root.join("bench/metrics/fixtures")
+    let mut paths = [for path in files!(fixture_root, follow_symlinks=true)? => string(
+        path.strip_prefix(fixture_root).unwrap_or(path),
+    )]
+    paths.sort()
+    let mut problems: List[string] = []
+    for relative in paths:
+        if !used.contains_key(relative):
+            problems.push("fixtures/$relative: no check uses it")
+    results := map_join!(checks, 8, fn!(
+        check: Check,
+    ) -> string? $ FsRead + FsWrite + Process + Clock + Console:
+        result := execute!(check, &hd, root, verbose)
+        match result:
+            .Ok(.None) => .None
+            .Ok(.Some(problem)) => .Some("${check.name}: $problem")
+            .Err(error) => .Some("${check.name}: $error")
+    )
+    for result in results:
+        if result.is_some():
+            problems.push(result.unwrap_or(""))
+    seconds := f64(elapsed(started).as_milliseconds()) / 1000.0
+    problems.sort()
+    for problem in problems:
+        println("FAIL $problem")
+    println(
+        "${checks.len()} fixture checks with ${hd.display} in ${seconds:.1} s: ${problems.len()} failed",
+    )
+    .Ok(problems.len())
+
+tests:
+    it("metrics guard: report excerpts use UTF-16 units and preserve scalar boundaries"):
+        assert_equal(excerpt("a😀b", 0), "")
+        assert_equal(excerpt("a😀b", 1), "a")
+        assert_equal(excerpt("a😀b", 2), "a�")
+        assert_equal(excerpt("a😀b", 3), "a😀")
+        assert_equal(excerpt("a😀b", 4), "a😀b")
