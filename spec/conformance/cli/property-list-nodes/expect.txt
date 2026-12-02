@@ -1,0 +1,15 @@
+# A list draws a continue bit before each element, 1 to go on and 0 to
+# stop, so its saved nodes are bit, element, bit, element, stop
+# (std-testing.choices.continue-bit).
+run: hd test --seed 3
+exit: 1
+stdout: PANIC src/lib.hd:7: short lists
+stdout:     panic: assertion-failed: two or more digits
+stdout:     <std>/testing.hd:917 std.testing.assert
+stdout:     src/lib.hd:10 test "short lists"
+stdout:     <std>/testing.hd:872 std.testing.prop_with_case
+stdout:     src/lib.hd:11 test "short lists"
+stdout:     input: [0, 0]
+stdout:     repro: hd test src/lib.hd --filter "short lists" --seed 3
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
+same-text: __regressions__/pkg/short-lists want/nodes

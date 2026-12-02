@@ -333,10 +333,25 @@ impl Choices:
             return top
         min_u64(top, u64(1) << u32(3 + self.size))
 
-    # A count from 0 to `max`, whose high edge is the reach.
-    fn count(&mut self, max: usize) -> usize:
-        top := u64(max)
-        usize(self.int_node(top, 0, 0, self.reach(top), false))
+    # Whether a collection that holds `count` of at most `max` elements
+    # draws another (Q6): a continue bit, a node of one key whose simplest,
+    # 0, stops, as Hegel's collections draw (`many`, Hypothesis's
+    # `conjecture/utils.py`). No bit is drawn at `max`, and a spent draw
+    # limit stops. A fresh bit continues with the chance that gives an
+    # average of min(5, max / 2) elements, Hypothesis's average for a
+    # collection with no minimum; the low edge stops at once.
+    fn more(&mut self, count: usize, max: usize) -> bool:
+        if count >= max || self.spent():
+            return false
+        self.draws = self.draws + 1
+        let bit: u64 = match self.replayed():
+            .Some(replayed) =>
+                if replayed == 1: 1 else: 0
+            .None =>
+                twice := u64(if max < 10: max else: 10)
+                if self.edge != 0 && self.random.next_u64() % (twice + 2) < twice: 1 else: 0
+        self.record(bit)
+        bit == 1
 
     # One float node of `range`, recorded as its two keys. A replayed pair
     # of keys that names no value of the range gives the simplest, as
@@ -478,10 +493,7 @@ impl Choices:
     ## See [std-testing.choices.list-max-ref](../../spec/std/testing.md#r-std-testing.choices.list-max-ref).
     pub fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]:
         let mut items: List[T] = []
-        if self.spent():
-            return items
-        count := self.count(max)
-        while items.len() < count:
+        while self.more(items.len(), max):
             items.push(item(self))
         items
 
@@ -496,29 +508,21 @@ impl Choices:
         value: fn(&mut Choices) -> V,
     ) -> Map[K, V]:
         let mut entries: Map[K, V] = {}
-        if self.spent():
-            return entries
-        count := self.count(max)
-        let index: usize = 0
-        while index < count:
-            drawn := key(self)
-            entries[drawn] = value(self)
-            index = index + 1
+        let drawn: usize = 0
+        while self.more(drawn, max):
+            k := key(self)
+            entries[k] = value(self)
+            drawn = drawn + 1
         entries
 
     # At most `max_chars` chars (r-std-testing.choices.string-limit).
     ## Draws a string of at most `max_chars` chars.
     ## See [std-testing.choices.string-max-chars](../../spec/std/testing.md#r-std-testing.choices.string-max-chars).
     pub fn string(&mut self, max_chars: usize) -> string:
-        if self.spent():
-            return ""
         letters := ["a", "b", "z", " ", "0", "\u{E9}", "\u{3C0}", "\u{1F600}"]
         let mut chosen: List[string] = []
-        count := self.count(max_chars)
-        let index: usize = 0
-        while index < count:
+        while self.more(chosen.len(), max_chars):
             chosen.push(self.choose(letters))
-            index = index + 1
         chosen.join("")
 
     # Picks the value a default 32- or 64-bit integer takes: 8 is the type's
@@ -547,23 +551,17 @@ impl Choices:
     # prototype cannot pass a bound through a function value.
     fn list_of[T < Arbitrary](&mut self, max: usize) -> List[T]:
         let mut items: List[T] = []
-        if self.spent():
-            return items
-        count := self.count(max)
-        while items.len() < count:
+        while self.more(items.len(), max):
             items.push(T::arbitrary(self))
         items
 
     fn map_of[K < Arbitrary & Eq & Hash, V < Arbitrary](&mut self, max: usize) -> Map[K, V]:
         let mut entries: Map[K, V] = {}
-        if self.spent():
-            return entries
-        count := self.count(max)
-        let index: usize = 0
-        while index < count:
-            drawn := K::arbitrary(self)
-            entries[drawn] = V::arbitrary(self)
-            index = index + 1
+        let drawn: usize = 0
+        while self.more(drawn, max):
+            k := K::arbitrary(self)
+            entries[k] = V::arbitrary(self)
+            drawn = drawn + 1
         entries
 
 # A type's default generator (spec/std/testing.md#property-tests).

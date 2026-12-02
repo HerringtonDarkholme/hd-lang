@@ -64,35 +64,36 @@ trait Arbitrary:
 
 1. r[std-testing.choices.declare-ref] `std.testing` declares `Choices` and `Arbitrary`. Neither is a prelude name. `Choices` is a struct that a generator takes behind `&mut`, as `&mut Choices`, and each member above takes `&mut self`, so every draw advances the one source.
 2. r[std-testing.choices.from-case] `std.testing` creates the `Choices` of each generated case from the [`PropertyCase`](#runner-capabilities) that the runner returns. Each draw is a choice node, and `Choices` reports each node's keys to the runner, so the runner can replay and shrink a case.
-3. r[std-testing.choices.node-kind] A choice node is an integer node or a float node. `int`, `bool`, `choose`, and the counts of `list`, `map`, and `string` draw integer nodes; `float` and the default `f32` and `f64` generators draw float nodes.
+3. r[std-testing.choices.node-kind] A choice node is an integer node or a float node. `int`, `bool`, `choose`, and the continue bits of `list`, `map`, and `string` draw integer nodes; `float` and the default `f32` and `f64` generators draw float nodes.
 4. r[std-testing.choices.node-key] A node's keys order its values from the simplest, whose keys are all 0, as Hegel's choice indexes do. An integer node has one key: the value's distance from the simplest, counting the value above the simplest before the value below it at the same distance. So the key of a whole `u64` range is the value, and that of a whole `i64` range runs 0, 1, -1, 2, -2, and so on.
 5. r[std-testing.choices.int-node.one] One integer node covers any range of any integer type, so no range needs two nodes.
 6. r[std-testing.choices.float-key] A float node has two keys: the rank of its magnitude, then 1 when its sign is negative, else 0. Magnitudes rank `0.0` first, then the integral values below 2^56 in increasing order, then every other finite value, then infinity, then NaN. Those other values rank by their exponent's distance from that of `1.0`, the exponents of `1.0` and above first, then by their fraction with the bits reversed. So `0.0` is simpler than `-0.0`, and `1.5` is simpler than `1.25`.
 7. r[std-testing.choices.float-nan] A float node holds one NaN, the quiet NaN of its width. No other NaN payload is drawn.
-8. r[std-testing.choices.no-size] `Choices` has no size: no member reads or sets one, and no option of `it_prop` or `it_prop_with` sets one.
-9. r[std-testing.choices.string-limit] The limit of `string` counts `char` values, not bytes.
-10. r[std-testing.choices.map.duplicate] When `key` draws a key that the map already holds, the later value replaces the earlier one. So the map may hold fewer entries than were drawn.
-11. r[std-testing.choices.choose.empty] `choose` on an empty list panics. Panic: `explicit-panic`.
-12. r[std-testing.choices.int-range.empty] An `int` range that holds at most one value, such as `5..5`, `5..=5`, or `6..=5`, returns its `start` and records no draw.
-13. r[std-testing.choices.int-range.convert] `int` works through the [`Integer`](num.md#r-std-num.u64.members) conversions, so any integer type is a valid `N`, and the range may span the whole type, `0..=255` for `u8` or `0..=18446744073709551615` for `u64`. It never converts a value to text.
-14. r[std-testing.choices.float-range.end] A `float` range whose `inclusive` is `false` never returns its `end`, and one whose `inclusive` is `true` may. A range whose `start` is not below its `end` returns `start` and records no draw.
-15. r[std-testing.arbitrary] `Arbitrary` gives a type its default generator, which `it_prop` and `Choices.draw` use.
-16. r[std-testing.arbitrary.std] `std` implements `Arbitrary` for the primitives, `string`, `List[T]`, `Map[K, V]`, `T?`, `Result[T, E]`, and tuples, each when its type arguments implement it.
-17. r[std-testing.arbitrary.counted-reference] `std` also implements `Arbitrary` for `*T` and `*mut T` when `T` implements it. Each draws a `T` and refers to a new object that holds it.
-18. r[std-testing.arbitrary.reference.static] Those two implementations bound `T` by `'static`, since the new object keeps the drawn value ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
-19. r[std-testing.arbitrary.float] The `Arbitrary` implementations of `f32` and `f64` draw any value of the type, including NaN, both infinities, `-0.0`, and subnormal values, as Hypothesis's `floats()` does.
-20. r[std-testing.prop.generate-and-shrink] The runner generates inputs for `it_prop` and `it_prop_with`, shrinking a failure only after observing it in a fresh instance.
-21. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
-22. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
-23. r[std-testing.prop.discard] A case that `assume` discards does not count toward `cases`. The runner generates another case in its place.
-24. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
-25. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded, as Hypothesis's `filter_too_much` health check does.
-26. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
-27. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
-28. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
-29. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
-30. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
-31. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
+8. r[std-testing.choices.continue-bit] Before each element, `list`, `map`, and `string` draw a continue bit: an integer node of `0..=1` whose simplest value, `0`, ends the collection. No bit is drawn once the collection holds `max` elements. So the nodes of an element and its bit can be deleted together, and what remains is a shorter collection.
+9. r[std-testing.choices.no-size] `Choices` has no size: no member reads or sets one, and no option of `it_prop` or `it_prop_with` sets one.
+10. r[std-testing.choices.string-limit] The limit of `string` counts `char` values, not bytes.
+11. r[std-testing.choices.map.duplicate] When `key` draws a key that the map already holds, the later value replaces the earlier one. So the map may hold fewer entries than were drawn.
+12. r[std-testing.choices.choose.empty] `choose` on an empty list panics. Panic: `explicit-panic`.
+13. r[std-testing.choices.int-range.empty] An `int` range that holds at most one value, such as `5..5`, `5..=5`, or `6..=5`, returns its `start` and records no draw.
+14. r[std-testing.choices.int-range.convert] `int` works through the [`Integer`](num.md#r-std-num.u64.members) conversions, so any integer type is a valid `N`, and the range may span the whole type, `0..=255` for `u8` or `0..=18446744073709551615` for `u64`. It never converts a value to text.
+15. r[std-testing.choices.float-range.end] A `float` range whose `inclusive` is `false` never returns its `end`, and one whose `inclusive` is `true` may. A range whose `start` is not below its `end` returns `start` and records no draw.
+16. r[std-testing.arbitrary] `Arbitrary` gives a type its default generator, which `it_prop` and `Choices.draw` use.
+17. r[std-testing.arbitrary.std] `std` implements `Arbitrary` for the primitives, `string`, `List[T]`, `Map[K, V]`, `T?`, `Result[T, E]`, and tuples, each when its type arguments implement it.
+18. r[std-testing.arbitrary.counted-reference] `std` also implements `Arbitrary` for `*T` and `*mut T` when `T` implements it. Each draws a `T` and refers to a new object that holds it.
+19. r[std-testing.arbitrary.reference.static] Those two implementations bound `T` by `'static`, since the new object keeps the drawn value ([Generic Locality](../lang/13-values-and-references.md#generic-locality)).
+20. r[std-testing.arbitrary.float] The `Arbitrary` implementations of `f32` and `f64` draw any value of the type, including NaN, both infinities, `-0.0`, and subnormal values, as Hypothesis's `floats()` does.
+21. r[std-testing.prop.generate-and-shrink] The runner generates inputs for `it_prop` and `it_prop_with`, shrinking a failure only after observing it in a fresh instance.
+22. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
+23. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
+24. r[std-testing.prop.discard] A case that `assume` discards does not count toward `cases`. The runner generates another case in its place.
+25. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
+26. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded, as Hypothesis's `filter_too_much` health check does.
+27. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
+28. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
+29. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
+30. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
+31. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
+32. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
 
 ```text
 use std.testing.{Arbitrary, Choices}
