@@ -2,7 +2,7 @@
 # Generated from `hd doc std.fs` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.fs.NAME` inside any package.
 std.fs.FsError  pub enum FsError: NotFound(path: Path) PermissionDenied(path: Path) NotGranted(path: Path) AlreadyExists(path: Path) NotADirectory(path: Path) IsADirectory(path: Path) InvalidUtf8(path: Path) Other(message: string)  -- Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-std.fs.EntryKind  pub enum EntryKind: File Directory Symlink  -- Whether a file system entry is a file, a directory, or a symlink.
+std.fs.EntryKind  pub enum EntryKind: File Directory Symlink Fifo Socket BlockDevice CharDevice Other  -- The classified type of a filesystem entry, keeping regular and special files distinct.
 std.fs.FileId  pub struct FileId: # private fields omitted  -- An opaque filesystem identity for equality and hashing, when a provider can report one.
 std.fs.Entry  pub struct Entry: pub path: Path pub kind: EntryKind pub size: u64 pub modified: Timestamp? = .None pub mode: u32? = .None pub name: string pub changed: Timestamp? = .None pub file_id: FileId? = .None  -- The value that describes one file system entry.
 std.fs.Entry.path  pub path: Path  -- The entry's path.
@@ -50,3 +50,4 @@ std.fs.MemoryFs  pub struct MemoryFs: # private fields omitted  -- The determini
 std.fs.MemoryFs.new  pub fn new() -> *mut MemoryFs  -- Returns an empty in-memory file system, as a box the providers and the test share.
 std.fs.MemoryFs.with_dialect  pub fn with_dialect(dialect: Dialect) -> *mut MemoryFs  -- Returns an empty in-memory filesystem using the explicit lexical dialect.
 std.fs.MemoryFs.set_modified  pub fn set_modified(&mut self, path: Path, time: Timestamp) -> Result[void, FsError]  -- Scripts an existing entry's modification time without a clock.
+std.fs.MemoryFs.set_kind  pub fn set_kind(&mut self, path: Path, kind: EntryKind) -> Result[void, FsError]  -- Scripts an existing file's metadata kind without creating a host special file.

@@ -208,7 +208,12 @@
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },
-      { "name": "Symlink", "fields": [] }
+      { "name": "Symlink", "fields": [] },
+      { "name": "Fifo", "fields": [] },
+      { "name": "Socket", "fields": [] },
+      { "name": "BlockDevice", "fields": [] },
+      { "name": "CharDevice", "fields": [] },
+      { "name": "Other", "fields": [] }
     ] },
     "File": { "kind": "handle" },
     "FileId": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "volume", "type": "u64" }, { "name": "index", "type": "u64" }] },

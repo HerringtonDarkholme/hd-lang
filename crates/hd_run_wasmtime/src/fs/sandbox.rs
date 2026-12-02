@@ -29,6 +29,8 @@ use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 use hd_run::{Grants, Limit};
 
+use crate::abi::EntryKind;
+
 /// What `cap-std` reports for a path that would leave its directory, and
 /// what this module reports for a symbolic link the sandbox will not follow.
 const ESCAPE: &str = "a path led outside of the filesystem";
@@ -62,7 +64,7 @@ pub enum Place {
 /// What an operation learns of a file.
 pub(crate) struct Stat {
     pub(crate) dir: bool,
-    pub(crate) link: bool,
+    pub(crate) kind: EntryKind,
     pub(crate) len: u64,
     pub(crate) modified: Option<i64>,
     pub(crate) changed: Option<i64>,
@@ -73,6 +75,35 @@ pub(crate) struct Stat {
     /// process. Never set on Windows, where a named pipe goes by its name
     /// (`Place::is_special`).
     pub(crate) special: bool,
+}
+
+// Cost: constant work from the same metadata result; no path query or open.
+fn entry_kind(regular: bool, directory: bool, link: bool, unix_mode: u32) -> EntryKind {
+    if link {
+        return EntryKind::Symlink;
+    }
+    if directory {
+        return EntryKind::Directory;
+    }
+    if regular {
+        return EntryKind::File;
+    }
+    #[cfg(unix)]
+    {
+        use rustix::fs::FileType;
+        match FileType::from_raw_mode(unix_mode as rustix::fs::RawMode) {
+            FileType::Fifo => EntryKind::Fifo,
+            FileType::Socket => EntryKind::Socket,
+            FileType::BlockDevice => EntryKind::BlockDevice,
+            FileType::CharacterDevice => EntryKind::CharDevice,
+            _ => EntryKind::Other,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = unix_mode;
+        EntryKind::Other
+    }
 }
 
 /// The permission bits of a Unix mode, or on Windows the bits Go and Node
@@ -95,7 +126,7 @@ impl From<std::fs::Metadata> for Stat {
         let unix = 0;
         Stat {
             dir: st.is_dir(),
-            link,
+            kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
             modified: modified_millis(st.modified()),
             #[cfg(unix)]
@@ -127,7 +158,7 @@ impl From<cap_std::fs::Metadata> for Stat {
         let unix = 0;
         Stat {
             dir: st.is_dir(),
-            link,
+            kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
             modified: modified_millis(st.modified().map(cap_std::time::SystemTime::into_std)),
             #[cfg(unix)]
@@ -911,5 +942,35 @@ mod tree_cost_tests {
         let parent = Arc::new(Dir::open_ambient_dir(root.path(), ambient_authority()).unwrap());
         assert_eq!(remove_tree_at(parent, Path::new("tree")).unwrap(), 1021);
         assert!(!tree.exists());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod entry_kind_tests {
+    use super::entry_kind;
+    use crate::abi::EntryKind;
+
+    #[test]
+    fn metadata_kind_classifies_regular_and_special_modes() {
+        for (mode, expected) in [
+            (0o100_000, EntryKind::File),
+            (0o040_000, EntryKind::Directory),
+            (0o120_000, EntryKind::Symlink),
+            (0o010_000, EntryKind::Fifo),
+            (0o140_000, EntryKind::Socket),
+            (0o060_000, EntryKind::BlockDevice),
+            (0o020_000, EntryKind::CharDevice),
+            (0o170_000, EntryKind::Other),
+        ] {
+            assert_eq!(
+                entry_kind(
+                    expected == EntryKind::File,
+                    expected == EntryKind::Directory,
+                    expected == EntryKind::Symlink,
+                    mode | 0o640,
+                ),
+                expected,
+            );
+        }
     }
 }

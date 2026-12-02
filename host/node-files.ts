@@ -265,11 +265,21 @@ const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
 
 // An Entry's change time is ctime, never birthtime.
 export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
-  let kind = "File";
-  if (st.isSymbolicLink()) {
+  let kind = "Other";
+  if (st.isFile()) {
+    kind = "File";
+  } else if (st.isSymbolicLink()) {
     kind = "Symlink";
   } else if (st.isDirectory()) {
     kind = "Directory";
+  } else if (st.isFIFO()) {
+    kind = "Fifo";
+  } else if (st.isSocket()) {
+    kind = "Socket";
+  } else if (st.isBlockDevice()) {
+    kind = "BlockDevice";
+  } else if (st.isCharacterDevice()) {
+    kind = "CharDevice";
   }
   return {
     path,
