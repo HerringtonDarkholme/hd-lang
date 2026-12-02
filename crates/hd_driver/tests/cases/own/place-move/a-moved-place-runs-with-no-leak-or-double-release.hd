@@ -1,0 +1,70 @@
+# @dump: stdout
+# @build: dev checked std | release checked std
+# Moves out of places, run under the checked runtime, which panics on a
+# second release of a block: no block stays live after `work`, and both
+# builds print what copies would. `stop_early` returns between its read
+# and its store, so it copies; `panics_between` moves and then panics
+# before its store, which runs no cleanup (`flow.cleanup.panic`), so
+# nothing is released twice. Release moves in `absorb` (its callee's
+# summary touches another field), `names_out_of_line` (`x = f(x)`, the
+# list made unique first, `shared` keeping its own copy) and
+# `panics_between`.
+use std.meta.inline
+use std.rt.checked.{live}
+
+struct Hasher:
+    block: List[u8]
+    length: u64
+    names: List[string]
+
+@inline(.Never)
+fn bump(names: List[string]) -> List[string]:
+    let mut out = names
+    out.push("b")
+    out
+
+@inline(.Never)
+fn tally(h: &mut Hasher, n: u64) -> void:
+    h.length += n
+
+fn absorb(h: &mut Hasher, bytes: List[u8]) -> void:
+    let mut block = h.block
+    for b in bytes:
+        block.push(b)
+        tally(h, 1)
+    h.block = block
+
+fn stop_early(h: &mut Hasher, stop: bool) -> bool:
+    let mut block = h.block
+    block.push(9)
+    if stop:
+        return false
+    h.block = block
+    true
+
+fn names_out_of_line(hs: &mut List[Hasher], i: usize) -> void:
+    hs[i].names = bump(hs[i].names)
+
+fn panics_between(h: &mut Hasher) -> void:
+    let mut block = h.block
+    block.push(1)
+    if block.len() > 3:
+        panic("between")
+    h.block = block
+
+fn work() -> string:
+    let mut hs = [Hasher { block: [], length: 0, names: ["a"] }]
+    shared := hs
+    for _ in 0..3:
+        absorb(&mut hs[0], [1u8, 2u8])
+        names_out_of_line(&mut hs, 0)
+    _ := stop_early(&mut hs[0], true)
+    _ := stop_early(&mut hs[0], false)
+    "${hs[0].block.len()} ${hs[0].length} ${hs[0].names.len()} ${shared[0].names.len()}"
+
+pub fn main() -> void $ Console:
+    before := live()
+    println(work())
+    println("live ${live() - before}")
+    let mut h = Hasher { block: [1, 2, 3], length: 0, names: [] }
+    panics_between(&mut h)

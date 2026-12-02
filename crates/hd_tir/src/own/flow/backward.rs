@@ -15,6 +15,8 @@ enum Action {
     Stmt(u32),
     Finish(u32),
     Tail(u32),
+    /// A root block's end, where its sub-body is left.
+    End(u32),
 }
 
 enum Task {
@@ -72,6 +74,9 @@ impl Graph {
                         continue;
                     }
                     let node = graph.node(b, blk);
+                    if roots.contains(&blk) {
+                        graph.actions[node + 1] = Action::End(blk);
+                    }
                     graph.catalog.push(node + 1);
                     tasks.push(Task::Finish(blk));
                     let tail = b.data[i][1];
@@ -236,6 +241,7 @@ impl Graph {
             Action::Enter(blk) => a.enter(b, blk, &mut s.arena, at),
             Action::Stmt(x) => a.stmt(b, x, &mut s.arena, at),
             Action::Tail(v) => a.uses(b, v, &mut s.arena, at),
+            Action::End(blk) => a.end(b, blk, &mut s.arena, at),
             Action::Finish(x) => {
                 a.ran(b, x, &mut s.arena, at);
                 let mut ops = std::mem::take(&mut s.ops);

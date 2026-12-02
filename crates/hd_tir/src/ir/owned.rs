@@ -1075,10 +1075,16 @@ impl<'a> Empties<'a> {
                     local.insert(&resolved, k);
                 }
                 // A whole local move/drop empties only that exact root,
-                // never an alias into the storage its old value owned.
-                if !(matches!(place.root, PlaceRoot::Local(_)) && place.proj.is_empty())
-                    && cx.reachable(place)
-                {
+                // never an alias into the storage its old value owned. A
+                // move out of a parameter's referent leaves its storage
+                // as it was: only the place itself is out until refilled
+                // (`own::place_moves`).
+                let referent = b.tags[instruction as usize] == Tag::Read
+                    && matches!(place.root, PlaceRoot::Local(_))
+                    && place.proj.first() == Some(&Proj::Deref);
+                let whole_local =
+                    matches!(place.root, PlaceRoot::Local(_)) && place.proj.is_empty();
+                if !(whole_local || referent) && cx.reachable(place) {
                     add_alias(&mut reachable, k);
                     if Cx::behind(place) {
                         add_alias(&mut behind, k);
@@ -1165,6 +1171,16 @@ impl<'a> Empties<'a> {
             && p.proj.is_empty()
         {
             return p.root == q.root;
+        }
+        // A read of a reference reads its address, not the referent a move
+        // left out: what a callee given it may touch is
+        // `own::place_moves`' claim, from the callee's summary.
+        if self.cx.b.tags[e as usize] == Tag::Read
+            && p.proj.first() == Some(&Proj::Deref)
+            && q.proj.is_empty()
+            && p.root == q.root
+        {
+            return false;
         }
         if let (Some(p), Some(q)) = (self.cx.local_place(p), self.cx.local_place(q)) {
             return self.cx.overlap(&p, &q);

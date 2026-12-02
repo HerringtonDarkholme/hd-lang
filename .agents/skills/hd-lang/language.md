@@ -30,7 +30,9 @@ semicolons. A same-line body cannot hold `if` or `match` unless parenthesized.
 `name := expr` is never reassigned and takes no type annotation.
 `let name = expr` can be reassigned, and an annotation (`let name: T = ...`)
 always needs `let`. `let mut` is for a list, map or struct changed in place
-(`xs.push(v)`, `p.x = 1`). Destructuring is always `let (a, b) = pair`.
+(`xs.push(v)`, `p.x = 1`). `let (a, b) = pair` destructures into new names;
+`(a, b) = (b, a)` assigns existing places (`(xs[i], p.x, _) = triple`),
+reading the whole right side before the first store.
 
 ```hd
 LIMIT := 3                      # a top-level constant, private to the file
@@ -38,7 +40,8 @@ let count = 0
 count = count + LIMIT           # reassigning needs `let`
 let mut seen: List[string] = ["a"]
 seen.push("b")                  # changing in place needs `let mut`
-let (low, high) = (1, 9)
+let (low, high) = (9, 1)
+(low, high) = (high, low)       # swap: the right side is read first
 _ := seen.pop()                 # `pop` gives an optional, which must be used
 println(count + seen.len() + low + high)    # 14
 ```

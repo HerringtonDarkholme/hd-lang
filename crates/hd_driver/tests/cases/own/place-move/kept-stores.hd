@@ -1,0 +1,89 @@
+# @dump: counts
+# @build: release
+# Copies out of a place that something may see before a store refills
+# it (`own::place_moves`): a call given the list or a reference whose
+# callee reads the place, a write or a read of the place, another index
+# or a changed one, a store round a loop, a store some path reaches with
+# the place still full, and a `return`, whose caller reads the place.
+# Each keeps its retain, and the store releases what it replaces. A copy
+# only lent to a call and dropped is no move either (`lent_then_dropped`):
+# its drop would free the place's old value before the store, under any
+# address std took into it (`TextRoom.grow`'s `string_bytes(self.room)`).
+use std.meta.inline
+
+struct Big:
+    a: i64
+    name: string
+    items: List[string]
+
+@inline(.Never)
+fn touch(xs: &mut List[Big]) -> void:
+    xs[0].name = "touched"
+
+@inline(.Never)
+fn size(text: string) -> usize:
+    text.len()
+
+@inline(.Never)
+fn first_name(xs: &List[Big]) -> string:
+    xs[0].name
+
+fn call_between(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    touch(xs)
+    xs[i] = c
+
+fn write_between(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    xs[i].name = "new"
+    xs[i] = c
+
+fn other_index(xs: &mut List[Big], i: usize, j: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[j] = c
+
+fn index_changed(xs: &mut List[Big], i: usize) -> void:
+    let mut at = i
+    let mut c = xs[at]
+    at += 1
+    xs[at] = c
+
+fn carried_round_a_loop(xs: &mut List[Big], i: usize) -> void:
+    let mut c = xs[i]
+    for _ in 0..3:
+        xs[i] = c
+        c.name = "next"
+
+fn set_in_one_arm(xs: &mut List[Big], i: usize, up: bool) -> void:
+    let mut c = Big { a: 0, name: "", items: [] }
+    if up:
+        c = xs[i]
+    xs[i] = c
+
+fn callee_reads_it(xs: &mut List[Big], i: usize) -> string:
+    let mut c = xs[i]
+    c.a += 1
+    name := first_name(xs)
+    xs[i] = c
+    name
+
+fn read_between(xs: &mut List[Big], i: usize) -> i64:
+    let mut c = xs[i]
+    c.a += 1
+    n := xs[i].a
+    xs[i] = c
+    n
+
+fn returned_between(xs: &mut List[Big], i: usize, stop: bool) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    if stop:
+        return
+    xs[i] = c
+
+fn lent_then_dropped(b: &mut Big) -> usize:
+    n := size(b.name)
+    b.name = "new"
+    n

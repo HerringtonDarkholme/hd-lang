@@ -622,6 +622,9 @@ pub(crate) struct Ck<'a, 'c> {
     /// A method chain's receiver call, already checked: the value its
     /// node stands for when the next link checks it (`Ck::chain_receivers`).
     pub chain_recv: Option<(hd_base::NodeIdx, (Ref, Ty))>,
+    /// A tuple assignment's element for one leaf, already checked: the
+    /// value its right-side node stands for while the leaf stores it.
+    pub assigned_part: Option<(hd_base::NodeIdx, (Ref, Ty))>,
     /// Checking the call a bare pipe step stands for.
     pub bare_step: bool,
     /// The next `for` loop's `else` suite and the loop's result type.
@@ -981,6 +984,7 @@ pub(crate) fn new_ck<'a, 'c>(
         placeholder: None,
         pipe_arg: None,
         chain_recv: None,
+        assigned_part: None,
         bare_step: false,
         loop_else: None,
         reserve_into: None,
@@ -4960,13 +4964,137 @@ impl Ck<'_, '_> {
         );
     }
 
-    /// `x = e`, `x op= e`, `a.f = e`, `a[i] = e`, `v() = e`.
+    /// `x = e`, `x op= e`, `a.f = e`, `a[i] = e`, `v() = e`, `(p, q) = e`.
     fn assign(&mut self, s: NodeRef<'_>) -> StageResult<()> {
         // The parser builds the target, the operator, then the value.
         let [lhs, rhs] = s.parts();
         let op_tok = hd_base::TokenIdx::from_raw(self.cx.src.last(lhs).raw() + 1);
         let op = self.cx.src.parse.tokens.kind(op_tok);
         let compound = (op != TokenKind::Eq).then_some(op);
+        match (lhs.kind(), compound) {
+            (SyntaxKind::TupleExpr, None) => self.tuple_assign(lhs, rhs, s),
+            // `expr.assign.tuple.no-compound`.
+            (SyntaxKind::TupleExpr, Some(_)) => {
+                let msg = "a compound assignment changes one place, not a tuple of places";
+                self.err(Code::InvalidAssignmentTarget, lhs, msg);
+                self.expr(rhs, None).map(drop)
+            }
+            _ => self.assign_to(lhs, rhs, compound, s),
+        }
+    }
+
+    /// `(p, q) = e` (`expr.assign.tuple.order`): `e` first, then `p = e.0`
+    /// and `q = e.1` in order, each an ordinary assignment whose value is
+    /// already computed. A tuple literal's elements are those values, so
+    /// no tuple is built.
+    fn tuple_assign(
+        &mut self,
+        lhs: NodeRef<'_>,
+        rhs: NodeRef<'_>,
+        s: NodeRef<'_>,
+    ) -> StageResult<()> {
+        let mut parts = Vec::new();
+        self.assigned_parts(lhs, rhs, None, &mut parts)?;
+        for (leaf, node, value) in parts {
+            // `_` skips its element, which is dropped unused.
+            if leaf.kind() == SyntaxKind::PlaceholderExpr {
+                continue;
+            }
+            self.assigned_part = Some((node.index(), value));
+            let stored = self.assign_to(leaf, node, None, s);
+            self.assigned_part = None;
+            stored?;
+        }
+        Ok(())
+    }
+
+    /// The value each leaf of the tuple target `lhs` stores, in leaf order,
+    /// with the node it comes from: an element of the tuple literal `rhs`
+    /// checked against its leaf's type, else an element of `rhs`'s value.
+    fn assigned_parts<'n>(
+        &mut self,
+        lhs: NodeRef<'n>,
+        rhs: NodeRef<'n>,
+        value: Option<(Ref, Ty)>,
+        out: &mut Vec<(NodeRef<'n>, NodeRef<'n>, (Ref, Ty))>,
+    ) -> StageResult<()> {
+        let leaves: Vec<NodeRef<'n>> = lhs.children().collect();
+        if value.is_none()
+            && rhs.kind() == SyntaxKind::TupleExpr
+            && rhs.children().count() == leaves.len()
+            && rhs.children().all(|e| e.kind() != SyntaxKind::SpreadExpr)
+        {
+            for (leaf, e) in leaves.into_iter().zip(rhs.children()) {
+                if leaf.kind() == SyntaxKind::TupleExpr {
+                    self.assigned_parts(leaf, e, None, out)?;
+                } else {
+                    let want = self.peek_place_ty(leaf);
+                    out.push((leaf, e, self.expr(e, want)?));
+                }
+            }
+            return Ok(());
+        }
+        let (r, t) = if let Some(v) = value {
+            v
+        } else {
+            let want = self.tuple_target_ty(lhs);
+            self.expr(rhs, want)?
+        };
+        let pool = self.pool();
+        let t = self.resolved(self.infer.resolve(pool, t));
+        let elems = match pool.product_parts(t) {
+            Some((elems, None)) if elems.len() == leaves.len() => elems.to_vec(),
+            // `expr.assign.tuple.type`.
+            found => {
+                let found = match found {
+                    _ if matches!(t, Ty::NEVER | Ty::POISON) => return Ok(()),
+                    Some((elems, None)) => format!("a tuple of {} elements", elems.len()),
+                    _ => self.show(t),
+                };
+                let msg = format!(
+                    "this assignment takes a tuple of {} elements, found {found}",
+                    leaves.len()
+                );
+                self.err(Code::TypeMismatch, rhs, &msg);
+                return Ok(());
+            }
+        };
+        for ((k, leaf), et) in (0u32..).zip(leaves).zip(elems) {
+            if leaf.kind() == SyntaxKind::PlaceholderExpr {
+                continue;
+            }
+            let er = self.b.field(r, k, et, rhs.index());
+            if leaf.kind() == SyntaxKind::TupleExpr {
+                self.assigned_parts(leaf, rhs, Some((er, et)), out)?;
+            } else {
+                out.push((leaf, rhs, (er, et)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The tuple of the types of `lhs`'s leaves, when each one's is known
+    /// without checking it.
+    fn tuple_target_ty(&self, lhs: NodeRef<'_>) -> Option<Ty> {
+        let elems = lhs
+            .children()
+            .map(|leaf| match leaf.kind() {
+                SyntaxKind::TupleExpr => self.tuple_target_ty(leaf),
+                _ => self.peek_place_ty(leaf),
+            })
+            .collect::<Option<Vec<Ty>>>()?;
+        let pool = self.pool();
+        Some(pool.product(pool.list(&elems), None))
+    }
+
+    /// `lhs = rhs` or `lhs op= rhs` for one place `lhs`.
+    fn assign_to(
+        &mut self,
+        lhs: NodeRef<'_>,
+        rhs: NodeRef<'_>,
+        compound: Option<TokenKind>,
+        s: NodeRef<'_>,
+    ) -> StageResult<()> {
         if lhs.kind() == SyntaxKind::DerefExpr {
             return self.deref_assign(lhs, rhs, compound, s);
         }

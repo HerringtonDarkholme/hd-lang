@@ -84,7 +84,10 @@ impl Stores {
                     .is_some_and(|c| cx.counted(c.0)),
             },
         };
+        // A store into a place a move left empty (`place_moves`) is in
+        // the observations too.
         counts
+            && !self.empty.contains(&u32_of(i))
             && !whole.is_some_and(|l| self.finds_empty(b, topo, i, l))
             && !self.declares(b, cx, topo, i)
     }

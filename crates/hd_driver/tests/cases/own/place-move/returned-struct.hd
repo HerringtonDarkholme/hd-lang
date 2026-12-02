@@ -1,10 +1,9 @@
 # @dump: own counts
 # @build: release
-# A value parameter changed and returned, called as `x = f(x)`. Inlined,
-# the store writes the changed field only (`hd_opt::narrow`).
-# expected: the call kept out of line retains `xs[i]` for the call and
-# releases the slot's old value at the store: a move out of the slot,
-# which the store refills, would need neither.
+# A value parameter changed and returned, called as `x = f(x)`, inlined
+# and kept out of line: the slot is moved out of, into the call, and the
+# store refills it, with no retain and no release of its old value
+# (`own::place_moves`).
 use std.meta.inline
 
 struct Big:

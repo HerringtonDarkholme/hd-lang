@@ -34,8 +34,9 @@
 //!
 //! The plan's rule 2 (a store into an empty place) is
 //! `own::overwrites`, using this walk's empty-store observations;
-//! rule 4 (a move with no zeroing) is not built
-//! (`docs/compiler/tir-v2.md`, "Known-null").
+//! rule 4 (a move with no zeroing) is built only for a place behind a
+//! `&mut` parameter (`own::place_moves`), whose overwriting stores join
+//! rule 2's observations (`docs/compiler/tir-v2.md`, "Known-null").
 //!
 //! An owned body has no cleanup suites: `own::scopes` copied each one to
 //! the ways out of its scope, where the walk sees it as any code, so the

@@ -1,0 +1,6 @@
+# test: each element of a tuple assignment must fit its place's type
+# Spec 05 Tuple Assignment: expr.assign.tuple.element.
+fn invalid() -> void:
+    let count = 0
+    let name = ""
+    (count, name) = (1, 2) # diagnostic: type-mismatch
