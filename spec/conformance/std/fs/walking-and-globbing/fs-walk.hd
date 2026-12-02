@@ -99,6 +99,7 @@ tests:
                             kind: EntryKind.Directory,
                             size: 0,
                             mode: .Some(0o755),
+                            file_id: files.stat!(Path("t/d")).unwrap().unwrap().file_id,
                         },
                         Entry {
                             name: "f",
@@ -106,6 +107,7 @@ tests:
                             kind: EntryKind.File,
                             size: 3,
                             mode: .Some(0o644),
+                            file_id: files.stat!(Path("t/f")).unwrap().unwrap().file_id,
                         },
                     ],
                 ),

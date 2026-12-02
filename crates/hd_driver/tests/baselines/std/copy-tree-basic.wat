@@ -21,9 +21,9 @@
         local.get $t1
         i32.const 11
         local.get $t2
-        i32.const 2336 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+        i32.const 2712 ;; &vtable[rt:dyn_read, rt:dyn_read, rt:dyn_read, rt:dyn_read, rt:drive, rt:drive, rt:drive, rt:drive]
         local.get $t3
-        i32.const 2368 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+        i32.const 2744 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
         call $copy_dir_all
         local.set $t4
         local.set $t5
@@ -76,9 +76,9 @@
         local.get $t1
         i32.const 11
         local.get $t2
-        i32.const 2680 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+        i32.const 3056 ;; &vtable[rt:dyn_read, rt:dyn_read, rt:dyn_read, rt:dyn_read, rt:drive, rt:drive, rt:drive, rt:drive]
         local.get $t3
-        i32.const 2712 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+        i32.const 3088 ;; &vtable[rt:dyn_slot, rt:dyn_slot, rt:dyn_slot, rt:drive, rt:drive, rt:drive]
         call $copy_dir_all
         local.set $t4
         local.set $t5
@@ -121,9 +121,9 @@
     i32.const 933 ;; &"destination"
     i32.const 11
     ;; ...
-    i32.const 2296 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
+    i32.const 2684 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive, rt:drive]
     ;; ...
-    i32.const 2328 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
+    i32.const 2716 ;; &vtable[rt:dyn_trap, rt:dyn_trap, rt:dyn_trap, rt:drive, rt:drive, rt:drive]
     call $copy_dir_all
     local.set $t0
     local.set $t1

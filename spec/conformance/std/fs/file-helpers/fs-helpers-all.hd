@@ -56,6 +56,7 @@ tests:
                             kind: EntryKind.File,
                             size: 3,
                             mode: .Some(0o644),
+                            file_id: files.stat!(Path("a.txt")).unwrap().unwrap().file_id,
                         },
                     ),
                 ),

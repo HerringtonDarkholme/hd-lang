@@ -52,6 +52,23 @@ fn fake!(windows: bool) -> void:
     assert_equal(fs.stat!(alias).unwrap().unwrap().file_id, .Some(id))
     assert(fs.stat!(copied).unwrap().unwrap().file_id != .Some(id))
     assert_equal(unique_bytes(fs.list_dir!(Path("work")).unwrap()), 8)
+    let mut snapshot = *fs
+    snapshot.write_text!(alias, "snapshot").unwrap()
+    assert_equal(snapshot.read_text!(first).unwrap(), "snapshot")
+    assert_equal(snapshot.read_text!(alias).unwrap(), "snapshot")
+    assert_equal(
+        fs.read_text!(first).unwrap(),
+        "same",
+        reason="filesystem values own independent snapshots",
+    )
+    snapshot.remove!(first).unwrap()
+    assert_equal(
+        snapshot.read_text!(alias).unwrap(),
+        "snapshot",
+        reason="the remaining alias keeps its snapshot record",
+    )
+    assert_equal(fs.read_text!(first).unwrap(), "same")
+
     assert(debug(id).starts_with("FileId("))
     fs.write_text!(alias, "second").unwrap()
     assert_equal(fs.read_text!(first).unwrap(), "second")
