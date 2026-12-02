@@ -49,7 +49,7 @@ tests:
         )
         assert_equal(
             debug(Entry { name: "a", path: Path("a"), kind: .File, size: 3 }),
-            "Entry { path: Path(\"a\"), kind: EntryKind.File, size: 3, modified: Option.None, mode: Option.None, name: \"a\" }",
+            "Entry { path: Path(\"a\"), kind: EntryKind.File, size: 3, modified: Option.None, mode: Option.None, name: \"a\", changed: Option.None }",
             reason="custom newtype Debug stays wrapped",
         )
         assert_equal(

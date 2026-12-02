@@ -67,7 +67,7 @@ pub struct Entry:
 17. r[std-fs.entry.changed.host] Native Unix providers use `ctime`, and Node providers use their stat metadata's change time.
 18. r[std-fs.entry.changed.precision] An available change time has at least millisecond precision.
 19. r[std-fs.entry.changed.unknown] A provider returns `.None` when the change time is unavailable or cannot be represented as a `Timestamp`.
-20. r[std-fs.entry.changed.windows] Native Windows providers return `.None` for `changed`.
+20. r[std-fs.entry.changed.windows-none] Both native and Node Windows providers return `.None` for `changed`.
 
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a

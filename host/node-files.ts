@@ -277,7 +277,7 @@ export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
     modified: timestamp(st.mtimeNs),
     mode: modeBits(st, kind === "Directory"),
     name,
-    changed: timestamp(st.ctimeNs),
+    changed: process.platform === "win32" ? null : timestamp(st.ctimeNs),
   };
 };
 

@@ -675,17 +675,20 @@ test("metadata change time survives a backdated modification time", (testContext
     const result = read[method]!(path) as { value: Entry };
     const metadata = (method === "stat" ? statSync : lstatSync)(path, { bigint: true });
     assert.deepEqual(result.value.modified, { millis: metadata.mtimeNs / 1_000_000n });
-    assert.deepEqual(result.value.changed, { millis: metadata.ctimeNs / 1_000_000n });
-    assert(result.value.changed!.millis > result.value.modified!.millis);
-    const now = result.value.changed!.millis;
-    assert.equal(result.value.modified!.millis + 2100n < now, true);
-    assert.equal(result.value.changed!.millis + 2100n - now, 2100n);
-    assert.equal(result.value.changed!.millis + 2100n - (now + 2100n), 0n);
+    if (process.platform === "win32") {
+      assert.equal(result.value.changed, null);
+    } else {
+      assert.deepEqual(result.value.changed, { millis: metadata.ctimeNs / 1_000_000n });
+      assert(result.value.changed!.millis > result.value.modified!.millis);
+    }
   }
   const listed = (read.list_dir(root) as { value: Entry[] }).value;
-  assert.deepEqual(listed[0]!.changed, {
-    millis: statSync(path, { bigint: true }).ctimeNs / 1_000_000n,
-  });
+  assert.deepEqual(
+    listed[0]!.changed,
+    process.platform === "win32"
+      ? null
+      : { millis: statSync(path, { bigint: true }).ctimeNs / 1_000_000n },
+  );
 });
 
 test("metadata change timestamps use ctime, signed truncation and optional range", () => {
@@ -707,7 +710,26 @@ test("metadata change timestamps use ctime, signed truncation and optional range
       isSymbolicLink: () => false,
       isDirectory: () => false,
     } as unknown as typeof metadata);
-    assert.deepEqual(value.changed, expected);
+    assert.deepEqual(value.changed, process.platform === "win32" ? null : expected);
     assert.deepEqual(value.modified, { millis: 42n });
   }
+});
+
+test("Windows metadata change timestamps are absent even when Node reports ctime", () => {
+  const moduleUrl = new URL("./node-files.ts", import.meta.url).href;
+  const source = fileURLToPath(import.meta.url);
+  execFileSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `Object.defineProperty(process, "platform", { value: "win32" });
+const { entry } = await import(${JSON.stringify(moduleUrl)});
+const { statSync } = await import("node:fs");
+const metadata = statSync(${JSON.stringify(source)}, { bigint: true });
+if (entry("test", metadata).changed !== null) throw new Error("Windows changed must be absent");
+if (entry("test", metadata).modified === null) throw new Error("mtime must remain available");`,
+    ],
+    { timeout: 5000, stdio: "pipe" },
+  );
 });

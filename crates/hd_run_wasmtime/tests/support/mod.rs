@@ -87,6 +87,24 @@ impl Enc {
             .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
     }
 
+    /// Metadata-change time of this entry; Windows hosts intentionally omit it.
+    pub fn changed(self, path: &Path) -> Self {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let st = fs::symlink_metadata(path).unwrap();
+            let nanos = i128::from(st.ctime()) * 1_000_000_000 + i128::from(st.ctime_nsec());
+            let millis = i64::try_from(nanos / 1_000_000).unwrap();
+            self.leb(1)
+                .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = path;
+            self.leb(0)
+        }
+    }
+
     /// An `Entry`'s `mode`: the permission bits of the entry at `path`
     /// itself (`std-fs.entry.mode`).
     pub fn mode(self, path: &Path) -> Self {
