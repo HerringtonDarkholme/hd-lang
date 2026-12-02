@@ -726,7 +726,7 @@ fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
 @derive(Debug)
 struct StoredFile:
     bytes: List[u8]
-    kind: EntryKind = .File
+    kind: EntryKind
     file_id: FileId
     names: usize = 1
     modified: Timestamp? = .None
@@ -1273,7 +1273,7 @@ impl FsWrite for MemoryFs:
                 self.records[id].modified = .None
             .None =>
                 id := self.allocate_id()
-                self.records[id.index] = StoredFile { bytes, file_id: id }
+                self.records[id.index] = StoredFile { bytes, kind: .File, file_id: id }
                 self.files[key] = id.index
         .Ok(())
 
@@ -1292,7 +1292,7 @@ impl FsWrite for MemoryFs:
             .Some(id) => id
             .None =>
                 made := self.allocate_id()
-                self.records[made.index] = StoredFile { bytes: [], file_id: made }
+                self.records[made.index] = StoredFile { bytes: [], kind: .File, file_id: made }
                 self.files[key] = made.index
                 made.index
         self.records[id].bytes.extend(bytes)
