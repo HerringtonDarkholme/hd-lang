@@ -224,6 +224,14 @@ export const NetError = variants({
   Closed: {},
   Other: { message: str },
 });
+export const OpenOptions = data({
+  read_access: boolean,
+  write_access: boolean,
+  append_access: boolean,
+  truncate_file: boolean,
+  create_file: boolean,
+  create_new_file: boolean,
+});
 export const ProcessOutput = data({
   stdout: str,
   stderr: str,
@@ -438,6 +446,18 @@ export const METHODS = {
       params: ["i32"],
       result: result(unsigned64, IoError),
     },
+    "File.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "File.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
     "File.dispose": {
       wait: "may",
       resource: null,
@@ -541,6 +561,12 @@ export const METHODS = {
       resource: "path",
       params: [Path, unsigned],
       result: result(unit, FsError),
+    },
+    open_options: {
+      wait: "may",
+      resource: "path",
+      params: [Path, OpenOptions],
+      result: result(File, FsError),
     },
     create: {
       wait: "may",

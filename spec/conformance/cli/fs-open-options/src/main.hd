@@ -1,0 +1,36 @@
+# Spec std/fs Open Options: std-fs.options.read-grant, std-fs.options.write-grant.
+use std.fs.{FsError, FsWrite, OpenOptions}
+use std.io.{Read, Write}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+# The effect row is FsWrite even for a read-only open. Its read grant is
+# checked by the owning provider without requiring a separate FsRead provider.
+fn read!(path: Path) -> string $ FsWrite:
+    using! file = OpenOptions::new().read(true).open!(path).unwrap()
+    string::from_utf8(file.read!(32).unwrap()).unwrap()
+
+pub fn main!() -> void $ Console + FsWrite:
+    assert_equal(read!(Path("read/seed")), "read")
+    using! writer = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open!(Path("write/new"))
+        .unwrap()
+    writer.write!([119]).unwrap()
+    assert(writer.read!(0).is_err())
+    using! both = OpenOptions::new().read(true).write(true).open!(Path("both/seed")).unwrap()
+    both.write!([66]).unwrap()
+    assert_equal(read!(Path("both/seed")), "Both")
+    for (path, read, write, create) in [
+        ("read/seed", true, true, false),
+        ("write/seed", true, false, false),
+        ("read/forbidden", false, true, true),
+    ]:
+        result := OpenOptions::new().read(read).write(write).create(create).open!(Path(path))
+        assert(
+            match result:
+                .Err(FsError.NotGranted(_)) => true
+                _ => false
+        )
+    println("ok")

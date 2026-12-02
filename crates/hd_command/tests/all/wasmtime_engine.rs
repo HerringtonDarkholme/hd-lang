@@ -767,7 +767,7 @@ fn open_stops_early_on_a_large_file() {
 
 /// A `using!` binding's dispose closes its `File`, on both engines: under
 /// a limit of 128 descriptors the program opens a file 2048 times
-/// (`std-fs.open.dispose`).
+/// (`std-fs.open.dispose-access`).
 #[cfg(unix)]
 #[test]
 fn disposed_files_release_their_descriptors() {

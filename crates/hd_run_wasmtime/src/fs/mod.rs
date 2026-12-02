@@ -46,6 +46,8 @@ pub(crate) fn call(
         Id::FsReadFileRead
             | Id::FsReadFileReadAt
             | Id::FsReadFileSize
+            | Id::FsReadFileWrite
+            | Id::FsReadFileFlush
             | Id::FsReadFileDispose
             | Id::FsWriteFileWriterWrite
             | Id::FsWriteFileWriterFlush

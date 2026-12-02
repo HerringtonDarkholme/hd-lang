@@ -1,0 +1,7 @@
+[package]
+name = "fs-open-options"
+
+[capabilities]
+Console = true
+FsRead = ["read/", "both/"]
+FsWrite = ["write/", "both/"]

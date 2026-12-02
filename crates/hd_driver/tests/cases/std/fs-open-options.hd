@@ -1,0 +1,8 @@
+# @dump: wat
+# @build: wasmtime dev
+# expected: constant flag construction then one counted provider open; no file read, extra provider dispatch or retry
+use std.fs.{File, FsError, FsWrite, OpenOptions}
+use std.path.Path
+
+fn open_read_write!(path: Path) -> Result[*mut dyn File, FsError] $ FsWrite:
+    OpenOptions::new().read(true).write(true).create(true).open!(path)

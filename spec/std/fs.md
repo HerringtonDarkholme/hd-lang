@@ -121,6 +121,7 @@ pub trait FsRead:
 
 ```text
 pub trait FsWrite:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
@@ -140,7 +141,7 @@ pub trait FsWrite:
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-1. r[std-fs.write.strict-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
+1. r[std-fs.write.open-options-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
 4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
@@ -150,7 +151,7 @@ pub trait FsWrite:
 8. r[std-fs.write.create] `create!` creates the file at `path`, or empties it, and opens it for writing, as [Writing Files In Chunks](#writing-files-in-chunks) defines.
 9. r[std-fs.write.set-permissions] `set_permissions!(path, mode)` sets the permission bits of the entry at `path`, as [Permissions And Real Paths](#permissions-and-real-paths) defines.
 10. r[std-fs.write.symlink] `symlink!(target, link)` creates the symlink `link`, which names `target` as written, as [Symbolic Links](#symbolic-links) defines.
-11. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
+11. r[std-fs.write.provider-receivers] `FsWrite` is mutable; `open_options!` takes `*mut self` to retain its provider, and its other methods take `&mut self`.
 12. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
 13. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, `append_text!`, or `append_bytes!` may leave a partial file at `path`.
 14. r[std-fs.write.hard-link] `hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite` creates another name for the original entry.
@@ -176,6 +177,8 @@ pub trait FsWrite:
 > **Why.** An identity supports one hash lookup per entry, without comparing
 > paths or hashing file contents. Hard links refer to shared filesystem objects;
 > separate copies remain independent.
+31. r[std-fs.read.provider-receivers] `FsRead` remains readonly, with value receivers; a counted provider reference reads the shared object it refers to.
+
 
 ## Temporary Directories
 
@@ -373,21 +376,21 @@ fn first_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 ```
 
 ```text
-use std.io.{Read, ReadAt}
+use std.io.{Read, ReadAt, Write}
 use std.ops.AsyncDisposable
 
-pub trait File < Read & ReadAt & AsyncDisposable
+pub trait File < Read & ReadAt & Write & AsyncDisposable
 
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 ```
 
 1. r[std-fs.open.decl] `std.fs` declares `pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead`, which returns `open!(path)` of the covering `FsRead` provider without changing it. Code imports it, as in `use std.fs.open`.
-2. r[std-fs.open.handle] `std.fs` declares the handle trait `File < Read & ReadAt & AsyncDisposable`, which a provider's `open!` returns as a `*mut dyn File`. Every copy of the reference reaches the one open file.
+2. r[std-fs.open.access-handle] `std.fs` declares `File < Read & ReadAt & Write & AsyncDisposable`, whose counted references share one open file.
 3. r[std-fs.open.errors] `open!` reports what `read_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound`, `PermissionDenied`, and `IsADirectory` for a directory.
 4. r[std-fs.open.chunks] Each `read!(max)` of a host `File` returns the file's next bytes, at most `max`, with one host call. A regular file's chunk is `max` bytes, or all that are left when fewer.
 5. r[std-fs.open.read-at] Each `read_at!(offset, max)` of a host `File` returns the file's bytes from `offset`, at most `max`, fewer only at the end, with one host call. The host uses positioned reads, `pread` on POSIX, which leave the position of `read!` where it was. `size!` returns the file's length with one host call. On a special file both return `.Err(IoError.Other(message))`.
 6. r[std-fs.open.special-file] A read of a special file, such as a FIFO, returns the bytes it has, at most `max`, and lets other tasks run while it waits for any.
-7. r[std-fs.open.dispose] A `File` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file and releases its host descriptor. Disposing a closed file does nothing. After a dispose, `read!`, `read_at!` and `size!` through any copy return `.Err(IoError.Closed)`.
+7. r[std-fs.open.dispose-access] A `File` is a closable handle by [Closable Handles](../lang/10-modules.md#closable-handles), which a `using!` binding disposes. Its `dispose!` closes the file and releases its host descriptor. Disposing a closed file does nothing. After a dispose, every I/O operation through any copy returns `.Err(IoError.Closed)`.
 8. r[std-fs.open.default] `FsRead.open!` has a default body: it calls `read_bytes!(path)` and serves those bytes from memory, as a [`Cursor`](io.md#cursor) does, `read_at!` included, until it is disposed. `MemoryFs` uses it.
 
 > **Why.** A file is closed where its `using!` binding's scope ends, as a
@@ -431,9 +434,64 @@ pub fn create!(path: Path) -> Result[*mut dyn FileWriter, FsError] $ FsWrite
 8. r[std-fs.create.follows-file] A host writer writes to the file it opened, as an open descriptor does: after `rename!`, its writes reach the file at its new path.
 9. r[std-fs.create.default] `FsWrite.create!` returns `.Some(writer)` from a provider with handles of its own. Its default body calls `write_bytes!(path, [])` and returns `.None`; the helper `create!` then returns a writer whose each `write!` calls `append_bytes!(path, bytes)` of the same provider, until it is disposed. A failed append is `IoError.NotGranted` for `NotGranted`, and `IoError.Other` with the error's text otherwise. `MemoryFs` uses it.
 
-> **Why.** `create!` is Rust's `File::create`. Opening a file to read and
-> opening it to write give two traits, so a write to a file opened for
-> reading is a type error, not a runtime one.
+> **Why.** `create!` preserves the write-only `FileWriter` interface.
+> `OpenOptions` provides a single `File` with selected read and write access,
+> as Rust's `OpenOptions` does.
+
+## File Opening Options
+
+`OpenOptions` selects access and creation flags for one file through the
+covering `FsWrite` provider. `open! $ FsRead` remains the read-only convenience.
+
+```text
+use std.fs.{FsError, FsWrite, OpenOptions}
+use std.io.Write
+use std.path.Path
+
+fn append_record!(path: Path, bytes: List[u8]) -> Result[void, FsError] $ FsWrite:
+    using! file = OpenOptions::new().append(true).create(true).open!(path)?
+    file.write!(bytes).expect("write record")
+    .Ok(())
+```
+
+| Method | Signature | Effect when enabled |
+| --- | --- | --- |
+| `new` | `OpenOptions::new() -> *mut OpenOptions` | All flags start disabled |
+| `read` | `read(*mut self, enabled: bool) -> *mut OpenOptions` | Permits `read!` and `read_at!` |
+| `write` | `write(*mut self, enabled: bool) -> *mut OpenOptions` | Permits `write!` |
+| `append` | `append(*mut self, enabled: bool) -> *mut OpenOptions` | Permits writing at the current end of the file |
+| `truncate` | `truncate(*mut self, enabled: bool) -> *mut OpenOptions` | Empties an existing file when opening |
+| `create` | `create(*mut self, enabled: bool) -> *mut OpenOptions` | Creates a missing file |
+| `create_new` | `create_new(*mut self, enabled: bool) -> *mut OpenOptions` | Creates only when the final entry does not exist |
+| `open!` | `open!(self, path: Path) -> Result[*mut dyn File, FsError] $ FsWrite` | Opens with the selected flags |
+
+1. r[std-fs.options.decl] `std.fs` declares `OpenOptions` with the methods above and private flags.
+2. r[std-fs.options.builder] Each flag setter replaces that flag and returns the same counted object, which may be reused for multiple opens.
+3. r[std-fs.options.provider] `open!` calls `open_options!(path, options)` on the covering `FsWrite` provider, which owns the returned handle.
+4. r[std-fs.options.read-grant] A host open with `read(true)` requires the `FsRead` grant to cover the path.
+5. r[std-fs.options.write-grant] Enabling `write`, `append`, `truncate`, `create`, or `create_new` requires host `FsWrite` coverage before mutation.
+6. r[std-fs.options.access-required] Opening without read, write, or append access returns `FsError.Other`.
+7. r[std-fs.options.creation-access] Creation or truncation without write or append access returns `FsError.Other`.
+8. r[std-fs.options.append-truncate] Append and truncate together return `FsError.Other` unless `create_new` is enabled.
+9. r[std-fs.options.exclusive] `create_new(true)` atomically creates a new file, ignoring `create` and `truncate`, and returns `AlreadyExists(path)` for any existing final entry.
+10. r[std-fs.options.exclusive-link] Exclusive creation does not follow the final symbolic link, even when its target is missing.
+11. r[std-fs.options.missing] Without `create` or `create_new`, a missing file returns `NotFound(path)`.
+12. r[std-fs.options.parent] Creation does not create missing parent directories, which return `NotFound(path)`.
+13. r[std-fs.options.disabled] Reading without read access or writing without write or append access returns `IoError.Other`, including requests for zero bytes.
+14. r[std-fs.options.position] Each open starts at position zero; ordinary reads and writes advance that position by the bytes transferred.
+15. r[std-fs.options.overwrite] A nonappend write replaces bytes at the current position, preserving following bytes and filling a gap with zeros.
+16. r[std-fs.options.append] Each nonempty append write starts at the file's current end, then advances that handle's position past its written bytes.
+17. r[std-fs.options.empty-write] An enabled empty write succeeds without changing bytes or position.
+18. r[std-fs.options.read-at] `read_at!` leaves the sequential position unchanged; `size!` does not require read access.
+19. r[std-fs.options.flush] `flush!` on an open `File` succeeds without requesting durable storage, regardless of its access mode.
+20. r[std-fs.options.aliases] Handle aliases share position and close state; separate opens have independent positions and share the file's content.
+21. r[std-fs.options.identity] A handle retains its opened file across rename or unlink; a replacement at the old path does not retarget it.
+22. r[std-fs.options.memory] `MemoryFs.open_options!` implements these access, creation, position, and identity rules for its selected path dialect.
+23. r[std-fs.options.memory-snapshot] Copying a `MemoryFs` value preserves a content snapshot; an open handle changes only its owning provider's version.
+
+> **Why.** Rust's access and creation flags cover read/write and append handles
+> without another handle type. The provider owns the file even when `FsRead`
+> and `FsWrite` are installed with different fakes.
 
 ## Symbolic Links
 

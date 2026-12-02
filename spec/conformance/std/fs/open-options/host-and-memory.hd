@@ -1,0 +1,104 @@
+# fixture-test-layout: integration
+# test: OpenOptions modes and shared read/write handles agree on the host and fake providers
+# Spec std/fs File Opening Options: std-fs.options.decl, std-fs.options.builder, std-fs.options.provider,
+# std-fs.options.exclusive-link, std-fs.options.parent, std-fs.options.position,
+# std-fs.options.overwrite, std-fs.options.append, std-fs.options.empty-write, std-fs.options.read-at,
+# std-fs.options.disabled, std-fs.options.flush, std-fs.options.identity, std-fs.open.access-handle, std-fs.open.dispose-access.
+use std.fs
+use std.fs.{FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
+use std.io.{Read, ReadAt, Write}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert, assert_equal, temp_dir}
+
+fn exercise!(root: Path, join: fn(Path, string) -> Path) -> void $ FsRead + FsWrite:
+    path := join(root, "file")
+    using! file = OpenOptions::new().read(true).write(true).create_new(true).open!(path).unwrap()
+    assert_equal(file.read!(8), .Ok([]))
+    file.write!([97, 98, 99]).unwrap()
+    assert_equal(file.size!(), .Ok(3))
+    assert_equal(file.read_at!(1, 9), .Ok([98u8, 99]))
+    fs.append_text!(path, "d").unwrap()
+    assert_equal(file.read!(1), .Ok([100u8]))
+    using! reader = OpenOptions::new().read(true).open!(path).unwrap()
+    assert(reader.write!([]).is_err())
+    assert_equal(reader.read!(1), .Ok([97u8]))
+    using! writer = OpenOptions::new().read(true).read(false).write(true).open!(path).unwrap()
+    assert(writer.read!(0).is_err())
+    assert(writer.read_at!(0, 0).is_err())
+    writer.write!([81]).unwrap()
+    writer.flush!().unwrap()
+    assert_equal(fs.read_text!(path), .Ok("Qbcd"))
+    using! append = OpenOptions::new().read(true).append(true).open!(path).unwrap()
+    assert_equal(append.read!(1), .Ok([81u8]))
+    append.write!([]).unwrap()
+    assert_equal(append.read!(1), .Ok([98u8]))
+    append.write!([88]).unwrap()
+    assert_equal(fs.read_text!(path), .Ok("QbcdX"))
+    assert_equal(append.read!(1), .Ok([]))
+    using! truncate = OpenOptions::new().write(true).truncate(true).open!(path).unwrap()
+    assert_equal(truncate.size!(), .Ok(0))
+    truncate.write!([107, 101, 112, 116]).unwrap()
+    duplicate := OpenOptions::new()
+        .write(true)
+        .append(true)
+        .create_new(true)
+        .truncate(true)
+        .open!(path)
+    assert_equal(duplicate.err(), .Some(FsError.AlreadyExists(path)))
+    assert_equal(fs.read_text!(path), .Ok("kept"))
+    alias := reader
+    reader.dispose!()
+    assert(alias.read!(0).is_err())
+    assert(alias.flush!().is_err())
+    assert(OpenOptions::new().open!(path).is_err())
+    assert(OpenOptions::new().read(true).create(true).open!(path).is_err())
+    assert(OpenOptions::new().append(true).truncate(true).open!(path).is_err())
+    missing := join(root, "missing")
+    assert_equal(
+        OpenOptions::new().write(true).open!(missing).err(),
+        .Some(FsError.NotFound(missing)),
+    )
+    using! made = OpenOptions::new().append(true).create(true).open!(missing).unwrap()
+    made.write!([110]).unwrap()
+    assert_equal(fs.read_text!(missing), .Ok("n"))
+
+    parent_missing := join(join(root, "missing-parent"), "child")
+    assert_equal(
+        OpenOptions::new().write(true).create(true).open!(parent_missing).err(),
+        .Some(FsError.NotFound(parent_missing)),
+    )
+    assert_equal(fs.stat!(join(root, "missing-parent")), .Ok(.None))
+    # Exclusive creation rejects both live and dangling links, without touching targets.
+    link := join(root, "link")
+    dangling := join(root, "dangling")
+    fs.symlink!(Path("file"), link).unwrap()
+    fs.symlink!(Path("absent-target"), dangling).unwrap()
+    options := OpenOptions::new().write(true).create_new(true)
+    assert_equal(options.open!(link).err(), .Some(FsError.AlreadyExists(link)))
+    assert_equal(options.open!(dangling).err(), .Some(FsError.AlreadyExists(dangling)))
+    assert_equal(fs.read_text!(path), .Ok("kept"))
+    assert_equal(fs.stat!(join(root, "absent-target")), .Ok(.None))
+    child := join(path, "child")
+    assert_equal(options.open!(child).err(), .Some(FsError.NotADirectory(child)))
+    moved := join(root, "moved")
+    fs.rename!(path, moved).unwrap()
+    writer.write!([33]).unwrap()
+    assert_equal(fs.read_text!(moved), .Ok("k!pt"))
+    fs.remove_file!(moved).unwrap()
+    fs.write_text!(path, "replacement").unwrap()
+    writer.write!([63]).unwrap()
+    assert_equal(file.read_at!(0, 8), .Ok("k!?t".to_utf8()))
+    assert_equal(fs.read_text!(path), .Ok("replacement"))
+
+it("OpenOptions access and creation modes work on the host and both fake dialects"):
+    exercise!(temp_dir(), fn(root, part): root.join(part))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(root, join)

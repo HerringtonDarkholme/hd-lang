@@ -1,0 +1,4 @@
+run: hd run
+stdout: ok
+file: write/new
+no-file: read/forbidden

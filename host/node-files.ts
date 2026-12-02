@@ -11,6 +11,7 @@ const {
   chmodSync,
   closeSync,
   copyFileSync,
+  constants,
   existsSync,
   fstatSync,
   lstatSync,
@@ -137,6 +138,56 @@ export function validHost(host: string): boolean {
   const name =
     /^(?=.{1,253}$)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.?$/;
   return process.getBuiltinModule("node:net").isIP(host) !== 0 || name.test(host);
+}
+
+export interface FileOpenOptions {
+  read_access: boolean;
+  write_access: boolean;
+  append_access: boolean;
+  truncate_file: boolean;
+  create_file: boolean;
+  create_new_file: boolean;
+}
+
+// Rust OpenOptions::get_access_mode/get_creation_mode, before touching a path.
+export function openOptionsError(options: FileOpenOptions): string | null {
+  const writable = options.write_access || options.append_access;
+  if (!options.read_access && !writable) {
+    return "OpenOptions requires read, write or append access";
+  }
+  if (!writable && (options.create_file || options.create_new_file || options.truncate_file)) {
+    return "creating or truncating requires write or append access";
+  }
+  if (options.append_access && options.truncate_file && !options.create_new_file) {
+    return "append and truncate require create_new";
+  }
+  return null;
+}
+
+function openConfigured(path: string, options: FileOpenOptions): number {
+  const invalid = openOptionsError(options);
+  if (invalid !== null) {
+    throw new Error(invalid);
+  }
+  const writable = options.write_access || options.append_access;
+  let flags = constants.O_WRONLY;
+  if (options.read_access) {
+    flags = writable ? constants.O_RDWR : constants.O_RDONLY;
+  }
+  if (options.append_access) {
+    flags |= constants.O_APPEND;
+  }
+  if (options.create_new_file) {
+    flags |= constants.O_CREAT | constants.O_EXCL;
+  } else {
+    if (options.create_file) {
+      flags |= constants.O_CREAT;
+    }
+    if (options.truncate_file) {
+      flags |= constants.O_TRUNC;
+    }
+  }
+  return opening(path, () => openSync(path, flags));
 }
 
 // The `FsError` variant of a failed file operation's error code.
@@ -434,7 +485,7 @@ export const writeAll = (fd: number, bytes: Uint8Array): void => {
 export const fileOperations = {
   "hd:FsRead": {
     // A file opened for reading: its descriptor, which `File.dispose`
-    // closes (std-fs.open.dispose). A directory is `IsADirectory`, as its
+    // closes (std-fs.open.dispose-access). A directory is `IsADirectory`, as its
     // read would be.
     open: (path: string) => {
       const fd = opening(path, () => openSync(path, "r"));
@@ -491,6 +542,7 @@ export const fileOperations = {
     },
   },
   "hd:FsWrite": {
+    open_options: (path: string, options: FileOpenOptions) => Ok(openConfigured(path, options)),
     create_temp_dir: (prefix: string) => {
       if (
         prefix.includes("/") ||

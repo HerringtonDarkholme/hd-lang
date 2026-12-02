@@ -4,6 +4,10 @@
 
 ### Breaking
 
+- `std.fs.File` also implements `Write`. Disabled reads and writes report an
+  `IoError`; custom files must implement `Write` and `FsWrite` providers must
+  implement the counted `open_options!` method.
+
 - `std.fs.EntryKind.File` means a regular file. Add match arms for `Fifo`,
   `Socket`, `BlockDevice`, `CharDevice`, and `Other` when matching every kind.
 - Tar tree packing writes FIFO metadata as a zero-sized type-6 entry and
@@ -11,6 +15,9 @@
   Tar extraction keeps skipping special entries; it creates no pipes or devices.
 
 ### Added
+
+- `std.fs.OpenOptions` selects read, write, append, truncate, create, and exclusive
+  creation flags for a shared read/write `File`, through the `FsWrite` provider.
 
 - `std.fs.create_dir!` creates one directory without creating missing parents.
 - `std.fs.remove_file!` and `remove_dir!` provide strict file and empty-directory

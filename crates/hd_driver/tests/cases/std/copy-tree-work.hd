@@ -1,7 +1,17 @@
 # @dump: stdout
 # @build: wasmtime dev | wasmtime checked | wasmtime release
 # expected: exact work counts, byte-ordered depth-first traversal, and partial results after error/cancellation
-use std.fs.{CopyTreeError, Entry, FsError, FsRead, FsWrite, MemoryFs, copy_dir_all}
+use std.fs.{
+    CopyTreeError,
+    Entry,
+    File,
+    OpenOptions,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    copy_dir_all,
+}
 use std.path.Path
 use std.task.race
 use std.testing.{assert, assert_equal}
@@ -42,6 +52,8 @@ impl FsRead for Audited:
         self.files.read_link!(path)
 
 impl FsWrite for Audited:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        self.files.open_options!(path, options)
     fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
         self.work.directories += 1
         self.files.create_dir!(path)

@@ -1,0 +1,67 @@
+# fixture-test-layout: integration
+# test: every six-flag OpenOptions combination has Rust access/creation semantics
+# Spec std/fs File Opening Options: std-fs.options.access-required, std-fs.options.creation-access,
+# std-fs.options.append-truncate, std-fs.options.exclusive, std-fs.options.missing, std-fs.options.disabled.
+use std.fs
+use std.fs.{FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
+use std.io.{Read, ReadAt, Write}
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert, assert_equal, temp_dir}
+
+fn exercise!(root: Path, join: fn(Path, string) -> Path) -> void $ FsRead + FsWrite:
+    for mask in 0..64:
+        read := (mask & 1) != 0
+        write := (mask & 2) != 0
+        append := (mask & 4) != 0
+        truncate := (mask & 8) != 0
+        create := (mask & 16) != 0
+        create_new := (mask & 32) != 0
+        writable := write || append
+        valid := (
+            (read || writable)
+            && (writable || (!create && !create_new && !truncate))
+            && (!append || !truncate || create_new)
+        )
+        for exists in [false, true]:
+            path := join(root, "flags-$mask-$exists")
+            if exists:
+                fs.write_text!(path, "seed").unwrap()
+            options := OpenOptions::new()
+                .read(read)
+                .write(write)
+                .append(append)
+                .truncate(truncate)
+                .create(create)
+                .create_new(create_new)
+            opened := options.open!(path)
+            if !valid:
+                assert(opened.is_err(), reason="invalid mask $mask")
+                if exists:
+                    assert_equal(fs.read_text!(path), .Ok("seed"))
+                else:
+                    assert_equal(fs.stat!(path), .Ok(.None))
+            else if create_new && exists:
+                assert_equal(opened.err(), .Some(FsError.AlreadyExists(path)))
+                assert_equal(fs.read_text!(path), .Ok("seed"))
+            else if !exists && !create && !create_new:
+                assert_equal(opened.err(), .Some(FsError.NotFound(path)))
+            else:
+                using! file = opened.unwrap()
+                expected := if exists && !truncate: 4u64 else: 0u64
+                assert_equal(file.size!(), .Ok(expected), reason="size at mask $mask")
+                assert_equal(file.read!(0).is_ok(), read, reason="read at mask $mask")
+                assert_equal(file.read_at!(0, 0).is_ok(), read, reason="pread at mask $mask")
+                assert_equal(file.write!([]).is_ok(), writable, reason="write at mask $mask")
+                file.flush!().unwrap()
+
+it("all flag combinations work on the host and both fake dialects"):
+    exercise!(temp_dir(), fn(root, part): root.join(part))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(root, join)

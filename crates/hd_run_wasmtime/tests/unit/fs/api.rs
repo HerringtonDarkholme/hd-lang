@@ -7,6 +7,67 @@ mod tests {
     use std::time::Instant;
 
     #[test]
+    fn open_options_checks_each_requested_grant_before_creation_or_truncation() {
+        use hd_run_wasmtime::internals::fs::Sandbox;
+        use hd_run_wasmtime::internals::fs::api::{Start, start};
+        let dir = TempDir::new();
+        let path = dir.0.join("file");
+        fs::write(&path, b"preserve").unwrap();
+        let open = |read: bool, write: bool, truncate: bool, create: bool, grants: &Grants| {
+            let mut args = Enc::default();
+            args.str("file");
+            for flag in [read, write, false, truncate, create, false] {
+                args.leb(u64::from(flag));
+            }
+            start(
+                "FsWrite",
+                "open_options",
+                args.done(),
+                grants,
+                &Sandbox::default(),
+                None,
+                &dir.0,
+            )
+            .unwrap()
+        };
+        for denied in ["FsRead", "FsWrite"] {
+            let grants = Grants::with_limits([(denied.into(), Limit::Deny)]);
+            let Start::Ready(result) = open(true, true, true, true, &grants) else {
+                panic!("a refused open touched the file");
+            };
+            assert_eq!(result.done(), error("file", 2).done());
+            assert_eq!(fs::read(&path).unwrap(), b"preserve");
+            fs::remove_file(&path).unwrap();
+            assert!(matches!(
+                open(true, true, false, true, &grants),
+                Start::Ready(_)
+            ));
+            assert!(!path.exists());
+            fs::write(&path, b"preserve").unwrap();
+        }
+        for (read, write, denied) in [(true, false, "FsWrite"), (false, true, "FsRead")] {
+            let grants = Grants::with_limits([(denied.into(), Limit::Deny)]);
+            assert!(matches!(
+                open(read, write, false, false, &grants),
+                Start::Opened(Ok(_), _)
+            ));
+        }
+        // Both scopes cover the target; exercise either relative scope as narrower.
+        let scope = |path: &std::path::Path| {
+            Limit::Entries(vec![
+                hd_run::resolve_path(path).to_string_lossy().into_owned(),
+            ])
+        };
+        for (read, write) in [(scope(&dir.0), scope(&path)), (scope(&path), scope(&dir.0))] {
+            let grants = Grants::with_limits([("FsRead".into(), read), ("FsWrite".into(), write)]);
+            assert!(matches!(
+                open(true, true, false, false, &grants),
+                Start::Opened(Ok(_), _)
+            ));
+        }
+    }
+
+    #[test]
     fn temporary_directory_creation_is_atomic_and_unpublished_owners_clean_up() {
         use hd_run_wasmtime::internals::fs::Sandbox;
         use hd_run_wasmtime::internals::fs::api::{Start, start};
@@ -185,6 +246,7 @@ mod tests {
                         .unwrap(),
                 ),
                 payload: None,
+                options: None,
                 cwd: dir.0.clone(),
             })
         };
