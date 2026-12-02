@@ -1,7 +1,7 @@
 # @dump: diagnostics
-# expected: only the `Mul` and `Sub` pairs overlap. `Add[T] for Wrap[T]`
-# beside `Add for Wrap[T]` needs `T = Wrap[T]`, which no finite type
-# solves, so the occurs check keeps them apart (#2543).
+# Only the `Mul` and `Sub` pairs overlap. `Add[T] for Wrap[T]` beside
+# `Add for Wrap[T]` needs `T = Wrap[T]`, which no finite type solves, so
+# the occurs check keeps them apart (#2543).
 use std.ops.{Add, Mul, Sub}
 
 struct Wrap[T]:

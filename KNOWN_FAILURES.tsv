@@ -1,2 +1,1 @@
 path	issue	engine	reason
-std/simd/lane-wise/simd-a-scalar-right-operator-runs-its-own-body.hd	#2543		the operator rewrite turns an operator with a Simd left operand into a vector Prim without checking the right operand, so a scalar right operand reaches a vector instruction and the module fails to validate

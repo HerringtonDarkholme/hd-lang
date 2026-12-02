@@ -1,6 +1,6 @@
 # test: a user operator with a vector left and a scalar right runs its body
 # Spec lang/05-expressions.md: expr.op.desugar.
-# expect-stdout: [3, 3, 3, 3]
+# expect-stdout: [3.0, 3.0, 3.0, 3.0]
 # expect-stdout: [2.25, 2.25]
 # expect-stdout: [7, 7, 7, 7]
 use std.format.debug

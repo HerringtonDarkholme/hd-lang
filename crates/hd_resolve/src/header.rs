@@ -537,7 +537,51 @@ impl<'a> Universe<'a> {
                 }
                 _ => false,
             }
-        })
+        }) && self.finite([a, b], sub)
+    }
+
+    /// The occurs check (`trait.overlap.unify`: types are finite). `unify`
+    /// solves over rational trees, binding without looking inside; a
+    /// solution is finite exactly when no binding reachable from `roots`
+    /// leads back to itself. `Add[T] for Simd[T, N]` beside `Add for
+    /// Simd[T, N]` needs `T = Simd[T, N]`, so they do not unify. One
+    /// depth-first pass after decomposition, as in Huet's unification:
+    /// each distinct node that holds a parameter once.
+    fn finite(&self, roots: [Ty; 2], sub: &HashMap<(DefId, u16), Ty>) -> bool {
+        let pool = self.pool();
+        // `unify` binds only the two heads' parameters.
+        let bound = |owner, index| sub.get(&(owner, index)).copied();
+        // `false` while a node is on the current path, `true` once left.
+        let mut state = HashMap::<Ty, bool>::default();
+        let mut stack: Vec<(Ty, bool)> = roots.iter().map(|&t| (t, false)).collect();
+        let mut kids = Vec::new();
+        while let Some((t, left)) = stack.pop() {
+            if left {
+                state.insert(t, true);
+                continue;
+            }
+            match state.get(&t) {
+                Some(true) => continue,
+                Some(false) => return false,
+                None if !pool.has_param(t) => continue,
+                None => {}
+            }
+            crate::work::declaration_type_visit();
+            state.insert(t, false);
+            stack.push((t, true));
+            match pool.get(t) {
+                TyData::Param(p) => kids.extend(bound(p.owner, p.index)),
+                // A row parameter `unify` bound to a whole row, then the keys.
+                TyData::Row(r) => {
+                    let params = pool.row_data(r).params;
+                    kids.extend(params.iter().filter_map(|p| bound(p.owner, p.index)));
+                    pool.types().children(t, &mut kids);
+                }
+                _ => pool.types().children(t, &mut kids),
+            }
+            stack.extend(kids.drain(..).map(|n| (n, false)));
+        }
+        true
     }
 
     fn unify_list(
@@ -617,8 +661,9 @@ mod tests {
                     assert_eq!(sub.get(&(oa, 0)), Some(&Ty::I32));
                     assert_eq!(
                         work,
-                        depth + 2,
-                        "one comparison per shared pair, one resolved alias"
+                        2 * depth + 3,
+                        "one comparison per shared pair, one resolved alias, \
+                         and the occurs check enters each node holding a parameter once"
                     );
                     assert!(!universe.unify(types[1], types[2], oa, ob, &mut HashMap::default()));
                     let vars: Vec<_> = (0..depth)
@@ -638,12 +683,12 @@ mod tests {
                         universe.unify(vars[0], Ty::I32, oa, ob, &mut aliases)
                     });
                     assert!(matches);
-                    assert_eq!(work, depth);
+                    assert_eq!(work, depth + 1, "the chain, then one occurs visit");
                     assert!(aliases.values().all(|&t| t == Ty::I32));
                     let (_, work) = crate::work::count_declaration_type_visits(|| {
                         universe.unify(vars[0], Ty::I32, oa, ob, &mut aliases)
                     });
-                    assert_eq!(work, 1, "compressed alias lookup");
+                    assert_eq!(work, 2, "compressed alias lookup, one occurs visit");
                 }
                 for depth in [100, 1_000] {
                     let mut types = [param(0), Ty::I32];
@@ -664,7 +709,11 @@ mod tests {
                     });
                     assert!(matches);
                     assert_eq!(sub.get(&(oa, 0)), Some(&Ty::I32));
-                    assert_eq!(work, 2 * depth + 1, "one tuple and List pair per level");
+                    assert_eq!(
+                        work,
+                        2 * (2 * depth + 1),
+                        "one tuple and List pair per level, then each node once"
+                    );
                 }
                 let mut costs = Vec::new();
                 for width in [100, 1_000] {
@@ -746,5 +795,66 @@ mod tests {
             .expect("thread")
             .join()
             .expect("no stack overflow");
+    }
+
+    /// The occurs check: heads that unify only through an infinite type
+    /// do not overlap, whether the cycle is direct, nested, or built across
+    /// the target and the trait arguments; finite self-reference still
+    /// unifies, and a cycle under deep sharing costs one visit per node.
+    #[test]
+    fn head_unification_has_the_occurs_check() {
+        let pool = InternPool::new();
+        let paths = PathTable::new();
+        let syms = ShardedInterner::default();
+        let known = KnownItems::new(&paths);
+        let u = Universe::new(
+            Names {
+                pool: &pool,
+                paths: &paths,
+                syms: &syms,
+                known: &known,
+            },
+            std::iter::empty(),
+        );
+        let (oa, ob) = (DefId::from_raw(1), DefId::from_raw(2));
+        let param = |owner, index| pool.intern_ty(&TyData::Param(ParamRef { owner, index }));
+        let adt = |raw, args: &[Ty]| {
+            pool.intern_ty(&TyData::Adt(
+                AdtId::Declared(DefId::from_raw(raw)),
+                pool.list(args),
+            ))
+        };
+        let wrap = |t| adt(9, &[t]);
+        let simd = |t, n| adt(10, &[t, n]);
+        let (t, n, v, m) = (param(oa, 0), param(oa, 1), param(ob, 0), param(ob, 1));
+        let unify = |a, b| u.unify(a, b, oa, ob, &mut HashMap::default());
+        assert!(!unify(t, wrap(t)), "T = Wrap[T]");
+        assert!(!unify(wrap(wrap(t)), wrap(wrap(wrap(wrap(t))))));
+        let pair = |x, y| pool.product(pool.list(&[x, y]), None);
+        assert!(
+            !unify(pair(t, t), pair(v, wrap(wrap(v)))),
+            "T = V, then V = Wrap[Wrap[V]]"
+        );
+        assert!(unify(pair(t, t), pair(wrap(v), wrap(wrap(Ty::I32)))));
+        // `Add[T] for Simd[T, N]` beside `Add for Simd[V, M]`: the targets
+        // unify alone, and the trait arguments close the cycle.
+        let mut sub = HashMap::default();
+        assert!(u.unify(simd(t, n), simd(v, m), oa, ob, &mut sub));
+        let rhs = |x| pool.list(&[x]);
+        assert!(!u.unify_list(rhs(t), rhs(simd(v, m)), oa, ob, &mut sub));
+        // `Mul[T] for Wrap[T]` beside `Mul[Wrap[V]] for Wrap[Wrap[V]]`:
+        // self-referential heads that `T = Wrap[V]` solves.
+        let mut sub = HashMap::default();
+        assert!(u.unify(wrap(t), wrap(wrap(v)), oa, ob, &mut sub));
+        assert!(u.unify_list(rhs(t), rhs(wrap(v)), oa, ob, &mut sub));
+        for depth in [100_u64, 1_000] {
+            let (mut a, mut b) = (t, wrap(t));
+            for _ in 0..depth {
+                (a, b) = (pair(a, a), pair(b, b));
+            }
+            let (found, work) = crate::work::count_declaration_type_visits(|| unify(a, b));
+            assert!(!found);
+            assert!(work <= 2 * depth + 4, "depth {depth}: {work} visits");
+        }
     }
 }
