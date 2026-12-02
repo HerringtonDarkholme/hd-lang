@@ -330,15 +330,16 @@ fn float_keys(v: f64) -> (u64, u64):
 # little-endian words: a header of four `u32`s, the format version
 # (`draw_format`), the status (0 drawing, 1 discarded, 2 draw limit
 # exceeded, 3 invalid replay), the bytes of the entries, and their
-# capacity; then the entries, in 8-byte words. An integer node is three:
-# 1, plus 256 for a signed type; its key; its value's bits. A float node is
+# capacity; then the entries, in 8-byte words. An integer node is four:
+# 1, plus 256 for a signed type; its key; its value's bits; its range's
+# last key, so the engine proposes no key past it. A float node is
 # four: 2, plus 256 for `f32`; its two keys; its value's bits. A span start
 # is two: 3 and the label; a span stop one: 4, plus 256 when the case was
 # discarded inside it. Each entry is written before the length moves past
 # it, so a trap leaves a readable prefix. The bound counts the header, so
 # a case that draws more than it holds stops as `DrawLimitExceeded`.
 fn draw_format() -> u32:
-    1
+    2
 
 fn draw_bytes() -> usize:
     16384
@@ -472,7 +473,7 @@ impl Choices:
         base: u64,
         flip: u64,
     ) -> u64:
-        at := self.room(3)
+        at := self.room(4)
         if at == 0:
             return simplest
         self.draws = self.draws + 1
@@ -509,7 +510,8 @@ impl Choices:
         store_u64(at, if flip != 0: 257 else: 1)
         store_u64(at + 8, key)
         store_u64(at + 16, (base + offset) ^ flip)
-        self.wrote(3)
+        store_u64(at + 24, top)
+        self.wrote(4)
         offset
 
     # A fresh key from 0 to `top`, at most 2^(3 + size), so draws grow from
@@ -544,7 +546,7 @@ impl Choices:
     fn more(&mut self, count: usize, max: usize) -> bool:
         if count >= max || self.spent():
             return false
-        at := self.room(3)
+        at := self.room(4)
         if at == 0:
             return false
         self.draws = self.draws + 1
@@ -567,7 +569,8 @@ impl Choices:
         store_u64(at, 1)
         store_u64(at + 8, bit)
         store_u64(at + 16, bit)
-        self.wrote(3)
+        store_u64(at + 24, 1)
+        self.wrote(4)
         bit == 1
 
     # One float node of `range`, recorded as its two keys. A replayed pair

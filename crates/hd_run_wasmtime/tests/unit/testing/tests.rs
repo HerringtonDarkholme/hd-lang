@@ -525,10 +525,10 @@ fn record(state: &State, key: i64) {
 /// `record`, with `status` in the buffer's header.
 fn recorded(state: &State, key: i64, status: u32) {
     let mut bytes = Vec::new();
-    for word in [1u32, status, 24, 1024] {
+    for word in [2u32, status, 32, 1024] {
         bytes.extend(word.to_le_bytes());
     }
-    for word in [1i64, key, key] {
+    for word in [1i64, key, key, -1] {
         bytes.extend(word.to_le_bytes());
     }
     state.set_buffer(0);

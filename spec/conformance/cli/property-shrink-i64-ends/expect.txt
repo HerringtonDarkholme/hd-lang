@@ -39,7 +39,7 @@ stdout:     src/lib.hd:24 test "seed-3"
 stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:24 test "seed-3"
 stdout:     input: (1, -1)
-stdout:     shrink: attempts 16, improvements 2, cache hits 47, validation runs 2
+stdout:     shrink: attempts 56, improvements 49, cache hits 66, validation runs 2
 stdout:     repro: hd test src/lib.hd --filter "seed-3" --seed 3
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
