@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: release
+# @helpers: app/main/digits
+# A generator's draws are typed nodes that `Choices` writes to the case's
+# draw buffer, a continue bit before each element, with no host call per
+# draw (std-testing.choices.continue-bit, std-testing.runner.buffer).
+use std.meta.inline
+use std.testing.Choices
+
+@inline(.Never)
+pub fn digits(c: &mut Choices) -> List[i64]:
+    c.list(8, fn(inner: &mut Choices) -> i64: inner.int(0..=9))
