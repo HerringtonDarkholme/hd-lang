@@ -2311,10 +2311,14 @@ impl Ck<'_, '_> {
             self.err(Code::TypeMismatch, n, &msg);
             return Ok(self.b.emit(Tag::Poison, NONE, NONE, Ty::POISON, n.index()));
         }
-        // An operator on `std.simd` vectors is its lane-wise `Prim`
-        // (SIMD.md, "The Intrinsic Vocabulary"); `==` compares whole.
+        // An operator on two `std.simd` vectors, or a vector shifted by an
+        // integer count, is its lane-wise `Prim` (SIMD.md, "The Intrinsic
+        // Vocabulary"); `==` compares whole. Only std implements those
+        // forms; any other right operand runs the selected body.
         if tr != k.eq
             && let Some(v) = self.simd_vector(at)
+            && (self.simd_vector(ct).is_some()
+                || (matches!(prim, PrimOp::Shl | PrimOp::Shr) && self.integer_like(ct)))
         {
             return Ok(self.b.prim(prim as u32, &[a, c], v, n.index()));
         }

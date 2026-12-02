@@ -1,0 +1,39 @@
+# @dump: diagnostics
+# Only the `Mul` and `Sub` pairs overlap. `Add[T] for Wrap[T]` beside
+# `Add for Wrap[T]` needs `T = Wrap[T]`, which no finite type solves, so
+# the occurs check keeps them apart (#2543).
+use std.ops.{Add, Mul, Sub}
+
+struct Wrap[T]:
+    value: T
+
+impl[T] Add for Wrap[T]:
+    type Out = Wrap[T]
+    fn add(self, rhs: Wrap[T]) -> Wrap[T]:
+        self
+
+impl[T] Add[T] for Wrap[T]:
+    type Out = Wrap[T]
+    fn add(self, rhs: T) -> Wrap[T]:
+        self
+
+# Self-referential, but `T = Wrap[U]` solves it: a real overlap.
+impl[T] Mul[T] for Wrap[T]:
+    type Out = Wrap[T]
+    fn mul(self, rhs: T) -> Wrap[T]:
+        self
+
+impl[T] Mul[Wrap[T]] for Wrap[Wrap[T]]:
+    type Out = Wrap[Wrap[T]]
+    fn mul(self, rhs: Wrap[T]) -> Wrap[Wrap[T]]:
+        self
+
+impl[T] Sub[T] for Wrap[T]:
+    type Out = Wrap[T]
+    fn sub(self, rhs: T) -> Wrap[T]:
+        self
+
+impl Sub[i32] for Wrap[i32]:
+    type Out = Wrap[i32]
+    fn sub(self, rhs: i32) -> Wrap[i32]:
+        self

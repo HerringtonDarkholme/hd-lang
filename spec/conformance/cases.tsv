@@ -7779,6 +7779,7 @@ std/simd/floats/simd-float-min-and-max-are-minimum-and-maximum-number.hd	runtime
 std/simd/floats/simd-float-moves-keep-nan-bits.hd	runtime	accept	std/simd.md#r-std-simd.float.nan-bits
 std/simd/floats/simd-float-negation-flips-the-sign-bit.hd	runtime	accept	std/simd.md#r-std-simd.float.neg
 std/simd/floats/simd-float-reductions-never-pick-a-nan.hd	runtime	accept	std/simd.md#r-std-simd.float.reduce
+std/simd/lane-wise/simd-a-scalar-right-operator-runs-its-own-body.hd	runtime	accept	lang/05-expressions.md#r-expr.op.desugar
 std/simd/lane-wise/simd-arithmetic-wraps-in-every-build.hd	runtime	accept	std/simd.md#r-std-simd.arith.wrap
 std/simd/lane-wise/simd-bit-operators-act-per-lane.hd	runtime	accept	std/simd.md#r-std-simd.bits
 std/simd/lane-wise/simd-cast-truncates-or-extends-by-the-source.hd	runtime	accept	std/simd.md#r-std-simd.cast

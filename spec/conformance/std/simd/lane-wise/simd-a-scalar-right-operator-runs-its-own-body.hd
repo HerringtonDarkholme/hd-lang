@@ -1,0 +1,31 @@
+# test: a user operator with a vector left and a scalar right runs its body
+# Spec lang/05-expressions.md: expr.op.desugar.
+# expect-stdout: [3.0, 3.0, 3.0, 3.0]
+# expect-stdout: [2.25, 2.25]
+# expect-stdout: [7, 7, 7, 7]
+use std.format.debug
+use std.ops.{Add, Mul}
+use std.simd.{Lane, Simd}
+
+struct Scale:
+    by: f32
+
+struct Offset[T]:
+    by: T
+
+impl[N < const usize] Mul[Scale] for Simd[f32, N]:
+    type Out = Simd[f32, N]
+    fn mul(self, rhs: Scale) -> Simd[f32, N]:
+        self * Simd::[f32, N]::splat(rhs.by)
+
+impl[T < Lane, N < const usize] Add[Offset[T]] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn add(self, rhs: Offset[T]) -> Simd[T, N]:
+        self + Simd::[T, N]::splat(rhs.by)
+
+pub fn main() -> void $ Console:
+    v := Simd::[f32, 4]::splat(1.5)
+    println(debug(v * Scale { by: 2.0 }))
+    w := Simd::[f32, 2]::splat(1.5)
+    println(debug(w * w))
+    println(debug(Simd::[i32, 4]::splat(4) + Offset { by: 3 }))
