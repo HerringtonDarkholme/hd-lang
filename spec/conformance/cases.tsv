@@ -7828,6 +7828,10 @@ std/iter/range-stepping/range-step-zero-unbounded.hd	runtime	panic:explicit-pani
 std/iter/range-stepping/range-step-zero-empty.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.range-step.zero
 std/iter/range-stepping/range-step-zero-from-cursor.hd	runtime	panic:explicit-panic	std/iter.md#r-std-iter.range-step.zero
 std/text/string-methods/lazy-string-iterators.hd	runtime	accept	std/text.md#r-std-text.split-iterators.lazy
+std/simd/lane-wise/scalar-zero-divisor-panics.hd	runtime	panic:integer-division-by-zero	std/simd.md#r-std-simd.scalar.arithmetic
+std/simd/lane-wise/scalar-division-by-zero-lane-panics.hd	runtime	panic:integer-division-by-zero	std/simd.md#r-std-simd.scalar.broadcast
+std/simd/lane-wise/scalar-operators-all-lanes-and-shapes.hd	runtime	accept	std/simd.md#r-std-simd.scalar.bits
+std/simd/lane-wise/scalar-operators-preserve-lane-semantics.hd	runtime	accept	std/simd.md#r-std-simd.scalar.broadcast
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

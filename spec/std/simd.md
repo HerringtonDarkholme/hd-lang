@@ -94,6 +94,9 @@ operands alone.
 9. r[std-simd.select] `m.select(a, b)` is lane `i` of `a` where lane `i` of the mask `m` is true, else lane `i` of `b`.
 10. r[std-simd.eq] `==` on two vectors is true when every lane is equal; on two masks, when every lane is.
 11. r[std-simd.debug] A vector's `Debug` form is its lanes as a list prints them, `[1, 2, 3, 4]`; a mask's, its lanes as `bool`s.
+12. r[std-simd.scalar.arithmetic] `+`, `-`, `*` and `/` accept `Simd[T, N]` and its lane type `T` in either operand order.
+13. r[std-simd.scalar.bits] For `T < IntLane`, `&`, `|` and `^` accept `Simd[T, N]` and `T` in either operand order.
+14. r[std-simd.scalar.broadcast] These operations replace the scalar with `Simd::splat(scalar)`, preserve operand order, and use the corresponding vector operation's result and lane rules.
 
 ## Float Lanes
 

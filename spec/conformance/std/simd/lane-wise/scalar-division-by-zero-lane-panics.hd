@@ -1,0 +1,8 @@
+# test: a scalar numerator still checks every divisor lane
+# Spec std/simd.md: std-simd.scalar.arithmetic, std-simd.scalar.broadcast.
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    divisor := Simd::[i32, 4]::from_list([2, 2, 0, 2])
+    result := 8i32 / divisor # panic: integer-division-by-zero
+    println(result.lane(0))

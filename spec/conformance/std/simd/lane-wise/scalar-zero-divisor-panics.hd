@@ -1,0 +1,7 @@
+# test: division by a zero scalar preserves the vector integer panic
+# Spec std/simd.md: std-simd.scalar.arithmetic, std-simd.scalar.broadcast.
+use std.simd.Simd
+
+pub fn main() -> void $ Console:
+    result := Simd::[i32, 4]::splat(8) / 0i32 # panic: integer-division-by-zero
+    println(result.lane(0))
