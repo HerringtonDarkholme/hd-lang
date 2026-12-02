@@ -46,9 +46,10 @@ pub struct Entry:
     pub mode: u32? = .None
     pub name: string
     pub changed: Timestamp? = .None
+    pub file_id: FileId? = .None
 ```
 
-1. r[std-fs.types.changed-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
+1. r[std-fs.types.identified-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
 2. r[std-fs.error.one-enum] Every method of `FsRead` and `FsWrite` reports its failure as an `FsError`.
 3. r[std-fs.error.other] `Other` holds a failure that no other variant names, with the host's message, or the message of a std call such as an invalid [glob](#walking-and-globbing) pattern.
 4. r[std-fs.error.traits] `FsError`, `EntryKind`, and `Entry` implement `Eq`, and `FsError` implements `Display`.
@@ -68,6 +69,15 @@ pub struct Entry:
 18. r[std-fs.entry.changed.precision] An available change time has at least millisecond precision.
 19. r[std-fs.entry.changed.unknown] A provider returns `.None` when the change time is unavailable or cannot be represented as a `Timestamp`.
 20. r[std-fs.entry.changed.windows-none] Both native and Node Windows providers return `.None` for `changed`.
+21. r[std-fs.file-id.decl] `std.fs` declares `FileId`, a value with private fields, implementing `Eq`, `Hash`, `Debug`, and `Deserialize`.
+22. r[std-fs.entry.file-id] `Entry.file_id: FileId?` identifies the entry when available, defaulting to `.None`.
+23. r[std-fs.file-id.unix] Native Unix providers identify entries by their device and inode numbers.
+24. r[std-fs.file-id.windows] Native Windows providers use the volume serial and file index when available, otherwise `.None`.
+25. r[std-fs.file-id.node] Node providers use their stat metadata's device and inode numbers.
+26. r[std-fs.file-id.unavailable] A provider returns `.None` when it cannot report an entry's identity.
+27. r[std-fs.file-id.symlink] `lstat!` identifies a symlink itself; `stat!` identifies the entry reached by following it.
+28. r[std-fs.file-id.debug] Diagnostic `Debug` text uses `FileId(<volume>:<index>)`, with no stable format guarantee.
+29. r[std-fs.file-id.deserialize] Deserialization reads two `u64` components named `volume` and `index`, representing device/inode or Windows volume serial/file index.
 
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a
@@ -113,11 +123,12 @@ pub trait FsWrite:
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-1. r[std-fs.write.temporary-decl] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
+1. r[std-fs.write.hard-link-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
 4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
@@ -130,6 +141,15 @@ pub trait FsWrite:
 11. r[std-fs.write.mut-ref.reference-values] Each `FsWrite` method takes `&mut self`, so `FsWrite` is a mutable requirement trait and `$.use(FsWrite)` is a `&mut dyn FsWrite`, by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Each `FsRead` method takes `self`, so `FsRead` is a readonly one, and a reference installed as its provider reads the place it refers to, by [`req.ref.share.counted-values`](../lang/11-requirements-and-suspension.md#r-req.ref.share.counted-values).
 12. r[std-fs.write.destination-parent] For `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create!`, `copy!`, and `rename!`, a missing destination parent returns `NotFound` containing the supplied destination path.
 13. r[std-fs.cancel.write] Cancelling the suspension of `write_bytes!`, `write_text!`, `append_text!`, or `append_bytes!` may leave a partial file at `path`.
+14. r[std-fs.write.hard-link] `hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite` creates another name for the original entry.
+15. r[std-fs.write.hard-link.shared] Hard links share identity, stored content, permissions, and modification time.
+16. r[std-fs.write.hard-link.existing] An existing destination is not replaced and returns `AlreadyExists`.
+17. r[std-fs.write.hard-link.grant] The `FsWrite` grant must cover both paths.
+18. r[std-fs.write.hard-link.symlink] Following a symbolic-link original is platform-specific, as Rust's `std::fs::hard_link`; platforms permitting a link to the symlink itself use that behavior.
+
+> **Why.** An identity supports one hash lookup per entry, without comparing
+> paths or hashing file contents. Hard links refer to shared filesystem objects;
+> separate copies remain independent.
 
 ## Temporary Directories
 
@@ -559,6 +579,12 @@ tests:
 25. r[std-fs.memory.windows-separators] Windows keys accept both separators, except inside verbatim paths, where only backslash separates components.
 26. r[std-fs.memory.windows-literals] Literal slashes, percent text, and verbatim dots remain distinct names and appear without internal encoding in returned paths.
 27. r[std-fs.memory.windows-roots] Removing the prefix-free relative or rooted tree leaves entries belonging to Windows drive and UNC prefixes untouched.
+28. r[std-fs.memory.file-id] Each stored file has a synthetic identity, distinct from independent files even when their content is identical.
+29. r[std-fs.memory.hard-link] `MemoryFs.hard_link!` adds a name for the same stored file, preserving its identity.
+30. r[std-fs.memory.hard-link.write] Writes, appends, permission changes, and scripted modification times through either name affect the shared stored file.
+31. r[std-fs.memory.hard-link.remove] Removing one name leaves other hard links intact; removing and recreating a file gives it a new identity.
+32. r[std-fs.memory.hard-link.rename] Renaming between two names of the same stored file succeeds without removing either name.
+33. r[std-fs.memory.hard-link.symlink] A hard link to a `MemoryFs` symlink shares its identity and stored target text without following the final symlink.
 
 > **Why.** An explicit fake dialect keeps tests independent of the host;
 > prefix parsing is shared with the pure Windows path implementation.

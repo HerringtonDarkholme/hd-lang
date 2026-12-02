@@ -54,6 +54,7 @@ std/rt.cycle/opaque#0
 std/path_windows_internal/prefix#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
+std/fs/impl MemoryFs.allocate_id#0
 std/fs/impl MemoryFs.file_at#0
 std/path/impl Display for Path.to_string#0
 std/format/impl Display for string.write#0
@@ -64,6 +65,9 @@ std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
+std/fs/StoredFile.modified#0
+std/fs/impl MemoryFs.with_dialect#0
+std/rt.hash/hash_integer#0
 std/fs/impl MemoryFs.write_error#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.memory/impl[T < ?Copy] Buffer[T].capacity#0 [u8]
@@ -171,15 +175,17 @@ rt:panic#10
 rt:panic#11
 rt:panic#12
 rt:panic#13
+rt:panic#14
 rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-2#0
-rt:new/class-2#1
-rt:new/class-4
+rt:new/class-2
+rt:new/class-3
+rt:new/class-5
 rt:alloc_class/2
-rt:alloc_class/4
+rt:alloc_class/3
+rt:alloc_class/5
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -207,17 +213,23 @@ rt:map_table#0
 rt:map_table#1
 rt:map_table#2
 rt:map_table#3
+rt:map_table#4
 rt:drop_entries#0
 rt:drop_entries#1
 rt:drop_entries#2
 rt:drop_entries#3
-rt:map_hash
-rt:map_find
+rt:drop_entries#4
+rt:map_hash#0
+rt:map_hash#1
+rt:map_find#0
+rt:map_find#1
 rt:map_lookup#0
 rt:map_lookup#1
 rt:map_lookup#2
-rt:map_put
-rt:map_grow
+rt:map_put#0
+rt:map_put#1
+rt:map_grow#0
+rt:map_grow#1
 rt:map_unique#0
 rt:map_unique#1
 rt:dyn_slot#0
@@ -300,11 +312,16 @@ std/rt.cycle/opaque#0
 std/path_windows_internal/prefix#0
 std/rt.cycle/sweep#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#0
+std/fs/impl MemoryFs.allocate_id#0
+std/fs/impl MemoryFs.file_at#0
 std/rt.hash/hash_string#0
 std/rt.alloc/free#0
 std/rt.alloc/reclaim#0
 std/rt.alloc/claim#0
 std/text/searcher#0
+std/fs/StoredFile.modified#0
+std/fs/impl MemoryFs.with_dialect#0
+std/rt.hash/hash_integer#0
 std/fs/impl MemoryFs.write_error#0
 std/rt.entry/host_provider#0 [Console]
 std/rt.alloc/retain_known#0
@@ -408,15 +425,17 @@ rt:panic#8
 rt:panic#9
 rt:panic#10
 rt:panic#11
+rt:panic#12
 rt:panic_str
 rt:panic_with
 rt:to_buf
 rt:new
-rt:new/class-2#0
-rt:new/class-2#1
-rt:new/class-4
+rt:new/class-2
+rt:new/class-3
+rt:new/class-5
 rt:alloc_class/2
-rt:alloc_class/4
+rt:alloc_class/3
+rt:alloc_class/5
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -445,17 +464,23 @@ rt:map_table#0
 rt:map_table#1
 rt:map_table#2
 rt:map_table#3
+rt:map_table#4
 rt:drop_entries#0
 rt:drop_entries#1
 rt:drop_entries#2
 rt:drop_entries#3
-rt:map_hash
-rt:map_find
+rt:drop_entries#4
+rt:map_hash#0
+rt:map_hash#1
+rt:map_find#0
+rt:map_find#1
 rt:map_lookup#0
 rt:map_lookup#1
 rt:map_lookup#2
-rt:map_put
-rt:map_grow
+rt:map_put#0
+rt:map_put#1
+rt:map_grow#0
+rt:map_grow#1
 rt:map_unique#0
 rt:map_unique#1
 rt:dyn_slot#0

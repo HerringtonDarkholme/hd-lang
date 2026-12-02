@@ -73,6 +73,8 @@ impl FsWrite for Audited:
         self.files.append_bytes!(path, bytes)
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
         self.files.symlink!(target, link)
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+        self.files.hard_link!(original, link)
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
         self.files.set_permissions!(path, mode)
 

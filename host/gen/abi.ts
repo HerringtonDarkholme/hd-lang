@@ -160,6 +160,10 @@ export const EntryKind = variants({
 export const Timestamp = data({
   millis: signed64,
 });
+export const FileId = data({
+  volume: unsigned64,
+  index: unsigned64,
+});
 export const Entry = data({
   path: Path,
   kind: EntryKind,
@@ -168,6 +172,7 @@ export const Entry = data({
   mode: option(unsigned),
   name: str,
   changed: option(Timestamp),
+  file_id: option(FileId),
 });
 export const File = handle;
 export const FileWriter = handle;
@@ -497,6 +502,12 @@ export const METHODS = {
       result: result(unit, FsError),
     },
     symlink: {
+      wait: "may",
+      resource: "path",
+      params: [Path, Path],
+      result: result(unit, FsError),
+    },
+    hard_link: {
       wait: "may",
       resource: "path",
       params: [Path, Path],

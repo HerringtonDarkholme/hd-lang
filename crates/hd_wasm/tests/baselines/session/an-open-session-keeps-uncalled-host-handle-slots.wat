@@ -116,7 +116,7 @@
             i32.const 0
             local.set $t5
             global.get $session_data
-            i32.const 160
+            i32.const 264
             i32.add
             i32.const 12
             local.set $t5

@@ -3,6 +3,8 @@
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
 use std.contract.require
+use std.encoding.Deserialize
+use std.format.DebugWriter
 use std.io.{IoError, Read, ReadAt, Write}
 use std.ops.AsyncDisposable
 use std.path.{Dialect, Path}
@@ -13,7 +15,7 @@ use std.rt
 use std.time.Timestamp
 
 ## Every file system operation reports one of these errors: `NotFound`, `PermissionDenied`, `AlreadyExists`, `NotADirectory`, `IsADirectory`, `InvalidUtf8`, or `Other`.
-## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
+## See [std-fs.types.identified-entry-metadata](../../spec/std/fs.md#r-std-fs.types.identified-entry-metadata).
 @error
 @derive(Debug, Eq)
 pub enum FsError:
@@ -35,22 +37,35 @@ pub enum FsError:
     Other(message: string)
 
 ## Whether a file system entry is a file, a directory, or a symlink.
-## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
+## See [std-fs.types.identified-entry-metadata](../../spec/std/fs.md#r-std-fs.types.identified-entry-metadata).
 @derive(Debug, Eq)
 pub enum EntryKind:
     File
     Directory
     Symlink
 
+## An opaque filesystem identity for equality and hashing, when a provider can report one.
+## See [std-fs.file-id.decl](../../spec/std/fs.md#r-std-fs.file-id.decl).
+@derive(Eq, Hash, Deserialize)
+pub struct FileId:
+    volume: u64
+    index: u64
+
+# Keep handwritten Debug: identity components are private; this is diagnostic
+# text only, without a stable formatting contract.
+impl Debug for FileId:
+    fn debug(&self, out: *mut DebugWriter) -> void:
+        out.write("FileId(${self.volume}:${self.index})")
+
 ## The value that describes one file system entry.
-## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
+## See [std-fs.types.identified-entry-metadata](../../spec/std/fs.md#r-std-fs.types.identified-entry-metadata).
 @derive(Debug, Eq)
 pub struct Entry:
     ## The entry's path.
-    ## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
+    ## See [std-fs.types.identified-entry-metadata](../../spec/std/fs.md#r-std-fs.types.identified-entry-metadata).
     pub path: Path
     ## The entry's kind.
-    ## See [std-fs.types.changed-entry-metadata](../../spec/std/fs.md#r-std-fs.types.changed-entry-metadata).
+    ## See [std-fs.types.identified-entry-metadata](../../spec/std/fs.md#r-std-fs.types.identified-entry-metadata).
     pub kind: EntryKind
     ## The file's length in bytes.
     ## See [std-fs.entry.size](../../spec/std/fs.md#r-std-fs.entry.size).
@@ -67,6 +82,9 @@ pub struct Entry:
     ## The metadata-change time, never the creation or birth time; absent when unavailable.
     ## See [std-fs.entry.changed](../../spec/std/fs.md#r-std-fs.entry.changed).
     pub changed: Timestamp? = .None
+    ## The identity of this entry, absent when its provider cannot report one.
+    ## See [std-fs.entry.file-id](../../spec/std/fs.md#r-std-fs.entry.file-id).
+    pub file_id: FileId? = .None
 
 ## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).
@@ -146,8 +164,8 @@ impl File for MemoryFile
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
 
-## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `set_permissions!`, and `create!`.
-## See [std-fs.write.temporary-decl](../../spec/std/fs.md#r-std-fs.write.temporary-decl).
+## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
+## See [std-fs.write.hard-link-methods](../../spec/std/fs.md#r-std-fs.write.hard-link-methods).
 pub trait FsWrite:
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
@@ -160,6 +178,7 @@ pub trait FsWrite:
     fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]
     fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
 
     # A provider with no handles of its own, `MemoryFs` among them, empties
@@ -465,6 +484,12 @@ pub fn symlink!(target: Path, link: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.symlink!(target, link)
 
+## Creates another filesystem name for `original`, sharing its identity and stored content.
+## See [std-fs.write.hard-link](../../spec/std/fs.md#r-std-fs.write.hard-link).
+pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite:
+    files := $.use(FsWrite)
+    files.hard_link!(original, link)
+
 ## Sets the permission bits of the entry at `path`, following symlinks, as `chmod` does; `mode` holds permission bits only.
 ## See [std-fs.write.set-permissions](../../spec/std/fs.md#r-std-fs.write.set-permissions).
 pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite:
@@ -689,12 +714,27 @@ fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
 # (r-std-fs.memory.dialect-directories); `.` is the root (r-std-fs.memory.dialect-root-directories).
 # A symlink is a key in `links` naming its target's text
 # (r-std-fs.memory.links); with no links, every lookup is the plain key.
+# Names index value records by their provider-local inode number.
+# The record keeps its complete public identity, including its original namespace.
+# Both maps are values, so a MemoryFs copy owns its snapshot while aliases
+# within either snapshot resolve to one record.
+@derive(Debug)
+struct StoredFile:
+    bytes: List[u8]
+    file_id: FileId
+    names: usize = 1
+    modified: Timestamp? = .None
+    mode: u32 = 0o644
+
 ## The deterministic `FsRead` and `FsWrite` provider: a file system in memory for unit tests.
 ## See [std-fs.memory.decl](../../spec/std/fs.md#r-std-fs.memory.decl).
 @derive(Debug)
 pub struct MemoryFs:
     dialect: Dialect
-    files: Map[string, List[u8]]
+    files: Map[string, u64]
+    records: Map[u64, StoredFile]
+    ids: Map[string, FileId]
+    next_id: u64 = 1
     modified: Map[string, Timestamp]
     dirs: List[string]
     links: Map[string, string]
@@ -764,7 +804,25 @@ impl MemoryFs:
     ## See [std-fs.memory.with-dialect](../../spec/std/fs.md#r-std-fs.memory.with-dialect).
     pub fn with_dialect(dialect: Dialect) -> *mut MemoryFs:
         # Boxed because providers and the test share the returned filesystem.
-        box(MemoryFs { dialect: dialect, files: {}, dirs: [], modified: {}, links: {}, modes: {} })
+        box(
+            MemoryFs {
+                dialect: dialect,
+                files: {},
+                records: {},
+                ids: {},
+                dirs: [],
+                modified: {},
+                links: {},
+                modes: {},
+            },
+        )
+
+    # Cost: O(1), no scan over other entries. The provider address namespaces
+    # synthetic IDs; an Entry keeps only the scalar identity, not the provider.
+    fn allocate_id(&mut self) -> FileId:
+        inode := self.next_id
+        self.next_id += 1
+        FileId { volume: u64(rt.address_of(self)), index: inode }
 
     # Keys keep the existing slash-separated flat index. Windows prefixes are
     # one escaped component; verbatim slashes/dots stay literal components.
@@ -824,7 +882,9 @@ impl MemoryFs:
         key := self.resolve(path, true)?
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
-        self.modified[key] = time
+        match self.files.get(key):
+            .Some(id) => self.records[id].modified = .Some(time)
+            .None => self.modified[key] = time
         .Ok(())
 
     # The key `path` names once each symlink on the way is followed, the
@@ -876,16 +936,18 @@ impl MemoryFs:
 
     # The `Entry` of the file or directory at the resolved `key`, shown as `path`.
     fn entry_at(&self, key: string, path: Path) -> Entry?:
-        match self.file_at(key):
-            .Some(bytes) =>
+        match self.files.get(key):
+            .Some(id) =>
+                file := self.records[id]
                 .Some(
                     Entry {
                         path: path,
                         name: self.name(path),
                         kind: EntryKind.File,
-                        size: u64(bytes.len()),
-                        modified: self.modified.get(key),
-                        mode: .Some(self.modes.get(key).unwrap_or(0o644)),
+                        size: u64(file.bytes.len()),
+                        modified: file.modified,
+                        mode: .Some(file.mode),
+                        file_id: .Some(file.file_id),
                     },
                 )
             .None =>
@@ -898,6 +960,7 @@ impl MemoryFs:
                             size: 0,
                             modified: self.modified.get(key),
                             mode: .Some(self.modes.get(key).unwrap_or(0o755)),
+                            file_id: self.ids.get(key),
                         },
                     )
                 else:
@@ -911,6 +974,13 @@ impl MemoryFs:
             .Some(found) => self.modes[target] = found
             .None => pass
 
+    fn move_id(&mut self, source: string, target: string) -> void:
+        id := self.ids.remove(source)
+        _ := self.ids.remove(target)
+        match id:
+            .Some(id) => self.ids[target] = id
+            .None => pass
+
     fn move_modified(&mut self, source: string, target: string) -> void:
         time := self.modified.remove(source)
         _ := self.modified.remove(target)
@@ -919,7 +989,22 @@ impl MemoryFs:
             .None => pass
 
     fn file_at(&self, key: string) -> List[u8]?:
-        self.files.get(key)
+        match self.files.get(key):
+            .Some(id) => .Some(self.records[id].bytes)
+            .None => .None
+
+    # Cost: expected O(1) map work per name removed. The last name frees
+    # its record without scanning aliases or retaining orphan records.
+    fn release_record(&mut self, id: u64) -> void:
+        if self.records[id].names == 1:
+            _ := self.records.remove(id)
+        else:
+            self.records[id].names -= 1
+
+    fn forget_file(&mut self, key: string) -> void:
+        match self.files.remove(key):
+            .Some(id) => self.release_record(id)
+            .None => pass
 
     # Only explicitly made directories and normalized roots exist.
     fn dir_at(&self, key: string) -> bool:
@@ -1046,6 +1131,7 @@ impl FsRead for MemoryFs:
                             kind: EntryKind.Symlink,
                             size: u64(target.to_utf8().len()),
                             mode: .Some(0o777),
+                            file_id: self.ids.get(key),
                         },
                     ),
                 )
@@ -1104,6 +1190,7 @@ impl FsWrite for MemoryFs:
         key := self.resolve(path, false)?
         if self.links.contains_key(key):
             _ := self.links.remove(key)
+            _ := self.ids.remove(key)
             return .Ok(())
         if self.file_at(key).is_some():
             return .Err(.NotADirectory(path))
@@ -1112,11 +1199,18 @@ impl FsWrite for MemoryFs:
         prefix := if key.ends_with("/"): key else: key + "/"
         # The existing flat fake stores entries by complete path. Deleting a
         # tree filters each map/list once, O(all virtual entries), without recursion.
-        let mut files: Map[string, List[u8]] = {}
-        for (name, bytes) in self.files:
-            if !self.in_tree(name, &key, &prefix):
-                files[*name] = *bytes
+        let mut files: Map[string, u64] = {}
+        for (name, id) in self.files:
+            if self.in_tree(name, &key, &prefix):
+                self.release_record(*id)
+            else:
+                files[*name] = *id
         self.files = files
+        let mut ids: Map[string, FileId] = {}
+        for (name, id) in self.ids:
+            if !self.in_tree(name, &key, &prefix):
+                ids[*name] = *id
+        self.ids = ids
         let mut modified: Map[string, Timestamp] = {}
         for (name, stamp) in self.modified:
             if !self.in_tree(name, &key, &prefix):
@@ -1150,8 +1244,14 @@ impl FsWrite for MemoryFs:
         match self.write_error(key, path):
             .Some(error) => return .Err(error)
             .None => pass
-        self.files[key] = bytes
-        _ := self.modified.remove(key)
+        match self.files.get(key):
+            .Some(id) =>
+                self.records[id].bytes = bytes
+                self.records[id].modified = .None
+            .None =>
+                id := self.allocate_id()
+                self.records[id.index] = StoredFile { bytes, file_id: id }
+                self.files[key] = id.index
         .Ok(())
 
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
@@ -1165,14 +1265,15 @@ impl FsWrite for MemoryFs:
         match self.write_error(key, path):
             .Some(error) => return .Err(error)
             .None => pass
-        # Take the stored value before extending it, so an unshared buffer
-        # can grow in place. Existing read/copy snapshots still force COW.
-        let mut joined: List[u8] = match self.files.remove(key):
-            .Some(old) => old
-            .None => []
-        joined.extend(bytes)
-        self.files[key] = joined
-        _ := self.modified.remove(key)
+        id := match self.files.get(key):
+            .Some(id) => id
+            .None =>
+                made := self.allocate_id()
+                self.records[made.index] = StoredFile { bytes: [], file_id: made }
+                self.files[key] = made.index
+                made.index
+        self.records[id].bytes.extend(bytes)
+        self.records[id].modified = .None
         .Ok(())
 
     # Stores the link's target text as given; nothing at `target` is
@@ -1187,6 +1288,31 @@ impl FsWrite for MemoryFs:
             .Some(error) => return .Err(error)
             .None => pass
         self.links[key] = "${target}"
+        id := self.allocate_id()
+        self.ids[key] = id
+        .Ok(())
+
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+        source := self.resolve(original, false)?
+        target := self.resolve(link, false)?
+        if self.file_at(source).is_none() && !self.links.contains_key(source):
+            if self.dir_at(source):
+                return .Err(.PermissionDenied(original))
+            return .Err(.NotFound(original))
+        if self.file_at(target).is_some() || self.dir_at(target) || self.links.contains_key(target):
+            return .Err(.AlreadyExists(link))
+        if self.file_above(target):
+            return .Err(.NotADirectory(link))
+        match self.missing_parent(target, link):
+            .Some(error) => return .Err(error)
+            .None => pass
+        match self.files.get(source):
+            .Some(id) =>
+                self.records[id].names += 1
+                self.files[target] = id
+            .None =>
+                self.links[target] = self.links[source]
+                self.ids[target] = self.ids[source]
         .Ok(())
 
     # Follows symlinks, as `chmod` does; the bits are kept as given
@@ -1195,7 +1321,9 @@ impl FsWrite for MemoryFs:
         key := self.resolve(path, true)?
         if self.file_at(key).is_none() && !self.dir_at(key):
             return .Err(FsError.NotFound(path=path))
-        self.modes[key] = mode
+        match self.files.get(key):
+            .Some(id) => self.records[id].mode = mode
+            .None => self.modes[key] = mode
         .Ok(())
 
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
@@ -1214,6 +1342,8 @@ impl FsWrite for MemoryFs:
             level = if index == 0: parts[0] else: "${level}/${parts[index]}"
             if level != "" && !self.dir_at(level):
                 self.dirs.push(level)
+                id := self.allocate_id()
+                self.ids[level] = id
             index = index + 1
         .Ok(())
 
@@ -1222,10 +1352,11 @@ impl FsWrite for MemoryFs:
         key := self.resolve(path, false)?
         if self.links.contains_key(key):
             _ := self.links.remove(key)
+            _ := self.ids.remove(key)
             return .Ok(())
         match self.file_at(key):
             .Some(_) =>
-                _ := self.files.remove(key)
+                self.forget_file(key)
                 _ := self.modified.remove(key)
                 _ := self.modes.remove(key)
                 return .Ok(())
@@ -1241,6 +1372,7 @@ impl FsWrite for MemoryFs:
         self.dirs = kept
         _ := self.modified.remove(key)
         _ := self.modes.remove(key)
+        _ := self.ids.remove(key)
         .Ok(())
 
     # Moves the file, link or directory at `from`, with every key under it
@@ -1250,25 +1382,35 @@ impl FsWrite for MemoryFs:
         target := self.resolve(to, false)?
         match self.links.get(source):
             .Some(points) =>
+                id := self.ids.get(source)
+                if id.is_some() && id == self.ids.get(target):
+                    return .Ok(())
                 match self.write_error(target, to):
                     .Some(error) => return .Err(error)
                     .None => pass
                 _ := self.links.remove(source)
-                _ := self.files.remove(target)
+                self.forget_file(target)
                 self.links[target] = points
+                self.move_id(source, target)
+                self.move_modified(source, target)
+                self.move_mode(source, target)
                 return .Ok(())
             .None => pass
         if !self.dir_at(source):
-            match self.file_at(source):
-                .Some(bytes) =>
+            match self.files.get(source):
+                .Some(id) =>
+                    if self.files.get(target) == .Some(id):
+                        return .Ok(())
                     match self.write_error(target, to):
                         .Some(error) => return .Err(error)
                         .None => pass
                     _ := self.files.remove(source)
+                    self.forget_file(target)
                     _ := self.links.remove(target)
-                    self.files[target] = bytes
-                    self.move_modified(source, target)
-                    self.move_mode(source, target)
+                    self.files[target] = id
+                    _ := self.modified.remove(target)
+                    _ := self.modes.remove(target)
+                    _ := self.ids.remove(target)
                     return .Ok(())
                 .None => return .Err(FsError.NotFound(path=from))
         match self.file_at(target):
@@ -1280,6 +1422,13 @@ impl FsWrite for MemoryFs:
             .Some(error) => return .Err(error)
             .None => pass
         under := "${source}/"
+        let mut identities: List[(string, FileId)] = []
+        for (stored, id) in self.ids:
+            if stored == source || stored.starts_with(under):
+                identities.push((*stored, *id))
+        for (stored, _) in identities:
+            _ := self.ids.remove(stored)
+        _ := self.ids.remove(target)
         let mut times: List[(string, Timestamp)] = []
         for (stored, time) in self.modified:
             if stored == source || stored.starts_with(under):
@@ -1287,14 +1436,18 @@ impl FsWrite for MemoryFs:
         for (stored, _) in times:
             _ := self.modified.remove(stored)
         _ := self.modified.remove(target)
-        let mut moved: List[(string, List[u8])] = []
+        let mut moved: List[(string, u64)] = []
         for (stored, bytes) in self.files:
             if stored.starts_with(under):
                 moved.push((*stored, *bytes))
-        for (stored, bytes) in moved:
+        # Remove all source names before inserting destinations so overlap
+        # never discards a source record that still has a name to move.
+        for (stored, _) in moved:
             _ := self.files.remove(stored)
+        for (stored, id) in moved:
             destination := "${target}${stored.slice(source.len(), stored.len())}"
-            self.files[destination] = bytes
+            self.forget_file(destination)
+            self.files[destination] = id
             _ := self.modified.remove(destination)
         if !self.modes.is_empty():
             let mut moved_modes: List[(string, u32)] = []
@@ -1322,6 +1475,8 @@ impl FsWrite for MemoryFs:
             else:
                 renamed.push(made)
         self.dirs = renamed
+        for (stored, id) in identities:
+            self.ids["${target}${stored.slice(source.len(), stored.len())}"] = id
         for (stored, time) in times:
             self.modified["${target}${stored.slice(source.len(), stored.len())}"] = time
         .Ok(())
