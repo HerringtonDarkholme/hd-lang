@@ -523,7 +523,7 @@ fn site_number(text: string) -> u32:
 
 # What `Location::caller()` is, given the record.
 fn site_location(record: string) -> Location:
-    fields := record.split("\u{1f}")
+    fields := record.split("\u{1f}").collect::[List[string]]()
     Location {
         file: fields[3],
         line: site_number(fields[1]),
@@ -533,7 +533,7 @@ fn site_location(record: string) -> Location:
 
 # What `Location::caller_args()` is, given the record.
 fn site_args(record: string) -> List[CallArg]:
-    fields := record.split("\u{1f}")
+    fields := record.split("\u{1f}").collect::[List[string]]()
     file := fields[3]
     root := fields[0] == "1"
     let mut args: List[CallArg] = []
@@ -563,7 +563,7 @@ fn site_args(record: string) -> List[CallArg]:
 # (spec/lang/10-modules.md#r-module.dbg.value.function). `debug_texts` calls
 # it for each element of a function type. Cost: one split of the record.
 fn site_function_text(record: string, at: usize, text: string) -> string:
-    fields := record.split("\u{1f}")
+    fields := record.split("\u{1f}").collect::[List[string]]()
     field := 4 + at * 7 + 6
     if field >= fields.len() || fields[field] == "" || !text.starts_with("<fn"):
         return text

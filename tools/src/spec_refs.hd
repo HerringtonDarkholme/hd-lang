@@ -198,9 +198,9 @@ pub fn parse_history(text: string, patterns: &Patterns) -> History:
     let mut result = History {}
     # cost: one pass over the selected chapter diff; sets are per commit.
     # Newest-first insertion retains the original latest-removal semantics.
-    commits := text.split("\0")
+    commits := [for split_piece in text.split("\0") => split_piece]
     for commit in commits.slice(1, commits.len()):
-        lines := commit.split("\n")
+        lines := [for split_piece in commit.split("\n") => split_piece]
         header := lines[0]
         space := header.find(" ").unwrap_or(header.len())
         label := (

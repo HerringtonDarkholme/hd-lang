@@ -89,7 +89,9 @@ pub fn check(fixtures: List[Fixture]) -> Result[List[string], ToolError]:
                             "accept fixture ${fixture.path} has a title that says it is rejected: $named",
                         )
             .None => pass
-        lines := fixture.text.split("\n").map(fn(line): line.strip_suffix("\r").unwrap_or(*line))
+        lines := [for split_piece in fixture.text.split("\n") => split_piece].map(
+            fn(line): line.strip_suffix("\r").unwrap_or(*line)
+        )
         for index in 0..lines.len():
             match patterns.fake_directive.captures(lines[index]):
                 .Some(found) =>

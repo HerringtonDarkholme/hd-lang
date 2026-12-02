@@ -1,0 +1,4 @@
+# test: unbounded range step_by rejects zero
+# Spec std/iter.md: std-iter.range-step.zero.
+pub fn main() -> void:
+    _ := (0..).step_by(0) # panic: explicit-panic

@@ -115,7 +115,7 @@ pub fn duplicate_key(term: string) -> string:
     key
 
 fn handwritten(readme: string, directory: string, patterns: &Patterns) -> List[Term]:
-    lines := readme.split("\n")
+    lines := [for split_piece in readme.split("\n") => split_piece]
     let mut out: List[Term] = []
     let index: usize = 0
     while index < lines.len() && !patterns.glossary.is_match(lines[index]):
@@ -201,7 +201,7 @@ fn bold_terms(text: string, patterns: &Patterns) -> List[string]:
             || !patterns.letter.is_match(term)
         ):
             continue
-        if normalized(term).split(" ").len() <= 6:
+        if [for split_piece in normalized(term).split(" ") => split_piece].len() <= 6:
             terms.push(term)
     terms
 
@@ -213,7 +213,7 @@ struct Section:
     first: Block? = .None
 
 fn sections(chapter: Chapter, patterns: &Patterns) -> List[Section]:
-    lines := chapter.text.split("\n")
+    lines := [for split_piece in chapter.text.split("\n") => split_piece]
     let mut counts: Map[string, usize] = {}
     let mut sections: List[Section] = []
     for block in chapter.blocks:

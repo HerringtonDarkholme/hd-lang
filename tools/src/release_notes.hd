@@ -40,7 +40,7 @@ impl Patterns:
     pub fn version_parts(&self, version: string) -> Result[List[string], ToolError]:
         if !self.version.is_match(version):
             return .Err(.Host("expected X.Y.Z without leading zeroes: $version"))
-        .Ok(version.split("."))
+        .Ok([for split_piece in version.split(".") => split_piece])
 
     pub fn manifest_version(&self, manifest: string) -> Result[string, ToolError]:
         for (heading, body) in self.sections(manifest):
@@ -107,7 +107,7 @@ impl Patterns:
         .Ok(out.build())
 
     pub fn changes(&self, log: string) -> List[Change]:
-        fields := log.split("\0")
+        fields := [for split_piece in log.split("\0") => split_piece]
         let mut result: List[Change] = []
         let index: usize = 0
         while index + 2 < fields.len():

@@ -1,6 +1,6 @@
 # Messy input, no crashes: a bad row is a `.None` you handle.
 fn score(line: string) -> i32?:
-    match (line.split(" ")[1]).parse::[i32]():
+    match (line.split(" ").collect::[List[string]]()[1]).parse::[i32]():
         .Ok(n) => .Some(n) # ← the number, or...
         .Err(_) => .None # ← ...a value to handle
 
@@ -17,6 +17,6 @@ pub fn main() -> void $ Console:
     let mut names: List[string] = []
     for line in "ada 36\nbob x\ncy 41\n".lines():
         match score(line):
-            .Some(_) => names.push(line.split(" ")[0].upper())
+            .Some(_) => names.push(line.split(" ").collect::[List[string]]()[0].upper())
             .None => println("skipped '$line'")
     println(names.join(", "))

@@ -14,10 +14,11 @@ struct WordCount:
     count: i32
 
 fn nonblank_lines(text: string) -> List[string]:
-    text.lines().filter(fn(line: &string) -> bool: line.trim().len() > 0)
+    text.lines().collect::[List[string]]().filter(fn(line: &string) -> bool: line.trim().len() > 0)
 
 fn words_of(line: string) -> List[string]:
     line.split(" ")
+        .collect::[List[string]]()
         .filter(fn(w: &string) -> bool: w.len() > 0)
         .map(fn(w: &string) -> string: w.lower())
 

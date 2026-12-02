@@ -10,5 +10,5 @@ pub fn main() -> void $ Console:
     let total: usize = 0
     let repeat: i64 = 1 # param: repeat
     for _ in 0..repeat:
-        total = total + text.split(" ").len()
+        total = total + text.split(" ").collect::[List[string]]().len()
     println("bytes=${text.len()} total=${total}")

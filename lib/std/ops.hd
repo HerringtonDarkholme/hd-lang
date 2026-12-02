@@ -353,6 +353,38 @@ impl[T < Integer] Iterator[T] for RangeIter[T]:
                 self.done = true
         .Some(value)
 
+## The lazy cursor of `Range.step_by`: one value every `step` integers.
+pub struct RangeStepBy[T]:
+    source: RangeIter[T]
+    step: usize
+
+impl[T < Integer] Range[T]:
+    ## Yields the start, then every `step`th integer; zero panics.
+    pub fn step_by(self, step: usize) -> RangeStepBy[T]:
+        self.iter().step_by(step)
+
+impl[T < Integer] RangeIter[T]:
+    ## Steps through the remaining range without visiting discarded integers.
+    pub fn step_by(self, step: usize) -> RangeStepBy[T]:
+        if step == 0:
+            panic("step_by requires a nonzero step")
+        RangeStepBy { source: self, step: step }
+
+impl[T < Integer] Iterator[T] for RangeStepBy[T]:
+    fn next(&mut self) -> T?:
+        # cost: one source next and constant integer arithmetic per result.
+        # Unsigned subtraction represents the full distance even across zero.
+        value := self.source.next()
+        if self.source.done:
+            return value
+        skip := u64(self.step - 1)
+        distance := u64(self.source.end).wrapping_sub(u64(self.source.at))
+        if skip > distance || (skip == distance && !self.source.inclusive):
+            self.source.done = true
+        else:
+            self.source.at = T(u64(self.source.at).wrapping_add(skip))
+        value
+
 impl[T < Integer] Iterable[T] for RangeFrom[T]:
     type IntoIter = RangeFromIter[T]
     fn iter(self) -> RangeFromIter[T]:
@@ -364,6 +396,45 @@ impl[T < Integer] Iterator[T] for RangeFromIter[T]:
             self.at = self.at + T::one()
         self.started = true
         .Some(self.at)
+
+## The lazy cursor of `RangeFrom.step_by`, retaining unbounded overflow rules.
+pub struct RangeFromStepBy[T]:
+    source: RangeFromIter[T]
+    step: usize
+    first: bool
+
+impl[T < Integer] RangeFrom[T]:
+    ## Yields the start, then every `step`th integer; zero panics.
+    pub fn step_by(self, step: usize) -> RangeFromStepBy[T]:
+        self.iter().step_by(step)
+
+impl[T < Integer] RangeFromIter[T]:
+    ## Steps through the remaining unbounded integers in constant work per item.
+    pub fn step_by(self, step: usize) -> RangeFromStepBy[T]:
+        if step == 0:
+            panic("step_by requires a nonzero step")
+        RangeFromStepBy { source: self, step: step, first: true }
+
+impl[T < Integer] Iterator[T] for RangeFromStepBy[T]:
+    fn next(&mut self) -> T?:
+        if self.first:
+            self.first = false
+            return self.source.next()
+        self.source.at = range_step_forward(self.source.at, self.step)
+        .Some(self.source.at)
+
+# Match RangeFrom's checked debug/test and wrapping release addition.
+# Checking the unsigned distance avoids truncating a stride wider than T.
+@cfg(.Debug)
+fn range_step_forward[T < Integer](at: T, step: usize) -> T:
+    distance := u64(T::max_value()).wrapping_sub(u64(at))
+    if u64(step) > distance:
+        panic_with("integer-overflow", "unbounded range step exceeds the integer maximum")
+    T(u64(at).wrapping_add(u64(step)))
+
+@cfg(.Release)
+fn range_step_forward[T < Integer](at: T, step: usize) -> T:
+    T(u64(at).wrapping_add(u64(step)))
 
 # The primitive implementations (spec/lang/05-expressions.md#primitive-implementations).
 # Each method is intrinsic: the compiler supplies its body, one per

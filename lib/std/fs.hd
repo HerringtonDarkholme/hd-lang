@@ -931,7 +931,7 @@ impl MemoryFs:
 
     # Whether a file's key is a directory above `key`.
     fn file_above(&self, key: string) -> bool:
-        parts := key.split("/")
+        parts := key.split("/").collect::[List[string]]()
         let above = ""
         let index: usize = 0
         while index + 1 < parts.len():
@@ -992,19 +992,19 @@ impl FsRead for MemoryFs:
             if !self.in_tree(&made, &key, &within):
                 continue
             match made.strip_prefix(within):
-                .Some(rest) => names.push(rest.split("/")[0])
+                .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
         for (stored, _) in self.files:
             if !self.in_tree(stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
-                .Some(rest) => names.push(rest.split("/")[0])
+                .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
         for (stored, _) in self.links:
             if !self.in_tree(stored, &key, &within):
                 continue
             match stored.strip_prefix(within):
-                .Some(rest) => names.push(rest.split("/")[0])
+                .Some(rest) => names.push(rest.split("/").collect::[List[string]]()[0])
                 .None => pass
         let mut entries: List[Entry] = []
         let mut seen: Map[string, bool] = {}
@@ -1204,7 +1204,7 @@ impl FsWrite for MemoryFs:
             return .Err(FsError.NotADirectory(path=path))
         # Records `path` and every directory above it, so each outlives
         # the removal of what is inside it.
-        parts := key.split("/")
+        parts := key.split("/").collect::[List[string]]()
         let level = ""
         let index: usize = 0
         while index < parts.len():

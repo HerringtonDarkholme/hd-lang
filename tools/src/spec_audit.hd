@@ -222,7 +222,7 @@ fn duplicate_warnings(chapters: List[Chapter], patterns: &Patterns) -> List[Warn
 
 # Includes-based legacy code checks see overlapping backtick pairs too.
 fn tokens(text: string, patterns: &Patterns) -> List[string]:
-    parts := text.split("`")
+    parts := [for split_piece in text.split("`") => split_piece]
     let mut names: List[string] = []
     if parts.len() < 3:
         return names
@@ -263,7 +263,7 @@ pub fn audit(
                         "rule ID ${rule.id} is in a chapter with no prefix in CHAPTER_PREFIXES",
                     )
                 .Some(prefix) =>
-                    if rule.id.split(".")[0] != prefix:
+                    if [for split_piece in rule.id.split(".") => split_piece][0] != prefix:
                         warn(
                             &mut out,
                             "bad-rule-id",
@@ -333,7 +333,7 @@ pub fn audit(
                             "$category: `$code` is not in the $list",
                         )
     let mut table_lines: Map[string, usize] = {}
-    lines := readme.split("\n")
+    lines := [for split_piece in readme.split("\n") => split_piece]
     for index in 0..lines.len():
         for token in tokens(lines[index], patterns):
             if !table_lines.contains_key(token):

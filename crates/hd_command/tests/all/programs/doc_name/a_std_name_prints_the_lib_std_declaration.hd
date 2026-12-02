@@ -1,5 +1,5 @@
 ```hd
-pub fn split(self, separator: string) -> List[string]
+pub fn split(self, separator: string) -> Split
 ```
 
 Splits the string around each occurrence of `separator`, in order.

@@ -296,15 +296,14 @@ pub fn build(
         match fixture_name.captures(path):
             .Some(found) => fixtures[group(found, 1)] = true
             .None => pass
-    cases := [ctx.named, names(fixtures)...].join(",")
-        .split(",")
-        .filter(fn(part): !part.is_empty() && *part != "none")
+    cases := [for split_piece in [ctx.named, names(fixtures)...].join(",")
+        .split(",") => split_piece].filter(fn(part): !part.is_empty() && *part != "none")
         .join(",")
     if !cases.is_empty():
         arguments := cargo(
             ["-p", "hd_driver", "--test", "conformance", CONFORMANCE, "--", "--exact"],
         )
-        why := "${cases.split(",").len()} case(s): named plus changed fixtures"
+        why := "${[for split_piece in cases.split(",") => split_piece].len()} case(s): named plus changed fixtures"
         only := [("HD_CONFORMANCE_ONLY", cases)]
         add(&mut steps, "conf_dev", why, arguments, only)
         add(&mut steps, "conf_checked", why, arguments, [only..., ("HD_CONFORMANCE_CHECKED", "1")])

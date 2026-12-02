@@ -1,0 +1,10 @@
+# test: range step_by yields the start and each stride
+# Spec std/iter.md: std-iter.range-step.values.
+# expect-stdout: 0
+# expect-stdout: 2
+# expect-stdout: 4
+# expect-stdout: 6
+# expect-stdout: 8
+pub fn main() -> void $ Console:
+    for index in (0..10).step_by(2):
+        println(index)

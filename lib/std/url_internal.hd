@@ -476,7 +476,7 @@ pub fn url_ipv6(address: &string) -> bool:
 fn url_ipv6_groups(text: &string, ipv4: bool) -> usize?:
     if text.is_empty():
         return .Some(0)
-    parts := text.split(":")
+    parts := text.split(":").collect::[List[string]]()
     let count = 0
     for at in 0..parts.len():
         part := parts[at]
@@ -494,7 +494,7 @@ fn url_ipv6_groups(text: &string, ipv4: bool) -> usize?:
     .Some(count)
 
 pub fn url_ipv4(text: &string) -> bool:
-    parts := text.split(".")
+    parts := text.split(".").collect::[List[string]]()
     if parts.len() != 4:
         return false
     for part in parts:

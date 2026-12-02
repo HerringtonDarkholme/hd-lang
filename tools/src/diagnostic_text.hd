@@ -42,15 +42,15 @@ pub fn phases(
     cases: string,
     patterns: &Patterns,
 ) -> Result[Map[string, string], ToolError]:
-    lines := cases.trim_end().split("\n")
-    header := lines.get(0).unwrap_or("").split("\t")
+    lines := [for split_piece in cases.trim_end().split("\n") => split_piece]
+    header := [for split_piece in lines.get(0).unwrap_or("").split("\t") => split_piece]
     phase_at := header.iter().position(fn(field): field == "phase")
     expectation_at := header.iter().position(fn(field): field == "expectation")
     let (.Some(phase), .Some(expectation)) = (phase_at, expectation_at) else:
         return .Err(.Host("cases.tsv lacks phase or expectation"))
     let mut parse: Map[string, bool] = {}
     for index in 1..lines.len():
-        fields := lines[index].split("\t")
+        fields := [for split_piece in lines[index].split("\t") => split_piece]
         if fields.get(phase) == .Some("parse"):
             match fields.get(expectation).unwrap_or("").strip_prefix("reject:"):
                 .Some(code) => parse[code] = true

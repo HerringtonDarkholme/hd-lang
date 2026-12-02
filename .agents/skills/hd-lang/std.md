@@ -60,7 +60,7 @@ Module `std.text`. A `string` is immutable UTF-8. Every position a method takes 
 | `s.trim()`, `trim_start()`, `trim_end()`, `lower()`, `upper()` | `string` |
 | `s.pad_start(width)`, `s.pad_end(width)` | a second argument is the fill `char` |
 | `s.strip_prefix(t)`, `s.strip_suffix(t)`, `s.split_once(sep)` | `string?`; `(string, string)?` |
-| `s.split(sep)`, `s.split_whitespace()`, `s.lines()` | `List[string]`; `split` keeps empty pieces |
+| `s.split(sep)`, `s.split_whitespace()`, `s.lines()` | lazy `Iterator[string]` cursors; `split` keeps empty pieces |
 | `s.chars()`, `s.char_indices()`, `s.bytes()` | iterators of `char`, `(usize, char)`, `u8` |
 | `s.to_utf8()`, `string::from_utf8(bytes)` | `List[u8]`; `Result[string, Utf8Error]` |
 | `s.parse::[T]()` | `Result[T, ...]` for numbers, `bool`, `char`, `Timestamp` |
@@ -80,7 +80,7 @@ tests:
         assert_equal(word.find(","), .Some(6))          # a byte offset too
         assert_equal(word.split_once(", "), .Some(("héllo", "world")))
         assert_equal("7".pad_start(3, '0'), "007")
-        assert_equal("a,b,,c".split(",").len(), 4)
+        assert_equal("a,b,,c".split(",").count(), 4)
         assert_equal("  9000 ".trim().parse::[i32](), .Ok(9000))
         assert_equal("many".parse::[i32]().unwrap_or(8080), 8080)
         assert_equal(string::from_utf8([104, 105]), .Ok("hi"))
@@ -287,7 +287,7 @@ struct Entry:
 
 tests:
     it("counts and ranks"):
-        tally := counts("b a c a b a".split_whitespace())
+        tally := counts("b a c a b a".split_whitespace().collect::[List[string]]())
         assert_equal(tally.most_common(2), [("a", 3), ("b", 2)])
         rows := [Entry { name: "x", score: 3 }, Entry { name: "y", score: 9 }, Entry { name: "z", score: 3 }]
         assert_equal(rows.sorted_by_key(fn(e): Reverse { value: e.score })[0].name, "y")

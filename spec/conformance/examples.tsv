@@ -1448,3 +1448,4 @@ std/host.md	11	complete	-
 lang/10-modules.md	119	mixed	lang/modules/runtime-path-dialect/outside-std.hd
 std/process.md	9	complete	-
 std/fs.md	5	complete	std/fs/copying-trees/copy-tree.hd
+std/iter.md	17	complete	std/iter/range-stepping/range-step-by.hd

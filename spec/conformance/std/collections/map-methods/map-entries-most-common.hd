@@ -26,7 +26,9 @@ tests:
         stock["milk"] = 1
         assert_equal(pairs, [("tea", 3)], reason="unchanged")
     it("most_common orders by count, ties in the map's order"):
-        tally := counts("the cat and the hat and the bat".split_whitespace())
+        tally := counts(
+            "the cat and the hat and the bat".split_whitespace().collect::[List[string]](),
+        )
         let mut expected: List[(string, usize)] = [("the", 3), ("and", 2)]
         for pair in tally.entries():
             if pair._1 == 1:

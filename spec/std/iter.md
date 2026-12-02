@@ -499,3 +499,26 @@ fn reversed(text: string) -> string:
 > buffering. Exact counts let `take`, `skip`, and `zip` select the same
 > sequence from either end. A wide inclusive range can exceed `usize`, so
 > it cannot promise an exact representable count.
+
+## Range Stepping
+
+Integer ranges provide direct stepping without visiting skipped integers.
+
+```text
+pub fn main() -> void $ Console:
+    for index in (0..10).step_by(2):
+        println(index)
+```
+
+1. r[std-iter.range-step.bounded-method] `Range[T]` and `RangeIter[T]`, for every `T < Integer`, have `step_by(self, step: usize) -> std.ops.RangeStepBy[T]`.
+2. r[std-iter.range-step.from-method] `RangeFrom[T]` and `RangeFromIter[T]`, for every `T < Integer`, have `step_by(self, step: usize) -> std.ops.RangeFromStepBy[T]`.
+3. r[std-iter.range-step.values] Each cursor implements `Iterator[T]`, yielding the source's first remaining item and then every `step`th item in source order.
+4. r[std-iter.range-step.zero] A zero `step` panics when `step_by` is called, including on an empty range. Panic: `explicit-panic`.
+5. r[std-iter.range-step.lazy] Calling `step_by` stores its source and stride without advancing the source or allocating a collection.
+6. r[std-iter.range-step.bounded-end] Bounded and inclusive stepping yields only source items, stops at the source's end, and stays exhausted without overflowing or wrapping.
+7. r[std-iter.range-step.unbounded-overflow] Unbounded stepping keeps the source's [overflow rule](../lang/06-control-flow.md#r-flow.for.range.from-overflow): stepping beyond the integer maximum panics in debug and test builds, and wraps in release. Panic: `integer-overflow`.
+8. r[std-iter.range-step.work] Each `next` does constant work independent of the stride and numeric span, with constant-size cursor storage.
+
+> **Why.** The adapter selects every `step`th source item; it does not add
+> an end to an unbounded range. Bounded ranges must stop without wrapping,
+> while unbounded ranges retain their existing build-profile behavior.

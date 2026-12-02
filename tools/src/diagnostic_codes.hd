@@ -4,7 +4,10 @@ use std.fs.{FsRead, FsWrite, read_text, write_text}
 use std.path.Path
 
 fn pascal(code: string) -> string:
-    code.split("-").map(fn(part): part.slice(0, 1).upper() + part.slice(1, part.len())).join("")
+    [for split_piece in code.split("-") => split_piece].map(
+        fn(part): part.slice(0, 1).upper() + part.slice(1, part.len())
+    )
+        .join("")
 
 ## Render the stable diagnostic enum in the original sorted order.
 pub fn generate(readme: string, patterns: &Patterns) -> Result[string, ToolError]:

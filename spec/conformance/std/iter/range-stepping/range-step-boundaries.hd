@@ -1,0 +1,56 @@
+# test: range stepping preserves every integer type and boundary
+# Spec std/iter.md: std-iter.range-step.bounded-end, std-iter.range-step.bounded-method,
+# std-iter.range-step.from-method, std-iter.range-step.lazy, std-iter.range-step.work.
+# expect-stdout: range step_by passes
+use std.testing.assert_equal
+use std.iter.Iterator
+use std.num.Integer
+use std.format.Debug
+
+fn check[T < Integer & Debug](start: T, end: T, step: usize, expected: List[T]) -> void:
+    assert_equal((start..end).step_by(step).collect::[List[T]](), expected)
+
+pub fn main() -> void $ Console:
+    check(0u8, 10u8, 2, [0u8, 2, 4, 6, 8])
+    check(-5i8, 6i8, 3, [-5i8, -2, 1, 4])
+    check(
+        -9223372036854775808i64,
+        -9223372036854775800i64,
+        3,
+        [-9223372036854775808i64, -9223372036854775805i64, -9223372036854775802i64],
+    )
+    check(
+        18446744073709551610u64,
+        18446744073709551615u64,
+        2,
+        [18446744073709551610u64, 18446744073709551612u64, 18446744073709551614u64],
+    )
+    check(0u16, 10u16, 4294967295, [0u16])
+    check(10i16, 0i16, 2, [])
+    assert_equal((125i8..=127i8).step_by(2).collect::[List[i8]](), [125i8, 127])
+    assert_equal((127i8..=127i8).step_by(4294967295).collect::[List[i8]](), [127i8])
+    let mut cursor = (0..1).step_by(2)
+    assert_equal(cursor.next(), .Some(0))
+    assert_equal(cursor.next(), .None)
+    assert_equal(cursor.next(), .None)
+    check(0usize, 10usize, 2, [0usize, 2, 4, 6, 8])
+    check(-10i32, 5i32, 4, [-10i32, -6, -2, 2])
+    check(0u32, 10u32, 3, [0u32, 3, 6, 9])
+    check(0i16, 10i16, 4, [0i16, 4, 8])
+    assert_equal((-128i8..=127i8).step_by(255).collect::[List[i8]](), [-128i8, 127])
+    assert_equal((0u8..=255u8).step_by(256).collect::[List[u8]](), [0u8])
+    assert_equal((-5i8..).step_by(3).take(4).collect::[List[i8]](), [-5i8, -2, 1, 4])
+    assert_equal(
+        (18446744073709551610u64..).step_by(2).take(3).collect::[List[u64]](),
+        [18446744073709551610u64, 18446744073709551612u64, 18446744073709551614u64],
+    )
+    let mut consumed = (0u8..).iter()
+    assert_equal(consumed.next(), .Some(0u8))
+    assert_equal(consumed.step_by(3).take(3).collect::[List[u8]](), [1u8, 4, 7])
+    check(-2i64, 3i64, 2, [-2i64, 0, 2])
+    assert_equal(
+        (0u64..18446744073709551615u64).step_by(4294967295).take(3).collect::[List[u64]](),
+        [0u64, 4294967295, 8589934590],
+    )
+    assert_equal((255u8..).step_by(2).take(0).count(), 0)
+    println("range step_by passes")

@@ -41,7 +41,12 @@ fn load!(path: Path) -> Result[string, ToolError] $ FsRead:
     read_text!(path).map_err(fn(error): ToolError.Host("$error"))
 
 fn rows!(path: Path) -> Result[List[List[string]], ToolError] $ FsRead:
-    .Ok(load!(path)?.split("\n").filter(fn(line): !line.is_empty()).map(fn(line): line.split("\t")))
+    .Ok(
+        [for split_piece in load!(path)?.split("\n") => split_piece].filter(
+            fn(line): !line.is_empty()
+        )
+            .map(fn(line): [for split_piece in line.split("\t") => split_piece])
+    )
 
 fn relative(root: Path, file: Path) -> string:
     string(file.strip_prefix(root).unwrap_or(file))
@@ -49,7 +54,7 @@ fn relative(root: Path, file: Path) -> string:
 # Index every backtick-delimited candidate, irrespective of Markdown parity:
 # the original checker tests literal `code` substrings, not parsed spans.
 fn inline_names(text: string) -> Map[string, bool]:
-    parts := text.split("`")
+    parts := [for split_piece in text.split("`") => split_piece]
     let mut names: Map[string, bool] = {}
     if parts.len() > 1:
         for index in 1..parts.len() - 1:
@@ -87,7 +92,7 @@ fn case_failures!(
             failures.push("missing fixture $path")
             continue
         indexed.push(Fixture { path, phase, expectation, text, specification: section })
-        lines := text.split("\n")
+        lines := [for split_piece in text.split("\n") => split_piece]
         count := lines.iter().filter(fn(line): marker.is_match(*line)).count()
         if lines.any(fn(line): warning.is_match(*line)):
             failures.push(
@@ -115,7 +120,7 @@ fn case_failures!(
                 )
             if !lines.contains(&"# expect-empty-stdout: true"):
                 failures.push("fixture $path: # expect-empty-stdout: takes the value true")
-        spec_file := section.split("#")[0]
+        spec_file := [for split_piece in section.split("#") => split_piece][0]
         if !context.exists!(context.spec.join(spec_file))?:
             failures.push("missing specification $spec_file for $path")
         match expectation.split_once(":"):

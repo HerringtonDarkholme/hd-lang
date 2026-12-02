@@ -1,0 +1,19 @@
+# @dump: wat counts layout
+# @build: release
+# expected: constructors retain input and fixed search state; no pieces list,
+# no haystack search, and no per-piece allocation before next is called.
+use std.text.{Split, Lines, SplitWhitespace}
+
+struct Cursors:
+    pieces: Split
+    lines: Lines
+    words: SplitWhitespace
+
+fn split_cursor(text: string, separator: string) -> Split:
+    text.split(separator)
+
+fn line_cursor(text: string) -> Lines:
+    text.lines()
+
+fn word_cursor(text: string) -> SplitWhitespace:
+    text.split_whitespace()
