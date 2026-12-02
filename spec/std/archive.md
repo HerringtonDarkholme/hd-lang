@@ -121,9 +121,19 @@ fn tree!(root: Path) -> Result[List[u8], TarError] $ FsRead:
 3. r[std-archive.tar.append.size] When `body` ends before `header.size` bytes, `append!` returns `.Err(.SizeMismatch(name, size))`. It reads no further than `header.size` bytes.
 4. r[std-archive.tar.append.ustar] The header is a ustar block, magic `ustar` and NUL, version `00`. A name longer than 100 bytes is split at a `/` into the 155-byte prefix and the 100-byte name when it can be, as Go splits it. Numbers are octal, and time is whole seconds, rounded toward the past.
 5. r[std-archive.tar.append.pax] A field ustar cannot hold is written as a PAX record in a type `x` entry before the block, as Go writes it. These are a name or link target that is not ASCII or does not fit, a time before 1970 or past 8^11 seconds, a size of 8 GiB or more, and an owner past `0o7777777`. The ustar field then holds 0 or nothing. `Archive` reads every such entry back as written.
-6. r[std-archive.tar.append-dir-all] `append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead` appends a `Directory` named `name` with a trailing `/`, unless `name` is empty or `.`, then each entry under `path`, depth first in name order as `list_dir!` lists them. Directory names end with `/`, files are streamed from `fs.open!`, and a symlink keeps its target. The provider's mode and time are kept when it reports them.
-7. r[std-archive.tar.finish] `finish!(self) -> Result[W, TarError]` writes the last padding and two zero blocks, flushes `inner`, and returns it.
-8. r[std-archive.tar.builder.cost] `append!` holds one chunk; a header, the first body chunk and the previous entry's padding go to `inner` in one `write!`, and each later chunk in one more.
+6. r[std-archive.tar.append-typed-tree] `append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead` appends the tree under `path`.
+7. r[std-archive.tar.append-tree.root] The root is a `Directory` named `name` with a trailing `/`, omitted when `name` is empty or `.`.
+8. r[std-archive.tar.append-tree.order] Descendants follow depth-first name order, as `list_dir!` lists them, and directory names end with `/`.
+9. r[std-archive.tar.append-tree.regular] Regular files stream from `fs.open!`, and symbolic links retain their targets.
+10. r[std-archive.tar.append-tree.metadata] Entries retain the provider's permission mode and modification time when reported.
+11. r[std-archive.tar.append-fifo] A filesystem FIFO becomes `Kind.Other(54)` with zero size, without opening or reading it.
+12. r[std-archive.tar.append-special-error] A socket, block device, character device, or `EntryKind.Other` returns `TarError.Io(IoError.Other(message))` without opening that entry.
+13. r[std-archive.tar.finish] `finish!(self) -> Result[W, TarError]` writes the last padding and two zero blocks, flushes `inner`, and returns it.
+14. r[std-archive.tar.builder.cost] `append!` holds one chunk; a header, the first body chunk and the previous entry's padding go to `inner` in one `write!`, and each later chunk in one more.
+
+> **Why.** Rust's [`tar` builder](https://github.com/alexcrichton/tar-rs/blob/master/src/builder.rs) records FIFO metadata without opening it.
+> Device headers need major/minor identifiers absent from `Entry`;
+> sockets and unknown kinds lack a faithful header.
 
 ## Zip
 

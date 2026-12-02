@@ -461,6 +461,11 @@ pub enum EntryKind {
     File,
     Directory,
     Symlink,
+    Fifo,
+    Socket,
+    BlockDevice,
+    CharDevice,
+    Other,
 }
 
 impl Wire for EntryKind {
@@ -475,13 +480,33 @@ impl Wire for EntryKind {
             Self::Symlink => {
                 e.leb(2);
             }
+            Self::Fifo => {
+                e.leb(3);
+            }
+            Self::Socket => {
+                e.leb(4);
+            }
+            Self::BlockDevice => {
+                e.leb(5);
+            }
+            Self::CharDevice => {
+                e.leb(6);
+            }
+            Self::Other => {
+                e.leb(7);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(3)? {
+        Ok(match d.tag(8)? {
             0 => Self::File,
             1 => Self::Directory,
-            _ => Self::Symlink,
+            2 => Self::Symlink,
+            3 => Self::Fifo,
+            4 => Self::Socket,
+            5 => Self::BlockDevice,
+            6 => Self::CharDevice,
+            _ => Self::Other,
         })
     }
 }

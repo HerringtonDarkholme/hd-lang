@@ -156,6 +156,11 @@ export const EntryKind = variants({
   File: {},
   Directory: {},
   Symlink: {},
+  Fifo: {},
+  Socket: {},
+  BlockDevice: {},
+  CharDevice: {},
+  Other: {},
 });
 export const Timestamp = data({
   millis: signed64,

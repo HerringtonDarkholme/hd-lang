@@ -1,0 +1,34 @@
+# test: host FIFO metadata remains distinct from regular files through stat, lstat, directory listings and symlinks
+# Spec std/fs: std-fs.entry.regular-kind, std-fs.entry.special-kinds, std-fs.read.lstat.
+# expect-stdout: special entry kinds passed
+use std.fs.{FsRead, FsWrite, list_dir, lstat, stat, symlink, temp_dir, write_text}
+use std.host.Sys
+use std.process.{Command, Process}
+use std.testing.assert_equal
+
+pub fn main!() -> void $ Console + FsRead + FsWrite + Process + Sys:
+    if $.use(Sys).os().unwrap() != "windows":
+        using! directory = temp_dir!("hd-entry-kinds-").unwrap()
+        pipe := directory.path.join("pipe")
+        output := Command::new("mkfifo").arg(string(pipe)).run!().unwrap()
+        assert_equal(output.status, 0, reason=output.stderr)
+        regular := directory.path.join("regular")
+        write_text!(regular, "file").unwrap()
+        assert_equal(stat!(regular).unwrap().unwrap().kind, .File)
+        assert_equal(stat!(pipe).unwrap().unwrap().kind, .Fifo)
+        assert_equal(lstat!(pipe).unwrap().unwrap().kind, .Fifo)
+        link := directory.path.join("link")
+        symlink!(pipe, link).unwrap()
+        assert_equal(stat!(link).unwrap().unwrap().kind, .Fifo)
+        assert_equal(lstat!(link).unwrap().unwrap().kind, .Symlink)
+        entries := list_dir!(directory.path).unwrap()
+        assert_equal(entries.len(), 3)
+        for entry in entries:
+            assert_equal(
+                entry.kind,
+                match entry.name:
+                    "pipe" => .Fifo
+                    "link" => .Symlink
+                    _ => .File
+            )
+    println("special entry kinds passed")

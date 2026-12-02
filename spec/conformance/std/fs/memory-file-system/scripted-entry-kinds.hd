@@ -1,0 +1,40 @@
+# test: MemoryFs scripts metadata kinds without changing bytes, identity or link structure
+# Spec std/fs: std-fs.memory.set-kind, std-fs.memory.kind-values, std-fs.memory.kind-invalid, std-fs.memory.kind-missing, std-fs.memory.kind-links, std-fs.memory.kind-metadata.
+use std.fs.{EntryKind, FsError, FsRead, FsWrite, MemoryFs}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void:
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        path := Path("file")
+        files.write_text!(path, "kept").unwrap()
+        id := files.stat!(path).unwrap().unwrap().file_id
+        let kinds: List[EntryKind] = [.File, .Fifo, .Socket, .BlockDevice, .CharDevice]
+        for kind in kinds:
+            files.set_kind(path, kind).unwrap()
+            assert_equal(files.stat!(path).unwrap().unwrap().kind, kind)
+            assert_equal(files.lstat!(path).unwrap().unwrap().kind, kind)
+            assert_equal(files.list_dir!(Path(".")).unwrap()[0].kind, kind)
+            assert_equal(files.stat!(path).unwrap().unwrap().file_id, id)
+            assert_equal(files.read_text!(path).unwrap(), "kept")
+        for kind in [EntryKind.Directory, .Symlink, .Other]:
+            assert(files.set_kind(path, kind).is_err())
+            assert_equal(files.stat!(path).unwrap().unwrap().kind, .CharDevice)
+        assert_equal(
+            files.set_kind(Path("missing"), .Fifo),
+            .Err(FsError.NotFound(Path("missing"))),
+        )
+        files.create_dir_all!(Path("dir")).unwrap()
+        assert_equal(files.set_kind(Path("dir"), .Fifo), .Err(FsError.IsADirectory(Path("dir"))))
+        files.hard_link!(path, Path("alias")).unwrap()
+        files.symlink!(path, Path("link")).unwrap()
+        files.set_kind(Path("link"), .Fifo).unwrap()
+        assert_equal(files.stat!(Path("alias")).unwrap().unwrap().kind, .Fifo)
+        assert_equal(files.lstat!(Path("link")).unwrap().unwrap().kind, .Symlink)
+        let mut snapshot = *files
+        snapshot.set_kind(path, .Socket).unwrap()
+        assert_equal(snapshot.stat!(Path("alias")).unwrap().unwrap().kind, .Socket)
+        assert_equal(files.stat!(path).unwrap().unwrap().kind, .Fifo)
+        files.rename!(path, Path("renamed")).unwrap()
+        assert_equal(files.stat!(Path("renamed")).unwrap().unwrap().kind, .Fifo)

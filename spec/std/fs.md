@@ -37,6 +37,11 @@ pub enum EntryKind:
     File
     Directory
     Symlink
+    Fifo
+    Socket
+    BlockDevice
+    CharDevice
+    Other
 
 pub struct Entry:
     pub path: Path
@@ -49,7 +54,7 @@ pub struct Entry:
     pub file_id: FileId? = .None
 ```
 
-1. r[std-fs.types.identified-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
+1. r[std-fs.types.classified-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
 2. r[std-fs.error.one-enum] Every method of `FsRead` and `FsWrite` reports its failure as an `FsError`.
 3. r[std-fs.error.other] `Other` holds a failure that no other variant names, with the host's message, or the message of a std call such as an invalid [glob](#walking-and-globbing) pattern.
 4. r[std-fs.error.traits] `FsError`, `EntryKind`, and `Entry` implement `Eq`, and `FsError` implements `Display`.
@@ -79,6 +84,10 @@ pub struct Entry:
 28. r[std-fs.file-id.debug] Diagnostic `Debug` text uses `FileId(<volume>:<index>)`, with no stable format guarantee.
 29. r[std-fs.file-id.deserialize] Deserialization reads two `u64` components named `volume` and `index`, representing device/inode or Windows volume serial/file index.
 
+30. r[std-fs.entry.regular-kind] `EntryKind.File` denotes a regular file.
+31. r[std-fs.entry.special-kinds] FIFO pipes, sockets, block devices, and character devices have kinds `Fifo`, `Socket`, `BlockDevice`, and `CharDevice`, respectively.
+32. r[std-fs.entry.other-kind] `EntryKind.Other` denotes a kind this platform reports that none of the other variants name.
+33. r[std-fs.entry.kind-hash] `EntryKind` implements `Hash`, consistent with its `Eq`.
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a
 > flag or an `hd.toml` entry for the first, file modes for the second.
@@ -622,6 +631,20 @@ See also: [Path](path.md), [Mutable Providers](../lang/11-requirements-and-suspe
 > **Why.** A test can script deterministic ordering without reading a
 > clock. After a write, retaining an old scripted time could hide stale
 > metadata, so the new time is unknown until the test supplies it again.
+
+## Scripted Entry Kinds
+
+`MemoryFs` can script special-file metadata without opening a host pipe or device.
+
+1. r[std-fs.memory.set-kind] `MemoryFs.set_kind(&mut self, path: Path, kind: EntryKind) -> Result[void, FsError]` scripts an existing file's reported kind.
+2. r[std-fs.memory.kind-values] The accepted kinds are `File`, `Fifo`, `Socket`, `BlockDevice`, and `CharDevice`.
+3. r[std-fs.memory.kind-invalid] Passing `Directory`, `Symlink`, or `Other` returns `.Err(FsError.Other(message))`, without changing an entry.
+4. r[std-fs.memory.kind-missing] For an accepted kind, a missing path returns `.Err(FsError.NotFound(path))`; a directory returns `.Err(FsError.IsADirectory(path))`.
+5. r[std-fs.memory.kind-links] The path follows symbolic links, and hard links to the same record report the same scripted kind.
+6. r[std-fs.memory.kind-metadata] Scripting a kind changes only metadata; it neither changes stored bytes nor introduces blocking special-file operations.
+
+> **Why.** Tests can cover special-file decisions without host-specific
+> creation commands or device access.
 
 ## Keeping Temporary Directories
 

@@ -6,6 +6,11 @@ fn kind(k: EntryKind) -> string:
         .File => "file"
         .Directory => "dir"
         .Symlink => "link"
+        .Fifo => "fifo"
+        .Socket => "socket"
+        .BlockDevice => "block"
+        .CharDevice => "char"
+        .Other => "other"
 
 fn outcome(r: Result[void, FsError]) -> string:
     match r:

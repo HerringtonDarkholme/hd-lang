@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use hd_run::Grants;
 
-use crate::abi::{self, Entry, EntryKind, FsError};
+use crate::abi::{self, Entry, FsError};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
@@ -618,13 +618,7 @@ pub(crate) fn entry(path: &str, st: &Stat) -> Entry {
 pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
     Entry {
         path: abi::Path(path.to_owned()),
-        kind: if st.link {
-            EntryKind::Symlink
-        } else if st.dir {
-            EntryKind::Directory
-        } else {
-            EntryKind::File
-        },
+        kind: st.kind.clone(),
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
         changed: st.changed.map(|millis| abi::Timestamp { millis }),

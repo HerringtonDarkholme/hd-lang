@@ -1,0 +1,46 @@
+# expect-empty-stdout: true
+# test: tar tree packing records FIFO metadata without opening the pipe
+# Spec std/archive: std-archive.tar.append-fifo, std-archive.tar.append-typed-tree, std-archive.tar.unpack.
+use std.archive.tar.{Archive, Builder, Kind}
+use std.fs
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.host.Sys
+use std.io.{Cursor, Read}
+use std.path.Path
+use std.process.{Command, Process}
+use std.testing.assert_equal
+
+fn check_fifo!(bytes: List[u8]) -> void:
+    assert_equal(bytes[156], 54)
+    let mut archive = Archive::new(Cursor::new(bytes))
+    header := archive.next!().unwrap().unwrap()
+    assert_equal(header.name, "fifo")
+    assert_equal(header.kind, Kind.Other(54))
+    assert_equal(header.size, 0)
+    assert_equal(archive.read!(1).unwrap(), [])
+    assert_equal(archive.next!(), .None)
+
+tests:
+    it("MemoryFs FIFO bytes are not archived as a regular file"):
+        files := MemoryFs::new()
+        files.create_dir_all!(Path("src")).unwrap()
+        files.write_text!(Path("src/fifo"), "must not become a body").unwrap()
+        files.set_kind(Path("src/fifo"), .Fifo).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            let mut builder = Builder::new(Cursor::new([]))
+            builder.append_dir_all!("", Path("src")).unwrap()
+            bytes := builder.finish!().unwrap().into_inner()
+            check_fifo!(bytes)
+            let mut archive = Archive::new(Cursor::new(bytes))
+            archive.unpack!(Path("out")).unwrap()
+            assert_equal(files.lstat!(Path("out/fifo")), .Ok(.None))
+
+pub fn main!() -> void $ FsRead + FsWrite + Process + Sys:
+    if $.use(Sys).os().unwrap() == "windows":
+        return
+    using! directory = fs.temp_dir!("hd-tar-fifo-").unwrap()
+    output := Command::new("mkfifo").arg(string(directory.path.join("fifo"))).run!().unwrap()
+    assert_equal(output.status, 0, reason=output.stderr)
+    let mut builder = Builder::new(Cursor::new([]))
+    builder.append_dir_all!("", directory.path).unwrap()
+    check_fifo!(builder.finish!().unwrap().into_inner())

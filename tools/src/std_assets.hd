@@ -140,14 +140,6 @@ pub fn copy_tree!(
                             name := child.path.file_name()
                                 .ok_or(ToolError.Host("entry has no name: ${child.path}"))?
                             work.push(.Copy(child, target.join(name)))
-                    .File =>
-                        stats.files += 1
-                        copy!(entry.path, target).map_err(fn(error): ToolError.Host("$error"))?
-                        match entry.mode:
-                            .Some(bits) =>
-                                set_permissions!(target, bits)
-                                    .map_err(fn(error): ToolError.Host("$error"))?
-                            .None => pass
                     .Symlink =>
                         stats.links += 1
                         link := read_link!(entry.path)
@@ -159,6 +151,18 @@ pub fn copy_tree!(
                         else:
                             parent.join(string(link)).normalize()
                         symlink!(resolved, target).map_err(fn(error): ToolError.Host("$error"))?
+                    _ =>
+                        if entry.kind != .File:
+                            return .Err(
+                                .Host("SDK source entry is not a regular file: ${entry.path}"),
+                            )
+                        stats.files += 1
+                        copy!(entry.path, target).map_err(fn(error): ToolError.Host("$error"))?
+                        match entry.mode:
+                            .Some(bits) =>
+                                set_permissions!(target, bits)
+                                    .map_err(fn(error): ToolError.Host("$error"))?
+                            .None => pass
     .Ok(stats)
 
 pub fn remove_tree!(path: Path) -> Result[void, ToolError] $ FsRead + FsWrite:

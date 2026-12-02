@@ -12,7 +12,7 @@ use std.archive.names.{local_parts, make_parent, rooted, under}
 use std.path.Path
 use std.time.Timestamp
 
-## What an entry is. A kind this module does not write (device, FIFO, sparse, contiguous) keeps its type flag in `Other`.
+## What an entry is. Device, FIFO, sparse and contiguous entries keep their type flag in `Other`.
 ## See [std-archive.tar.kind](../../../spec/std/archive.md#r-std-archive.tar.kind).
 @derive(Debug, Eq)
 pub enum Kind:
@@ -708,8 +708,8 @@ impl[W < Write] Builder[W]:
 
     # cost: one `list_dir!` per directory and one chunk in memory; entries
     # in name order, so the archive is reproducible.
-    ## Adds the tree at `path` under the name `name`, files streamed from disk.
-    ## See [std-archive.tar.append-dir-all](../../../spec/std/archive.md#r-std-archive.tar.append-dir-all).
+    ## Adds the tree at `path` under `name`; regular files stream, FIFOs carry metadata, and unrepresentable kinds report an I/O error.
+    ## See [std-archive.tar.append-typed-tree](../../../spec/std/archive.md#r-std-archive.tar.append-typed-tree).
     pub fn append_dir_all!(&mut self, name: string, path: Path) -> Result[void, TarError] $ FsRead:
         prefix := trim_slashes(name)
         if !prefix.is_empty() && prefix != ".":
@@ -723,8 +723,8 @@ impl[W < Write] Builder[W]:
                 .Directory =>
                     self.append_entry!("$child/", .Directory, entry.path)?
                     self.append_tree!(child, entry.path)?
-                .File => self.append_entry!(child, .File, entry.path)?
                 .Symlink => self.append_entry!(child, .Symlink, entry.path)?
+                _ => self.append_entry!(child, entry.kind, entry.path)?
         .Ok(())
 
     fn append_entry!(
@@ -738,12 +738,21 @@ impl[W < Write] Builder[W]:
             .None => return .Err(.Fs(.NotFound(path)))
         let mut header = match kind:
             .Directory => Header::new(name, .Directory, 0)
-            .File => Header::new(name, .File, found.size)
             .Symlink =>
                 target := match fs.read_link!(path)?:
                     .Some(target) => "$target"
                     .None => ""
                 Header::new(name, .Symlink(target), 0)
+            .File => Header::new(name, .File, found.size)
+            .Fifo => Header::new(name, .Other(54), 0)
+            other =>
+                return .Err(
+                    .Io(
+                        .Other(
+                            "cannot represent filesystem kind ${debug(other)} in a tar header: $path",
+                        ),
+                    ),
+                )
         match found.mode:
             .Some(mode) => header.mode = mode & 0o7777
             .None => pass
