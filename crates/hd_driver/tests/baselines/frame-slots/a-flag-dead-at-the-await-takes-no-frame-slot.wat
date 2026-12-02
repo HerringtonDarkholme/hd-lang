@@ -4,6 +4,7 @@
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "rt:loan_unshare" (func $rt:loan_unshare (param i32)))
   (import "fixture" "rt:loan_share" (func $rt:loan_share (param i32)))
+  (import "fixture" "rt:loan_shared" (func $rt:loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic'3" (func $rt:panic'3))
   (import "fixture" "impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] UniqList[T].len[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
   (import "fixture" "impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (func $"impl[T < ?Copy] Buffer[T].capacity[std.rt_tests.stage_case.Item]" (param i32) (result i32)))
@@ -147,11 +148,17 @@
                 i32.load $heap
                 i32.const 2097152
                 i32.and
+                local.tee $kept.name.0
+                i32.const 21
+                i32.shr_u
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.and
-                i32.ne
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                i32.eqz
+                i32.xor
                 if
                   call $rt:panic'2
                   unreachable
@@ -166,22 +173,38 @@
                   i32.load $heap offset=36
                   if
                     local.get $t1
-                    i32.load $heap offset=28
+                    i64.load $heap offset=48
+                    i64.const 4294967296
+                    i64.sub
+                    local.set $count
                     local.get $t1
-                    i32.load $heap offset=28
-                    i32.load $heap
-                    i32.const 2097152
-                    i32.sub
-                    i32.store $heap
+                    local.get $count
+                    i64.store $heap offset=48
                     local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 2097152
-                    i32.sub
-                    local.set $kept.name.0
-                    local.get $t1
-                    local.get $kept.name.0
-                    i32.store $heap offset=48
+                    i64.load $heap offset=48
+                    i64.const 32
+                    i64.shr_u
+                    i32.wrap_i64
+                    i32.eqz
+                    if
+                      local.get $t1
+                      i32.load $heap offset=28
+                      local.get $t1
+                      i32.load $heap offset=28
+                      i32.load $heap
+                      i32.const 2097152
+                      i32.sub
+                      i32.store $heap
+                    end
                   else
+                    local.get $t1
+                    i64.load $heap offset=48
+                    i64.const 1
+                    i64.sub
+                    local.set $count
+                    local.get $t1
+                    local.get $count
+                    i64.store $heap offset=48
                     local.get $t1
                     i32.load $heap offset=28
                     i32.load $heap
@@ -203,14 +226,6 @@
                       i32.sub
                       i32.store $heap
                     end
-                    local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 65536
-                    i32.sub
-                    local.set $kept.name.0
-                    local.get $t1
-                    local.get $kept.name.0
-                    i32.store $heap offset=48
                   end
                   i32.const 0
                   local.set $kept.name.0
@@ -224,10 +239,18 @@
                 local.get $kept.name.0
                 i32.store $heap offset=28
                 local.get $t1
+                i64.load $heap offset=48
+                i64.const 1
+                i64.add
+                local.set $count
+                local.get $t1
+                local.get $count
+                i64.store $heap offset=48
+                local.get $t1
                 i32.load $heap offset=28
                 i32.load $heap
-                local.set $kept.name.0
-                local.get $kept.name.0
+                local.set $kept.name.1
+                local.get $kept.name.1
                 i32.const 2031616
                 i32.and
                 i32.const 2031616
@@ -239,19 +262,11 @@
                 else
                   local.get $t1
                   i32.load $heap offset=28
-                  local.get $kept.name.0
+                  local.get $kept.name.1
                   i32.const 65536
                   i32.add
                   i32.store $heap
                 end
-                local.get $t1
-                i32.load $heap offset=48
-                i32.const 65536
-                i32.add
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
                 local.get $ready
                 local.get $bag
                 local.set $provider0
@@ -270,13 +285,49 @@
                   i32.load $heap
                   i32.const 4128768
                   i32.and
+                  local.tee $kept.name.0
+                  i32.const 21
+                  i32.shr_u
                   local.get $t1
-                  i32.load $heap offset=48
+                  i64.load $heap offset=48
+                  i64.const 32
+                  i64.shr_u
+                  i32.wrap_i64
+                  i32.eqz
+                  i32.eqz
+                  i32.xor
+                  local.get $kept.name.0
+                  i32.const 2031616
+                  i32.and
+                  local.tee $kept.name.0
+                  i32.const 2031616
+                  i32.eq
+                  if (result i32)
+                    local.get $t1
+                    i32.load $heap offset=28
+                    call $rt:loan_shared
+                  else
+                    local.get $kept.name.0
+                    i32.const 16
+                    i32.shr_u
+                  end
+                  local.get $t1
+                  i64.load $heap offset=48
+                  i32.wrap_i64
                   i32.ne
+                  i32.or
                   if
                     call $rt:panic'3
                     unreachable
                   end
+                  local.get $t1
+                  i64.load $heap offset=48
+                  i64.const 1
+                  i64.sub
+                  local.set $count
+                  local.get $t1
+                  local.get $count
+                  i64.store $heap offset=48
                   local.get $t1
                   i32.load $heap offset=28
                   i32.load $heap
@@ -299,29 +350,30 @@
                     i32.store $heap
                   end
                   local.get $t1
-                  i32.load $heap offset=48
-                  i32.const 65536
-                  i32.sub
-                  local.set $kept.name.0
+                  i64.load $heap offset=48
+                  i64.const 4294967296
+                  i64.add
+                  local.set $count
                   local.get $t1
-                  local.get $kept.name.0
-                  i32.store $heap offset=48
+                  local.get $count
+                  i64.store $heap offset=48
                   local.get $t1
-                  i32.load $heap offset=28
-                  local.get $t1
-                  i32.load $heap offset=28
-                  i32.load $heap
-                  i32.const 2097152
-                  i32.add
-                  i32.store $heap
-                  local.get $t1
-                  i32.load $heap offset=48
-                  i32.const 2097152
-                  i32.add
-                  local.set $kept.name.0
-                  local.get $t1
-                  local.get $kept.name.0
-                  i32.store $heap offset=48
+                  i64.load $heap offset=48
+                  i64.const 32
+                  i64.shr_u
+                  i32.wrap_i64
+                  i32.const 1
+                  i32.eq
+                  if
+                    local.get $t1
+                    i32.load $heap offset=28
+                    local.get $t1
+                    i32.load $heap offset=28
+                    i32.load $heap
+                    i32.const 2097152
+                    i32.add
+                    i32.store $heap
+                  end
                   i32.const 1
                   local.set $kept.name.0
                   local.get $t1
@@ -351,11 +403,17 @@
                     i32.load $heap
                     i32.const 2097152
                     i32.and
+                    local.tee $provider0
+                    i32.const 21
+                    i32.shr_u
                     local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 2097152
-                    i32.and
-                    i32.ne
+                    i64.load $heap offset=48
+                    i64.const 32
+                    i64.shr_u
+                    i32.wrap_i64
+                    i32.eqz
+                    i32.eqz
+                    i32.xor
                     if
                       call $rt:panic'2
                       unreachable
@@ -396,11 +454,17 @@
                     i32.load $heap
                     i32.const 2097152
                     i32.and
+                    local.tee $provider0
+                    i32.const 21
+                    i32.shr_u
                     local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 2097152
-                    i32.and
-                    i32.ne
+                    i64.load $heap offset=48
+                    i64.const 32
+                    i64.shr_u
+                    i32.wrap_i64
+                    i32.eqz
+                    i32.eqz
+                    i32.xor
                     if
                       call $rt:panic'2
                       unreachable
@@ -452,9 +516,36 @@
                     i32.load $heap
                     i32.const 4128768
                     i32.and
+                    local.tee $provider0.vtable
+                    i32.const 21
+                    i32.shr_u
                     local.get $t1
-                    i32.load $heap offset=48
+                    i64.load $heap offset=48
+                    i64.const 32
+                    i64.shr_u
+                    i32.wrap_i64
+                    i32.eqz
+                    i32.eqz
+                    i32.xor
+                    local.get $provider0.vtable
+                    i32.const 2031616
+                    i32.and
+                    local.tee $provider0.vtable
+                    i32.const 2031616
+                    i32.eq
+                    if (result i32)
+                      local.get $provider0
+                      call $rt:loan_shared
+                    else
+                      local.get $provider0.vtable
+                      i32.const 16
+                      i32.shr_u
+                    end
+                    local.get $t1
+                    i64.load $heap offset=48
+                    i32.wrap_i64
                     i32.ne
+                    i32.or
                     if
                       call $rt:panic'5
                       unreachable
@@ -479,22 +570,38 @@
                   i32.load $heap offset=36
                   if
                     local.get $t1
-                    i32.load $heap offset=28
+                    i64.load $heap offset=48
+                    i64.const 4294967296
+                    i64.sub
+                    local.set $count
                     local.get $t1
-                    i32.load $heap offset=28
-                    i32.load $heap
-                    i32.const 2097152
-                    i32.sub
-                    i32.store $heap
+                    local.get $count
+                    i64.store $heap offset=48
                     local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 2097152
-                    i32.sub
-                    local.set $kept.name.0
-                    local.get $t1
-                    local.get $kept.name.0
-                    i32.store $heap offset=48
+                    i64.load $heap offset=48
+                    i64.const 32
+                    i64.shr_u
+                    i32.wrap_i64
+                    i32.eqz
+                    if
+                      local.get $t1
+                      i32.load $heap offset=28
+                      local.get $t1
+                      i32.load $heap offset=28
+                      i32.load $heap
+                      i32.const 2097152
+                      i32.sub
+                      i32.store $heap
+                    end
                   else
+                    local.get $t1
+                    i64.load $heap offset=48
+                    i64.const 1
+                    i64.sub
+                    local.set $count
+                    local.get $t1
+                    local.get $count
+                    i64.store $heap offset=48
                     local.get $t1
                     i32.load $heap offset=28
                     i32.load $heap
@@ -516,14 +623,6 @@
                       i32.sub
                       i32.store $heap
                     end
-                    local.get $t1
-                    i32.load $heap offset=48
-                    i32.const 65536
-                    i32.sub
-                    local.set $kept.name.0
-                    local.get $t1
-                    local.get $kept.name.0
-                    i32.store $heap offset=48
                   end
                   i32.const 0
                   local.set $kept.name.0
@@ -690,22 +789,38 @@
               i32.load $heap offset=36
               if
                 local.get $t1
-                i32.load $heap offset=28
+                i64.load $heap offset=48
+                i64.const 4294967296
+                i64.sub
+                local.set $count
                 local.get $t1
-                i32.load $heap offset=28
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                if
+                  local.get $t1
+                  i32.load $heap offset=28
+                  local.get $t1
+                  i32.load $heap offset=28
+                  i32.load $heap
+                  i32.const 2097152
+                  i32.sub
+                  i32.store $heap
+                end
               else
+                local.get $t1
+                i64.load $heap offset=48
+                i64.const 1
+                i64.sub
+                local.set $count
+                local.get $t1
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=28
                 i32.load $heap
@@ -727,14 +842,6 @@
                   i32.sub
                   i32.store $heap
                 end
-                local.get $t1
-                i32.load $heap offset=48
-                i32.const 65536
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
               end
               i32.const 0
               local.set $kept.name.0
@@ -754,22 +861,38 @@
               i32.load $heap offset=40
               if
                 local.get $t1
-                i32.load $heap offset=32
+                i64.load $heap offset=48
+                i64.const 4294967296
+                i64.sub
+                local.set $count
                 local.get $t1
-                i32.load $heap offset=32
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                if
+                  local.get $t1
+                  i32.load $heap offset=32
+                  local.get $t1
+                  i32.load $heap offset=32
+                  i32.load $heap
+                  i32.const 2097152
+                  i32.sub
+                  i32.store $heap
+                end
               else
+                local.get $t1
+                i64.load $heap offset=48
+                i64.const 1
+                i64.sub
+                local.set $count
+                local.get $t1
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32
                 i32.load $heap
@@ -791,14 +914,6 @@
                   i32.sub
                   i32.store $heap
                 end
-                local.get $t1
-                i32.load $heap offset=48
-                i32.const 65536
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
               end
               i32.const 0
               local.set $kept.name.0
@@ -831,11 +946,17 @@
             i32.load $heap
             i32.const 2097152
             i32.and
+            local.tee $kept.name.0
+            i32.const 21
+            i32.shr_u
             local.get $t1
-            i32.load $heap offset=48
-            i32.const 2097152
-            i32.and
-            i32.ne
+            i64.load $heap offset=48
+            i64.const 32
+            i64.shr_u
+            i32.wrap_i64
+            i32.eqz
+            i32.eqz
+            i32.xor
             if
               call $rt:panic'2
               unreachable
@@ -850,22 +971,38 @@
               i32.load $heap offset=40
               if
                 local.get $t1
-                i32.load $heap offset=32
+                i64.load $heap offset=48
+                i64.const 4294967296
+                i64.sub
+                local.set $count
                 local.get $t1
-                i32.load $heap offset=32
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                if
+                  local.get $t1
+                  i32.load $heap offset=32
+                  local.get $t1
+                  i32.load $heap offset=32
+                  i32.load $heap
+                  i32.const 2097152
+                  i32.sub
+                  i32.store $heap
+                end
               else
+                local.get $t1
+                i64.load $heap offset=48
+                i64.const 1
+                i64.sub
+                local.set $count
+                local.get $t1
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32
                 i32.load $heap
@@ -887,14 +1024,6 @@
                   i32.sub
                   i32.store $heap
                 end
-                local.get $t1
-                i32.load $heap offset=48
-                i32.const 65536
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
               end
               i32.const 0
               local.set $kept.name.0
@@ -907,6 +1036,14 @@
             local.get $t1
             local.get $kept.name.0
             i32.store $heap offset=32
+            local.get $t1
+            i64.load $heap offset=48
+            i64.const 1
+            i64.add
+            local.set $count
+            local.get $t1
+            local.get $count
+            i64.store $heap offset=48
             local.get $t1
             i32.load $heap offset=32
             i32.load $heap
@@ -928,14 +1065,6 @@
               i32.add
               i32.store $heap
             end
-            local.get $t1
-            i32.load $heap offset=48
-            i32.const 65536
-            i32.add
-            local.set $kept.name.0
-            local.get $t1
-            local.get $kept.name.0
-            i32.store $heap offset=48
             local.get $t1
             i32.load $heap
             local.get $t1
@@ -965,13 +1094,49 @@
               i32.load $heap
               i32.const 4128768
               i32.and
+              local.tee $kept.name.0
+              i32.const 21
+              i32.shr_u
               local.get $t1
-              i32.load $heap offset=48
+              i64.load $heap offset=48
+              i64.const 32
+              i64.shr_u
+              i32.wrap_i64
+              i32.eqz
+              i32.eqz
+              i32.xor
+              local.get $kept.name.0
+              i32.const 2031616
+              i32.and
+              local.tee $kept.name.0
+              i32.const 2031616
+              i32.eq
+              if (result i32)
+                local.get $t1
+                i32.load $heap offset=32
+                call $rt:loan_shared
+              else
+                local.get $kept.name.0
+                i32.const 16
+                i32.shr_u
+              end
+              local.get $t1
+              i64.load $heap offset=48
+              i32.wrap_i64
               i32.ne
+              i32.or
               if
                 call $rt:panic'3
                 unreachable
               end
+              local.get $t1
+              i64.load $heap offset=48
+              i64.const 1
+              i64.sub
+              local.set $count
+              local.get $t1
+              local.get $count
+              i64.store $heap offset=48
               local.get $t1
               i32.load $heap offset=32
               i32.load $heap
@@ -994,29 +1159,30 @@
                 i32.store $heap
               end
               local.get $t1
-              i32.load $heap offset=48
-              i32.const 65536
-              i32.sub
-              local.set $kept.name.0
+              i64.load $heap offset=48
+              i64.const 4294967296
+              i64.add
+              local.set $count
               local.get $t1
-              local.get $kept.name.0
-              i32.store $heap offset=48
+              local.get $count
+              i64.store $heap offset=48
               local.get $t1
-              i32.load $heap offset=32
-              local.get $t1
-              i32.load $heap offset=32
-              i32.load $heap
-              i32.const 2097152
-              i32.add
-              i32.store $heap
-              local.get $t1
-              i32.load $heap offset=48
-              i32.const 2097152
-              i32.add
-              local.set $kept.name.0
-              local.get $t1
-              local.get $kept.name.0
-              i32.store $heap offset=48
+              i64.load $heap offset=48
+              i64.const 32
+              i64.shr_u
+              i32.wrap_i64
+              i32.const 1
+              i32.eq
+              if
+                local.get $t1
+                i32.load $heap offset=32
+                local.get $t1
+                i32.load $heap offset=32
+                i32.load $heap
+                i32.const 2097152
+                i32.add
+                i32.store $heap
+              end
               i32.const 1
               local.set $kept.name.0
               local.get $t1
@@ -1046,11 +1212,17 @@
                 i32.load $heap
                 i32.const 2097152
                 i32.and
+                local.tee $kept.name.1
+                i32.const 21
+                i32.shr_u
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.and
-                i32.ne
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                i32.eqz
+                i32.xor
                 if
                   call $rt:panic'2
                   unreachable
@@ -1091,11 +1263,17 @@
                 i32.load $heap
                 i32.const 2097152
                 i32.and
+                local.tee $kept.name.1
+                i32.const 21
+                i32.shr_u
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.and
-                i32.ne
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                i32.eqz
+                i32.xor
                 if
                   call $rt:panic'2
                   unreachable
@@ -1147,9 +1325,36 @@
                 i32.load $heap
                 i32.const 4128768
                 i32.and
+                local.tee $ready
+                i32.const 21
+                i32.shr_u
                 local.get $t1
-                i32.load $heap offset=48
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                i32.eqz
+                i32.xor
+                local.get $ready
+                i32.const 2031616
+                i32.and
+                local.tee $ready
+                i32.const 2031616
+                i32.eq
+                if (result i32)
+                  local.get $kept.name.1
+                  call $rt:loan_shared
+                else
+                  local.get $ready
+                  i32.const 16
+                  i32.shr_u
+                end
+                local.get $t1
+                i64.load $heap offset=48
+                i32.wrap_i64
                 i32.ne
+                i32.or
                 if
                   call $rt:panic'5
                   unreachable
@@ -1174,22 +1379,38 @@
               i32.load $heap offset=40
               if
                 local.get $t1
-                i32.load $heap offset=32
+                i64.load $heap offset=48
+                i64.const 4294967296
+                i64.sub
+                local.set $count
                 local.get $t1
-                i32.load $heap offset=32
-                i32.load $heap
-                i32.const 2097152
-                i32.sub
-                i32.store $heap
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
-                i32.load $heap offset=48
-                i32.const 2097152
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
+                i64.load $heap offset=48
+                i64.const 32
+                i64.shr_u
+                i32.wrap_i64
+                i32.eqz
+                if
+                  local.get $t1
+                  i32.load $heap offset=32
+                  local.get $t1
+                  i32.load $heap offset=32
+                  i32.load $heap
+                  i32.const 2097152
+                  i32.sub
+                  i32.store $heap
+                end
               else
+                local.get $t1
+                i64.load $heap offset=48
+                i64.const 1
+                i64.sub
+                local.set $count
+                local.get $t1
+                local.get $count
+                i64.store $heap offset=48
                 local.get $t1
                 i32.load $heap offset=32
                 i32.load $heap
@@ -1211,14 +1432,6 @@
                   i32.sub
                   i32.store $heap
                 end
-                local.get $t1
-                i32.load $heap offset=48
-                i32.const 65536
-                i32.sub
-                local.set $kept.name.0
-                local.get $t1
-                local.get $kept.name.0
-                i32.store $heap offset=48
               end
               i32.const 0
               local.set $kept.name.0

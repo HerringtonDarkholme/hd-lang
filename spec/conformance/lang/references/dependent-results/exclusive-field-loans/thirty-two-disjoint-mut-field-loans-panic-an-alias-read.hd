@@ -1,0 +1,178 @@
+# test: a read through another name panics while 32 exclusive loans of disjoint fields through one pointer hold the object
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.conflict.
+struct Wide:
+    f0: List[i32]
+    f1: List[i32]
+    f2: List[i32]
+    f3: List[i32]
+    f4: List[i32]
+    f5: List[i32]
+    f6: List[i32]
+    f7: List[i32]
+    f8: List[i32]
+    f9: List[i32]
+    f10: List[i32]
+    f11: List[i32]
+    f12: List[i32]
+    f13: List[i32]
+    f14: List[i32]
+    f15: List[i32]
+    f16: List[i32]
+    f17: List[i32]
+    f18: List[i32]
+    f19: List[i32]
+    f20: List[i32]
+    f21: List[i32]
+    f22: List[i32]
+    f23: List[i32]
+    f24: List[i32]
+    f25: List[i32]
+    f26: List[i32]
+    f27: List[i32]
+    f28: List[i32]
+    f29: List[i32]
+    f30: List[i32]
+    f31: List[i32]
+    count: i32
+
+fn hold(t: *mut Wide, alias: *mut Wide) -> usize:
+    m0 := &mut t.f0
+    m1 := &mut t.f1
+    m2 := &mut t.f2
+    m3 := &mut t.f3
+    m4 := &mut t.f4
+    m5 := &mut t.f5
+    m6 := &mut t.f6
+    m7 := &mut t.f7
+    m8 := &mut t.f8
+    m9 := &mut t.f9
+    m10 := &mut t.f10
+    m11 := &mut t.f11
+    m12 := &mut t.f12
+    m13 := &mut t.f13
+    m14 := &mut t.f14
+    m15 := &mut t.f15
+    m16 := &mut t.f16
+    m17 := &mut t.f17
+    m18 := &mut t.f18
+    m19 := &mut t.f19
+    m20 := &mut t.f20
+    m21 := &mut t.f21
+    m22 := &mut t.f22
+    m23 := &mut t.f23
+    m24 := &mut t.f24
+    m25 := &mut t.f25
+    m26 := &mut t.f26
+    m27 := &mut t.f27
+    m28 := &mut t.f28
+    m29 := &mut t.f29
+    m30 := &mut t.f30
+    m31 := &mut t.f31
+    m0.push(1)
+    m1.push(1)
+    m2.push(1)
+    m3.push(1)
+    m4.push(1)
+    m5.push(1)
+    m6.push(1)
+    m7.push(1)
+    m8.push(1)
+    m9.push(1)
+    m10.push(1)
+    m11.push(1)
+    m12.push(1)
+    m13.push(1)
+    m14.push(1)
+    m15.push(1)
+    m16.push(1)
+    m17.push(1)
+    m18.push(1)
+    m19.push(1)
+    m20.push(1)
+    m21.push(1)
+    m22.push(1)
+    m23.push(1)
+    m24.push(1)
+    m25.push(1)
+    m26.push(1)
+    m27.push(1)
+    m28.push(1)
+    m29.push(1)
+    m30.push(1)
+    m31.push(1)
+    seen := alias.count # panic: borrow-conflict
+    (
+        m0.len()
+        + m1.len()
+        + m2.len()
+        + m3.len()
+        + m4.len()
+        + m5.len()
+        + m6.len()
+        + m7.len()
+        + m8.len()
+        + m9.len()
+        + m10.len()
+        + m11.len()
+        + m12.len()
+        + m13.len()
+        + m14.len()
+        + m15.len()
+        + m16.len()
+        + m17.len()
+        + m18.len()
+        + m19.len()
+        + m20.len()
+        + m21.len()
+        + m22.len()
+        + m23.len()
+        + m24.len()
+        + m25.len()
+        + m26.len()
+        + m27.len()
+        + m28.len()
+        + m29.len()
+        + m30.len()
+        + m31.len()
+        + usize(seen)
+    )
+
+pub fn main() -> void $ Console:
+    t := box(
+        Wide {
+            f0: [],
+            f1: [],
+            f2: [],
+            f3: [],
+            f4: [],
+            f5: [],
+            f6: [],
+            f7: [],
+            f8: [],
+            f9: [],
+            f10: [],
+            f11: [],
+            f12: [],
+            f13: [],
+            f14: [],
+            f15: [],
+            f16: [],
+            f17: [],
+            f18: [],
+            f19: [],
+            f20: [],
+            f21: [],
+            f22: [],
+            f23: [],
+            f24: [],
+            f25: [],
+            f26: [],
+            f27: [],
+            f28: [],
+            f29: [],
+            f30: [],
+            f31: [],
+            count: 0,
+        },
+    )
+    println("${hold(t, t)}")

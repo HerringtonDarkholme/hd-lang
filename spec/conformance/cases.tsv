@@ -7340,7 +7340,11 @@ lang/references/dependent-results/spilled-loans/a-write-beside-thirty-two-own-lo
 lang/references/dependent-results/spilled-loans/a-write-beside-thirty-three-own-loans-and-an-alias-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/spilled-loans/a-write-beside-thirty-to-thirty-three-own-loans-is-valid.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/spilled-loans/reads-beside-spilled-loans-and-a-write-after-them-are-valid.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
-lang/references/dependent-results/spilled-loans/two-disjoint-mut-field-loans-hold-the-object-exclusively.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/exclusive-field-loans/two-disjoint-mut-field-loans-panic-an-alias-read.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/exclusive-field-loans/three-disjoint-mut-field-loans-panic-an-alias-write.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/exclusive-field-loans/thirty-two-disjoint-mut-field-loans-panic-an-alias-read.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/exclusive-field-loans/shared-and-exclusive-field-loans-panic-an-alias-read.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/exclusive-field-loans/disjoint-mut-field-loans-let-their-own-pointer-read-and-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/frozen-loans/frozen-loan-for-scope.hd	type	accept	lang/13-values-and-references.md#r-ref.frozen.definition
 lang/references/dependent-results/frozen-loans/frozen-loan-blocks-element-store.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.frozen.write
 lang/references/dependent-results/frozen-loans/frozen-loan-ends-with-its-lifetime.hd	runtime	accept	lang/13-values-and-references.md#r-ref.frozen.lifetime
@@ -7840,6 +7844,7 @@ std/simd/lane-wise/scalar-division-by-zero-lane-panics.hd	runtime	panic:integer-
 std/simd/lane-wise/scalar-operators-all-lanes-and-shapes.hd	runtime	accept	std/simd.md#r-std-simd.scalar.bits
 std/simd/lane-wise/scalar-operators-preserve-lane-semantics.hd	runtime	accept	std/simd.md#r-std-simd.scalar.broadcast
 std/fs/file-system-errors/entry-changed.hd	runtime	accept	std/fs.md#r-std-fs.entry.changed
+std/testing/runtime-skipping/runtime-skip.hd	runtime	accept	std/testing.md#r-std-testing.skip.outcome
 std/fs/file-system-errors/file-identities.hd	runtime	accept	std/fs.md#r-std-fs.entry.file-id
 std/fs/file-system-errors/entry-kind-hash.hd	runtime	accept	std/fs.md#r-std-fs.entry.kind-hash
 std/fs/file-system-errors/special-entry-kinds.hd	runtime	accept	std/fs.md#r-std-fs.entry.special-kinds

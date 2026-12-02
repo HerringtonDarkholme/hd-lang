@@ -1,0 +1,85 @@
+# test: a read through another name panics while two exclusive loans and a shared loan of disjoint fields through one pointer hold the object
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.conflict.
+struct Wide:
+    f0: List[i32]
+    f1: List[i32]
+    f2: List[i32]
+    f3: List[i32]
+    f4: List[i32]
+    f5: List[i32]
+    f6: List[i32]
+    f7: List[i32]
+    f8: List[i32]
+    f9: List[i32]
+    f10: List[i32]
+    f11: List[i32]
+    f12: List[i32]
+    f13: List[i32]
+    f14: List[i32]
+    f15: List[i32]
+    f16: List[i32]
+    f17: List[i32]
+    f18: List[i32]
+    f19: List[i32]
+    f20: List[i32]
+    f21: List[i32]
+    f22: List[i32]
+    f23: List[i32]
+    f24: List[i32]
+    f25: List[i32]
+    f26: List[i32]
+    f27: List[i32]
+    f28: List[i32]
+    f29: List[i32]
+    f30: List[i32]
+    f31: List[i32]
+    count: i32
+
+fn hold(t: *mut Wide, alias: *mut Wide) -> usize:
+    m0 := &mut t.f0
+    s1 := &t.f1
+    m2 := &mut t.f2
+    m0.push(1)
+    m2.push(2)
+    seen := alias.f3.len() # panic: borrow-conflict
+    m0.len() + s1.len() + m2.len() + seen
+
+pub fn main() -> void $ Console:
+    t := box(
+        Wide {
+            f0: [],
+            f1: [],
+            f2: [],
+            f3: [],
+            f4: [],
+            f5: [],
+            f6: [],
+            f7: [],
+            f8: [],
+            f9: [],
+            f10: [],
+            f11: [],
+            f12: [],
+            f13: [],
+            f14: [],
+            f15: [],
+            f16: [],
+            f17: [],
+            f18: [],
+            f19: [],
+            f20: [],
+            f21: [],
+            f22: [],
+            f23: [],
+            f24: [],
+            f25: [],
+            f26: [],
+            f27: [],
+            f28: [],
+            f29: [],
+            f30: [],
+            f31: [],
+            count: 0,
+        },
+    )
+    println("${hold(t, t)}")

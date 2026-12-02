@@ -77,6 +77,7 @@ pub struct CaseRecord {
     pub buffer: Option<Vec<u8>>,
     pub failed: bool,
     pub ended: bool,
+    pub skipped: Option<String>,
     pub category: Option<String>,
     pub message: Option<String>,
     pub frames: Vec<i64>,
@@ -90,6 +91,7 @@ impl Wire for CaseRecord {
         self.buffer.enc(e);
         self.failed.enc(e);
         self.ended.enc(e);
+        self.skipped.enc(e);
         self.category.enc(e);
         self.message.enc(e);
         self.frames.enc(e);
@@ -102,6 +104,7 @@ impl Wire for CaseRecord {
             buffer: Wire::dec(d)?,
             failed: Wire::dec(d)?,
             ended: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
             category: Wire::dec(d)?,
             message: Wire::dec(d)?,
             frames: Wire::dec(d)?,
@@ -1109,6 +1112,7 @@ pub struct PropertyReport {
     pub panicked: bool,
     pub stderr: String,
     pub input: Option<String>,
+    pub skipped: Option<String>,
     pub failure: Option<String>,
     pub notice: Option<String>,
     pub regression: Option<String>,
@@ -1123,6 +1127,7 @@ impl Wire for PropertyReport {
         self.panicked.enc(e);
         self.stderr.enc(e);
         self.input.enc(e);
+        self.skipped.enc(e);
         self.failure.enc(e);
         self.notice.enc(e);
         self.regression.enc(e);
@@ -1136,6 +1141,7 @@ impl Wire for PropertyReport {
             panicked: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
             input: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
             failure: Wire::dec(d)?,
             notice: Wire::dec(d)?,
             regression: Wire::dec(d)?,
@@ -1606,6 +1612,7 @@ pub enum Id {
     TestRunnerReportTimeout,
     TestRunnerSnapshotCheck,
     TestRunnerTempDir,
+    TestRunnerSkip,
     TestExecutionRequest,
     TestExecutionBuffer,
     TestExecutionShow,
@@ -2225,6 +2232,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[],
         result: Codec::Buffer("string"),
+    },
+    HostMethod {
+        id: Id::TestRunnerSkip,
+        module: "hd:TestRunner",
+        name: "skip",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("string")],
+        result: Codec::Void,
     },
     HostMethod {
         id: Id::TestExecutionRequest,

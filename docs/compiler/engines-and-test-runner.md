@@ -377,6 +377,11 @@ Planned, not built: structured assert diffs, where a failed
 Today it shows both values as `debug` renders them
 ([`module.testing.assert-equal-debug`](../../spec/lang/10-modules.md#r-module.testing.assert-equal-debug)).
 
+Runtime `std.testing.skip` ends the execution instance with an ignored
+outcome and its reason. The HD property controller handles this outcome
+in every phase, without saving a regression. Guest cleanups do not
+unwind; dropping the execution instance releases its host resources.
+
 ### 19.6 Tests In The Browser
 
 The playground runs a program's tests in its compiler worker with the same

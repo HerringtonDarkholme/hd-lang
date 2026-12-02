@@ -5,9 +5,9 @@ run: hd test --seed 3
 exit: 1
 stdout: PANIC src/lib.hd:7: short lists
 stdout:     panic: assertion-failed: two or more digits
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:10 test "short lists"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:11 test "short lists"
 stdout:     input: [0, 0]
 stdout:     shrink: attempts 25, improvements 7, cache hits 65, validation runs 1

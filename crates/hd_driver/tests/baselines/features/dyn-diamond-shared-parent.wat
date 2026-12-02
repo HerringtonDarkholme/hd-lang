@@ -48,8 +48,8 @@
       i32.add
       local.set $t1
       local.get $t1
-      i32.const 0
-      i32.store $heap
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i64.const 0
       i64.store $heap
@@ -476,8 +476,8 @@
       i32.add
       local.set $t1
       local.get $t1
-      i32.const 0
-      i32.store $heap
+      i64.const 0
+      i64.store $heap
       local.get $t0
       i64.const 0
       i64.store $heap

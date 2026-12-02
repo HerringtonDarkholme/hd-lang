@@ -1,9 +1,10 @@
 # @dump: wat
 # `tally` holds 31 shared loans through `t`, so its own count may reach
-# the inline field's 31 and is wide: bit 31 for an exclusive loan, an
-# exact shared count below it. The write through `t` compares the
-# exclusive bits, then that count with the object's: the inline count,
-# or at a full one `rt:loan_shared`, 31 and the spill entry (#2549).
+# the inline field's 31 and is wide: an `i64`, exclusive loans in its
+# high word, shared ones in its low word. The write through `t` compares
+# the exclusive flag with a nonzero exclusive count, then the shared
+# count with the object's: the inline count, or at a full one
+# `rt:loan_shared`, 31 and the spill entry (#2549).
 # With 30 slots or fewer the check is the plain compare.
 struct Team:
     names: List[string]

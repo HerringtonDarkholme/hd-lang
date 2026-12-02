@@ -1,0 +1,48 @@
+# fixture-test-layout: integration
+# test: runtime skips end ordinary, table and property bodies without cleanup unwinding
+# Spec std/testing Runtime Skipping: std-testing.skip.declare, std-testing.skip.outcome,
+# std-testing.skip.cleanup, module.testing.it.options-strings, std-testing.runner.skip.
+use std.fs.create
+use std.ops.defer
+use std.testing.{assert, assert_equal, Choices, it_each, it_prop, it_prop_with, skip, temp_dir}
+
+it("literal ignore stays unchanged", ignore="literal reason"):
+    panic("ignored body ran")
+
+it("a conditional test can pass"):
+    if false:
+        skip("not selected")
+    assert_equal(2 + 2, 4)
+
+it("runtime reason is preserved"):
+    tool := "platform tool"
+    skip("$tool unavailable")
+    panic("skipped body ran")
+
+it("empty reason is still a skip"):
+    skip("")
+
+it("skip overrides expected panic", expect_panic="assertion-failed"):
+    skip("expected panic skipped")
+
+it("skip after using abandons guest cleanups"):
+    using! file = create!(temp_dir().join("open.txt")).unwrap()
+    defer(fn(): panic("guest cleanup ran"))
+    skip("after using")
+
+it_each("table rows skip independently", [0, 1], body=fn!(n: usize):
+    if n == 0:
+        skip("row unavailable")
+    assert_equal(n, 1)
+)
+
+it_prop("property runtime skip", cases=4, prop=fn!(n: u8): skip("property unavailable"))
+
+fn positive(c: &mut Choices) -> i32:
+    c.int(1..=9)
+
+it_prop_with("skip during shrinking", gen=positive, cases=1, shrink=30, prop=fn!(n: i32):
+    if n == 1:
+        skip("minimum unavailable")
+    assert(false, reason="shrink reaches the skipped minimum")
+)

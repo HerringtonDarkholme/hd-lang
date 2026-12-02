@@ -23,6 +23,7 @@ mod tests {
                 text: "a\tb\n\"".into(),
             }],
             notice: Some("a notice".into()),
+            skipped: Some("runtime reason".into()),
             shrink: Some("attempts 1".into()),
         };
         assert_eq!(
