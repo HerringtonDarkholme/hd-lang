@@ -95,7 +95,7 @@ const PROPERTIES: &str = include_str!("programs/property_tests/properties.hd");
 #[test]
 fn a_failing_property_shrinks_saves_and_replays() {
     let root = package("hd-props-shrink", PROPERTIES);
-    let failure = |seed: &str| {
+    let failure = |seed: &str, counters: &str| {
         format!(
             "PANIC src/lib.hd:27: points stay near\n    panic: assertion-failed: a far point\n    \
              <std>/testing.hd:LINE std.testing.assert\n    \
@@ -103,13 +103,17 @@ fn a_failing_property_shrinks_saves_and_replays() {
              <std>/testing.hd:LINE std.testing.prop_case\n    \
              src/lib.hd:29 test \"points stay near\"\n    \
              input: Point {{ x: 50, y: 30 }}\n    \
+             shrink: {counters}\n    \
              repro: hd test src/lib.hd --filter \"points stay near\" --seed {seed}\n"
         )
     };
     let out = hd_test(&root, &["--seed", "7"]);
     assert_eq!(
         text(&out.stdout),
-        failure("7") + "test result: FAILED. 3 passed; 1 failed; 0 ignored\n",
+        failure(
+            "7",
+            "attempts 45, improvements 13, cache hits 0, validation runs 2"
+        ) + "test result: FAILED. 3 passed; 1 failed; 0 ignored\n",
         "{}",
         text(&out.stderr)
     );
@@ -123,7 +127,10 @@ fn a_failing_property_shrinks_saves_and_replays() {
     let out = hd_test(&root, &["--seed", "123", "--filter", "points"]);
     assert_eq!(
         text(&out.stdout),
-        failure("123") + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n"
+        failure(
+            "123",
+            "attempts 15, improvements 0, cache hits 0, validation runs 0"
+        ) + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n"
     );
 }
 

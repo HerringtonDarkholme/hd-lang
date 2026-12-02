@@ -342,7 +342,7 @@ pub enum Goal {
     /// one more module of that session, so only it is checked, emitted
     /// and linked as one whole-history module.
     ReplInput { input: u32 },
-    /// The property engine (`std.testing.engine`, `std-testing.engine`): a
+    /// The property engine (`std.testing.engine`, `std-testing.runner.engine`): a
     /// program of std alone, whose one case entry, `hd.test(0, ctx)`, is
     /// the engine's `step` ([`engine_wasm`]).
     Engine,

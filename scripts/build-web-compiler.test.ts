@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { attributeLinkMap, symbolCrate } from "./build-web-compiler.ts";
 
@@ -167,6 +167,15 @@ test(
         new URL("../tools/tasks/std-assets.hd", import.meta.url),
         join(root, "tools/tasks/std-assets.hd"),
       );
+      // The builder's engine step loads the compiler through the playground's host.
+      for (const path of [
+        "website/playground/src/compiler-host.ts",
+        "website/playground/src/compiler-wire.ts",
+        "website/src/std-assets.ts",
+      ]) {
+        mkdirSync(dirname(join(root, path)), { recursive: true });
+        copyFileSync(new URL(`../${path}`, import.meta.url), join(root, path));
+      }
       // Dev fixture only: no compiler crates or release build. Both manifests
       // deliberately contain the mixed crate types that silently suppressed LTO.
       writeFileSync(
@@ -180,9 +189,15 @@ test(
           join(root, name, "Cargo.toml"),
           `[package]\nname = "${name}"\nversion = "0.0.0"\nedition = "2024"\n[lib]\ncrate-type = ["cdylib", "rlib"]\n`,
         );
+        // The web compiler also builds a stand-in property engine from its std.
+        const compiler =
+          name === "hd_web"
+            ? 'static mut INPUT: [u8; 64] = [0; 64];\nstatic ENGINE: [u8; 8] = *b"\\0asm\\x01\\0\\0\\0";\n#[unsafe(no_mangle)]\npub extern "C" fn hd_input(_len: usize) -> *mut u8 { &raw mut INPUT as *mut u8 }\n#[unsafe(no_mangle)]\npub extern "C" fn hd_std() -> u32 { 0 }\n#[unsafe(no_mangle)]\npub extern "C" fn hd_engine() -> u32 { 0 }\n#[unsafe(no_mangle)]\npub extern "C" fn hd_output(_kind: u32) -> *const u8 { ENGINE.as_ptr() }\n#[unsafe(no_mangle)]\npub extern "C" fn hd_output_len(_kind: u32) -> usize { ENGINE.len() }\n'
+            : "";
         writeFileSync(
           join(root, name, "src/lib.rs"),
-          '#[unsafe(no_mangle)]\npub extern "C" fn entry(value: u32) -> u32 { inner(value) }\n#[inline(never)]\nfn inner(value: u32) -> u32 { value.wrapping_add(7) }\n',
+          '#[unsafe(no_mangle)]\npub extern "C" fn entry(value: u32) -> u32 { inner(value) }\n#[inline(never)]\nfn inner(value: u32) -> u32 { value.wrapping_add(7) }\n' +
+            compiler,
         );
       }
       mkdirSync(join(root, "hd_driver/src"), { recursive: true });
@@ -248,6 +263,7 @@ test(
         readFileSync(join(root, "website/playground/assets", stdMetadata.file), "utf8"),
         "fixture std",
       );
+      assert.match(stdMetadata.engine, /^hd-engine-[0-9a-f]{64}\.wasm$/);
       assert.deepEqual(report.download.passes, ["-O1", "--duplicate-function-elimination"]);
       // cost: execute the two fixed fixture modules, not compiler programs.
       for (const optimized of bytes) {
