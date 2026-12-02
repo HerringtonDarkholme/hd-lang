@@ -1451,6 +1451,7 @@ mod tests {
                 Callee::Item { def, .. } => match def.raw() {
                     2 => Some("panic".into()),
                     3 => Some("int_wrapping_sub".into()),
+                    4 => Some("bytes_len".into()),
                     _ => None,
                 },
                 Callee::TraitMethod { .. } => None,
@@ -2319,6 +2320,79 @@ mod tests {
             for (n, &lane) in lanes.iter().enumerate() {
                 let unchecked = VecOp::unchecked(body.data[lane as usize][0]);
                 assert_eq!(unchecked, n < k / 2, "loop {n} of {k}");
+            }
+        }
+        // Twice the loops, at most twice the work: no loop rescans another.
+        assert!(work[1] <= 2 * work[0], "{work:?}");
+    }
+
+    /// `n` loops over one string, each `if k < c: while size - at >= 64`
+    /// around `load_str(text, at + k)` of 8 lanes and `at += 16`, `k` a
+    /// parameter: the first half with `c` 32 (`k + 8 <= 39`), the rest
+    /// with `c` 60 (`k + 8` may reach 67). The first loads at `offset`,
+    /// set from `k` before its test, which bounds `k`, not `offset`.
+    fn offset_loops(n: usize) -> (Body, Vec<u32>) {
+        let mut b = build();
+        let root = b.open_block();
+        let text = local(&mut b, Ty::STRING);
+        let size = b.local(usize_ty(), Symbol::NONE, 0, AT);
+        let whole = b.get(text, Ty::STRING, AT);
+        let length = call(&mut b, 4, &[whole], usize_ty());
+        b.set(size, length, AT);
+        let zero = b.const_value(usize_ty(), 0);
+        let (step, wide) = (b.const_value(usize_ty(), 16), b.const_value(usize_ty(), 64));
+        let mut loads = Vec::new();
+        for m in 0..n {
+            let (k, at) = (
+                local(&mut b, usize_ty()),
+                b.local(usize_ty(), Symbol::NONE, 0, AT),
+            );
+            let offset = b.local(usize_ty(), Symbol::NONE, 0, AT);
+            let value = b.get(k, usize_ty(), AT);
+            b.set(offset, value, AT);
+            b.set(at, zero, AT);
+            let bound = b.const_value(usize_ty(), if m < n / 2 { 32 } else { 60 });
+            let read = b.get(k, usize_ty(), AT);
+            let condition = b.prim(PrimOp::Lt as u32, &[read, bound], Ty::BOOL, AT);
+            let arm = b.open_block();
+            let lp = b.open_loop();
+            let block = b.open_block();
+            let (whole, current) = (b.get(size, usize_ty(), AT), b.get(at, usize_ty(), AT));
+            let left = b.prim(PrimOp::Sub as u32, &[whole, current], usize_ty(), AT);
+            let fits = b.prim(PrimOp::Ge as u32, &[left, wide], Ty::BOOL, AT);
+            test_branch(&mut b, lp.0.raw(), fits);
+            let string = b.get(text, Ty::STRING, AT);
+            let base = b.get(at, usize_ty(), AT);
+            let by = b.get(if m == 0 { offset } else { k }, usize_ty(), AT);
+            let index = b.prim(PrimOp::Add as u32, &[base, by], usize_ty(), AT);
+            let args = b.refs_record(&[string, index]);
+            let load = b.emit(Tag::Vector, VecOp::LoadStr as u32, args, VECTOR, AT);
+            loads.push(load.0);
+            let before = b.get(at, usize_ty(), AT);
+            let next = b.prim(PrimOp::Add as u32, &[before, step], usize_ty(), AT);
+            b.set(at, next, AT);
+            let block = b.close_block(block, None, Ty::VOID, AT);
+            b.close_loop(lp, block, Ty::VOID, AT);
+            let arm = b.close_block(arm, None, Ty::VOID, AT);
+            let other = b.open_block();
+            let other = b.close_block(other, None, Ty::VOID, AT);
+            let arms = b.refs_record(&[arm, other]);
+            b.emit(Tag::If, condition.0, arms, Ty::VOID, AT);
+        }
+        let root = b.close_block(root, None, Ty::VOID, AT);
+        (finish(b, root), loads)
+    }
+
+    #[test]
+    fn a_load_at_a_bounded_offset_is_unchecked_in_linear_work() {
+        let mut work = Vec::new();
+        for n in [8, 16] {
+            let (mut body, loads) = offset_loops(n);
+            let ((), scanned) = count_scans(|| run(&mut body, &Facts, true).expect("no splice"));
+            work.push(scanned);
+            for (m, &load) in loads.iter().enumerate() {
+                let unchecked = VecOp::unchecked(body.data[load as usize][0]);
+                assert_eq!(unchecked, m > 0 && m < n / 2, "loop {m} of {n}");
             }
         }
         // Twice the loops, at most twice the work: no loop rescans another.
