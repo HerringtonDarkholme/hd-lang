@@ -1,0 +1,16 @@
+use pkg.string_census.census
+use std.console.{eprintln, print}
+use std.fs.FsRead
+use std.host.{Env, env}
+use std.path.Path
+use std.process.ExitCode
+
+pub fn main!() -> ExitCode $ Console + FsRead + Env:
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(".."))
+    match census!(root):
+        .Ok(result) =>
+            print(result.report())
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
