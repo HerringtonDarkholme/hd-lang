@@ -1,0 +1,299 @@
+use pkg.count_operations.{
+    Entry,
+    cached,
+    compare_counts,
+    measurement,
+    read_counts,
+    read_entry,
+    verdict,
+}
+use pkg.doc_files.{ToolError, files}
+use pkg.spec_compare.trim
+use std.console.eprintln
+use std.crypto.sha256.Sha256
+use std.encoding.json.encode
+use std.fs.{
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_bytes,
+    read_text,
+    rename,
+    stat,
+    temp_dir,
+    write_text,
+}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, Duration}
+
+pub struct Options:
+    pub values: Map[string, string] = {}
+    pub reuse: bool = true
+
+pub fn options(arguments: List[string]) -> Result[Options, ToolError]:
+    let mut options = Options {}
+    let i = 0
+    while i < arguments.len():
+        argument := arguments[i]
+        if argument == "--no-cache":
+            options.reuse = false
+        else if (
+            ["--compiler", "--base", "--cost-ok", "--output", "--only"].contains(&argument)
+            && !arguments.get(i + 1).unwrap_or("").is_empty()
+        ):
+            options.values[argument] = arguments[i + 1]
+            i += 1
+        else:
+            return .Err(.Host("unknown/missing count gate argument: $argument"))
+        i += 1
+    .Ok(options)
+
+@error
+enum InvocationError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("$error")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+fn invoke!(command: *mut Command, seconds: i64) -> Result[string, ToolError] $ Process + Clock:
+    let result: Result[ProcessOutput, InvocationError] = apply!(
+        timeout(Duration::seconds(seconds), cleanup=1s),
+        fn!() -> Result[ProcessOutput, InvocationError] $ Process: .Ok(command.run!()?)
+    )
+    output := result.map_err(fn(error): ToolError.Host("$error"))?
+    output.ok().map_err(fn(error): ToolError.Host("$error")).map(fn(value): value.stdout)
+
+pub fn programs!(root: Path, only: string?) -> Result[List[string], ToolError] $ FsRead:
+    # cost: two fixed directory listings, one sort, and indexed selection.
+    let mut all: List[string] = []
+    for directory in ["bench/study", "bench/runtime/progs"]:
+        for entry in list_dir!(root.join(directory)).map_err(fn(error): ToolError.Host("$error"))?:
+            name := entry.path.file_name().unwrap_or("")
+            if name.ends_with(".hd"):
+                all.push("$directory/$name")
+    all.sort()
+    let .Some(selection) = only else:
+        return .Ok(all)
+    let mut selected: Map[string, bool] = {}
+    let mut known: Map[string, bool] = {}
+    for name in all:
+        known[name] = true
+    for name in selection.split(","):
+        if !known.contains_key(name):
+            return .Err(.Host("--only must name complete benchmark paths"))
+        selected[name] = true
+    .Ok(all.filter(fn(name): selected.contains_key(*name)))
+
+## One source fingerprint, independent of the number of stored results.
+pub fn runner_digest!(
+    root: Path,
+    version: string,
+    node_options: string,
+) -> Result[string, ToolError] $ FsRead:
+    hash := Sha256::new().update(("$version\0$node_options\0").to_utf8())
+    let mut names: List[string] = []
+    for path in files!(root.join("host"))?:
+        if string(path).ends_with(".ts"):
+            names.push(string(path.strip_prefix(root).unwrap_or(path)))
+    names.sort()
+    # cost: O(host source bytes + H log H); each source read once, same
+    # byte-delimited recipe as the TS runner. Never enumerate result history.
+    for name in names:
+        bytes := read_bytes!(root.join(name)).map_err(fn(error): ToolError.Host("$error"))?
+        _ := hash.update((name + "\0").to_utf8()).update(bytes).update([0])
+    .Ok(hash.finish().to_hex())
+
+pub fn result_key(runner: string, program: string, module: List[u8]) -> string:
+    Sha256::new().update(("$runner\0$program\0").to_utf8()).update(module).finish().to_hex()
+
+pub fn read_result!(directory: Path, key: string, program: string) -> Entry? $ FsRead:
+    text := read_text!(directory.join("$key.json")).ok()?
+    cached(text, program)
+
+pub fn write_result!(
+    directory: Path,
+    key: string,
+    token: string,
+    row: &Entry,
+) -> Result[void, ToolError] $ FsWrite:
+    create_dir_all!(directory).map_err(fn(error): ToolError.Host("$error"))?
+    partial := directory.join("$key.$token.partial")
+    write_text!(partial, encode(row.raw)).map_err(fn(error): ToolError.Host("$error"))?
+    rename!(partial, directory.join("$key.json")).map_err(fn(error): ToolError.Host("$error"))
+
+fn resolved(directory: Path, path: string) -> Path:
+    directory.join(path).normalize()
+
+pub fn run!(
+    root: Path,
+    directory: Path,
+    options: Options,
+) -> Result[bool, ToolError] $ Console + FsRead + FsWrite + Process + Clock + Env + Sys:
+    output := resolved(
+        directory,
+        options.values.get("--output").unwrap_or(string(root.join("target/count-ops"))),
+    )
+    create_dir_all!(output).map_err(fn(error): ToolError.Host("$error"))?
+    selected := programs!(root, options.values.get("--only"))?
+    os := $.use(Sys).os().map_err(fn(error): ToolError.Host("$error"))?
+    suffix := if os == "windows": ".exe" else: ""
+    compiler := resolved(
+        directory,
+        options.values.get("--compiler")
+            .unwrap_or(string(root.join("target/debug/examples/count_ops$suffix"))),
+    )
+    if stat!(compiler).map_err(fn(error): ToolError.Host("$error"))?.is_none():
+        return .Err(.Host("build the tool first: cargo build -p hd_driver --example count_ops"))
+    manifest := invoke!(
+        Command::new(string(compiler))
+            .args([string(output.join("modules")), selected...])
+            .current_dir(root)
+            .env("HD_CACHE", string(output.join("cache"))),
+        600,
+    )?
+    version := trim(invoke!(Command::new("node").arg("--version").current_dir(directory), 20)?)
+    runner := runner_digest!(root, version, env("NODE_OPTIONS").unwrap_or(""))?
+    results := root.join("target/count-ops/results")
+    # A reserved temporary name replaces process.pid for atomic publication.
+    # One token per invocation, not one temporary directory per program.
+    using! unique = temp_dir!("hd-count-results-").map_err(fn(error): ToolError.Host("$error"))?
+    token := unique.path.file_name()
+        .ok_or(ToolError.Host("temporary result reservation has no name"))?
+    let mut actual: List[Entry] = []
+    let executed = 0
+    # cost: one direct-key lookup per module, and one host run per miss.
+    # Hash bytes once; no cache directory walk and no recompile on a miss.
+    for line in trim(manifest).split("\n"):
+        fields := [for field in line.split("\t") => field]
+        let .Some(program) = fields.get(0) else:
+            return .Err(.Host("missing manifest program"))
+        let .Some(path) = fields.get(1) else:
+            return .Err(.Host("missing manifest path"))
+        module := read_bytes!(resolved(root, path)).map_err(fn(error): ToolError.Host("$error"))?
+        key := result_key(runner, program, module)
+        if options.reuse:
+            match read_result!(results, key, program):
+                .Some(row) =>
+                    actual.push(row)
+                    continue
+                .None => pass
+        eprintln("count operations: $program")
+        executed += 1
+        text := invoke!(
+            Command::new("node")
+                .args([string(root.join("host/count-operations.ts")), program, path])
+                .current_dir(root)
+                .env("HD_CACHE", string(output.join("cache"))),
+            60,
+        )?
+        row := read_entry(text)?
+        write_result!(results, key, token, &row)?
+        actual.push(row)
+    eprintln("count operations: ran $executed of ${actual.len()} programs")
+    write_text!(output.join("actual.json"), measurement(actual))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    let base: List[Entry]? = .None
+    match options.values.get("--base"):
+        .Some(path) =>
+            base_path := resolved(directory, path)
+            if stat!(base_path).map_err(fn(error): ToolError.Host("$error"))?.is_some():
+                text := read_text!(base_path).map_err(fn(error): ToolError.Host("$error"))
+                match text.and_then(read_counts):
+                    .Ok(rows) => base = .Some(rows)
+                    .Err(error) =>
+                        eprintln("::warning::unreadable base $path (Error: $error): report only")
+        .None => pass
+    comparison := compare_counts(actual, base.unwrap_or([]))
+    let (text, failed) = verdict(&comparison, base.is_some(), options.values.get("--cost-ok"))
+    report := "$text\n${comparison.table}"
+    write_text!(output.join("summary.md"), report).map_err(fn(error): ToolError.Host("$error"))?
+    $.use(Console).write_sync(report).map_err(fn(error): ToolError.Host("$error"))?
+    if failed:
+        eprintln("${comparison.increases.join("\n")}\nno Cost-OK line in the change")
+    .Ok(failed)
+
+tests:
+    use std.fs.{MemoryFs, read_text, Entry as FsEntry, FsError}
+
+    struct QueryCounts:
+        total: usize = 0
+        listings: usize = 0
+
+    struct TracedFs:
+        inner: *mut MemoryFs
+        counts: *mut QueryCounts
+
+    impl FsRead for TracedFs:
+        fn read_text!(self, path: Path) -> Result[string, FsError]:
+            self.counts.total += 1
+            self.inner.read_text!(path)
+        fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+            self.counts.total += 1
+            self.inner.read_bytes!(path)
+        fn stat!(self, path: Path) -> Result[FsEntry?, FsError]:
+            self.counts.total += 1
+            self.inner.stat!(path)
+        fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+            self.counts.total += 1
+            self.inner.canonicalize!(path)
+        fn list_dir!(self, path: Path) -> Result[List[FsEntry], FsError]:
+            self.counts.total += 1
+            self.counts.listings += 1
+            self.inner.list_dir!(path)
+
+    it("count operation files: warm lookups never walk accumulated result history"):
+        for size in [10, 100]:
+            fs := MemoryFs::new()
+            $.with(FsWrite=fs):
+                assert(create_dir_all!(Path("/results")).is_ok())
+                for i in 0..size:
+                    assert(write_text!(Path("/results/$i.json"), "{}").is_ok())
+                assert(
+                    write_text!(
+                        Path("/results/key.json"),
+                        "{\"program\":\"loop\",\"retained\":\"1\",\"released\":\"1\",\"uniques\":\"0\",\"total\":\"2\",\"noOps\":\"0\",\"skipped\":\"0\"}",
+                    )
+                        .is_ok(),
+                )
+            counts := box(QueryCounts {})
+            traced := TracedFs { inner: fs, counts }
+            $.with(FsRead=traced):
+                assert(read_result!(Path("/results"), "key", "loop").is_some())
+            assert_equal(counts.total, 1)
+            assert_equal(counts.listings, 0)
+
+    it("count operation files: options preserve last values and reject missing arguments"):
+        parsed := options(["--output", "a", "--output", "b", "--no-cache"]).expect("options")
+        assert_equal(parsed.values.get("--output"), .Some("b"))
+        assert(!parsed.reuse)
+        assert(options(["--base"]).is_err())
+        assert(options(["--unknown"]).is_err())
+        assert(options(["--only", ""]).is_err())
+
+    it("count operation files: direct-key cache reads and atomic writes preserve raw JSON"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            directory := Path("/results")
+            assert(read_result!(directory, "key", "loop").is_none())
+            row := read_entry(
+                "{\"program\":\"loop\",\"retained\":\"1\",\"released\":\"1\",\"uniques\":\"0\",\"total\":\"2\",\"noOps\":\"0\",\"skipped\":\"0\",\"extra\":true}",
+            )
+                .expect("entry")
+            assert(write_result!(directory, "key", "token", &row).is_ok())
+            assert(read_result!(directory, "key", "loop").is_some())
+            assert(read_result!(directory, "key", "other").is_none())
+            assert(read_text!(directory.join("key.json")).expect("stored").contains("extra"))
+            assert(stat!(directory.join("key.token.partial")).expect("renamed").is_none())
+        bytes := [0u8, 97, 115, 109]
+        assert(result_key("runner", "loop", bytes) != result_key("runner", "other", bytes))
+        assert(result_key("runner", "loop", bytes) != result_key("other", "loop", bytes))

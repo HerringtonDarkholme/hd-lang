@@ -392,9 +392,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec --skip-std-api
 
-      - name: Test count comparator
+      - name: Test conservative-site comparator
         if: ${{ !cancelled() }}
-        run: node --test bench/counts/baseline.test.ts bench/counts/conservative-baseline.test.ts
+        run: node --test bench/counts/conservative-baseline.test.ts
 
   # These gates need Build's exact native compiler and count probes. No Rust
   # cache/build here; download once, then preserve every original gate.
@@ -542,7 +542,7 @@ jobs:
           if [ -n "$COST_OK" ]; then
             flags+=(--cost-ok "$COST_OK")
           fi
-          node bench/counts/run.ts --compiler target/tools/count_ops "${flags[@]}"
+          bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
 
       - name: Show measured counts
         if: always()
