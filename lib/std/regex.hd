@@ -3121,7 +3121,9 @@ fn find_literal(text: string, literal: string, rare1: usize, rare2: usize, from:
     if width == 1:
         at := bytes_index(text, from, bytes_at(literal, 0))
         return if at < size: i64(at) else: -1
-    if from > size || width > size - from:
+    if from > size:
+        return -1
+    if width > size - from:
         return -1
     byte1 := bytes_at(literal, rare1)
     byte2 := bytes_at(literal, rare2)
@@ -3134,6 +3136,24 @@ fn find_literal(text: string, literal: string, rare1: usize, rare2: usize, from:
         # The last start a step can load 16 starts from.
         limit := size - (if reach > width: reach else: width)
         # Two steps at a time, tested together, as long as both fit.
+        # `rare_pair` keeps both offsets below 255, as memchr's are a `u8`,
+        # so while 288 bytes are left, the loop test shows each load in
+        # range, and none checks its bounds; the same steps with checks do
+        # the rest.
+        if size - from >= 288 && rare1 < 256 && rare2 < 256:
+            let fast = from
+            while size - fast >= 288 && fast + 16 <= limit:
+                first := pair_hits(text, fast, rare1, rare2, one, two)
+                second := pair_hits(text, fast + 16, rare1, rare2, one, two)
+                if (first | second).any():
+                    found := pair_check(text, literal, first, fast, fast, last)
+                    if found >= 0:
+                        return found
+                    found_next := pair_check(text, literal, second, fast + 16, fast, last)
+                    if found_next >= 0:
+                        return found_next
+                fast += 32
+            at = fast
         while at + 16 <= limit:
             first := pair_hits(text, at, rare1, rare2, one, two)
             second := pair_hits(text, at + 16, rare1, rare2, one, two)
@@ -4784,6 +4804,27 @@ tests:
                                 break
                             at += 1
                         assert_equal(find_literal(text, literal, pair._0, pair._1, from), expected)
+
+    it("the packed pair finds a literal on both sides of the 288 bytes its first loop needs"):
+        # The first loop runs while 288 bytes are left, with no bounds
+        # check; the literal sits around where it stops, and one has its
+        # rare pair 200 bytes in, another is wider than a step reaches.
+        for literal in [
+            "Sherlock Holmes",
+            "${"e".repeat(200)}QZ",
+            "${"e".repeat(270)}Q${"e".repeat(29)}",
+        ]:
+            pair := rare_pair(literal)
+            width := bytes_len(literal)
+            for size in [287, 288, 289, 320, 321, 352, 600]:
+                for place in [0, 17, 255, 256, 271, 272, 287, 300, 400]:
+                    if usize(place) + width <= usize(size):
+                        rest := usize(size) - usize(place) - width
+                        text := "${"e".repeat(usize(place))}$literal${"e".repeat(rest)}"
+                        for from in [0, 1, 16, 32, place, place + 1]:
+                            let expected: i64 = if from <= place: place else: -1
+                            found := find_literal(text, literal, pair._0, pair._1, usize(from))
+                            assert_equal(found, expected)
 
     it("a lookahead set holds every ASCII byte its instruction's walk can step on"):
         # Each set against a plain walk of the instruction's jumps, splits
