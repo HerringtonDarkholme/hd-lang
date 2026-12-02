@@ -66,20 +66,51 @@ pub(crate) fn put_bytes(
 }
 
 /// The `length` bytes of the guest heap at `address`, or `None` past its
-/// end. A shared heap (a program that starts threads) has no safe view, so
-/// it is `None` too; gap: #2554.
-pub(crate) fn heap_bytes(
+/// end. A program that starts threads has a shared heap.
+pub fn heap_bytes(
     store: impl wasmtime::AsContext,
     heap: Option<&wasmtime::Extern>,
     address: u32,
     length: u32,
 ) -> Option<Vec<u8>> {
-    let Some(wasmtime::Extern::Memory(memory)) = heap else {
-        return None;
-    };
     let start = usize::try_from(address).ok()?;
     let end = start.checked_add(usize::try_from(length).ok()?)?;
-    memory.data(&store).get(start..end).map(<[u8]>::to_vec)
+    match heap? {
+        wasmtime::Extern::Memory(memory) => memory.data(&store).get(start..end).map(<[u8]>::to_vec),
+        wasmtime::Extern::SharedMemory(memory) => shared_heap_bytes(memory, start, end),
+        _ => None,
+    }
+}
+
+/// A copy of the bytes `start..end` of the shared heap `memory`, or `None`
+/// past its end. The test runner reads a case's draw buffer through it
+/// (`std-testing.runner.buffer`). Cost: one load per byte; a buffer is at
+/// most 16 KiB (`draw_bytes` in lib/std/testing.hd).
+#[allow(unsafe_code)]
+fn shared_heap_bytes(memory: &wasmtime::SharedMemory, start: usize, end: usize) -> Option<Vec<u8>> {
+    let cells = memory.data().get(start..end)?;
+    Some(
+        cells
+            .iter()
+            .map(|cell| {
+                // SAFETY: `cell` is a byte of the heap, which stays mapped
+                // while `memory` lives, and `AtomicU8` has `u8`'s size and
+                // alignment. A relaxed atomic load is the access Wasmtime
+                // documents for `SharedMemory::data`, so the copy is sound
+                // even beside a guest store. No guest thread writes the
+                // draw buffer meanwhile, so the copy is the case's own: the
+                // buffer belongs to the case's `Choices`, which is not
+                // `Send`, so only the thread that made it writes it. The
+                // runner reads it (1) during that thread's own
+                // `Choices.show` host call (`TestExecutionShow`), or
+                // (2) once `hd_run::drive` returned before a `show`
+                // (`NativeBodyRunner::run_body`): the thread trapped or
+                // exited, which drops nothing, so no allocation reuses it.
+                unsafe { std::sync::atomic::AtomicU8::from_ptr(cell.get()) }
+                    .load(std::sync::atomic::Ordering::Relaxed)
+            })
+            .collect(),
+    )
 }
 
 /// The exchange buffer's first `len` bytes: a host call's argument.

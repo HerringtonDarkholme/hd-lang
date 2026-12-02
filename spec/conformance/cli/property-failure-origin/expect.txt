@@ -5,9 +5,9 @@ run: hd test --filter keeps --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:14: keeps its failure
 stdout:     panic: assertion-failed: a large price
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:15 test "keeps its failure"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:17 test "keeps its failure"
 stdout:     input: 500
 stdout:     shrink: attempts 33, improvements 1, cache hits 80, validation runs 1
@@ -22,9 +22,9 @@ run: hd test --filter moves --seed 3
 exit: 1
 stdout: PANIC src/lib.hd:21: moves to its second assert
 stdout:     panic: assertion-failed: a nine
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:24 test "moves to its second assert"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:25 test "moves to its second assert"
 stdout:     first found at `assertion-failed: earlier cases ran` (state-dependent); shrinking `assertion-failed: a nine`
 stdout:     input: 9

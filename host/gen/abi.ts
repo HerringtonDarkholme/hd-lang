@@ -34,6 +34,7 @@ export const CaseRecord = data({
   buffer: option(bytes),
   failed: boolean,
   ended: boolean,
+  skipped: option(str),
   category: option(str),
   message: option(str),
   frames: list(signed64),
@@ -134,6 +135,7 @@ export const PropertyReport = data({
   panicked: boolean,
   stderr: str,
   input: option(str),
+  skipped: option(str),
   failure: option(str),
   notice: option(str),
   regression: option(str),
@@ -916,6 +918,12 @@ export const METHODS = {
       resource: null,
       params: [],
       result: str,
+    },
+    skip: {
+      wait: "never",
+      resource: null,
+      params: [str],
+      result: "void",
     },
   },
   "hd:TestExecution": {

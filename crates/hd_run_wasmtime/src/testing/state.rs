@@ -15,6 +15,7 @@ pub(crate) struct BodyState {
     /// The buffer's bytes, header first, which the engine reads; `None`
     /// when the heap could not be read.
     pub(crate) bytes: Option<Vec<u8>>,
+    pub(crate) skipped: Option<String>,
     pub(crate) shown: Option<String>,
     pub(crate) plan: Option<CaseRequest>,
     /// The snapshots an update run recorded in this body.
@@ -155,6 +156,16 @@ impl State {
             state.files.set_row(row);
         }
         state.row
+    }
+
+    pub fn skip(&self, reason: String) {
+        let mut state = self.lock();
+        state.body.skipped = Some(reason);
+        state.ended = true;
+    }
+    #[must_use]
+    pub fn skipped(&self) -> Option<String> {
+        self.lock().body.skipped.clone()
     }
 
     pub fn report_timeout(&self, millis: i64) {

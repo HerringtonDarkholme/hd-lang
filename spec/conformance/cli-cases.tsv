@@ -436,3 +436,4 @@ test-absolute-paths	cli.test.process,cli.test.process.cwd,cli.host.default-profi
 fs-copy-tree	cli.cap.scope.write-not-read
 thread-stop-holding-a-lock	cli.file.run,cli.exit.program
 thread-block-on-waits	cli.file.run,cli.exit.success
+runtime-skip	cli.json.test.result.fields,cli.test.report.ignored,cli.test.report.summary

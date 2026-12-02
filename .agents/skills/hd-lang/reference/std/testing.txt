@@ -1,7 +1,7 @@
 # std.testing: one line per public item, NAME  SIGNATURE  -- SUMMARY
 # Generated from `hd doc std.testing` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.testing.NAME` inside any package.
-std.testing.TestRunner  pub trait TestRunner: fn row(&mut self, count: usize) -> usize fn report_timeout(&mut self, millis: i64) -> void fn snapshot_check(&mut self, text: string) -> string fn temp_dir(&mut self) -> string  -- The host capability of the test runner: it reports the run and answers the checks of a test case.
+std.testing.TestRunner  pub trait TestRunner: fn row(&mut self, count: usize) -> usize fn report_timeout(&mut self, millis: i64) -> void fn snapshot_check(&mut self, text: string) -> string fn temp_dir(&mut self) -> string fn skip(&mut self, reason: string) -> never  -- The host capability of the test runner: it reports the run and answers the checks of a test case.
 std.testing.CaseRequest  pub struct CaseRequest: pub example: usize? pub seed: i64 pub size: i32 pub replay: List[i64] pub mode: i32  -- The case an execution instance runs, which the property engine chose.
 std.testing.CaseRequest.example  pub example: usize?  -- The index of the example that the case runs, or `.None` for a generated case.
 std.testing.CaseRequest.seed  pub seed: i64  -- The seed of the case's fresh draws.
@@ -29,4 +29,5 @@ std.testing.snapshot  pub fn snapshot(text: string, expect: string = "") -> void
 std.testing.snapshot_file  pub fn snapshot_file(text: string) -> void $ TestRunner  -- Compares `text` with the snapshot file the runner names from the running test case; a mismatch or a missing file is a failed assertion.
 std.testing.hd_run  pub fn hd_run!(command: Command) -> ProcessOutput $ Process  -- Runs `command` and returns the program's output and exit status.
 std.testing.temp_dir  pub fn temp_dir() -> Path $ TestRunner  -- Returns the absolute path of a fresh, empty directory that belongs to the running test case alone.
+std.testing.skip  pub fn skip(reason: string) -> never $ TestRunner  -- Ends the running test with an ignored outcome and the given reason.
 std.testing.commands  pub fn commands[M, C]( c: &mut Choices, max: usize, initial: M, next: fn(&mut Choices, &M) -> C?, advance: fn(&M, &C) -> M, ) -> List[C]  -- Draws a bounded command history while advancing a pure model.

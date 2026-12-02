@@ -6,9 +6,9 @@ run: hd test --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:10: first run only
 stdout:     panic: assertion-failed: a large count
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:12 test "first run only"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:13 test "first run only"
 stdout:     input: 100
 stdout:     shrink: attempts 25, improvements 0, cache hits 16, validation runs 0
@@ -22,9 +22,9 @@ run: hd test --seed 1 --shrink-fresh
 exit: 1
 stdout: PANIC src/lib.hd:10: first run only
 stdout:     panic: assertion-failed: a large count
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:12 test "first run only"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:13 test "first run only"
 stdout:     input: 50
 stdout:     shrink: attempts 26, improvements 1, cache hits 81, validation runs 1

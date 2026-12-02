@@ -169,12 +169,13 @@ impl BodyRunner for NativeBodyRunner {
         // property's discard), never the standard error text.
         let panic = instance.store.data_mut().take_panic().filter(|_| trapped);
         let ended = state.ended();
+        let skipped = state.skipped();
         let mut stderr = String::from_utf8_lossy(&self.err.take()).into_owned();
         // A run that ends with a host handle still open fails, naming each
         // kind and its count; dropping the instance closes the handles
         // (`cli.test.leak`).
         let mut status = status;
-        if !trapped && status == 0 {
+        if !trapped && status == 0 && skipped.is_none() {
             let open: Vec<String> = instance
                 .store
                 .data()
@@ -195,6 +196,7 @@ impl BodyRunner for NativeBodyRunner {
             status,
             trapped,
             ended,
+            skipped,
             stdout: String::from_utf8_lossy(&self.out.take()).into_owned(),
             stderr,
             us: u64::try_from(start.elapsed().as_micros()).unwrap_or(u64::MAX),

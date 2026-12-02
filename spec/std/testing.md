@@ -605,6 +605,21 @@ tests:
 > keeps the test a unit test, and the test root makes it an integration
 > test.
 
+## Runtime Skipping
+
+1. r[std-testing.skip.declare] `std.testing` declares `skip(reason: string) -> never $ TestRunner`.
+2. r[std-testing.skip.outcome] `skip(reason)` ends the running test with an ignored outcome and that reason, without running the body's remaining code.
+3. r[std-testing.skip.cleanup] Skipping runs no pending guest `using` cleanups, as with [`flow.cleanup.panic`](../lang/06-control-flow.md#r-flow.cleanup.panic); the runner releases host resources when the instance ends.
+
+> **Why.** A platform or tool check can decide to skip at runtime. As in
+> Go's [`testing.SkipNow`](https://pkg.go.dev/testing#T.SkipNow), a skip is distinct from passing or failing.
+> hd has no guest cleanup unwinding, so call `skip` before acquiring
+> resources when possible.
+
+> **Note.** `ignore` requires a string literal by
+> [`module.testing.it.options-strings`](../lang/10-modules.md#r-module.testing.it.options-strings).
+> Use `skip` when the reason is computed at runtime.
+
 ## Runner Capabilities
 
 `std.testing` reaches the test runner through two host capability traits,
@@ -618,6 +633,7 @@ pub trait TestRunner:
     fn report_timeout(&mut self, millis: i64) -> void
     fn snapshot_check(&mut self, text: string) -> string
     fn temp_dir(&mut self) -> string
+    fn skip(&mut self, reason: string) -> never
 
 pub trait TestExecution:
     fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
@@ -644,6 +660,7 @@ pub struct CaseRequest:
 | r[std-testing.runner.timeout] Timeout | `report_timeout(millis)` | reports the test case's `timeout` in milliseconds, before its body runs |
 | r[std-testing.runner.snapshot-check] Snapshot | `snapshot_check(text)` | compares `text` with the running test case's next [snapshot file](#snapshot-files), and records the file in an update run; returns `""` when the text matches or was recorded, else a message that says how the text differs or that the file is missing |
 | r[std-testing.runner.temp-dir] Temporary directory | `temp_dir()` | returns the absolute path of the running test case's [temporary directory](#temporary-directories), and makes the directory on the case's first call |
+| r[std-testing.runner.skip] Skip | `skip(reason)` | ends the running test with an ignored outcome and the given reason, as [Runtime Skipping](#runtime-skipping) specifies |
 | r[std-testing.runner.start-case] Request | `request(cases, shrink, examples)` | reports a property's `cases`, `shrink`, and count of `examples`, and returns the `CaseRequest` that the case runs, which the [property engine](#r-std-testing.runner.engine) chose |
 | r[std-testing.runner.buffer-method] Buffer | `buffer(address)` | names the heap address of the case's [draw buffer](#r-std-testing.runner.buffer) before the case's first node, and again each time the buffer moves |
 | r[std-testing.runner.show] Show | `show(text)` | reports the `Debug` text of the case's input, which a failure report prints, and has the runner read the case's draw buffer |
@@ -695,6 +712,10 @@ impl TestRunner for FirstRow:
 
     fn temp_dir(&mut self) -> string:
         "/tmp/first-row"
+
+    fn skip(&mut self, reason: string) -> never:
+        # Ruled out: this row-selection fake is never asked to skip.
+        panic(reason)
 
 fn pick(rows: List[string]) -> string $ TestRunner:
     rows[$.use(TestRunner).row(rows.len())]
