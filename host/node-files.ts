@@ -250,26 +250,34 @@ export const byteOrder = (left: string, right: string): number => {
   return left.length - right.length;
 };
 
-// An `Entry`: path, kind, size, and an optional Unix-millisecond timestamp.
-const entry = (path: string, st: BigIntStats, name = basename(path)) => {
+// Metadata timestamps are signed whole milliseconds, absent when unavailable
+// or outside Timestamp's i64 range. Cost: O(1), using this same stat result.
+const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
+  if (typeof nanos !== "bigint") {
+    return null;
+  }
+  const millis = nanos / 1_000_000n;
+  return millis < -9_223_372_036_854_775_808n || millis > 9_223_372_036_854_775_807n
+    ? null
+    : { millis };
+};
+
+// An Entry's change time is ctime, never birthtime.
+export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
   let kind = "File";
   if (st.isSymbolicLink()) {
     kind = "Symlink";
   } else if (st.isDirectory()) {
     kind = "Directory";
   }
-  const millis = typeof st.mtimeNs === "bigint" ? st.mtimeNs / 1_000_000n : null;
-  const modified =
-    millis === null || millis < -9_223_372_036_854_775_808n || millis > 9_223_372_036_854_775_807n
-      ? null
-      : { millis };
   return {
     path,
     kind: { tag: kind },
     size: kind === "Directory" ? 0n : st.size,
-    modified,
+    modified: timestamp(st.mtimeNs),
     mode: modeBits(st, kind === "Directory"),
     name,
+    changed: timestamp(st.ctimeNs),
   };
 };
 

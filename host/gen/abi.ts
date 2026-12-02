@@ -105,6 +105,7 @@ export const Entry = data({
   modified: option(Timestamp),
   mode: option(unsigned),
   name: str,
+  changed: option(Timestamp),
 });
 export const File = handle;
 export const FileWriter = handle;

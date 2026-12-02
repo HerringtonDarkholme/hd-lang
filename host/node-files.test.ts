@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  statSync,
+  lstatSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { byteOrder, fileOperations, resolvePath, temporaryRoot } from "./node-files.ts";
+import { entry, byteOrder, fileOperations, resolvePath, temporaryRoot } from "./node-files.ts";
 import { fixture, netHost, positivePid, signalProcess } from "./node-test-support.ts";
 import { Err, Ok } from "./wire.ts";
 
@@ -649,5 +657,57 @@ test("file entries retain provider names including POSIX backslashes", (testCont
     const result = read[method]!(path) as { value: { name: string; path: string } };
     assert.equal(result.value.name, name);
     assert.equal(result.value.path, path);
+  }
+});
+
+test("metadata change time survives a backdated modification time", (testContext) => {
+  const root = fixture(testContext, { "time.txt": "seed" });
+  const path = join(root, "time.txt");
+  const old = new Date(Date.now() - 10_000);
+  utimesSync(path, old, old);
+  const read = fileOperations["hd:FsRead"];
+  type Entry = {
+    path: string;
+    modified: { millis: bigint } | null;
+    changed: { millis: bigint } | null;
+  };
+  for (const method of ["stat", "lstat"] as const) {
+    const result = read[method]!(path) as { value: Entry };
+    const metadata = (method === "stat" ? statSync : lstatSync)(path, { bigint: true });
+    assert.deepEqual(result.value.modified, { millis: metadata.mtimeNs / 1_000_000n });
+    assert.deepEqual(result.value.changed, { millis: metadata.ctimeNs / 1_000_000n });
+    assert(result.value.changed!.millis > result.value.modified!.millis);
+    const now = result.value.changed!.millis;
+    assert.equal(result.value.modified!.millis + 2100n < now, true);
+    assert.equal(result.value.changed!.millis + 2100n - now, 2100n);
+    assert.equal(result.value.changed!.millis + 2100n - (now + 2100n), 0n);
+  }
+  const listed = (read.list_dir(root) as { value: Entry[] }).value;
+  assert.deepEqual(listed[0]!.changed, {
+    millis: statSync(path, { bigint: true }).ctimeNs / 1_000_000n,
+  });
+});
+
+test("metadata change timestamps use ctime, signed truncation and optional range", () => {
+  const metadata = statSync(fileURLToPath(import.meta.url), { bigint: true });
+  for (const [nanos, expected] of [
+    [123_456_789_000n, { millis: 123456n }],
+    [-1n, { millis: 0n }],
+    [-1_500_000_000n, { millis: -1500n }],
+    [9_223_372_036_854_775_807_999_999n, { millis: 9_223_372_036_854_775_807n }],
+    [9_223_372_036_854_775_808_000_000n, null],
+    [-9_223_372_036_854_775_809_000_000n, null],
+    [undefined, null],
+  ] as const) {
+    const value = entry("test", {
+      ...metadata,
+      mtimeNs: 42_000_000n,
+      birthtimeNs: 99_000_000n,
+      ctimeNs: nanos,
+      isSymbolicLink: () => false,
+      isDirectory: () => false,
+    } as unknown as typeof metadata);
+    assert.deepEqual(value.changed, expected);
+    assert.deepEqual(value.modified, { millis: 42n });
   }
 });

@@ -627,6 +627,7 @@ pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
         },
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
+        changed: st.changed.map(|millis| abi::Timestamp { millis }),
         mode: Some(st.mode),
         name,
     }
