@@ -1,0 +1,53 @@
+# @dump: stdout
+# @build: checked | wasmtime checked | release checked | wasmtime release checked
+# A lowered count must reach a nested enum borrowed in memory, even without Wasm locals (#2560).
+use std.testing.assert
+
+pub struct Inner:
+    pub v0: u64
+    pub v1: u64
+
+pub struct Time:
+    pub millis: i64
+
+pub enum Kind:
+    File
+    Directory
+    Symlink
+
+pub struct S:
+    pub path: string
+    pub kind: Kind
+    pub size: u64
+    pub modified: Time?
+    pub mode: u32?
+    pub name: string
+    pub changed: Time?
+    pub inner: Inner?
+
+fn payload() -> S:
+    S {
+        path: "some-long".repeat(3),
+        kind: .File,
+        size: 4,
+        modified: .Some(Time { millis: 7 }),
+        mode: .Some(420),
+        name: "fi".repeat(2),
+        changed: .Some(Time { millis: 7 }),
+        inner: .Some(Inner { v0: 7, v1: 7 }),
+    }
+
+fn check(value: S) -> void:
+    assert(value.name == "fifi")
+    assert(value.path == "some-longsome-longsome-long")
+
+fn make() -> Result[S?, string]:
+    .Ok(.Some(payload()))
+
+pub fn main() -> void $ Console:
+    let value = make()
+    kept := value
+    value = make()
+    check(kept.unwrap().unwrap())
+    check(value.unwrap().unwrap())
+    println("result counted")
