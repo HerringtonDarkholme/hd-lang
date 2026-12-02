@@ -261,6 +261,7 @@ test-leak-after-abandon	cli.test.leak.abandoned,cli.test.leak,cli.test.env.integ
 dbg-fetched-dependency	cli.dbg.dependency.lint
 cap-resolved-refusal	cli.cap.partial.path.resolved,cli.cap.partial.path.written
 commands-shrink-replay	cli.test.runner,cli.test.seed.report,cli.exit.test-failure
+property-generator-trap	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-list-nodes	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-stateful-replay	cli.test.runner,cli.test.report.heading,cli.test.report.failure,cli.test.seed.report,cli.exit.test-failure
 qualified-type-names	cli.json.lines.build,cli.json.kind,cli.json.diagnostic,cli.json.diagnostic.fields,cli.diagnostic.file,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.hd-failure

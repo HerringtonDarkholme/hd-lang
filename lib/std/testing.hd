@@ -12,7 +12,7 @@ use std.num.{Float, Integer}
 use std.ops.Range
 use std.random.{Random, SeededRandom}
 use std.meta.{Structure, Variant, Field, Members, Key, Source, SelfRef}
-use std.rt.{panic_with}
+use std.rt.{Buffer, panic_with, store_u32, store_u64}
 # `std.testing.arbitrary` stays a child module: after `use std.testing` the
 # path `testing.arbitrary.x` is an error
 # (spec/lang/10-modules.md#r-module.path.no-std-child-import). Re-exporting
@@ -74,9 +74,9 @@ pub trait PropertyRunner:
     # runner ends the case as discarded instead
     # (r-std-testing.runner.examples-done).
     fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase
-    # Records the case's next draw, a value from 0 to that draw's bound
-    # (r-std-testing.runner.record).
-    fn record(&mut self, value: i64) -> void
+    # Names the address of the case's draw buffer, which the runner reads
+    # at `show`, or after the case traps (r-std-testing.runner.buffer).
+    fn buffer(&mut self, address: usize) -> void
     # The `Debug` text of the case's input, for the failure report.
     fn show(&mut self, text: string) -> void
 
@@ -90,9 +90,8 @@ pub trait PropertyRunner:
 # the replayed keys there under its own constraint, and a key that names
 # no value of it gives the simplest value; every other node is fresh, from
 # a `SeededRandom` that the case's seed starts (r-std-testing.runner.replay,
-# r-std-testing.runner.random). Each node's keys are recorded through the
-# case's `PropertyRunner` before the value is used
-# (r-std-testing.runner.record-every). Once a case's nodes have spent the
+# r-std-testing.runner.random). Each node is written to the case's draw
+# buffer before its value is used (r-std-testing.runner.record-every). Once a case's nodes have spent the
 # draw limit, every member returns its simplest value without drawing
 # (spec/std/testing.md#draw-limit). The fresh nodes of the first generated
 # cases take edge values (spec/std/testing.md#edge-values).
@@ -107,6 +106,11 @@ pub struct Choices:
     at: usize
     # The nodes the case has drawn.
     draws: usize
+    # The draw buffer, the bytes of its entries, and the status its header
+    # holds (r-std-testing.runner.buffer).
+    buffer: Buffer[u8]
+    used: usize
+    status: u32
     # The edge the case's fresh draws take: 0 low, 1 high, 2 zero, 3 none
     # (r-std-testing.edge.plan).
     edge: i64
@@ -268,11 +272,83 @@ fn float_keys(v: f64) -> (u64, u64):
     bits := v.to_bits()
     (float_lex(f64::from_bits(bits & 0x7fffffffffffffff)), bits >> 63)
 
+# The draw buffer of a case (r-std-testing.runner.buffer), in
+# little-endian words: a header of four `u32`s, the format version
+# (`draw_format`), the status (0 drawing, 1 discarded, 2 draw limit
+# exceeded, 3 invalid replay), the bytes of the entries, and their
+# capacity; then the entries, in 8-byte words. An integer node is three:
+# 1, plus 256 for a signed type; its key; its value's bits. A float node is
+# four: 2, plus 256 for `f32`; its two keys; its value's bits. A span start
+# is two: 3 and the label; a span stop one: 4, plus 256 when the case was
+# discarded inside it. Each entry is written before the length moves past
+# it, so a trap leaves a readable prefix. The bound counts the header, so
+# a case that draws more than it holds stops as `DrawLimitExceeded`.
+fn draw_format() -> u32:
+    1
+
+fn draw_bytes() -> usize:
+    16384
+
+# The labels of the spans of a list element, a map entry, a string's char,
+# and `Choices.draw`: the 64-bit FNV-1a hash of `std.testing.` and the
+# member's name.
+fn list_label() -> u64:
+    0xdeba6b316579f85e
+
+fn map_label() -> u64:
+    0x16d40abaafbd244c
+
+fn string_label() -> u64:
+    0x7175303f181554fb
+
+fn draw_label() -> u64:
+    0xab0b26efb8ba65cc
+
 impl Choices:
-    # Whether the draw limit of 256 nodes is spent. No public member reads
-    # it (r-std-testing.limit.no-api).
+    # Whether the draw limit of 256 nodes is spent, or the case has stopped
+    # drawing. No public member reads it (r-std-testing.limit.no-api).
     fn spent(&self) -> bool:
-        self.draws >= 256
+        self.draws >= 256 || self.status != 0
+
+    # The address of a new entry of `words` words, or 0 when the buffer has
+    # no room for it: the case then stops drawing.
+    fn room(&mut self, words: usize) -> usize:
+        if 16 + self.used + words * 8 > self.buffer.capacity():
+            self.stop(2)
+            return 0
+        self.buffer.at(16 + self.used).address
+
+    # Moves the header's length past the entry just written.
+    fn wrote(&mut self, words: usize) -> void:
+        self.used = self.used + words * 8
+        store_u32(self.buffer.at(8).address, u32(self.used))
+
+    # Ends the case's drawing with `status`, unless an earlier one ended it.
+    fn stop(&mut self, status: u32) -> void:
+        if self.status == 0:
+            self.status = status
+            store_u32(self.buffer.at(4).address, status)
+
+    # Shows the case's input through the runner, which reads the draw
+    # buffer then, while `self` still holds it (r-std-testing.runner.buffer).
+    fn show(&mut self, text: string) -> void:
+        self.runner.show(text)
+
+    # Starts and stops a span: one collection element or one `draw`.
+    fn span(&mut self, label: u64) -> void:
+        if self.status == 0:
+            at := self.room(2)
+            if at != 0:
+                store_u64(at, 3)
+                store_u64(at + 8, label)
+                self.wrote(2)
+
+    fn span_end(&mut self) -> void:
+        if self.status == 0 || self.status == 1:
+            at := self.room(1)
+            if at != 0:
+                store_u64(at, if self.status == 1: 260 else: 4)
+                self.wrote(1)
 
     # The node's next replayed key, or `.None` past the replay's end.
     fn replayed(&mut self) -> u64?:
@@ -282,15 +358,23 @@ impl Choices:
         self.at = self.at + 1
         .Some(u64(key))
 
-    # Records one key of the node being drawn.
-    fn record(&mut self, key: u64) -> void:
-        self.runner.record(i64(key))
-
     # One integer node: an offset from 0 to `top` whose simplest is
-    # `simplest`, recorded as its key. An edge case's fresh node takes the
-    # offset `low` or `high`, or the simplest when `zero`
-    # (r-std-testing.edge.plan).
-    fn int_node(&mut self, top: u64, simplest: u64, low: u64, high: u64, zero: bool) -> u64:
+    # `simplest`, written with its key and its value's bits, `(base +
+    # offset) ^ flip`. An edge case's fresh node takes the offset `low` or
+    # `high`, or the simplest when `zero` (r-std-testing.edge.plan).
+    fn int_node(
+        &mut self,
+        top: u64,
+        simplest: u64,
+        low: u64,
+        high: u64,
+        zero: bool,
+        base: u64,
+        flip: u64,
+    ) -> u64:
+        at := self.room(3)
+        if at == 0:
+            return simplest
         self.draws = self.draws + 1
         let key: u64 = match self.replayed():
             .Some(replayed) => replayed
@@ -308,7 +392,10 @@ impl Choices:
             .None =>
                 key = 0
                 simplest
-        self.record(key)
+        store_u64(at, if flip != 0: 257 else: 1)
+        store_u64(at + 8, key)
+        store_u64(at + 16, (base + offset) ^ flip)
+        self.wrote(3)
         offset
 
     # A fresh key from 0 to `top`, at most 2^(3 + size), so draws grow from
@@ -343,6 +430,9 @@ impl Choices:
     fn more(&mut self, count: usize, max: usize) -> bool:
         if count >= max || self.spent():
             return false
+        at := self.room(3)
+        if at == 0:
+            return false
         self.draws = self.draws + 1
         let bit: u64 = match self.replayed():
             .Some(replayed) =>
@@ -350,13 +440,19 @@ impl Choices:
             .None =>
                 twice := u64(if max < 10: max else: 10)
                 if self.edge != 0 && self.random.next_u64() % (twice + 2) < twice: 1 else: 0
-        self.record(bit)
+        store_u64(at, 1)
+        store_u64(at + 8, bit)
+        store_u64(at + 16, bit)
+        self.wrote(3)
         bit == 1
 
     # One float node of `range`, recorded as its two keys. A replayed pair
     # of keys that names no value of the range gives the simplest, as
     # Hegel's guided replay puns (core/state.rs:3452).
     fn float_node(&mut self, range: FloatRange) -> f64:
+        at := self.room(4)
+        if at == 0:
+            return range.simplest()
         self.draws = self.draws + 1
         let value: f64 = match self.replayed():
             .Some(magnitude) =>
@@ -371,8 +467,11 @@ impl Choices:
         if !range.fits(value):
             value = range.simplest()
         keys := float_keys(value)
-        self.record(keys._0)
-        self.record(keys._1)
+        store_u64(at, if range.narrow: 258 else: 2)
+        store_u64(at + 8, keys._0)
+        store_u64(at + 16, keys._1)
+        store_u64(at + 24, value.to_bits())
+        self.wrote(4)
         value
 
     # A fresh float of `range`: the simplest one time in ten, a bound one
@@ -440,7 +539,7 @@ impl Choices:
         holds := zero >= low && zero - low <= top
         if self.spent():
             return N((low + simplest) ^ flip)
-        N((low + self.int_node(top, simplest, 0, top, holds)) ^ flip)
+        N((low + self.int_node(top, simplest, 0, top, holds, low, flip)) ^ flip)
 
     # A float of `range`; the simplest is 0.0, or the bound nearest 0.0.
     # The `..` form never returns its end.
@@ -475,7 +574,7 @@ impl Choices:
     pub fn bool(&mut self) -> bool:
         if self.spent():
             return false
-        self.int_node(1, 0, 0, 1, false) == 1
+        self.int_node(1, 0, 0, 1, false, 0, 0) == 1
 
     # One of `items`; earlier items shrink first, and the simplest is the first.
     # An empty list panics (r-std-testing.choices.choose.empty).
@@ -487,14 +586,16 @@ impl Choices:
         if self.spent():
             return items[0]
         top := u64(items.len() - 1)
-        items[usize(self.int_node(top, 0, 0, self.reach(top), false))]
+        items[usize(self.int_node(top, 0, 0, self.reach(top), false, 0, 0))]
 
     ## Draws at most `max` items, each drawn by `item`.
     ## See [std-testing.choices.list-max-ref](../../spec/std/testing.md#r-std-testing.choices.list-max-ref).
     pub fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]:
         let mut items: List[T] = []
         while self.more(items.len(), max):
+            self.span(list_label())
             items.push(item(self))
+            self.span_end()
         items
 
     # At most `max` entries, each key drawn before its value. A key drawn
@@ -510,8 +611,10 @@ impl Choices:
         let mut entries: Map[K, V] = {}
         let drawn: usize = 0
         while self.more(drawn, max):
+            self.span(map_label())
             k := key(self)
             entries[k] = value(self)
+            self.span_end()
             drawn = drawn + 1
         entries
 
@@ -522,7 +625,9 @@ impl Choices:
         letters := ["a", "b", "z", " ", "0", "\u{E9}", "\u{3C0}", "\u{1F600}"]
         let mut chosen: List[string] = []
         while self.more(chosen.len(), max_chars):
+            self.span(string_label())
             chosen.push(self.choose(letters))
+            self.span_end()
         chosen.join("")
 
     # Picks the value a default 32- or 64-bit integer takes: 8 is the type's
@@ -531,7 +636,7 @@ impl Choices:
     fn extreme(&mut self) -> i64:
         if self.spent():
             return 0
-        i64(self.int_node(9, 0, 8, 9, true))
+        i64(self.int_node(9, 0, 8, 9, true, 0, 0))
 
     # A false `ok` discards the case with the discard panic, which the
     # runner reads as a discard before `show`
@@ -545,22 +650,29 @@ impl Choices:
     ## Draws `T::arbitrary(self)`, the type's default generator.
     ## See [std-testing.choices.draw](../../spec/std/testing.md#r-std-testing.choices.draw).
     pub fn draw[T < Arbitrary](&mut self) -> T:
-        T::arbitrary(self)
+        self.span(draw_label())
+        value := T::arbitrary(self)
+        self.span_end()
+        value
 
     # `list` and `map` with each item drawn by its type's `Arbitrary`. The
     # prototype cannot pass a bound through a function value.
     fn list_of[T < Arbitrary](&mut self, max: usize) -> List[T]:
         let mut items: List[T] = []
         while self.more(items.len(), max):
+            self.span(list_label())
             items.push(T::arbitrary(self))
+            self.span_end()
         items
 
     fn map_of[K < Arbitrary & Eq & Hash, V < Arbitrary](&mut self, max: usize) -> Map[K, V]:
         let mut entries: Map[K, V] = {}
         let drawn: usize = 0
         while self.more(drawn, max):
+            self.span(map_label())
             k := K::arbitrary(self)
             entries[k] = V::arbitrary(self)
+            self.span_end()
             drawn = drawn + 1
         entries
 
@@ -841,13 +953,16 @@ fn prop_case![T < Arbitrary & Debug, R, $ Q](
 ) -> R $ Q + PropertyRunner:
     let runner: *mut dyn PropertyRunner = $.use(PropertyRunner)
     current := runner.start(cases, shrink, examples.len())
-    value := match current.example:
-        .Some(index) => examples[index]
+    match current.example:
+        .Some(index) =>
+            value := examples[index]
+            runner.show(debug(value))
+            prop!(value)
         .None =>
             let mut c = choices(runner, current)
-            c.draw::[T]()
-    runner.show(debug(value))
-    prop!(value)
+            value := c.draw::[T]()
+            c.show(debug(value))
+            prop!(value)
 
 # The same for `it_prop_with`, which draws the input with `gen`.
 fn prop_with_case![T < Debug, R, $ Q](
@@ -863,19 +978,29 @@ fn prop_with_case![T < Debug, R, $ Q](
 ) -> R $ Q + PropertyRunner:
     let runner: *mut dyn PropertyRunner = $.use(PropertyRunner)
     current := runner.start(cases, shrink, examples.len())
-    value := match current.example:
-        .Some(index) => examples[index]
+    match current.example:
+        .Some(index) =>
+            value := examples[index]
+            runner.show(debug(value))
+            prop!(value)
         .None =>
             let mut c = choices(runner, current)
-            gen(&mut c)
-    runner.show(debug(value))
-    prop!(value)
+            value := gen(&mut c)
+            c.show(debug(value))
+            prop!(value)
 
 # A fresh `Choices` for one generated case, from the `PropertyCase` that
 # `start` returned. It holds the runner's provider value, so a generator
 # records its draws through it with no requirement row
 # (r-std-testing.runner.choices).
 fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
+    buffer := Buffer::[u8]::new(draw_bytes())
+    start := buffer.at(0).address
+    store_u32(start, draw_format())
+    store_u32(start + 4, 0)
+    store_u32(start + 8, 0)
+    store_u32(start + 12, u32(draw_bytes() - 16))
+    runner.buffer(start)
     Choices {
         runner: runner,
         random: SeededRandom::new(u64(current.seed)),
@@ -884,6 +1009,9 @@ fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
         at: 0,
         draws: 0,
         edge: edge_plan(current.seed, current.size),
+        buffer: buffer,
+        used: 0,
+        status: 0,
     }
 
 # The edge of a generated case (r-std-testing.edge.plan): the first four

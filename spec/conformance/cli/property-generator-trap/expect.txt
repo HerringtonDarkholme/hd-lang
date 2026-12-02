@@ -1,0 +1,24 @@
+# A generator that traps leaves the nodes it drew in its draw buffer,
+# written before the trap, so the runner shrinks the case and saves its
+# prefix (std-testing.runner.buffer). One that traps before any draw
+# reproduces from the empty prefix.
+run: hd test --seed 1
+exit: 1
+stdout: PANIC src/lib.hd:16: trap after a draw
+stdout:     panic: explicit-panic: Choices.choose: no items to choose from
+stdout:     <std>/testing.hd:585 std.testing.Choices.choose
+stdout:     src/lib.hd:8 gentrap.digit
+stdout:     <std>/testing.hd:988 std.testing.prop_with_case
+stdout:     src/lib.hd:16 test "trap after a draw"
+stdout:     input: 
+stdout:     repro: hd test src/lib.hd --filter "trap after a draw" --seed 1
+stdout: PANIC src/lib.hd:17: trap before a draw
+stdout:     panic: explicit-panic: the generator fails at once
+stdout:     src/lib.hd:13 gentrap.nothing
+stdout:     <std>/testing.hd:988 std.testing.prop_with_case
+stdout:     src/lib.hd:17 test "trap before a draw"
+stdout:     input: 
+stdout:     repro: hd test src/lib.hd --filter "trap before a draw" --seed 1
+stdout: test result: FAILED. 0 passed; 2 failed; 0 ignored
+same-text: __regressions__/pkg/trap-after-a-draw want/after
+same-text: __regressions__/pkg/trap-before-a-draw want/before

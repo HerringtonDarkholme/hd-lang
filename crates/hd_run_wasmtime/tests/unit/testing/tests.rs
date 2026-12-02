@@ -63,7 +63,7 @@ fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
         count += 1;
         let plan = state.start(5, 20, 0)?.expect("plan");
         seeds.push(plan.seed);
-        state.record(1);
+        record(&state, 1);
         state.show("1");
         Ok(BodyResult {
             status: if count == 3 { 3 } else { 0 },
@@ -315,7 +315,7 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         } else {
             decoder.zz().expect("replay draw")
         };
-        state.record(draw);
+        record(&state, draw);
         state.show(&draw.to_string());
         Ok(BodyResult {
             status: if draw >= 3 { 3 } else { 0 },
@@ -365,7 +365,7 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
         calls += 1;
         if calls == 1 {
             state.start(1, 1000, 0)?.expect("initial plan");
-            state.record(8);
+            record(&state, 8);
             state.show("counterexample");
         }
         if calls == 2 {
@@ -413,4 +413,24 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
     assert_eq!(results.len(), 2);
     assert_eq!(results[1].test, 1);
     assert_eq!(results[1].status, 0);
+}
+
+/// Gives the case a draw buffer that holds one integer node of key `key`,
+/// which the runner reads as it does at `show` (`std-testing.runner.buffer`).
+fn record(state: &State, key: i64) {
+    let mut bytes = Vec::new();
+    for word in [1u32, 0, 24, 1024] {
+        bytes.extend(word.to_le_bytes());
+    }
+    for word in [1i64, key, key] {
+        bytes.extend(word.to_le_bytes());
+    }
+    state.set_buffer(0);
+    state
+        .read_buffer(|address, length| {
+            bytes
+                .get(address as usize..(address + length) as usize)
+                .map(<[u8]>::to_vec)
+        })
+        .expect("read the draw buffer");
 }

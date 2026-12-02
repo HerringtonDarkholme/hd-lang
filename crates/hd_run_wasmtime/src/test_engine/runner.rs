@@ -91,6 +91,9 @@ impl NativeBodyRunner {
             }
             Err(error) => return Err(format!("{error:#}")),
         };
+        // A property case's draw buffer is in the heap, which the runner
+        // reads at `show` and after a trap (`std-testing.runner.buffer`).
+        store.data_mut().c_heap = instance.get_export(&mut store, "hd.heap");
         let mut instance = WasmtimeInstance::from_test(
             store,
             Arc::clone(&self.prepared.engine.engine),
@@ -142,6 +145,12 @@ impl BodyRunner for NativeBodyRunner {
                 .unwrap_or_else(|| Outcome::Internal("test init did not finish".into()))
         };
         instance.store.data_mut().drain_output();
+        // A case that trapped before `show` leaves its nodes in its draw
+        // buffer, written before the trap (`std-testing.runner.buffer`).
+        let heap = instance.store.data().c_heap.clone();
+        state.read_buffer(|address, length| {
+            crate::host::heap_bytes(&instance.store, heap.as_ref(), address, length)
+        })?;
         let mut trapped = instance.last_trapped;
         let frames = std::mem::take(&mut instance.last_frames);
         let status = match outcome {

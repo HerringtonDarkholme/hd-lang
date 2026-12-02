@@ -859,10 +859,10 @@ export const METHODS = {
       params: ["i32", "i32", "i32"],
       result: PropertyCase,
     },
-    record: {
+    buffer: {
       wait: "never",
       resource: null,
-      params: ["i64"],
+      params: ["i32"],
       result: "void",
     },
     show: {

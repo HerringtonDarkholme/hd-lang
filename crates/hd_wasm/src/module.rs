@@ -4074,12 +4074,15 @@ impl Module {
         }
         exports.export("hd.x", ExportKind::Memory, BUF);
         // A C provider's host reads its pointer arguments in the heap
-        // (`module.host.package.c-references`), as the count audit does.
+        // (`module.host.package.c-references`), as the count audit does,
+        // and a test runner reads a property case's draw buffer there,
+        // after a trap too (`std-testing.runner.buffer`).
         #[cfg(feature = "checked-report")]
         let report = self.runtime.report().is_some();
         #[cfg(not(feature = "checked-report"))]
         let report = false;
-        if report || !self.c_tables.is_empty() {
+        let property = imports.iter().any(|im| im.module == "hd:PropertyRunner");
+        if report || property || !self.c_tables.is_empty() {
             exports.export("hd.heap", ExportKind::Memory, HEAP);
         }
         let mut manifest = previous.cloned().unwrap_or_default();

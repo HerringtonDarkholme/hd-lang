@@ -160,7 +160,9 @@ fn execute_property(
             }
             let plan = current.draws.plan.clone();
             let mut failing = current;
-            if let Some(plan) = plan.filter(|plan| plan.kind != PlanKind::Example) {
+            if let Some(plan) =
+                plan.filter(|plan| plan.kind != PlanKind::Example && !failing.draws.unavailable)
+            {
                 let budget = state.lock().property.as_ref().expect("property").shrink;
                 failing = property::shrink(
                     failing,

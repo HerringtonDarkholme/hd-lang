@@ -65,6 +65,23 @@ pub(crate) fn put_bytes(
     Ok(i64::try_from(bytes.len()).unwrap_or(i64::MAX))
 }
 
+/// The `length` bytes of the guest heap at `address`, or `None` past its
+/// end. A shared heap (a program that starts threads) has no safe view, so
+/// it is `None` too.
+pub(crate) fn heap_bytes(
+    store: impl wasmtime::AsContext,
+    heap: Option<&wasmtime::Extern>,
+    address: u32,
+    length: u32,
+) -> Option<Vec<u8>> {
+    let Some(wasmtime::Extern::Memory(memory)) = heap else {
+        return None;
+    };
+    let start = usize::try_from(address).ok()?;
+    let end = start.checked_add(usize::try_from(length).ok()?)?;
+    memory.data(&store).get(start..end).map(<[u8]>::to_vec)
+}
+
 /// The exchange buffer's first `len` bytes: a host call's argument.
 pub(crate) fn bytes(caller: &mut Caller<'_, Host>, len: i64) -> wasmtime::Result<Vec<u8>> {
     let Some(memory) = caller.data().memory else {

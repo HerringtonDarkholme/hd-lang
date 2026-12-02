@@ -55,13 +55,22 @@ pub(crate) fn call(
             caller.data().check_deadline()?;
             Ret::value(&case.map_err(Stop::Internal)?.ok_or(Stop::EndCase)?)
         }
-        Id::PropertyRunnerRecord => {
+        Id::PropertyRunnerBuffer => {
             let state = runner(caller)?;
-            state.record(int_arg(params, 0)?);
+            state.set_buffer(
+                u32::try_from(int_arg(params, 0)?)
+                    .map_err(|_| Stop::Contract("invalid draw buffer address".into()))?,
+            );
             Ret::void()
         }
         Id::PropertyRunnerShow => {
             let state = runner(caller)?;
+            let heap = caller.data().c_heap.clone();
+            state
+                .read_buffer(|address, length| {
+                    crate::host::heap_bytes(&*caller, heap.as_ref(), address, length)
+                })
+                .map_err(Stop::Internal)?;
             state.show(&text(caller, int_arg(params, 0)?)?);
             Ret::void()
         }

@@ -41,7 +41,7 @@
 // `judge` handles results for a runner that reads these records itself
 // (the playground; `hd test` judges them in test_cmd.rs).
 
-import { EndCase } from "./core.ts";
+import { EndCase, heapBytes } from "./core.ts";
 import type { Host, Sink } from "./core.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -286,6 +286,11 @@ class Runner {
     const live = this.prepareLive(context, dir, runner, updates);
     const started = performance.now();
     const ran = await this.execute(live, context);
+    // A case that trapped before `show` leaves its nodes in its draw
+    // buffer, written before the trap (std-testing.runner.buffer).
+    runner?.read?.((address: number, length: number) =>
+      heapBytes(live.host.core.st, address, length),
+    );
     this.notify({ type: "done" });
     const finished = finishRun({ live, ran, dir, started, updates, files: this.files });
     if (finished.release) {
@@ -323,17 +328,73 @@ const result = (context: Dynamic, result: Dynamic, extra: DynamicRecord = {}): C
 const encodeUpdates = (updates: string[]): string =>
   updates.map((text) => JSON.stringify(text)).join("\n");
 
-// What one run of a property case did: the draws it recorded, its input's
-// text once shown, and what it was asked to run.
+// The format version of a property case's draw buffer, which its header
+// carries (`draw_format` in lib/std/testing.hd).
+const DRAW_FORMAT = 1;
+
+// What one run of a property case did: the keys of its nodes, read from
+// its draw buffer, its input's text once shown, and what it was asked to
+// run.
 class Run {
   draws: bigint[];
   shown: string | null;
   plan: Dynamic;
+  // The address of its draw buffer, whether that was read, the status in
+  // its header, and whether the heap could not be read.
+  buffer: number | null = null;
+  read = false;
+  status = 0;
+  unavailable = false;
 
   constructor() {
     this.draws = [];
     this.shown = null;
     this.plan = null;
+  }
+}
+
+// Reads a run's draw buffer through `heap(address, length)`
+// (std-testing.runner.buffer): its header, then its entries, each node's
+// keys in order. A span is skipped; one a trap left open ends at the
+// buffer's end. With no readable heap the run has no nodes, and its
+// failure is not shrunk.
+function readDraws(run: Run, heap: (address: number, length: number) => Uint8Array | null): void {
+  if (run.buffer === null || run.read) {
+    return;
+  }
+  run.read = true;
+  const header = heap(run.buffer, 16);
+  if (header === null) {
+    run.unavailable = true;
+    return;
+  }
+  const head = new DataView(header.buffer);
+  const version = head.getUint32(0, true);
+  if (version !== DRAW_FORMAT) {
+    throw new Error(
+      `the draw buffer has format ${version}, and this runner reads format ${DRAW_FORMAT}`,
+    );
+  }
+  run.status = head.getUint32(4, true);
+  const entries = heap(run.buffer + 16, head.getUint32(8, true));
+  if (entries === null) {
+    run.unavailable = true;
+    return;
+  }
+  const view = new DataView(entries.buffer);
+  const words = Math.floor(entries.length / 8);
+  const word = (at: number): bigint => view.getBigInt64(at * 8, true);
+  for (let at = 0; at < words;) {
+    const tag = Number(word(at) & 0xffn);
+    const [keys, width] =
+      tag === 1 ? [1, 3] : tag === 2 ? [2, 4] : tag === 3 ? [0, 2] : tag === 4 ? [0, 1] : [-1, 0];
+    if (keys < 0) {
+      throw new Error(`the draw buffer has an entry of kind ${tag}`);
+    }
+    for (let key = 1; key <= keys && at + key < words; key++) {
+      run.draws.push(word(at + key));
+    }
+    at += width;
   }
 }
 
@@ -389,12 +450,16 @@ class Case {
         run.plan = plan;
         return plan;
       },
-      record: (value: bigint) => run.draws.push(value),
-      show: (text: string) => {
+      buffer: (address: number) => {
+        run.buffer = address;
+      },
+      show: (text: string, heap: (address: number, length: number) => Uint8Array | null) => {
+        readDraws(run, heap);
         if (run.shown === null) {
           run.shown = text;
         }
       },
+      read: (heap: (address: number, length: number) => Uint8Array | null) => readDraws(run, heap),
     };
   }
 }
@@ -632,7 +697,7 @@ async function reportPropertyFailure({
     run = current.run;
   }
   let failing = current;
-  if (run.plan && run.plan.kind !== "example") {
+  if (run.plan && run.plan.kind !== "example" && !run.unavailable) {
     const size = run.plan.size;
     const attempt = async (stream: bigint[]) => {
       const got = await again({ replay: stream, size, kind: "shrink" });

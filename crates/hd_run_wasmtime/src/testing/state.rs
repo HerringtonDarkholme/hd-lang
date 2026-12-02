@@ -5,9 +5,23 @@ use crate::abi::PropertyCase;
 use crate::testing::files::{Files, load_regression};
 use crate::testing::property::{Plan, Property};
 
+/// The format version of a property case's draw buffer, which its header
+/// carries (`draw_format` in `lib/std/testing.hd`).
+const DRAW_FORMAT: u32 = 1;
+
 #[derive(Clone, Default)]
 pub(crate) struct BodyState {
+    /// The keys of the case's nodes, read from its draw buffer.
     pub(crate) draws: Vec<i64>,
+    /// The address of the case's draw buffer in the heap, once it names one.
+    pub(crate) buffer: Option<u32>,
+    /// Whether the buffer was read: at `show`, or after a trap.
+    pub(crate) read: bool,
+    /// Whether the heap could not be read, so the case has no nodes.
+    pub(crate) unavailable: bool,
+    /// The status in the buffer's header: 0 drawing, 1 discarded, 2 draw
+    /// limit exceeded, 3 invalid replay.
+    pub(crate) status: u32,
     pub(crate) shown: Option<String>,
     pub(crate) plan: Option<Plan>,
     /// The snapshots an update run recorded in this body.
@@ -136,8 +150,71 @@ impl State {
         Ok(case)
     }
 
-    pub fn record(&self, value: i64) {
-        self.lock().body.draws.push(value);
+    pub fn set_buffer(&self, address: u32) {
+        self.lock().body.buffer = Some(address);
+    }
+
+    /// The case's draw buffer, if it names one not read yet.
+    #[must_use]
+    pub fn unread_buffer(&self) -> Option<u32> {
+        let state = self.lock();
+        state.body.buffer.filter(|_| !state.body.read)
+    }
+
+    /// Reads the case's draw buffer through `read(address, length)`, the
+    /// heap's bytes there (`std-testing.runner.buffer`): its header, then
+    /// its entries, each node's keys in order. A span is skipped; one a trap
+    /// left open ends at the buffer's end. With no readable heap the case
+    /// has no nodes, and its failure is not shrunk.
+    pub fn read_buffer(&self, read: impl Fn(u32, u32) -> Option<Vec<u8>>) -> Result<(), String> {
+        let Some(address) = self.unread_buffer() else {
+            return Ok(());
+        };
+        let word = |bytes: &[u8], at: usize| -> u32 {
+            u32::from_le_bytes(bytes[at..at + 4].try_into().expect("4 bytes"))
+        };
+        let header = read(address, 16);
+        let entries = header.as_ref().and_then(|header| {
+            let version = word(header, 0);
+            (version == DRAW_FORMAT).then_some(())?;
+            Some((word(header, 4), read(address + 16, word(header, 8))?))
+        });
+        let mut state = self.lock();
+        state.body.read = true;
+        if let Some(header) = &header
+            && word(header, 0) != DRAW_FORMAT
+        {
+            return Err(format!(
+                "the draw buffer has format {}, and this runner reads format {DRAW_FORMAT}",
+                word(header, 0)
+            ));
+        }
+        let Some((status, entries)) = entries else {
+            state.body.unavailable = true;
+            return Ok(());
+        };
+        state.body.status = status;
+        let words: Vec<i64> = entries
+            .chunks_exact(8)
+            .map(|chunk| i64::from_le_bytes(chunk.try_into().expect("8 bytes")))
+            .collect();
+        let mut at = 0;
+        while at < words.len() {
+            let (keys, width) = match words[at] & 0xff {
+                1 => (1, 3),
+                2 => (2, 4),
+                3 => (0, 2),
+                4 => (0, 1),
+                tag => return Err(format!("the draw buffer has an entry of kind {tag}")),
+            };
+            let end = (at + width).min(words.len());
+            state
+                .body
+                .draws
+                .extend_from_slice(&words[(at + 1).min(end)..(at + 1 + keys).min(end)]);
+            at += width;
+        }
+        Ok(())
     }
     pub fn show(&self, text: &str) {
         let mut state = self.lock();

@@ -1,0 +1,17 @@
+use std.testing.{Choices, it_prop_with}
+
+# Traps in `choose` once the digit is 3 or more, after drawing it.
+fn digit(c: &mut Choices) -> i64:
+    n := c.int(0..=9)
+    if n >= 3:
+        let empty: List[i64] = []
+        return c.choose(empty)
+    n
+
+# Traps before it draws anything.
+fn nothing(c: &mut Choices) -> i64:
+    panic("the generator fails at once")
+
+tests:
+    it_prop_with("trap after a draw", gen=digit, prop=fn!(n: i64): pass)
+    it_prop_with("trap before a draw", gen=nothing, prop=fn!(n: i64): pass)

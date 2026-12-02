@@ -139,7 +139,7 @@ fn host(
         | Id::TestRunnerSnapshotCheck
         | Id::TestRunnerTempDir
         | Id::PropertyRunnerStart
-        | Id::PropertyRunnerRecord
+        | Id::PropertyRunnerBuffer
         | Id::PropertyRunnerShow => testing::provider::call(method, caller, params),
     }
 }

@@ -569,7 +569,7 @@ pub static RUNNERS: &[HostTrait] = &[
                 Wait::Never,
                 None,
             ),
-            m("record", &[S(Scalar::I64)], V, Wait::Never, None),
+            m("buffer", &[S(Scalar::I32)], V, Wait::Never, None),
             m("show", &[B("string")], V, Wait::Never, None),
         ],
     },

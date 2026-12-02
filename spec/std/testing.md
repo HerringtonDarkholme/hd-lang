@@ -147,7 +147,8 @@ so the example above is an error.
 
 1. r[std-testing.limit] Each case has a draw limit. Once the case's draws have spent it, every draw returns its simplest value.
 2. r[std-testing.limit.no-api] No member of `Choices` reads or changes the limit.
-3. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
+3. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it has spent the limit: every later draw returns its simplest value.
+4. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
 
 | Rule | Draw | Simplest value |
 | --- | --- | --- |
@@ -607,7 +608,7 @@ pub trait TestRunner:
 
 pub trait PropertyRunner:
     fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase
-    fn record(&mut self, value: i64) -> void
+    fn buffer(&mut self, address: usize) -> void
     fn show(&mut self, text: string) -> void
 
 pub struct PropertyCase:
@@ -630,8 +631,8 @@ pub struct PropertyCase:
 | r[std-testing.runner.snapshot-check] Snapshot | `snapshot_check(text)` | compares `text` with the running test case's next [snapshot file](#snapshot-files), and records the file in an update run; returns `""` when the text matches or was recorded, else a message that says how the text differs or that the file is missing |
 | r[std-testing.runner.temp-dir] Temporary directory | `temp_dir()` | returns the absolute path of the running test case's [temporary directory](#temporary-directories), and makes the directory on the case's first call |
 | r[std-testing.runner.start-case] Start | `start(cases, shrink, examples)` | reports a property's `cases`, `shrink`, and count of `examples`, and returns the `PropertyCase` that the case runs |
-| r[std-testing.runner.record] Record | `record(value)` | records the case's next node key, an unsigned key that the `i64` carries as its bit pattern |
-| r[std-testing.runner.show] Show | `show(text)` | reports the `Debug` text of the case's input, which a failure report prints |
+| r[std-testing.runner.buffer-method] Buffer | `buffer(address)` | names the heap address of the case's [draw buffer](#r-std-testing.runner.buffer), once, before the case's first node |
+| r[std-testing.runner.show] Show | `show(text)` | reports the `Debug` text of the case's input, which a failure report prints, and has the runner read the case's draw buffer |
 
 | Rule | Field of `PropertyCase` | Holds |
 | --- | --- | --- |
@@ -644,10 +645,14 @@ pub struct PropertyCase:
 7. r[std-testing.runner.show-before-body] `std.testing` calls `show` once for each case, after it has drawn or taken the input and before the property body runs.
 8. r[std-testing.runner.choices] Each `Choices` holds its case's `PropertyRunner` provider, a `&mut dyn PropertyRunner`, so it records its draws through it with no requirement row, by [`req.use.value.flow`](../lang/11-requirements-and-suspension.md#r-req.use.value.flow).
 9. r[std-testing.runner.replay] A node whose keys `replay` holds takes the value those keys name under the node's own range. When they name no value of it, the node takes its simplest value. Every other node is fresh.
-10. r[std-testing.runner.record-every] `Choices` calls `record` once for each key of every node, replayed or fresh, before it uses the value. So the runner holds the case's nodes even when the case then panics.
-11. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
-12. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
-13. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
+10. r[std-testing.runner.record-every] `Choices` writes every node to the case's draw buffer, replayed or fresh, before it uses the value. So the runner reads the case's nodes even when the case then panics.
+11. r[std-testing.runner.buffer] A generated case's draw buffer is a byte-bounded room in its instance's heap. It starts with a header that holds the buffer's format version and the case's status, then the length and capacity of its entries. Each node, and the start and stop of each span, is an entry. The span of a collection element follows its continue bit, and `Choices.draw` makes a span too.
+12. r[std-testing.runner.buffer.prefix] Each entry is written before the header's length moves past it. So after a trap the buffer holds a readable prefix of the case's nodes, which the runner reads instead of the nodes `show` would have read. A span that a trap left open ends at the buffer's end.
+13. r[std-testing.runner.buffer.format] The runner reads only the format version it knows, and reports any other as an internal error.
+14. r[std-testing.runner.buffer.heap] A test program whose cases name a draw buffer exports its heap to the runner.
+15. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
+16. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
+17. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
 
 ```text
 use std.testing.{PropertyRunner, TestRunner}

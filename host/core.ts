@@ -846,20 +846,37 @@ function argsProvider({
   return { program: () => program, list: () => args };
 }
 
-// `hd:PropertyRunner`: property cases ask the test runner for draws.
-function propertyRunnerProvider({ env }: { env: CoreEnv }): Record<string, ProviderFunction> {
+// The `length` bytes of the guest heap at `address`, or null past its end
+// or when the module exports no heap.
+export const heapBytes = (st: Dynamic, address: number, length: number): Uint8Array | null => {
+  const heap: WebAssembly.Memory | null = st.heap;
+  if (!heap || address + length > heap.buffer.byteLength) {
+    return null;
+  }
+  return new Uint8Array(heap.buffer, address, length).slice();
+};
+
+// `hd:PropertyRunner`: property cases ask the test runner what to draw.
+function propertyRunnerProvider({
+  env,
+  st,
+}: {
+  env: CoreEnv;
+  st: Dynamic;
+}): Record<string, ProviderFunction> {
   return {
     // The property runner's side of a property case
-    // (std-testing.runner.start-case, .record, .show): the test runner
-    // decides each case and keeps its draws and its input's text.
+    // (std-testing.runner.start-case, .buffer, .show): the test runner
+    // decides each case and reads its draw buffer and its input's text.
     start: (cases: Dynamic, shrink: Dynamic, examples: Dynamic) => {
       if (!env.runner) {
         throw new HostContract("no property runner binds this run");
       }
       return env.runner.start(cases, shrink, examples);
     },
-    record: (value: Dynamic) => env.runner?.record(BigInt(value)),
-    show: (text: string) => env.runner?.show(text),
+    buffer: (address: Dynamic) => env.runner?.buffer(Number(address)),
+    show: (text: string) =>
+      env.runner?.show(text, (address: number, length: number) => heapBytes(st, address, length)),
   };
 }
 
@@ -1150,7 +1167,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
     },
     "hd:Args": argsProvider({ program, args }),
     "hd:TestRunner": testRunnerProvider({ env, st, files: env.files ?? layer?.files }),
-    "hd:PropertyRunner": propertyRunnerProvider({ env }),
+    "hd:PropertyRunner": propertyRunnerProvider({ env, st }),
     // A host without workers refuses each crossing; an instance that is
     // no worker has no frame (std-remote.workers.host).
     "hd:Workers": { send: () => Err(variant(CrossError, "Unreachable")) },

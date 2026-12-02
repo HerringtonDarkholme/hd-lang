@@ -90,7 +90,8 @@ pub struct Host {
     /// (`module.host.package.c-handles`).
     pub(crate) c_handles: Vec<Option<std::sync::Arc<crate::native::c::CTable>>>,
     /// The guest heap a C call's pointer arguments address
-    /// (`module.host.package.c-references`), once the instance exists.
+    /// (`module.host.package.c-references`), and a property case's draw
+    /// buffer (`std-testing.runner.buffer`), once the instance exists.
     pub(crate) c_heap: Option<wasmtime::Extern>,
     /// The returned native handles this instance issued
     /// (`module.host.package.native-handles`).
