@@ -1,6 +1,6 @@
 # Compile-Time Values
 
-Status: direction accepted 2026-10-28; stage 1 specified 2026-10-29 and built (const generic slices 1 to 6, through #1110); stages 2 and 3 are not specified or implemented, and wait for the owner to schedule them.
+Status: direction accepted 2026-10-28; stage 1 specified 2026-10-29 and built (const generic slices 1 to 6, through #1110). Stages 2 and 3 are parked (#875; owner, 2026-12-01: `const fn` is later): they reopen with the native backend, and the four Rust byte scans in `crates/hd_wasm/src/scan.rs` wait on them.
 
 This record explores [issue #875](https://github.com/HerringtonDarkholme/hd-lang/issues/875).
 It reviews const generic parameters, compile-time-only value parameters, and validation of static inputs.
@@ -79,7 +79,7 @@ Facts do not supply compile-time evaluation. Their expressions run lazily at run
 
 `Regex::new` and `Url::parse` return `Result` today. Regex compilation builds lists and strings, so a static constructor must embed an immutable result or reconstruct it at runtime.
 
-The SIMD probe found large scan gains, but SIMD remains parked until hd can express lane-dependent code. Hand-written kernels (2026-10-17, Apple M3 Max, closed #428) showed a byte scan of 1 MiB gaining 22x on V8 and 41x on wasmtime with 16-byte SIMD steps, and a 64-byte scan 6x to 10x; bulk copies already run at memory speed. The probe is in git history at 7ccbb4ea8, `docs/future-work/PERFORMANCE_ROADMAP.md` §2.4.
+The SIMD probe found large scan gains; `std.simd` is now built on stage 1's const generics ([lowering](../compiler/lowering-catalog.md#simdt-n-and-maskt-n)). Hand-written kernels (2026-10-17, Apple M3 Max, closed #428) showed a byte scan of 1 MiB gaining 22x on V8 and 41x on wasmtime with 16-byte SIMD steps, and a 64-byte scan 6x to 10x; bulk copies already run at memory speed. The probe is in git history at 7ccbb4ea8, `docs/future-work/PERFORMANCE_ROADMAP.md` §2.4.
 
 ## Survey
 

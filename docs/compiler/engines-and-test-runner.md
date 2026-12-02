@@ -10,8 +10,8 @@ interface are in [crates/hd_run_wasmtime/DESIGN.md](../../crates/hd_run_wasmtime
 Two engines run a built program: V8 through Node (`hd_command::node`, the
 default) and wasmtime in-process (`hd_run_wasmtime`). `--engine NAME`, or
 else `HD_ENGINE`, picks one. wasmtime is the `wasmtime` cargo feature of
-`hd_command`, off by default; the REPL runs on wasmtime only. Making wasmtime
-the default: not built yet; see #19.
+`hd_command`, off by default; the REPL runs on wasmtime only. Node stays the
+default (owner, 2026-10-22, #19).
 
 ### 18.1 wasmtime Configuration
 
@@ -230,14 +230,15 @@ builds every immutable constant global of the program, so a case pays
 for constants its module never reads. The dispatch tree above (#2049)
 bounds each function's size, not the instance's cost.
 
-The decided fix (#2035) chunks the unit-test program into programs of
+The decided fix (#2035, parked until a ticket for the per-instance code
+cache is filed) chunks the unit-test program into programs of
 bounded function count, still a fresh instance per case. Each extra
 chunk program costs about 35 ms to build, which prices a chunk at about
 2,048 to 4,096 cases: below that, one program stays cheaper, so suites
 of that size keep one program. Splitting needs shared code compiled once
 and linked into every chunk: relocatable per-instance code, with each instance's recorded reads
-([Backend-Neutral TIR](../future-work/BACKEND_NEUTRAL_TIR.md); its unit is
-the lowered body, after #49 point 4). Without it, each chunk would
+([Lowered TIR](tir-v2.md#lowered-tir-what-a-backend-reads); its unit is
+the lowered body; no open issue tracks it). Without it, each chunk would
 collect and compile its own copy of std, which is what "Why one program"
 avoids, so chunking waits for that code cache.
 

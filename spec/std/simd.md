@@ -6,8 +6,8 @@ This chapter defines `std.simd`: `Simd[T, N]`, `N` lanes of `T` operated
 on together, and `Mask[T, N]`, one `bool` per lane, with the traits that
 name their lane types. The types themselves, their lane count and their
 memory form are language rules ([SIMD Types](../lang/04-type-system.md#simd-types)).
-The operations are specified here as each one lands
-([SIMD.md](../../docs/future-work/SIMD.md), "Stages").
+Every operation is specified below; the compiler's side is the
+[lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n).
 
 ## Vector Types
 

@@ -1117,8 +1117,8 @@ The verifier checks each of these:
     projection and no unopened opaque result in its instruction, local and constant columns or in a
     record's type words, has no generic local function's sub-body, and
     has no trait call chosen through a bound (`Bound`) at a receiver that
-    is not a trait value (instance TIR's verifier,
-    `docs/future-work/BACKEND_NEUTRAL_TIR.md` Appendix D):
+    is not a trait value (instance TIR's verifier; git history at
+    1586da9d4, `docs/future-work/BACKEND_NEUTRAL_TIR.md` Appendix D):
     `hd_mono::instantiate` chooses each one at a concrete receiver as an
     `Impl` or `Builtin` call. The driver marks each body it owns for an
     instance before the ownership passes, and `verify_owned` checks the
