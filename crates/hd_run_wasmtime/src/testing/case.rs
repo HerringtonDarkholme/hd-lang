@@ -15,6 +15,9 @@ pub struct TestCase {
     pub seed: Option<i64>,
     pub snapshot: Option<Snapshot>,
     pub regression: Option<PathBuf>,
+    /// `hd test --shrink-fresh`: every shrink attempt runs in a fresh
+    /// instance (`cli.test.shrink-fresh`).
+    pub shrink_fresh: bool,
 }
 
 #[derive(Clone, Debug)]

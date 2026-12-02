@@ -23,7 +23,7 @@ import {
 
 // Each std type a host method crosses, from its declaration in lib/std.
 export const AttemptOutcome = variants({
-  Failed: { draws: list(signed64) },
+  Failed: { draws: list(signed64), reused: boolean },
   Other: {},
   Stopped: {},
 });
@@ -120,6 +120,7 @@ export const ShrinkTarget = data({
   draws: list(signed64),
   size: signed,
   seed: signed64,
+  strict: boolean,
 });
 export const EngineInput = variants({
   Start: { spec: PropertySpec },
@@ -127,15 +128,22 @@ export const EngineInput = variants({
   Shrink: { target: ShrinkTarget },
   Attempt: { outcome: AttemptOutcome },
 });
+export const ShrinkAttempt = data({
+  request: CaseRequest,
+  fresh: boolean,
+  kept: boolean,
+});
 export const ShrinkStats = data({
   attempts: unsigned,
   improvements: unsigned,
+  confirmations: unsigned,
+  strict: boolean,
 });
 export const EngineStep = variants({
   Run: { request: CaseRequest },
   Done: {},
   DiscardLimit: { discarded: unsigned64, cases: unsigned },
-  Try: { request: CaseRequest, kept: boolean },
+  Try: { attempt: ShrinkAttempt },
   Shrunk: { kept: boolean, stats: ShrinkStats },
 });
 export const EntryKind = variants({

@@ -303,7 +303,8 @@ class Runner {
   }
 
   // Successful property bodies retain their instance and import object.
-  // Rows, failures and every shrink attempt get a fresh instance.
+  // Rows and failures get a fresh instance; a shrink attempt after a pass
+  // reuses it unless the engine asks for a fresh one (Q11).
   async runOnce(context: Dynamic, k: number, runner: Dynamic, reuse = false): Promise<Dynamic> {
     const dir =
       context.tempDir && k > 0 ? this.files.join(context.tempDir, String(k)) : context.tempDir;
@@ -785,21 +786,28 @@ async function reportPropertyFailure({
       });
     best(failing);
     const { size, seed } = run.plan;
-    let step = p.engine.step({ tag: "Shrink", target: { draws: run.draws, size, seed } });
+    // State dependence found in reproduction, or --shrink-fresh, makes
+    // every attempt fresh (Q11).
+    const strict = c.shrinkFresh === true || note !== "";
+    let step = p.engine.step({ tag: "Shrink", target: { draws: run.draws, size, seed, strict } });
     let last: Dynamic = null;
     for (;;) {
       if (step.tag !== "Try" && step.tag !== "Shrunk") {
         throw new Error("the property engine answered out of turn");
       }
-      if (step.kept) {
+      const kept = step.tag === "Try" ? step.attempt.kept : step.kept;
+      // A passing attempt keeps its instance for the next one unless the
+      // engine asks for a fresh one (Q11).
+      const reusable = last !== null && !last.r.trapped && last.r.status === 0;
+      if (kept) {
         failing = last;
         best(failing);
       }
       if (step.tag === "Shrunk") {
         break;
       }
-      p.retry = step.request;
-      last = await again();
+      p.retry = step.attempt.request;
+      last = await again(!step.attempt.fresh && reusable);
       // Only a failure at the target's origin counts
       // (std-testing.prop.origin); a timeout or a run that never started
       // ends shrinking on both hosts.
@@ -808,7 +816,7 @@ async function reportPropertyFailure({
         !last.run.plan || timedOut
           ? { tag: "Stopped" }
           : last.outcome === "fail" && origin(last) === target
-            ? { tag: "Failed", draws: last.run.draws }
+            ? { tag: "Failed", draws: last.run.draws, reused: last.reused }
             : { tag: "Other" };
       step = p.engine.step({ tag: "Attempt", outcome });
     }

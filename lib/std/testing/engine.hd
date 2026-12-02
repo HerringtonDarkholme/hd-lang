@@ -44,8 +44,8 @@ pub enum CaseOutcome:
 ## What a shrink attempt came to, as the host judged it against the failure it shrinks.
 ## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
 pub enum AttemptOutcome:
-    ## It failed at the target's origin, with these node keys.
-    Failed(draws: List[i64])
+    ## It failed at the target's origin, with these node keys, in an instance an earlier attempt had used when `reused`.
+    Failed(draws: List[i64], reused: bool)
     ## It passed, was discarded, or failed elsewhere.
     Other
     ## Its time limit ended it, or the host could not run it: shrinking stops.
@@ -57,12 +57,23 @@ pub struct ShrinkTarget:
     pub draws: List[i64]
     pub size: i32
     pub seed: i64
+    ## Every attempt runs fresh: `hd test --shrink-fresh`, or the failure's reproduction found state dependence.
+    pub strict: bool
 
-## What a shrink session did: the attempts it ran and the improvements it kept.
+## One shrink attempt to run: its request, whether it needs a fresh instance, and whether the attempt before it became the best failure.
+## See [std-testing.prop.shrink-fresh](../../../spec/std/testing.md#r-std-testing.prop.shrink-fresh).
+pub struct ShrinkAttempt:
+    pub request: CaseRequest
+    pub fresh: bool
+    pub kept: bool
+
+## What a shrink session did: the attempts it ran, confirmations included; the improvements it kept; its fresh confirmations; and whether it ended strict.
 ## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
 pub struct ShrinkStats:
     pub attempts: usize
     pub improvements: usize
+    pub confirmations: usize
+    pub strict: bool
 
 ## One input of a step.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
@@ -83,8 +94,8 @@ pub enum EngineStep:
     Done
     ## More cases were discarded than 10 times `cases` (`std-testing.prop.discard-limit`).
     DiscardLimit(discarded: u64, cases: usize)
-    ## Run the shrink attempt `request`. `kept` says whether the attempt before it became the best failure.
-    Try(request: CaseRequest, kept: bool)
+    ## Run a shrink attempt.
+    Try(attempt: ShrinkAttempt)
     ## Shrinking ended; `kept` as for `Try`.
     Shrunk(kept: bool, stats: ShrinkStats)
 
@@ -124,6 +135,11 @@ struct Shrinker:
     left: usize
     attempts: usize
     improvements: usize
+    confirmations: usize
+    # Every attempt fresh; a would-be improvement from a reused instance
+    # being rerun fresh (Q11).
+    strict: bool
+    confirming: bool
     # 0 deletion, 1 zeroing, 2 bisection, 3 the round's end; the block
     # width's position in `widths`, the key's index, and bisection's floor.
     stage: i32
@@ -211,21 +227,34 @@ fn propose(s: *mut Shrinker) -> bool:
             s.index = 0
     false
 
-# Takes the outstanding candidate's outcome; whether it became the best.
-fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool:
+# Takes the outstanding candidate's outcome; whether it became the best,
+# or `.None` while it waits for a fresh confirmation. A passing attempt
+# keeps its instance (Q11), so a failure in a reused instance may owe its
+# result to the attempts before it: before it is kept it reruns fresh. A
+# confirmation that does not fail again is evidence of state dependence,
+# and the rest of the session runs strict, every attempt fresh.
+fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool?:
     s.left = s.left - 1
     s.attempts = s.attempts + 1
     let accepted = match outcome:
-        .Failed(draws) =>
-            if simpler(draws, s.best):
+        .Failed(draws, reused) =>
+            if !simpler(draws, s.best):
+                false
+            else if reused && !s.strict && !s.confirming && s.left > 0:
+                s.confirming = true
+                s.confirmations = s.confirmations + 1
+                return .None
+            else:
                 s.best = draws
                 true
-            else:
-                false
         .Other => false
         .Stopped =>
             s.left = 0
             false
+    if s.confirming:
+        s.confirming = false
+        if !accepted:
+            s.strict = true
     if accepted:
         s.round = true
         s.improvements = s.improvements + 1
@@ -240,14 +269,20 @@ fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool:
             s.low = 0
         else:
             s.low = s.middle + 1
-    accepted
+    .Some(accepted)
 
 # The next attempt of the session, or its end. A shrink attempt replays its
 # candidate's keys guided (`std-testing.replay.uses`).
-fn attempt(s: *mut Shrinker, improved: bool) -> EngineStep:
+fn attempt(s: *mut Shrinker, judged: bool?) -> EngineStep:
+    kept := judged == .Some(true)
+    if judged == .None && s.confirming:
+        return .Try(ShrinkAttempt { request: request(s), fresh: true, kept: false })
     if propose(s):
-        return .Try(CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }, improved)
-    .Shrunk(improved, ShrinkStats { attempts: s.attempts, improvements: s.improvements })
+        return .Try(ShrinkAttempt { request: request(s), fresh: s.strict, kept: kept })
+    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict })
+
+fn request(s: *mut Shrinker) -> CaseRequest:
+    CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }
 
 # One step of the engine, the root `hd test` calls. Its cost is O(1) plus
 # the copy of the case it answers.
@@ -283,6 +318,9 @@ fn advance(input: EngineInput) -> EngineStep:
                 left: budget,
                 attempts: 0,
                 improvements: 0,
+                confirmations: 0,
+                strict: target.strict,
+                confirming: false,
                 stage: 0,
                 width: 0,
                 index: 0,
@@ -293,7 +331,7 @@ fn advance(input: EngineInput) -> EngineStep:
                 candidate: [],
             })
             shrinker = .Some(s)
-            attempt(s, false)
+            attempt(s, .Some(false))
         .Attempt(outcome) =>
             s := match shrinker:
                 .Some(s) => s
@@ -354,7 +392,7 @@ tests:
                 "example $example seed ${r.seed} size ${r.size} mode ${r.mode} replay ${r.replay.len()}"
             .Done => "done"
             .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
-            .Try(r, _) => "try ${r.replay.len()}"
+            .Try(a) => "try ${a.request.replay.len()}${(if a.fresh: " fresh" else: "")}"
             .Shrunk(_, stats) => "shrunk after ${stats.attempts}"
 
     fn outcome(o: CaseOutcome) -> string:
@@ -396,12 +434,12 @@ tests:
         _ := advance(.Start(spec))
         let mut best = draws
         let mut tried: List[List[i64]] = []
-        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0 }))
+        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0, strict: false }))
         while true:
             match step:
-                .Try(request, kept) =>
-                    tried.push(request.replay)
-                    step = advance(.Attempt(if fails(request.replay): .Failed(request.replay) else: .Other))
+                .Try(a) =>
+                    tried.push(a.request.replay)
+                    step = advance(.Attempt(if fails(a.request.replay): .Failed(a.request.replay, false) else: .Other))
                 .Shrunk(_, _) => break
                 _ => panic("out of turn")
         best = match shrinker:
@@ -427,7 +465,38 @@ tests:
     it("stops at a stopped attempt"):
         spec := PropertySpec { cases: 1, shrink: 50, examples: 0, seed: 0, saved: .None }
         _ := advance(.Start(spec))
-        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0 }))
+        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0, strict: false }))
         assert_equal(shape(first), "try 0")
         assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1")
+
+    # Q11, r-std-testing.prop.shrink-fresh: an improvement from a reused
+    # instance reruns fresh before it is kept; one that passes fresh makes
+    # the rest of the session strict.
+    it("confirms a reused improvement fresh, and goes strict when it does not hold"):
+        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None }
+        _ := advance(.Start(spec))
+        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false }))), "try 0")
+        # The empty candidate fails in a reused instance: a confirmation.
+        assert_equal(shape(advance(.Attempt(.Failed([], true)))), "try 0 fresh")
+        # It passes fresh: not kept, and every later attempt is fresh.
+        assert_equal(shape(advance(.Attempt(.Other))), "try 1 fresh")
+        # A confirmed improvement: a fresh failure is kept at once.
+        step := advance(.Attempt(.Failed([3], false)))
+        match step:
+            .Try(a) => assert(a.kept && a.fresh)
+            _ => assert(false, reason="a next attempt")
+
+    it("keeps a reused improvement that holds fresh"):
+        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None }
+        _ := advance(.Start(spec))
+        _ := advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false }))
+        _ := advance(.Attempt(.Failed([], true)))
+        step := advance(.Attempt(.Failed([], false)))
+        match step:
+            .Shrunk(kept, stats) =>
+                assert(kept)
+                assert_equal(stats.confirmations, 1)
+                assert_equal(stats.attempts, 2)
+                assert(!stats.strict)
+            _ => assert(false, reason="the session's end")
 

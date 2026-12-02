@@ -316,26 +316,35 @@ fn execute_property(
                         draws: failing.draws.draws.clone(),
                         size: plan.size,
                         seed: plan.seed,
+                        // State dependence found in reproduction, or the
+                        // flag, makes every attempt fresh (Q11).
+                        strict: case.shrink_fresh || !note.is_empty(),
                     },
                 })?;
-                let mut last = None;
+                let mut last: Option<Attempt> = None;
                 loop {
-                    let (kept, request) = match step {
-                        EngineStep::Try { request, kept } => (kept, Some(request)),
+                    let (kept, next) = match step {
+                        EngineStep::Try { attempt } => {
+                            (attempt.kept, Some((attempt.request, attempt.fresh)))
+                        }
                         EngineStep::Shrunk { kept, .. } => (kept, None),
                         _ => return Err("the property engine answered out of turn".into()),
                     };
+                    // A passing attempt keeps its instance for the next one
+                    // unless the engine asks for a fresh one (Q11).
+                    let reusable = last.as_ref().is_some_and(Attempt::reusable);
                     if kept {
                         failing = last.take().ok_or("the property engine kept no attempt")?;
                     }
-                    let Some(request) = request else { break };
+                    let Some((request, fresh)) = next else { break };
+                    let reuse = !fresh && reusable;
                     state
                         .lock()
                         .property
                         .as_mut()
                         .expect("property")
                         .retry(request);
-                    let next = body(state, runner, 0, ordinal, false)?;
+                    let next = body(state, runner, 0, ordinal, reuse)?;
                     ordinal += 1;
                     total = total.saturating_add(next.result.us);
                     // Only a failure at the target's origin counts
@@ -347,6 +356,7 @@ fn execute_property(
                         } else if next.failed() && origin(&next, &case.frames) == target {
                             AttemptOutcome::Failed {
                                 draws: next.draws.draws.clone(),
+                                reused: reuse,
                             }
                         } else {
                             AttemptOutcome::Other

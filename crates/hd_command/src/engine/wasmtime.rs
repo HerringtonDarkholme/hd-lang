@@ -210,6 +210,7 @@ impl Session {
                         .join(&snapshot.regressions)
                         .join(&snapshot.slug)
                 }),
+                shrink_fresh: case.shrink_fresh,
             };
             let setup = HostSetup {
                 grants: case.grants.clone(),

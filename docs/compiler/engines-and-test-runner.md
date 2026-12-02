@@ -314,7 +314,13 @@ grants, arguments, seed, snapshot paths and temporary directory.
   runs the shrink session over the recorded node keys (`Shrink`, then one
   `Try` and its `Attempt` per attempt, three passes written as a
   resumable state machine); the host runs each attempt fresh, judges its
-  origin, and keeps the best failure the engine reports. A timed-out
+  origin, and keeps the best failure the engine reports. A passing
+  attempt keeps its instance for the next one (Q11); a would-be
+  improvement from a reused instance reruns fresh before it is kept, and
+  one that passes fresh makes the rest of the session strict, every
+  attempt fresh, as state dependence found in reproduction and
+  `hd test --shrink-fresh` do. The engine counts attempts (confirmations
+  included), improvements and confirmations (`ShrinkStats`). A timed-out
   attempt ends the session on both hosts; on Node the supervisor holds
   the best failure, so a stop reports and saves it
   ([`std-testing.prop.shrink-timeout`](../../spec/std/testing.md#r-std-testing.prop.shrink-timeout)).

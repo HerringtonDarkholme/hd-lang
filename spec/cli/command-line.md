@@ -768,12 +768,13 @@ hd test --seed 42                 # every property test starts from seed 42
 32. r[cli.test.seed] `hd test` derives a property test case's **base seed**, the [`seed`](../std/testing.md#r-std-testing.runner.case.seed) of its first case, from the test case's name. The same name gives the same base seed on every run.
 33. r[cli.test.seed.flag] `hd test --seed N` makes N the base seed of every property test case it runs. N is a whole number.
 34. r[cli.test.seed.report] The report of a failing property test case names its base seed, so a run with `--seed` and that seed draws the same cases.
-35. r[cli.test.leak] A test case whose run otherwise passes fails when a host handle that the run opened is still open at its end.
-36. r[cli.test.leak.message] Its failure message names each kind of handle left open, such as `TcpListener`, with its count.
-37. r[cli.test.leak.closed] `hd test` closes those handles once the run ends, so a later test case never sees them.
-38. r[cli.test.leak.runs] Each run of a test case counts alone: a row of an `it_each` test case, and each case of a property test case.
-39. r[cli.test.leak.abandoned] Abandoning a suspension closes no handle, by [`req.abandon.host`](../lang/11-requirements-and-suspension.md#r-req.abandon.host). A handle that an abandoned cleanup left open is still open at the run's end, and fails the test case by [`cli.test.leak`](#r-cli.test.leak).
-40. r[cli.test.cancelled] A test case whose body turns out cancelled, by [`module.testing.cancelled`](../lang/10-modules.md#r-module.testing.cancelled), fails with the message `cancelled`.
+35. r[cli.test.shrink-fresh] `hd test --shrink-fresh` runs every shrink attempt of every property test case in a fresh instance, by [`std-testing.prop.shrink-fresh`](../std/testing.md#r-std-testing.prop.shrink-fresh). It is the baseline for shrink quality, as a property whose cases leave state behind may shrink less well without it.
+36. r[cli.test.leak] A test case whose run otherwise passes fails when a host handle that the run opened is still open at its end.
+37. r[cli.test.leak.message] Its failure message names each kind of handle left open, such as `TcpListener`, with its count.
+38. r[cli.test.leak.closed] `hd test` closes those handles once the run ends, so a later test case never sees them.
+39. r[cli.test.leak.runs] Each run of a test case counts alone: a row of an `it_each` test case, and each case of a property test case.
+40. r[cli.test.leak.abandoned] Abandoning a suspension closes no handle, by [`req.abandon.host`](../lang/11-requirements-and-suspension.md#r-req.abandon.host). A handle that an abandoned cleanup left open is still open at the run's end, and fails the test case by [`cli.test.leak`](#r-cli.test.leak).
+41. r[cli.test.cancelled] A test case whose body turns out cancelled, by [`module.testing.cancelled`](../lang/10-modules.md#r-module.testing.cancelled), fails with the message `cancelled`.
 
 | Part | Value |
 | --- | --- |

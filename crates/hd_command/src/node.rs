@@ -816,6 +816,8 @@ pub struct HostCase {
     pub frames: std::sync::Arc<str>,
     pub temp_dir: PathBuf,
     pub seed: Option<i64>,
+    /// `hd test --shrink-fresh` (`cli.test.shrink-fresh`).
+    pub shrink_fresh: bool,
     pub grants: Grants,
     pub snapshot: Snapshot,
 }
@@ -889,9 +891,15 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option
         } else {
             "null".to_owned()
         };
+        // `--shrink-fresh` (`cli.test.shrink-fresh`), only when given.
+        let fresh = if c.shrink_fresh {
+            ",\"shrinkFresh\":true"
+        } else {
+            ""
+        };
         let _ = write!(
             out,
-            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}}}",
+            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}{fresh}}}",
             c.test,
             c.init,
             quote(&c.kind),
@@ -1776,6 +1784,7 @@ mod tests {
             frames: "hsu".into(),
             temp_dir: PathBuf::from("/tmp/hd-test-1-0/4"),
             seed: Some(9),
+            shrink_fresh: false,
             grants: Grants::with_limits(vec![
                 ("Console".into(), Limit::Deny),
                 ("FsWrite".into(), Limit::Entries(vec!["/tmp/a\"b".into()])),

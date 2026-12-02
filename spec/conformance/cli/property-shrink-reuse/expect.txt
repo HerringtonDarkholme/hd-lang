@@ -1,0 +1,31 @@
+# A count of 50 or more fails only in its instance's first run. A passing
+# shrink attempt keeps its instance (Q11), so every later candidate runs
+# second there and passes: the improvement to 50 is missed, and 100 is
+# reported (std-testing.prop.shrink-fresh).
+run: hd test --seed 1
+exit: 1
+stdout: PANIC src/lib.hd:10: first run only
+stdout:     panic: assertion-failed: a large count
+stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     src/lib.hd:12 test "first run only"
+stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     src/lib.hd:13 test "first run only"
+stdout:     input: 100
+stdout:     repro: hd test src/lib.hd --filter "first run only" --seed 1
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
+file: __regressions__/pkg/first-run-only
+
+# `--shrink-fresh` runs every attempt fresh, so shrinking reaches 50
+# (cli.test.shrink-fresh). The saved 100 replays first and fails again.
+run: hd test --seed 1 --shrink-fresh
+exit: 1
+stdout: PANIC src/lib.hd:10: first run only
+stdout:     panic: assertion-failed: a large count
+stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     src/lib.hd:12 test "first run only"
+stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     src/lib.hd:13 test "first run only"
+stdout:     input: 50
+stdout:     repro: hd test src/lib.hd --filter "first run only" --seed 1
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
+file: __regressions__/pkg/first-run-only

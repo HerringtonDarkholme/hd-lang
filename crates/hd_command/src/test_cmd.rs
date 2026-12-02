@@ -44,6 +44,9 @@ struct Options {
     /// `--seed N`: every property test case's base seed
     /// (`cli.test.seed.flag`).
     seed: Option<i64>,
+    /// `--shrink-fresh`: every shrink attempt runs in a fresh instance
+    /// (`cli.test.shrink-fresh`).
+    shrink_fresh: bool,
     /// `--update`: an update run, which records missing or differing
     /// snapshot files (`std-testing.snapshot-file.missing`).
     update: bool,
@@ -71,6 +74,7 @@ fn parse_with_engine(
         packages: Vec::new(),
         caps: Vec::new(),
         seed: None,
+        shrink_fresh: false,
         update: false,
         engine,
         release: false,
@@ -142,6 +146,8 @@ fn parse_with_engine(
         }
         if text == "--update" {
             o.update = true;
+        } else if text == "--shrink-fresh" {
+            o.shrink_fresh = true;
         } else if text == "--affected" {
             o.affected = true;
         } else if text == "--filter" || text.starts_with("--filter=") {
@@ -1650,6 +1656,7 @@ fn run(
                 frames: std::sync::Arc::clone(&prog.classes),
                 temp_dir: temps[program].case(i),
                 seed: seeds[i],
+                shrink_fresh: options.shrink_fresh,
                 snapshot: Snapshot {
                     folder: format!("__snapshots__/{}", selected[i].snapshots),
                     regressions: format!("__regressions__/{}", selected[i].snapshots),

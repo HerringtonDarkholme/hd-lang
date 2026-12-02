@@ -1,0 +1,13 @@
+use std.testing.{assert, Choices, it_prop_with}
+
+let runs = 0
+
+fn count(c: &mut Choices) -> i64:
+    c.int(0..=100)
+
+tests:
+    # Fails for a large count, but only in its instance's first run.
+    it_prop_with("first run only", gen=count, prop=fn!(n: i64):
+        runs = runs + 1
+        assert(n < 50 || runs > 1, reason="a large count")
+    )
