@@ -1,0 +1,27 @@
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.FsWrite
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.ExitCode
+use pkg.doc_files.invocation_directory
+use pkg.generated_source.generate
+
+pub fn main!() -> ExitCode $ Args + Env + Sys + FsWrite + Console:
+    values := args()
+    requested := if values.is_empty():
+        Path(env("HD_TOOLS_ROOT").unwrap_or("..")).join("bench/generated/out/package")
+    else:
+        invocation_directory().join(values[0])
+    root := match absolute(requested):
+        .Ok(path) => path.normalize()
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(1)
+    match generate!(root):
+        .Ok(workers) =>
+            println("generated 10000 lines ($workers worker functions) in $root")
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

@@ -19,7 +19,7 @@ Generate the fifth case, an exact 10,000-line package spread across four
 nested folders, then run it:
 
 ```sh
-node bench/generated/generate.ts
+bash scripts/hd-tools.sh generate-bench
 (cd bench/generated/out/package && cargo run --release --manifest-path ../../../../Cargo.toml -p hd_command -- run)
 ```
 

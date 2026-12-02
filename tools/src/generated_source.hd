@@ -1,0 +1,75 @@
+use std.fs.{FsError, FsWrite, create_dir_all, write_text}
+use std.path.Path
+use std.text.StringBuilder
+
+struct Source:
+    path: string
+    output: *mut StringBuilder
+
+## Write the existing 10,000-line generated benchmark package.
+pub fn generate!(root: Path) -> Result[usize, FsError] $ FsWrite:
+    folders := ["lexer/core", "math/kernel", "model/records", "dispatch/traits"]
+    main := StringBuilder::new()
+    for index in 0..folders.len():
+        module_path := folders[index].replace("/", ".")
+        main.push("use pkg.${module_path}.unit.{run${index}}\n")
+    main.push("\npub fn main() -> void \$ Console:\n")
+    for index in 0..folders.len():
+        main.push("    println(run${index}(+1))\n")
+    let mut sources = [Source { path: "main.hd", output: main }]
+    for index in 0..folders.len():
+        output := StringBuilder::new()
+        output.push("pub fn run${index}(x: i32) -> i32:\n")
+        output.push("    return x + +${index * 10}\n\n")
+        sources.push(Source { path: "${folders[index]}/unit.hd", output: output })
+    # cost: one running line count; O(lines + emitted bytes + directories).
+    # Each output has one builder, avoiding copies of growing source lists.
+    let total = folders.len() * 2 + 2 + folders.len() * 3
+    let worker = 0
+    while total + 3 <= 10000:
+        at := 1 + worker % folders.len()
+        sources[at].output.push("fn work${worker}(x: i32) -> i32:\n")
+        sources[at].output.push("    return x + +${worker % 97}\n\n")
+        total += 3
+        worker += 1
+    while total < 10000:
+        sources[sources.len() - 1].output.push("# padding\n")
+        total += 1
+    for source in sources:
+        file := root.join(source.path)
+        create_dir_all!(file.parent().unwrap_or(root))?
+        write_text!(file, source.output.build())?
+    write_text!(root.join("hd.toml"), "[package]\nname = \"generated\"\nversion = \"0.1.0\"\n")?
+    .Ok(worker)
+
+tests:
+    use std.fs.{FsRead, MemoryFs, read_text}
+
+    it("writes the exact line budget and worker distribution as a package"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            root := Path("generated")
+            assert_equal(generate!(root).expect("generated package"), 3326)
+            manifest := read_text!(root.join("hd.toml")).expect("manifest")
+            assert_equal(manifest, "[package]\nname = \"generated\"\nversion = \"0.1.0\"\n")
+            let lines = 0
+            let workers = 0
+            for file in [
+                "main.hd",
+                "lexer/core/unit.hd",
+                "math/kernel/unit.hd",
+                "model/records/unit.hd",
+                "dispatch/traits/unit.hd",
+            ]:
+                text := read_text!(root.join(file)).expect("generated source")
+                assert(text.ends_with("\n"))
+                for line in text.lines():
+                    lines += 1
+                    if line.starts_with("fn work"):
+                        workers += 1
+            assert_equal(lines, 10000)
+            assert_equal(workers, 3326)
+            first := read_text!(root.join("lexer/core/unit.hd")).expect("first worker module")
+            assert(first.contains("fn work0(x: i32) -> i32:\n    return x + +0\n"))
+            last := read_text!(root.join("math/kernel/unit.hd")).expect("last worker module")
+            assert(last.contains("fn work3325(x: i32) -> i32:\n    return x + +27\n"))

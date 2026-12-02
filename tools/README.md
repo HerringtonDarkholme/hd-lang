@@ -19,6 +19,7 @@ bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
+bash scripts/hd-tools.sh generate-bench [OUTPUT_DIRECTORY]
 bash scripts/hd-tools.sh check-budget check:types -- pnpm run -s check:types
 bash scripts/hd-tools.sh check-sloppy
 bash scripts/hd-tools.sh check-sloppy --update
@@ -41,6 +42,11 @@ artifacts.
 Inside `tools/`, use `hd check --all`, `hd lint --all`, `hd test --engine
 wasmtime`, and `hd fmt --check`. Tests live in the modules' `tests:` blocks. CI runs them on pinned stage0 in
 release mode, matching the task launcher.
+
+`generate-bench` writes the existing 10,000-line benchmark package to
+`bench/generated/out/package` by default. An explicit output directory is
+resolved from the launcher's invocation directory. Generation does not compile
+or run the package.
 
 These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
