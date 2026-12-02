@@ -86,6 +86,7 @@ fn host(
         | Id::FsWriteCopy
         | Id::FsWriteCreate
         | Id::FsWriteSymlink
+        | Id::FsWriteHardLink
         | Id::FsWriteSetPermissions
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush

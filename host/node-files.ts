@@ -27,6 +27,7 @@ const {
   rmSync,
   statSync,
   symlinkSync,
+  linkSync,
   unlinkSync,
   writeFileSync,
   writeSync,
@@ -278,6 +279,7 @@ export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
     mode: modeBits(st, kind === "Directory"),
     name,
     changed: process.platform === "win32" ? null : timestamp(st.ctimeNs),
+    file_id: { volume: st.dev, index: st.ino },
   };
 };
 
@@ -545,6 +547,7 @@ export const fileOperations = {
     // std-fs.write.symlink: the target is stored as it is and need not
     // exist; on Windows Node picks a directory link for a directory.
     symlink: (target: string, link: string) => Ok(opening(link, () => symlinkSync(target, link))),
+    hard_link: (original: string, link: string) => Ok(linkSync(original, link)),
     // std-fs.write.set-permissions: `chmod`, which follows a link; Node
     // on Windows changes only the read-only attribute, by `0o200`.
     set_permissions: (path: string, mode: number) => Ok(opening(path, () => chmodSync(path, mode))),
