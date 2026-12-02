@@ -61,17 +61,24 @@ pub fn engine_wasm() -> &'static [u8] {
     })
 }
 
-/// [`engine_wasm`] in a file, for a Node host's `HD_TEST_ENGINE`.
+/// [`engine_wasm`] in a file, for a Node host's `HD_TEST_ENGINE`: named by
+/// its bytes' hash in the temporary directory, so every test process of
+/// one build shares one file, written once through a rename.
 #[must_use]
 pub fn engine_file() -> &'static std::path::Path {
     static FILE: OnceLock<PathBuf> = OnceLock::new();
     FILE.get_or_init(|| {
-        let path = std::env::temp_dir().join(format!(
-            "hd-test-engine-{}-{}.wasm",
-            std::process::id(),
-            hd_driver::NATIVE_STD_HASH.0
-        ));
-        std::fs::write(&path, engine_wasm()).expect("write the property engine");
+        use std::hash::{Hash, Hasher};
+        let bytes = engine_wasm();
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        bytes.hash(&mut hasher);
+        let dir = std::env::temp_dir();
+        let path = dir.join(format!("hd-test-engine-{:016x}.wasm", hasher.finish()));
+        if !path.exists() {
+            let partial = dir.join(format!("hd-test-engine-{}.partial", std::process::id()));
+            std::fs::write(&partial, bytes).expect("write the property engine");
+            std::fs::rename(&partial, &path).expect("place the property engine");
+        }
         path
     })
 }
