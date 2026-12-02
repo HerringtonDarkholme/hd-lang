@@ -45,6 +45,7 @@ impl Attempt {
             buffer: self.draws.bytes.clone(),
             failed: self.failed(),
             ended: self.result.ended,
+            skipped: self.result.skipped.clone(),
             category: panic.map(|p| p.category.clone()),
             message: panic.map(|p| p.message.clone()),
             frames: (self.result.frames.iter())
@@ -189,17 +190,17 @@ fn emit_report(
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
     let mut result = match report.run {
-        Some(at) if report.failed => {
+        Some(at) => {
             let run = kept
                 .get(at)
                 .ok_or("the property engine reported a run never kept")?;
             CaseRun::from_body(case.test, run.result.clone())
         }
-        Some(_) | None if report.failed => CaseRun {
+        None if report.failed => CaseRun {
             test: case.test,
             ..CaseRun::default()
         },
-        _ => CaseRun::from_body(case.test, first),
+        None => CaseRun::from_body(case.test, first),
     };
     if !report.panicked {
         result.status = i64::from(report.failed);
@@ -211,6 +212,7 @@ fn emit_report(
     result.us = total;
     result.input = report.input;
     result.failure = report.failure;
+    result.skipped = report.skipped;
     result.notice = report.notice;
     result.shrink = report.shrink;
     if let (Some(text), Some(path)) = (&report.regression, &case.regression) {

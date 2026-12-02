@@ -676,3 +676,56 @@ fn a_status_outranks_an_ordinary_failure_but_not_a_fatal_one() {
         assert_eq!(results[0].trapped, failed, "{category}");
     }
 }
+
+/// Runtime skipping stops fresh generation, reproduction and shrinking
+/// immediately, without saving a regression or running another attempt.
+#[test]
+fn runtime_skip_stops_every_property_phase_without_more_attempts() {
+    for (skip_at, different_origin) in [(0, false), (1, false), (2, false), (3, false), (3, true)] {
+        let owner = State::new(TestCase::default());
+        let path = std::path::PathBuf::from(owner.temp_dir().unwrap()).join("skipped-regression");
+        let mut calls = 0;
+        let mut fake = Fake(|state: State, _: bool| {
+            let at = calls;
+            calls += 1;
+            state.start(5, 20, 0)?.expect("plan");
+            record(&state, 9);
+            state.show("9");
+            if at == skip_at {
+                state.skip("runtime reason".into());
+                return Ok(BodyResult {
+                    skipped: state.skipped(),
+                    ended: state.ended(),
+                    us: 1,
+                    ..BodyResult::default()
+                });
+            }
+            let mut result = if at == 0 {
+                BodyResult::default()
+            } else {
+                failed_at(if different_origin && at == 2 { 2 } else { 1 })
+            };
+            result.us = 1;
+            Ok(result)
+        });
+        let case = TestCase {
+            regression: Some(path.clone()),
+            ..TestCase::default()
+        };
+        let mut results = Vec::new();
+        execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+            results.push(result);
+        })
+        .expect("run");
+        assert_eq!(calls, skip_at + 1);
+        assert_eq!(results.len(), 1);
+        let result = &results[0];
+        assert_eq!(result.skipped.as_deref(), Some("runtime reason"));
+        assert_eq!(result.us, u64::try_from(calls).unwrap());
+        assert_eq!(result.status, 0);
+        assert!(!result.trapped);
+        assert!(result.panic.is_none() && result.failure.is_none());
+        assert!(!path.exists());
+        owner.cleanup_body();
+    }
+}

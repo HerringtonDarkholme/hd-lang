@@ -1,0 +1,23 @@
+# @dump: tests
+# @build: dev | checked | release | release checked
+# Runtime skips retain their reasons, stop the body, and keep table rows independent.
+use std.ops.defer
+use std.testing.{assert_equal, it_each, it_prop, skip}
+
+tests:
+    it("runtime reason"):
+        name := "tool"
+        skip("$name unavailable")
+        panic("skipped code ran")
+
+    it("pending cleanup", expect_panic="assertion-failed"):
+        defer(fn(): panic("guest cleanup ran"))
+        skip("cleanup is not unwound")
+
+    it_each("rows", [0, 1], body=fn!(n: usize):
+        if n == 0:
+            skip("row unavailable")
+        assert_equal(n, 1)
+    )
+
+    it_prop("property", cases=2, prop=fn!(n: u8): skip("property unavailable"))

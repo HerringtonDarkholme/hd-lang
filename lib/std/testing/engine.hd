@@ -46,6 +46,8 @@ pub struct CaseRecord:
     pub buffer: List[u8]?
     pub failed: bool
     pub ended: bool
+    ## A runtime ignored outcome, distinct from exhausting the case plan.
+    pub skipped: string? = .None
     pub category: string?
     pub message: string?
     pub frames: List[i64]
@@ -69,6 +71,8 @@ pub struct PropertyReport:
     ## Text before the run's standard error.
     pub stderr: string
     pub input: string?
+    ## The reason when the property ended with a runtime skip.
+    pub skipped: string? = .None
     pub failure: string?
     pub notice: string?
     ## The regression file's new text, `.None` to leave the file alone.
@@ -139,6 +143,7 @@ struct Run:
     nodes: List[i64]
     shown: string?
     panic: string
+    skipped: string?
     reused: bool
 
 # The plan of one property (`std-testing.runner.start-case`): its examples,
@@ -278,6 +283,7 @@ fn read(p: *mut Prop, record: CaseRecord) -> Run:
         nodes: nodes,
         shown: record.shown,
         panic: panic_text,
+        skipped: record.skipped,
         reused: record.reused,
     }
 
@@ -1649,6 +1655,15 @@ fn current() -> *mut Prop:
 
 fn ran(p: *mut Prop, r: Run) -> EngineStep:
     p.last = .Some(r)
+    # One outcome route covers generation, either replay and every shrink phase.
+    match r.skipped:
+        .Some(reason) =>
+            at := keep(p)
+            let mut ignored = verdict(p, false, .Some(at), "", .None)
+            ignored.skipped = .Some(reason)
+            ignored.input = .None
+            return report(p, ignored)
+        .None => pass
     if p.stage == 0:
         if r.outcome == 5:
             return report(p, verdict(p, false, .None, "", .None))
@@ -2290,3 +2305,45 @@ tests:
         _ := advance(.Start(spec(1, 50)))
         _ := batched(0, .Some(failing([4, 4])))
         assert_equal(after(rec([], .Some("time-limit"), 10, false)), "report 0 [4, 4]")
+
+    it("runtime skip ends a batch with an empty reason"):
+        _ := advance(.Start(spec(1, 0)))
+        let mut skipped = passing([])
+        skipped.ended = true
+        skipped.skipped = .Some("")
+        match advance(.Batched(BatchResult { passed: 0, stopped: .Some(skipped) })):
+            .Report(r) =>
+                assert_equal(r.skipped, .Some(""))
+                assert(!r.failed && !r.panicked)
+                assert(r.keep)
+                assert(r.regression.is_none())
+            _ => assert(false, reason="a skipped batch ends the property")
+
+    it("runtime skip ends final validation without saving a regression"):
+        request := match advance(.Start(spec(1, 4))):
+            .Batch(request, _) => request
+            _ => panic("expected the first generated batch")
+        let mut initial = failing([9])
+        initial.request = .Some(request)
+        candidate := match advance(.Ran(initial)):
+            .Run(r) => r.request
+            _ => panic("expected a shrink attempt")
+        assert_equal(candidate.mode, 1)
+        let mut improvement = failing([])
+        improvement.request = .Some(candidate)
+        validation := match advance(.Ran(improvement)):
+            .Run(r) => r.request
+            _ => panic("expected final validation")
+        assert_equal(validation.mode, 2)
+        let mut skipped = passing([])
+        skipped.request = .Some(validation)
+        skipped.ended = true
+        skipped.skipped = .Some("validation unavailable")
+        match advance(.Ran(skipped)):
+            .Report(r) =>
+                assert_equal(r.skipped, .Some("validation unavailable"))
+                assert(!r.failed && !r.panicked)
+                assert(r.keep)
+                assert(r.regression.is_none())
+                assert(r.shrink.is_none())
+            _ => assert(false, reason="a skipped validation ends the property")

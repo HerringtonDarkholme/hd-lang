@@ -1,0 +1,6 @@
+# Seed 5 selects the high edge (9); shrinking reaches 1 and skips.
+run: hd test --format json --seed 5
+exit: 0
+stdout-json: [{"kind":"test","name":"literal ignore stays unchanged","outcome":"ignored","message":"literal reason"},{"kind":"test","name":"a conditional test can pass","outcome":"passed","message":""},{"kind":"test","name":"runtime reason is preserved","outcome":"ignored","message":"platform tool unavailable"},{"kind":"test","name":"empty reason is still a skip","outcome":"ignored","message":""},{"kind":"test","name":"skip overrides expected panic","outcome":"ignored","message":"expected panic skipped"},{"kind":"test","name":"skip after using abandons guest cleanups","outcome":"ignored","message":"after using"},{"kind":"test","name":"table rows skip independently[0]","outcome":"ignored","message":"row unavailable"},{"kind":"test","name":"table rows skip independently[1]","outcome":"passed","message":""},{"kind":"test","name":"property runtime skip","outcome":"ignored","message":"property unavailable"},{"kind":"test","name":"skip during shrinking","outcome":"ignored","message":"minimum unavailable"},{"kind":"summary","passed":2,"failed":0,"ignored":8}]
+stderr-json: []
+no-file: __regressions__

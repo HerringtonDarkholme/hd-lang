@@ -139,6 +139,7 @@ fn host(
         | Id::TestRunnerReportTimeout
         | Id::TestRunnerSnapshotCheck
         | Id::TestRunnerTempDir
+        | Id::TestRunnerSkip
         | Id::TestExecutionRequest
         | Id::TestExecutionBuffer
         | Id::TestExecutionShow

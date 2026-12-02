@@ -5,9 +5,9 @@ run: hd test --seed 1
 exit: 1
 stdout: PANIC src/lib.hd:11: stops at a hanging attempt
 stdout:     panic: assertion-failed: a large price
-stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:15 test "stops at a hanging attempt"
-stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:16 test "stops at a hanging attempt"
 stdout:     input: 1000
 stdout:     shrink: attempts 1, improvements 0, cache hits 0, validation runs 0
