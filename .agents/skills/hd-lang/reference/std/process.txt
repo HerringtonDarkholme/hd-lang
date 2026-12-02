@@ -1,26 +1,27 @@
 # std.process: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.process` by scripts/gen-std-api.mjs. For one item's full
+# Generated from `hd doc std.process` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.process.NAME` inside any package.
 std.process.ExitCode  pub type ExitCode(u8)  -- The exit status a `main` returns: a small integer the process exits with.
-std.process.Termination  pub trait Termination  -- What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
-std.process.ProcessOutput  pub struct ProcessOutput  -- What `run!` returns for a started program: its output, exit status, and program name.
+std.process.Termination  pub trait Termination: fn report(self) -> ExitCode  -- What a `main` may return: `void`, an `ExitCode`, or a `Result` whose error is reported.
+std.process.ProcessOutput  pub struct ProcessOutput: pub stdout: string = "" pub stderr: string = "" pub status: i32 = 0 pub signal: i32? = .None pub program: string = ""  -- What `run!` returns for a started program: its output, exit status, and program name.
 std.process.ProcessOutput.stdout  pub stdout: string = ""  -- The text captured from the program's standard output.
 std.process.ProcessOutput.stderr  pub stderr: string = ""  -- The text captured from the program's standard error.
 std.process.ProcessOutput.status  pub status: i32 = 0  -- The status the program exited with; non-zero is still an ordinary `.Ok`; 128 plus the signal when a signal ended it.
 std.process.ProcessOutput.signal  pub signal: i32? = .None  -- The signal that ended the program, or `.None` when it exited by itself.
 std.process.ProcessOutput.program  pub program: string = ""  -- The program named by the command, or empty for a literal without one.
 std.process.ProcessOutput.ok  pub fn ok(self) -> Result[ProcessOutput, ProcessError]  -- Returns the complete output on zero status, or Exited carrying it on nonzero status.
-std.process.ProcessError  pub enum ProcessError  -- Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
-std.process.Stdio  pub enum Stdio  -- A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
-std.process.Command  pub struct Command  -- A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
+std.process.ProcessError  pub enum ProcessError: NotFound(program: string) PermissionDenied(program: string) NotGranted Other(message: string) Exited(output: ProcessOutput) OutputNotGranted(path: string)  -- Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
+std.process.Stdio  pub enum Stdio: Inherit Null Append(path: Path) Piped  -- A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
+std.process.Command  pub struct Command: pub program: string pub args: List[string] = [] pub env: List[(string, string?)] = [] pub current_dir: Path? = .None pub stdin: string = "" pub stdout: Stdio? = .None pub stderr: Stdio? = .None pub input: Stdio? = .None pub env_cleared: bool = false  -- A program to start with its arguments, environment, working directory, and standard input.
 std.process.Command.program  pub program: string  -- The program to start.
 std.process.Command.args  pub args: List[string] = []  -- The arguments, each one item with no shell.
-std.process.Command.env  pub env: List[(string, string?)] = []  -- Name and value pairs the child's environment gets beyond the program's own; a later pair for a name wins.
+std.process.Command.env  pub env: List[(string, string?)] = []  -- Ordered child environment edits: Some sets a variable and None removes it.
 std.process.Command.current_dir  pub current_dir: Path? = .None  -- The directory the child starts in, or `.None` for the program's own.
 std.process.Command.stdin  pub stdin: string = ""  -- The text written to the child's standard input.
 std.process.Command.stdout  pub stdout: Stdio? = .None  -- An output destination, or the terminal operation's default.
 std.process.Command.stderr  pub stderr: Stdio? = .None  -- An error destination, or the terminal operation's default.
-std.process.Command.input  pub input: Stdio? = .None  -- Where `spawn!` connects standard input; unset inherits it. `run!` and `status!` ignore it.
+std.process.Command.input  pub input: Stdio? = .None  -- Where `spawn!` connects standard input; unset inherits it.
+std.process.Command.env_cleared  pub env_cleared: bool = false  -- Whether this command starts without inheriting the caller's environment.
 std.process.Command.new  pub fn new(program: string) -> *mut Command  -- Returns a command for `program` with no arguments, no environment, the program's own directory, and no standard input.
 std.process.Command.arg  pub fn arg(*mut self, value: string) -> *mut Command  -- Appends one argument and returns the command, so calls chain.
 std.process.Command.args  pub fn args(*mut self, values: List[string]) -> *mut Command  -- Appends each of `values` as its own argument and returns the command.
@@ -32,33 +33,38 @@ std.process.Command.stdin  pub fn stdin(*mut self, text: string) -> *mut Command
 std.process.Command.stdout  pub fn stdout(*mut self, to: Stdio) -> *mut Command  -- Sets the child's output destination and returns this command.
 std.process.Command.stderr  pub fn stderr(*mut self, to: Stdio) -> *mut Command  -- Sets the child's error destination and returns this command.
 std.process.Command.run  pub fn run!(self) -> Result[ProcessOutput, ProcessError] $ Process  -- Starts the program through the covering `Process` provider, waits for it to exit, and returns its output.
+std.process.Command.input  pub fn input(*mut self, from: Stdio) -> *mut Command  -- Sets where `spawn!` connects the child's standard input and returns this command.
+std.process.Command.spawn  pub fn spawn!(self) -> Result[Child, ProcessError] $ Process  -- Starts the program through the covering provider and returns at once; unset streams are inherited.
 std.process.Command.status  pub fn status!(self) -> Result[i32, ProcessError] $ Process  -- Runs with the configured standard streams and returns the exit status.
-std.process.Process  pub trait Process  -- The host capability to start a program, and wait for it to exit.
-std.process.ChildProcess  pub trait ChildProcess  -- The provider's handle of one started child, which `Child` owns.
-std.process.ChildStdin  pub trait ChildStdin < Write  -- A child's standard input pipe: a `Write` sink; `close` ends the child's input.
+std.process.Process  pub trait Process: fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError] fn status!(&mut self, command: Command) -> Result[i32, ProcessError] fn which!(&mut self, name: string) -> Result[Path?, ProcessError] fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]  -- The host capability to start a program, and wait for it to exit.
+std.process.Process.which  fn which!(&mut self, name: string) -> Result[Path?, ProcessError]  -- Resolves without starting; the compatibility default has no known program.
+std.process.ChildProcess  pub trait ChildProcess: fn id(&mut self) -> u32 fn kill(&mut self) -> void fn wait!(&mut self) -> Result[ProcessOutput, ProcessError] fn take_stdin(&mut self) -> (*mut dyn ChildStdin)? fn take_stdout(&mut self) -> (*mut dyn ChildOutput)? fn take_stderr(&mut self) -> (*mut dyn ChildOutput)? fn release(&mut self) -> void  -- The provider's handle of one started child, which `Child` owns.
+std.process.ChildStdin  pub trait ChildStdin < Write: fn close(&mut self) -> void  -- A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 std.process.ChildOutput  pub trait ChildOutput < Read  -- A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
-std.process.Child  pub struct Child  -- A running child process. Dropping it kills the child's process group; `wait!` consumes it.
+std.process.Child  pub struct Child: # private fields omitted  -- A running child process.
 std.process.Child.id  pub fn id(&self) -> u32  -- The operating system's process id, or the fake's number.
 std.process.Child.take_stdin  pub fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?  -- Takes the pipe of a child spawned with `input(.Piped)`, once.
 std.process.Child.take_stdout  pub fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?  -- Takes the pipe of a child spawned with `stdout(.Piped)`, once.
 std.process.Child.take_stderr  pub fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?  -- Takes the pipe of a child spawned with `stderr(.Piped)`, once.
 std.process.Child.kill  pub fn kill(&mut self) -> void  -- Sends the kill to the child's process group and returns without waiting.
 std.process.Child.wait  pub fn wait!(self) -> Result[ProcessOutput, ProcessError]  -- Closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the output.
-std.process.Command.input  pub fn input(*mut self, from: Stdio) -> *mut Command  -- Sets where `spawn!` connects the child's standard input and returns this command.
-std.process.Command.spawn  pub fn spawn!(self) -> Result[Child, ProcessError] $ Process  -- Starts the program through the covering provider and returns at once; unset streams are inherited.
-std.process.ScriptedChild  pub struct ScriptedChild  -- One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
-std.process.ChildEnd  pub enum ChildEnd  -- How a scripted child's life ended, as a test reads it back.
-std.process.SpawnRecord  pub struct SpawnRecord  -- What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.
 std.process.status  pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process  -- Runs a command with its configured standard streams and returns its exit status.
+std.process.which  pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process  -- Resolves a program through the covering Process provider without starting it.
 std.process.run  pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process  -- Runs a command and rejects a nonzero exit while preserving its complete output.
-std.process.ScriptedProcess  pub struct ScriptedProcess  -- The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
+std.process.ScriptedProcess  pub struct ScriptedProcess: # private fields omitted  -- The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
 std.process.ScriptedProcess.new  pub fn new() -> *mut ScriptedProcess  -- Returns a provider with no replies and no recorded commands.
 std.process.ScriptedProcess.reply  pub fn reply(&mut self, program: string, result: Result[ProcessOutput, ProcessError]) -> void  -- Queues `result` as the next answer for `program`; once the queue runs out, its last answer repeats.
+std.process.ScriptedProcess.reply_status  pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void  -- Queues an inherited-stdio status answer, repeating the last answer.
 std.process.ScriptedProcess.reply_spawn  pub fn reply_spawn(&mut self, program: string, child: ScriptedChild) -> void  -- Queues `child` as the next one `spawn!` of `program` starts; once the queue runs out, its last child repeats.
 std.process.ScriptedProcess.spawned  pub fn spawned(&self) -> List[SpawnRecord]  -- Every spawned child in order: its command, what it read, and how it ended.
-std.process.ScriptedProcess.reply_status  pub fn reply_status(&mut self, program: string, result: Result[i32, ProcessError]) -> void  -- Queues an inherited-stdio status answer, repeating the last answer.
 std.process.ScriptedProcess.received_status  pub fn received_status(&self) -> List[Command]  -- The inherited-stdio commands, including failed starts, in call order.
-std.process.ScriptedProcess.received  pub fn received(&self) -> List[Command]  -- The commands the provider ran, in order, including those it answered with `NotFound`.
-std.process.which  pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process  -- Resolves a program through the covering Process provider without starting it.
 std.process.ScriptedProcess.reply_which  pub fn reply_which(&mut self, name: string, result: Result[Path?, ProcessError]) -> void  -- Queues a lookup answer, repeating its last value until more are supplied.
 std.process.ScriptedProcess.received_which  pub fn received_which(&self) -> List[string]  -- The program names looked up, including missing and refused answers.
+std.process.ScriptedProcess.received  pub fn received(&self) -> List[Command]  -- The commands the provider ran, in order, including those it answered with `NotFound`.
+std.process.ScriptedChild  pub struct ScriptedChild: pub stdout: string = "" pub stderr: string = "" pub status: i32 = 0 pub runs_until_killed: bool = false  -- One scripted child for `spawn!`: what it writes to each pipe, then how it ends.
+std.process.ScriptedChild.stdout  pub stdout: string = ""  -- The bytes of its standard output, as text.
+std.process.ScriptedChild.stderr  pub stderr: string = ""  -- The bytes of its standard error, as text.
+std.process.ScriptedChild.status  pub status: i32 = 0  -- The status `wait!` reports when the child exits by itself.
+std.process.ScriptedChild.runs_until_killed  pub runs_until_killed: bool = false  -- A server that runs until it is killed, rather than exiting after its output.
+std.process.ChildEnd  pub enum ChildEnd: Running Waited Killed Dropped  -- How a scripted child's life ended, as a test reads it back.
+std.process.SpawnRecord  pub struct SpawnRecord: pub command: Command pub stdin: string = "" pub ended: ChildEnd = ChildEnd.Running  -- What the fake saw of one spawned child: its command, the bytes written to its standard input, and how it ended.

@@ -10,6 +10,7 @@ From the repository root:
 bash scripts/hd-tools.sh lane-gate --plan origin/main...HEAD none
 bash scripts/hd-tools.sh check-spec
 bash scripts/hd-tools.sh diagnostic-codes --check
+bash scripts/hd-tools.sh gen-std-api [--check] [--hd /path/to/current-main/hd]
 bash scripts/hd-tools.sh spec phase-audit --json
 bash scripts/hd-tools.sh spec counts --by kind
 bash scripts/hd-tools.sh spec refs data.embed.width
@@ -52,6 +53,20 @@ or run the package.
 
 These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
+
+`gen-std-api` regenerates the skill's existing std module references and index
+from `hd doc`. `--check` leaves those files unchanged. Local `check-spec`
+checks references when an SDK matches `lib/std`, and prints one skip notice
+otherwise. CI's **Test / Build** job runs the strict `gen-std-api --check`
+after packaging the main SDK. The dependent **Test / Checks** job uses
+`check-spec --skip-std-api` to avoid repeating that check.
+The task runs on stage0 but selects an existing current-main SDK for `hd doc`:
+`target/tools/hd`, then `target/release/hd`, then `target/debug/hd`. `--hd` or
+`HD_DOC` overrides the binary; `HD_DOC_STD` overrides its adjacent `lib/std`.
+Relative overrides use the repository root. The SDK's source files must match
+`lib/std`; neither this task nor `check-spec` builds a compiler. For a local
+native build, use `std-assets native BUILD_JSON DESTINATION` to prepare its
+matching adjacent std tree when necessary.
 
 Removed-forms uses `std.url.Url.path`, as the owner chose: escapes are decoded,
 queries are excluded, and a literal `+` is preserved. It does not contain its

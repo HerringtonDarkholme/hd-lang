@@ -1,25 +1,24 @@
 # std.http: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.http` by scripts/gen-std-api.mjs. For one item's full
+# Generated from `hd doc std.http` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.http.NAME` inside any package.
-std.http.HttpStatus  pub enum HttpStatus  -- A standard HTTP status or another numeric code.
+std.http.HttpStatus  pub enum HttpStatus: Ok Created Accepted NoContent PartialContent MovedPermanently Found SeeOther NotModified TemporaryRedirect PermanentRedirect BadRequest Unauthorized Forbidden NotFound MethodNotAllowed RequestTimeout Conflict Gone PreconditionFailed ContentTooLarge UnsupportedMediaType UnprocessableContent TooManyRequests InternalServerError NotImplemented BadGateway ServiceUnavailable GatewayTimeout Other(code: u16)  -- A standard HTTP status or another numeric code.
 std.http.HttpStatus.code  pub fn code(&self) -> u16
 std.http.HttpStatus.from_code  pub fn from_code(code: u16) -> HttpStatus
 std.http.HttpStatus.is_success  pub fn is_success(&self) -> bool
-std.http.HeaderName  pub enum HeaderName  -- A header name; equality and hashing use its lowercase wire name.
+std.http.HeaderName  pub enum HeaderName: Accept AcceptEncoding AcceptLanguage ContentDisposition ContentEncoding ContentLength ContentRange ContentType Range CacheControl ETag Expires IfMatch IfModifiedSince IfNoneMatch LastModified Vary Authorization Cookie RetryAfter SetCookie WwwAuthenticate AccessControlAllowCredentials AccessControlAllowHeaders AccessControlAllowMethods AccessControlAllowOrigin AccessControlMaxAge AccessControlRequestHeaders AccessControlRequestMethod Origin ContentSecurityPolicy StrictTransportSecurity XContentTypeOptions XFrameOptions Allow Forwarded Host Location Referer XForwardedFor XForwardedHost XForwardedProto Date Server UserAgent XRequestId Other(name: string)  -- A header name; equality and hashing use its lowercase wire name.
 std.http.HeaderName.wire_name  pub fn wire_name(&self) -> string
-std.http.HeaderError  pub enum HeaderError
-std.http.Body  pub struct Body  -- A shared read-once message body. Copying the value shares consumption.
+std.http.HeaderError  pub enum HeaderError: InvalidName(name: string) InvalidValue(name: string)
+std.http.Body  pub struct Body: # private fields omitted  -- A shared read-once message body.
 std.http.Body.from_bytes  pub fn from_bytes(bytes: List[u8]) -> Body
 std.http.Body.bytes  pub fn bytes(&self) -> Result[List[u8], BodyError]
 std.http.Body.text  pub fn text(&self) -> Result[string, BodyError]
 std.http.Body.json  pub fn json[T < Deserialize](&self) -> Result[T, BodyError]
 std.http.Body.form  pub fn form[T < Deserialize](&self) -> Result[T, BodyError]
-std.http.BodyError  pub enum BodyError  -- A typed message-body read failure.
-std.http.FormError  pub enum FormError  -- A typed query or form conversion failure.
-std.http.Headers  pub struct Headers  -- Ordered header pairs. Repeated names retain their individual values.
+std.http.BodyError  pub enum BodyError: Used Json(error: JsonError) Form(error: FormError)  -- A typed message-body read failure.
+std.http.Headers  pub struct Headers: # private fields omitted  -- Ordered header pairs.
 std.http.Headers.new  pub fn new() -> Headers
 std.http.Headers.get  pub fn get(&self, name: HeaderName) -> string?  -- Joins repeated values, except Set-Cookie, whose first line is returned.
-std.http.Headers.set  pub fn set(&mut self, name: HeaderName, value: string) -> void  -- Replaces all values for this name. Wire validation happens at send.
+std.http.Headers.set  pub fn set(&mut self, name: HeaderName, value: string) -> void  -- Replaces all values for this name.
 std.http.Headers.remove  pub fn remove(&mut self, name: HeaderName) -> void
 std.http.Headers.entries  pub fn entries(&self) -> List[(HeaderName, string)]
 std.http.Headers.request_cookie  pub fn request_cookie(&self, name: string) -> string?  -- The first value for this request cookie name.
@@ -27,18 +26,18 @@ std.http.Headers.request_cookies  pub fn request_cookies(&self) -> List[(string,
 std.http.Headers.set_request_cookie  pub fn set_request_cookie(&mut self, name: string, value: string) -> void  -- Merges request cookies into one Cookie field, replacing this name.
 std.http.Headers.response_cookies  pub fn response_cookies(&self) -> List[Cookie]  -- Parses all Set-Cookie lines without combining them.
 std.http.Headers.set_response_cookie  pub fn set_response_cookie(&mut self, cookie: Cookie) -> void  -- Replaces earlier Set-Cookie lines for exactly this cookie name.
-std.http.MultipartPart  pub struct MultipartPart  -- One named part of a buffered multipart/form-data message.
-std.http.Multipart  pub struct Multipart  -- Ordered buffered multipart/form-data parts.
+std.http.MultipartPart  pub struct MultipartPart: pub name: string pub filename: string? = .None pub headers: Headers = Headers::new() pub body: Body  -- One named part of a buffered multipart/form-data message.
+std.http.Multipart  pub struct Multipart: pub parts: List[MultipartPart]  -- Ordered buffered multipart/form-data parts.
 std.http.Multipart.new  pub fn new() -> Multipart
 std.http.Multipart.add  pub fn add(mut self, part: MultipartPart) -> Multipart  -- Adds an arbitrary part without changing its headers or body.
 std.http.Multipart.text  pub fn text(mut self, name: string, value: string) -> Multipart  -- Adds one UTF-8 text field.
-std.http.Multipart.file  pub fn file( mut self, name: string, filename: string, content_type: string, bytes: List[u8], ) -> Multipart  -- Adds one in-memory file field. The caller supplies its media type.
-std.http.MultipartError  pub enum MultipartError  -- Why a buffered multipart message could not be built or read.
-std.http.SameSite  pub enum SameSite  -- The SameSite policy of a response cookie.
-std.http.Cookie  pub struct Cookie  -- A response cookie. Outgoing defaults are secure; parsed defaults reflect the wire.
+std.http.Multipart.file  pub fn file( mut self, name: string, filename: string, content_type: string, bytes: List[u8], ) -> Multipart  -- Adds one in-memory file field.
+std.http.MultipartError  pub enum MultipartError: Body(error: BodyError) MissingContentType WrongContentType(value: string) MissingBoundary InvalidBoundary(value: string) InvalidName(name: string) InvalidFilename(filename: string) Header(error: HeaderError) Malformed(position: usize) UsedPart(name: string)  -- Why a buffered multipart message could not be built or read.
+std.http.SameSite  pub enum SameSite: Strict Lax None  -- The SameSite policy of a response cookie.
+std.http.Cookie  pub struct Cookie: pub name: string pub value: string pub path: string? = .Some("/") pub domain: string? = .None pub max_age: Duration? = .None pub expires: Timestamp? = .None pub secure: bool = true pub http_only: bool = true pub same_site: SameSite = .Lax  -- A response cookie.
 std.http.Cookie.expired  pub fn expired(name: string) -> Cookie
-std.http.Method  pub enum Method  -- An HTTP method: a standard one, or `Other(name)`.
-std.http.Request  pub struct Request  -- A request used for both incoming and outgoing messages.
+std.http.Method  pub enum Method: Get Head Post Put Patch Delete Options Other(name: string)  -- An HTTP method: a standard one, or `Other(name)`.
+std.http.Request  pub struct Request: pub method: Method = .Get pub url: Url pub headers: Headers = Headers::new() pub body: Body = Body::empty()  -- A request used for both incoming and outgoing messages.
 std.http.Request.new  pub fn new(method: Method, url: Url) -> Request
 std.http.Request.get  pub fn get(url: Url) -> Request
 std.http.Request.post  pub fn post(url: Url) -> Request
@@ -59,16 +58,16 @@ std.http.Request.query_as  pub fn query_as[T < Deserialize](&self) -> Result[T, 
 std.http.Request.header  pub fn header(&self, name: HeaderName) -> string?
 std.http.Request.cookie  pub fn cookie(&self, name: string) -> string?
 std.http.Request.send  pub fn send!(&self, redirects: usize = 10) -> Result[Response, HttpError] $ Http
-std.http.CookieJar  pub struct CookieJar  -- Plain cookie data; time is supplied explicitly rather than read implicitly.
+std.http.CookieJar  pub struct CookieJar: # private fields omitted  -- Plain cookie data; time is supplied explicitly rather than read implicitly.
 std.http.CookieJar.new  pub fn new() -> CookieJar
 std.http.CookieJar.cookies_for  pub fn cookies_for(&self, url: &Url, now: Timestamp) -> List[(string, string)]
 std.http.CookieJar.store  pub fn store(&mut self, url: &Url, response: &Response, now: Timestamp) -> void
 std.http.CookieJar.clear_expired  pub fn clear_expired(&mut self, now: Timestamp) -> void
-std.http.Client  pub struct Client  -- Sends through Http with one serializable jar and one Clock read per send.
+std.http.Client  pub struct Client: pub jar: CookieJar = CookieJar::new()  -- Sends through Http with one serializable jar and one Clock read per send.
 std.http.Client.new  pub fn new() -> Client
 std.http.Client.with_jar  pub fn with_jar(jar: CookieJar) -> Client
 std.http.Client.send  pub fn send!( &mut self, request: &Request, redirects: usize = 10, ) -> Result[Response, HttpError] $ Http + Clock
-std.http.Response  pub struct Response  -- A response used for both incoming and outgoing messages.
+std.http.Response  pub struct Response: pub status: HttpStatus = .Ok pub headers: Headers = Headers::new() pub body: Body = Body::empty() pub url: Url? = .None  -- A response used for both incoming and outgoing messages.
 std.http.Response.status  pub fn status(code: HttpStatus) -> Response
 std.http.Response.set_json  pub fn set_json[T < Serialize](mut self, value: T) -> Response
 std.http.Response.set_text  pub fn set_text(mut self, text: string) -> Response
@@ -81,16 +80,16 @@ std.http.Response.bytes  pub fn bytes(&self) -> Result[List[u8], BodyError]
 std.http.Response.header  pub fn header(&self, name: HeaderName) -> string?
 std.http.Response.cookies  pub fn cookies(&self) -> List[Cookie]
 std.http.Response.ok  pub fn ok(&self) -> Result[Response, HttpError]
-std.http.HttpError  pub enum HttpError  -- Why a request failed, including transport, content-decoding and response-size failures.
+std.http.HttpError  pub enum HttpError: NotGranted(host: string) InvalidUrl(url: string) Dns(host: string) Connect(message: string) Tls(message: string) Timeout TooManyRedirects(url: string) Other(message: string) Status(response: Response) InvalidHeader(name: string) Body(error: BodyError) InvalidContentEncoding(encoding: string) OutputTooLarge UnsupportedSetting(name: string)  -- Why a request failed, including transport, content-decoding and response-size failures.
 std.http.HttpError.is_transient  pub fn is_transient(&self) -> bool  -- Whether a timeout, connection failure or retryable status may succeed on retry.
-std.http.DnsResolver  pub struct DnsResolver  -- A validated list of literal DNS server addresses for a derived host provider.
+std.http.DnsResolver  pub struct DnsResolver: # private fields omitted  -- A validated list of literal DNS server addresses for a derived host provider.
 std.http.dns_servers  pub fn dns_servers(servers: List[string]) -> Result[DnsResolver, HttpConfigError]  -- Validates each server as a literal IPv4 or IPv6 address.
-std.http.Certificate  pub struct Certificate  -- One PEM certificate that extends the host's trusted roots.
+std.http.Certificate  pub struct Certificate: # private fields omitted  -- One PEM certificate that extends the host's trusted roots.
 std.http.Certificate.from_pem  pub fn from_pem(pem: string) -> Result[Certificate, HttpConfigError]  -- Checks that the text is exactly one PEM `CERTIFICATE` block.
-std.http.Identity  pub struct Identity  -- A PEM client certificate chain and its PEM private key, for mutual TLS.
+std.http.Identity  pub struct Identity: # private fields omitted  -- A PEM client certificate chain and its PEM private key, for mutual TLS.
 std.http.Identity.from_pem  pub fn from_pem( certificate_chain: string, private_key: string, ) -> Result[Identity, HttpConfigError]  -- Checks a PEM certificate chain and one PEM private key.
-std.http.HttpConfigError  pub enum HttpConfigError  -- Why a transport setting could not be constructed.
-std.http.Http  pub trait Http  -- The host capability to send an HTTP request and complete with the whole response.
+std.http.HttpConfigError  pub enum HttpConfigError: InvalidDnsServer(server: string) InvalidCertificate InvalidIdentity  -- Why a transport setting could not be constructed.
+std.http.Http  pub trait Http: fn send!(&mut self, request: &Request, redirects: usize) -> Result[Response, HttpError] fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http fn connect_timeout(&self, _limit: Duration) -> *mut dyn Http fn tls_handshake_timeout(&self, _limit: Duration) -> *mut dyn Http fn response_header_timeout(&self, _limit: Duration) -> *mut dyn Http fn body_read_timeout(&self, _limit: Duration) -> *mut dyn Http  -- The host capability to send an HTTP request and complete with the whole response.
 std.http.Http.resolver  fn resolver(&self, _resolver: DnsResolver) -> *mut dyn Http  -- A new provider that resolves host names with these DNS servers.
 std.http.Http.tls  fn tls(&self, roots: List[Certificate] = [], identity: Identity? = .None) -> *mut dyn Http  -- A new provider whose TLS adds these trusted roots and presents this client identity.
 std.http.Http.connect_timeout  fn connect_timeout(&self, _limit: Duration) -> *mut dyn Http  -- A new provider that bounds DNS lookup and TCP connection on each redirect hop.
@@ -101,12 +100,12 @@ std.http.request_from_wire  pub fn request_from_wire(request: WireRequest) -> Re
 std.http.response_to_wire  pub fn response_to_wire(response: &Response) -> Result[WireResponse, HttpError]  -- Host adapter: validates fields, then claims the outgoing body once.
 std.http.get  pub fn get!(url: string) -> Result[Response, HttpError] $ Http  -- Sends a GET and checks its response for a 400–599 failure.
 std.http.post  pub fn post![T < Serialize](url: string, value: T) -> Result[Response, HttpError] $ Http
-std.http.ScriptedHttp  pub struct ScriptedHttp  -- A deterministic Http provider with queued replies and a log of received requests.
+std.http.ScriptedHttp  pub struct ScriptedHttp: # private fields omitted  -- A deterministic Http provider with queued replies and a log of received requests.
 std.http.ScriptedHttp.new  pub fn new() -> *mut ScriptedHttp  -- Returns a new provider with no replies or received requests.
 std.http.ScriptedHttp.reply  pub fn reply(&mut self, url: string, result: Result[Response, HttpError]) -> void  -- Appends a result to this URL's reply queue.
 std.http.ScriptedHttp.received  pub fn received(&self) -> List[Request]  -- The received requests in order, including requests without a reply.
-std.http.WireIdentity  pub struct WireIdentity  -- A wire request's PEM certificate chain and PEM private key.
-std.http.WireRequest  pub struct WireRequest  -- The request bytes and transport settings exchanged with a host.
-std.http.WireResponse  pub struct WireResponse  -- The response bytes exchanged with a host.
-std.http.WireHttpError  pub enum WireHttpError  -- A host transport failure, including its typed payload.
-std.http.WireHttp  pub trait WireHttp  -- The host-supplied HTTP transport over wire request and response values.
+std.http.WireIdentity  pub struct WireIdentity: pub certificate_chain: string pub private_key: string  -- A wire request's PEM certificate chain and PEM private key.
+std.http.WireRequest  pub struct WireRequest: pub method: Method pub url: string pub headers: List[(string, string)] = [] pub body: List[u8] = [] pub redirects: usize = 0 pub dns_servers: List[string]? = .None pub tls_roots: List[string] = [] pub tls_identity: WireIdentity? = .None pub connect_timeout: Duration? = .None pub tls_handshake_timeout: Duration? = .None pub response_header_timeout: Duration? = .None pub body_read_timeout: Duration? = .None  -- The request bytes and transport settings exchanged with a host.
+std.http.WireResponse  pub struct WireResponse: pub status: u16 pub headers: List[(string, string)] = [] pub body: List[u8] = [] pub url: string = ""  -- The response bytes exchanged with a host.
+std.http.WireHttpError  pub enum WireHttpError: NotGranted(host: string) InvalidUrl(url: string) Dns(host: string) Connect(message: string) Tls(message: string) Timeout TooManyRedirects(url: string) Other(message: string) Status(response: WireResponse) InvalidHeader(name: string) Body(error: BodyError) InvalidContentEncoding(encoding: string) OutputTooLarge UnsupportedSetting(name: string)  -- A host transport failure, including its typed payload.
+std.http.WireHttp  pub trait WireHttp: fn send!(&mut self, request: WireRequest) -> Result[WireResponse, WireHttpError]  -- The host-supplied HTTP transport over wire request and response values.

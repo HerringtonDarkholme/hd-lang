@@ -1,28 +1,32 @@
 # std.text: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.text` by scripts/gen-std-api.mjs. For one item's full
+# Generated from `hd doc std.text` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.text.NAME` inside any package.
 std.text.r  pub fn r(t: Template[*dyn Display]) -> string  -- The standard string prefix: raw text with the values' `Display` text interpolated, as in `r"cost $5"`.
 std.text.interpolate  pub fn interpolate[T < Display](t: Template[T]) -> string  -- Joins a template's pieces with the `Display` text of each value, which every literal function uses.
-std.text.EscapeError  pub struct EscapeError  -- A template expression that is not well formed, at a byte position.
+std.text.EscapeError  pub struct EscapeError: pub position: usize  -- A template expression that is not well formed, at a byte position.
 std.text.EscapeError.position  pub position: usize  -- The byte offset of the first character that makes the expression malformed.
 std.text.process_escapes  pub fn process_escapes(text: string) -> Result[string, EscapeError]  -- Reads one template expression's escapes: `\n`, `\t`, `\r`, `\u{...}`, `\"`, `\$`, `\\`, `\{`, and `\}`.
-std.text.Utf8Error  pub enum Utf8Error  -- A malformed byte sequence given to `string::from_utf8`.
-std.text.Parse  pub trait Parse  -- A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
-std.text.ParseBoolError  pub enum ParseBoolError  -- Why `bool` text was refused: it was neither `true` nor `false`.
-std.text.ParseCharError  pub enum ParseCharError  -- Why `char` text was refused: it was empty or held more than one character.
-std.text.StringBuilder  pub struct StringBuilder  -- Joins many pieces of text by pushing them, cheaper than repeated concatenation.
+std.text.Utf8Error  pub enum Utf8Error: InvalidSequence(position: usize) Truncated(position: usize)  -- A malformed byte sequence given to `string::from_utf8`.
+std.text.Parse  pub trait Parse: type Error fn parse(text: string) -> Result[Self, Self::Error]  -- A type that reads itself from text: `parse` builds a `Self` from the whole text, or an `Error`.
+std.text.ParseBoolError  pub enum ParseBoolError: Invalid  -- Why `bool` text was refused: it was neither `true` nor `false`.
+std.text.ParseCharError  pub enum ParseCharError: Empty TooMany  -- Why `char` text was refused: it was empty or held more than one character.
+std.text.StringBuilder  pub struct StringBuilder: # private fields omitted  -- Joins many pieces of text by pushing them, cheaper than repeated concatenation.
 std.text.StringBuilder.new  pub fn new() -> *mut StringBuilder  -- Returns an empty builder, a new object that `push` changes.
 std.text.StringBuilder.push  pub fn push(&mut self, text: string) -> void  -- Appends `text` to the builder.
 std.text.StringBuilder.push_char  pub fn push_char(&mut self, c: char) -> void  -- Appends the character `c` to the builder.
-std.text.StringBuilder.push_ascii  pub fn push_ascii(&mut self, byte: u8) -> void  -- Appends the ASCII byte `byte`. A byte of 128 or more panics.
+std.text.StringBuilder.push_ascii  pub fn push_ascii(&mut self, byte: u8) -> void  -- Appends the ASCII byte `byte`.
 std.text.StringBuilder.reserve  pub fn reserve(&mut self, count: usize) -> void  -- Makes room for at least `count` more bytes and appends nothing.
 std.text.StringBuilder.build  pub fn build(&mut self) -> string  -- Returns every text pushed since the builder was made or last built, in push order, joined with nothing between, and empties the builder.
-std.text.Chars  pub struct Chars  -- The cursor of a string's `chars`: its characters in order.
+std.text.Split  pub struct Split: # private fields omitted  -- A lazy cursor over the pieces from `string.split`.
+std.text.Lines  pub struct Lines: # private fields omitted  -- A lazy cursor over the lines from `string.lines`.
+std.text.SplitWhitespace  pub struct SplitWhitespace: # private fields omitted  -- A lazy cursor over the Unicode whitespace-separated words of a string.
+std.text.Chars  pub struct Chars: # private fields omitted  -- The cursor of a string's `chars`: its characters in order.
 std.text.Chars.rev  pub fn rev(self) -> Rev[Self, char]  -- Reverses the remaining sequence without advancing or buffering it.
-std.text.CharIndices  pub struct CharIndices  -- The cursor of a string's `char_indices`: `(byte offset, character)` pairs in order.
+std.text.CharIndices  pub struct CharIndices: # private fields omitted  -- The cursor of a string's `char_indices`: `(byte offset, character)` pairs in order.
 std.text.CharIndices.rev  pub fn rev(self) -> Rev[Self, (usize, char)]  -- Reverses the remaining sequence without advancing or buffering it.
-std.text.Bytes  pub struct Bytes  -- The cursor of a string's `bytes`: its bytes in order.
+std.text.Bytes  pub struct Bytes: # private fields omitted  -- The cursor of a string's `bytes`: its bytes in order.
 std.text.Bytes.rev  pub fn rev(self) -> Rev[Self, u8]  -- Reverses the remaining sequence without advancing or buffering it.
+std.text.string  impl string
 std.text.string.to_utf8  pub fn to_utf8(self) -> List[u8]  -- Returns the string's bytes as a new list.
 std.text.string.len  pub fn len(&self) -> usize  -- Returns the number of bytes in the string.
 std.text.string.parse  pub fn parse[T < Parse](self) -> Result[T, T::Error]  -- Reads the whole string as a `T` through `T::parse`.
@@ -31,6 +35,7 @@ std.text.string.char_indices  pub fn char_indices(self) -> CharIndices  -- Itera
 std.text.string.bytes  pub fn bytes(self) -> Bytes  -- Iterates the string's bytes, one `u8` at a time.
 std.text.string.slice  pub fn slice(self, start: usize, end: usize) -> string  -- Returns the characters from byte offset `start` up to `end`, sharing the string's bytes.
 std.text.string.from_utf8  pub fn from_utf8(bytes: List[u8]) -> Result[string, Utf8Error]  -- Decodes well-formed UTF-8 bytes into a string, or the first malformed sequence.
+std.text.string.from_utf8_lossy  pub fn from_utf8_lossy(bytes: List[u8]) -> string  -- Decodes UTF-8, replacing each malformed sequence with U+FFFD as Rust does.
 std.text.string.is_empty  pub fn is_empty(&self) -> bool  -- True exactly when the string has no characters.
 std.text.string.starts_with  pub fn starts_with(&self, prefix: string) -> bool  -- True when the string begins with `prefix`.
 std.text.string.ends_with  pub fn ends_with(&self, suffix: string) -> bool  -- True when the string ends with `suffix`.
@@ -54,6 +59,7 @@ std.text.string.split_whitespace  pub fn split_whitespace(self) -> SplitWhitespa
 std.text.string.pad_start  pub fn pad_start(self, width: usize, fill: char = ' ') -> string  -- Pads the string on the left with `fill` until it is `width` characters long.
 std.text.string.pad_end  pub fn pad_end(self, width: usize, fill: char = ' ') -> string  -- Pads the string on the right with `fill` until it is `width` characters long.
 std.text.string.count  pub fn count(&self, needle: string) -> usize  -- Returns the number of occurrences of `needle` in the string.
+std.text.char  impl char
 std.text.char.is_ascii_digit  pub fn is_ascii_digit(self) -> bool  -- True when the character is an ASCII digit `0` to `9`.
 std.text.char.is_alphabetic  pub fn is_alphabetic(self) -> bool  -- True when the character has the Unicode Alphabetic property.
 std.text.char.is_uppercase  pub fn is_uppercase(self) -> bool  -- True when the character has the Unicode Uppercase property.

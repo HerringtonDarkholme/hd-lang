@@ -172,6 +172,13 @@ jobs:
           tar -cf - -T target/ci-files.txt | zstd -T0 -3 -q -o target/ci-build.tar.zst
           echo "$(wc -l < target/ci-tests.tsv) test binaries, $(du -h target/ci-build.tar.zst | cut -f1) packed"
 
+      # Stage0 runs the generator; hd doc uses the just-built main SDK.
+      # Keep this strict even when local doc-only check-spec skips for no SDK.
+      - name: Check generated std API references
+        env:
+          HD: hd
+        run: time bash scripts/hd-tools.sh gen-std-api --check --hd target/tools/hd
+
       - name: Smoke test the native SDK archive
         env:
           HD: hd
@@ -405,9 +412,10 @@ jobs:
       # The specification's own check. Spec and doc examples are checked
       # by the conformance test binary in the Rust tests job.
       # It runs under its time budget (scripts/check-budgets.tsv).
+      # Build already checked std references strictly; do not repeat that scan.
       - name: Spec check
         if: ${{ !cancelled() }}
-        run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec
+        run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec --skip-std-api
 
       # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
       # own correct programs, holding every syntax node kind, at n and 4n,
