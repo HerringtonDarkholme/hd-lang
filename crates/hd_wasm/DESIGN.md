@@ -2250,9 +2250,9 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   strings included, as Wasm values, and moves only rare wide ones. The
   parameters and the results are bounded apart.
 - **Wide parameters** become one `i32`: the address of a frame that holds
-  each argument in an 8-byte slot, in order. The callee loads every slot
-  into a local before anything else runs, so a suspending callee keeps
-  its arguments in its own frame (§23.21) from then on.
+  each argument in order: 8-byte scalar slots and naturally aligned
+  16-byte vector slots (#2552). The callee loads every slot into a local
+  before anything else runs, so a suspending callee keeps its arguments in its own frame (§23.21) from then on.
 - **Wide results** become none, and the function takes the frame's
   address as its last parameter. It stores each result in the frame's
   slots just before each `return` and at its end. Arguments and results
@@ -2260,8 +2260,12 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   writes a result.
 - **The caller** reserves the frame below the stack pointer
   (`Global::Stack`), stores the arguments, calls, loads the results and
-  moves the pointer back. A function under the bound never touches the
-  stack pointer.
+  moves the pointer back. Vector frames align downward to 16 bytes and
+  save the incoming pointer for exact restoration, following LLVM's
+  [`WebAssemblyFrameLowering`](https://github.com/llvm/llvm-project/blob/main/llvm/lib/Target/WebAssembly/WebAssemblyFrameLowering.cpp)
+  base-pointer handling for stricter alignment. Scalar-only offsets and
+  reservation instructions stay unchanged. A function under the bound
+  never touches the stack pointer.
 - **Uniform.** The pass rewrites every function, `call` and
   `call_indirect` of a wide signature by the signature alone, so
   instances, closures, adapters, vtable slots, suspension
@@ -2277,8 +2281,10 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   main-thread stack (#2396), over seventy times the measured 114,480-byte
   frame-case peak (#2183); each thread's region is as large
   (`std/rt/thread.hd` `FRAMES`). Every reservation compares its size against `top - limit`
-  before subtraction and reports `stack-exhausted` on failure. References,
-  value blocks, wide calls and local slots share this address space.
+  before subtraction and reports `stack-exhausted` on failure. A frame
+  larger than the entire region folds to that same panic at execution.
+  References, value blocks, wide calls and local slots share this address
+  space.
 - **Wide bodies** (#640) put their locals in a zeroed shadow frame after
   signature and call lowering: a body of more locals than the engines
   accept (`wide::MAX_LOCALS`, V8's and wasmparser's 50,000). Every other
@@ -2286,8 +2292,9 @@ signatures before encoding, as clang's and Rust's wasm32 `byval` and
   a wasm32 function's scalars in locals: a frame makes each local access
   a memory access and zeroes the frame at each entry (#2470).
   The rewrite includes scratch storage, so copies cannot recreate the
-  local-count limit. Four typed scratch locals, a branch selector and
-  the frame address suffice; unused declarations are removed afterward.
+  local-count limit. One scratch local per Wasm value type, a branch
+  selector, the frame address and a saved pointer for vector alignment
+  suffice; unused declarations are removed afterward.
 - **Exits** restore the frame on fallthrough, explicit return and a branch
   to the function label, including conditional and table branches. Calls
   reserve their argument/result frames below this frame. A resumed

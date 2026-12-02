@@ -7,7 +7,8 @@
 //! Rust's wasm32 `byval` and `sret` do:
 //!
 //! - wide parameters become one `i32`, the address of a frame on the
-//!   shadow stack that holds each argument in an 8-byte slot, in order;
+//!   shadow stack that holds each argument in order, in 8-byte scalar or
+//!   naturally aligned 16-byte vector slots;
 //!   the callee loads them all into locals before anything else runs, so
 //!   a suspending callee keeps them in its own frame from then on;
 //! - wide results become no results, and the function takes the frame's
@@ -29,7 +30,7 @@ use crate::op::Op as I;
 use hd_base::{NotImplemented, Stage, StageResult};
 use wasm_encoder::BlockType;
 
-use crate::module::{Func, Global, HEAP, Ins, Sym, SymId, Symbols, Val, mem};
+use crate::module::{Func, Global, HEAP, Ins, STACK_PAGES, Sym, SymId, Symbols, Val, mem};
 
 /// The most parameters, and the most results, that a signature passes as
 /// Wasm values. V8 and wasmparser (wasmtime) both refuse a function type
@@ -38,8 +39,7 @@ use crate::module::{Func, Global, HEAP, Ins, Sym, SymId, Symbols, Val, mem};
 /// of some thirty strings included, and moves only rare wide ones.
 pub const WIDTH: usize = 64;
 
-/// The bytes of one argument or result slot: room for any [`Val`], and
-/// every frame stays 8-byte aligned.
+/// Preserve the scalar ABI's minimum cell size/alignment. Vectors use 16.
 const SLOT: u32 = 8;
 
 /// Whether a signature passes through the shadow stack.
@@ -62,18 +62,116 @@ fn lowered(params: &[Val], results: &[Val]) -> (Vec<Val>, Vec<Val>) {
     (p, r)
 }
 
-/// A wide call's frame size: a slot for each wide argument or result,
-/// arguments and results sharing the slots, since the callee reads every
-/// argument before it writes a result.
-fn frame(params: &[Val], results: &[Val]) -> i32 {
-    let mut n = 0;
-    if params.len() > WIDTH {
-        n = params.len();
+/// One prefix layout for stored Wasm values. Scalar-only offsets are exactly
+/// the old `index * 8`; vectors have their natural 16-byte size/alignment.
+struct Slots {
+    offsets: Vec<u64>,
+    bytes: u64,
+    align: u32,
+}
+
+impl Slots {
+    fn new(values: &[Val]) -> Self {
+        // cost: one prefix pass over values, O(values), with no revisits.
+        let mut offsets = Vec::with_capacity(values.len());
+        let mut bytes = 0u64;
+        let mut align = SLOT;
+        for value in values {
+            let cell = value.bytes().max(SLOT);
+            align = align.max(cell);
+            let mask = u64::from(cell - 1);
+            bytes = (bytes + mask) & !mask;
+            offsets.push(bytes);
+            bytes += u64::from(cell);
+        }
+        let mask = u64::from(align - 1);
+        bytes = (bytes + mask) & !mask;
+        Self {
+            offsets,
+            bytes,
+            align,
+        }
     }
-    if results.len() > WIDTH {
-        n = n.max(results.len());
+}
+
+/// Arguments/results share storage; only the sides actually passed in memory
+/// contribute. Work is linear in the values being marshalled.
+fn frame(params: &[Val], results: &[Val]) -> (Slots, Slots, u64, u32) {
+    let p = Slots::new(if params.len() > WIDTH { params } else { &[] });
+    let r = Slots::new(if results.len() > WIDTH { results } else { &[] });
+    let bytes = p.bytes.max(r.bytes);
+    let align = p.align.max(r.align);
+    (p, r, bytes, align)
+}
+
+/// Fold the existing runtime stack-region check when a frame can never fit.
+/// This is not a new input limit: an executed reservation still reports the
+/// same stack-exhausted panic, while an uncalled function remains compilable.
+fn frame_size(bytes: u64) -> Option<u32> {
+    u32::try_from(bytes)
+        .ok()
+        .filter(|size| *size <= STACK_PAGES * 65_536)
+}
+
+fn exhausted(f: &mut Func) -> Vec<Ins> {
+    let panic = f.intern(Sym::Helper(crate::rt::Helper::Panic(
+        "stack-exhausted: frame region full".into(),
+    )));
+    vec![Ins::Call(panic, f.at), Ins::Op(I::Unreachable)]
+}
+
+fn exhausted_body(f: &mut Func) {
+    f.body = exhausted(f);
+    f.locals.clear();
+    if let Some(names) = &mut f.local_names {
+        names.retain(|local, _| (*local as usize) < f.params.len());
     }
-    i32::try_from(n).expect("width") * SLOT.cast_signed()
+    if f.origins.is_some() {
+        f.origins = Some(vec![f.origin_root; f.body.len()]);
+    }
+}
+
+/// Like LLVM `WebAssemblyFrameLowering::hasBP`, save the incoming pointer only
+/// when stricter alignment needs dynamic padding. Scalar reservations retain
+/// their original instruction sequence. `bytes` has passed `frame_size`, so
+/// adding at most 15 padding bytes cannot wrap wasm32 arithmetic.
+fn reserve(f: &mut Func, base: u32, bytes: u32, align: u32, saved: Option<u32>) -> Vec<Ins> {
+    let Some(previous) = saved else {
+        return frame_enter(f, base, bytes).0;
+    };
+    let stack = f.intern_global(Global::Stack);
+    let mut out = vec![Ins::GlobalGet(stack), Ins::Op(I::LocalSet(previous))];
+    out.extend(enter(
+        f,
+        base,
+        &[
+            Ins::Op(I::I32Const(bytes.cast_signed())),
+            Ins::Op(I::LocalGet(previous)),
+            Ins::Op(I::I32Const((align - 1).cast_signed())),
+            Ins::Op(I::I32And),
+            Ins::Op(I::I32Add),
+        ],
+    ));
+    out
+}
+
+fn restore_frame(
+    base: u32,
+    bytes: u32,
+    saved: Option<u32>,
+    stack: crate::module::GlobalId,
+    out: &mut Vec<Ins>,
+) {
+    if let Some(previous) = saved {
+        out.push(Ins::Op(I::LocalGet(previous)));
+    } else {
+        out.extend([
+            Ins::Op(I::LocalGet(base)),
+            Ins::Op(I::I32Const(bytes.cast_signed())),
+            Ins::Op(I::I32Add),
+        ]);
+    }
+    out.push(Ins::GlobalSet(stack));
 }
 
 /// Lowers every wide signature and every call of one. Whether any was
@@ -101,17 +199,6 @@ pub fn lower(
         }
     }
     let mut any = sig.iter().any(Option::is_some);
-    // gap: #875: a vector takes 16 bytes, past an 8-byte slot.
-    if sig
-        .iter()
-        .flatten()
-        .any(|(p, r)| p.iter().chain(r).any(|v| *v == Val::V128))
-    {
-        return Err(NotImplemented::new(
-            Stage::Link,
-            "a `std.simd` vector in a wide signature",
-        ));
-    }
     for f in funcs.iter_mut().flatten() {
         if wide(&f.params, &f.results) {
             callee(f)?;
@@ -146,17 +233,14 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
     if f.raw.is_some() {
         return Err(bug("a raw body needing wide local storage"));
     }
-    // gap: #875: a vector takes 16 bytes, past an 8-byte slot.
-    if f.locals.contains(&Val::V128) {
-        return Err(NotImplemented::new(
-            Stage::Link,
-            "a `std.simd` vector in a body past the local bound",
-        ));
-    }
+    let slots = Slots::new(&f.locals);
+    let Some(size) = frame_size(slots.bytes) else {
+        exhausted_body(f);
+        return Ok(true);
+    };
     let np = u32::try_from(f.params.len()).expect("params");
     let locals = f.locals.clone();
     let end = np + u32::try_from(locals.len()).expect("locals");
-    let size = i32::try_from(locals.len()).expect("wide locals") * SLOT.cast_signed();
     let base = f.local(Val::I32);
     let mut temps = BTreeMap::new();
     for &v in &locals {
@@ -164,21 +248,15 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
     }
     let selector = f.local(Val::I32);
     let stack = f.intern_global(Global::Stack);
-    let (mut out, _) = frame_enter(f, base, size.cast_unsigned());
+    let saved = (slots.align > SLOT).then(|| f.local(Val::I32));
+    let mut out = reserve(f, base, size, slots.align, saved);
     out.extend([
         Ins::Op(I::LocalGet(base)),
         Ins::Op(I::I32Const(0)),
-        Ins::Op(I::I32Const(size)),
+        Ins::Op(I::I32Const(size.cast_signed())),
         crate::bulk::fill(HEAP),
     ]);
-    let restore = |out: &mut Vec<Ins>| {
-        out.extend([
-            Ins::Op(I::LocalGet(base)),
-            Ins::Op(I::I32Const(size)),
-            Ins::Op(I::I32Add),
-            Ins::GlobalSet(stack),
-        ]);
-    };
+    let restore = |out: &mut Vec<Ins>| restore_frame(base, size, saved, stack, out);
     let mut origins = crate::origins::Remap::new(f.origins.as_deref());
     origins.repeat(f.origin_root, out.len());
     let body = std::mem::take(&mut f.body);
@@ -190,7 +268,7 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
                 out.push(Ins::Op(I::LocalGet(base)));
                 out.push(Ins::Op(load(
                     locals[(l - np) as usize],
-                    slot((l - np) as usize),
+                    slots.offsets[(l - np) as usize],
                 )));
             }
             Ins::Op(I::LocalSet(l) | I::LocalTee(l)) if (np..end).contains(&l) => {
@@ -200,7 +278,7 @@ pub fn storage(f: &mut Func) -> StageResult<bool> {
                 out.push(Ins::Op(if tee { I::LocalTee(t) } else { I::LocalSet(t) }));
                 out.push(Ins::Op(I::LocalGet(base)));
                 out.push(Ins::Op(I::LocalGet(t)));
-                out.push(Ins::Op(store(v, slot((l - np) as usize))));
+                out.push(Ins::Op(store(v, slots.offsets[(l - np) as usize])));
             }
             ins => exit(f, ins, &mut depth, selector, &restore, &mut out),
         }
@@ -369,10 +447,6 @@ fn store(v: Val, at: u64) -> I {
     I::store(v, mem(HEAP, at, v.bytes().trailing_zeros()))
 }
 
-fn slot(k: usize) -> u64 {
-    u64::try_from(k).expect("slot") * u64::from(SLOT)
-}
-
 /// Scratch locals of one function, by type, that each lowered sequence
 /// takes afresh: the `k`th of each type it needs.
 #[derive(Default)]
@@ -400,7 +474,14 @@ impl Scratch {
 
 /// Pops `vals`, the top of the stack, into scratch locals and stores each
 /// in its slot of the frame at local `base`.
-fn spill(f: &mut Func, scratch: &mut Scratch, vals: &[Val], base: u32, out: &mut Vec<Ins>) {
+fn spill(
+    f: &mut Func,
+    scratch: &mut Scratch,
+    vals: &[Val],
+    slots: &Slots,
+    base: u32,
+    out: &mut Vec<Ins>,
+) {
     let tmps: Vec<u32> = vals.iter().map(|v| scratch.take(f, *v)).collect();
     for t in tmps.iter().rev() {
         out.push(Ins::Op(I::LocalSet(*t)));
@@ -408,7 +489,7 @@ fn spill(f: &mut Func, scratch: &mut Scratch, vals: &[Val], base: u32, out: &mut
     for (k, (v, t)) in vals.iter().zip(&tmps).enumerate() {
         out.push(Ins::Op(I::LocalGet(base)));
         out.push(Ins::Op(I::LocalGet(*t)));
-        out.push(Ins::Op(store(*v, slot(k))));
+        out.push(Ins::Op(store(*v, slots.offsets[k])));
     }
 }
 
@@ -428,6 +509,13 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
         )));
     }
     let (np, nr) = lowered(&params, &results);
+    let (param_slots, result_slots, bytes, _) = frame(&params, &results);
+    if frame_size(bytes).is_none() {
+        f.params = np;
+        f.results = nr;
+        exhausted_body(f);
+        return Ok(());
+    }
     let old_np = u32::try_from(params.len()).expect("params");
     // Each old local's new index: wide parameters become the first
     // locals, after the frame address; narrow ones keep their places
@@ -454,7 +542,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
     if wp {
         for (k, v) in params.iter().enumerate() {
             out.push(Ins::Op(I::LocalGet(base)));
-            out.push(Ins::Op(load(*v, slot(k))));
+            out.push(Ins::Op(load(*v, param_slots.offsets[k])));
             out.push(Ins::Op(I::LocalSet(1 + u32::try_from(k).expect("params"))));
         }
     }
@@ -464,7 +552,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
         let output_start = out.len();
         if wr && matches!(i, Ins::Op(I::Return)) {
             scratch.reset();
-            spill(f, &mut scratch, &results, base, &mut out);
+            spill(f, &mut scratch, &results, &result_slots, base, &mut out);
         }
         out.push(i);
         origins.merged(position..position + 1, out.len() - output_start);
@@ -472,7 +560,7 @@ pub fn callee(f: &mut Func) -> StageResult<()> {
     let output_start = out.len();
     if wr {
         scratch.reset();
-        spill(f, &mut scratch, &results, base, &mut out);
+        spill(f, &mut scratch, &results, &result_slots, base, &mut out);
     }
     origins.repeat(f.origin_root, out.len() - output_start);
     f.body = out;
@@ -549,11 +637,17 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
             out.push(Ins::Op(I::LocalSet(t)));
             t
         });
-        let size = frame(&params, &results);
+        let (param_slots, result_slots, bytes, align) = frame(&params, &results);
+        let Some(size) = frame_size(bytes) else {
+            out.extend(exhausted(f));
+            origins.merged(position..position + 1, out.len() - output_start);
+            continue;
+        };
         let base = scratch.take(f, Val::I32);
-        out.extend(frame_enter(f, base, size.cast_unsigned()).0);
+        let saved = (align > SLOT).then(|| scratch.take(f, Val::I32));
+        out.extend(reserve(f, base, size, align, saved));
         if params.len() > WIDTH {
-            spill(f, &mut scratch, &params, base, &mut out);
+            spill(f, &mut scratch, &params, &param_slots, base, &mut out);
         }
         out.push(Ins::Op(I::LocalGet(base)));
         match index {
@@ -570,13 +664,10 @@ pub fn calls(f: &mut Func, sig: &[Option<(Vec<Val>, Vec<Val>)>]) -> StageResult<
         if results.len() > WIDTH {
             for (k, v) in results.iter().enumerate() {
                 out.push(Ins::Op(I::LocalGet(base)));
-                out.push(Ins::Op(load(*v, slot(k))));
+                out.push(Ins::Op(load(*v, result_slots.offsets[k])));
             }
         }
-        out.push(Ins::Op(I::LocalGet(base)));
-        out.push(Ins::Op(I::I32Const(size)));
-        out.push(Ins::Op(I::I32Add));
-        out.push(Ins::GlobalSet(stack));
+        restore_frame(base, size, saved, stack, &mut out);
         origins.merged(position..position + 1, out.len() - output_start);
     }
     f.body = out;
