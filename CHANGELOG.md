@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.0.8 — Unreleased
+
+### Breaking
+
+- `std.fs.EntryKind.File` means a regular file. Add match arms for `Fifo`,
+  `Socket`, `BlockDevice`, `CharDevice`, and `Other` when matching every kind.
+- Tar tree packing writes FIFO metadata as a zero-sized type-6 entry and
+  reports an I/O error for sockets, devices, and unrecognized filesystem kinds.
+  Tar extraction keeps skipping special entries; it creates no pipes or devices.
+
 ## v0.0.7 — 2026-12-01
 
 Changes since v0.0.6.
