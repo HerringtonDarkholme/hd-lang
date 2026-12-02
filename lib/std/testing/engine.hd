@@ -1013,15 +1013,17 @@ fn zero_choices(s: *mut Shrinker) -> List[i64]?:
     .None
 
 # Hegel's `minimize_individual_choices` (deletion.rs:161): bisects each
-# integer key down; when that finds nothing, runs the key one value lower
-# and, if that run drew fewer keys, deletes each of its spans after the
-# key, then each of its keys after it, from that run's keys.
+# key down; for an integer key that finds nothing, runs the key one value
+# lower and, if that run drew fewer keys, deletes each of its spans after
+# the key, then each of its keys after it, from that run's keys. A float's
+# keys are bisected in index order too, as Hegel's index passes do
+# (shrinker/index_passes.rs), until its float passes are ported.
 fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
     while true:
         if s.w.phase == 0:
             if s.w.i >= s.best.draws.len():
                 return .None
-            if !integer(s, s.w.i) || s.best.draws[s.w.i] == 0:
+            if s.best.draws[s.w.i] == 0:
                 s.w.i = s.w.i + 1
                 continue
             s.w.search = down(0, u64(s.best.draws[s.w.i]))
@@ -1392,7 +1394,9 @@ fn note(cache: &mut Map[u64, Run], key: u64, r: Run) -> void:
     _ := cache.insert(key, r)
 
 # A run the cache holds for the candidate, as its keys or as a run's
-# recorded keys. In a strict session only a fresh run stands in.
+# recorded keys. A run in a reused instance stands in only when it passed
+# and the session is not strict: a failure there may owe itself to the
+# runs before it, so the candidate runs again, after a failure, fresh.
 fn cached(s: *mut Shrinker) -> Run?:
     key := digest(s.candidate)
     let found: Run? = match s.asked.get(key):
@@ -1400,7 +1404,7 @@ fn cached(s: *mut Shrinker) -> Run?:
         .None => s.traces.get(key)
     match found:
         .Some(r) =>
-            if r.reused && s.strict: .None else: .Some(r)
+            if r.reused && (s.strict || r.outcome != 0): .None else: .Some(r)
         .None => .None
 
 # The next attempt of the session, or its end. A shrink attempt replays its
