@@ -1,0 +1,34 @@
+# test: scalar broadcasts preserve wrapping, division order and IEEE float lane semantics
+# Spec std/simd.md: std-simd.scalar.broadcast.
+# expect-stdout: scalar edges passed
+use std.simd.Simd
+use std.testing.{assert, assert_equal}
+
+pub fn main() -> void $ Console:
+    high := Simd::[u8, 4]::splat(255)
+    assert_equal((high + 1).lane(0), 0u8)
+    assert_equal((1u8 + high).lane(0), 0u8)
+    assert_equal((high * 2).lane(0), 254u8)
+    assert_equal((2u8 * high).lane(0), 254u8)
+    assert_equal((0u8 - high).lane(0), 1u8)
+    minimum := Simd::[i32, 4]::splat(-2147483648)
+    assert_equal((minimum / -1i32).lane(0), -2147483648i32)
+    assert_equal((-2147483648i32 / Simd::[i32, 4]::splat(-1)).lane(0), -2147483648i32)
+    assert_equal((-9i32 / Simd::[i32, 4]::splat(2)).lane(0), -4i32)
+    zeros := Simd::[f32, 4]::splat(-0.0)
+    assert_equal((zeros * 2.0).lane(0).to_bits(), 0x80000000)
+    assert_equal((2.0f32 * zeros).lane(0).to_bits(), 0x80000000)
+    ones := Simd::[f64, 2]::splat(1.0)
+    assert((ones / 0.0).lane(0).is_infinite())
+    assert((0.0f64 / Simd::[f64, 2]::splat(0.0)).lane(0).is_nan())
+    nan := f32::from_bits(0x7fc00001)
+    assert((zeros + nan).lane(0).is_nan())
+    assert((nan - zeros).lane(0).is_nan())
+    tiny := Simd::[f32, 4]::splat(f32::from_bits(0x00800000))
+    assert_equal((tiny / 2.0).lane(0).to_bits(), 0x00400000)
+    # Assignment and a container/call path use the same operator implementations.
+    let scaled = [Simd::[i16, 4]::splat(3)][0]
+    scaled *= 2
+    scaled -= 1
+    assert_equal((5i16 - scaled).lane(2), 0i16)
+    println("scalar edges passed")

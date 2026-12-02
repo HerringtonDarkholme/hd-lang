@@ -1,0 +1,16 @@
+# @dump: wat counts
+# @build: release | release checked
+# expected: scalar splat followed by the existing vector operation, without a list or heap allocation
+use std.simd.Simd
+
+fn multiply_left(scalar: f32, vector: Simd[f32, 4]) -> Simd[f32, 4]:
+    scalar * vector
+
+fn multiply_right(vector: Simd[f32, 4], scalar: f32) -> Simd[f32, 4]:
+    vector * scalar
+
+fn subtract_left(scalar: f32, vector: Simd[f32, 4]) -> Simd[f32, 4]:
+    scalar - vector
+
+fn subtract_right(vector: Simd[f32, 4], scalar: f32) -> Simd[f32, 4]:
+    vector - scalar
