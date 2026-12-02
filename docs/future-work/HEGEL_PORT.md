@@ -2,7 +2,7 @@
 
 Status: **accepted 2026-12-02** by the owner after eight
 external reviews; domain: `std.testing` property engine, runtime and host.
-**Stage order and Q1 to Q11 decided by the owner** (see Owner Decisions). Stage 1 is next. Nothing here is specification yet. Rules it will change:
+**Stage order and Q1 to Q11 decided by the owner** (see Owner Decisions). Stages 1 and 2 are built (#2551, #2557): typed choices, origins and replay, and one std-only engine in hd with the Rust and TS shrinkers deleted. Stage 3 is in progress (#2563); stage 4 waits on benchmarks. Rules it changes:
 [spec/std/testing.md#property-tests](../../spec/std/testing.md#property-tests),
 [#draw-limit](../../spec/std/testing.md#draw-limit),
 [#runner-capabilities](../../spec/std/testing.md#runner-capabilities).
