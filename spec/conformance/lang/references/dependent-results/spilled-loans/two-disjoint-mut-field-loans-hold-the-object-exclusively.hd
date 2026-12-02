@@ -1,0 +1,19 @@
+# test: a read through another name panics while two exclusive loans of disjoint fields through one pointer hold the object
+# Spec 13 Conflicts Through Aliases: ref.excl.alias.conflict.
+struct Pair:
+    a: List[i32]
+    b: List[i32]
+
+fn both(t: *mut Pair, alias: *mut Pair) -> usize:
+    x := &mut t.a
+    y := &mut t.b
+    x.push(1)
+    y.push(2)
+    n := alias.a.len() # panic: borrow-conflict
+    x.push(3)
+    y.push(4)
+    n + x.len() + y.len()
+
+pub fn main() -> void $ Console:
+    t := box(Pair { a: [], b: [] })
+    println("${both(t, t)}")

@@ -7334,6 +7334,13 @@ lang/references/dependent-results/conflicts-through-aliases/pointer-receiver-cal
 lang/references/dependent-results/conflicts-through-aliases/pointer-receiver-call-borrow-holds-the-object-it-reads-the-receiver-from.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.path-pointer
 lang/references/dependent-results/conflicts-through-aliases/a-receiver-read-from-a-top-level-binding-holds-it-during-the-call.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.global
 lang/references/dependent-results/conflicts-through-aliases/a-receiver-read-from-a-top-level-binding-lets-the-call-read-it.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.global
+lang/references/dependent-results/spilled-loans/a-write-beside-thirty-own-loans-and-an-alias-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/a-write-beside-thirty-one-own-loans-and-an-alias-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/a-write-beside-thirty-two-own-loans-and-an-alias-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/a-write-beside-thirty-three-own-loans-and-an-alias-loan-panics.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/a-write-beside-thirty-to-thirty-three-own-loans-is-valid.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/reads-beside-spilled-loans-and-a-write-after-them-are-valid.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.conflict
+lang/references/dependent-results/spilled-loans/two-disjoint-mut-field-loans-hold-the-object-exclusively.hd	runtime	panic:borrow-conflict	lang/13-values-and-references.md#r-ref.excl.alias.conflict
 lang/references/dependent-results/frozen-loans/frozen-loan-for-scope.hd	type	accept	lang/13-values-and-references.md#r-ref.frozen.definition
 lang/references/dependent-results/frozen-loans/frozen-loan-blocks-element-store.hd	type	reject:conflicting-access	lang/13-values-and-references.md#r-ref.frozen.write
 lang/references/dependent-results/frozen-loans/frozen-loan-ends-with-its-lifetime.hd	runtime	accept	lang/13-values-and-references.md#r-ref.frozen.lifetime
