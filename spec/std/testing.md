@@ -161,7 +161,7 @@ so the example above is an error.
 | Rule | Draw | Simplest value |
 | --- | --- | --- |
 | r[std-testing.limit.simplest.int] Integer | `int` and the default integer generators | `0`, or the bound nearest `0` when `0` is out of range |
-| r[std-testing.limit.simplest.float] Float | `float` and the default `f32` and `f64` generators | `0.0`, or the bound nearest `0.0` when `0.0` is out of range |
+| r[std-testing.limit.simplest.float] Float | `float` and the default `f32` and `f64` generators | `0.0`; else `-0.0`; else the value of the range with the least [float key](#r-std-testing.choices.float-key), its least integer if it holds one |
 | r[std-testing.limit.simplest.bool] Boolean | `bool` | `false` |
 | r[std-testing.limit.simplest.choose] Choose | `choose` | the first item |
 | r[std-testing.limit.simplest.empty] Collections | `list`, `map`, and `string` | an empty list, map, or string |

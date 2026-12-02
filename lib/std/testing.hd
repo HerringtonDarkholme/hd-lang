@@ -143,19 +143,59 @@ impl FloatRange:
             return false
         sign_below(v, self.hi, self.inclusive)
 
-    # The simplest value: 0.0, else -0.0, else the bound nearest 0.0
-    # (r-std-testing.limit.simplest.float). A `..` range's nearest bound
-    # below 0.0 is the value just below its end.
+    # The simplest value, as Hegel's `FloatChoice::simplest`
+    # (core/choices.rs:669): 0.0, else -0.0, else the value of the range
+    # with the least key, a positive one first
+    # (r-std-testing.limit.simplest.float). A `..` range's top is the value
+    # just below its end.
     fn simplest(&self) -> f64:
         if self.fits(0.0):
             return 0.0
         if self.fits(-0.0):
             return -0.0
-        if self.lo > 0.0:
-            return self.lo
-        if self.inclusive:
-            return self.hi
-        below(self.hi, self.narrow)
+        top := if self.inclusive: self.hi else: below(self.hi, self.narrow)
+        value := if self.lo > 0.0: simplest_in(self.lo, top) else: -simplest_in(-top, -self.lo)
+        # An `f32` range's least key may need `f64` bits; its bound nearest
+        # 0.0 is the simplest `f32` then.
+        if self.fits(value): value else if self.lo > 0.0: self.lo else: top
+
+# Hegel's `simplest_in_range` (core/float_index.rs:106): the value of
+# `lo..=hi`, `0.0 < lo <= hi`, both finite, with the least lex index: the
+# least integer in it, else in the exponent nearest 1.0 the mantissa whose
+# fraction bits, reversed, are least.
+fn simplest_in(lo: f64, hi: f64) -> f64:
+    whole := lo.ceil()
+    if whole <= hi && whole < 72057594037927936.0:
+        return whole
+    let mask: u64 = 0xfffffffffffff
+    let e = hi.to_bits() >> 52
+    let least = if lo.to_bits() >> 52 == e: lo.to_bits() & mask else: 0
+    let most = hi.to_bits() & mask
+    if lo.to_bits() >> 52 >= 1023:
+        e = lo.to_bits() >> 52
+        least = lo.to_bits() & mask
+        most = if hi.to_bits() >> 52 == e: hi.to_bits() & mask else: mask
+    if e >= 1075:
+        return f64::from_bits((e << 52) | least)
+    width := if e <= 1023: 52 else: 1075 - e
+    low := (u64(1) << u32(width)) - 1
+    f64::from_bits((e << 52) | (least & ~low) | least_reversed(least & low, most & low, width))
+
+# Hegel's `min_reversed_in_range` (core/float_index.rs:146): the `l` of
+# `lo..=hi` whose low `width` bits, reversed, are least. An even `l` beats
+# every odd one, so halve the even candidates while any remain.
+fn least_reversed(lo: u64, hi: u64, width: u64) -> u64:
+    let a = lo
+    let b = hi
+    let shift: u64 = 0
+    while shift < width:
+        half := a / 2 + a % 2
+        if half > b / 2:
+            return a << u32(shift)
+        a = half
+        b = b / 2
+        shift = shift + 1
+    0
 
 # `a` is below `b`, or equal to it when `equal`, with `-0.0` below `0.0`.
 fn sign_below(a: f64, b: f64, equal: bool) -> bool:
@@ -165,14 +205,21 @@ fn sign_below(a: f64, b: f64, equal: bool) -> bool:
         return equal
     a < b
 
-# The greatest value of the width below `x`, a finite value no greater
-# than 0.0.
+# The greatest value of the width below `x`, a finite value.
 fn below(x: f64, narrow: bool) -> f64:
     if narrow:
         bits := f32(x).to_bits()
-        return f64(f32::from_bits(if bits & 0x7fffffff == 0: 0x80000001 else: bits + 1))
+        next := if bits & 0x7fffffff == 0: 0x80000001 else if x > 0.0: bits - 1 else: bits + 1
+        return f64(f32::from_bits(next))
     bits := x.to_bits()
-    f64::from_bits(if bits & 0x7fffffffffffffff == 0: 0x8000000000000001 else: bits + 1)
+    f64::from_bits(
+        if bits & 0x7fffffffffffffff == 0:
+            0x8000000000000001
+        else if x > 0.0:
+            bits - 1
+        else:
+            bits + 1
+    )
 
 # Hegel's `IntegerChoice::to_index` (core/choices.rs:144) on offsets from a
 # range's start: `top` is the largest offset and `simplest` the simplest's.
@@ -626,8 +673,9 @@ impl Choices:
             return N((low + simplest) ^ flip)
         N((low + self.int_node(top, simplest, 0, top, holds, low, flip)) ^ flip)
 
-    # A float of `range`; the simplest is 0.0, or the bound nearest 0.0.
-    # The `..` form never returns its end.
+    # A float of `range`; the simplest is 0.0, else the value of the range
+    # with the least key (`FloatRange.simplest`). The `..` form never
+    # returns its end.
     ## Draws a finite float of `range`.
     ## See [std-testing.choices.float-range](../../spec/std/testing.md#r-std-testing.choices.float-range).
     pub fn float[F < Float](&mut self, range: Range[F]) -> F:
@@ -1371,6 +1419,18 @@ tests:
         ]:
             assert_equal(float_at(float_lex(value)).to_bits(), value.to_bits(), reason="$value")
         assert(float_at(float_keys(zero / zero)._0).is_nan())
+
+    # Q3: a range's simplest float is its least key, Hegel's `simplest_in_range`.
+    it("a float range's simplest value is the one with the least key"):
+        fn simplest(lo: f64, hi: f64, inclusive: bool) -> f64:
+            FloatRange { lo: lo, hi: hi, inclusive: inclusive, any: false, narrow: false }.simplest(
+            )
+        assert_equal(simplest(0.5, 3.0, true), 1.0)
+        assert_equal(simplest(-3.0, -0.5, true), -1.0)
+        assert_equal(simplest(1.1, 1.9, true), 1.5)
+        assert_equal(simplest(2.5, 2.9, true), 2.5)
+        assert_equal(simplest(0.5, 1.0, false), 0.5)
+        assert_equal(simplest(-2.0, 0.0, false).to_bits(), (-0.0).to_bits())
 
     # A runner that hears nothing, for a `Choices` a test makes itself.
     struct Quiet:
