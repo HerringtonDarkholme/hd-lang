@@ -704,6 +704,78 @@ impl[T < Lane, N < const usize] Div for Simd[T, N]:
             out = out.with_lane(i, lane_div(self.lane(i), rhs.lane(i)))
         out
 
+# A scalar operand is broadcast before the existing vector operation.
+# Preserve operand order for subtraction and division.
+impl[T < Lane, N < const usize] Add[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn add(self, rhs: T) -> Simd[T, N]:
+        self + Simd::[T, N]::splat(rhs)
+
+impl[T < Lane, N < const usize] Add[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn add(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) + rhs
+
+impl[T < Lane, N < const usize] Sub[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn sub(self, rhs: T) -> Simd[T, N]:
+        self - Simd::[T, N]::splat(rhs)
+
+impl[T < Lane, N < const usize] Sub[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn sub(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) - rhs
+
+impl[T < Lane, N < const usize] Mul[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn mul(self, rhs: T) -> Simd[T, N]:
+        self * Simd::[T, N]::splat(rhs)
+
+impl[T < Lane, N < const usize] Mul[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn mul(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) * rhs
+
+impl[T < Lane, N < const usize] Div[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn div(self, rhs: T) -> Simd[T, N]:
+        self / Simd::[T, N]::splat(rhs)
+
+impl[T < Lane, N < const usize] Div[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn div(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) / rhs
+
+impl[T < IntLane, N < const usize] BitAnd[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn bit_and(self, rhs: T) -> Simd[T, N]:
+        self & Simd::[T, N]::splat(rhs)
+
+impl[T < IntLane, N < const usize] BitAnd[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn bit_and(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) & rhs
+
+impl[T < IntLane, N < const usize] BitOr[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn bit_or(self, rhs: T) -> Simd[T, N]:
+        self | Simd::[T, N]::splat(rhs)
+
+impl[T < IntLane, N < const usize] BitOr[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn bit_or(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) | rhs
+
+impl[T < IntLane, N < const usize] BitXor[T] for Simd[T, N]:
+    type Out = Simd[T, N]
+    fn bit_xor(self, rhs: T) -> Simd[T, N]:
+        self ^ Simd::[T, N]::splat(rhs)
+
+impl[T < IntLane, N < const usize] BitXor[Simd[T, N]] for T:
+    type Out = Simd[T, N]
+    fn bit_xor(self, rhs: Simd[T, N]) -> Simd[T, N]:
+        Simd::[T, N]::splat(self) ^ rhs
+
 impl[T < SignedLane, N < const usize] Neg for Simd[T, N]:
     type Out = Simd[T, N]
     fn neg(self) -> Simd[T, N]:

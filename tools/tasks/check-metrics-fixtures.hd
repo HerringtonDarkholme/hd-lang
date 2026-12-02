@@ -1,0 +1,33 @@
+use pkg.metrics_guard.run
+use pkg.metrics_process.parse_command
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.path.{Path, absolute}
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Env + Sys + Console + FsRead + FsWrite + Process + Clock:
+    values := args()
+    root := match absolute(Path(env("HD_TOOLS_ROOT").unwrap_or(".."))):
+        .Ok(path) => path.normalize()
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(1)
+    let requested = "target/release/hd"
+    for index in 0..values.len():
+        if values[index] == "--hd":
+            requested = values.get(index + 1).unwrap_or("")
+            break
+    hd := match parse_command!(requested, root):
+        .Ok(command) => command
+        .Err(error) =>
+            eprintln("$error")
+            return ExitCode(1)
+    match run!(root, hd, values.contains(&"--verbose")):
+        .Ok(count) =>
+            ExitCode(if count == 0: 0 else: 1)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

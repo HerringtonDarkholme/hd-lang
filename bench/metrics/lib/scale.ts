@@ -12,7 +12,7 @@
 // construct repeated inside one line.
 //
 // Every shape is a correct program: it checks with no diagnostic at every
-// size (check-fixtures.ts checks it at k = 2), and `builds` shapes have a
+// size (the check-metrics-fixtures task checks it at k = 2), and `builds` shapes have a
 // `main` that `hd build` builds. Diagnostics are not scaled (owner,
 // 2026-11-14: "don't optimize diagnostic for now, optimize correct code").
 //
@@ -228,7 +228,7 @@ export const SHAPES: readonly Shape[] = Object.entries(ENTRIES).map(([name, entr
   };
 });
 
-/** Every template a shape renders, for check-fixtures.ts's use check. */
+/** Every template a shape renders, for the check-metrics-fixtures task's use check. */
 export const TEMPLATES: readonly string[] = [
   ...SHAPES.map((shape) => `scale/${shape.name}.hd.tmpl`),
   "scale/modules-module.hd.tmpl",

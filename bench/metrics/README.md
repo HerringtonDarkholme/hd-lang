@@ -317,18 +317,19 @@ script. [`lib/fixtures.ts`](lib/fixtures.ts) reads them:
 - The **mistake corpus** ([`fixtures/mistakes/`](fixtures/mistakes)) and the
   `errors-per-run` files carry line markers instead.
 
-[`check-fixtures.ts`](check-fixtures.ts) checks all of them with one `hd`,
-in about 2 s: each program package with its default params and each
+[`check-metrics-fixtures`](../../tools/tasks/check-metrics-fixtures.hd) checks all of them
+with one `hd`: each program package with its default params and each
 generator's output at its smallest size checks clean (`hd check --tests`),
 each mistake program reports its expected code and no code beyond its
 `# cascade:` list, its `# fixed:` variant checks clean, and each
 `errors-per-run` file reports its marked lines. A fixture file no check
 uses fails too. `cargo test -p hd_command --test all metrics_fixtures` runs it
-with the `hd` it builds, so CI fails when a language change breaks a
+through released stage0 with the `hd` it builds as the compiler under test,
+so CI fails when a language change breaks a
 fixture; then update the fixture to today's hd.
 
 ```sh
-node --experimental-strip-types bench/metrics/check-fixtures.ts [--hd "COMMAND"] [--verbose]
+bash scripts/hd-tools.sh check-metrics-fixtures [--hd "COMMAND"] [--verbose]
 ```
 
 `--verbose` prints what hd reports for each mistake program.
@@ -354,7 +355,7 @@ fn negate(ready: bool) -> bool:
 ```
 
 - `# expect:` is the code the specification gives the mistake, and the one
-  `check-fixtures.ts` requires. Warnings use `# warning: CODE` as the line
+  `check-metrics-fixtures` requires. Warnings use `# warning: CODE` as the line
   marker.
 - `# tool: lint` selects lint for a migrated lint finding or cascade.
   Without it, the fixture uses check. JSON, text and fixed-program checks
@@ -447,7 +448,7 @@ fails.
 | `run.ts`                                              | the runner                                                                                                                                                              |
 | `scripts/`                                            | one file per metric, and `index.ts`, the list the runner reads                                                                                                          |
 | `fixtures/`                                           | every hd program the metrics run: program fixtures, templates, the mistake corpus                                                                                       |
-| `check-fixtures.ts`                                   | the fixture check with one `hd`                                                                                                                                         |
+| `check-metrics-fixtures`                                   | the fixture check with one `hd`                                                                                                                                         |
 | `lib/fixtures.ts`                                     | reading fixtures: params, templates, manifests, the `PROGRAMS` packages, packages in temporary directories                                                              |
 | `lib/gen.ts`                                          | the seeded package generator (small, 10k and 50k lines), its edits and executables, the unit, integration and doc test packages                                         |
 | `lib/pathological.ts`                                 | the pathological cases                                                                                                                                                  |
@@ -492,7 +493,7 @@ A new metric is added the same way:
    `lib/metric.ts`.
 2. Put its hd programs under `fixtures/NAME/` and name their packages in
    `PROGRAMS` of `lib/fixtures.ts`, or render a template from a generator
-   that `check-fixtures.ts` checks; run `check-fixtures.ts`.
+   that `check-metrics-fixtures` checks; run `check-metrics-fixtures`.
 3. Add it to `scripts/index.ts`, in the order of the Goal Metrics tables.
 4. Add a row to its pillar's table above, with its n/a condition.
 

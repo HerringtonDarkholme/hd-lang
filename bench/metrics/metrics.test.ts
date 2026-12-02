@@ -16,7 +16,6 @@ import {
 import { join } from "node:path";
 import { describe, it } from "node:test";
 
-import { fixtureChecks, markerProblem, mistakeProblem } from "./check-fixtures.ts";
 import {
   freedBytes,
   MICRO_CASES,
@@ -41,9 +40,7 @@ import { findCacheCap, findThreadControl } from "./lib/capability.ts";
 import { loadMistakes, parseMistake } from "./lib/corpus.ts";
 import { applyEdits, fixOf, hasFixField } from "./lib/fixit.ts";
 import {
-  FIXTURES,
   fixture,
-  fixturePaths,
   manifest,
   paramsOf,
   PROGRAMS,
@@ -64,7 +61,7 @@ import {
   reachEveryModule,
   unitPackage,
 } from "./lib/gen.ts";
-import { parseHdCommand, parsePsRss, parseTimeReport, splitCommand } from "./lib/hd.ts";
+import { parsePsRss, parseTimeReport, splitCommand } from "./lib/hd.ts";
 import { diagnosticRows } from "./lib/mistake-run.ts";
 import { formatValue, judge } from "./lib/metric.ts";
 import {
@@ -331,13 +328,6 @@ describe("fixtures", () => {
     assert.throws(() => programFiles("runtime/baseline", { repeat: 1 }), /no param repeat/);
   });
 
-  it("uses every fixture file in some check", () => {
-    const { unused, checks } = fixtureChecks(parseHdCommand("hd"));
-    assert.deepEqual(unused, []);
-    assert.ok(checks.length > 100, `${checks.length} checks`);
-    assert.ok(fixturePaths().every((path) => existsSync(join(FIXTURES, path))));
-  });
-
   it("draws helpers from every paragraph of the helper template", () => {
     assert.equal(helperTemplates().length, 7);
     assert.ok(helperTemplates().every((text) => text.startsWith("fn ")));
@@ -411,22 +401,6 @@ describe("corpora", () => {
     const text = "# mistake: m\n# log: l\n# expect: a\n# cascade: b, c\n\nx  # diagnostic: a\n";
     const mistake = parseMistake("p", "p.hd", text);
     assert.deepEqual(mistake.cascade, ["b", "c"]);
-    const at = (code: string, line = 6) => ({ code, line });
-    assert.equal(mistakeProblem(mistake, [at("a"), at("b", 9)]), undefined);
-    assert.match(mistakeProblem(mistake, [at("b")])!, /expected a/);
-    assert.match(mistakeProblem(mistake, [at("a"), at("d")])!, /also got d@6/);
-  });
-
-  it("judges an errors-per-run report against its markers", () => {
-    const text = "f  # diagnostic: unknown-name\ng  # diagnostic: syntax-error\nh\n";
-    const at = (code: string, line: number) => ({ code, line });
-    const both = [at("unknown-name", 1), at("syntax-error", 2)];
-    assert.equal(markerProblem(text, both), undefined);
-    assert.match(markerProblem(text, [at("syntax-error", 2)])!, /not reported: unknown-name@1/);
-    assert.match(markerProblem(text, [...both, at("syntax-error", 3)])!, /unmarked/);
-    assert.match(markerProblem(text, [])!, /not reported: unknown-name@1 syntax-error@2/);
-    const parsing = "f  # diagnostic: unknown-name\n";
-    assert.match(markerProblem(parsing, [])!, /not reported: unknown-name@1/);
   });
 });
 

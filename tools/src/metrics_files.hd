@@ -1,0 +1,192 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_template.{Engine, Value, space}
+use pkg.spec_rules.{group, pattern}
+use std.fs.{FsRead, read_text}
+use std.iter.Iterator
+use std.path.Path
+use std.regex.Regex
+use std.text.StringBuilder
+
+pub struct Catalog:
+    root: Path
+    texts: Map[string, string] = {}
+    engine: Engine
+    param: Regex
+    quoted: Regex
+    integer: Regex
+    paragraph: Regex
+    helper_cache: List[string]? = .None
+
+impl Catalog:
+    pub fn new(repository: Path) -> Result[Catalog, ToolError]:
+        whitespace := space()
+        .Ok(
+            Catalog {
+                root: repository.join("bench/metrics/fixtures"),
+                engine: Engine::new()?,
+                param: pattern(
+                    "[${whitespace}]+#[${whitespace}]*param:[${whitespace}]*([a-z][a-z0-9-]*)[${whitespace}]*\$",
+                )?,
+                quoted: pattern("\"(?:[^\"\\\\]|\\\\[^\\n\\r\\x{2028}\\x{2029}])*\"")?,
+                integer: pattern("[0-9][0-9_]*")?,
+                paragraph: pattern("\n[${whitespace}]*\n")?,
+            },
+        )
+
+    ## Each fixture is loaded once per invocation, matching the reference cache.
+    pub fn fixture!(&mut self, path: string) -> Result[string, ToolError] $ FsRead:
+        if (saved := self.texts.get(path)).is_some():
+            return .Ok(saved.unwrap_or(""))
+        text := read_text!(self.root.join(path)).map_err(fn(error): ToolError.Host("$error"))?
+        self.texts[path] = text
+        .Ok(text)
+
+    pub fn render!(
+        &mut self,
+        path: string,
+        scope: Map[string, Value],
+    ) -> Result[string, ToolError] $ FsRead:
+        text := self.fixture!(path)?
+        self.engine.render(text, scope, path)
+
+    pub fn used(&self) -> List[string]:
+        [for (key, _value) in self.texts => *key]
+
+    pub fn trim_end(&self, text: string) -> string:
+        self.engine.trim_end(text)
+
+    pub fn render_text(
+        &self,
+        text: string,
+        scope: Map[string, Value],
+        where: string,
+    ) -> Result[string, ToolError]:
+        self.engine.render(text, scope, where)
+
+    pub fn helpers!(&mut self) -> Result[List[string], ToolError] $ FsRead:
+        if (saved := self.helper_cache).is_some():
+            return .Ok(saved.unwrap_or([]))
+        text := self.fixture!("package/helpers.hd.tmpl")?
+        let mut helpers: List[string] = []
+        for paragraph in self.paragraph.split(text):
+            lines := [for line in paragraph.split("\n") if !self.engine.is_comment(line) => line]
+            helper := self.engine.trim(lines.join("\n"))
+            if !helper.is_empty():
+                helpers.push(helper)
+        self.helper_cache = .Some(helpers)
+        .Ok(helpers)
+
+    ## Check the default parameter literals; the guard uses no replacement values.
+    pub fn validate_params(&self, text: string, where: string) -> Result[void, ToolError]:
+        # cost: a monotone merge of number and quoted-string matches, O(bytes).
+        # Byte offsets preserve replacement positions around non-ASCII text.
+        for line in text.split("\n"):
+            let .Some(mark) = self.param.captures(line) else:
+                continue
+            let .Some(whole) = mark.get(0) else:
+                return .Err(.Host("$where: parameter marker has no matched text"))
+            code := line.slice(0, whole.start)
+            let mut strings = self.quoted.find_all(code).peekable()
+            let count = 0
+            for number in self.integer.find_all(code):
+                while strings.peek().map(fn(found): found.end <= number.start).unwrap_or(false):
+                    _ := strings.next()
+                if (
+                    strings.peek()
+                        .map(fn(found): found.start <= number.start && number.start < found.end)
+                        .unwrap_or(false)
+                ):
+                    continue
+                if number.start > 0:
+                    before := code[number.start - 1]
+                    if word(before) || before == 46 || before == 36:
+                        continue
+                if number.end < code.len():
+                    after := code[number.end]
+                    if word(after) || after == 46:
+                        continue
+                count += 1
+            if count != 1:
+                name := group(mark, 1)
+                return .Err(
+                    .Host(
+                        "$where: a `# param: $name` line needs exactly one integer literal outside strings, found $count",
+                    ),
+                )
+        .Ok(())
+
+fn word(byte: u8) -> bool:
+    (
+        (byte >= 48 && byte <= 57)
+        || (byte >= 65 && byte <= 90)
+        || (byte >= 97 && byte <= 122)
+        || byte == 95
+    )
+
+## The same package grants and final newline as the metrics' manifest helper.
+pub fn manifest(
+    name: string,
+    capabilities: List[string] = [],
+    dev_capabilities: List[string] = [],
+) -> string:
+    out := StringBuilder::new()
+    out.push("[package]\nname = \"$name\"\n")
+    for (title, names) in [("capabilities", capabilities), ("dev-capabilities", dev_capabilities)]:
+        if !names.is_empty():
+            out.push("\n[$title]\n")
+            for name in names:
+                out.push("$name = true\n")
+    out.build()
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("metrics catalog: fixture caching and templates use the same text snapshot"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("repo/bench/metrics/fixtures")).is_ok())
+            file := Path("repo/bench/metrics/fixtures/value.hd.tmpl")
+            assert(write_text!(file, "let value = {{value}}\n").is_ok())
+            let mut catalog = Catalog::new(Path("repo")).expect("catalog")
+            assert_equal(
+                catalog.fixture!("value.hd.tmpl").expect("fixture"),
+                "let value = {{value}}\n",
+            )
+            assert(write_text!(file, "changed").is_ok())
+            assert_equal(
+                catalog.render!("value.hd.tmpl", { "value": .Number(7.0) }).expect("render"),
+                "let value = 7\n",
+            )
+
+    it("metrics catalog: parameter validation excludes strings and numeric type suffixes"):
+        catalog := Catalog::new(Path("repo")).expect("catalog")
+        assert(
+            catalog.validate_params(
+                "let value: i32 = 1_000 # param: rounds\nlet text = \"123\" + 7 # param: count\n",
+                "sample",
+            )
+                .is_ok(),
+        )
+        assert_equal(
+            catalog.validate_params("let x = \"123\" # param: count", "sample")
+                .err()
+                .expect("missing integer")
+                .to_string(),
+            "sample: a `# param: count` line needs exactly one integer literal outside strings, found 0",
+        )
+        assert_equal(
+            catalog.validate_params("let x = 1 + 2 # param: count", "sample")
+                .err()
+                .expect("two integers")
+                .to_string(),
+            "sample: a `# param: count` line needs exactly one integer literal outside strings, found 2",
+        )
+        assert(catalog.validate_params("let x = 5i32 # param: count", "sample").is_err())
+        assert(catalog.validate_params("let x = 1.25 # param: count", "sample").is_err())
+
+    it("metrics catalog: manifests preserve section order and final newlines"):
+        assert_equal(manifest("plain"), "[package]\nname = \"plain\"\n")
+        assert_equal(
+            manifest("shop", ["Console"], ["FsRead", "FsWrite"]),
+            "[package]\nname = \"shop\"\n\n[capabilities]\nConsole = true\n\n[dev-capabilities]\nFsRead = true\nFsWrite = true\n",
+        )

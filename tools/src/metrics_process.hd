@@ -1,0 +1,166 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_template.space
+use pkg.spec_rules.pattern
+use std.fs.{FsRead, stat}
+use std.host.Sys
+use std.path.{Path, absolute}
+use std.process.{Command, Process, ProcessOutput, ProcessError}
+use std.task.{TimedOut, apply, timeout}
+use std.text.StringBuilder
+use std.time.{Clock, Duration}
+
+pub struct HdCommand:
+    pub argv: List[string]
+    pub display: string
+
+pub fn split_command(text: string) -> Result[List[string], ToolError]:
+    whitespace := pattern("^[${space()}]\$")?
+    let mut words: List[string] = []
+    let current = StringBuilder::new()
+    let quote: char? = .None
+    let started = false
+    for character in text.chars():
+        match quote:
+            .Some(open) =>
+                if character == open: quote = .None else: current.push("$character")
+            .None =>
+                if character == '\'' || character == '"':
+                    quote = .Some(character)
+                    started = true
+                else if whitespace.is_match("$character"):
+                    if started:
+                        words.push(current.build())
+                    current = StringBuilder::new()
+                    started = false
+                else:
+                    current.push("$character")
+                    started = true
+    if (open := quote).is_some():
+        return .Err(.Host("unclosed ${open.expect("open quote")} in the hd command: $text"))
+    if started:
+        words.push(current.build())
+    .Ok(words)
+
+pub fn parse_command!(text: string, base: Path) -> Result[HdCommand, ToolError] $ FsRead + Sys:
+    words := split_command(text)?
+    if words.is_empty():
+        return .Err(.Host("the hd command is empty"))
+    let mut argv: List[string] = []
+    for word in words:
+        path := Path(word)
+        if (
+            !path.is_absolute()
+            && !word.starts_with("-")
+            && stat!(base.join(word)).map_err(fn(error): ToolError.Host("$error"))?.is_some()
+        ):
+            argv.push(
+                string(
+                    absolute(base.join(word))
+                        .map_err(fn(error): ToolError.Host("$error"))?
+                        .normalize()
+                )
+            )
+        else:
+            argv.push(word)
+    .Ok(HdCommand { argv, display: text })
+
+@error
+enum InvocationError:
+    @error("$error")
+    Start(
+        @from
+        error: ProcessError,
+    )
+    @error("$error")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+fn attempt!(
+    hd: &HdCommand,
+    args: List[string],
+    cwd: Path,
+    env: List[(string, string)],
+    seconds: i64,
+) -> Result[ProcessOutput, InvocationError] $ Process + Clock:
+    command := Command {
+        program: hd.argv[0],
+        args: [hd.argv.slice(1, hd.argv.len())..., args...],
+        current_dir: .Some(cwd),
+        env: [("NO_COLOR", "1"), env...],
+    }
+    apply!(
+        timeout(Duration::seconds(seconds), cleanup=1s),
+        fn!() -> Result[ProcessOutput, InvocationError] $ Process: .Ok(command.run!()?)
+    )
+
+pub fn invoke!(
+    hd: &HdCommand,
+    args: List[string],
+    cwd: Path,
+    env: List[(string, string)] = [],
+    what: string = "",
+) -> Result[ProcessOutput, ToolError] $ Process + Clock:
+    match attempt!(hd, args, cwd, env, 60):
+        .Ok(output) => .Ok(output)
+        .Err(.Start(error)) => .Err(.Host("$error"))
+        .Err(.Deadline(_error)) =>
+            label := if what.is_empty(): "hd ${args.get(0).unwrap_or("")}" else: what
+            .Err(.Host("$label timed out after 60 s"))
+
+pub fn supports_command!(
+    hd: &HdCommand,
+    command: string,
+    cwd: Path,
+) -> Result[bool, ToolError] $ Process + Clock:
+    match attempt!(hd, ["help", command], cwd, [], 30):
+        .Ok(output) => .Ok(output.status == 0)
+        .Err(.Deadline(_error)) => .Ok(false)
+        .Err(.Start(error)) => .Err(.Host("$error"))
+
+# JS slices report text by UTF-16 units, potentially replacing half an astral scalar.
+pub fn excerpt(text: string, units: usize) -> string:
+    output := StringBuilder::new()
+    let used = 0
+    for character in text.chars():
+        width := if character.to_u32() >= 0x10000: 2 else: 1
+        if used + width > units:
+            if used < units:
+                output.push("�")
+            break
+        output.push("$character")
+        used += width
+    output.build()
+
+tests:
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("metrics command: quoted and empty words use the reference split grammar"):
+        assert_equal(
+            split_command("  hd 'a b' \"\" x'y z'q\u{feff}--flag ").expect("words"),
+            ["hd", "a b", "", "xy zq", "--flag"],
+        )
+        assert_equal(split_command("x\\y").expect("literal backslash"), ["x\\y"])
+        assert_equal(
+            split_command("'open").err().expect("quote").to_string(),
+            "unclosed ' in the hd command: 'open",
+        )
+
+    it("metrics command: fake invocations preserve prefixes, cwd, env and nonzero status"):
+        process := ScriptedProcess::new()
+        process.reply("compiler", .Ok(ProcessOutput { status: 19, stdout: "recorded" }))
+        process.reply("compiler", .Ok(ProcessOutput { status: 1 }))
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        hd := HdCommand { argv: ["compiler", "--config", "x"], display: "compiler --config x" }
+        $.with(Process=process, Clock=clock):
+            output := invoke!(&hd, ["check"], Path("work"), [("HD_CACHE", "private")])
+                .expect("invocation")
+            assert_equal(output.status, 19)
+            assert_equal(output.stdout, "recorded")
+            assert(!supports_command!(&hd, "add", Path("help")).expect("help"))
+        command := process.received()[0]
+        assert_equal(command.args, ["--config", "x", "check"])
+        assert_equal(command.current_dir, .Some(Path("work")))
+        assert_equal(command.env, [("NO_COLOR", "1"), ("HD_CACHE", "private")])

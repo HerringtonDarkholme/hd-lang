@@ -227,6 +227,29 @@ fn invalid_interpolation_metadata(needed: &str) -> NotImplemented {
     )
 }
 
+/// The candidates a right operand of an operator may be checked against
+/// ([`Ck::operator_param`]).
+pub(crate) enum OperandParam {
+    /// No candidate is known: the operand is checked against the left type.
+    Open,
+    /// One implementation or clause, whose `Rhs` the operand is checked against.
+    One(Ty),
+    /// Several implementations, indexed by their `Rhs` head.
+    Impls(std::sync::Arc<hd_types::solver::Instantiations>),
+    /// The `Rhs` of several clauses on a parameter.
+    Clauses(Vec<Ty>),
+}
+
+impl OperandParam {
+    /// The one candidate's `Rhs`, the operand's expected type.
+    pub(crate) fn one(&self) -> Option<Ty> {
+        match self {
+            OperandParam::One(t) => Some(*t),
+            OperandParam::Open | OperandParam::Impls(_) | OperandParam::Clauses(_) => None,
+        }
+    }
+}
+
 impl Ck<'_, '_> {
     pub(crate) fn expr(&mut self, n: NodeRef<'_>, want: Option<Ty>) -> StageResult<(Ref, Ty)> {
         let span = self.cx.src.span(n);
@@ -1519,7 +1542,7 @@ impl Ck<'_, '_> {
         let right_want = if left_want.is_none() && eq_op && contextual(l) {
             Ty::POISON
         } else {
-            param.unwrap_or(at)
+            param.one().unwrap_or(at)
         };
         let (c, ct, lc) = if self.operand_place(op, r, Some(at)) {
             let (c, ct) = self.index_place_receiver(r)?;
@@ -1527,7 +1550,7 @@ impl Ck<'_, '_> {
         } else {
             let (c, ct) = self.expr(r, Some(right_want))?;
             let (c, ct, lc) = self.ref_operand(op, (c, ct, false), r);
-            self.operand_takes(ct, param);
+            self.operand_takes(ct, &param);
             // A right `&T` that `Eq.eq` or `PartialOrd.partial_cmp` takes
             // as it is must refer to the left operand's type.
             if lc
@@ -1558,16 +1581,16 @@ impl Ck<'_, '_> {
         Ok((v, t))
     }
 
-    /// The parameter a right operand of `op` is checked against, as a call
-    /// argument is against its parameter (`expr.op.left-dispatch`): the
-    /// `Rhs` of the one implementation, or the one bound clause, of the
-    /// operator's trait that a left operand of type `at` selects. `None`
-    /// for a comparison, whose trait takes `Self`, for a left type that
-    /// built-in rules cover or that has no single candidate; the right
-    /// operand then chooses among several (`trait.resolve.literal-arg`).
-    /// Cost: one `Instantiations` goal, cached for a closed left type, or
-    /// one probe of the clauses on a parameter.
-    pub(crate) fn operator_param(&mut self, op: TokenKind, at: Ty) -> StageResult<Option<Ty>> {
+    /// What a right operand of `op` is checked against, as a call argument
+    /// is against its parameter (`expr.op.left-dispatch`): the candidates
+    /// of the operator's trait that a left operand of type `at` selects,
+    /// its implementations or the clauses on a parameter. One candidate's
+    /// `Rhs` is the operand's expected type. Several wait for the operand's
+    /// head ([`Self::operand_takes`]). `Open` for a comparison, whose trait
+    /// takes `Self`, and for a left type that built-in rules cover or that
+    /// has no candidate. Cost: one `Instantiations` goal, cached for a
+    /// closed left type, or one probe of the clauses on a parameter.
+    pub(crate) fn operator_param(&mut self, op: TokenKind, at: Ty) -> StageResult<OperandParam> {
         let k = self.cx.names.known;
         let tr = match op {
             TokenKind::Plus => k.add,
@@ -1580,34 +1603,65 @@ impl Ck<'_, '_> {
             TokenKind::Caret => k.bit_xor,
             TokenKind::Shl => k.shl,
             TokenKind::Shr => k.shr,
-            _ => return Ok(None),
+            _ => return Ok(OperandParam::Open),
         };
         let pool = self.pool();
         let t = self.resolved(self.infer.resolve(pool, at));
         if let Some(keys) = self.bound_keys(tr, t) {
             return Ok(match keys[..] {
-                [one] => Some(one),
-                _ => None,
+                [] => OperandParam::Open,
+                [one] => OperandParam::One(one),
+                _ => OperandParam::Clauses(keys),
             });
         }
         if !self.nominal(t) || pool.has_infer(t) {
-            return Ok(None);
+            return Ok(OperandParam::Open);
         }
         Ok(match self.instantiations(t, tr)? {
             Ok(found) => match &found.cands[..] {
-                [only] => self.candidate_key(only),
-                _ => None,
+                [] => OperandParam::Open,
+                [only] => self
+                    .candidate_key(only)
+                    .map_or(OperandParam::Open, OperandParam::One),
+                _ => OperandParam::Impls(found),
             },
-            Err(_) => None,
+            Err(_) => OperandParam::Open,
         })
     }
 
-    /// Unifies a right operand's type with the parameter `param` that
-    /// [`Self::operator_param`] found, when the two fit: that infers what
-    /// the operand left open, as `Lanes::splat(g)`'s width. A misfit is
-    /// left for the operator's own check to report (`expr.op.no-impl`).
-    pub(crate) fn operand_takes(&mut self, ct: Ty, param: Option<Ty>) {
-        let Some(p) = param else {
+    /// Unifies a right operand's type `ct` with the `Rhs` of the one
+    /// candidate in `param` it may take, when the two fit: that infers
+    /// what the operand left open, as `Simd::splat(2.0)`'s lane type and
+    /// width. Among several candidates, the operand's rigid head, known
+    /// before its inside is (`trait.resolve.applies`), keeps those whose
+    /// `Rhs` has that head or none; the operand takes the one left. A
+    /// misfit, or a head several candidates share, is left for the
+    /// operator's own check (`expr.op.no-impl`, `trait.resolve.many-apply`).
+    /// Cost: one probe of the candidates' head index, or one pass over a
+    /// parameter's clauses on the trait.
+    pub(crate) fn operand_takes(&mut self, ct: Ty, param: &OperandParam) {
+        let p = match (param, self.rigid_head(ct)) {
+            (OperandParam::One(p), _) => Some(*p),
+            (OperandParam::Clauses(keys), Some(h)) => {
+                let mut fit =
+                    (keys.iter()).filter(|&&k| self.rigid_head(k).is_none_or(|kh| kh == h));
+                match (fit.next(), fit.next()) {
+                    (Some(&k), None) => Some(k),
+                    _ => None,
+                }
+            }
+            (OperandParam::Impls(found), Some(h)) => {
+                match (
+                    found.heads[0].get(&h.code()).map(Vec::as_slice),
+                    &found.open[0][..],
+                ) {
+                    (Some(&[one]), []) => self.candidate_key(&found.cands[one as usize]),
+                    _ => None,
+                }
+            }
+            (OperandParam::Open | OperandParam::Clauses(_) | OperandParam::Impls(_), _) => None,
+        };
+        let Some(p) = p else {
             return;
         };
         let (ct, p) = (self.norm_ty(ct), self.norm_ty(p));

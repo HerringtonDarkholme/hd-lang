@@ -1,0 +1,239 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_random.Random
+use pkg.metrics_template.Value
+use pkg.numbers.number_label
+use pkg.spec_rules.pattern
+use std.fs.FsRead
+use std.text.Parse
+
+pub struct GeneratedModule:
+    pub name: string
+    pub file: string
+    pub imports: List[string]
+    pub test_name: string
+
+pub struct GeneratedPackage:
+    pub files: Map[string, string]
+    pub modules: List[GeneratedModule]
+    pub lines: usize
+
+WORDS := [
+    "pen",
+    "cup",
+    "lamp",
+    "desk",
+    "book",
+    "coat",
+    "shoe",
+    "ring",
+    "card",
+    "seed",
+    "tile",
+    "rope",
+]
+
+pub fn module_name(index: usize) -> string:
+    "m${index:03}"
+
+fn line_count(text: string) -> usize:
+    let count = 1
+    for byte in text.bytes():
+        if byte == 10:
+            count += 1
+    count
+
+fn argument(args: List[string], index: usize) -> f64:
+    let .Some(text) = args.get(index) else:
+        return 0.0 / 0.0
+    if text.is_empty(): 0.0 else: f64::parse(text).unwrap_or(0.0 / 0.0)
+
+fn integer_function(random: *mut Random) -> Value:
+    .Function(fn(args): .Ok(number_label(random.integer(argument(args, 0), argument(args, 1)))))
+
+fn generate_module!(
+    catalog: &mut Catalog,
+    k: usize,
+    random: *mut Random,
+    deps: List[usize],
+) -> Result[string, ToolError] $ FsRead:
+    word := WORDS[usize(random.integer(0.0, f64(WORDS.len() - 1)))]
+    templates := catalog.helpers!()?
+    let mut helpers: List[string] = []
+    count := usize(random.integer(6.0, 12.0))
+    int := integer_function(random)
+    for helper in 0..count:
+        template := templates[usize(random.integer(0.0, f64(templates.len() - 1)))]
+        text := catalog.render_text(
+            template,
+            { "k": .Number(f64(k)), "h": .Number(f64(helper)), "int": int },
+            "package/helpers.hd.tmpl",
+        )?
+        helpers.push("$text\n")
+    catalog.render!(
+        "package/module.hd.tmpl",
+        {
+            "k": .Number(f64(k)),
+            "word": .Text(word),
+            "test": .Text("t${k:03}"),
+            "deps": .Rows(
+                [for j in deps => { "j": .Number(f64(j)), "jname": .Text(module_name(j)) }],
+            ),
+            "helpers": .Text(helpers.join("\n")),
+            "int": int,
+        },
+    )
+
+pub fn generate_package!(
+    catalog: &mut Catalog,
+    seed: string,
+    lines: usize,
+    name: string = "gen",
+) -> Result[GeneratedPackage, ToolError] $ FsRead:
+    random := Random::new(seed)
+    let mut files: Map[string, string] = {}
+    let mut modules: List[GeneratedModule] = []
+    let total = 0
+    let k = 0
+    # cost: one render per module, bounded by emitted lines; no package rescans.
+    while lines > 20 && total < lines - 20:
+        let deps: List[usize] = if k == 0:
+            []
+        else if k >= 3 && random.integer(0.0, 1.0) == 1.0:
+            [k - 1, k - 3]
+        else:
+            [k - 1]
+        text := generate_module!(catalog, k, random, deps)?
+        total += line_count(text)
+        file := "src/${module_name(k)}.hd"
+        files[file] = text
+        modules.push(
+            GeneratedModule {
+                name: module_name(k),
+                file,
+                imports: [for j in deps => module_name(j)],
+                test_name: "t${k:03}a",
+            },
+        )
+        k += 1
+    lib := catalog.fixture!("package/lib.hd")?
+    smoke := catalog.fixture!("package/smoke.hd")?
+    files["src/lib.hd"] = lib
+    files["tests/smoke.hd"] = smoke
+    files["hd.toml"] = manifest(name, ["Console"])
+    total += line_count(lib) + line_count(smoke) + 2
+    .Ok(GeneratedPackage { files, modules, lines: total })
+
+pub fn executable!(catalog: &mut Catalog) -> Result[string, ToolError] $ FsRead:
+    catalog.fixture!("package/main.hd")
+
+pub fn reach_every_module!(
+    catalog: &mut Catalog,
+    package: &GeneratedPackage,
+) -> Result[string, ToolError] $ FsRead:
+    catalog.render!(
+        "package/reach-all.hd.tmpl",
+        {
+            "modules": .Rows(
+                [for k in 0..package.modules.len() => {
+                    "k": .Number(f64(k)),
+                    "name": .Text(package.modules[k].name),
+                    "price": .Number(f64(k + 1)),
+                }],
+            ),
+        },
+    )
+
+pub fn edit_signature(text: string) -> Result[string, ToolError]:
+    signature := pattern("(?m)^(pub fn shape[0-9]+\\(x: i32)\\) -> i32:\$")?
+    next := signature.replace(text, "\$1, extra: i32 = 0) -> i32:")
+    if next == text:
+        return .Err(.Host("no signature edit site in the module"))
+    .Ok(next)
+
+fn unit_cases(from: f64, to: f64, factor: f64) -> List[Map[string, Value]]:
+    length := if to > from: usize((to - from).floor()) else: 0
+    [for index in 0..length => {
+        "j": .Number(from + f64(index)),
+        "expected": .Number((from + f64(index)) * factor + 1.0),
+    }]
+
+pub fn unit_package!(
+    catalog: &mut Catalog,
+    test_count: usize,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    let mut files: Map[string, string] = { "hd.toml": manifest("units") }
+    per_module := f64(test_count) / 10.0
+    half := (per_module / 2.0).ceil()
+    for k in 0..10:
+        factor := f64(k + 2)
+        files["src/m$k.hd"] = catalog.render!(
+            "unit-test-perf/module.hd.tmpl",
+            {
+                "k": .Number(f64(k)),
+                "factor": .Number(factor),
+                "cases": .Rows(unit_cases(0.0, half, factor)),
+            },
+        )?
+        files["src/m${k}_test.hd"] = catalog.render!(
+            "unit-test-perf/module_test.hd.tmpl",
+            { "k": .Number(f64(k)), "cases": .Rows(unit_cases(half, per_module, factor)) },
+        )?
+    .Ok(files)
+
+fn integration_lib!(catalog: &mut Catalog, docs: usize) -> Result[string, ToolError] $ FsRead:
+    catalog.render!(
+        "integration-test-perf/lib.hd.tmpl",
+        { "docs": .Rows([for d in 0..docs => { "d": .Number(f64(d)) }]) },
+    )
+
+pub fn integration_package!(
+    catalog: &mut Catalog,
+    programs: usize,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    let mut files: Map[string, string] = {
+        "hd.toml": manifest("shop", dev_capabilities=["FsRead", "FsWrite"]),
+        "src/lib.hd": integration_lib!(catalog, 0)?,
+    }
+    for p in 0..programs:
+        files["tests/export$p.hd"] = catalog.render!(
+            "integration-test-perf/export.hd.tmpl",
+            { "p": .Number(f64(p)), "cases": .Rows([for c in 0..2 => { "c": .Number(f64(c)) }]) },
+        )?
+    .Ok(files)
+
+pub fn doc_test_package!(
+    catalog: &mut Catalog,
+    count: usize,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    .Ok(
+        {
+            "hd.toml": manifest("shop", dev_capabilities=["FsRead", "FsWrite"]),
+            "src/lib.hd": integration_lib!(catalog, count)?,
+        },
+    )
+
+tests:
+    it("metrics generator: module names and first signature edit preserve reference spelling"):
+        assert_equal(module_name(0), "m000")
+        assert_equal(module_name(999), "m999")
+        assert_equal(module_name(1000), "m1000")
+        assert_equal(
+            edit_signature(
+                "pub fn shape12(x: i32) -> i32:\n    x\npub fn shape13(x: i32) -> i32:\n    x\n",
+            )
+                .expect("edit"),
+            "pub fn shape12(x: i32, extra: i32 = 0) -> i32:\n    x\npub fn shape13(x: i32) -> i32:\n    x\n",
+        )
+        assert_equal(
+            edit_signature("no function").err().expect("no edit").to_string(),
+            "no signature edit site in the module",
+        )
+
+    it(
+        "metrics generator: line count includes trailing empty lines and fractional test distribution",
+    ):
+        assert_equal(line_count(""), 1)
+        assert_equal(line_count("a\n"), 2)
+        assert_equal(unit_cases(0.0, 2.0, 3.0).len(), 2)
+        assert_equal(unit_cases(2.0, 2.5, 3.0).len(), 0)

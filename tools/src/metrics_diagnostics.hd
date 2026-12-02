@@ -1,0 +1,191 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_corpus.Mistake
+use pkg.metrics_template.{Engine, space}
+use pkg.numbers.number_label
+use pkg.spec_rules.{group, pattern}
+use std.encoding.json.{Json, parse}
+use std.text.Parse
+
+pub struct Diagnostic:
+    pub code: string
+    pub file: string = ""
+    pub line: string
+    pub position: f64
+
+pub fn describe(found: List[Diagnostic]) -> string:
+    if found.is_empty():
+        return "none"
+    [for item in found => "${item.code}@${(if item.file.is_empty(): "" else: "${item.file}:")}${item.line}"].join(
+        " ",
+    )
+
+fn value_text(value: Json?) -> string:
+    match value:
+        .None => "undefined"
+        .Some(.Null) => "null"
+        .Some(.Bool(value)) => "$value"
+        .Some(.Text(value)) => value
+        .Some(.Number(value)) => number_label(value.as_f64().unwrap_or(0.0 / 0.0))
+        .Some(.Object(_fields)) => "[object Object]"
+        .Some(.Array(items)) =>
+            # A worklist keeps nested array string coercion off the native stack.
+            let mut todo = [Json.Array(items)]
+            let mut parts: List[string] = []
+            while !todo.is_empty():
+                let .Some(next) = todo.pop() else:
+                    break
+                match next:
+                    .Array(children) =>
+                        for at in 0..children.len():
+                            if at > 0:
+                                todo.push(.Text(","))
+                            todo.push(children[children.len() - at - 1])
+                    .Null => pass
+                    .Bool(value) => parts.push("$value")
+                    .Text(value) => parts.push(value)
+                    .Number(value) => parts.push(number_label(value.as_f64().unwrap_or(0.0 / 0.0)))
+                    .Object(_fields) => parts.push("[object Object]")
+            parts.join("")
+
+fn value_number(value: Json?) -> f64:
+    match value:
+        .Some(.Null) => 0.0
+        .Some(.Bool(value)) =>
+            if value: 1.0 else: 0.0
+        .Some(.Number(value)) => value.as_f64().unwrap_or(0.0 / 0.0)
+        _ =>
+            text := value_text(value).trim()
+            if text.is_empty(): 0.0 else: f64::parse(text).unwrap_or(0.0 / 0.0)
+
+fn truthy(value: Json?) -> bool:
+    match value:
+        .None => false
+        .Some(.Null) => false
+        .Some(.Bool(value)) => value
+        .Some(.Text(value)) => !value.is_empty()
+        .Some(.Number(value)) =>
+            value.as_f64().map(fn(number): number != 0.0 && !number.is_nan()).unwrap_or(false)
+        _ => true
+
+pub fn diagnostics(text: string) -> Result[List[Diagnostic], ToolError]:
+    engine := Engine::new()?
+    let mut found: List[Diagnostic] = []
+    for line in text.split("\n"):
+        trimmed := engine.trim(line)
+        if !trimmed.starts_with("{"):
+            continue
+        let .Ok(value) = parse(trimmed) else:
+            continue
+        if value.get("kind").and_then(fn(kind): kind.as_text()).unwrap_or("") != "diagnostic":
+            continue
+        file := value.get("file")
+        found.push(
+            Diagnostic {
+                code: value_text(value.get("code")),
+                file: if truthy(file): value_text(file) else: "",
+                line: value_text(value.get("line")),
+                position: value_number(value.get("line")),
+            }
+        )
+    .Ok(found)
+
+pub fn clean(found: List[Diagnostic]) -> string?:
+    if found.is_empty(): .None else: .Some("expected a clean check, got ${describe(found)}")
+
+pub fn mistake_problem(mistake: &Mistake, found: List[Diagnostic]) -> string?:
+    let mut allowed: Map[string, bool] = {}
+    let mut names: List[string] = []
+    for code in [mistake.code, mistake.cascade...]:
+        if !allowed.contains_key(code):
+            names.push(code)
+            allowed[code] = true
+    if !found.any(fn(item): item.code == mistake.code):
+        return .Some("expected ${mistake.code}, got ${describe(found)}")
+    other := [for item in found if !allowed.contains_key(item.code) => item]
+    if !other.is_empty():
+        return .Some("expected ${names.join(", ")} only, also got ${describe(other)}")
+    .None
+
+pub fn marker_problem(text: string, found: List[Diagnostic]) -> Result[string?, ToolError]:
+    mark := pattern("# (?:diagnostic|warning): ([a-z0-9-]+)[${space()}]*\$")?
+    let mut marks: Map[usize, string] = {}
+    let mut ordered: List[(usize, string)] = []
+    let line_number = 0
+    for line in text.split("\n"):
+        line_number += 1
+        if (matched := mark.captures(line)).is_some():
+            code := group(matched.expect("marker"), 1)
+            marks[line_number] = code
+            ordered.push((line_number, code))
+    let mut seen: Map[usize, bool] = {}
+    let mut stray: List[Diagnostic] = []
+    # cost: one marker pass and one report pass; hash lookup replaces repeated
+    # `some` scans while preserving marker and diagnostic report order.
+    for item in found:
+        number := item.position
+        if (
+            number.is_finite()
+            && number >= 0.0
+            && number < f64(line_number + 1)
+            && number == number.floor()
+        ):
+            at := usize(number)
+            seen[at] = true
+            if marks.get(at).map(fn(code): code == item.code).unwrap_or(false):
+                continue
+        stray.push(item)
+    if !stray.is_empty():
+        return .Ok(.Some("unmarked or wrong diagnostics: ${describe(stray)}"))
+    missing := [for (line, code) in ordered if !seen.contains_key(line) => "$code@$line"]
+    .Ok(if missing.is_empty(): .None else: .Some("marked lines not reported: ${missing.join(" ")}"))
+
+tests:
+    use pkg.metrics_corpus.Parser
+
+    it("metrics diagnostics: ignores non-diagnostics and preserves file and line display"):
+        found := diagnostics(
+            "noise\n{}\n[{}]\n{bad\n{\"kind\":\"summary\"}\n{\"kind\":\"diagnostic\",\"code\":\"a\",\"line\":6}\n{\"kind\":\"diagnostic\",\"code\":\"b\",\"line\":\"9\",\"file\":\"case.hd\"}\n",
+        )
+            .expect("records")
+        assert_equal(describe(found), "a@6 b@case.hd:9")
+        assert_equal(clean([]), .None)
+        assert_equal(clean(found), .Some("expected a clean check, got a@6 b@case.hd:9"))
+
+    it("metrics diagnostics: cascade rules and marker coverage match the old guard"):
+        parser := Parser::new().expect("parser")
+        mistake := parser.parse(
+            "p",
+            "p.hd",
+            "# mistake: m\n# log: l\n# expect: a\n# cascade: b, c\n\nx # diagnostic: a\n",
+        )
+            .expect("mistake")
+        a := Diagnostic { code: "a", line: "6", position: 6.0 }
+        b := Diagnostic { code: "b", line: "9", position: 9.0 }
+        d := Diagnostic { code: "d", line: "6", position: 6.0 }
+        assert_equal(mistake_problem(&mistake, [a, b]), .None)
+        assert_equal(mistake_problem(&mistake, [b]), .Some("expected a, got b@9"))
+        assert_equal(
+            mistake_problem(&mistake, [a, d]),
+            .Some("expected a, b, c only, also got d@6"),
+        )
+        text := "f # diagnostic: unknown-name\ng # diagnostic: syntax-error\nh\n"
+        unknown := Diagnostic { code: "unknown-name", line: "1", position: 1.0 }
+        syntax := Diagnostic { code: "syntax-error", line: "2", position: 2.0 }
+        assert_equal(marker_problem(text, [unknown, syntax]).expect("markers"), .None)
+        assert_equal(
+            marker_problem(text, [syntax]).expect("markers"),
+            .Some("marked lines not reported: unknown-name@1"),
+        )
+        stray := Diagnostic { code: "syntax-error", line: "3", position: 3.0 }
+        assert_equal(
+            marker_problem(text, [unknown, syntax, stray]).expect("markers"),
+            .Some("unmarked or wrong diagnostics: syntax-error@3"),
+        )
+        assert_equal(
+            marker_problem("f # diagnostic: unknown-name\n", []).expect("markers"),
+            .Some("marked lines not reported: unknown-name@1"),
+        )
+        assert_equal(
+            marker_problem(text, []).expect("markers"),
+            .Some("marked lines not reported: unknown-name@1 syntax-error@2"),
+        )

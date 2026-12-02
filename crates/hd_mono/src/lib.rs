@@ -700,12 +700,16 @@ pub fn reveal(pool: &InternPool, env: &dyn ProgramEnv, t: Ty) -> Option<Ty> {
 }
 
 /// Substitute parameters without opening another hidden-result equation.
+/// A trait member's `Self::Out` names the trait's own arguments
+/// implicitly; they are filled in from the instance's, as the checker's
+/// member instantiation fills them (`with_assoc_args`), so its projection
+/// selects the impl of that instantiation, not the first impl at `Self`.
 fn substitute(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList, t: Ty) -> Ty {
     let item = env.generics_owner(item);
     let a = pool.list_items(args);
     let parent = env.parent(item);
     let n = parent.map_or(0, |p| p.1);
-    pool.subst(t, &|p: ParamRef| {
+    let t = pool.subst(t, &|p: ParamRef| {
         if p.owner == item {
             a.get(n + p.index as usize).copied()
         } else if parent.is_some_and(|(o, _)| o == p.owner) {
@@ -713,7 +717,15 @@ fn substitute(pool: &InternPool, env: &dyn ProgramEnv, item: DefId, args: TyList
         } else {
             None
         }
-    })
+    });
+    match parent {
+        Some((trait_, _)) if env.impl_head(trait_).is_none() => {
+            let arity = env.trait_arity(trait_);
+            let trait_args = a.get(1..=arity).unwrap_or_default();
+            hd_types::with_assoc_args(pool.types(), t, trait_, pool.list(trait_args))
+        }
+        _ => t,
+    }
 }
 
 /// Open the selected implementation's result while keeping checking head-only.
