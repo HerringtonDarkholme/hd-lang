@@ -1,0 +1,120 @@
+# test: a tuple assignment stores into every place form, nested and skipped
+# expect: test
+# Spec 05 Tuple Assignment: expr.assign.tuple.form, expr.assign.tuple.type,
+# expr.assign.tuple.element, expr.assign.tuple.order, expr.assign.tuple.each,
+# expr.assign.tuple.skip, expr.call.apply.place,
+# expr.index.trait.write-ref.
+use std.ops.{Apply, Update, Index, IndexSet}
+
+struct Point:
+    x: i32
+    name: string
+
+fn pair() -> (string, i32):
+    ("from a call", 7)
+
+fn put(target: &mut i32, other: &mut string) -> void:
+    (*target, *other) = (9, "through a reference")
+
+fn swap(xs: &mut List[string], i: usize, j: usize) -> void:
+    (xs[i], xs[j]) = (xs[j], xs[i])
+
+fn halves(total: i32) -> (i32, i32):
+    let low = 0
+    let high = 0
+    (low, (_, high)) = (total / 2, (total, total - total / 2))
+    (low, high)
+
+struct Cell:
+    value: i32
+
+impl Apply for Cell:
+    type Out = i32
+    fn apply(self) -> i32:
+        self.value
+
+impl Update[i32] for Cell:
+    fn update(&mut self, value: i32) -> void:
+        self.value = value
+
+struct Grid:
+    cells: List[string]
+
+impl Index[i32] for Grid:
+    type Out = string
+    fn index(&self, key: i32) -> &string:
+        &self.cells[usize(key)]
+
+impl IndexSet[i32, string] for Grid:
+    fn index_set(&mut self, key: i32, value: string) -> void:
+        self.cells[usize(key)] = value
+
+let total = 0
+let label = ""
+
+fn set_globals() -> void:
+    (total, label) = (3, "global")
+
+tests:
+    use std.testing.assert_equal
+
+    it("locals swap"):
+        let a = "first"
+        let b = "second"
+        (a, b) = (b, a)
+        assert_equal(a, "second")
+        assert_equal(b, "first")
+
+    it("fields take a tuple value's elements"):
+        let mut p = Point { x: 0, name: "" }
+        (p.name, p.x) = pair()
+        assert_equal(p.x, 7)
+        assert_equal(p.name, "from a call")
+
+    it("list elements swap"):
+        let mut xs = ["a", "b", "c"]
+        swap(&mut xs, 0, 2)
+        assert_equal(xs, ["c", "b", "a"])
+
+    it("map entries are inserted or replaced"):
+        let mut m: Map[string, i32] = { "old": 1 }
+        (m["old"], m["new"]) = (10, 20)
+        assert_equal(m, { "old": 10, "new": 20 })
+
+    it("places through a mutable reference"):
+        let mut n = 0
+        let mut s = ""
+        put(&mut n, &mut s)
+        assert_equal(n, 9)
+        assert_equal(s, "through a reference")
+
+    it("nested tuples and skipped elements"):
+        assert_equal(halves(7), (3, 4))
+        let a = ""
+        let b = 0
+        let value = ("x", ("skipped", 5))
+        (a, (_, b)) = value
+        assert_equal(a, "x")
+        assert_equal(b, 5)
+
+    it("a nested tuple place takes a tuple element whole"):
+        let mut whole = ("", (0, 0))
+        (whole._0, whole._1) = ("t", (1, 2))
+        assert_equal(whole, ("t", (1, 2)))
+
+    it("call places and `IndexSet` places"):
+        let mut c = Cell { value: 0 }
+        let mut g = Grid { cells: ["a", "b"] }
+        (c(), g[0], g[1]) = (5, g[1], g[0])
+        assert_equal(c.value, 5)
+        assert_equal(g.cells, ["b", "a"])
+
+    it("module bindings and a closure's captures"):
+        set_globals()
+        assert_equal(total, 3)
+        assert_equal(label, "global")
+        let count = 0
+        let mut bump = fn() -> void: (count, _) = (count + 1, "unused")
+        bump()
+        bump()
+        assert_equal(count, 2)

@@ -1,0 +1,41 @@
+# test: a tuple assignment evaluates its right side, then each place just before its store
+# expect: test
+# Spec 05 Tuple Assignment: expr.assign.tuple.order, expr.assign.tuple.each,
+# expr.assign.tuple.skip.
+struct Log:
+    text: string
+
+fn note(log: &mut Log, tag: string, value: i32) -> i32:
+    log.text = log.text + tag
+    value
+
+fn slot(log: &mut Log, tag: string, value: usize) -> usize:
+    log.text = log.text + tag
+    value
+
+tests:
+    use std.testing.assert_equal
+
+    it("right side first, then each place's index before its store"):
+        let mut log = Log { text: "" }
+        let mut xs = [0, 0, 0]
+        (xs[slot(&mut log, "i", 0)], _, xs[slot(&mut log, "j", 2)]) = (
+            note(&mut log, "a", 1),
+            note(&mut log, "b", 2),
+            note(&mut log, "c", 3),
+        )
+        assert_equal(log.text, "abcij", reason="right side, then places left to right")
+        assert_equal(xs, [1, 0, 3], reason="the skipped element stores nothing")
+
+    it("a later place sees an earlier store"):
+        let i: usize = 0
+        let mut xs = [0, 0, 0]
+        (i, xs[i]) = (1, 9)
+        assert_equal(i, 1)
+        assert_equal(xs, [0, 9, 0], reason="the index is read after `i` is stored")
+
+    it("a swap reads both values before either store"):
+        let mut xs = [1, 2]
+        let i: usize = 0
+        (xs[i], xs[i + 1]) = (xs[i + 1], xs[i])
+        assert_equal(xs, [2, 1])
