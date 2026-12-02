@@ -35,6 +35,9 @@
 //!   [`CodeCache`] drops, which publishes the store's sizes and runs its
 //!   bounded eviction under the cache's cap. An engine made while no store
 //!   is installed never uses one.
+//! - **hd's own modules whole.** A module hd built itself, the property
+//!   engine (`Goal::Engine`), is kept as one serialized image beside its
+//!   pack ([`compile_image`]), so a warm run translates none of it.
 
 use hd_base::SliceSort as _;
 use std::borrow::Cow;
@@ -54,6 +57,8 @@ const LAYOUT: u16 = 1;
 pub const MAX_IDLE: u8 = 8;
 /// The one section of a pack: its functions.
 const FUNCTIONS: u16 = 1;
+/// The one section of an image entry: a module wasmtime serialized whole.
+const IMAGE: u16 = 2;
 
 /// Where packs live: the compiled cache, or a test's memory.
 pub trait Packs: Send + Sync {
@@ -234,8 +239,8 @@ pub fn salt(engine: &wasmtime::Engine) -> Hash128 {
     feed.0.finish()
 }
 
-fn pack_key(salt: Hash128, wasm: &[u8]) -> Hash128 {
-    let mut h = StableHasher::new("clpack");
+fn pack_key(domain: &str, salt: Hash128, wasm: &[u8]) -> Hash128 {
+    let mut h = StableHasher::new(domain);
     h.hash(salt);
     h.u64(wasm.len() as u64);
     h.bytes(wasm);
@@ -275,7 +280,7 @@ pub fn compile_with_jobs(
     wasm: &[u8],
     jobs: usize,
 ) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
-    let key = pack_key(salt, wasm);
+    let key = pack_key("clpack", salt, wasm);
     let functions = packs
         .read(&key)
         .and_then(|bytes| decode(&bytes, key))
@@ -294,6 +299,56 @@ pub fn compile_with_jobs(
         packs.write(&key, &encode(key, salt, &session.functions));
     }
     (compiled, session.stats)
+}
+
+/// [`compile`] for a module hd built itself (the property engine,
+/// `Goal::Engine`): a warm run loads the whole module from its image, as
+/// wasmtime's own module cache does (`CodeBuilder::compile_cached`), and
+/// translates no function. A user's program never takes this path; its
+/// native form is a `.cwasm` (#2385).
+pub(crate) fn compile_image(
+    engine: &wasmtime::Engine,
+    salt: Option<Hash128>,
+    wasm: &[u8],
+    jobs: usize,
+) -> wasmtime::Result<wasmtime::Module> {
+    match (salt, installed()) {
+        (Some(salt), Some(packs)) => compile_image_with(&*packs, engine, salt, wasm, jobs).0,
+        _ => compile_module(engine, wasm, jobs),
+    }
+}
+
+/// [`compile_image`] over `packs`, with this compile's counts: none on a
+/// hit, which costs one hash of `wasm`, one read and a copy of the image
+/// into code memory. A miss compiles through the pack and stores the image.
+pub fn compile_image_with(
+    packs: &dyn Packs,
+    engine: &wasmtime::Engine,
+    salt: Hash128,
+    wasm: &[u8],
+    jobs: usize,
+) -> (wasmtime::Result<wasmtime::Module>, CodeCacheStats) {
+    let key = pack_key("image", salt, wasm);
+    let loaded = packs.read(&key).and_then(|bytes| {
+        let (header, sections) = decode_entry(&bytes).ok()?;
+        let [(section, image)] = sections[..] else {
+            return None;
+        };
+        (header.layout == LAYOUT && header.key == key && section.kind == IMAGE)
+            .then(|| crate::precompiled::load_image(engine, image))?
+    });
+    if let Some(module) = loaded {
+        return (Ok(module), CodeCacheStats::default());
+    }
+    let (compiled, stats) = compile_with_jobs(packs, engine, salt, wasm, jobs);
+    if let Ok(Ok(image)) = compiled.as_ref().map(wasmtime::Module::serialize) {
+        let sections = [(IMAGE, 1, &image[..])];
+        packs.write(
+            &key,
+            &encode_entry(EntryKind::Clpack, LAYOUT, key, salt, 0, &sections),
+        );
+    }
+    (compiled, stats)
 }
 
 /// One function's machine code, as Cranelift serialized it.

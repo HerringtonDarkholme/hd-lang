@@ -119,6 +119,16 @@ impl ModuleCache {
         Ok(compiled)
     }
 
+    /// The property engine's module, outside the map: a session compiles
+    /// it once (`code_cache::compile_image`).
+    pub(crate) fn compile_image(
+        &self,
+        engine: &wasmtime::Engine,
+        wasm: &[u8],
+    ) -> wasmtime::Result<wasmtime::Module> {
+        crate::code_cache::compile_image(engine, self.code, wasm, self.compilation_jobs)
+    }
+
     fn touch(order: &mut VecDeque<Arc<[u8]>>, wasm: &[u8]) {
         if let Some(position) = order.iter().position(|key| &key[..] == wasm) {
             let key = order.remove(position).expect("found position");

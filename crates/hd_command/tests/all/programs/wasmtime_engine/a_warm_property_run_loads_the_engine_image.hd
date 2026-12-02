@@ -1,0 +1,4 @@
+tests:
+    use std.testing.{assert, it_prop}
+
+    it_prop("a value equals itself", prop=fn!(value: i32): assert(value == value, reason="equal"))

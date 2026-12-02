@@ -250,7 +250,7 @@ fn native_test_results(
                     shrink_spares: 0,
                 },
             )?;
-            let module = pool.compile(hd_testkit::engine_wasm())?;
+            let module = pool.compile_image(hd_testkit::engine_wasm())?;
             pool.prepare(&module, TestHostKind::Unit)
         })
         .as_ref()

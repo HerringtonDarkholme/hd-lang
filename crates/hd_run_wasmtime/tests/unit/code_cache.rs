@@ -197,6 +197,43 @@ mod tests {
         assert_eq!(stats.compiled, cold.compiled);
     }
 
+    /// The property engine's module (`code_cache::compile_image`): a warm
+    /// compile loads the whole module and translates no function; a
+    /// damaged image is a miss that compiles again from the pack.
+    #[test]
+    fn a_warm_image_load_translates_no_function() {
+        use hd_run_wasmtime::internals::code_cache::compile_image_with;
+        let packs = MemoryStore::default();
+        let wasm = module(5);
+        let (cold_engine, salt) = engine(hd_run_wasmtime::EngineConfig::default());
+        let (cold, stats) = compile_image_with(&packs, &cold_engine, salt, &wasm, 1);
+        cold.expect("cold compile");
+        assert!(stats.compiled >= 5, "{stats:?}");
+        let written = packs.drain_new();
+        assert_eq!(written.len(), 2, "the pack and the image");
+        let (_, image) = *written
+            .iter()
+            .find(|(kind, key)| {
+                let bytes = packs.get(*kind, key).expect("entry");
+                decode(&bytes, *key).is_none()
+            })
+            .expect("the image entry");
+        let (warm_engine, _) = engine(hd_run_wasmtime::EngineConfig::default());
+        let (loaded, stats) = compile_image_with(&packs, &warm_engine, salt, &wasm, 1);
+        assert_eq!((stats.hits, stats.compiled), (0, 0), "nothing translated");
+        assert!(packs.drain_new().is_empty(), "a hit writes nothing");
+        assert_eq!(call(&warm_engine, &loaded.expect("image"), "f3"), 22);
+        let mut bytes = packs
+            .get(EntryKind::Clpack, &image)
+            .expect("image")
+            .to_vec();
+        *bytes.last_mut().expect("byte") ^= 1;
+        packs.put(EntryKind::Clpack, &image, &bytes);
+        let (again, stats) = compile_image_with(&packs, &warm_engine, salt, &wasm, 1);
+        assert!(stats.hits >= 5, "the pack serves the miss: {stats:?}");
+        assert_eq!(call(&warm_engine, &again.expect("compile"), "f1"), 8);
+    }
+
     #[test]
     fn a_function_no_compile_uses_ages_out_of_its_pack() {
         let function = |used, idle| Function {

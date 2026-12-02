@@ -1,5 +1,7 @@
 //! The native-image boundary authorized by #2385: hd loads an artifact
-//! the user selected or an artifact its build/install command produced.
+//! the user selected, an artifact its build/install command produced, or
+//! the image of a module hd built itself that it keeps in its compiled
+//! cache (`code_cache::compile_image`).
 
 use std::sync::Arc;
 
@@ -59,4 +61,17 @@ pub unsafe fn load(native: &Native) -> Result<(WasmtimeEngine, Module), String> 
         package,
     );
     Ok((engine, module))
+}
+
+/// The module `image` holds, or `None` when this engine cannot run it
+/// (another wasmtime, target or setting), which is a miss.
+pub(crate) fn load_image(engine: &wasmtime::Engine, image: &[u8]) -> Option<wasmtime::Module> {
+    let _trace = hd_base::trace::span("phase", || "wasmtime load image".into());
+    // SAFETY: `image` is `Module::serialize` output that hd wrote to a
+    // private entry of its compiled cache: owner-only, read only when the
+    // reader owns it alone, with its key in the header and a checksum over
+    // its bytes (`code_cache::Packs`), the rules its function packs of
+    // native code already follow. wasmtime checks that the image fits
+    // `engine` before it maps any code.
+    unsafe { wasmtime::Module::deserialize(engine, image) }.ok()
 }
