@@ -335,7 +335,13 @@ fn execute_property(
             failing.result.us = total;
             failing.result.stderr.insert_str(0, &note);
             let mut result = CaseRun::from_body(case.test, failing.result);
-            result.input = Some(failing.draws.shown.unwrap_or_default());
+            // A generator that trapped shows no input: its drawn prefix.
+            result.input = Some(failing.draws.shown.unwrap_or_else(|| {
+                let nodes: Vec<String> = (failing.draws.nodes.chunks_exact(2))
+                    .map(|node| crate::testing::files::node_text(node[0], node[1]))
+                    .collect();
+                format!("the generator trapped after drawing [{}]", nodes.join(", "))
+            }));
             emit(result);
             return Ok(());
         }

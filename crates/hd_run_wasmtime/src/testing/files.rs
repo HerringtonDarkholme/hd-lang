@@ -180,6 +180,15 @@ pub fn load_regression(
     Ok((vec![nodes], None))
 }
 
+/// One node as a regression file writes it: `i <integer>` or `f 0x<bits>`.
+pub(crate) fn node_text(tag: i64, bits: i64) -> String {
+    match tag {
+        1 => format!("i {}", bits.cast_unsigned()),
+        257 => format!("i {bits}"),
+        _ => format!("f 0x{:016x}", bits.cast_unsigned()),
+    }
+}
+
 /// Saves a failure's `nodes` (entry tag and value bits each) at `origin`.
 pub fn save_regression(path: &Path, origin: &str, nodes: &[i64]) -> Result<(), String> {
     use std::fmt::Write as _;
@@ -192,13 +201,7 @@ pub fn save_regression(path: &Path, origin: &str, nodes: &[i64]) -> Result<(), S
     std::fs::create_dir_all(parent).map_err(|e| file_error(parent, &e))?;
     let mut text = format!("{HEADER} {origin}\n");
     for node in nodes.chunks_exact(2) {
-        let bits = node[1];
-        match node[0] {
-            1 => writeln!(text, "i {}", bits.cast_unsigned()),
-            257 => writeln!(text, "i {bits}"),
-            _ => writeln!(text, "f 0x{:016x}", bits.cast_unsigned()),
-        }
-        .expect("write to string");
+        writeln!(text, "{}", node_text(node[0], node[1])).expect("write to string");
     }
     // Persistence is runner bookkeeping after guest execution, not a new
     // guest body under its expired deadline. Write a regular file and rename

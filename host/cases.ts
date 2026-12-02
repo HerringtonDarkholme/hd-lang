@@ -821,7 +821,9 @@ async function reportPropertyFailure({
     saveRegression(runner, p, failing);
   }
   const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
-  runner.emit(result(c, caseResult, { input: failing.run.shown ?? "" }));
+  // A generator that trapped shows no input: its drawn prefix.
+  const prefix = `the generator trapped after drawing [${nodeTexts(failing.run.nodes).join(", ")}]`;
+  runner.emit(result(c, caseResult, { input: failing.run.shown ?? prefix }));
 }
 
 function reportDiscardLimit(
@@ -878,17 +880,26 @@ function readRegression(text: string, shown: string): bigint[] | null {
 
 function writeRegression(origin: string, nodes: bigint[]): string {
   let text = `${HEADER} ${origin}\n`;
+  for (const node of nodeTexts(nodes)) {
+    text += `${node}\n`;
+  }
+  return text;
+}
+
+// Each node as a regression file writes it: `i <integer>` or `f 0x<bits>`.
+function nodeTexts(nodes: bigint[]): string[] {
+  const texts = [];
   for (let at = 0; at + 1 < nodes.length; at += 2) {
     const [tag, bits] = [nodes[at]!, nodes[at + 1]!];
     if (tag === 257n) {
-      text += `i ${bits}\n`;
+      texts.push(`i ${bits}`);
     } else if (tag === 1n) {
-      text += `i ${BigInt.asUintN(64, bits)}\n`;
+      texts.push(`i ${BigInt.asUintN(64, bits)}`);
     } else {
-      text += `f 0x${BigInt.asUintN(64, bits).toString(16).padStart(16, "0")}\n`;
+      texts.push(`f 0x${BigInt.asUintN(64, bits).toString(16).padStart(16, "0")}`);
     }
   }
-  return text;
+  return texts;
 }
 
 // Every record of a property carries the notice of an ignored regression

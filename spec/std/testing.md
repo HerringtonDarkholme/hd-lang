@@ -90,7 +90,7 @@ trait Arbitrary:
 26. r[std-testing.prop.replay-valid] Whether an exact replay read the nodes it was given is kept apart from its outcome. A replay that fails as it did before counts as reproducing the failure only when it was valid.
 27. r[std-testing.prop.reproduce] A failure found in a shared instance is replayed in a fresh one. When that replay fails at another origin, a second fresh replay decides. When it fails at the first replay's origin too, that failure is shrunk, and its report says where the case first failed. Otherwise the property fails as nondeterministic, with its input and seed, without shrinking or saving a regression.
 28. r[std-testing.prop.expect-panic] A property test with `expect_panic` passes when a case fails with a panic of that category. That failure is neither shrunk nor saved.
-29. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
+29. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`. When the generator trapped before it made an input, the runner prints the nodes it drew, as a regression file writes them.
 30. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
 31. r[std-testing.prop.discard] A case that `assume` discards, or that draws past its limit, does not count toward `cases`. The runner generates another case in its place.
 32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
