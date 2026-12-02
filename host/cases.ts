@@ -620,22 +620,55 @@ class Property {
     this.queue(engine.step({ tag: "Start", spec }));
   }
 
-  // Keeps the engine's answer: the case to run next, or null.
+  // Keeps the engine's answer when it names cases to run: one case, or a
+  // batch of generated cases and how many of them ran.
   queue(step: Dynamic): Dynamic {
-    this.queued = step.tag === "Run" ? step.request : null;
+    this.queued =
+      step.tag === "Run"
+        ? { one: step.request }
+        : step.tag === "Batch"
+          ? { first: step.request, count: step.count, at: 0 }
+          : null;
     return step;
   }
 
-  // The case the next `request` returns, or null when nothing is left.
+  // The case the next `request` returns, or null when nothing is left: a
+  // batch's `at`th case has its seed and size `at` more than the first's.
   next(): Dynamic {
     if (this.retry) {
       const plan = this.retry;
       this.retry = null;
       return plan;
     }
-    const plan = this.queued;
+    const planned = this.queued;
+    if (planned?.one) {
+      this.queued = null;
+      return planned.one;
+    }
+    return planned
+      ? {
+          ...planned.first,
+          seed: planned.first.seed + BigInt(planned.at),
+          size: planned.first.size + planned.at,
+        }
+      : null;
+  }
+
+  // What the engine hears after a planned case: its outcome, a batch's
+  // end, or null while a batch goes on.
+  after(outcome: string): Dynamic {
+    const planned = this.queued;
     this.queued = null;
-    return plan;
+    if (!planned?.first) {
+      return { tag: "Outcome", outcome: { tag: outcome } };
+    }
+    const passed = outcome === "Passed";
+    if (passed && planned.at + 1 < planned.count) {
+      this.queued = { ...planned, at: planned.at + 1 };
+      return null;
+    }
+    const stopped = passed ? null : { tag: outcome };
+    return { tag: "Batched", result: { passed: planned.at + (passed ? 1 : 0), stopped } };
   }
 }
 
@@ -948,9 +981,8 @@ async function runPropertyCases({
     }
     // The engine counts the outcome and answers the next case
     // (std-testing.prop.discard-limit, std-testing.runner.start-case).
-    const step = property.queue(
-      property.engine.step({ tag: "Outcome", outcome: { tag: OUTCOMES[caseOutcome] } }),
-    );
+    const input = property.after(OUTCOMES[caseOutcome]!);
+    const step = input === null ? { tag: "Batch" } : property.queue(property.engine.step(input));
     if (step.tag === "DiscardLimit") {
       runner.emit(
         result(c, {

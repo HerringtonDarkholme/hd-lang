@@ -168,6 +168,7 @@
       { "name": "Other", "fields": [] },
       { "name": "Stopped", "fields": [] }
     ] },
+    "BatchResult": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "passed", "type": "usize" }, { "name": "stopped", "type": "CaseOutcome?" }] },
     "BodyError": { "kind": "enum", "module": "lib/std/http.hd", "generics": [], "variants": [
       { "name": "Used", "fields": [] },
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
@@ -206,11 +207,13 @@
     "EngineInput": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
       { "name": "Start", "fields": [{ "name": "spec", "type": "PropertySpec" }] },
       { "name": "Outcome", "fields": [{ "name": "outcome", "type": "CaseOutcome" }] },
+      { "name": "Batched", "fields": [{ "name": "result", "type": "BatchResult" }] },
       { "name": "Shrink", "fields": [{ "name": "target", "type": "ShrinkTarget" }] },
       { "name": "Attempt", "fields": [{ "name": "outcome", "type": "AttemptOutcome" }] }
     ] },
     "EngineStep": { "kind": "enum", "module": "lib/std/testing/engine.hd", "generics": [], "variants": [
       { "name": "Run", "fields": [{ "name": "request", "type": "CaseRequest" }] },
+      { "name": "Batch", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "count", "type": "usize" }] },
       { "name": "Done", "fields": [] },
       { "name": "DiscardLimit", "fields": [{ "name": "discarded", "type": "u64" }, { "name": "cases", "type": "usize" }] },
       { "name": "Try", "fields": [{ "name": "attempt", "type": "ShrinkAttempt" }] },

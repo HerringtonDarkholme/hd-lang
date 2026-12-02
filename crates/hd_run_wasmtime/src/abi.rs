@@ -49,6 +49,26 @@ impl Wire for AttemptOutcome {
     }
 }
 
+/// `BatchResult` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchResult {
+    pub passed: usize,
+    pub stopped: Option<CaseOutcome>,
+}
+
+impl Wire for BatchResult {
+    fn enc(&self, e: &mut Enc) {
+        self.passed.enc(e);
+        self.stopped.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            passed: Wire::dec(d)?,
+            stopped: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `BodyError` of `lib/std/http.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyError {
@@ -355,6 +375,7 @@ impl Wire for Duration {
 pub enum EngineInput {
     Start { spec: PropertySpec },
     Outcome { outcome: CaseOutcome },
+    Batched { result: BatchResult },
     Shrink { target: ShrinkTarget },
     Attempt { outcome: AttemptOutcome },
 }
@@ -370,25 +391,32 @@ impl Wire for EngineInput {
                 e.leb(1);
                 outcome.enc(e);
             }
-            Self::Shrink { target } => {
+            Self::Batched { result } => {
                 e.leb(2);
+                result.enc(e);
+            }
+            Self::Shrink { target } => {
+                e.leb(3);
                 target.enc(e);
             }
             Self::Attempt { outcome } => {
-                e.leb(3);
+                e.leb(4);
                 outcome.enc(e);
             }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(4)? {
+        Ok(match d.tag(5)? {
             0 => Self::Start {
                 spec: Wire::dec(d)?,
             },
             1 => Self::Outcome {
                 outcome: Wire::dec(d)?,
             },
-            2 => Self::Shrink {
+            2 => Self::Batched {
+                result: Wire::dec(d)?,
+            },
+            3 => Self::Shrink {
                 target: Wire::dec(d)?,
             },
             _ => Self::Attempt {
@@ -402,6 +430,7 @@ impl Wire for EngineInput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineStep {
     Run { request: CaseRequest },
+    Batch { request: CaseRequest, count: usize },
     Done,
     DiscardLimit { discarded: u64, cases: usize },
     Try { attempt: ShrinkAttempt },
@@ -416,44 +445,53 @@ impl Wire for EngineStep {
                 e.leb(0);
                 request.enc(e);
             }
-            Self::Done => {
+            Self::Batch { request, count } => {
                 e.leb(1);
+                request.enc(e);
+                count.enc(e);
+            }
+            Self::Done => {
+                e.leb(2);
             }
             Self::DiscardLimit { discarded, cases } => {
-                e.leb(2);
+                e.leb(3);
                 discarded.enc(e);
                 cases.enc(e);
             }
             Self::Try { attempt } => {
-                e.leb(3);
+                e.leb(4);
                 attempt.enc(e);
             }
             Self::Validate { index, kept } => {
-                e.leb(4);
+                e.leb(5);
                 index.enc(e);
                 kept.enc(e);
             }
             Self::Shrunk { kept, stats } => {
-                e.leb(5);
+                e.leb(6);
                 kept.enc(e);
                 stats.enc(e);
             }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(6)? {
+        Ok(match d.tag(7)? {
             0 => Self::Run {
                 request: Wire::dec(d)?,
             },
-            1 => Self::Done,
-            2 => Self::DiscardLimit {
+            1 => Self::Batch {
+                request: Wire::dec(d)?,
+                count: Wire::dec(d)?,
+            },
+            2 => Self::Done,
+            3 => Self::DiscardLimit {
                 discarded: Wire::dec(d)?,
                 cases: Wire::dec(d)?,
             },
-            3 => Self::Try {
+            4 => Self::Try {
                 attempt: Wire::dec(d)?,
             },
-            4 => Self::Validate {
+            5 => Self::Validate {
                 index: Wire::dec(d)?,
                 kept: Wire::dec(d)?,
             },

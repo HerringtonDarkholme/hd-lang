@@ -436,26 +436,31 @@ fn execute_property(
             Outcome::InvalidReplay => CaseOutcome::InvalidReplay,
             Outcome::Failed => CaseOutcome::Failed,
         };
-        let step = state.lock().step(EngineInput::Outcome { outcome })?;
-        match step {
-            EngineStep::Run { request } => {
-                state.lock().property.as_mut().expect("property").queued = Some(request);
-            }
-            EngineStep::Done => break,
-            EngineStep::DiscardLimit { discarded, cases } => {
-                emit(CaseRun {
-                    test: case.test,
-                    status: 1,
-                    stderr: format!(
-                        "the property discarded {discarded} cases, more than 10 times its {cases} cases\n"
-                    ),
-                    us: total,
-                    ..CaseRun::default()
-                });
-                return Ok(());
-            }
-            EngineStep::Try { .. } | EngineStep::Validate { .. } | EngineStep::Shrunk { .. } => {
-                return Err("the property engine answered out of turn".into());
+        let input = state
+            .lock()
+            .property
+            .as_mut()
+            .expect("property")
+            .after(outcome);
+        if let Some(input) = input {
+            let step = state.lock().step(input)?;
+            let rest = state.lock().property.as_mut().expect("property").plan(step);
+            match rest {
+                None => {}
+                Some(EngineStep::Done) => break,
+                Some(EngineStep::DiscardLimit { discarded, cases }) => {
+                    emit(CaseRun {
+                        test: case.test,
+                        status: 1,
+                        stderr: format!(
+                            "the property discarded {discarded} cases, more than 10 times its {cases} cases\n"
+                        ),
+                        us: total,
+                        ..CaseRun::default()
+                    });
+                    return Ok(());
+                }
+                Some(_) => return Err("the property engine answered out of turn".into()),
             }
         }
         current = body(state, runner, 0, ordinal, reuse)?;

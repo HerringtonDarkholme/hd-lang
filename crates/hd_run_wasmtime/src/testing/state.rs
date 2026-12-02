@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use super::case::{Recorded, TestCase};
 use super::engine::PropertyEngine;
-use crate::abi::{CaseRequest, EngineInput, EngineStep, PropertySpec};
+use crate::abi::{BatchResult, CaseOutcome, CaseRequest, EngineInput, EngineStep, PropertySpec};
 use crate::testing::files::{Files, load_regression};
 
 /// The format version of a property case's draw buffer, which its header
@@ -32,17 +32,89 @@ pub(crate) struct BodyState {
     pub(crate) snapshots: Vec<Recorded>,
 }
 
-/// A property's host side: the case the engine answered last, and a case
-/// the host runs ahead of it, a replay or a shrink attempt.
+/// A property's host side: what the engine planned last, and a case the
+/// host runs ahead of it, a replay or a shrink attempt.
 pub(crate) struct Property {
-    pub(crate) queued: Option<CaseRequest>,
+    planned: Option<Planned>,
     pending: Option<CaseRequest>,
+}
+
+/// One case, or a batch of generated cases and how many of them ran.
+enum Planned {
+    One(CaseRequest),
+    Batch {
+        first: CaseRequest,
+        count: usize,
+        at: usize,
+    },
 }
 
 impl Property {
     /// Runs `request` next, ahead of the engine's plan.
     pub(crate) fn retry(&mut self, request: CaseRequest) {
         self.pending = Some(request);
+    }
+
+    /// Keeps the engine's answer when it names cases to run; else returns it.
+    pub(crate) fn plan(&mut self, step: EngineStep) -> Option<EngineStep> {
+        self.planned = match step {
+            EngineStep::Run { request } => Some(Planned::One(request)),
+            EngineStep::Batch { request, count } => Some(Planned::Batch {
+                first: request,
+                count,
+                at: 0,
+            }),
+            other => return Some(other),
+        };
+        None
+    }
+
+    /// The case to run next: a batch's `at`th case has its seed and size
+    /// `at` more than the first's.
+    fn next(&mut self) -> Option<CaseRequest> {
+        if let Some(request) = self.pending.take() {
+            return Some(request);
+        }
+        match self.planned.as_ref()? {
+            Planned::One(_) => match self.planned.take() {
+                Some(Planned::One(request)) => Some(request),
+                _ => None,
+            },
+            Planned::Batch { first, at, .. } => Some(CaseRequest {
+                seed: first
+                    .seed
+                    .wrapping_add(i64::try_from(*at).unwrap_or(i64::MAX)),
+                size: first
+                    .size
+                    .saturating_add(i32::try_from(*at).unwrap_or(i32::MAX)),
+                ..first.clone()
+            }),
+        }
+    }
+
+    /// What the engine hears after a planned case: its outcome, a batch's
+    /// end, or nothing while a batch goes on.
+    pub(crate) fn after(&mut self, outcome: CaseOutcome) -> Option<EngineInput> {
+        match self.planned.take() {
+            Some(Planned::Batch { first, count, at }) => {
+                let passed = outcome == CaseOutcome::Passed;
+                if passed && at + 1 < count {
+                    self.planned = Some(Planned::Batch {
+                        first,
+                        count,
+                        at: at + 1,
+                    });
+                    return None;
+                }
+                Some(EngineInput::Batched {
+                    result: BatchResult {
+                        passed: at + usize::from(passed),
+                        stopped: (!passed).then_some(outcome),
+                    },
+                })
+            }
+            _ => Some(EngineInput::Outcome { outcome }),
+        }
     }
 }
 
@@ -177,13 +249,13 @@ impl State {
     ) -> Result<Option<CaseRequest>, String> {
         let mut state = self.lock();
         let request = if let Some(property) = state.property.as_mut() {
-            property.pending.take().or_else(|| property.queued.take())
+            property.next()
         } else {
             let (saved, notice) =
                 load_regression(state.case.regression.as_deref(), state.files.deadline)?;
             state.notice = notice;
             state.property = Some(Property {
-                queued: None,
+                planned: None,
                 pending: None,
             });
             let spec = PropertySpec {
@@ -194,9 +266,11 @@ impl State {
                 saved: saved.into_iter().next(),
                 expect_panic: state.case.expect_panic.clone(),
             };
-            match state.step(EngineInput::Start { spec })? {
-                EngineStep::Run { request } => Some(request),
-                _ => None,
+            let step = state.step(EngineInput::Start { spec })?;
+            let property = state.property.as_mut().expect("property");
+            match property.plan(step) {
+                None => property.next(),
+                Some(_) => None,
             }
         };
         state.ended = request.is_none();

@@ -85,11 +85,19 @@ pub struct ShrinkStats:
     ## Whether the reported failure is saved as the property's regression file.
     pub save: bool
 
+## How a batch of generated cases ended: the cases that passed, and the outcome of the one that stopped it, `.None` when every case passed.
+## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
+pub struct BatchResult:
+    pub passed: usize
+    pub stopped: CaseOutcome?
+
 ## One input of a step.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
 pub enum EngineInput:
     Start(spec: PropertySpec)
     Outcome(outcome: CaseOutcome)
+    ## How the batch the last answer named ended.
+    Batched(result: BatchResult)
     ## Shrink a failure.
     Shrink(target: ShrinkTarget)
     ## The outcome of the shrink attempt the last answer named.
@@ -100,6 +108,8 @@ pub enum EngineInput:
 pub enum EngineStep:
     ## Run `request`.
     Run(request: CaseRequest)
+    ## Run up to `count` generated cases: the `i`th is `request` with its seed and its size `i` more, and the first that does not pass stops the batch.
+    Batch(request: CaseRequest, count: usize)
     ## Every case ran and none failed.
     Done
     ## More cases were discarded than 10 times `cases` (`std-testing.prop.discard-limit`).
@@ -127,8 +137,6 @@ struct Plan:
     discarded: u64
     saved: List[i64]?
     expect_panic: string?
-    # Whether the last case was a generated one.
-    fresh: bool
 
 let mut plan: *mut Plan? = .None
 
@@ -344,7 +352,6 @@ fn advance(input: EngineInput) -> EngineStep:
                 discarded: 0,
                 saved: spec.saved,
                 expect_panic: spec.expect_panic,
-                fresh: false,
             })
             plan = .Some(p)
             next(p)
@@ -391,15 +398,27 @@ fn advance(input: EngineInput) -> EngineStep:
             p := match plan:
                 .Some(p) => p
                 .None => panic("std.testing.engine: an outcome before its property started")
-            match outcome:
-                .Discarded => return discard(p)
-                .DrawLimitExceeded => return discard(p)
-                .Passed =>
-                    if p.fresh:
-                        p.passed = p.passed + 1
-                        p.size = p.size + 1
-                _ => pass
-            next(p)
+            after(p, outcome)
+        .Batched(result) =>
+            p := match plan:
+                .Some(p) => p
+                .None => panic("std.testing.engine: a batch before its property started")
+            # Each case of the batch took a seed; each that passed, a size.
+            p.passed = p.passed + result.passed
+            p.size = p.size + i32(result.passed)
+            p.seed = p.seed + i64(result.passed)
+            match result.stopped:
+                .Some(outcome) =>
+                    p.seed = p.seed + 1
+                    after(p, outcome)
+                .None => next(p)
+
+# The plan after a case that ran alone, or stopped a batch.
+fn after(p: *mut Plan, outcome: CaseOutcome) -> EngineStep:
+    match outcome:
+        .Discarded => discard(p)
+        .DrawLimitExceeded => discard(p)
+        _ => next(p)
 
 # A discarded case, or one that drew past the limit, counts against the
 # property's discard limit (`std-testing.prop.discard-limit`).
@@ -409,10 +428,11 @@ fn discard(p: *mut Plan) -> EngineStep:
         return .DiscardLimit(p.discarded, p.cases)
     next(p)
 
-# The next case of the plan, or its end.
+# The next case of the plan, or its end. The generated cases go out as one
+# batch, so a passing case costs no crossing of its own: the host runs them
+# from consecutive seeds and sizes until one does not pass.
 fn next(p: *mut Plan) -> EngineStep:
     seed := p.seed
-    p.fresh = false
     if p.example < p.examples:
         p.seed = seed + 1
         p.example = p.example + 1
@@ -424,9 +444,7 @@ fn next(p: *mut Plan) -> EngineStep:
             return .Run(CaseRequest { example: .None, seed: seed, size: p.size, replay: nodes, mode: 2 })
         .None => pass
     if p.passed < p.cases:
-        p.seed = seed + 1
-        p.fresh = true
-        return .Run(CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 })
+        return .Batch(CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 }, p.cases - p.passed)
     .Done
 
 tests:
@@ -440,6 +458,7 @@ tests:
                     .Some(at) => "$at"
                     .None => "-"
                 "example $example seed ${r.seed} size ${r.size} mode ${r.mode} replay ${r.replay.len()}"
+            .Batch(r, count) => "batch $count seed ${r.seed} size ${r.size}"
             .Done => "done"
             .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
             .Try(a) => "try ${a.request.replay.len()}${(if a.fresh: " fresh" else: "")}"
@@ -456,21 +475,21 @@ tests:
         spec := PropertySpec { cases: 2, shrink: 10, examples: 1, seed: 20, saved: .Some([1, 8]), expect_panic: .None }
         assert_equal(shape(advance(.Start(spec))), "example 0 seed 20 size 0 mode 0 replay 0")
         assert_equal(outcome(.Passed), "example - seed 21 size 0 mode 2 replay 2")
-        assert_equal(outcome(.Passed), "example - seed 22 size 0 mode 0 replay 0")
+        assert_equal(outcome(.Passed), "batch 2 seed 22 size 0")
         # A discarded generated case takes a seed but no size.
-        assert_equal(outcome(.Discarded), "example - seed 23 size 0 mode 0 replay 0")
-        assert_equal(outcome(.Passed), "example - seed 24 size 1 mode 0 replay 0")
-        assert_equal(outcome(.Passed), "done")
+        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))), "batch 2 seed 23 size 0")
+        assert_equal(shape(advance(.Batched(BatchResult { passed: 1, stopped: .Some(.Discarded) }))), "batch 1 seed 25 size 1")
+        assert_equal(shape(advance(.Batched(BatchResult { passed: 1, stopped: .None }))), "done")
 
     # r-std-testing.prop.discard-limit: past 10 times `cases` discards, and
     # a draw past the limit counts as one.
     it("ends a property past its discard limit"):
         spec := PropertySpec { cases: 1, shrink: 0, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        assert_equal(shape(advance(.Start(spec))), "example - seed 0 size 0 mode 0 replay 0")
+        assert_equal(shape(advance(.Start(spec))), "batch 1 seed 0 size 0")
         for _ in 0..9:
-            _ := advance(.Outcome(.Discarded))
-        assert_equal(outcome(.DrawLimitExceeded), "example - seed 10 size 0 mode 0 replay 0")
-        assert_equal(outcome(.Discarded), "discarded 11 of 1")
+            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))
+        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.DrawLimitExceeded) }))), "batch 1 seed 10 size 0")
+        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))), "discarded 11 of 1")
 
     # A property with nothing to run ends at its start.
     it("ends a property with no cases at once"):

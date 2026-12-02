@@ -27,6 +27,17 @@ export const AttemptOutcome = variants({
   Other: {},
   Stopped: {},
 });
+export const CaseOutcome = variants({
+  Passed: {},
+  Discarded: {},
+  DrawLimitExceeded: {},
+  InvalidReplay: {},
+  Failed: {},
+});
+export const BatchResult = data({
+  passed: unsigned,
+  stopped: option(CaseOutcome),
+});
 export const JsonError = variants({
   UnexpectedEnd: { position: unsigned },
   UnexpectedCharacter: { position: unsigned },
@@ -49,13 +60,6 @@ export const BodyError = variants({
   Used: {},
   Json: { error: JsonError },
   Form: { error: FormError },
-});
-export const CaseOutcome = variants({
-  Passed: {},
-  Discarded: {},
-  DrawLimitExceeded: {},
-  InvalidReplay: {},
-  Failed: {},
 });
 export const CaseRequest = data({
   example: option(unsigned),
@@ -127,6 +131,7 @@ export const ShrinkTarget = data({
 export const EngineInput = variants({
   Start: { spec: PropertySpec },
   Outcome: { outcome: CaseOutcome },
+  Batched: { result: BatchResult },
   Shrink: { target: ShrinkTarget },
   Attempt: { outcome: AttemptOutcome },
 });
@@ -146,6 +151,7 @@ export const ShrinkStats = data({
 });
 export const EngineStep = variants({
   Run: { request: CaseRequest },
+  Batch: { request: CaseRequest, count: unsigned },
   Done: {},
   DiscardLimit: { discarded: unsigned64, cases: unsigned },
   Try: { attempt: ShrinkAttempt },
