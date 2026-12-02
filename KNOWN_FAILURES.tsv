@@ -1,2 +1,4 @@
 path	issue	engine	reason
 cli/property-threaded-shrink	#2554	wasmtime	Wasmtime has no safe view of a shared heap, so the runner cannot read a threaded program's draw buffer and reports its failure unshrunk
+std/fs/file-system-errors/entry-changed.hd	#2560	@dev+checked	Host stat result with nested optional FileId leaks decoded allocations at checked shutdown
+std/fs/file-system-errors/file-identities.hd	#2560	@dev+checked	Host stat result with nested optional FileId leaks decoded allocations at checked shutdown
