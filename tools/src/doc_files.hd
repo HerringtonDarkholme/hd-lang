@@ -1,4 +1,4 @@
-use std.fs.{EntryKind, FsRead, list_dir, read_text}
+use std.fs.{EntryKind, FsRead, list_dir, read_text, stat}
 use std.path.Path
 use std.host.{Env, env}
 use std.process.{Command, Process}
@@ -17,7 +17,11 @@ pub enum ToolError:
     Host(message: string)
 
 ## List regular files with an iterative directory worklist and optional excluded subtrees.
-pub fn files!(root: Path, excluded: List[string] = []) -> Result[List[Path], ToolError] $ FsRead:
+pub fn files!(
+    root: Path,
+    excluded: List[string] = [],
+    follow_symlinks: bool = false,
+) -> Result[List[Path], ToolError] $ FsRead:
     let mut todo = [root]
     let mut found: List[Path] = []
     # cost: one listing per directory, one visit per entry; exclusions are a
@@ -25,7 +29,13 @@ pub fn files!(root: Path, excluded: List[string] = []) -> Result[List[Path], Too
     while !todo.is_empty():
         let .Some(directory) = todo.pop() else:
             break
-        for entry in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+        for listed in list_dir!(directory).map_err(fn(error): ToolError.Host("$error"))?:
+            entry := if follow_symlinks && listed.kind == .Symlink:
+                stat!(listed.path)
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                    .ok_or(ToolError.Host("missing symlink target: ${listed.path}"))?
+            else:
+                listed
             if entry.kind == .Directory:
                 relative := string(entry.path.strip_prefix(root).unwrap_or(entry.path))
                 if !excluded.contains(&relative):

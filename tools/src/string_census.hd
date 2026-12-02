@@ -1,0 +1,282 @@
+use pkg.doc_files.{ToolError, files}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.{StringBuilder, r}
+
+struct Literal:
+    text: string
+    triple: bool
+
+pub struct Census:
+    files: usize = 0
+    lengths: List[usize] = []
+    dynamic: usize = 0
+    multiline: usize = 0
+
+impl Census:
+    pub fn report(&self) -> string:
+        out := StringBuilder::new()
+        out.push("files\t${self.files}\nfixed\t${self.lengths.len()}\n")
+        out.push("interpolated\t${self.dynamic}\nmultiline\t${self.multiline}\n")
+        for limit in [6, 8, 10, 12]:
+            count := self.lengths.filter(fn(length): length <= limit).len()
+            percent := 100.0 * f64(count) / f64(self.lengths.len())
+            out.push("<=${limit}\t${count}\t${percent.to_fixed(1)}%\n")
+        out.build()
+
+fn delimiter(source: string, at: usize, width: usize) -> bool:
+    if width > source.len() - at:
+        return false
+    for offset in 0..width:
+        if source[at + offset] != 34:
+            return false
+    true
+
+fn literals(source: string) -> List[Literal]:
+    let mut found: List[Literal] = []
+    let at = 0
+    # cost: each source byte is visited once by the outer/inner cursor.
+    while at < source.len():
+        if source[at] == 35:
+            while at < source.len() && source[at] != 10:
+                at += 1
+            continue
+        if source[at] != 34:
+            at += 1
+            continue
+        triple := delimiter(source, at, 3)
+        width := if triple: 3 else: 1
+        start := at + width
+        at = start
+        let escaped = false
+        while at < source.len():
+            if !escaped && delimiter(source, at, width):
+                break
+            escaped = !escaped && source[at] == 92
+            if escaped:
+                at += 1
+                continue
+            escaped = false
+            at += 1
+        found.push(Literal { text: source.slice(start, at), triple: triple })
+        at = if at < source.len(): at + width else: source.len()
+    found
+
+fn interpolated(text: string, letter: &Regex) -> bool:
+    let at = 0
+    while at < text.len():
+        if text[at] == 92:
+            at += 1
+        else if text[at] == 36 && at + 1 < text.len():
+            if text[at + 1] == 123:
+                return true
+            # The reference examines one UTF-16 code unit: an astral letter's
+            # leading surrogate does not match its Unicode-letter expression.
+            next := text[at + 1]
+            if next < 240:
+                width := if next < 128: 1 else if next < 224: 2 else: 3
+                if letter.is_match(text.slice(at + 1, at + 1 + width)):
+                    return true
+        at += 1
+    false
+
+fn utf8_width(point: u32) -> usize:
+    if point < 0x80: 1 else if point < 0x800: 2 else if point < 0x10000: 3 else: 4
+
+# Preserve Number.parseInt(..., 16), including prefix parsing in raw strings.
+# ECMAScript trims Unicode White_Space except U+0085, and also trims U+FEFF.
+fn escaped_code_point(text: string) -> Result[u32, ToolError]:
+    let at = 0
+    for character in text.chars():
+        point := character.to_u32()
+        if point != 0xfeff && !(character.is_whitespace() && point != 0x85):
+            break
+        at += utf8_width(point)
+    let negative = false
+    if at < text.len() && (text[at] == 43 || text[at] == 45):
+        negative = text[at] == 45
+        at += 1
+    if text.len() - at >= 2 && text[at] == 48 && (text[at + 1] == 120 || text[at + 1] == 88):
+        at += 2
+    start := at
+    let value = 0u32
+    while at < text.len():
+        byte := text[at]
+        digit := if byte >= 48 && byte <= 57:
+            u32(byte - 48)
+        else if byte >= 65 && byte <= 70:
+            u32(byte - 55)
+        else if byte >= 97 && byte <= 102:
+            u32(byte - 87)
+        else:
+            break
+        # value is at most 0x10ffff before multiplication, so u32 cannot overflow.
+        value = value * 16 + digit
+        if value > 0x10ffff:
+            return .Err(.Host("Unicode escape is outside the code point range"))
+        at += 1
+    if at == start || (negative && value != 0):
+        return .Err(.Host("Unicode escape is not a code point"))
+    .Ok(value)
+
+fn cooked_bytes(text: string) -> Result[usize, ToolError]:
+    let total = 0
+    let high_surrogate = false
+    let at = 0
+    while at < text.len():
+        if text[at] != 92:
+            total += 1
+            high_surrogate = false
+            at += 1
+            continue
+        at += 1
+        if at == text.len():
+            break
+        if text[at] == 117 && at + 1 < text.len() && text[at + 1] == 123:
+            start := at + 2
+            let end = start
+            while end < text.len() && text[end] != 125:
+                end += 1
+            if end == text.len():
+                return .Err(.Host("unterminated Unicode escape in string literal"))
+            code := escaped_code_point(text.slice(start, end))?
+            if high_surrogate && code >= 0xdc00 && code <= 0xdfff:
+                # The preceding high surrogate already contributed three bytes;
+                # the pair encodes as four bytes, rather than two replacements.
+                total += 1
+            else:
+                total += utf8_width(code)
+            high_surrogate = code >= 0xd800 && code <= 0xdbff
+            at = end
+        else:
+            # The simple escapes and an escaped ASCII byte each emit one byte;
+            # an escaped non-ASCII character's remaining UTF-8 bytes follow it.
+            total += 1
+            high_surrogate = false
+        at += 1
+    .Ok(total)
+
+fn scan(counts: &mut Census, source: string, letter: &Regex) -> Result[void, ToolError]:
+    counts.files += 1
+    for literal in literals(source):
+        if literal.triple:
+            counts.multiline += 1
+        else if interpolated(literal.text, letter):
+            counts.dynamic += 1
+        else:
+            counts.lengths.push(cooked_bytes(literal.text)?)
+    .Ok(())
+
+fn roots() -> List[string]:
+    [
+        "bench/study",
+        "bench/runtime/progs",
+        "bench/micro",
+        "bench/math",
+        "bench/records",
+        "bench/tokenizer",
+        "bench/traits",
+        "examples",
+        "website/playground/examples",
+    ]
+
+## Count the same fixed source corpus and literal forms as the TS census.
+pub fn census!(root: Path) -> Result[Census, ToolError] $ FsRead:
+    letter := Regex::new(r"^[_\p{L}]").map_err(fn(error): ToolError.Host("$error"))?
+    let mut paths: List[string] = []
+    for directory in roots():
+        for path in files!(root.join(directory), follow_symlinks=true)?:
+            if string(path).ends_with(".hd"):
+                paths.push(string(path))
+    let mut result = Census {}
+    # cost: one read/scan per source, O(bytes + paths log paths), as the reference.
+    for path in paths.sorted():
+        source := read_text!(Path(path)).map_err(fn(error): ToolError.Host("$error"))?
+        if path.contains("/bench/micro/") && source.starts_with("# @dump:"):
+            continue
+        scan(&mut result, source, &letter)?
+    .Ok(result)
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, symlink, write_text}
+
+    it(
+        "string census: keeps comments, escaped delimiters and triple strings in distinct categories",
+    ):
+        source := "\"one\" # \"ignored\"\n\"two\\n\" \"a\\\"b\" \"\"\"many\nlines\"\"\""
+        found := literals(source)
+        assert_equal(found.len(), 4)
+        assert_equal(found[0].text, "one")
+        assert_equal(found[1].text, r"two\n")
+        assert_equal(found[2].text, r"a\"b")
+        assert(found[3].triple)
+        assert_equal(found[3].text, "many\nlines")
+        assert_equal(literals("\"open")[0].text, "open")
+        assert_equal(literals("\"\"\"open")[0].text, "open")
+
+    it("string census: counts cooked UTF-8 bytes and each supported escape width"):
+        assert_equal(cooked_bytes("é😀").expect("UTF-8"), 6)
+        assert_equal(cooked_bytes(r"\n\r\t\0\\\"\q").expect("escapes"), 7)
+        assert_equal(cooked_bytes(r"\u{41}\u{e9}\u{4e2d}\u{1f600}").expect("Unicode"), 10)
+        assert_equal(cooked_bytes(r"\u{d800}").expect("reference surrogate byte length"), 3)
+        assert_equal(cooked_bytes(r"\é").expect("escaped non-ASCII"), 2)
+        assert(cooked_bytes(r"\u{110000}").is_err())
+
+    it("string census: matches the reference interpolation test including its UTF-16 boundary"):
+        letter := Regex::new(r"^[_\p{L}]").expect("constant pattern")
+        for text in ["\$name", "\$_name", "\$é", "\${value}"]:
+            assert(interpolated(text, &letter))
+        for text in [r"\$name", "\$1", "\$", "\$𐐀"]:
+            assert(!interpolated(text, &letter))
+
+    it(
+        "string census: reuses the worklist and follows file and directory symlinks only when requested",
+    ):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            root := Path("repo")
+            for directory in roots():
+                assert(create_dir_all!(root.join(directory)).is_ok())
+            assert(write_text!(root.join("bench/study/one.hd"), "\"abc\"\n").is_ok())
+            assert(symlink!(Path("../bench/study/one.hd"), root.join("examples/alias.hd")).is_ok())
+            assert(symlink!(Path("../study"), root.join("bench/micro/alias")).is_ok())
+            assert_equal(files!(root).expect("ordinary files").len(), 1)
+            assert_equal(files!(root, follow_symlinks=true).expect("follow aliases").len(), 3)
+            report := census!(root).expect("census").report()
+            assert_equal(
+                report,
+                "files\t3\nfixed\t3\ninterpolated\t0\nmultiline\t0\n<=6\t3\t100.0%\n<=8\t3\t100.0%\n<=10\t3\t100.0%\n<=12\t3\t100.0%\n",
+            )
+
+    it("string census: excludes only micro audit sources that start with the dump marker"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            root := Path("repo")
+            for directory in roots():
+                assert(create_dir_all!(root.join(directory)).is_ok())
+            assert(
+                write_text!(root.join("bench/micro/audit.hd"), "# @dump: wat\n\"skip\"\n").is_ok(),
+            )
+            assert(write_text!(root.join("examples/kept.hd"), "# @dump: wat\n\"keep\"\n").is_ok())
+            result := census!(root).expect("census")
+            assert_equal(result.files, 1)
+            assert_equal(result.lengths, [4])
+
+    it("string census: preserves prefix hex parsing and ECMAScript whitespace"):
+        for text in ["41suffix", "0x41", "+41", " \t41", "\u{feff}41"]:
+            assert_equal(escaped_code_point(text).expect("reference hex prefix"), 65u32)
+        assert_equal(escaped_code_point("-0").expect("negative zero"), 0u32)
+        for text in ["0x", "-1", "\u{85}41", "110000", "", "  "]:
+            assert(escaped_code_point(text).is_err())
+
+    it("string census: empty corpus reports NaN percentages like the reference"):
+        assert_equal(
+            Census {}.report(),
+            "files\t0\nfixed\t0\ninterpolated\t0\nmultiline\t0\n<=6\t0\tNaN%\n<=8\t0\tNaN%\n<=10\t0\tNaN%\n<=12\t0\tNaN%\n",
+        )
+
+    it("string census: joins adjacent escaped surrogate pairs before counting bytes"):
+        assert_equal(cooked_bytes(r"\u{d83d}\u{de00}").expect("surrogate pair"), 4)
+        assert_equal(cooked_bytes(r"\u{d800}\u{d83d}\u{de00}").expect("unpaired then pair"), 7)
+        assert_equal(cooked_bytes(r"\u{d83d}x\u{de00}").expect("separated surrogates"), 7)

@@ -108,7 +108,7 @@ below are the 2026-11-02 snapshot.
 
 ## Short-string share
 
-`node --experimental-strip-types bench/micro/string-literal-census.ts` scans the fixed
+`bash scripts/hd-tools.sh string-literal-census` scans the fixed
 string-literal construction
 sites in 89 shipped benchmark and example source files: `bench/study`, `bench/runtime/progs`,
 the five pre-existing `bench/micro` cases, the other runnable benchmark directories,
