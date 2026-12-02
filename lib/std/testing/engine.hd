@@ -343,17 +343,6 @@ struct Shrinker:
     # improvement, and the one under validation once the passes are over.
     chain: List[usize]
     validating: usize
-    # 0 deletion, 1 zeroing, 2 bisection, 3 the round's end; the block
-    # width's position in `widths`, the key's index, and bisection's floor.
-    stage: i32
-    width: usize
-    index: usize
-    low: u64
-    # The outstanding bisection candidate's key, and whether it is the key
-    # just below the current one.
-    middle: u64
-    last: bool
-    round: bool
     candidate: List[i64]
     # The run of the last candidate judged, which some passes read.
     seen: Run?
@@ -386,9 +375,6 @@ struct Shrinker:
 
 let mut shrinker: *mut Shrinker? = .None
 
-fn widths() -> List[usize]:
-    [8, 4, 2, 1]
-
 # `a` is simpler than `b`: shorter, or as long and smaller at its first
 # difference, each key unsigned.
 fn simpler(a: List[i64], b: List[i64]) -> bool:
@@ -397,64 +383,6 @@ fn simpler(a: List[i64], b: List[i64]) -> bool:
     for at in 0..a.len():
         if a[at] != b[at]:
             return u64(a[at]) < u64(b[at])
-    false
-
-fn propose(s: *mut Shrinker) -> bool:
-    while s.left > 0:
-        n := s.best.draws.len()
-        if s.stage == 0 || s.stage == 1:
-            w := widths()[s.width]
-            if s.index + w <= n:
-                if s.stage == 0:
-                    let mut c: List[i64] = []
-                    for at in 0..n:
-                        if at < s.index || at >= s.index + w:
-                            c.push(s.best.draws[at])
-                    s.candidate = c
-                    return true
-                let mut nonzero = false
-                for at in s.index..(s.index + w):
-                    if s.best.draws[at] != 0:
-                        nonzero = true
-                if nonzero:
-                    let mut c: List[i64] = s.best.draws
-                    for at in s.index..(s.index + w):
-                        c[at] = 0
-                    s.candidate = c
-                    return true
-                s.index = s.index + 1
-            else:
-                s.width = s.width + 1
-                s.index = 0
-                if s.width == 4:
-                    s.width = 0
-                    s.stage = s.stage + 1
-                    s.low = 0
-        else if s.stage == 2:
-            if s.index >= n:
-                s.stage = 3
-            else:
-                value := u64(s.best.draws[s.index])
-                if value <= s.low:
-                    s.index = s.index + 1
-                    s.low = 0
-                else:
-                    let mut middle = s.low + (value - s.low) / 2
-                    middle = middle + ((middle ^ value) & 1)
-                    s.last = middle >= value
-                    if s.last:
-                        middle = value - 1
-                    s.middle = middle
-                    let mut c: List[i64] = s.best.draws
-                    c[s.index] = i64(middle)
-                    s.candidate = c
-                    return true
-        else:
-            if !s.round:
-                return false
-            s.round = false
-            s.stage = 0
-            s.index = 0
     false
 
 # Takes the outstanding candidate's run; whether it became the best, or
@@ -493,34 +421,12 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
         if !accepted:
             s.strict = true
     if accepted:
-        s.round = true
         s.improvements = s.improvements + 1
         # An improvement after a long search widens the stall limit.
         if 2 * (s.calls - s.quiet) > s.stall:
             s.stall = 2 * (s.calls - s.quiet)
         s.quiet = s.calls
     .Some(accepted)
-
-# Stage 2's three passes, as one pass step: moves past the candidate just
-# judged, then proposes the next.
-fn legacy(s: *mut Shrinker, accepted: bool) -> List[i64]?:
-    if s.w.phase == 1:
-        moved(s, accepted)
-    s.w.phase = 1
-    if propose(s): .Some(s.candidate) else: .None
-
-fn moved(s: *mut Shrinker, accepted: bool) -> void:
-    if s.stage == 0:
-        if !accepted:
-            s.index = s.index + 1
-    else if s.stage == 1:
-        s.index = s.index + 1
-    else if s.stage == 2 && !accepted:
-        if s.last:
-            s.index = s.index + 1
-            s.low = 0
-        else:
-            s.low = s.middle + 1
 
 # The next candidate to run, and whether there is one. Passes propose; a
 # candidate equal to the best, one that cannot beat it, or one the cache
@@ -618,7 +524,7 @@ fn stepping(s: *mut Shrinker) -> void:
     s.w = walk()
 
 # One step of pass `id`, numbered as Hegel lists its passes
-# (shrinker/mod.rs:700); 12 is stage 2's three.
+# (shrinker/mod.rs:700).
 fn pass_step(s: *mut Shrinker, id: usize, ok: bool) -> List[i64]?:
     match id:
         0 => remove_discarded(s, ok)
@@ -632,8 +538,7 @@ fn pass_step(s: *mut Shrinker, id: usize, ok: bool) -> List[i64]?:
         8 => binary_search_integer_towards_zero(s, ok)
         9 => minimize_individual_choices(s, ok)
         10 => lower_integers_together(s, ok)
-        11 => sort_values(s, ok)
-        _ => legacy(s, ok)
+        _ => sort_values(s, ok)
 
 # One step of a pass: its phase, counters, a snapshot of keys, a list the
 # pass keeps, a search, the improvement count it last saw, and the keys a
@@ -1871,19 +1776,12 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             halted: false,
             chain: [at],
             validating: 0,
-            stage: 0,
-            width: 0,
-            index: 0,
-            low: 0,
-            middle: 0,
-            last: false,
-            round: false,
             candidate: [],
             seen: .None,
             calls: 0,
             quiet: 0,
             stall: 500,
-            order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             slot: 0,
             ranks: [],
             any: false,
