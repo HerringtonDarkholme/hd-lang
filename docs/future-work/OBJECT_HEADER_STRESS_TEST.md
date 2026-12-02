@@ -194,7 +194,7 @@ loaded word.
 | V1a | 1 load, 1 dependent record load, glue call, class from the record | 16 bytes |
 | V2 | 1 load, glue call, class from a class-specific glue or 1 page-table load | 16 bytes |
 | V4 | 1 load, 1 dependent descriptor load, glue call | 32 bytes |
-| V4a | 1 load of the 16-byte header, glue call, class from the state word | 32 bytes |
+| V4a | 2 independent loads (state word, glue slot) or one `i64.load`, glue call, class from the state word | 32 bytes |
 
 **What breaks.** Nothing fails. V1 and V1a add a dependent load per node.
 V2 has no class bits: either every glue is specialized by size class,
@@ -560,10 +560,13 @@ No new code: Case 1's block on a target with 64-bit addresses.
 encodes its narrow klass (`compressedKlass.hpp`): every record must sit
 in one 4 GiB window from a base. V2's glue slot indexes a function table,
 whose bound on a native target is no engine's. V3, V3a, V4 and V4a carry
-the full slot or address.
+the full slot or address. V4's descriptor address becomes 8 bytes, so
+its memory64 header is 24 bytes, or a compressed address with V1a's
+window. Case 14 judges only the target change: V0's 16-bit cap stays on
+every target (Cases 3 to 5).
 
-**What breaks.** Nothing fails, but V1 and V1a keep a limit (the record
-window) and V2 loses its bound. **Verdict:** V0, V3, V3a, V4, V4a work;
+**What breaks.** Nothing new fails, but V1 and V1a keep a limit (the
+record window) and V2 loses its bound. **Verdict:** V0, V3, V3a, V4, V4a work;
 V1, V1a, V2 friction.
 
 ## Comparison With Other Runtimes
@@ -730,8 +733,9 @@ order it against the candidate index.
 **Effect.** V0 decodes the class from the descriptor it already loaded
 (`free_loaded_object`). V2 has no room for it. A `DropParts` glue is keyed
 by all its layout's leaves, so it usually fixes one size, but objects
-with no glue share "none" across sizes. V1a and V4 read the class from
-the descriptor record.
+with no glue share "none" across sizes. V1a reads the class from the
+descriptor record. V4 and V4a keep it in their identical state words, so
+they differ only in whether the glue needs a descriptor load.
 
 **Candidates.**
 
@@ -851,6 +855,7 @@ to compare. P2 needs no measurement: #2549 has the repro.
 | suspending instances, generated | 100,000 instances | link, frame bytes, poll time | P1, P3 |
 | REPL session | inputs until 1,000,000 table slots, and a reduced-width run past the field | per-input link time, table and static growth | P1, P4, P5, P7 |
 | small fixed objects | 10^7 to 10^8 nodes | allocation and final-release throughput, peak memory | P3, P6, P8 |
+| escaped allocations, V3 and V3a | 0%, 1%, 10%, 50% and 100% of allocations escaped, in reduced-width builds | allocation and free throughput, map size | P5 |
 | nested loans on one object | depths 0 to 32, and real programs' maximum depth | slow-path frequency and cost | P9 |
 | cyclic graphs | 10^6 nodes | collection time and peak memory, per visit | P3, P11 |
 | many live layouts | 10,000 descriptors in use | descriptor cache misses on free and trace | P3, P7 |
@@ -858,7 +863,7 @@ to compare. P2 needs no measurement: #2549 has the repro.
 
 ## Changes After Review
 
-Four reviews of PR #2548, on 2026-12-01 and 2026-12-02, found these
+Five reviews of PR #2548, on 2026-12-01 and 2026-12-02, found these
 errors. Each was checked against the code before the revision that fixed
 it. Problem IDs below are the current ones.
 
@@ -884,6 +889,7 @@ it. Problem IDs below are the current ones.
 | 4 | V3's link-time sizing has an alternative | V3a, an overflow map, added |
 | 4 | Case 2 and Case 9 under V4, V1 "dominated", P12's type pointer, the threaded trailer in P8 | corrected |
 | 4 | inputs stood in for emitted counts; no small-width tests | Measurements Needed now asks for counts and reduced widths |
+| 5 | V4a's load count; V4's class source; Case 14's V0 and V4 on memory64; escaped allocation rates | Case 1, P6, Case 14 and Measurements Needed corrected |
 
 ## Parse Log
 
