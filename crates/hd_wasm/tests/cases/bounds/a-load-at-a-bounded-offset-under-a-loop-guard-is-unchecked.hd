@@ -1,12 +1,12 @@
 # @dump: wat
 # @build: release
-# expected: in `guarded`, the four loads at `at + k`, `at + j`,
-# `next + k` and `next + j`, `next` being `at + 16`, have no bounds
-# check: the test around the loop gives `k < 32` and `j < 32`, so each
-# load ends by `at + 63`, and the loop test proves
-# `at + 64 <= text.len()`. Each twin keeps its check: in `unguarded`,
-# the test of `k` does not hold where the loop runs, and `mutated`
-# changes `k` in the loop, past the bound its test gave.
+# In `guarded`, the four loads at `at + k`, `at + j`, `next + k` and
+# `next + j`, `next` being `at + 16`, have no bounds check: the test
+# around the loop gives `k < 32` and `j < 32`, so each load ends by
+# `at + 63`, and the loop test proves `at + 64 <= text.len()`. Each twin
+# keeps its check: in `unguarded`, the test of `k` does not hold where
+# the loop runs, and `mutated` changes `k` in the loop, past the bound
+# its test gave.
 use std.simd.Mask
 use std.simd.Simd
 

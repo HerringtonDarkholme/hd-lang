@@ -251,19 +251,6 @@
             i32.add
             local.set $at'2
             block
-              local.get $at'2
-              local.get $text.1
-              i32.gt_u
-              i32.const 16
-              local.get $text.1
-              local.get $at'2
-              i32.sub
-              i32.gt_u
-              i32.or
-              if
-                call $rt:panic
-                unreachable
-              end
               local.get $text.0
               local.get $at'2
               i32.add
@@ -283,19 +270,6 @@
             i32.add
             local.set $at'2
             block
-              local.get $at'2
-              local.get $text.1
-              i32.gt_u
-              i32.const 16
-              local.get $text.1
-              local.get $at'2
-              i32.sub
-              i32.gt_u
-              i32.or
-              if
-                call $rt:panic
-                unreachable
-              end
               local.get $text.0
               local.get $at'2
               i32.add
@@ -328,19 +302,6 @@
             i32.add
             local.set $at'2
             block
-              local.get $at'2
-              local.get $text.1
-              i32.gt_u
-              i32.const 16
-              local.get $text.1
-              local.get $at'2
-              i32.sub
-              i32.gt_u
-              i32.or
-              if
-                call $rt:panic
-                unreachable
-              end
               local.get $text.0
               local.get $at'2
               i32.add
@@ -360,19 +321,6 @@
             i32.add
             local.set $next
             block
-              local.get $next
-              local.get $text.1
-              i32.gt_u
-              i32.const 16
-              local.get $text.1
-              local.get $next
-              i32.sub
-              i32.gt_u
-              i32.or
-              if
-                call $rt:panic
-                unreachable
-              end
               local.get $text.0
               local.get $next
               i32.add
