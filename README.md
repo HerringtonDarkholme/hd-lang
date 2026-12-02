@@ -1,16 +1,19 @@
 # Daily goal metrics
 
-Finished: 2026-12-01T13:10:09.441Z. Commit: b23e314f627a03a8eebe55934c4205b7f1c16e94.
-Machine: ubuntu-latest, 4 CPUs (AMD EPYC 9V74 80-Core Processor).
+Finished: 2026-12-02T10:58:56.531Z. Commit: 14d32d93258383756e46e1b5320eca5e0289b653.
+Machine: ubuntu-latest, 4 CPUs (INTEL(R) XEON(R) PLATINUM 8573C).
 Compiler: target/dist/hd.
 
-14 passed, 88 failed, 2 n/a.
+13 passed, 89 failed, 2 n/a.
 
 Timing movements of 10% or less are flagged as noise, not regressions.
 
 ## Changed since the previous run
 
-- proptest-perf: time to shrink a known failure: pass 0.7 ms → pass 0.8 ms
+- fmt: hd fmt, 10k lines: pass 34 ms → pass 25 ms
+- startup: hd --version: wall time: pass 7.2 ms → pass 5.1 ms
+- proptest-perf: time to shrink a known failure: pass 0.8 ms → pass 0.0 ms
+- conformance: listed known failures: pass 0 → fail 1
 
 ## Pillar 1
 
@@ -38,7 +41,7 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | errors-per-run | mixed: 10 mistakes reported once | 0 of 10 | all, once | FAIL | 0 reported twice or more; 1 on other lines |
 | diag-location | diagnostics on the mistake's line | 0.0% | ≥ 95.0% | FAIL | 0 of 69; misses: accidental-interpolation@null, as-cast@null, assert-without-import@null, bang-call-in-plain-fn@null, bang-in-use-list@null, bound-without-import@null |
 | fixit-safety | fix-its that add no error | - | ≥ 100.0% | N/A | not supported by this hd: no fix-it field in --format json |
-| fmt | hd fmt, 10k lines | 34 ms | ≤ 200 ms | PASS | Timing change ≤10%: noise. |
+| fmt | hd fmt, 10k lines | 25 ms | ≤ 200 ms | PASS |  |
 | fmt | second hd fmt changes nothing | no change | idempotent | PASS |  |
 | check-cost | checked run time / unchecked run time | - | ≤ 1.30x | FAIL | hd test --release (100 rounds) 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | dev-speed | geomean dev / optimized | - | ≤ 4.00x | FAIL | hd test 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -68,8 +71,8 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | resources | test, 50k, warm | - | completes ≤ 150 s | FAIL | skipped: the cold run failed |
 | resources | build, 50k, cold | - | completes ≤ 150 s | FAIL | cold hd build exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | resources | build, 50k, warm | - | completes ≤ 150 s | FAIL | skipped: the cold run failed |
-| long-session | RSS growth, REPL inputs 100 to 1000 | 712.5 MB | ≤ 22.0 MB | FAIL | RSS 96.6 MB at input 100, 809.1 MB at input 1000; build per input 135 ms at 50, 1418 ms at 1000; 4 KiB pages |
-| startup | hd --version: wall time | 7.2 ms | ≤ 20 ms | PASS | Timing change ≤10%: noise. |
+| long-session | RSS growth, REPL inputs 100 to 1000 | 717.4 MB | ≤ 22.0 MB | FAIL | RSS 97.3 MB at input 100, 814.7 MB at input 1000; build per input 107 ms at 50, 1219 ms at 1000; 4 KiB pages |
+| startup | hd --version: wall time | 5.1 ms | ≤ 20 ms | PASS |  |
 | startup | hd --version: CPU time | 0.0 ms | ≤ 20 ms | PASS |  |
 | startup | hd --version: peak RSS | 9.6 MB | ≤ 10.0 MB | PASS |  |
 | startup | hd check empty.hd, just written: wall time | - | ≤ 20 ms | FAIL | hd check empty.hd, just written, run 1 exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -96,7 +99,7 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
 | proptest-perf | property cases per second | - | ≥ 100k/s | FAIL | the property suite (package 1, hd test --seed 7) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
-| proptest-perf | time to shrink a known failure | 0.8 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3; the failure did not name the property |
+| proptest-perf | time to shrink a known failure | 0.0 ms | ≤ 1000 ms | PASS | shrink=500 minus shrink=0, median of 3; the failure did not name the property |
 | unit-test-perf | 1,000 unit tests, warm | - | ≤ 1000 ms | FAIL | the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | unit-test-perf | overhead per unit test | - | ≤ 1.0 ms | FAIL | the unit tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 | integration-test-perf | setup per integration test program | - | ≤ 20 ms | FAIL | the integration tests (package 1, hd test) exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
@@ -132,12 +135,13 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 
 | Metric | Target | Value | Goal | Status | Note |
 | --- | --- | --- | --- | --- | --- |
-| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 9771 of 9771 unlisted cases passed |
-| conformance | listed known failures | 0 | ≤ 0 | PASS | KNOWN_FAILURES.tsv |
+| conformance | pass rate, known failures excluded | 100.0% | ≥ 100.0% | PASS | 9821 of 9821 unlisted cases passed |
+| conformance | listed known failures | 1 | ≤ 0 | FAIL | KNOWN_FAILURES.tsv |
 | incremental-soundness | incremental equals clean, after each edit | - | ≥ 100.0% | FAIL | the cache probe's hd check exited 101: error: std source directory /home/runner/work/hd-lang/hd-lang/target/dist/lib/std is missing; install a complete hd release or set HD_STD |
 
 ## Recent runs
 
+- [2026-12-02T10](daily/2026-12-02T10.json)
 - [2026-12-01T13](daily/2026-12-01T13.json)
 - [2026-12-01T02](daily/2026-12-01T02.json)
 - [2026-11-30T05](daily/2026-11-30T05.json)
@@ -165,4 +169,3 @@ Timing movements of 10% or less are flagged as noise, not regressions.
 - [2026-11-19T05](daily/2026-11-19T05.json)
 - [2026-11-18T20](daily/2026-11-18T20.json)
 - [2026-11-18T05](daily/2026-11-18T05.json)
-- [2026-11-17T21](daily/2026-11-17T21.json)
