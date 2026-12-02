@@ -319,7 +319,7 @@ mod tests {
         assert_eq!(v.run(s, 6), &[10, 11, 12, 13, 14, 15]);
         assert_eq!(v[1021], 0, "padding");
         assert_eq!(v.push_run(0, 0, std::iter::empty()), 1030);
-        assert!(v.run(1030, 0).is_empty());
+        assert_eq!(v.run(1030, 0), []);
         // A run longer than chunk 1 skips to chunk 2.
         let big = v.push_run(3000, 0, 0..3000);
         assert_eq!(big, 1024 + 2048);

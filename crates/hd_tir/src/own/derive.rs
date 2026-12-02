@@ -2796,7 +2796,7 @@ impl MatchReads {
             let mut k = at as usize + 1;
             while k <= self.fewer.len() {
                 self.fewer[k - 1] = self.fewer[k - 1].wrapping_add(d);
-                k += k & k.wrapping_neg();
+                k += k.isolate_lowest_one();
             }
         };
         add(a, 1);

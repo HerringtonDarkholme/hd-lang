@@ -937,7 +937,7 @@ impl Ck<'_, '_> {
     /// Whether `&mut` may refer to the place `p` (`ref.place.writable`);
     /// reports why not otherwise.
     pub(crate) fn place_writable(&mut self, p: &Place, at: NodeRef<'_>) -> bool {
-        let ok = match p.root {
+        match p.root {
             Root::Local(l, _) => self.local_ref_writable(l, at),
             Root::Global(s, _, _) => {
                 let g = self.global_binding(s);
@@ -968,11 +968,7 @@ impl Ck<'_, '_> {
             Root::Elem(list, _, lt) | Root::Slot(list, _, lt, _) => {
                 self.coll_change(list, lt, "a `&mut` element reference", at)
             }
-        };
-        if !ok {
-            return false;
         }
-        true
     }
 
     /// Whether `&mut` may refer to the local `l`: a `let mut` binding or a

@@ -94,7 +94,7 @@ fn a_chain_of_ten_thousand_links_parses_and_one_more_is_too_deep() {
 fn a_type_suffix_of_ten_thousand_marks_parses_and_one_more_is_too_deep() {
     // grammar.limit.chain: each `?` after a type is a link (#1827).
     let suffix = |n: usize| format!("fn f(x: i32{}) -> i32: 0\n", "?".repeat(n));
-    assert!(too_deep(&suffix(10_000)).is_empty());
+    assert_eq!(too_deep(&suffix(10_000)), [] as [(u32, &str); 0]);
     let past = suffix(10_001);
     let first_past = u32::try_from("fn f(x: i32".len() + 10_000).unwrap();
     assert_eq!(too_deep(&past), [(first_past, "nesting-too-deep")]);
@@ -124,14 +124,14 @@ fn a_chain_counts_the_links_of_its_bracketed_operand() {
         " + x".repeat(5_000),
         " + x".repeat(5_000)
     );
-    assert!(too_deep(&fits).is_empty());
+    assert_eq!(too_deep(&fits), [] as [(u32, &str); 0]);
     // Two chains side by side are not one path.
     let wide = format!(
         "fn f(x: i32) -> i32:\n    g(x{}, x{})\n",
         " + x".repeat(6_000),
         " + x".repeat(6_000)
     );
-    assert!(too_deep(&wide).is_empty());
+    assert_eq!(too_deep(&wide), [] as [(u32, &str); 0]);
 }
 
 /// `fn f(x: T) -> T:` and one expression of `count` copies of the prefix
@@ -202,16 +202,25 @@ fn a_prefix_chain_counts_the_links_around_it() {
     let deep = format!("{head}{}x.a.b\n", "- ".repeat(9_999));
     let at = u32::try_from(head.len() + 2 * 9_999).unwrap();
     assert_eq!(too_deep(&deep), [(at, "nesting-too-deep")]);
-    assert!(too_deep(&format!("{head}{}x.a\n", "- ".repeat(9_999))).is_empty());
+    assert_eq!(
+        too_deep(&format!("{head}{}x.a\n", "- ".repeat(9_999))),
+        [] as [(u32, &str); 0]
+    );
     // A `**`'s left operand lies below it: 10,000 links and the `**`.
     let left = format!("{head}x{} ** x\n", ".a".repeat(10_000));
     let at = u32::try_from(head.len() + 1 + 2 * 10_000 + 1).unwrap();
     assert_eq!(too_deep(&left), [(at, "nesting-too-deep")]);
-    assert!(too_deep(&format!("{head}x{} ** x\n", ".a".repeat(9_999))).is_empty());
+    assert_eq!(
+        too_deep(&format!("{head}x{} ** x\n", ".a".repeat(9_999))),
+        [] as [(u32, &str); 0]
+    );
     // A binary operator above a prefix chain adds its link.
     let above = format!("{head}x + {}x\n", "- ".repeat(10_000));
     assert_eq!(too_deep(&above).len(), 1);
-    assert!(too_deep(&format!("{head}x + {}x\n", "- ".repeat(9_999))).is_empty());
+    assert_eq!(
+        too_deep(&format!("{head}x + {}x\n", "- ".repeat(9_999))),
+        [] as [(u32, &str); 0]
+    );
 }
 
 #[test]
@@ -311,7 +320,7 @@ fn exhausted_parser_queries_and_suppressed_fixes_are_noops() {
     parser.attach_docs();
     parser.fix_error(0, "a suppressed diagnostic has no fix", &[]);
     assert_eq!(parser.events.len(), events);
-    assert!(parser.errors.is_empty());
+    assert_eq!(parser.errors, [] as [hd_diag::Diagnostic; 0]);
     assert!(parser.attached.iter().all(|attached| !attached));
 }
 
@@ -326,7 +335,7 @@ fn exhausted_parser_recovery_terminates_without_consuming_tokens() {
     parser.statements(false);
     assert_eq!(parser.events.len(), events);
     assert_eq!(parser.pos(), 0);
-    assert!(parser.errors.is_empty());
+    assert_eq!(parser.errors, [] as [hd_diag::Diagnostic; 0]);
 }
 
 /// `lex.interp.spec.grammar`: a spec is checked in the parser, its error

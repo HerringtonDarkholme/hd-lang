@@ -3843,7 +3843,9 @@ pub fn parse(text: &str) -> Result<Body, ParseError> {
                     return Err(e("bad loanslot path or expansion".into()));
                 }
                 let path = path
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .map(|p| match p {
                         [0, index] => Ok(LoanField::Field(*index)),
                         [1, index] => Ok(LoanField::Variant(*index)),

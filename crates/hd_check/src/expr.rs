@@ -4107,7 +4107,7 @@ impl Ck<'_, '_> {
         self.check_construct_bounds(def, &targs, n)?;
         if let Some((sr, _)) = source {
             let rec = self.copy_record(&vals);
-            let at = spread.map_or(n, |s| s);
+            let at = spread.unwrap_or(n);
             return Ok((self.b.emit(Tag::CopyStruct, sr.0, rec, ty, at.index()), ty));
         }
         let rec = self.b.refs_record(&vals);

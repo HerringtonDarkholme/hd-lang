@@ -66,6 +66,13 @@ fn_params_excessive_bools = "allow"
 implicit_hasher = "allow"
 many_single_char_names = "allow"
 match_same_arms = "allow"
+# New in clippy 1.100; its suggested `assert_eq!(x, [] as [T; 0])` is noisier
+# than `assert!(x.is_empty())` at 331 test sites (toolchain bump, 2026-12-02).
+assert_is_empty = "allow"
+# Clippy 1.100 widened it to indexing through struct fields, which flags the
+# compiler's struct-of-arrays loops (`b.data[i]`, `b.tags[i]`, `topo.sub[i]`):
+# index loops over parallel arrays are that layout's idiom (16 sites).
+needless_range_loop = "allow"
 
 # Light optimization in dev keeps debug assertions and overflow checks on
 # while tests run about as fast as release (local gate ~81 s against

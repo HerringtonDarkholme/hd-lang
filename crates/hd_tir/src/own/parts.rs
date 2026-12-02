@@ -84,7 +84,7 @@ impl EmptyVariants {
             };
             blocks.clear();
             let mut remaining = info.nonempty;
-            for case in cases.chunks_exact(2) {
+            for case in cases.as_chunks::<2>().0 {
                 #[cfg(test)]
                 {
                     out.visits += 1;

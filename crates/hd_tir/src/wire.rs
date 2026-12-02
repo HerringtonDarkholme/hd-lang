@@ -674,13 +674,17 @@ fn write_owned(w: &mut Writer, b: &Body, inlined: &[[u32; 4]]) {
 /// Reads the owned section into `b` ([`write_owned`]); `None` on a
 /// malformed row.
 fn read_owned(r: &mut Reader<'_>, b: &mut Body, t: &Tables) -> Option<()> {
-    let pairs = |v: Vec<u32>| v.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+    let pairs = |v: Vec<u32>| v.as_chunks::<2>().0.iter().map(|c| (c[0], c[1])).collect();
     b.exit_drops = col(r)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| (SubId::from_raw(c[0]), LocalId::from_raw(c[1])))
         .collect();
     b.storage = col(r)
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| {
             let k = [Storage::Slot, Storage::Cell, Storage::Static]
                 .get(c[2] as usize)
@@ -691,21 +695,34 @@ fn read_owned(r: &mut Reader<'_>, b: &mut Body, t: &Tables) -> Option<()> {
     b.cancel = pairs(col(r));
     b.suites = col(r);
     b.stable_lists = col(r)
-        .chunks_exact(5)
+        .as_chunks::<5>()
+        .0
+        .iter()
         .map(|c| [c[0], c[1], c[2], c[3], c[4]])
         .collect();
     b.anchors = col(r);
     b.inlined = col(r)
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| Some([c[0], c[1], t.def(c[2])?.raw(), c[3]]))
         .collect::<Option<_>>()?;
-    b.inlined_origins = col(r).chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+    b.inlined_origins = col(r)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1]])
+        .collect();
     b.inlined_shared = col(r)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| (SubId::from_raw(c[0]), c[1]))
         .collect();
     b.inlined_capture_origins = col(r)
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| {
             (
                 SubId::from_raw(c[0]),
@@ -779,7 +796,9 @@ pub fn read_locations(bytes: &[u8], kind: bool) -> Option<Locations> {
     }
     let local_name = col(&mut r);
     let fallback = rows
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| {
             let name = c[1]
                 .checked_sub(1)
@@ -969,11 +988,21 @@ pub fn read_body(
         b.strings.push(r.str().into());
     }
     b.label = r.str().into();
-    b.held_args = col(&mut r).chunks_exact(2).map(|c| (c[0], c[1])).collect();
+    b.held_args = col(&mut r)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| (c[0], c[1]))
+        .collect();
     b.loan_slots = read_loan_slots(&mut r)?;
     b.syn = col(&mut r).into_iter().map(NodeIdx::from_raw).collect();
     b.local_syn = col(&mut r).into_iter().map(NodeIdx::from_raw).collect();
-    b.fallback = col(&mut r).chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+    b.fallback = col(&mut r)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| [c[0], c[1]])
+        .collect();
     if !r.at_end() {
         read_owned(&mut r, &mut b, &t)?;
     }

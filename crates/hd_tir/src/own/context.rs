@@ -26,7 +26,7 @@ pub(super) fn counts(b: &Body, cx: &dyn super::OwnCx) -> Vec<(Tag, u32, Info)> {
             u32_of(i),
             Info::new(At::Operation, Part::Row, 0),
         ));
-        for (k, pair) in pairs.chunks_exact(2).enumerate() {
+        for (k, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
             if cx.trait_value(hd_types::Ty(pair[0])) {
                 out.push((
                     Tag::Release,

@@ -45,7 +45,7 @@ pub(super) fn expand(
         }
         values.clear();
         values.resize(fields.len(), NONE);
-        for pair in b.record(b.data[i][1]).chunks_exact(2) {
+        for pair in b.record(b.data[i][1]).as_chunks::<2>().0 {
             values[pair[0] as usize] = pair[1];
         }
         // Project a read's place at the spread evaluation, rather than
@@ -115,11 +115,14 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
             continue;
         }
         let replaced = b.record(b.data[i][1]);
-        if fields
-            .iter()
-            .enumerate()
-            .any(|(f, &t)| cx.counted(t) && !replaced.chunks_exact(2).any(|w| w[0] as usize == f))
-        {
+        if fields.iter().enumerate().any(|(f, &t)| {
+            cx.counted(t)
+                && !replaced
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .any(|w| w[0] as usize == f)
+        }) {
             out.push((
                 Tag::Retain,
                 u32_of(i),

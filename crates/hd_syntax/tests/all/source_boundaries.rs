@@ -51,7 +51,7 @@ fn bumping_an_exhausted_layout_cursor_preserves_eof() {
             cursor.bump();
             assert_eq!(cursor.peek(), TokenOrLayout::Eof);
             assert_eq!(cursor.pos(), position);
-            assert!(cursor.pending().is_empty());
+            assert_eq!(cursor.pending(), [] as [hd_syntax::Layout; 0]);
         }
     }
 }
@@ -65,10 +65,10 @@ fn invalid_utf8_skim_has_no_reusable_skeleton() {
     ] {
         let skeleton = skim(source);
         assert!(skeleton.broken);
-        assert!(skeleton.bodies.is_empty());
-        assert!(skeleton.uses.is_empty());
-        assert!(skeleton.test_uses.is_empty());
-        assert!(skeleton.code_lines.is_empty());
+        assert_eq!(skeleton.bodies, [] as [hd_syntax::BodyRange; 0]);
+        assert_eq!(skeleton.uses, [] as [(u32, u32); 0]);
+        assert_eq!(skeleton.test_uses, [] as [(u32, u32); 0]);
+        assert_eq!(skeleton.code_lines, [] as [u32; 0]);
         assert_eq!(skeleton.source_hash, Hash128::default());
         assert_eq!(skeleton.api_text_hash, Hash128::default());
         assert_eq!(skeleton.template_text_hash, Hash128::default());

@@ -168,7 +168,7 @@ fn transfer_facts(b: &Body, topo: &Topology, mut visit: impl FnMut()) -> Vec<(u3
         if b.tags[i] != Tag::With || tail == NONE {
             continue;
         }
-        for (operand, pair) in b.record(b.data[i][0]).chunks_exact(2).enumerate() {
+        for (operand, pair) in b.record(b.data[i][0]).as_chunks::<2>().0.iter().enumerate() {
             visit();
             let Some(value) = Ref(pair[1]).as_inst() else {
                 continue;

@@ -276,13 +276,11 @@ function verify(order: Package[], installed: Package): () => void {
       unpacked,
     );
   install();
-  // The target directory is new each run, so a fingerprint is this build's.
+  // The target directory is new each run, so a build entry is this build's.
+  // Cargo 1.100 keeps one `release/build/<crate>/<hash>/` directory per
+  // compiled crate (it used to be `release/.fingerprint/<crate>-<hash>`).
   // cost: one listing of about 200 entries, one per compiled crate.
-  const built = new Set(
-    readdirSync(join(targetDir, "release", ".fingerprint")).map((entry) =>
-      entry.slice(0, entry.lastIndexOf("-")),
-    ),
-  );
+  const built = new Set(readdirSync(join(targetDir, "release", "build")));
   const missed = order.filter((crate) => !built.has(crate.name)).map((crate) => crate.name);
   if (missed.length > 0) {
     throw new Error(`${INSTALLED} does not build ${missed.join(", ")}; verify it another way`);

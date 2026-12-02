@@ -62,7 +62,7 @@ pub(crate) fn argument_bindings(pool: &InternPool, context: TyList) -> Option<Ve
         return None;
     }
     let mut out = Vec::with_capacity(values.len() / 2);
-    for pair in values.chunks_exact(2) {
+    for pair in values.as_chunks::<2>().0 {
         let TyData::Const(ConstValue::Int {
             prim: Prim::U32,
             bits,

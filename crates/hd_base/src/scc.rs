@@ -60,7 +60,6 @@ impl Sccs {
     }
 
     /// The components' members, in finishing order.
-    #[must_use]
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = &[u32]> + '_ {
         (0..self.len()).map(|c| self.members(c))
     }

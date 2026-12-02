@@ -83,7 +83,7 @@ fn a_file_builds_for_its_engine() {
     check(1, &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
-        crate::run_file_command(&words);
+        let _ = crate::run_file_command(&words);
     });
 }
 
@@ -92,7 +92,7 @@ fn a_file_builds_for_its_engine() {
 fn a_run_builds_for_its_engine() {
     let dir = package("pipeline-run", &[("src/main.hd", BROKEN)]);
     check(1, &|flags| {
-        crate::run_in(&dir, &args(flags));
+        let _ = crate::run_in(&dir, &args(flags));
     });
 }
 
@@ -104,7 +104,7 @@ fn a_build_is_for_the_engine_hd_run_would_choose() {
     check(1, &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
-        crate::build_command(&words);
+        let _ = crate::build_command(&words);
     });
     assert!(
         !dir.join("build").exists(),
@@ -165,6 +165,6 @@ fn a_test_run_and_its_executables_build_for_its_engine() {
     check(2, &|flags| {
         let mut words = args(flags);
         words.push(file.clone().into());
-        crate::test_cmd::command(&words);
+        let _ = crate::test_cmd::command(&words);
     });
 }

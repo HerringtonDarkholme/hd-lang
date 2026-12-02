@@ -1400,7 +1400,7 @@ mod tests {
     fn identifier_symbols_use_the_run_interner_and_raw_spelling() {
         let source = "name `name` Self self `type` café name + 1";
         let mut tokens = lex(source.as_bytes()).tokens;
-        assert!(tokens.symbols.is_empty());
+        assert_eq!(tokens.symbols, [] as [hd_base::Symbol; 0]);
         let syms = hd_intern::ShardedInterner::default();
         syms.intern("already present");
         tokens.intern_symbols(source, &syms);
@@ -1450,7 +1450,7 @@ mod tests {
     fn duration_units_and_radix_numbers_remain_unambiguous() {
         let source = "500ms 30s 1_500ms 90min 1h 0xffB ms min";
         let lexed = lex(source.as_bytes());
-        assert!(lexed.diagnostics.is_empty());
+        assert_eq!(lexed.diagnostics, [] as [hd_diag::Diagnostic; 0]);
         assert_eq!(lexed.tokens.reconstruct(source), source);
         assert_eq!(
             lexed.tokens.kind,
@@ -1630,7 +1630,10 @@ mod tests {
             assert_eq!(spec(none), Vec::<String>::new(), "{none}");
         }
         // A spec never crosses a line.
-        assert!(!lex(b"\"${x:>8\n}\"").diagnostics.is_empty());
+        assert_ne!(
+            lex(b"\"${x:>8\n}\"").diagnostics,
+            [] as [hd_diag::Diagnostic; 0]
+        );
     }
 
     #[test]

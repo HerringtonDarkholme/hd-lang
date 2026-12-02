@@ -89,7 +89,7 @@ impl Report {
         }
         let mut seen = BTreeSet::new();
         let mut entries = Vec::new();
-        for row in data.chunks_exact(5) {
+        for row in data.as_chunks::<5>().0 {
             let id = u32::from_le_bytes(row[..4].try_into().ok()?);
             let kind = row[4];
             if id == 0 || kind > 6 || !seen.insert(id) {

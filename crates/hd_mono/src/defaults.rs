@@ -639,7 +639,9 @@ impl Values {
         };
         let (&default, pairs) = rec.split_last()?;
         let block = pairs
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .find(|case| {
                 visit();
                 case[0] == key

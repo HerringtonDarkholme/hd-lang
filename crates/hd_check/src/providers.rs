@@ -288,7 +288,9 @@ pub(crate) fn finalize(cx: &BodyCx<'_>, b: &mut Body) -> StageResult<()> {
         } else if b.tags[i] == Tag::With {
             let keys: Vec<_> = b
                 .record(b.data[i][0])
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|p| Ty(p[0]))
                 .collect();
             with_keys.insert(i, keys);

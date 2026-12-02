@@ -1972,7 +1972,9 @@ impl<'a> Types<'a> {
     ) -> Option<impl ExactSizeIterator<Item = (DefId, Ty)> + 'a> {
         self.trait_binding_words(t).map(|words| {
             words
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| (DefId::from_raw(pair[0]), Ty(pair[1])))
         })
     }
