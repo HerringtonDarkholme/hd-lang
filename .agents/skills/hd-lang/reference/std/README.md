@@ -15,8 +15,11 @@ The task runs on released stage0, but reads documentation with an existing
 current-main SDK: `target/tools/hd`, `target/release/hd`, or `target/debug/hd`.
 Use `--hd PATH` or `HD_DOC` to select another binary, and `HD_DOC_STD` to
 select its std tree. Relative overrides are based at the repository root.
-Its std sources must match `lib/std`; it never builds a compiler. Package a
-local native build with the existing `std-assets native BUILD_JSON DESTINATION`
+Its std sources must match `lib/std`; it never builds a compiler. The strict
+`gen-std-api --check` runs in Test / Build after the main SDK is packaged.
+Local `check-spec` skips this check with a notice if no matching SDK exists.
+The dependent Test / Checks job uses `check-spec --skip-std-api` to avoid
+repeating the strict check. Package a local native build with the existing `std-assets native BUILD_JSON DESTINATION`
 task when its adjacent `lib/std` tree is missing.
 
 Open the one module you need, or search them all:

@@ -55,7 +55,11 @@ These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
 
 `gen-std-api` regenerates the skill's existing std module references and index
-from `hd doc`. `--check` leaves those files unchanged; `check-spec` includes it.
+from `hd doc`. `--check` leaves those files unchanged. Local `check-spec`
+checks references when an SDK matches `lib/std`, and prints one skip notice
+otherwise. CI's **Test / Build** job runs the strict `gen-std-api --check`
+after packaging the main SDK. The dependent **Test / Checks** job uses
+`check-spec --skip-std-api` to avoid repeating that check.
 The task runs on stage0 but selects an existing current-main SDK for `hd doc`:
 `target/tools/hd`, then `target/release/hd`, then `target/debug/hd`. `--hd` or
 `HD_DOC` overrides the binary; `HD_DOC_STD` overrides its adjacent `lib/std`.

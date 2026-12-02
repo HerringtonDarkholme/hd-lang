@@ -1,8 +1,4 @@
-use pkg.std_api_files.{
-    compiler as std_doc_compiler,
-    generate as generate_std_api,
-    stale as stale_std_api,
-}
+use pkg.std_api_files.{available as available_std_api, stale as stale_std_api}
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
@@ -26,7 +22,8 @@ use std.process.{Command, ExitCode, Process, Stdio}
 ## Check specification links, tiers, style and example coverage.
 @derive(Cli)
 struct Options:
-    pass
+    ## Omit the reference check when a preceding CI job ran gen-std-api --check.
+    skip_std_api: bool
 
 fn report(problem: Failure?) -> bool $ Console:
     match problem:
@@ -58,18 +55,28 @@ fn external!(
         return .Ok(+1)
     .Ok(status)
 
-fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite + Env + Clock:
+fn run!(
+    options: Options,
+) -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite + Env + Clock:
     root := repository_root!()?
-    reference_output := generate_std_api!(root, std_doc_compiler!(root)?)?
-    stale_references := stale_std_api!(root, reference_output)
-    if !stale_references.is_empty():
-        for file in stale_references:
-            eprintln("stale std API reference: $file")
-        eprintln(
-            "spec check failed: run bash scripts/hd-tools.sh gen-std-api with a current-main SDK",
-        )
-        return .Ok(ExitCode(1))
-    println("std API references current (${reference_output.len() - 1} modules)")
+    if options.skip_std_api:
+        println("std API reference check omitted (--skip-std-api)")
+    else:
+        match available_std_api!(root)?:
+            .None =>
+                println(
+                    "std API reference check skipped: no SDK matches lib/std (strict check runs in Test / Build)",
+                )
+            .Some(reference_output) =>
+                stale_references := stale_std_api!(root, reference_output)
+                if !stale_references.is_empty():
+                    for file in stale_references:
+                        eprintln("stale std API reference: $file")
+                    eprintln(
+                        "spec check failed: run bash scripts/hd-tools.sh gen-std-api with a current-main SDK",
+                    )
+                    return .Ok(ExitCode(1))
+                println("std API references current (${reference_output.len() - 1} modules)")
     if report(opening!(root.join("spec"))?):
         return .Ok(ExitCode(1))
     fixtures := check_fixtures!(root.join("spec"))?
@@ -160,10 +167,10 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite 
     .Ok(ExitCode(0))
 
 pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite + Env + Clock:
-    match Options::parse_args():
-        .Ok(_) => pass
+    options := match Options::parse_args():
+        .Ok(value) => value
         .Err(error) => return error.exit()
-    match run!():
+    match run!(options):
         .Ok(status) => status
         .Err(error) =>
             eprintln("$error")

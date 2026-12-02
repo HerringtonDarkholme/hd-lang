@@ -533,7 +533,7 @@ incremental release build. `wasm_gc(false)` stays.
 | State machines | `commands` (`testing.hd:858`) | `core/state_machine.rs` |
 | Targeting | none | `targeting.rs` |
 | Draw library | int, float, bool, choose, list, map, string | regex, grammar, dates, time zones, Unicode (`draws/`, `lark/`, `re/`) |
-| Nondeterminism | replay once in a fresh instance (`runner.rs:134`) | evidence batches and graphs (`docs/nondeterminism.md`) |
+| Nondeterminism | replay once in a fresh instance (`runner.rs:134`) | evidence batches and graphs ([Hegel nondeterminism notes](https://github.com/hegeldev/hegel/blob/5f62a97077fc0dbad2917871edc6551c6407fd9c/libhegel/docs/nondeterminism.md)) |
 
 Hegel paths are under `libhegel/src/native/` at
 [`5f62a97`](https://github.com/hegeldev/hegel/tree/5f62a97077fc0dbad2917871edc6551c6407fd9c/libhegel/src/native).
