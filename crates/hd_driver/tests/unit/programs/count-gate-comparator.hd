@@ -1,0 +1,12 @@
+use pkg.count_operations.{compare_counts, read_counts}
+use std.cli.{Args, args}
+use std.testing.assert_equal
+
+pub fn main() -> void $ Args + Console:
+    values := args()
+    before := read_counts(values[0]).expect("base counter entry")
+    after := read_counts(values[1]).expect("head counter entry")
+    comparison := compare_counts(after, before)
+    assert_equal(comparison.increases.len(), 1)
+    assert_equal(comparison.decreases.len(), 0)
+    println(comparison.increases[0])
