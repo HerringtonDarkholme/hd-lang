@@ -623,6 +623,7 @@ pub struct PropertyCase:
     pub seed: i64
     pub size: i32
     pub replay: List[i64]
+    pub mode: i32
 ```
 
 1. r[std-testing.runner.declares-ref.reference-values] `std.testing` declares the host capability traits `TestRunner` and `PropertyRunner` with the methods above. Each method takes `&mut self`, so `$.use(TestRunner)` is a `&mut dyn TestRunner` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Code imports them, as in `use std.testing.TestRunner`.
@@ -646,20 +647,24 @@ pub struct PropertyCase:
 | r[std-testing.runner.case.example] Example | `example` | the index of the example that the case runs, or `.None` for a generated case |
 | r[std-testing.runner.case.seed] Seed | `seed` | the seed of the case's fresh draws |
 | r[std-testing.runner.case.size] Size | `size` | how far the case's fresh draws reach, which grows from case to case |
-| r[std-testing.runner.case.replay] Replay | `replay` | the recorded node keys that the case replays or shrinks, in order; empty for a fresh case |
+| r[std-testing.runner.case.replay] Replay | `replay` | the recorded nodes that the case replays or shrinks, in order; empty for a fresh case |
+| r[std-testing.runner.case.mode] Mode | `mode` | how the case reads `replay`: `0` draws fresh, `1` replays guided by node keys, `2` replays exactly, each node's kind and value |
 
 6. r[std-testing.runner.examples-done] Once every example has run, `start` ends the case instead of returning, and the runner counts the case as discarded.
 7. r[std-testing.runner.show-before-body] `std.testing` calls `show` once for each case, after it has drawn or taken the input and before the property body runs.
 8. r[std-testing.runner.choices] Each `Choices` holds its case's `PropertyRunner` provider, a `&mut dyn PropertyRunner`, so it records its draws through it with no requirement row, by [`req.use.value.flow`](../lang/11-requirements-and-suspension.md#r-req.use.value.flow).
-9. r[std-testing.runner.replay] A node whose keys `replay` holds takes the value those keys name under the node's own range. When they name no value of it, the node takes its simplest value. Every other node is fresh.
-10. r[std-testing.runner.record-every] `Choices` writes every node to the case's draw buffer, replayed or fresh, before it uses the value. So the runner reads the case's nodes even when the case then panics.
-11. r[std-testing.runner.buffer] A generated case's draw buffer is a byte-bounded room in its instance's heap, which grows as the case draws. Its bytes move before the runner hears its new address. It starts with a header that holds the buffer's format version and the case's status, then the length and capacity of its entries. Each node, and the start and stop of each span, is an entry. The span of a collection element follows its continue bit, and `Choices.draw` makes a span too.
-12. r[std-testing.runner.buffer.prefix] Each entry is written before the header's length moves past it. So after a trap the buffer holds a readable prefix of the case's nodes, which the runner reads instead of the nodes `show` would have read. A span that a trap left open ends at the buffer's end.
-13. r[std-testing.runner.buffer.format] The runner reads only the format version it knows, and reports any other as an internal error.
-14. r[std-testing.runner.buffer.heap] A test program whose cases name a draw buffer exports its heap to the runner.
-15. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
-16. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
-17. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
+9. r[std-testing.runner.replay] In a guided replay, a node takes the value its keys in `replay` name under the node's own range. A node whose keys name no value of that range, or that `replay` holds no keys for, takes its simplest value, and keys left over are dropped. In a fresh case every node is fresh.
+10. r[std-testing.replay.exact] An exact replay gives each node the value `replay` holds for it when the node's kind matches and its range holds the value, even if the range changed. A missing node, a node of another kind, or a value out of range makes the case an invalid replay, which stops its drawing.
+11. r[std-testing.replay.exact.extra] A node of an exact replay that the case did not read makes the case an invalid replay too. An invalid replay never runs its body.
+12. r[std-testing.replay.uses] The runner replays a shrink candidate guided, and a reproduction of a failure exactly.
+13. r[std-testing.runner.record-every] `Choices` writes every node to the case's draw buffer, replayed or fresh, before it uses the value. So the runner reads the case's nodes even when the case then panics.
+14. r[std-testing.runner.buffer] A generated case's draw buffer is a byte-bounded room in its instance's heap, which grows as the case draws. Its bytes move before the runner hears its new address. It starts with a header that holds the buffer's format version and the case's status, then the length and capacity of its entries. Each node, and the start and stop of each span, is an entry. The span of a collection element follows its continue bit, and `Choices.draw` makes a span too.
+15. r[std-testing.runner.buffer.prefix] Each entry is written before the header's length moves past it. So after a trap the buffer holds a readable prefix of the case's nodes, which the runner reads instead of the nodes `show` would have read. A span that a trap left open ends at the buffer's end.
+16. r[std-testing.runner.buffer.format] The runner reads only the format version it knows, and reports any other as an internal error.
+17. r[std-testing.runner.buffer.heap] A test program whose cases name a draw buffer exports its heap to the runner.
+18. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
+19. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
+20. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
 
 ```text
 use std.testing.{PropertyRunner, TestRunner}

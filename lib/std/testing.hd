@@ -21,7 +21,7 @@ use std.rt.{Buffer, panic_with, store_u32, store_u64}
 # spec/lang/10-modules.md#r-module.use.facade.module).
 pub use std.testing.{arbitrary}
 pub use std.testing.arbitrary.{With, with}
-use std.process.{Command, Process, ProcessOutput, Termination}
+use std.process.{Command, ExitCode, Process, ProcessOutput, Termination}
 use std.time.Duration
 use std.path.Path
 
@@ -63,6 +63,9 @@ pub struct PropertyCase:
     ## The recorded draws that the case replays or shrinks, in order; empty for a fresh case.
     ## See [std-testing.runner.case.replay](../../spec/std/testing.md#r-std-testing.runner.case.replay).
     pub replay: List[i64]
+    ## How the case reads `replay`: 0 draws fresh, 1 guided by node keys, 2 exactly, node by node.
+    ## See [std-testing.runner.case.mode](../../spec/std/testing.md#r-std-testing.runner.case.mode).
+    pub mode: i32
 
 # The property runner records and shrinks each case's draws
 # (src/property-tests.ts); `Choices` replays them.
@@ -102,7 +105,9 @@ pub struct Choices:
     random: *mut dyn Random
     size: i32
     replay: List[i64]
-    # The next key of `replay` that a node reads.
+    # How the case reads `replay` (`PropertyCase.mode`), and the next word
+    # of it that a node reads.
+    mode: i32
     at: usize
     # The nodes the case has drawn.
     draws: usize
@@ -350,6 +355,32 @@ impl Choices:
     fn show(&mut self, text: string) -> void:
         self.runner.show(text)
 
+    # Ends the case's drawing; whether its body runs: no discard, no draw
+    # past the limit, and no invalid replay, which an exact replay's node
+    # left unread is too (r-std-testing.replay.exact.extra).
+    fn done(&mut self) -> bool:
+        if self.mode == 2 && self.at < self.replay.len():
+            self.stop(3)
+        self.status == 0
+
+    # The value bits of an exact replay's next node, when it is of `kind`
+    # (an entry's: 1 an integer, 2 a float) and, for an integer, means the
+    # same value in a type of `signed`. Else the case ends as an invalid
+    # replay, as Hegel's exact replay stops (`Rescue::Stop`,
+    # core/state.rs:3452) (r-std-testing.replay.exact).
+    fn exact(&mut self, kind: u64, signed: bool) -> u64?:
+        if self.at + 2 > self.replay.len():
+            self.stop(3)
+            return .None
+        tag := u64(self.replay[self.at])
+        bits := u64(self.replay[self.at + 1])
+        self.at = self.at + 2
+        other := kind == 1 && (tag & 256 != 0) != signed && bits >= 0x8000000000000000
+        if tag & 255 != kind || other:
+            self.stop(3)
+            return .None
+        .Some(bits)
+
     # Starts and stops a span: one collection element or one `draw`.
     fn span(&mut self, label: u64) -> void:
         if self.status == 0:
@@ -392,17 +423,31 @@ impl Choices:
         if at == 0:
             return simplest
         self.draws = self.draws + 1
-        let key: u64 = match self.replayed():
-            .Some(replayed) => replayed
-            .None =>
-                if self.edge == 0:
-                    int_key(low, top, simplest)
-                else if self.edge == 1:
-                    int_key(high, top, simplest)
-                else if self.edge == 2 && zero:
-                    0
-                else:
-                    self.fresh_key(top)
+        let key: u64 = 0
+        if self.mode == 2:
+            # An exact replay keeps a value its range still holds.
+            value := match self.exact(1, flip != 0):
+                .Some(bits) => bits ^ flip
+                .None => return simplest
+            if value < base || value - base > top:
+                self.stop(3)
+                return simplest
+            key = int_key(value - base, top, simplest)
+        else:
+            key = match self.replayed():
+                .Some(replayed) => replayed
+                # A guided replay's missing node takes the simplest.
+                .None =>
+                    if self.mode == 1:
+                        0
+                    else if self.edge == 0:
+                        int_key(low, top, simplest)
+                    else if self.edge == 1:
+                        int_key(high, top, simplest)
+                    else if self.edge == 2 && zero:
+                        0
+                    else:
+                        self.fresh_key(top)
         offset := match int_offset(key, top, simplest):
             .Some(at) => at
             .None =>
@@ -450,12 +495,22 @@ impl Choices:
         if at == 0:
             return false
         self.draws = self.draws + 1
-        let bit: u64 = match self.replayed():
-            .Some(replayed) =>
-                if replayed == 1: 1 else: 0
-            .None =>
-                twice := u64(if max < 10: max else: 10)
-                if self.edge != 0 && self.random.next_u64() % (twice + 2) < twice: 1 else: 0
+        let bit: u64 = 0
+        if self.mode == 2:
+            bit = match self.exact(1, false):
+                .Some(value) => value
+                .None => return false
+            if bit > 1:
+                self.stop(3)
+                return false
+        else:
+            bit = match self.replayed():
+                .Some(replayed) =>
+                    if replayed == 1: 1 else: 0
+                .None =>
+                    twice := u64(if max < 10: max else: 10)
+                    pick := self.random.next_u64() % (twice + 2) < twice
+                    if self.mode == 0 && self.edge != 0 && pick: 1 else: 0
         store_u64(at, 1)
         store_u64(at + 8, bit)
         store_u64(at + 16, bit)
@@ -470,14 +525,24 @@ impl Choices:
         if at == 0:
             return range.simplest()
         self.draws = self.draws + 1
-        let value: f64 = match self.replayed():
-            .Some(magnitude) =>
-                sign := match self.replayed():
-                    .Some(negative) => negative
-                    .None => 0
-                at := float_at(magnitude)
-                if sign == 1: -at else: at
-            .None => self.fresh_float(range)
+        let value: f64 = 0.0
+        if self.mode == 2:
+            value = match self.exact(2, false):
+                .Some(bits) => f64::from_bits(bits)
+                .None => return range.simplest()
+            if !range.fits(value):
+                self.stop(3)
+                return range.simplest()
+        else:
+            value = match self.replayed():
+                .Some(magnitude) =>
+                    sign := match self.replayed():
+                        .Some(negative) => negative
+                        .None => 0
+                    at := float_at(magnitude)
+                    if sign == 1: -at else: at
+                .None =>
+                    if self.mode == 1: range.simplest() else: self.fresh_float(range)
         if value.is_nan():
             value = f64::from_bits(0x7ff8000000000000)
         if !range.fits(value):
@@ -957,7 +1022,7 @@ fn each_case![A, T, $ R](
 # example the case names or draws the input with `T`'s `Arbitrary` from a
 # fresh `Choices`, shows the input's `Debug` text, and runs `prop`
 # (r-std-testing.runner.show-before-body).
-fn prop_case![T < Arbitrary & Debug, R, $ Q](
+fn prop_case![T < Arbitrary & Debug, R < Skipped, $ Q](
     _name: string,
     _ignore: string?,
     _expect_panic: string?,
@@ -977,11 +1042,14 @@ fn prop_case![T < Arbitrary & Debug, R, $ Q](
         .None =>
             let mut c = choices(runner, current)
             value := c.draw::[T]()
+            if !c.done():
+                c.show("")
+                return R::skipped()
             c.show(debug(value))
             prop!(value)
 
 # The same for `it_prop_with`, which draws the input with `gen`.
-fn prop_with_case![T < Debug, R, $ Q](
+fn prop_with_case![T < Debug, R < Skipped, $ Q](
     _name: string,
     gen: fn(&mut Choices) -> T,
     _ignore: string?,
@@ -1002,8 +1070,29 @@ fn prop_with_case![T < Debug, R, $ Q](
         .None =>
             let mut c = choices(runner, current)
             value := gen(&mut c)
+            if !c.done():
+                c.show("")
+                return R::skipped()
             c.show(debug(value))
             prop!(value)
+
+# The result of a property case whose body does not run: an invalid
+# replay, a discard, or a draw past the limit (r-std-testing.prop.outcome).
+# It is a passed case's; the runner reads the outcome from the draw buffer.
+trait Skipped:
+    fn skipped() -> Self
+
+impl Skipped for void:
+    fn skipped() -> void:
+        pass
+
+impl Skipped for ExitCode:
+    fn skipped() -> ExitCode:
+        ExitCode(0)
+
+impl[T < Skipped, E] Skipped for Result[T, E]:
+    fn skipped() -> Result[T, E]:
+        .Ok(T::skipped())
 
 # A fresh `Choices` for one generated case, from the `PropertyCase` that
 # `start` returned. It holds the runner's provider value, so a generator
@@ -1022,6 +1111,7 @@ fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
         random: SeededRandom::new(u64(current.seed)),
         size: current.size,
         replay: current.replay,
+        mode: current.mode,
         at: 0,
         draws: 0,
         edge: edge_plan(current.seed, current.size),
@@ -1275,3 +1365,62 @@ tests:
         ]:
             assert_equal(float_at(float_lex(value)).to_bits(), value.to_bits(), reason="$value")
         assert(float_at(float_keys(zero / zero)._0).is_nan())
+
+    # A runner that hears nothing, for a `Choices` a test makes itself.
+    struct Quiet:
+        pass
+
+    impl PropertyRunner for Quiet:
+        fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase:
+            PropertyCase { example: .None, seed: 0, size: 0, replay: [], mode: 0 }
+
+        fn buffer(&mut self, address: usize) -> void:
+            pass
+
+        fn show(&mut self, text: string) -> void:
+            pass
+
+    fn replaying(mode: i32, replay: List[i64]) -> Choices:
+        let runner: *mut dyn PropertyRunner = box(Quiet {})
+        choices(
+            runner,
+            PropertyCase { example: .None, seed: 1, size: 9, replay: replay, mode: mode },
+        )
+
+    # r-std-testing.replay.exact: Hegel's exact replay stops (`Rescue::Stop`).
+    it("an exact replay keeps a value its range holds and is invalid at any other node"):
+        let mut kept = replaying(2, [1, 5])
+        assert_equal(kept.int(0..=6), 5)
+        assert(kept.done(), reason="a changed range that still holds the value")
+        let mut missing = replaying(2, [])
+        assert_equal(missing.int(3..=9), 3)
+        assert(!missing.done(), reason="a missing node")
+        let mut extra = replaying(2, [1, 5, 1, 6])
+        _ := extra.int(0..=9)
+        assert(!extra.done(), reason="an extra node")
+        let mut kind = replaying(2, [2, i64(1.5.to_bits())])
+        assert_equal(kind.int(0..=9), 0)
+        assert(!kind.done(), reason="a float node for an integer")
+        let mut range = replaying(2, [1, 20])
+        assert_equal(range.int(0..=9), 0)
+        assert(!range.done(), reason="a value out of range")
+        let mut sign = replaying(2, [257, -1])
+        assert_equal(sign.int(0..=255u64), 0)
+        assert(!sign.done(), reason="a negative value for an unsigned type")
+
+    # r-std-testing.runner.replay: Hegel's guided replay puns (`Rescue::Pun`).
+    it("a guided replay takes the simplest for a missing or impossible key and drops the rest"):
+        let mut missing = replaying(1, [])
+        assert_equal(missing.int(3..=9), 3)
+        assert_equal(missing.float(-1.0..=1.0), 0.0)
+        assert(!missing.more(0, 5), reason="a missing continue bit stops")
+        assert(missing.done(), reason="a missing node")
+        let mut extra = replaying(1, [4, 7])
+        assert_equal(extra.int(0..=9), 4)
+        assert(extra.done(), reason="an extra key")
+        let mut range = replaying(1, [100])
+        assert_equal(range.int(0..=9), 0)
+        assert(range.done(), reason="a key out of range")
+        let mut kind = replaying(1, [i64(float_keys(1.5)._0), 0])
+        assert_equal(kind.int(0..=9), 0)
+        assert(kind.done(), reason="a float's keys for an integer")

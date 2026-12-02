@@ -8,7 +8,7 @@ struct Replay:
 
 impl PropertyRunner for Replay:
     fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase:
-        PropertyCase { example: .None, seed: 7, size: 0, replay: [] }
+        PropertyCase { example: .None, seed: 7, size: 0, replay: [], mode: 0 }
 
     fn buffer(&mut self, address: usize) -> void:
         self.buffers.push(address)

@@ -352,10 +352,23 @@ class Run {
   status = 0;
   unavailable = false;
   #draws: bigint[] | null = null;
+  #nodes: bigint[] = [];
 
   // The keys of its nodes, in order. A span is skipped; one a trap left
   // open ends at the buffer's end.
   get draws(): bigint[] {
+    this.decode();
+    return this.#draws!;
+  }
+
+  // Its nodes as an exact replay reads them: each node's entry tag and
+  // value bits.
+  get nodes(): bigint[] {
+    this.decode();
+    return this.#nodes;
+  }
+
+  decode(): void {
     if (this.#draws === null) {
       this.#draws = [];
       const entries = this.entries ?? new Uint8Array(0);
@@ -368,13 +381,16 @@ class Run {
           throw new Error(`the draw buffer has an entry of kind ${tag}`);
         }
         const [keys, width] = entry;
-        for (let key = 1; key <= keys && at + key < words; key++) {
-          this.#draws.push(view.getBigInt64((at + key) * 8, true));
+        if (keys > 0 && at + width <= words) {
+          for (let key = 1; key <= keys; key++) {
+            this.#draws.push(view.getBigInt64((at + key) * 8, true));
+          }
+          const word = (index: number): bigint => view.getBigInt64(index * 8, true);
+          this.#nodes.push(word(at), word(at + width - 1));
         }
         at += width;
       }
     }
-    return this.#draws;
   }
 }
 
@@ -539,16 +555,18 @@ class Property {
         size: pendingCase.size,
         replay: pendingCase.replay,
         kind: pendingCase.kind,
+        mode: 1,
       };
     }
     if (this.example < this.examples) {
-      return { example: this.example++, seed, size: 0, replay: [], kind: "example" };
+      return { example: this.example++, seed, size: 0, replay: [], kind: "example", mode: 0 };
     }
     if (this.replays.length > 0) {
-      return { example: null, seed, size: this.size, replay: this.replays.shift(), kind: "saved" };
+      const replay = this.replays.shift();
+      return { example: null, seed, size: this.size, replay, kind: "saved", mode: 1 };
     }
     if (this.passed < this.cases) {
-      return { example: null, seed, size: this.size, replay: [], kind: "fresh" };
+      return { example: null, seed, size: this.size, replay: [], kind: "fresh", mode: 0 };
     }
     return null;
   }
@@ -731,7 +749,8 @@ async function reproduce(
 ): Promise<{ replayed: Dynamic; note: string } | { failure: string }> {
   const { run } = current;
   const replay = async (): Promise<Dynamic> => {
-    property.retry = { ...run.plan, replay: [...run.draws] };
+    // An exact replay of the nodes the case drew.
+    property.retry = { ...run.plan, replay: [...run.nodes], mode: 2 };
     return again(null);
   };
   const replayed = await replay();

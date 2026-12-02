@@ -223,7 +223,9 @@ fn execute_property(
                 let Some(mut plan) = of.draws.plan.clone() else {
                     return Ok(None);
                 };
-                plan.replay.clone_from(&of.draws.draws);
+                // An exact replay of the nodes the case drew.
+                plan.replay.clone_from(&of.draws.nodes);
+                plan.mode = 2;
                 state
                     .lock()
                     .property

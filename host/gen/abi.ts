@@ -171,6 +171,7 @@ export const PropertyCase = data({
   seed: signed64,
   size: signed,
   replay: list(signed64),
+  mode: signed,
 });
 export const Signal = variants({
   Interrupt: {},

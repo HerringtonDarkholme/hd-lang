@@ -19,6 +19,9 @@ pub struct Plan {
     pub size: i64,
     pub replay: Vec<i64>,
     pub kind: PlanKind,
+    /// How the case reads `replay` (`std-testing.runner.case.mode`): 0
+    /// fresh, 1 guided by node keys, 2 exactly, node by node.
+    pub mode: i32,
 }
 
 impl Plan {
@@ -32,6 +35,7 @@ impl Plan {
             seed: self.seed,
             size: i32::try_from(self.size).unwrap_or(i32::MAX),
             replay: self.replay.clone(),
+            mode: self.mode,
         }
     }
 }
@@ -99,12 +103,17 @@ impl Property {
         } else {
             return Ok(None);
         };
+        let mode = match kind {
+            PlanKind::Shrink | PlanKind::Saved => 1,
+            PlanKind::Example | PlanKind::Fresh => 0,
+        };
         Ok(Some(Plan {
             example,
             seed,
             size,
             replay,
             kind,
+            mode,
         }))
     }
 

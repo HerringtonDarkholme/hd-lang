@@ -886,6 +886,7 @@ pub struct PropertyCase {
     pub seed: i64,
     pub size: i32,
     pub replay: Vec<i64>,
+    pub mode: i32,
 }
 
 impl Wire for PropertyCase {
@@ -894,6 +895,7 @@ impl Wire for PropertyCase {
         self.seed.enc(e);
         self.size.enc(e);
         self.replay.enc(e);
+        self.mode.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -901,6 +903,7 @@ impl Wire for PropertyCase {
             seed: Wire::dec(d)?,
             size: Wire::dec(d)?,
             replay: Wire::dec(d)?,
+            mode: Wire::dec(d)?,
         })
     }
 }

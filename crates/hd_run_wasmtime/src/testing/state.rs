@@ -13,6 +13,9 @@ const DRAW_FORMAT: u32 = 1;
 pub(crate) struct BodyState {
     /// The keys of the case's nodes, read from its draw buffer.
     pub(crate) draws: Vec<i64>,
+    /// Its nodes as an exact replay reads them: each node's entry tag and
+    /// value bits.
+    pub(crate) nodes: Vec<i64>,
     /// The address of the case's draw buffer in the heap, once it names one.
     pub(crate) buffer: Option<u32>,
     /// Whether the buffer was read: at `show`, or after a trap.
@@ -207,11 +210,13 @@ impl State {
                 4 => (0, 1),
                 tag => return Err(format!("the draw buffer has an entry of kind {tag}")),
             };
-            let end = (at + width).min(words.len());
-            state
-                .body
-                .draws
-                .extend_from_slice(&words[(at + 1).min(end)..(at + 1 + keys).min(end)]);
+            if keys > 0 && at + width <= words.len() {
+                state
+                    .body
+                    .draws
+                    .extend_from_slice(&words[at + 1..=at + keys]);
+                state.body.nodes.extend([words[at], words[at + width - 1]]);
+            }
             at += width;
         }
         Ok(())
