@@ -48,8 +48,8 @@ pub use kind::supported;
 pub use link::{deadlock, define, unsupported_message};
 pub(crate) use link::{define_session, define_test};
 pub(crate) use output::OutputError;
-pub use reply::complete;
-pub(crate) use reply::{Ret, bytes, count_arg, deliver_batch, handle, heap_bytes, int_arg, text};
+pub(crate) use reply::{Ret, bytes, count_arg, deliver_batch, handle, int_arg, text};
+pub use reply::{complete, heap_bytes};
 pub(crate) use state::working_directory;
 pub use state::{Host, HostIo};
 

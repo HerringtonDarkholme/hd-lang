@@ -9,13 +9,20 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 /// A property engine instance (`std.testing.engine`), each test its own.
+/// Each test thread holds one at a time, so the pool has a slot per test
+/// thread: `RUST_TEST_THREADS`, else the machine's parallelism, at least 4.
 fn engine() -> Rc<RefCell<PropertyEngine>> {
     static PREPARED: OnceLock<PreparedTest> = OnceLock::new();
     let prepared = PREPARED.get_or_init(|| {
+        let threads = std::env::var("RUST_TEST_THREADS")
+            .ok()
+            .and_then(|n| n.parse().ok())
+            .or_else(|| std::thread::available_parallelism().ok().map(Into::into))
+            .unwrap_or(4);
         let pool = TestEngine::new(
             EngineConfig::pipeline(hd_driver::OptLevel::Dev),
             TestPoolConfig {
-                workers: 4,
+                workers: u32::try_from(threads).unwrap_or(u32::MAX).max(4),
                 shrink_spares: 0,
             },
         )
@@ -80,7 +87,7 @@ fn successful_property_bodies_reuse_one_instance_in_seed_order() {
 
 #[test]
 fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
-    let owner = State::with_engine(TestCase::default(), Some(engine()));
+    let owner = State::new(TestCase::default());
     let root = std::path::PathBuf::from(owner.temp_dir().unwrap());
     let path = root.join("regression");
     let (mut calls, mut count) = (Vec::new(), 0);
@@ -359,7 +366,7 @@ fn retained_adapter_is_finalized_on_both_success_and_error() {
 
 #[test]
 fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
-    let owner = State::with_engine(TestCase::default(), Some(engine()));
+    let owner = State::new(TestCase::default());
     let root = std::path::PathBuf::from(owner.temp_dir().expect("regression root"));
     let path = root.join("regressions/one");
     let mut reuse_flags = Vec::new();
@@ -429,7 +436,7 @@ fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
 
 #[test]
 fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
-    let owner = State::with_engine(TestCase::default(), Some(engine()));
+    let owner = State::new(TestCase::default());
     let root = std::path::PathBuf::from(owner.temp_dir().unwrap());
     let path = root.join("regression");
     let mut calls = 0;
@@ -555,7 +562,7 @@ fn failed_at(site: u32) -> BodyResult {
 /// unsaved. Every replay is fresh.
 #[test]
 fn fresh_replays_that_disagree_report_nondeterminism() {
-    let owner = State::with_engine(TestCase::default(), Some(engine()));
+    let owner = State::new(TestCase::default());
     let path = std::path::PathBuf::from(owner.temp_dir().unwrap()).join("regression");
     let (mut calls, mut count) = (Vec::new(), 0);
     let mut fake = Fake(|state: State, reuse: bool| {
