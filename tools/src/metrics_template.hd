@@ -1,0 +1,287 @@
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_rules.{group, pattern}
+use std.regex.Regex
+use std.text.StringBuilder
+
+# ECMAScript whitespace used by the reference's block and field expressions.
+SPACE := "\t-\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}"
+
+pub fn space() -> string:
+    SPACE
+
+pub enum Value:
+    Text(value: string)
+    Number(value: f64)
+    Flag(value: bool)
+    Function(call: fn(List[string]) -> Result[string, ToolError])
+    Rows(values: List[Map[string, Value]])
+
+pub struct WorkCounts:
+    pub parsed: usize = 0
+    pub visited: usize = 0
+    pub bindings: usize = 0
+
+struct Line:
+    text: string
+    comment: bool = false
+    kind: usize? = .None
+    name: string = ""
+    closing: bool = false
+    end: usize? = .None
+
+enum Work:
+    Span(at: usize, end: usize, origin: usize)
+    Rows(start: usize, end: usize, rows: List[Map[string, Value]], next: usize)
+    Restore(changes: List[(string, Value?)])
+
+pub struct Engine:
+    block: Regex
+    comment: Regex
+    field: Regex
+    word: Regex
+    leading: Regex
+    trailing: Regex
+
+impl Engine:
+    pub fn new() -> Result[Engine, ToolError]:
+        .Ok(
+            Engine {
+                block: pattern(
+                    "^[${SPACE}]*\\{\\{([#/])(each|if|unless)(?:[${SPACE}]+([a-z][a-zA-Z0-9]*))?\\}\\}[${SPACE}]*\$",
+                )?,
+                comment: pattern("^[${SPACE}]*\\{\\{![^\n\r\u{2028}\u{2029}]*\\}\\}[${SPACE}]*\$")?,
+                field: pattern("\\{\\{([a-z][a-zA-Z0-9]*)((?:[${SPACE}]+[^${SPACE}{}]+)*)\\}\\}")?,
+                word: pattern("[^${SPACE}]+")?,
+                leading: pattern("^[${SPACE}]*")?,
+                trailing: pattern("[${SPACE}]*\$")?,
+            },
+        )
+
+    pub fn is_comment(&self, text: string) -> bool:
+        self.comment.is_match(text)
+
+    pub fn trim_end(&self, text: string) -> string:
+        end := self.trailing.find(text).map(fn(found): found.start).unwrap_or(text.len())
+        text.slice(0, end)
+
+    pub fn trim(&self, text: string) -> string:
+        start := self.leading.find(text).map(fn(found): found.end).unwrap_or(0)
+        end := self.trailing.find(text).map(fn(found): found.start).unwrap_or(text.len())
+        text.slice(start, if end < start: start else: end)
+
+    fn lines(&self, text: string) -> List[Line]:
+        let mut lines: List[Line] = []
+        let mut opens: List[List[usize]] = [[], [], []]
+        # cost: one pass and one push/pop per block. The reference pairs each
+        # section kind independently; errors remain deferred until execution.
+        for text_line in text.split("\n"):
+            at := lines.len()
+            let mut line = Line { text: text_line, comment: self.comment.is_match(text_line) }
+            if !line.comment:
+                match self.block.captures(text_line):
+                    .Some(found) =>
+                        kind_name := group(found, 2)
+                        # ruled out: the block expression accepts only these three kinds.
+                        kind := if kind_name == "each": 0 else if kind_name == "if": 1 else: 2
+                        line.kind = .Some(kind)
+                        line.name = group(found, 3)
+                        line.closing = group(found, 1) == "/"
+                    .None => pass
+            lines.push(line)
+            match line.kind:
+                .Some(kind) =>
+                    if line.closing:
+                        match opens[kind].pop():
+                            .Some(start) => lines[start].end = .Some(at)
+                            .None => pass
+                    else:
+                        opens[kind].push(at)
+                .None => pass
+        lines
+
+    fn fields(
+        &self,
+        text: string,
+        scope: &Map[string, Value],
+        where: string,
+    ) -> Result[string, ToolError]:
+        out := StringBuilder::new()
+        let at = 0
+        for found in self.field.captures_all(text):
+            let .Some(whole) = found.get(0) else:
+                return .Err(.Host("$where: template field has no matched text"))
+            out.push(text.slice(at, whole.start))
+            name := group(found, 1)
+            value := lookup(scope, name, where)?
+            arguments := [for word in self.word.find_all(group(found, 2)) => word.text]
+            callable := match value:
+                .Function(_) => true
+                _ => false
+            if !callable && !arguments.is_empty():
+                return .Err(.Host("$where: {{$name}} is not a function"))
+            match value:
+                .Function(call) =>
+                    out.push(call(if arguments.is_empty(): [""] else: arguments)?)
+                .Text(value) => out.push(value)
+                .Number(value) => out.push(number_label(value))
+                .Flag(value) => out.push("$value")
+                .Rows(_) => return .Err(.Host("$where: {{$name}} is a list"))
+            at = whole.end
+        out.push(text.slice(at, text.len()))
+        .Ok(out.build())
+
+    pub fn render(
+        &self,
+        text: string,
+        scope: Map[string, Value],
+        where: string = "template",
+    ) -> Result[string, ToolError]:
+        let (rendered, _) = self.render_counted(text, scope, where)?
+        .Ok(rendered)
+
+    pub fn render_counted(
+        &self,
+        text: string,
+        initial: Map[string, Value],
+        where: string = "template",
+    ) -> Result[(string, WorkCounts), ToolError]:
+        lines := self.lines(text)
+        let mut scope = initial
+        let mut counts = WorkCounts { parsed: lines.len() }
+        let mut work: List[Work] = [.Span(0, lines.len(), 0)]
+        let mut output: List[string] = []
+        # cost: O(template bytes + visited output work + overlaid bindings).
+        # Scope updates have an undo log: field lookup never scans ancestors.
+        while !work.is_empty():
+            let .Some(item) = work.pop() else:
+                break
+            match item:
+                .Span(at, end, origin) =>
+                    if at == end:
+                        continue
+                    counts.visited += 1
+                    line := lines[at]
+                    if line.comment:
+                        work.push(.Span(at + 1, end, origin))
+                        continue
+                    let .Some(kind) = line.kind else:
+                        output.push(self.fields(line.text, &scope, where)?)
+                        work.push(.Span(at + 1, end, origin))
+                        continue
+                    if line.closing || line.name.is_empty():
+                        return .Err(
+                            .Host("$where:${at - origin + 1}: unexpected ${self.trim(line.text)}"),
+                        )
+                    kind_name := if kind == 0: "each" else if kind == 1: "if" else: "unless"
+                    close := line.end.unwrap_or(end)
+                    if close >= end:
+                        return .Err(
+                            .Host("$where:${at - origin + 1}: {{#$kind_name}} is not closed"),
+                        )
+                    value := lookup(&scope, line.name, where)?
+                    work.push(.Span(close + 1, end, origin))
+                    if kind == 0:
+                        match value:
+                            .Rows(rows) => work.push(.Rows(at + 1, close, rows, 0))
+                            _ => return .Err(.Host("$where: {{#each ${line.name}}} needs a list"))
+                    else if truthy(value) == (kind == 1):
+                        work.push(.Span(at + 1, close, at + 1))
+                .Rows(start, end, rows, next) =>
+                    if next == rows.len():
+                        continue
+                    work.push(.Rows(start, end, rows, next + 1))
+                    let mut changes: List[(string, Value?)] = []
+                    for (name, value) in rows[next]:
+                        changes.push((*name, scope.get(*name)))
+                        scope[*name] = *value
+                        counts.bindings += 1
+                    work.push(.Restore(changes))
+                    work.push(.Span(start, end, start))
+                .Restore(changes) =>
+                    for (name, previous) in changes:
+                        match previous:
+                            .Some(value) => scope[name] = value
+                            .None => _ := scope.remove(name)
+        .Ok((output.join("\n"), counts))
+
+fn lookup(scope: &Map[string, Value], name: string, where: string) -> Result[Value, ToolError]:
+    scope.get(name).ok_or(ToolError.Host("$where: the template names {{$name}}, which is unset"))
+
+fn truthy(value: Value) -> bool:
+    match value:
+        .Text(text) => !text.is_empty()
+        .Number(number) => number != 0.0 && !number.is_nan()
+        .Flag(flag) => flag
+        .Function(_) => true
+        .Rows(_) => true
+
+tests:
+    it("metrics template: fields, callbacks and row scopes preserve reference order"):
+        engine := Engine::new().expect("patterns")
+        scope := {
+            "name": Value.Text("outer"),
+            "show": .Flag(true),
+            "rows": .Rows([{ "name": .Text("one") }, { "name": .Text("two") }]),
+            "call": .Function(fn(args): .Ok(args.join(":")))
+        }
+        text := "{{name}}\n{{#each rows}}\n{{name}} {{call a b}}\n{{/each}}\n{{name}}\n{{#if show}}\nyes\n{{/if}}"
+        assert_equal(
+            engine.render(text, scope).expect("render"),
+            "outer\none a:b\ntwo a:b\nouter\nyes",
+        )
+
+    it("metrics template: skipped sections defer errors and lists stay truthy"):
+        engine := Engine::new().expect("patterns")
+        scope := { "off": Value.Flag(false), "empty": Value.Rows([]) }
+        text := "{{#if off}}\n{{missing}}\n{{/if}}\n{{#if empty}}\nlist\n{{/if}}\n{{! comment }}\n"
+        assert_equal(engine.render("{{! a\r b }}", {}).expect("CR is text"), "{{! a\r b }}")
+        assert_equal(engine.render("\u{feff}{{! comment }}", {}).expect("BOM is whitespace"), "")
+        assert_equal(engine.render(text, scope).expect("render"), "list\n")
+
+    it("metrics template: names and unclosed blocks retain reference diagnostics"):
+        engine := Engine::new().expect("patterns")
+        assert_equal(
+            engine.render("{{missing}}", {}).err().expect("rejected template").to_string(),
+            "template: the template names {{missing}}, which is unset",
+        )
+        assert_equal(
+            engine.render("{{#if flag}}\nvalue", { "flag": .Flag(true) })
+                .err()
+                .expect("rejected template")
+                .to_string(),
+            "template:1: {{#if}} is not closed",
+        )
+
+    it("metrics template: width and depth use one indexed parse and linear visits"):
+        engine := Engine::new().expect("patterns")
+        for width in [100, 1000]:
+            rows := [for index in 0..width => { "value": Value.Number(f64(index)) }]
+            let (text, counts) = engine.render_counted(
+                "{{#each rows}}\n{{value}}\n{{/each}}",
+                { "rows": .Rows(rows) },
+            )
+                .expect("wide render")
+            assert_equal(counts.parsed, 3)
+            assert_equal(counts.visited, width + 1)
+            assert_equal(counts.bindings, width)
+            assert(text.starts_with("0\n1\n"))
+        for depth in [20, 200]:
+            text := "{{#if flag}}\n".repeat(depth) + "leaf" + "\n{{/if}}".repeat(depth)
+            let (rendered, counts) = engine.render_counted(text, { "flag": .Flag(true) })
+                .expect("deep render")
+            assert_equal(rendered, "leaf")
+            assert_equal(counts.parsed, depth * 2 + 1)
+            assert_equal(counts.visited, depth + 1)
+
+    it("metrics template: number labels and truthiness follow JavaScript"):
+        engine := Engine::new().expect("patterns")
+        text := "{{n}}\n{{#if n}}\nyes\n{{/if}}\n{{#unless n}}\nno\n{{/unless}}"
+        for (number, expected) in [
+            (0.0, "0\nno"),
+            (-0.0, "0\nno"),
+            (1.5, "1.5\nyes"),
+            (0.0 / 0.0, "NaN\nno"),
+            (1.0 / 0.0, "Infinity\nyes"),
+        ]:
+            assert_equal(engine.render(text, { "n": .Number(number) }).expect("number"), expected)

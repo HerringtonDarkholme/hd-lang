@@ -1,21 +1,23 @@
 //! The goal-metrics fixtures (`bench/metrics/fixtures/`) check clean with
 //! this `hd`, and each mistake program reports its expected code, so a
 //! language change that breaks one fails here rather than in the next
-//! daily metrics run (`bench/metrics/check-fixtures.ts`, #831).
+//! daily metrics run (`check-metrics-fixtures` hd task, #831).
 use std::path::Path;
+use std::process::Command;
 
 #[test]
 fn metrics_fixtures_check_with_this_hd() {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let output = hd_testkit::node::command()
-        .arg("--experimental-strip-types")
-        .arg(repo.join("bench/metrics/check-fixtures.ts"))
+    let output = Command::new("bash")
+        .arg(repo.join("scripts/hd-tools.sh"))
+        .arg("check-metrics-fixtures")
         .arg("--hd")
-        .arg(env!("CARGO_BIN_EXE_hd"))
+        .arg(format!("\"{}\"", env!("CARGO_BIN_EXE_hd")))
+        .env("HD", std::env::var_os("HD").unwrap_or_else(|| "hd".into()))
         .current_dir(&repo)
         .env_remove("HD_ENGINE")
         .output()
-        .expect("node runs bench/metrics/check-fixtures.ts");
+        .expect("released hd runs the check-metrics-fixtures task");
     let report = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),

@@ -22,7 +22,7 @@
 // the default is `hd check`. The fixed variant uses the same tool.
 // `# cascade: CODE, ...` is optional too: codes that hd also reports today
 // as a consequence of the one mistake, such as `not-writable` after a
-// rejected `mut`. check-fixtures.ts allows them and no other code; the
+// rejected `mut`. the check-metrics-fixtures task allows them and no other code; the
 // `mistakes` metric still counts such a program as more than one
 // diagnostic.
 

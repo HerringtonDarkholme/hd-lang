@@ -1,0 +1,70 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_template.Value
+use std.encoding.Deserialize
+use std.encoding.rename
+use std.encoding.json.{Json, from_json, parse}
+use std.fs.{FsRead, read_text}
+use std.path.Path
+
+@derive(Deserialize)
+pub struct Program:
+    pub name: string = "bench"
+    pub capabilities: List[string] = []
+    @rename("devCapabilities")
+    pub dev_capabilities: List[string] = []
+    pub files: Map[string, string]
+
+pub struct Programs:
+    pub order: List[string]
+    pub programs: Map[string, Program]
+
+pub fn load_programs!(root: Path) -> Result[Programs, ToolError] $ FsRead:
+    text := read_text!(root.join("bench/metrics/programs.json"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    value := parse(text).map_err(fn(error): ToolError.Host("$error"))?
+    let .Object(fields) = value else:
+        return .Err(.Host("the metrics program catalog must be a JSON object"))
+    programs := from_json::[Map[string, Program]](value)
+        .map_err(fn(error): ToolError.Host("$error"))?
+    .Ok(Programs { order: fields.keys(), programs })
+
+pub fn program_files!(
+    catalog: &mut Catalog,
+    program: Program,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    let mut files: Map[string, string] = {
+        "hd.toml": manifest(program.name, program.capabilities, program.dev_capabilities),
+    }
+    for (path, source) in program.files:
+        text := catalog.fixture!(*source)?
+        catalog.validate_params(text, *source)?
+        files[*path] = text
+    .Ok(files)
+
+pub fn micro_names() -> List[string]:
+    ["fib", "sum", "string-build", "map", "sort"]
+
+pub fn micro_package!(
+    catalog: &mut Catalog,
+    root: Path,
+    name: string,
+    as_test: bool,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    text := read_text!(root.join("bench/micro/${name.replace("-", "_")}.hd"))
+        .map_err(fn(error): ToolError.Host("$error"))?
+    if !as_test:
+        return .Ok({ "hd.toml": manifest("bench"), "src/main.hd": text })
+    needle := "pub fn main() -> void:"
+    let .Some(at) = text.find(needle) else:
+        return .Err(.Host("not a micro case program"))
+    changed := (
+        text.slice(0, at)
+        + "fn case_main() -> void:"
+        + text.slice(at + needle.len(), text.len())
+    )
+    source := catalog.render!(
+        "dev-speed/case-test.hd.tmpl",
+        { "case": Value.Text(catalog.trim_end(changed)), "repeat": .Number(30.0) },
+    )?
+    .Ok({ "hd.toml": manifest("case"), "src/main.hd": source })

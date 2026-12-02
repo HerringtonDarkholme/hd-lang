@@ -1,0 +1,253 @@
+use pkg.doc_files.ToolError
+use pkg.metrics_files.{Catalog, manifest}
+use pkg.metrics_template.Value
+use std.fs.FsRead
+
+# The guard uses these source generators, never their runtime benchmark engines.
+pub fn scale_names() -> List[string]:
+    [
+        "fn-items",
+        "bang-chain",
+        "struct-items",
+        "enum-items",
+        "trait-items",
+        "impl-methods",
+        "traits-of-one-struct",
+        "impls-of-one-trait",
+        "operator-impls",
+        "derive-items",
+        "dyn-values",
+        "consts",
+        "local-items",
+        "syntax-items",
+        "struct-chain",
+        "struct-chain-values",
+        "modules",
+        "use-names",
+        "generic-fns",
+        "generic-params",
+        "param-bounds",
+        "type-defaults",
+        "alias-chain",
+        "row-chain",
+        "row-traits",
+        "closures",
+        "generic-local-fns",
+        "let-statements",
+        "matches",
+        "enum-arms",
+        "tuple-patterns",
+        "range-patterns",
+        "wide-struct",
+        "call-args",
+        "binary-chain",
+        "interpolation",
+        "list-literal",
+        "method-chain",
+        "pipe-chain",
+        "question-chain",
+        "if-nest",
+        "block-nest",
+        "for-nest",
+        "while-nest",
+        "match-nest",
+        "closure-nest",
+        "option-nest",
+        "list-type-nest",
+        "generic-nest",
+        "paren-nest",
+        "arith-nest",
+        "bool-nest",
+        "bit-nest",
+        "tuple-nest",
+        "tuple-nest-string",
+        "if-expr-nest",
+        "call-nest",
+        "index-nest",
+        "fn-nest",
+        "module-path-nest",
+    ]
+
+pub fn pathological_names() -> List[string]:
+    [
+        "overlapping-from",
+        "deep-blocks",
+        "deep-parens",
+        "method-chain",
+        "iterator-chain",
+        "wide-list-literal",
+        "large-enum-match",
+        "deep-generic",
+        "question-chain",
+        "big-file",
+    ]
+
+fn scale_entry(index: usize) -> Map[string, Value]:
+    {
+        "i": .Text("${index:04}"),
+        "next": .Text("${index + 1:04}"),
+        "pad": .Text("    ".repeat(index + 1)),
+        "pad2": .Text("    ".repeat(2 * index + 2)),
+    }
+
+fn scale_scope(k: usize) -> Map[string, Value]:
+    {
+        "items": .Rows([for i in 0..k => scale_entry(i)]),
+        "reversed": .Rows([for i in 0..k => scale_entry(k - i - 1)]),
+        "last": .Text("${k:04}"),
+        "lastPad": .Text("    ".repeat(k + 1)),
+        "lastPad2": .Text("    ".repeat(2 * k + 2)),
+        "rep": .Function(fn(args):
+            pattern := args.get(0).unwrap_or("")
+            .Ok([for i in 0..k => pattern.replace("@", "${i:04}").replace("~", " ")].join(""))
+        )
+    }
+
+pub fn scale_templates() -> List[string]:
+    [
+        [for name in scale_names() => "scale/$name.hd.tmpl"]...,
+        "scale/modules-module.hd.tmpl",
+        "scale/use-names-items.hd.tmpl",
+        "scale/module-path-nest-leaf.hd.tmpl",
+        "scale/module-path-nest-facade.hd.tmpl",
+    ]
+
+pub fn scale_package!(
+    catalog: &mut Catalog,
+    name: string,
+    k: usize,
+) -> Result[Map[string, string], ToolError] $ FsRead:
+    let mut files: Map[string, string] = {
+        "hd.toml": manifest("scale", ["Console"]),
+        "src/main.hd": catalog.render!("scale/$name.hd.tmpl", scale_scope(k))?,
+    }
+    if name == "modules":
+        for index in 0..k:
+            i := "${index:04}"
+            files["src/m$i.hd"] = catalog.render!(
+                "scale/modules-module.hd.tmpl",
+                { "i": .Text(i) },
+            )?
+    else if name == "use-names":
+        files["src/items.hd"] = catalog.render!("scale/use-names-items.hd.tmpl", scale_scope(k))?
+    else if name == "module-path-nest":
+        dirs := [for i in 0..k => "d${i:04}"]
+        for index in 0..k:
+            path := dirs.slice(0, index + 1)
+            files["src/${path.join("/")}/mod.hd"] = catalog.render!(
+                "scale/module-path-nest-facade.hd.tmpl",
+                {
+                    "module": .Text(["pkg", path...].join(".")),
+                    "child": .Text(dirs.get(index + 1).unwrap_or("leaf")),
+                },
+            )?
+        files["src/${dirs.join("/")}/leaf.hd"] = catalog.render!(
+            "scale/module-path-nest-leaf.hd.tmpl",
+            {},
+        )?
+    .Ok(files)
+
+fn pathological_scope(name: string, scale: usize) -> Result[Map[string, Value], ToolError]:
+    match name:
+        "overlapping-from" =>
+            .Ok({ "locals": .Rows([for i in 0..400 * scale => { "i": .Number(f64(i)) }]) })
+        "deep-blocks" =>
+            .Ok(
+                {
+                    "levels": .Rows(
+                        [for level in 0..18 * scale => {
+                            "level": .Number(f64(level)),
+                            "indent": .Text("    ".repeat(level + 1)),
+                        }],
+                    ),
+                },
+            )
+        "deep-parens" =>
+            .Ok(
+                {
+                    "open": .Text("(".repeat(36 * scale)),
+                    "close": .Text(" + 1)".repeat(36 * scale)),
+                },
+            )
+        "method-chain" =>
+            methods := ["trim()", "lower()", "upper()", "trim_start()", "trim_end()"]
+            .Ok(
+                {
+                    "chain": .Text(
+                        [for i in 0..500 * scale => ".${methods[i % methods.len()] }"].join(""),
+                    ),
+                },
+            )
+        "iterator-chain" =>
+            let pairs: List[Map[string, Value]] = [for pair in 0..16 => {
+                "add": .Number(f64(2 * pair)),
+                "modulus": .Number(f64((2 * pair + 1) % 7 + 2)),
+            }]
+            .Ok(
+                {
+                    "chains": .Rows(
+                        [for i in 0..scale => { "i": .Number(f64(i)), "pairs": .Rows(pairs) }],
+                    ),
+                },
+            )
+        "wide-list-literal" =>
+            values := [for index in 0..5000 * scale => "${index * 7919 % 100003}"]
+            let mut rows: List[Map[string, Value]] = []
+            for row in 0..(values.len() + 19) / 20:
+                end := if row * 20 + 20 < values.len(): row * 20 + 20 else: values.len()
+                rows.push({ "values": .Text(values.slice(row * 20, end).join(", ")) })
+            .Ok({ "rows": .Rows(rows) })
+        "large-enum-match" =>
+            .Ok(
+                {
+                    "variants": .Rows(
+                        [for i in 0..250 * scale => {
+                            "i": .Number(f64(i)),
+                            "payload": .Flag(i % 3 == 0),
+                        }],
+                    ),
+                },
+            )
+        "deep-generic" =>
+            .Ok(
+                {
+                    "wraps": .Text("wrap(".repeat(16 * scale)),
+                    "closes": .Text(")".repeat(16 * scale)),
+                    "inners": .Text(".inner".repeat(16 * scale)),
+                },
+            )
+        "question-chain" => .Ok({ "steps": .Rows([for _i in 0..250 * scale => {}]) })
+        "big-file" =>
+            .Ok(
+                {
+                    "functions": .Rows(
+                        [for i in 0..500 * scale => {
+                            "i": .Number(f64(i)),
+                            "modulus": .Number(f64(i % 5 + 2)),
+                            "step": .Number(f64(i % 9)),
+                        }],
+                    ),
+                },
+            )
+        _ => .Err(.Host("unknown pathological case: $name"))
+
+pub fn pathological_program!(
+    catalog: &mut Catalog,
+    name: string,
+    scale: usize,
+) -> Result[string, ToolError] $ FsRead:
+    catalog.render!("pathological/$name.hd.tmpl", pathological_scope(name, scale)?)
+
+tests:
+    use pkg.metrics_template.Engine
+
+    it("metrics shapes: nesting scopes preserve ordered and reversed rows"):
+        engine := Engine::new().expect("engine")
+        assert_equal(
+            engine.render(
+                "{{#each items}}\n{{i}}:{{next}}\n{{/each}}\n{{#each reversed}}\n{{i}}\n{{/each}}\n{{rep x@~}}|{{last}}",
+                scale_scope(2),
+            )
+                .expect("scope"),
+            "0000:0001\n0001:0002\n0001\n0000\nx0000 x0001 |0002",
+        )

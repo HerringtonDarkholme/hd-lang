@@ -15,7 +15,7 @@
 //   which fixture becomes which file, and the capabilities its hd.toml
 //   grants. `programFiles` writes one, with its params.
 //
-// check-fixtures.ts checks every fixture, template output and corpus
+// the check-metrics-fixtures task checks every fixture, template output and corpus
 // program with the hd under test, so a language change that breaks one
 // fails CI (crates/hd_command/tests/all/metrics_fixtures.rs).
 
@@ -23,6 +23,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { makeTempDir, writeTree } from "./tmp.ts";
+import catalog from "../programs.json" with { type: "json" };
 
 /** The fixture directory. */
 export const FIXTURES = join(import.meta.dirname, "..", "fixtures");
@@ -280,73 +281,8 @@ export interface ProgramSpec extends ManifestOptions {
   readonly files: Readonly<Record<string, string>>;
 }
 
-const CONSOLE = { capabilities: ["Console"] } as const;
-const main = (fixture: string): Record<string, string> => ({ "src/main.hd": fixture });
-
-const hostCall = (fixture: string): ProgramSpec => ({
-  capabilities: ["Console", "FsRead"],
-  files: {
-    "src/main.hd": `host-call-overhead/${fixture}.hd`,
-    // Three more modules, so list_dir! of src/ returns 4 entries.
-    "src/a.hd": "host-call-overhead/filler.hd",
-    "src/b.hd": "host-call-overhead/filler.hd",
-    "src/c.hd": "host-call-overhead/filler.hd",
-  },
-});
-
-/** Every package a metric builds from program fixtures, by name. */
-export const PROGRAMS = {
-  "allocations/counted": { ...CONSOLE, files: main("allocations/counted.hd") },
-  "allocations/list": { ...CONSOLE, files: main("allocations/list.hd") },
-  "allocations/map": { ...CONSOLE, files: main("allocations/map.hd") },
-  "allocations/chain": { ...CONSOLE, files: main("allocations/chain.hd") },
-  "check-cost": {
-    ...CONSOLE,
-    name: "loop",
-    files: { "src/main.hd": "check-cost/main.hd", "src/sum.hd": "check-cost/sum.hd" },
-  },
-  "dead-code/std-free": { files: main("dead-code/std-free.hd") },
-  "dead-code/unused-uses": { files: main("dead-code/unused-uses.hd") },
-  "dev-speed/empty-test": { name: "case", files: main("dev-speed/empty-test.hd") },
-  "host-call-overhead/println": hostCall("println"),
-  "host-call-overhead/println-empty": hostCall("println-empty"),
-  "host-call-overhead/read-text": hostCall("read-text"),
-  "host-call-overhead/read-text-empty": hostCall("read-text-empty"),
-  "host-call-overhead/list-dir": hostCall("list-dir"),
-  "host-call-overhead/list-dir-empty": hostCall("list-dir-empty"),
-  "long-run-memory/service": { ...CONSOLE, files: main("long-run-memory/service.hd") },
-  "proptest-perf/suite": {
-    name: "props",
-    files: { "src/lib.hd": "proptest-perf/suite.hd", "src/shop.hd": "proptest-perf/shop.hd" },
-  },
-  "proptest-perf/failing": {
-    name: "props",
-    files: { "src/lib.hd": "proptest-perf/failing.hd", "src/shop.hd": "proptest-perf/shop.hd" },
-  },
-  "runtime/baseline": { files: main("runtime/baseline.hd") },
-  "serde-throughput/encode": {
-    ...CONSOLE,
-    files: {
-      "src/main.hd": "serde-throughput/encode.hd",
-      "src/orders.hd": "serde-throughput/orders.hd",
-    },
-  },
-  "serde-throughput/decode": {
-    ...CONSOLE,
-    files: {
-      "src/main.hd": "serde-throughput/decode.hd",
-      "src/orders.hd": "serde-throughput/orders.hd",
-    },
-  },
-  "size-startup-heap/tiny": { ...CONSOLE, files: main("size-startup-heap/tiny.hd") },
-  "suspension-overhead/empty": { ...CONSOLE, files: main("suspension-overhead/empty.hd") },
-  "suspension-overhead/await": { ...CONSOLE, files: main("suspension-overhead/await.hd") },
-  "suspension-overhead/all": { ...CONSOLE, files: main("suspension-overhead/all.hd") },
-  "suspension-overhead/race": { ...CONSOLE, files: main("suspension-overhead/race.hd") },
-  "text-throughput/build": { ...CONSOLE, files: main("text-throughput/build.hd") },
-  "text-throughput/split": { ...CONSOLE, files: main("text-throughput/split.hd") },
-  "text-throughput/regex": { ...CONSOLE, files: main("text-throughput/regex.hd") },
-} as const satisfies Record<string, ProgramSpec>;
+/** Shared with the hd fixture guard; keep one fixture/package catalog. */
+export const PROGRAMS = catalog satisfies Record<string, ProgramSpec>;
 
 export type ProgramName = keyof typeof PROGRAMS;
 

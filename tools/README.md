@@ -19,6 +19,7 @@ bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
+bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh generate-bench [OUTPUT_DIRECTORY]
 bash scripts/hd-tools.sh string-literal-census
 bash scripts/hd-tools.sh check-budget check:types -- pnpm run -s check:types
