@@ -306,9 +306,10 @@ pub struct Borrows {
     counters: HashMap<usize, usize>,
     counter_at: HashMap<usize, Option<u32>>,
     /// Per loan key, whether the function's own loans through it may
-    /// reach the inline count's 31 ([`Em::borrow_init_flags`]): their
-    /// count is then wide, [`WIDE_EXCL`] and an exact shared count below
-    /// it, and its checks compare the spilled state exactly.
+    /// reach the inline count's 31 or hold two exclusive loans
+    /// ([`Em::borrow_init_flags`]): their count is then wide, an `i64` of
+    /// exact counts, exclusive ones in units of [`WIDE_EXCL`] above the
+    /// shared ones, and its checks compare the state exactly.
     wide: Vec<bool>,
     /// The header locals of loans on a `*dyn` receiver's object, which
     /// are 0 where its data address is (a trait value of no Wasm values):
@@ -320,9 +321,9 @@ pub struct Borrows {
 /// rest are in the spill map (`rt:loan_share`).
 const SHARED_FULL: u32 = LOAN_STATE - LOAN_EXCL;
 
-/// A wide own-loan count's exclusive loan, its top bit; the shared loans
-/// are an exact count below it, as wide as the spill map's.
-const WIDE_EXCL: u32 = 1 << 31;
+/// A wide own-loan count's exclusive loan: its high word counts them, its
+/// low word the shared loans.
+const WIDE_EXCL: i64 = 1 << 32;
 
 /// The `*T` dereferences on `steps` from a value of type `root`: each
 /// step's index and the type of the object it reaches. The walk stops at
@@ -674,18 +675,6 @@ impl Em<'_, '_, '_> {
                 .collect();
             self.borrows.begins.insert(i, slots);
         }
-        // A key's own loans are at most its slots, one loan each, but a
-        // counter a closure shares holds any number of its activations'.
-        // Where they may reach the inline count's 31, the count is wide.
-        let mut slots = vec![0u32; self.borrows.loans];
-        for &(_, k) in self.borrows.begins.values().flatten() {
-            if let Some(n) = k.and_then(|k| slots.get_mut(k)) {
-                *n += 1;
-            }
-        }
-        self.borrows.wide = (slots.iter().enumerate())
-            .map(|(k, &n)| n >= SHARED_FULL / LOAN_SHARED || self.counter_of(k).is_some())
-            .collect();
         // A two-phase site's flag, keyed by its `LoanBegin`.
         let mut sites: Vec<u32> = self.borrows.active.keys().copied().collect();
         sites.sort_stable();
@@ -696,6 +685,27 @@ impl Em<'_, '_, '_> {
                 self.borrows.active.insert(begin, flag);
             }
         }
+        // A key's own loans are at most its slots, one loan each, and its
+        // exclusive ones the first slots of its `&mut` and two-phase
+        // begins; a counter a closure shares holds any number of its
+        // activations'. The count is wide where the shared ones may reach
+        // the inline count's 31, or two exclusive ones meet, as `&mut p.a`
+        // and `&mut p.b` do while the state's exclusive bit is one flag.
+        let mut slots = vec![(0u32, 0u32); self.borrows.loans];
+        for (begin, v) in &self.borrows.begins {
+            let excl = self.b.data[*begin as usize][1] & loan_word::EXCL != 0
+                || self.borrows.active.contains_key(begin);
+            for (s, &(_, k)) in v.iter().enumerate() {
+                if let Some(n) = k.and_then(|k| slots.get_mut(k)) {
+                    *n = (n.0 + 1, n.1 + u32::from(s == 0 && excl));
+                }
+            }
+        }
+        self.borrows.wide = (slots.iter().enumerate())
+            .map(|(k, &(n, x))| {
+                n >= SHARED_FULL / LOAN_SHARED || x >= 2 || self.counter_of(k).is_some()
+            })
+            .collect();
         Ok(())
     }
 
@@ -915,14 +925,14 @@ impl Em<'_, '_, '_> {
     }
 
     /// A local holding the function's own loans through key `k` as they
-    /// stand.
+    /// stand; a counter a closure shares is wide.
     fn own_read(&mut self, k: usize) -> u32 {
         match self.own_at(k) {
             (own, None) => own,
             (cell, Some(off)) => {
-                let own = self.f.local(Val::I32);
+                let own = self.f.local(Val::I64);
                 self.f.get(cell);
-                self.f.op(I::I32Load(mem(HEAP, u64::from(off), 2)));
+                self.f.op(I::I64Load(mem(HEAP, u64::from(off), 3)));
                 self.f.set(own);
                 own
             }
@@ -963,7 +973,11 @@ impl Em<'_, '_, '_> {
         if let Some(l) = self.borrows.keys[k].1 {
             return l;
         }
-        let l = self.f.local(Val::I32);
+        let l = self.f.local(if self.borrows.wide[k] {
+            Val::I64
+        } else {
+            Val::I32
+        });
         self.borrows.keys[k].1 = Some(l);
         l
     }
@@ -1192,9 +1206,10 @@ impl Em<'_, '_, '_> {
     /// header address is in local `header` differs, in the bits of `mask`,
     /// from the function's own loans through pointer `key`, or from
     /// `unkeyed` without one. A narrow own count (below 31) compares with
-    /// the inline state as it is. A wide one compares its exclusive bit,
-    /// and for a write its exact shared count with the object's: the
-    /// inline count, or at a full one `rt:loan_shared`'s, on that path only.
+    /// the inline state as it is. A wide one compares the exclusive flag
+    /// with whether it counts an exclusive loan, and for a write its exact
+    /// shared count with the object's: the inline count, or at a full one
+    /// `rt:loan_shared`'s, on that path only.
     /// Unlike `RefCell`'s word-wide counter, which refuses a borrow at
     /// `isize::MAX`, the inline field is 5 bits: the state spills instead
     /// of refusing, and the check reads the spill exactly.
@@ -1221,16 +1236,19 @@ impl Em<'_, '_, '_> {
             self.f.op(I::I32Ne);
             return;
         }
-        // Nonzero where the exclusive bits differ.
+        // Nonzero where the exclusive flag differs from whether the
+        // function holds an exclusive loan.
         let st = self.f.local(Val::I32);
         self.f.op(I::LocalTee(st));
-        self.f.get(own);
-        self.f
-            .u32(WIDE_EXCL.trailing_zeros() - LOAN_EXCL.trailing_zeros());
+        self.f.u32(LOAN_EXCL.trailing_zeros());
         self.f.op(I::I32ShrU);
+        self.f.get(own);
+        self.f.op(I::I64Const(WIDE_EXCL.trailing_zeros().into()));
+        self.f.op(I::I64ShrU);
+        self.f.op(I::I32WrapI64);
+        self.f.op(I::I32Eqz);
+        self.f.op(I::I32Eqz);
         self.f.op(I::I32Xor);
-        self.f.u32(LOAN_EXCL);
-        self.f.op(I::I32And);
         if mask != LOAN_STATE {
             return;
         }
@@ -1250,24 +1268,22 @@ impl Em<'_, '_, '_> {
         self.f.op(I::I32ShrU);
         self.f.op(I::End);
         self.f.get(own);
-        self.f.u32(!WIDE_EXCL);
-        self.f.op(I::I32And);
+        self.f.op(I::I32WrapI64);
         self.f.op(I::I32Ne);
         self.f.op(I::I32Or);
     }
 
     /// Adds `delta` (or subtracts it, with `sign` -1) to the state at the
     /// header address in local `header`, and to the function's own loans
-    /// through pointer `key`, one or [`WIDE_EXCL`] where they are wide.
+    /// through pointer `key`.
     fn borrow_add(&mut self, header: u32, key: Option<usize>, delta: u32, sign: i32) {
         let op = if sign < 0 { I::I32Sub } else { I::I32Add };
+        let key = key.filter(|&k| k < self.borrows.loans);
+        if let Some(k) = key.filter(|&k| self.borrows.wide[k]) {
+            return self.wide_add(header, k, delta, sign);
+        }
         self.loan_state_add(header, delta, sign);
-        if let Some(k) = key.filter(|&k| k < self.borrows.loans) {
-            let delta = match (self.borrows.wide[k], delta) {
-                (false, _) => delta,
-                (true, LOAN_EXCL) => WIDE_EXCL,
-                (true, _) => 1,
-            };
+        if let Some(k) = key {
             match self.own_at(k) {
                 (own, None) => {
                     self.f.get(own);
@@ -1285,6 +1301,42 @@ impl Em<'_, '_, '_> {
                 }
             }
         }
+    }
+
+    /// [`Em::borrow_add`] through wide key `k`: one or [`WIDE_EXCL`] to
+    /// the own count. Every exclusive loan on an object is the function's
+    /// own through one pointer, as a second one passes its check only so;
+    /// the state's exclusive bit is set by the first and cleared by the
+    /// last, so disjoint `&mut p.a` and `&mut p.b` never carry past it.
+    fn wide_add(&mut self, header: u32, k: usize, delta: u32, sign: i32) {
+        let excl = delta == LOAN_EXCL;
+        let at = self.own_at(k);
+        let own = self.own_read(k);
+        self.f.get(own);
+        self.f.op(I::I64Const(if excl { WIDE_EXCL } else { 1 }));
+        self.f.op(if sign < 0 { I::I64Sub } else { I::I64Add });
+        self.f.set(own);
+        if let (cell, Some(off)) = at {
+            self.f.get(cell);
+            self.f.get(own);
+            self.f.op(I::I64Store(mem(HEAP, u64::from(off), 3)));
+        }
+        if !excl {
+            return self.loan_state_add(header, delta, sign);
+        }
+        self.f.get(own);
+        self.f.op(I::I64Const(WIDE_EXCL.trailing_zeros().into()));
+        self.f.op(I::I64ShrU);
+        self.f.op(I::I32WrapI64);
+        if sign < 0 {
+            self.f.op(I::I32Eqz);
+        } else {
+            self.f.i32(1);
+            self.f.op(I::I32Eq);
+        }
+        self.f.op(I::If(BlockType::Empty));
+        self.loan_state_add(header, LOAN_EXCL, sign);
+        self.f.op(I::End);
     }
 
     /// Adds `delta` (or subtracts it, with `sign` -1) to the borrow state

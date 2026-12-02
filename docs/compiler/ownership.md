@@ -431,13 +431,19 @@ elision removes it because `area` writes nothing through a pointer.
   the loans its references hold, and the emitted check compares the state
   with that constant. Where the count is not one constant (a loan taken
   on one branch), a local counter holds it. Where it may reach 31 (31 or
-  more loan slots through the pointer, or a counter a closure shares), it
-  is wide: bit 31 for the exclusive loan and an exact shared count below
-  it. A write's check then compares that count with the object's, the
-  inline one or, at 31, `rt:loan_shared`'s (31 and the spill entry), so
-  the check is exact at every count (#2549). `RefCell` refuses a borrow
-  at `isize::MAX` instead; a 5-bit field must spill. A narrow count
-  emits the plain compare.
+  more loan slots through the pointer), hold two exclusive loans (two
+  `&mut` or two-phase slots, as `&mut p.a` and `&mut p.b`), or is a
+  counter a closure shares, it is wide: an `i64`, exclusive loans
+  counted in its high word and shared ones in its low word. The
+  object's exclusive bit is then a flag that the first own exclusive
+  loan sets and the last clears: every exclusive loan on an object is
+  its holder's own through one pointer, since a second passes its check
+  only so. A check compares the flag with a nonzero exclusive count and,
+  for a write, the shared count with the object's, the inline one or,
+  at 31, `rt:loan_shared`'s (31 and the spill entry), so it is exact at
+  every count (#2549). `RefCell` refuses a borrow at `isize::MAX`
+  instead; a 5-bit field must spill. A narrow count emits the plain
+  compare.
 - **Suspension.** A loan held across a bang call stays set; the frame
   keeps the object's address for the end. Abandoning a task runs its
   loan ends, as it runs its drops.

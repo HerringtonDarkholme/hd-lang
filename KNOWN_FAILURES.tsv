@@ -1,6 +1,2 @@
 path	issue	engine	reason
 cli/property-threaded-shrink	#2554	wasmtime	Wasmtime has no safe view of a shared heap, so the runner cannot read a threaded program's draw buffer and reports its failure unshrunk
-lang/references/dependent-results/exclusive-field-loans/two-disjoint-mut-field-loans-panic-an-alias-read.hd	#2549		a second exclusive loan of the same object through one pointer carries the exclusive bit into the collector bits, so the object reads as unborrowed
-lang/references/dependent-results/exclusive-field-loans/thirty-two-disjoint-mut-field-loans-panic-an-alias-read.hd	#2549		exclusive loans of the same object through one pointer carry the exclusive bit into the collector bits, so 32 of them read as unborrowed
-lang/references/dependent-results/exclusive-field-loans/shared-and-exclusive-field-loans-panic-an-alias-read.hd	#2549		a second exclusive loan of the same object through one pointer carries the exclusive bit into the collector bits, so the object reads as unborrowed
-lang/references/dependent-results/exclusive-field-loans/disjoint-mut-field-loans-let-their-own-pointer-read-and-write.hd	#2549		a second exclusive loan through one pointer carries its own loan count past the exclusive bit, so the pointer's own write panics
