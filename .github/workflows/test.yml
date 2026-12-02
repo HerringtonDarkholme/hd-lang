@@ -446,9 +446,9 @@ jobs:
           test "$status" -eq 1
           grep -q "FAIL scale: fn-items check: .*hashes" planted.log
 
-      - name: Test count comparator
+      - name: Test conservative-site comparator
         if: ${{ !cancelled() }}
-        run: node --test bench/counts/baseline.test.ts bench/counts/conservative-baseline.test.ts
+        run: node --test bench/counts/conservative-baseline.test.ts
 
       # Each count is compared with main's measurement of the merge base,
       # stored by main's runs as the `ownership-costs` artifact; nothing is
@@ -515,7 +515,7 @@ jobs:
           if [ -n "$COST_OK" ]; then
             flags+=(--cost-ok "$COST_OK")
           fi
-          node bench/counts/run.ts --compiler target/tools/count_ops "${flags[@]}"
+          bash scripts/hd-tools.sh count-operations --compiler target/tools/count_ops "${flags[@]}"
 
       - name: Show measured counts
         if: always()

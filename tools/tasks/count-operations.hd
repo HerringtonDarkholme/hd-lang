@@ -1,0 +1,24 @@
+use pkg.count_operation_files.{options, run}
+use pkg.doc_files.{ToolError, invocation_directory, repository_root}
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+fn execute!(
+) -> Result[bool, ToolError] $ Args + Console + FsRead + FsWrite + Process + Env + Sys + Clock:
+    root := match env("HD_TOOLS_ROOT"):
+        .Some(path) => Path(path)
+        .None => repository_root!()?
+    run!(root, invocation_directory(), options(args())?)
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite + Process + Env + Sys + Clock:
+    match execute!():
+        .Ok(failed) =>
+            ExitCode(if failed: 1 else: 0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
