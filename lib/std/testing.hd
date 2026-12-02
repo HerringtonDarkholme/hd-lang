@@ -315,10 +315,14 @@ fn draw_label() -> u64:
     0xab0b26efb8ba65cc
 
 impl Choices:
-    # Whether the draw limit of 256 nodes is spent, or the case has stopped
-    # drawing. No public member reads it (r-std-testing.limit.no-api).
-    fn spent(&self) -> bool:
-        self.draws >= 256 || self.status != 0
+    # Whether the case has stopped drawing: a node past the draw limit of
+    # 256 nodes stops it as `DrawLimitExceeded` (Q10), so a case that uses
+    # exactly the limit runs its body. No public member reads it
+    # (r-std-testing.limit.no-api).
+    fn spent(&mut self) -> bool:
+        if self.draws >= 256:
+            self.stop(2)
+        self.status != 0
 
     # The address of a new entry of `words` words, or 0 when the bound
     # leaves no room for it: the case then stops drawing. A full buffer
@@ -719,14 +723,16 @@ impl Choices:
             return 0
         i64(self.int_node(9, 0, 8, 9, true, 0, 0))
 
-    # A false `ok` discards the case with the discard panic, which the
-    # runner reads as a discard before `show`
-    # (r-std-testing.runner.discard-panic).
-    ## Discards the case when `ok` is false.
+    # A false `ok` discards the case and returns, so a generator can return
+    # early (Q9): later draws take their simplest values, the body does not
+    # run, and a panic after it is still a discard
+    # (r-std-testing.runner.discard-returns).
+    ## Discards the case when `ok` is false, and returns `ok`.
     ## See [std-testing.choices.assume](../../spec/std/testing.md#r-std-testing.choices.assume).
-    pub fn assume(&mut self, ok: bool) -> void:
+    pub fn assume(&mut self, ok: bool) -> bool:
         if !ok:
-            panic("std.testing: case discarded")
+            self.stop(1)
+        ok
 
     ## Draws `T::arbitrary(self)`, the type's default generator.
     ## See [std-testing.choices.draw](../../spec/std/testing.md#r-std-testing.choices.draw).

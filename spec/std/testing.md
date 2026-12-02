@@ -59,7 +59,7 @@ trait Arbitrary:
 | r[std-testing.choices.list-max-ref] List | `fn list[T](&mut self, max: usize, item: fn(&mut Choices) -> T) -> List[T]` | at most `max` items, each drawn by `item` |
 | r[std-testing.choices.map-max-ref] Map | `fn map[K < Eq & Hash, V](&mut self, max: usize, key: fn(&mut Choices) -> K, value: fn(&mut Choices) -> V) -> Map[K, V]` | at most `max` entries, each key drawn by `key` and its value by `value` |
 | r[std-testing.choices.string-max-chars] String | `fn string(&mut self, max_chars: usize) -> string` | a string of at most `max_chars` chars |
-| r[std-testing.choices.assume] Assume | `fn assume(&mut self, ok: bool) -> void` | nothing; a false `ok` discards the case |
+| r[std-testing.choices.assume] Assume | `fn assume(&mut self, ok: bool) -> bool` | `ok`; a false `ok` discards the case |
 | r[std-testing.choices.draw] Draw | `fn draw[T < Arbitrary](&mut self) -> T` | `T::arbitrary(self)`, the type's default |
 
 1. r[std-testing.choices.declare-ref] `std.testing` declares `Choices` and `Arbitrary`. Neither is a prelude name. `Choices` is a struct that a generator takes behind `&mut`, as `&mut Choices`, and each member above takes `&mut self`, so every draw advances the one source.
@@ -92,9 +92,9 @@ trait Arbitrary:
 28. r[std-testing.prop.expect-panic] A property test with `expect_panic` passes when a case fails with a panic of that category. That failure is neither shrunk nor saved.
 29. r[std-testing.prop.failure-input] When a property test fails, the runner prints its failing input with `Debug`.
 30. r[std-testing.prop.examples] Each input in `examples` runs first on every run, before the saved regression streams and the generated cases.
-31. r[std-testing.prop.discard] A case that `assume` discards does not count toward `cases`. The runner generates another case in its place.
+31. r[std-testing.prop.discard] A case that `assume` discards, or that draws past its limit, does not count toward `cases`. The runner generates another case in its place.
 32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
-33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded, as Hypothesis's `filter_too_much` health check does.
+33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded or draw past their limit, as Hypothesis's `filter_too_much` health check does.
 34. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
 35. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
 36. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
@@ -152,9 +152,9 @@ so the example above is an error.
 
 ## Draw Limit
 
-1. r[std-testing.limit] Each case has a draw limit. Once the case's draws have spent it, every draw returns its simplest value.
+1. r[std-testing.limit] Each case has a draw limit. A case that tries to draw past it stops drawing: that draw and every later one return their simplest values, and the body does not run. A case that draws exactly the limit runs its body.
 2. r[std-testing.limit.no-api] No member of `Choices` reads or changes the limit.
-3. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it has spent the limit: every later draw returns its simplest value.
+3. r[std-testing.limit.bytes] A case whose next node or span does not fit its [draw buffer](#r-std-testing.runner.buffer) stops drawing, as when it draws past the limit.
 4. r[std-testing.limit.every-draw] The limit applies to every draw from the case's `Choices`, including a hand-written generator's. So a recursive generator whose simplest draws choose a leaf ends.
 
 | Rule | Draw | Simplest value |
@@ -182,7 +182,7 @@ fn tree(c: &mut Choices) -> Tree:
 ```
 
 Once the limit is spent, `c.int(0..=2)` returns `0`, so `tree` returns
-`.Leaf`.
+`.Leaf`, and the case's body does not run.
 
 ## Edge Values
 
@@ -714,9 +714,10 @@ See also: [Host Capabilities](../cli/command-line.md#host-capabilities),
 
 ### Discarding A Case
 
-1. r[std-testing.runner.discard-panic] `Choices.assume(false)` ends the case with a panic whose category is that of a `panic` call and whose message is exactly `std.testing: case discarded`. Panic: `explicit-panic`.
-2. r[std-testing.runner.discard-read] The runner reads such a panic, raised before the case calls `show`, as a discard. The case neither passes nor fails, and it does not count toward `cases`.
-3. r[std-testing.runner.discard-after-show] The same panic after `show` is an ordinary failure, so a property body cannot discard a case, as [`std-testing.prop.body-no-discard`](#r-std-testing.prop.body-no-discard) states.
+1. r[std-testing.runner.discard-returns] `Choices.assume(false)` discards the case and returns `false`, so a generator can return early. Every later draw returns its simplest value, and the body does not run.
+2. r[std-testing.runner.discard-read] The runner reads the discard from the case's draw buffer. The case neither passes nor fails, does not count toward `cases`, and keeps its instance.
+3. r[std-testing.runner.discard-panic] After a discard, a panic in the generator is still a discard. A `stack-exhausted`, `heap-exhausted`, or `time-limit` failure reports as itself, by [`std-testing.prop.outcome`](#r-std-testing.prop.outcome).
+4. r[std-testing.runner.discard-after-show] A panic whose message is `std.testing: case discarded` is an ordinary failure, so a property body cannot discard a case, as [`std-testing.prop.body-no-discard`](#r-std-testing.prop.body-no-discard) states.
 
 ```text
 use std.testing.{assert, Choices, it_prop_with}
@@ -732,10 +733,9 @@ tests:
     )
 ```
 
-> **Why.** A discard is a panic, so it ends the case through the panic
-> rules every case already has. The runner needs no method that does
-> not return. Each draw was recorded before the panic, so the runner
-> still holds the stream.
+> **Why.** A discard returns, so a discarded case costs no new instance,
+> and a generator can stop before a value it cannot use. A fatal failure
+> after it still reports, so a discard never hides one.
 
 ## Stateful Command Histories
 

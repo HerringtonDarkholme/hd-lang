@@ -1,0 +1,56 @@
+use std.testing.{assert, Choices, it_prop_with}
+
+let calls = 0
+
+# Discards every other case. A discard returns and keeps the instance, so
+# `calls` counts every case; a new instance would start it again at 1,
+# which discards for ever.
+fn every_other(c: &mut Choices) -> i64:
+    calls = calls + 1
+    if !c.assume(calls % 2 == 0):
+        return 0
+    c.int(0..=9)
+
+# Discards, then panics: an ordinary panic after a discard is a discard.
+fn rejected(c: &mut Choices) -> i64:
+    if !c.assume(false):
+        panic("never reported")
+    0
+
+# 256 nodes, exactly the draw limit.
+fn at_limit(c: &mut Choices) -> i64:
+    for _ in 0..256:
+        _ := c.bool()
+    1
+
+# 257 nodes, one past it.
+fn past_limit(c: &mut Choices) -> i64:
+    for _ in 0..257:
+        _ := c.bool()
+    1
+
+tests:
+    it_prop_with(
+        "a discard keeps its instance",
+        gen=every_other,
+        cases=10,
+        prop=fn!(n: i64): assert(calls % 2 == 0, reason="the instance was kept")
+    )
+    it_prop_with(
+        "a panic after a discard is a discard",
+        gen=rejected,
+        cases=2,
+        prop=fn!(n: i64): pass
+    )
+    it_prop_with(
+        "at the limit the body runs",
+        gen=at_limit,
+        shrink=0,
+        prop=fn!(n: i64): assert(false, reason="the body ran")
+    )
+    it_prop_with(
+        "past the limit the body never runs",
+        gen=past_limit,
+        cases=2,
+        prop=fn!(n: i64): assert(false, reason="the body ran")
+    )

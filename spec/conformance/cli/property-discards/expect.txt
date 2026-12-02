@@ -1,0 +1,22 @@
+# Q9 and Q10: a discard returns and keeps the instance, and a panic after
+# it is still a discard; a generator that uses exactly the draw limit runs
+# the body, and one that draws past it never does, each such case counted
+# against the discard limit (std-testing.runner.discard-returns,
+# std-testing.limit, std-testing.prop.discard-limit).
+run: hd test --seed 1
+exit: 1
+stdout: FAIL src/lib.hd:39: a panic after a discard is a discard
+stdout:     the property discarded 21 cases, more than 10 times its 2 cases
+stdout:     repro: hd test src/lib.hd --filter "a panic after a discard is a discard" --seed 1
+stdout: PANIC src/lib.hd:45: at the limit the body runs
+stdout:     panic: assertion-failed: the body ran
+stdout:     <std>/testing.hd:1157 std.testing.assert
+stdout:     src/lib.hd:49 test "at the limit the body runs"
+stdout:     <std>/testing.hd:1083 std.testing.prop_with_case
+stdout:     src/lib.hd:50 test "at the limit the body runs"
+stdout:     input: 1
+stdout:     repro: hd test src/lib.hd --filter "at the limit the body runs" --seed 1
+stdout: FAIL src/lib.hd:51: past the limit the body never runs
+stdout:     the property discarded 21 cases, more than 10 times its 2 cases
+stdout:     repro: hd test src/lib.hd --filter "past the limit the body never runs" --seed 1
+stdout: test result: FAILED. 1 passed; 3 failed; 0 ignored

@@ -50,18 +50,10 @@ impl Attempt {
         if failed && self.category().is_some_and(|c| FATAL.contains(&c)) {
             return Outcome::Failed;
         }
-        // The host's recorded panic, never the standard error text, which
-        // a program's own message could imitate.
-        let discard = self.result.trapped
-            && self.draws.shown.is_none()
-            && self.result.panic.as_ref().is_some_and(|panic| {
-                panic.category == "explicit-panic" && panic.message == "std.testing: case discarded"
-            });
         match self.draws.status {
             1 => Outcome::Discarded,
             2 => Outcome::DrawLimitExceeded,
             3 => Outcome::InvalidReplay,
-            _ if discard => Outcome::Discarded,
             _ if failed => Outcome::Failed,
             _ => Outcome::Passed,
         }

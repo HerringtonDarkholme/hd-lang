@@ -125,9 +125,6 @@ export type Verdict =
 // The wall clock, comparable across threads.
 const now = () => performance.timeOrigin + performance.now();
 
-// The message of the discard panic (std-testing.runner.discard-panic).
-const DISCARD = "std.testing: case discarded";
-
 function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): DynamicRecord {
   const { host, io } = live;
   const { trapped, ended, frames, panic } = ran;
@@ -577,21 +574,13 @@ class Property {
   }
 }
 
-// Whether a run's recorded panic is the discard panic; never its
-// standard error text, which a program's own message could imitate.
-const isDiscard = (result: Dynamic): boolean =>
-  result.trapped && result.panic?.category === "explicit-panic" && result.panic.message === DISCARD;
-
 // The failures that report as themselves, which no discard masks (Q9).
 const FATAL = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
 
 // What a run of a property case came to (std-testing.prop.outcome),
 // highest first: a fatal failure; the first of an invalid replay, a
 // discard and a draw past the limit that its draw buffer's status holds;
-// an ordinary failure; a pass. A discard is also the discard panic before
-// `show` (std-testing.runner.discard-read); the same panic after it is a
-// failure (std-testing.runner.discard-after-show). Whether a replay was
-// valid is kept apart.
+// an ordinary failure; a pass. Whether a replay was valid is kept apart.
 const STATUS = ["", "discard", "limit", "invalid"];
 const outcome = (run: Run, result: Dynamic): string => {
   if (result.ended) {
@@ -603,9 +592,6 @@ const outcome = (run: Run, result: Dynamic): string => {
   }
   if (run.status !== 0) {
     return STATUS[run.status] ?? "invalid";
-  }
-  if (result.trapped && run.shown === null && isDiscard(result)) {
-    return "discard";
   }
   return failed ? "fail" : "pass";
 };
@@ -873,7 +859,9 @@ async function runProperty({ runner, c, ctl, first, firstResult }: DynamicRecord
       await reportPropertyFailure({ runner, c, p: property, current, again, timing });
       return;
     }
-    if (caseOutcome === "discard") {
+    // A discard and a draw past the limit count against the discard limit
+    // (std-testing.prop.discard-limit); an invalid replay does not.
+    if (caseOutcome === "discard" || caseOutcome === "limit") {
       property.discarded += 1;
       if (reportDiscardLimit(runner, c, property, timing.total)) {
         return;
@@ -885,7 +873,8 @@ async function runProperty({ runner, c, ctl, first, firstResult }: DynamicRecord
     if (!property.more()) {
       break;
     }
-    current = await again(null, caseOutcome === "pass");
+    // A case whose body did not run keeps its instance too (Q9).
+    current = await again(null, !current.r.trapped && current.r.status === 0);
   }
   runner.emit(result(c, { ...firstResult, status: 0, trapped: false, us: timing.total }));
 }

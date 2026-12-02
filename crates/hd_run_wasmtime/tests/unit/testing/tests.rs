@@ -102,23 +102,23 @@ fn discarded() -> BodyResult {
     }
 }
 
+/// `std-testing.runner.discard-returns` (Q9): a discard is the draw
+/// buffer's status, so the case returns and keeps its instance; the old
+/// discard panic is an ordinary failure.
 #[test]
-fn discard_replaces_instance_but_same_panic_after_show_is_failure() {
+fn a_discard_keeps_its_instance_and_the_discard_panic_is_a_failure() {
     let mut calls = Vec::new();
     let mut fake = Fake(|state: State, reuse: bool| {
         calls.push(reuse);
         state.start(1, 0, 0)?.expect("plan");
-        if calls.len() == 1 {
-            Ok(discarded())
-        } else {
-            state.show("shown");
-            Ok(BodyResult::default())
-        }
+        recorded(&state, 1, u32::from(calls.len() == 1));
+        state.show("shown");
+        Ok(BodyResult::default())
     });
     let case = TestCase::default();
     let mut results = Vec::new();
     execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
-    assert_eq!(calls, [false, false]);
+    assert_eq!(calls, [false, true]);
     assert_eq!(results[0].status, 0);
     let mut fake = Fake(|state: State, _: bool| {
         state.start(1, 0, 0)?.expect("plan");
@@ -131,14 +131,18 @@ fn discard_replaces_instance_but_same_panic_after_show_is_failure() {
     assert!(results[0].trapped);
 }
 
+/// `std-testing.prop.discard-limit`: discards and draws past the limit
+/// both count, each in the one instance.
 #[test]
-fn discard_limit_is_exact_and_never_reuses_a_poisoned_instance() {
+fn discard_limit_is_exact_and_counts_draws_past_the_limit() {
     let mut calls = 0;
     let mut fake = Fake(|state: State, reuse: bool| {
-        assert!(!reuse);
+        assert_eq!(reuse, calls > 0);
         calls += 1;
         state.start(2, 0, 0)?.expect("plan");
-        Ok(discarded())
+        recorded(&state, 1, 1 + calls % 2);
+        state.show("");
+        Ok(BodyResult::default())
     });
     let mut results = Vec::new();
     execute_case(&TestCase::default(), &mut fake, &mut |result| {

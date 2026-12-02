@@ -56,10 +56,12 @@ fn stop(_c: &mut Choices, _model: &usize) -> usize?:
 fn stopped(c: &mut Choices) -> List[usize]:
     commands(c, max=8, initial=0usize, next=stop, advance=unexpected_advance)
 
-fn spent(c: &mut Choices) -> List[usize]:
-    for _ in 0..256:
+# 255 nodes, then the target length: exactly the draw limit, so the body
+# runs (std-testing.limit).
+fn at_limit(c: &mut Choices) -> List[usize]:
+    for _ in 0..255:
         _ := c.bool()
-    commands(c, max=8, initial=0usize, next=unexpected_next, advance=unexpected_advance)
+    commands(c, max=8, initial=0usize, next=stop, advance=unexpected_advance)
 
 struct Model:
     count: usize
@@ -118,11 +120,11 @@ tests:
     )
 
     it_prop_with(
-        "a spent draw budget returns an empty history",
-        gen=spent,
+        "a history at the draw limit runs its body",
+        gen=at_limit,
         cases=4,
         prop=fn!(history: List[usize]):
-            assert(history.is_empty(), reason="the simplest target length is zero")
+            assert(history.is_empty(), reason="next stopped immediately")
     )
 
     it_prop_with("model and command types are independent", gen=structured, prop=fn!(

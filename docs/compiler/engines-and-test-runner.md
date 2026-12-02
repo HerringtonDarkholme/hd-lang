@@ -297,13 +297,13 @@ grants, arguments, seed, snapshot paths and temporary directory.
 
 - The runner implements `PropertyRunner` on the host (`property.rs`).
   `start` returns the case's `PropertyCase` through the exchange buffer;
-  `record` is a scalar import, one per draw; `show` sends the input's
-  `Debug` text.
-- **A pass keeps the instance** for the next generated case. **A discard**
-  (a panic before `show`,
-  [`std-testing.runner.discard-read`](../../spec/std/testing.md#r-std-testing.runner.discard-read))
-  or **a failure** poisons it, and the runner takes a fresh one. Shrinking
-  runs on the host over the recorded draws.
+  `buffer` names the case's draw buffer in the heap, which the runner
+  reads at `show` or after a trap; `show` sends the input's `Debug` text.
+- **A pass keeps the instance** for the next generated case, and so does
+  **a discard** (a status in the draw buffer,
+  [`std-testing.runner.discard-read`](../../spec/std/testing.md#r-std-testing.runner.discard-read)).
+  **A failure** poisons it, and the runner takes a fresh one. Shrinking
+  runs on the host over the recorded node keys.
 - **One property runs on one worker.** Its cases may share an instance,
   so splitting them across workers would change their history and so the
   outcome. Workers run different properties in parallel instead, and the
