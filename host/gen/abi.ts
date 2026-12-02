@@ -138,12 +138,15 @@ export const ShrinkStats = data({
   improvements: unsigned,
   confirmations: unsigned,
   strict: boolean,
+  validations: unsigned,
+  chosen: unsigned,
 });
 export const EngineStep = variants({
   Run: { request: CaseRequest },
   Done: {},
   DiscardLimit: { discarded: unsigned64, cases: unsigned },
   Try: { attempt: ShrinkAttempt },
+  Validate: { index: unsigned, kept: boolean },
   Shrunk: { kept: boolean, stats: ShrinkStats },
 });
 export const EntryKind = variants({

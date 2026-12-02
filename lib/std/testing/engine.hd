@@ -74,6 +74,10 @@ pub struct ShrinkStats:
     pub improvements: usize
     pub confirmations: usize
     pub strict: bool
+    ## The fresh exact replays that validated the result.
+    pub validations: usize
+    ## The improvement the property reports: 0 for the failure shrinking started from, `k` for the `k`th kept attempt.
+    pub chosen: usize
 
 ## One input of a step.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
@@ -96,6 +100,8 @@ pub enum EngineStep:
     DiscardLimit(discarded: u64, cases: usize)
     ## Run a shrink attempt.
     Try(attempt: ShrinkAttempt)
+    ## Replay the `index`th improvement exactly, in a fresh instance (0 is the failure shrinking started from); `kept` as for `Try`.
+    Validate(index: usize, kept: bool)
     ## Shrinking ended; `kept` as for `Try`.
     Shrunk(kept: bool, stats: ShrinkStats)
 
@@ -140,6 +146,9 @@ struct Shrinker:
     # being rerun fresh (Q11).
     strict: bool
     confirming: bool
+    # The improvement under validation, once the passes are over.
+    validating: usize?
+    validations: usize
     # 0 deletion, 1 zeroing, 2 bisection, 3 the round's end; the block
     # width's position in `widths`, the key's index, and bisection's floor.
     stage: i32
@@ -272,14 +281,38 @@ fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool?:
     .Some(accepted)
 
 # The next attempt of the session, or its end. A shrink attempt replays its
-# candidate's keys guided (`std-testing.replay.uses`).
+# candidate's keys guided (`std-testing.replay.uses`). Once the passes are
+# over, the last improvement replays exactly in a fresh instance before it
+# is reported (`std-testing.prop.validate`); a miss walks back the chain of
+# improvements, newest first, to the failure shrinking started from, which
+# was itself observed fresh.
 fn attempt(s: *mut Shrinker, judged: bool?) -> EngineStep:
     kept := judged == .Some(true)
     if judged == .None && s.confirming:
         return .Try(ShrinkAttempt { request: request(s), fresh: true, kept: false })
     if propose(s):
         return .Try(ShrinkAttempt { request: request(s), fresh: s.strict, kept: kept })
-    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict })
+    if s.improvements > 0:
+        s.validating = .Some(s.improvements)
+        return .Validate(s.improvements, kept)
+    shrunk(s, kept, 0)
+
+# The validation of improvement `index` came to `outcome`.
+fn validated(s: *mut Shrinker, index: usize, outcome: AttemptOutcome) -> EngineStep:
+    s.validations = s.validations + 1
+    let holds = match outcome:
+        .Failed(_, _) => true
+        _ => false
+    if holds:
+        return shrunk(s, false, index)
+    if index > 1:
+        s.validating = .Some(index - 1)
+        return .Validate(index - 1, false)
+    shrunk(s, false, 0)
+
+fn shrunk(s: *mut Shrinker, kept: bool, chosen: usize) -> EngineStep:
+    s.validating = .None
+    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict, validations: s.validations, chosen: chosen })
 
 fn request(s: *mut Shrinker) -> CaseRequest:
     CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }
@@ -321,6 +354,8 @@ fn advance(input: EngineInput) -> EngineStep:
                 confirmations: 0,
                 strict: target.strict,
                 confirming: false,
+                validating: .None,
+                validations: 0,
                 stage: 0,
                 width: 0,
                 index: 0,
@@ -336,7 +371,9 @@ fn advance(input: EngineInput) -> EngineStep:
             s := match shrinker:
                 .Some(s) => s
                 .None => panic("std.testing.engine: an attempt outcome outside a shrink")
-            attempt(s, judge(s, outcome))
+            match s.validating:
+                .Some(index) => validated(s, index, outcome)
+                .None => attempt(s, judge(s, outcome))
         .Outcome(outcome) =>
             p := match plan:
                 .Some(p) => p
@@ -393,7 +430,8 @@ tests:
             .Done => "done"
             .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
             .Try(a) => "try ${a.request.replay.len()}${(if a.fresh: " fresh" else: "")}"
-            .Shrunk(_, stats) => "shrunk after ${stats.attempts}"
+            .Shrunk(_, stats) => "shrunk after ${stats.attempts} at ${stats.chosen}"
+            .Validate(index, _) => "validate $index"
 
     fn outcome(o: CaseOutcome) -> string:
         shape(advance(.Outcome(o)))
@@ -441,6 +479,8 @@ tests:
                     tried.push(a.request.replay)
                     step = advance(.Attempt(if fails(a.request.replay): .Failed(a.request.replay, false) else: .Other))
                 .Shrunk(_, _) => break
+                # Every improvement holds when replayed.
+                .Validate(index, _) => step = advance(.Attempt(.Failed([], false)))
                 _ => panic("out of turn")
         best = match shrinker:
             .Some(s) => s.best
@@ -467,7 +507,7 @@ tests:
         _ := advance(.Start(spec))
         first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0, strict: false }))
         assert_equal(shape(first), "try 0")
-        assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1")
+        assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1 at 0")
 
     # Q11, r-std-testing.prop.shrink-fresh: an improvement from a reused
     # instance reruns fresh before it is kept; one that passes fresh makes
@@ -493,10 +533,34 @@ tests:
         _ := advance(.Attempt(.Failed([], true)))
         step := advance(.Attempt(.Failed([], false)))
         match step:
-            .Shrunk(kept, stats) =>
+            .Validate(index, kept) =>
                 assert(kept)
+                assert_equal(index, 1)
+            _ => assert(false, reason="a validation")
+        match advance(.Attempt(.Failed([], false))):
+            .Shrunk(kept, stats) =>
+                assert(!kept)
                 assert_equal(stats.confirmations, 1)
                 assert_equal(stats.attempts, 2)
+                assert_equal(stats.chosen, 1)
                 assert(!stats.strict)
             _ => assert(false, reason="the session's end")
+
+    # r-std-testing.prop.validate: a final improvement that does not fail
+    # again walks back to the last one that does.
+    it("walks back the chain to the last improvement that reproduces"):
+        spec := PropertySpec { cases: 1, shrink: 3, examples: 0, seed: 0, saved: .None }
+        _ := advance(.Start(spec))
+        _ := advance(.Shrink(ShrinkTarget { draws: [9, 9, 9], size: 0, seed: 0, strict: true }))
+        # Three attempts, each a fresh improvement.
+        _ := advance(.Attempt(.Failed([9, 9], false)))
+        _ := advance(.Attempt(.Failed([9], false)))
+        assert_equal(shape(advance(.Attempt(.Failed([], false)))), "validate 3")
+        assert_equal(shape(advance(.Attempt(.Other))), "validate 2")
+        assert_equal(shape(advance(.Attempt(.Failed([9], false)))), "shrunk after 3 at 2")
+        # When none holds, the failure shrinking started from is reported.
+        _ := advance(.Start(spec))
+        _ := advance(.Shrink(ShrinkTarget { draws: [9], size: 0, seed: 0, strict: true }))
+        assert_equal(shape(advance(.Attempt(.Failed([], false)))), "validate 1")
+        assert_equal(shape(advance(.Attempt(.Other))), "shrunk after 1 at 0")
 

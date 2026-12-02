@@ -4,7 +4,7 @@ use std::rc::Rc;
 use super::case::{BodyResult, CaseRun, TestCase};
 use super::engine::PropertyEngine;
 use super::state::{BodyState, State};
-use crate::abi::{AttemptOutcome, CaseOutcome, EngineInput, EngineStep, ShrinkTarget};
+use crate::abi::{AttemptOutcome, CaseOutcome, CaseRequest, EngineInput, EngineStep, ShrinkTarget};
 use crate::testing::files::save_regression;
 
 /// Native adapters retain the store only when `reuse` is true and its
@@ -81,6 +81,13 @@ impl Attempt {
     fn reusable(&self) -> bool {
         !self.result.trapped && !self.result.ended && self.result.status == 0
     }
+}
+
+/// What the engine asks for next in a shrink session.
+enum Next {
+    Try(CaseRequest, bool),
+    Validate(usize),
+    End(usize),
 }
 
 /// Where a property's failure comes from (`std-testing.prop.origin`): its
@@ -321,23 +328,52 @@ fn execute_property(
                         strict: case.shrink_fresh || !note.is_empty(),
                     },
                 })?;
+                // The host keeps the chain of improvements, the failure
+                // shrinking started from first, for validation's walk-back
+                // (`std-testing.prop.validate`).
+                let mut chain = vec![failing.clone()];
                 let mut last: Option<Attempt> = None;
                 loop {
                     let (kept, next) = match step {
                         EngineStep::Try { attempt } => {
-                            (attempt.kept, Some((attempt.request, attempt.fresh)))
+                            (attempt.kept, Next::Try(attempt.request, attempt.fresh))
                         }
-                        EngineStep::Shrunk { kept, .. } => (kept, None),
+                        EngineStep::Validate { index, kept } => (kept, Next::Validate(index)),
+                        EngineStep::Shrunk { kept, stats } => (kept, Next::End(stats.chosen)),
                         _ => return Err("the property engine answered out of turn".into()),
                     };
                     // A passing attempt keeps its instance for the next one
                     // unless the engine asks for a fresh one (Q11).
                     let reusable = last.as_ref().is_some_and(Attempt::reusable);
                     if kept {
-                        failing = last.take().ok_or("the property engine kept no attempt")?;
+                        chain.push(last.take().ok_or("the property engine kept no attempt")?);
                     }
-                    let Some((request, fresh)) = next else { break };
-                    let reuse = !fresh && reusable;
+                    let (request, reuse) = match next {
+                        Next::End(chosen) => {
+                            failing = chain
+                                .get(chosen)
+                                .cloned()
+                                .ok_or("the property engine chose no improvement")?;
+                            break;
+                        }
+                        Next::Try(request, fresh) => (request, !fresh && reusable),
+                        // An exact replay of the improvement's nodes, fresh.
+                        Next::Validate(index) => (
+                            CaseRequest {
+                                example: None,
+                                seed: plan.seed,
+                                size: plan.size,
+                                replay: chain
+                                    .get(index)
+                                    .ok_or("the property engine named no improvement")?
+                                    .draws
+                                    .nodes
+                                    .clone(),
+                                mode: 2,
+                            },
+                            false,
+                        ),
+                    };
                     state
                         .lock()
                         .property
@@ -353,7 +389,10 @@ fn execute_property(
                     let outcome =
                         if next.draws.plan.is_none() || next.category() == Some("time-limit") {
                             AttemptOutcome::Stopped
-                        } else if next.failed() && origin(&next, &case.frames) == target {
+                        } else if next.failed()
+                            && next.replay_valid()
+                            && origin(&next, &case.frames) == target
+                        {
                             AttemptOutcome::Failed {
                                 draws: next.draws.draws.clone(),
                                 reused: reuse,
@@ -410,7 +449,7 @@ fn execute_property(
                 });
                 return Ok(());
             }
-            EngineStep::Try { .. } | EngineStep::Shrunk { .. } => {
+            EngineStep::Try { .. } | EngineStep::Validate { .. } | EngineStep::Shrunk { .. } => {
                 return Err("the property engine answered out of turn".into());
             }
         }

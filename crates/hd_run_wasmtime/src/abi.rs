@@ -405,6 +405,7 @@ pub enum EngineStep {
     Done,
     DiscardLimit { discarded: u64, cases: usize },
     Try { attempt: ShrinkAttempt },
+    Validate { index: usize, kept: bool },
     Shrunk { kept: bool, stats: ShrinkStats },
 }
 
@@ -427,15 +428,20 @@ impl Wire for EngineStep {
                 e.leb(3);
                 attempt.enc(e);
             }
-            Self::Shrunk { kept, stats } => {
+            Self::Validate { index, kept } => {
                 e.leb(4);
+                index.enc(e);
+                kept.enc(e);
+            }
+            Self::Shrunk { kept, stats } => {
+                e.leb(5);
                 kept.enc(e);
                 stats.enc(e);
             }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(5)? {
+        Ok(match d.tag(6)? {
             0 => Self::Run {
                 request: Wire::dec(d)?,
             },
@@ -446,6 +452,10 @@ impl Wire for EngineStep {
             },
             3 => Self::Try {
                 attempt: Wire::dec(d)?,
+            },
+            4 => Self::Validate {
+                index: Wire::dec(d)?,
+                kept: Wire::dec(d)?,
             },
             _ => Self::Shrunk {
                 kept: Wire::dec(d)?,
@@ -1149,6 +1159,8 @@ pub struct ShrinkStats {
     pub improvements: usize,
     pub confirmations: usize,
     pub strict: bool,
+    pub validations: usize,
+    pub chosen: usize,
 }
 
 impl Wire for ShrinkStats {
@@ -1157,6 +1169,8 @@ impl Wire for ShrinkStats {
         self.improvements.enc(e);
         self.confirmations.enc(e);
         self.strict.enc(e);
+        self.validations.enc(e);
+        self.chosen.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -1164,6 +1178,8 @@ impl Wire for ShrinkStats {
             improvements: Wire::dec(d)?,
             confirmations: Wire::dec(d)?,
             strict: Wire::dec(d)?,
+            validations: Wire::dec(d)?,
+            chosen: Wire::dec(d)?,
         })
     }
 }

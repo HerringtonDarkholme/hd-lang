@@ -358,7 +358,7 @@ fn retained_adapter_is_finalized_on_both_success_and_error() {
 }
 
 #[test]
-fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
+fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
     let owner = State::with_engine(TestCase::default(), Some(engine()));
     let root = std::path::PathBuf::from(owner.temp_dir().expect("regression root"));
     let path = root.join("regressions/one");
@@ -370,12 +370,7 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
         decoder.zz().expect("size");
-        let count = decoder.leb().expect("replay length");
-        let draw = if count == 0 {
-            8
-        } else {
-            decoder.zz().expect("replay draw")
-        };
+        let draw = replayed(&mut decoder);
         record(&state, draw);
         state.show(&draw.to_string());
         Ok(BodyResult {
@@ -394,13 +389,19 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         results.push(result);
     })
     .expect("shrink run");
-    assert_eq!(reuse_flags, [false; 7]);
+    // Q11: an attempt after a passing one reuses its instance; the final
+    // exact replay that validates the result runs fresh.
+    assert_eq!(
+        reuse_flags,
+        [false, false, false, true, false, false, true, false]
+    );
     assert_eq!(
         std::fs::read_to_string(&path).expect("saved"),
         "hd-choices 1 failure\ni 3\n"
     );
     assert_eq!(results[0].input.as_deref(), Some("3"));
-    assert_eq!(results[0].us, 7);
+    // Every body's time: the case, six attempts and the validation.
+    assert_eq!(results[0].us, 8);
     assert!(results[0].trapped);
     let mut replayed = Vec::new();
     let mut fake = Fake(|state: State, _: bool| {
@@ -493,6 +494,21 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
 
 /// Gives the case a draw buffer that holds one integer node of key `key`,
 /// which the runner reads as it does at `show` (`std-testing.runner.buffer`).
+/// The one draw a case's request replays, or 8 for a fresh case: a guided
+/// replay's first key, or an exact replay's first node's value bits.
+fn replayed(decoder: &mut Dec<'_>) -> i64 {
+    let count = decoder.leb().expect("replay length");
+    let replay: Vec<i64> = (0..count)
+        .map(|_| decoder.zz().expect("replay word"))
+        .collect();
+    let mode = decoder.zz().expect("mode");
+    match (replay.as_slice(), mode) {
+        ([], _) => 8,
+        ([_, bits, ..], 2) => *bits,
+        ([key, ..], _) => *key,
+    }
+}
+
 fn record(state: &State, key: i64) {
     recorded(state, key, 0);
 }
@@ -583,11 +599,7 @@ fn an_exhaustion_shrinks_by_its_outermost_body_frame() {
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
         decoder.zz().expect("size");
-        let draw = if decoder.leb().expect("replay length") == 0 {
-            8
-        } else {
-            decoder.zz().expect("replay draw")
-        };
+        let draw = replayed(&mut decoder);
         record(&state, draw);
         state.show(&draw.to_string());
         if draw < 3 {

@@ -320,7 +320,12 @@ grants, arguments, seed, snapshot paths and temporary directory.
   one that passes fresh makes the rest of the session strict, every
   attempt fresh, as state dependence found in reproduction and
   `hd test --shrink-fresh` do. The engine counts attempts (confirmations
-  included), improvements and confirmations (`ShrinkStats`). A timed-out
+  included), improvements and confirmations (`ShrinkStats`). The host
+  keeps the chain of improvements; once the passes end, the engine has the
+  last one replayed exactly in a fresh instance (`Validate`) and walks back
+  the chain on a miss
+  ([`std-testing.prop.validate`](../../spec/std/testing.md#r-std-testing.prop.validate)).
+  A timed-out
   attempt ends the session on both hosts; on Node the supervisor holds
   the best failure, so a stop reports and saves it
   ([`std-testing.prop.shrink-timeout`](../../spec/std/testing.md#r-std-testing.prop.shrink-timeout)).

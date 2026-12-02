@@ -790,9 +790,12 @@ async function reportPropertyFailure({
     // every attempt fresh (Q11).
     const strict = c.shrinkFresh === true || note !== "";
     let step = p.engine.step({ tag: "Shrink", target: { draws: run.draws, size, seed, strict } });
+    // The chain of improvements, the failure shrinking started from first,
+    // for validation's walk-back (std-testing.prop.validate).
+    const chain: Dynamic[] = [failing];
     let last: Dynamic = null;
     for (;;) {
-      if (step.tag !== "Try" && step.tag !== "Shrunk") {
+      if (step.tag !== "Try" && step.tag !== "Validate" && step.tag !== "Shrunk") {
         throw new Error("the property engine answered out of turn");
       }
       const kept = step.tag === "Try" ? step.attempt.kept : step.kept;
@@ -800,14 +803,22 @@ async function reportPropertyFailure({
       // engine asks for a fresh one (Q11).
       const reusable = last !== null && !last.r.trapped && last.r.status === 0;
       if (kept) {
-        failing = last;
-        best(failing);
+        chain.push(last);
+        best(last);
       }
       if (step.tag === "Shrunk") {
+        failing = chain[step.stats.chosen];
         break;
       }
-      p.retry = step.attempt.request;
-      last = await again(!step.attempt.fresh && reusable);
+      let reuse = false;
+      if (step.tag === "Try") {
+        p.retry = step.attempt.request;
+        reuse = !step.attempt.fresh && reusable;
+      } else {
+        // An exact replay of the improvement's nodes, fresh.
+        p.retry = { ...run.plan, replay: [...chain[step.index].run.nodes], mode: 2 };
+      }
+      last = await again(reuse);
       // Only a failure at the target's origin counts
       // (std-testing.prop.origin); a timeout or a run that never started
       // ends shrinking on both hosts.
@@ -815,7 +826,7 @@ async function reportPropertyFailure({
       const outcome =
         !last.run.plan || timedOut
           ? { tag: "Stopped" }
-          : last.outcome === "fail" && origin(last) === target
+          : last.outcome === "fail" && last.run.status !== 3 && origin(last) === target
             ? { tag: "Failed", draws: last.run.draws, reused: last.reused }
             : { tag: "Other" };
       step = p.engine.step({ tag: "Attempt", outcome });

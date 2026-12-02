@@ -103,6 +103,7 @@ trait Arbitrary:
 39. r[std-testing.prop.shrink-fresh] A shrink attempt runs in a fresh program instance, except one that follows a passing attempt, which reuses that attempt's instance as later cases do. A failure from a reused instance becomes the shrunk failure only after it fails again in a fresh one; when it does not, every later attempt runs fresh. Every attempt runs fresh when the failure's reproduction found state dependence, and with [`hd test --shrink-fresh`](../cli/command-line.md#r-cli.test.shrink-fresh).
 40. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
 41. r[std-testing.prop.shrink-timeout] A shrink attempt that runs past its time limit ends shrinking, on every host. The property reports and saves the smallest failure that shrinking had kept, or the failure it started from.
+42. r[std-testing.prop.validate] Before it reports a shrunk failure, the runner replays its nodes exactly in a fresh instance. When that replay does not fail at the same origin, the runner walks back through the earlier improvements, newest first, and reports the first that does, or else the failure shrinking started from.
 
 ```text
 use std.testing.{Arbitrary, Choices}
