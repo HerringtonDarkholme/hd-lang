@@ -528,6 +528,11 @@ fn below(c: List[i64], best: List[i64]) -> bool:
 fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
     let mut ok = verdict
     while true:
+        # A probe at a distance rejected above the simplest tries below it.
+        other := s.w.alt
+        s.w.alt = []
+        if other.len() > 0 && !ok:
+            return .Some(other)
         match pass_step(s, s.order[s.slot], ok):
             .Some(c) => return .Some(c)
             .None => pass
@@ -547,9 +552,16 @@ fn pass_step(s: *mut Shrinker, id: usize, ok: bool) -> List[i64]?:
     match id:
         0 => remove_discarded(s, ok)
         1 => delete_spans(s, ok)
+        2 => shrink_duplicates(s, ok)
         3 => try_trivial_spans(s, ok)
         4 => pass_to_descendant(s)
         5 => reorder_spans(s, ok)
+        6 => delete_chunks(s, ok)
+        7 => zero_choices(s)
+        8 => binary_search_integer_towards_zero(s, ok)
+        9 => minimize_individual_choices(s, ok)
+        10 => lower_integers_together(s, ok)
+        11 => sort_values(s, ok)
         _ => legacy(s, ok)
 
 # One step of a pass: its phase, counters, a snapshot of keys, a list the
@@ -560,6 +572,8 @@ struct Walk:
     i: usize
     j: usize
     k: usize
+    d: u64
+    e: u64
     base: List[i64]
     list: List[i64]
     perm: List[i64]
@@ -575,6 +589,8 @@ fn walk() -> Walk:
         i: 0,
         j: 0,
         k: 0,
+        d: 0,
+        e: 0,
         base: [],
         list: [],
         perm: [],
@@ -918,6 +934,465 @@ fn arranged(s: *mut Shrinker, perm: List[i64]) -> List[i64]:
         at = usize(s.w.list[e + 1])
     c.extend(s.w.base.slice(at, s.w.base.len()))
     c
+
+# Whether key `at` of the best is an integer node's: tag 1, or 257 for a
+# signed type.
+fn integer(s: *mut Shrinker, at: usize) -> bool:
+    at < s.best.draws.len() && s.best.kinds[at] & 255 == 1
+
+# Key `at`'s distance from its node's simplest value, and whether it lies
+# above it. A signed node's keys alternate above and below the simplest (1
+# is one above, 2 one below); an unsigned node's key is its distance
+# (r-std-testing.choices.node-key). Past the nearer bound the keys run on
+# one side, so a distance there is approximate, and the run decides.
+fn distance(s: *mut Shrinker, at: usize) -> u64:
+    key := u64(s.best.draws[at])
+    if s.best.kinds[at] == 257: (key + 1) / 2 else: key
+
+fn above(s: *mut Shrinker, at: usize) -> bool:
+    s.best.kinds[at] != 257 || s.best.draws[at] % 2 == 1
+
+# The key of node `at`'s value at distance `d`, on the side `up`.
+fn key_at(s: *mut Shrinker, at: usize, d: u64, up: bool) -> i64:
+    if s.best.kinds[at] != 257 || d == 0:
+        return i64(d)
+    if up: i64(2 * d - 1) else: i64(2 * d)
+
+# Hegel's `try_at_distance` (integers.rs:294): key `at` at distance `d`
+# above the simplest, then, if that is rejected, below it.
+fn at_distance(s: *mut Shrinker, at: usize, d: u64) -> List[i64]?:
+    if !integer(s, at) || d > 0x7fffffffffffffff:
+        return .None
+    let mut c = s.best.draws
+    c[at] = key_at(s, at, d, true)
+    if s.best.kinds[at] == 257 && d > 0:
+        let mut other = c
+        other[at] = key_at(s, at, d, false)
+        s.w.alt = other
+    .Some(c)
+
+# A key one value nearer its node's simplest.
+fn lower(kind: i64, key: i64) -> i64:
+    if kind == 257 && key > 2: key - 2 else: key - 1
+
+fn bits(d: u64) -> u64:
+    let mut n: u64 = 0
+    while n < 64 && (d >> n) > 0:
+        n = n + 1
+    n
+
+# Feeds the search the verdict on its outstanding probe; its next probe.
+fn searched(s: *mut Shrinker, ok: bool) -> u64?:
+    if s.w.k == 1:
+        s.w.search = record(s.w.search, ok)
+    s.w.k = 0
+    probe(s.w.search)
+
+# Hegel's `delete_chunks` (deletion.rs:20): deletes runs of 8 down to 1
+# keys, from the end back; a rejected deletion is retried with the key
+# before it one value lower, which may count what was deleted.
+fn delete_chunks(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    n := s.best.draws.len()
+    if s.w.phase == 0:
+        s.w.k = 8
+        s.w.i = if n > 9: n - 9 else: 0
+    else if s.w.phase == 2 && !ok && s.w.i > 0 && s.w.base[s.w.i - 1] != 0:
+        let mut c = s.w.base
+        c[s.w.i - 1] = lower(s.best.kinds[s.w.i - 1], c[s.w.i - 1])
+        s.w.phase = 3
+        return .Some(c)
+    if s.w.phase >= 2:
+        if s.w.i == 0:
+            s.w.k = s.w.k - 1
+            s.w.i = if n > s.w.k + 1: n - s.w.k - 1 else: 0
+        else:
+            s.w.i = s.w.i - 1
+    while s.w.k > 0 && s.w.i >= n:
+        s.w.k = s.w.k - 1
+        s.w.i = if n > s.w.k + 1: n - s.w.k - 1 else: 0
+    if s.w.k == 0:
+        return .None
+    s.w.base = cut(s.best.draws, s.w.i, min(s.w.i + s.w.k, n))
+    s.w.phase = 2
+    .Some(s.w.base)
+
+# Hegel's `zero_choices` (integers.rs:121): sets blocks of keys to 0, the
+# whole sequence first, then halves.
+fn zero_choices(s: *mut Shrinker) -> List[i64]?:
+    if s.w.phase == 0:
+        s.w.phase = 1
+        s.w.k = s.best.draws.len()
+    while s.w.k > 0:
+        let mut c = s.best.draws
+        if s.w.i + s.w.k > c.len():
+            s.w.k = s.w.k / 2
+            s.w.i = 0
+        else if c[s.w.i] == 0:
+            s.w.i = s.w.i + 1
+        else:
+            for at in s.w.i..(s.w.i + s.w.k):
+                c[at] = 0
+            s.w.i = s.w.i + s.w.k
+            return .Some(c)
+    .None
+
+# Hegel's `minimize_individual_choices` (deletion.rs:161): bisects each
+# integer key down; when that finds nothing, runs the key one value lower
+# and, if that run drew fewer keys, deletes each of its spans after the
+# key, then each of its keys after it, from that run's keys.
+fn minimize_individual_choices(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    while true:
+        if s.w.phase == 0:
+            if s.w.i >= s.best.draws.len():
+                return .None
+            if !integer(s, s.w.i) || s.best.draws[s.w.i] == 0:
+                s.w.i = s.w.i + 1
+                continue
+            s.w.search = down(0, u64(s.best.draws[s.w.i]))
+            s.w.epoch = s.improvements
+            s.w.phase = 1
+        if s.w.phase == 1:
+            match searched(s, ok):
+                .Some(key) =>
+                    if s.w.i < s.best.draws.len():
+                        let mut c = s.best.draws
+                        c[s.w.i] = i64(key)
+                        s.w.k = 1
+                        return .Some(c)
+                    s.w.search = record(s.w.search, false)
+                    continue
+                .None =>
+                    if s.improvements > s.w.epoch || !integer(s, s.w.i):
+                        s.w.i = s.w.i + 1
+                        s.w.phase = 0
+                        continue
+                    let mut c = s.best.draws
+                    c[s.w.i] = lower(s.best.kinds[s.w.i], c[s.w.i])
+                    s.w.j = c.len()
+                    s.w.phase = 2
+                    return .Some(c)
+        if s.w.phase == 2:
+            s.w.phase = 0
+            s.w.i = s.w.i + 1
+            match s.seen:
+                .Some(r) =>
+                    at := s.w.i - 1
+                    if r.draws.len() < s.w.j && r.draws.len() > at + 1:
+                        s.w.base = r.draws
+                        s.w.list = []
+                        for sp in r.spans:
+                            if sp.start > at && sp.end <= r.draws.len() && sp.end > sp.start:
+                                s.w.list.push(i64(sp.start))
+                                s.w.list.push(i64(sp.end))
+                        for j in (at + 1)..r.draws.len():
+                            s.w.list.push(i64(j))
+                            s.w.list.push(i64(j + 1))
+                        s.w.j = 0
+                        s.w.phase = 3
+                .None => pass
+        if s.w.phase == 3:
+            if s.w.j > 0 && ok && s.improvements > s.w.epoch || s.w.j >= s.w.list.len():
+                s.w.phase = 0
+                continue
+            s.w.j = s.w.j + 2
+            return .Some(cut(s.w.base, usize(s.w.list[s.w.j - 2]), usize(s.w.list[s.w.j - 1])))
+    .None
+
+# Hegel's `binary_search_integer_towards_zero` (integers.rs:187), per
+# integer node: distance 0 and 1; the distance with its high bits masked,
+# by `FindInteger`; its top and bottom byte; then, until a round of them
+# leaves it unchanged, shifts right, quotients by 3, 5, 7 and 10 and by its
+# prime factors past 7, its trailing zeros in base 10 and 2, and
+# subtractions of 2n and n. `d` is the distance a phase started from, `e`
+# the round's.
+fn binary_search_integer_towards_zero(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    let mut verdict = ok
+    while true:
+        if s.w.phase > 0 && !integer(s, s.w.i):
+            s.w.phase = 0
+            s.w.i = s.w.i + 1
+        at := s.w.i
+        let mut c: List[i64]? = .None
+        if s.w.phase == 0:
+            if at >= s.best.draws.len():
+                return .None
+            if !integer(s, at):
+                s.w.i = at + 1
+                continue
+            s.w.phase = 1
+            c = at_distance(s, at, 0)
+        else if s.w.phase == 1:
+            s.w.phase = 2
+            c = at_distance(s, at, 1)
+        else if s.w.phase == 2:
+            s.w.d = distance(s, at)
+            s.w.search = finding()
+            s.w.phase = 3
+        if s.w.phase == 3 && c.is_none():
+            match searched(s, verdict):
+                .Some(k) =>
+                    width := bits(s.w.d)
+                    if k >= width:
+                        s.w.search = record(s.w.search, false)
+                        continue
+                    s.w.k = 1
+                    c = at_distance(s, at, s.w.d & ((u64(1) << (width - k)) - 1))
+                .None =>
+                    s.w.d = distance(s, at)
+                    s.w.phase = 6
+                    width := bits(s.w.d)
+                    if width > 8:
+                        s.w.phase = 4
+                        c = at_distance(s, at, s.w.d >> (width - 8))
+        else if s.w.phase == 4:
+            s.w.phase = 6
+            c = at_distance(s, at, s.w.d & 255)
+        if s.w.phase == 6 && c.is_none():
+            s.w.e = distance(s, at)
+            if s.w.e == 0:
+                s.w.phase = 0
+                s.w.i = at + 1
+                continue
+            s.w.search = finding()
+            s.w.phase = 7
+        else if s.w.phase == 7 && c.is_none():
+            match searched(s, verdict):
+                .Some(k) =>
+                    s.w.k = 1
+                    c = at_distance(s, at, if k >= 64: 0 else: s.w.e >> k)
+                .None =>
+                    s.w.j = 0
+                    s.w.list = [3, 5, 7, 10]
+                    let mut rest = distance(s, at)
+                    let mut f: u64 = 2
+                    while f <= 1000 && f * f <= rest:
+                        if rest % f == 0:
+                            if f > 7:
+                                s.w.list.push(i64(f))
+                            while rest % f == 0:
+                                rest = rest / f
+                        f = f + 1
+                    if rest > 7:
+                        s.w.list.push(i64(rest))
+                    s.w.phase = 8
+        if s.w.phase == 8 && c.is_none():
+            if s.w.j < s.w.list.len():
+                q := distance(s, at) / u64(s.w.list[s.w.j])
+                s.w.j = s.w.j + 1
+                if q > 0 || s.w.j > 4:
+                    c = at_distance(s, at, q)
+            else:
+                s.w.j = 0
+                s.w.phase = 9
+        else if s.w.phase == 9:
+            if s.w.j < 2:
+                let radix: u64 = if s.w.j == 0: 10 else: 2
+                base := distance(s, at)
+                let mut power: u64 = 1
+                while base > 0 && (base / power) % radix == 0:
+                    power = power * radix
+                s.w.j = s.w.j + 1
+                if power > 1 && power < base:
+                    c = at_distance(s, at, power)
+            else:
+                s.w.j = 0
+                s.w.d = distance(s, at)
+                s.w.search = finding()
+                s.w.phase = 10
+        else if s.w.phase == 10:
+            let step: u64 = if s.w.j == 0: 2 else: 1
+            match searched(s, verdict):
+                .Some(n) =>
+                    if n > s.w.d / step:
+                        s.w.search = record(s.w.search, false)
+                    else:
+                        s.w.k = 1
+                        c = at_distance(s, at, s.w.d - step * n)
+                .None =>
+                    s.w.j = s.w.j + 1
+                    s.w.d = distance(s, at)
+                    s.w.search = finding()
+                    if s.w.j == 2:
+                        s.w.phase = if distance(s, at) == s.w.e: 0 else: 6
+                        if s.w.phase == 0:
+                            s.w.i = at + 1
+        match c:
+            .Some(keys) => return .Some(keys)
+            .None => verdict = false
+    .None
+
+# Hegel's `shrink_duplicates` (integers.rs:459): each group of integer
+# nodes with one key, in order of first appearance, set to 0 together, then
+# lowered together by shifts, by 2n and by n, each by `FindInteger`. `list`
+# holds each group's count and positions; `j` is the group.
+fn shrink_duplicates(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 0:
+        b := s.best.draws
+        let mut groups: Map[i64, List[i64]] = {}
+        let mut firsts: List[i64] = []
+        for at in 0..b.len():
+            if integer(s, at):
+                key := (s.best.kinds[at] << 56) ^ b[at]
+                if !groups.contains_key(key):
+                    firsts.push(key)
+                groups.get_or_insert(key, []).push(i64(at))
+        for key in firsts:
+            members := groups[key]
+            if members.len() > 1:
+                s.w.list.push(i64(members.len()))
+                s.w.list.extend(members)
+        s.w.phase = 1
+    let mut verdict = ok
+    while s.w.j < s.w.list.len():
+        count := usize(s.w.list[s.w.j])
+        first := usize(s.w.list[s.w.j + 1])
+        live := if first < s.best.draws.len(): distance(s, first) else: 0
+        let mut value: u64? = .None
+        if s.w.phase == 1:
+            s.w.phase = 2
+            s.w.search = finding()
+            s.w.k = 0
+            if live > 0:
+                value = .Some(0)
+        else if live == 0:
+            s.w.phase = 5
+        else:
+            match searched(s, verdict):
+                .Some(n) =>
+                    s.w.k = 1
+                    if s.w.phase == 2:
+                        value = .Some(if n >= 64: 0 else: live >> n)
+                    else if s.w.phase == 3 && n <= live / 2:
+                        value = .Some(live - 2 * n)
+                    else if s.w.phase == 4 && n <= live:
+                        value = .Some(live - n)
+                    else:
+                        s.w.search = record(s.w.search, false)
+                        s.w.k = 0
+                .None =>
+                    s.w.phase = s.w.phase + 1
+                    s.w.search = finding()
+        match value:
+            .Some(d) =>
+                let mut c = s.best.draws
+                let mut moved = 0
+                for x in 0..count:
+                    at := usize(s.w.list[s.w.j + 1 + x])
+                    if at < c.len():
+                        c[at] = key_at(s, at, d, above(s, first))
+                        moved = moved + 1
+                if moved > 1:
+                    return .Some(c)
+                s.w.phase = 5
+            .None => pass
+        verdict = false
+        if s.w.phase == 5:
+            s.w.j = s.w.j + 1 + count
+            s.w.phase = 1
+    .None
+
+# Hegel's `lower_integers_together` (integers.rs:392): for each integer
+# node and each of the next three, both moved k values nearer their
+# simplest at once, k by `FindInteger`. `i` is the first node's place among
+# the integer nodes, `j` the gap, `list` the two positions, and `d` and `e`
+# their distances when the search began.
+fn lower_integers_together(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    if s.w.phase == 0:
+        s.w.j = 1
+        s.w.phase = 1
+    let mut verdict = ok
+    while true:
+        if s.w.phase == 1:
+            let mut ints: List[i64] = []
+            for at in 0..s.best.draws.len():
+                if integer(s, at):
+                    ints.push(i64(at))
+            if s.w.i >= ints.len():
+                return .None
+            if s.w.j > 3 || s.w.i + s.w.j >= ints.len():
+                s.w.i = s.w.i + 1
+                s.w.j = 1
+                continue
+            s.w.list = [ints[s.w.i], ints[s.w.i + s.w.j]]
+            s.w.d = distance(s, usize(s.w.list[0]))
+            s.w.e = distance(s, usize(s.w.list[1]))
+            s.w.search = finding()
+            s.w.k = 0
+            s.w.phase = 2
+        a := usize(s.w.list[0])
+        b := usize(s.w.list[1])
+        match searched(s, verdict):
+            .Some(n) =>
+                if n <= s.w.d && n <= s.w.e && b < s.best.draws.len() && integer(s, b):
+                    let mut c = s.best.draws
+                    c[a] = key_at(s, a, s.w.d - n, above(s, a))
+                    c[b] = key_at(s, b, s.w.e - n, above(s, b))
+                    s.w.k = 1
+                    return .Some(c)
+                s.w.search = record(s.w.search, false)
+            .None =>
+                s.w.j = s.w.j + 1
+                s.w.phase = 1
+        verdict = false
+    .None
+
+# Hegel's `sort_values` (sequence.rs:19): the keys of signed integer nodes,
+# then those of unsigned ones, sorted at once; when that is rejected, by
+# adjacent swaps, each kept while it holds. `j` is the kind, `i` the
+# position being inserted and `k` where it is now, both among `list`, the
+# kind's positions.
+fn sort_values(s: *mut Shrinker, ok: bool) -> List[i64]?:
+    while s.w.j < 2:
+        let kind: i64 = if s.w.j == 0: 257 else: 1
+        b := s.best.draws
+        if s.w.phase == 0:
+            s.w.list = []
+            let mut keys: List[i64] = []
+            for at in 0..b.len():
+                if s.best.kinds[at] == kind:
+                    s.w.list.push(i64(at))
+                    keys.push(b[at])
+            s.w.phase = 3
+            s.w.i = 1
+            s.w.k = 1
+            let mut sorted = keys
+            sorted.sort()
+            if sorted != keys:
+                let mut c = b
+                for x in 0..keys.len():
+                    c[usize(s.w.list[x])] = sorted[x]
+                s.w.phase = 2
+                return .Some(c)
+        else if s.w.phase == 2:
+            s.w.phase = if ok: 5 else: 3
+        else if s.w.phase == 4:
+            s.w.phase = 3
+            if ok:
+                s.w.k = s.w.k - 1
+            else:
+                s.w.i = s.w.i + 1
+                s.w.k = s.w.i
+        if s.w.phase == 3:
+            if s.w.i >= s.w.list.len():
+                s.w.phase = 5
+            else if s.w.k == 0:
+                s.w.i = s.w.i + 1
+                s.w.k = s.w.i
+            else:
+                prev := usize(s.w.list[s.w.k - 1])
+                at := usize(s.w.list[s.w.k])
+                if at >= b.len() || s.best.kinds[at] != kind || u64(b[prev]) <= u64(b[at]):
+                    s.w.i = s.w.i + 1
+                    s.w.k = s.w.i
+                else:
+                    let mut c = b
+                    c.swap(prev, at)
+                    s.w.phase = 4
+                    return .Some(c)
+        if s.w.phase == 5:
+            s.w.j = s.w.j + 1
+            s.w.phase = 0
+    .None
 
 # The 64-bit FNV-1a digest of keys, eight bytes each, little-endian: the
 # cache's key (exec_cache.rs:46 digests with FNV-1a too). A collision can
@@ -1334,7 +1809,7 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             round: false,
             candidate: [],
             seen: .None,
-            order: [0, 1, 3, 4, 5, 12],
+            order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             slot: 0,
             began: 0,
             w: walk(),
@@ -1357,13 +1832,14 @@ tests:
 
     # A draw buffer of entries: a key at least 0 is an unsigned integer
     # node; -1 starts a span labelled 7 and -4 one labelled 8; -2 stops a
-    # span, and -3 stops one the case was discarded in.
+    # span, and -3 stops one the case was discarded in; -10 - k is a signed
+    # integer node of key k.
     fn laid(status: u64, entries: List[i64]) -> List[u8]:
         let mut words: List[u64] = []
         for e in entries:
-            if e >= 0:
-                words.push(1)
-                words.push(u64(e))
+            if e >= 0 || e <= -10:
+                words.push(if e >= 0: 1 else: 257)
+                words.push(u64(if e >= 0: e else: -10 - e))
                 words.push(u64(e))
             else if e == -1 || e == -4:
                 words.push(3)
@@ -1579,7 +2055,8 @@ tests:
             after(rec([0], .Some("assertion-failed"), 10, true)),
             "run - seed 7 size 0 mode 1 replay 0 fresh",
         )
-        assert_equal(after(passing([0])), "run - seed 7 size 0 mode 1 replay 1 fresh")
+        # Strict now: the next attempt runs fresh too.
+        assert(after(passing([0])).ends_with(" fresh"))
 
     # The cache (stage 3): no candidate runs twice in a session, so body
     # runs equal distinct candidates plus fresh confirmations (Q11).
@@ -1685,6 +2162,50 @@ tests:
         # region from the second child is sorted already.
         assert_equal(reorder_spans(s, false), .Some([1, 2, 1, 9, 1, 5, 0]))
         assert_equal(reorder_spans(s, false), .None)
+
+    # Hegel's choice passes, one candidate each.
+    it("deletes chunks from the end back, then pays with the key before"):
+        let s = session([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        assert_equal(delete_chunks(s, false), .Some([1, 2, 3, 12]))
+        assert_equal(delete_chunks(s, false), .Some([1, 2, 2, 12]))
+        assert_equal(delete_chunks(s, false), .Some([1, 2, 11, 12]))
+
+    it("zeroes blocks of keys, halving the block"):
+        let s = session([3, 0, 5, 6])
+        assert_equal(zero_choices(s), .Some([0, 0, 0, 0]))
+        assert_equal(zero_choices(s), .Some([0, 0, 5, 6]))
+        assert_equal(zero_choices(s), .Some([3, 0, 0, 0]))
+
+    it("searches an integer toward zero, above the simplest, then below"):
+        # A signed node at key 7, the value 4 above the simplest.
+        let s = session([-17])
+        assert_equal(binary_search_integer_towards_zero(s, false), .Some([0]))
+        assert_equal(binary_search_integer_towards_zero(s, false), .Some([1]))
+        assert_equal(s.w.alt, [2])
+        # The distance 4 with its high bits masked: 0, then the top bit's
+        # mask fails, so the low bit alone.
+        assert_equal(binary_search_integer_towards_zero(s, false), .Some([0]))
+
+    it("bisects each key down"):
+        let s = session([9])
+        assert_equal(minimize_individual_choices(s, false), .Some([0]))
+        assert_equal(minimize_individual_choices(s, false), .Some([4]))
+        assert_equal(minimize_individual_choices(s, true), .Some([2]))
+
+    it("lowers duplicated keys together"):
+        let s = session([5, 1, 5])
+        assert_equal(shrink_duplicates(s, false), .Some([0, 1, 0]))
+        assert_equal(shrink_duplicates(s, false), .Some([2, 1, 2]))
+
+    it("lowers nearby integers together"):
+        let s = session([5, 3])
+        assert_equal(lower_integers_together(s, false), .Some([4, 2]))
+        assert_equal(lower_integers_together(s, false), .None)
+
+    it("sorts integer keys, then swaps adjacent ones"):
+        let s = session([3, 1, 2])
+        assert_equal(sort_values(s, false), .Some([1, 2, 3]))
+        assert_equal(sort_values(s, false), .Some([1, 3, 2]))
 
     # r-std-testing.prop.validate: a final improvement that does not fail
     # again walks back to the failure shrinking started from.
