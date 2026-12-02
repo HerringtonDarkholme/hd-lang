@@ -251,6 +251,37 @@ name. Producing it allocates nothing. See
 [dyn_value.rs](../../crates/hd_wasm/src/emit/dyn_value.rs) and
 [inspect.hd](../../lib/std/meta.hd).
 
+### `Simd[T, N]` And `Mask[T, N]`
+
+The SIMD design (owner, 2026-11-30) is built; its record, probes and
+prior art are in git history at d07db5771, `docs/future-work/SIMD.md`.
+
+- **Memory form,** the same on every target: lane `i` at byte
+  `i * size_of(T)`, little-endian; size `N * size_of(T)`, alignment the
+  smaller of the size and 16. A `Mask` is laid out as a `Simd` of the
+  same-width signed integer, each lane 0 or all ones.
+- **TIR.** A lane-wise operation is a `Prim` on vector operands; every
+  other operation is one `Vector` instruction naming a closed `VecOp`
+  ([ir.rs](../../crates/hd_tir/src/ir.rs)). `splat`, `lane` and
+  `with_lane` are the memory form and have no body; every other
+  intrinsic has an hd reference body, a lane loop, in
+  [simd.hd](../../lib/std/simd.hd). `from_fn` of the lane index and
+  `from_list` of constants become constant vectors at decode
+  ([simd_reference.rs](../../crates/hd_driver/src/simd_reference.rs)).
+- **Legalization** is one TIR pass per instance,
+  [simd_legalize.rs](../../crates/hd_layout/src/simd_legalize.rs), run
+  by the driver after the ownership passes. It makes hd's rules explicit
+  (wrapping, the division panic on live lanes, shift masking, saturating
+  casts, the min and max rule, the reduction tree) and splits cross-lane
+  operations into 16-byte pieces; an operation the target lacks is
+  scalarized. The Wasm backend then repeats each piecewise operation per
+  `v128` and decides nothing.
+- **Target.** Wasm builds assume `simd128`; relaxed SIMD is not used,
+  since its results vary by engine. Four byte scans (`bytes_index`,
+  `bytes_index_set`, `bytes_index_pair`, `bytes_mismatch`) stay Rust
+  helpers in [scan.rs](../../crates/hd_wasm/src/scan.rs) until
+  compile-time evaluation (#875).
+
 ### Host Handles
 
 The host boundary encodes handles as scalar IDs; providers validate their
@@ -448,8 +479,8 @@ local.set $t0
 See [counted loops](../../crates/hd_mono/DESIGN.md#125-counted-loops-and-checks),
 [collection cursors](../../crates/hd_wasm/DESIGN.md#2319-closure-and-trait-values)
 and [range proofs](../../crates/hd_wasm/DESIGN.md#2337-range-bounds-and-exact-list-indices).
-Snapshots retain collection buffers; element references use addresses and
-pins, rather than allocating an object and closures for every element.
+Snapshots retain collection buffers; element references use addresses,
+rather than allocating an object and closures for every element.
 
 ### `break` With A Value, `continue` And Loop `else`
 
@@ -525,9 +556,11 @@ See [§14](../../crates/hd_wasm/DESIGN.md#14-suspension-lowering)
 and [§23.21](../../crates/hd_wasm/DESIGN.md#2321-suspension-frames-and-wakers)
 for child polling, cancellation and entry drivers.
 
-### `defer`
+### Cleanup Suites (`using` And Auto-Closing Values)
 
-A `Defer` registers its suite where it stands. The ownership passes
+`using` and an auto-closing value emit a TIR `Defer`
+(`hd_check/src/using.rs`); there is no `defer` keyword, and the std
+`defer` function is an auto-closing value. A `Defer` registers its suite where it stands. The ownership passes
 lower each cleanup scope in TIR
 ([scopes.rs](../../crates/hd_tir/src/own/scopes.rs)): the scope's end
 runs a copy of each registered suite, last in, first out, and each way

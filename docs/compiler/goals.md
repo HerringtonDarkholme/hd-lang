@@ -26,7 +26,7 @@ checking.
   (`hd_web`) and checks, builds and tests in a browser tab, on one thread.
   So the cache has a storage interface without a file system, checking
   works on one thread, and the host interface has a JS implementation
-  (`host/`). A threaded browser build: not built yet; see #189.
+  (`host/`). A threaded browser build is not planned (#189 closed).
 - Generics are fully monomorphized. A method with its own type or row
   parameter has no `dyn` slot, so nothing is erased (#1421).
 - Polymorphic recursion is a build error at the instantiation depth limit
@@ -251,7 +251,7 @@ capability grants; symbolized backtraces in release builds.
   tracing, generated recording fakes, `hd test --coverage`, `hd lint`.
 - General inlining, escape analysis, profile-guided optimization, SIMD.
 - Data parallelism; until then the runtime keeps no global mutable state.
-- `hd bench`: not built yet; deferred until real users (#184).
+- `hd bench`: not planned until real users (#184 closed).
 
 **Dropped** (owner): `hd fuzz`; per-request arenas.
 
@@ -265,7 +265,8 @@ dependencies, `hd.sum` and workspaces; `hd add`, `hd remove`,
 `hd update`.
 
 **Later:** `hd build --target native | wasi | js`; embedding APIs for
-native and JS hosts (the Wasm boundary: not built yet; see #51); hd
+native hosts (the JS host boundary is
+[package host capabilities](package-host-capabilities.md), #51); hd
 libraries as Wasm components; offline and vendored mode; plugins and
 runtime code loading, which need a design pass.
 
@@ -291,13 +292,15 @@ For the open literal variables of
 
 ### Host Capabilities Still To Deliver
 
-- An HTTP server and streaming bodies: not built yet; see #186.
+- Streaming HTTP bodies: not built; `std.http` reads a whole `Body`
+  ([spec/std/http.md](../../spec/std/http.md)). The HTTP server is the
+  server SDK package (#266; [package host capabilities](package-host-capabilities.md)).
 - **A race-free path sandbox.** Granted directories are opened once as
   directory handles, and every file operation resolves relative to them,
   as the wasmtime host does (`hd_run_wasmtime/src/fs/sandbox.rs`).
-  Implementation differs: the Node host (`host/node.ts`) checks
+  Implementation differs: the Node host (`host/node-fs.ts`) checks
   `coversPath`, then opens the path by name, since Node has no `openat`.
   Worse: there, a symlink swapped between the check and the open escapes
-  the grant (docs/audit/diagnostic-notes.md).
-- Runtime code loading: parked in
-  [the open-issues umbrella](https://github.com/HerringtonDarkholme/hd-lang/issues/833).
+  the grant.
+- Runtime code loading: not planned; it was one of the ideas removed with
+  [#833](https://github.com/HerringtonDarkholme/hd-lang/issues/833), now closed.
