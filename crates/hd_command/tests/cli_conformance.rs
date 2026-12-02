@@ -33,6 +33,10 @@ use std::time::{Duration, Instant};
 
 use hd_testkit::known_failures::{self, Build, Outcome};
 
+#[path = "support/std_lines.rs"]
+mod std_lines;
+use std_lines::normalize_std_lines;
+
 const LIMIT: Duration = Duration::from_mins(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -859,17 +863,20 @@ fn judge_stream(
     lines: &[String],
     json: Option<&String>,
 ) -> Result<(), String> {
-    if let Some(json) = json {
-        return judge_json(actual, json).map_err(|e| format!("{name}-json: {e}"));
-    }
-    if lines.is_empty() {
+    if lines.is_empty() && json.is_none() {
         return Ok(());
+    }
+    let actual = normalize_std_lines(actual);
+    if let Some(json) = json {
+        let json = normalize_std_lines(json);
+        return judge_json(&actual, &json).map_err(|e| format!("{name}-json: {e}"));
     }
     let mut want = String::new();
     for line in lines {
         want.push_str(line);
         want.push('\n');
     }
+    let want = normalize_std_lines(&want);
     if actual == want {
         Ok(())
     } else {
@@ -898,8 +905,8 @@ fn judge_step(dir: &Path, step: &Step, ran: &Ran) -> Result<(), String> {
             .map_err(|e| format!("transcript {path}: {e}"))?;
         // Line ends are LF on both sides: a Windows checkout of the
         // transcript has CRLF.
-        let want = want.replace("\r\n", "\n");
-        let got = stdout.replace("\r\n", "\n");
+        let want = normalize_std_lines(&want.replace("\r\n", "\n"));
+        let got = normalize_std_lines(&stdout.replace("\r\n", "\n"));
         if want != got {
             return Err(format!("transcript {path}: want {want:?}, got {got:?}"));
         }
@@ -1535,4 +1542,58 @@ fn engine_comparison_uses_raw_bytes_and_counts_exclusions_and_missing_pairs() {
     assert_eq!(selected, words);
     assert_eq!(env, Some("node"));
     assert_eq!(route, RuntimeRoute::NodeProgram);
+}
+
+#[test]
+fn std_frame_lines_are_normalized_in_both_expected_and_actual_streams() {
+    for name in ["stdout", "stderr"] {
+        let expected = vec!["<std>/testing.hd:1205 assert src/lib.hd:19".to_owned()];
+        assert!(
+            judge_stream(
+                name,
+                "<std>/testing.hd:1207 assert src/lib.hd:19\n",
+                &expected,
+                None
+            )
+            .is_ok()
+        );
+        assert!(
+            judge_stream(
+                name,
+                "<std>/testing.hd:1207 assert src/lib.hd:20\n",
+                &expected,
+                None
+            )
+            .is_err()
+        );
+        let already = vec!["<std>/testing.hd:LINE assert src/lib.hd:19".to_owned()];
+        assert!(
+            judge_stream(
+                name,
+                "<std>/testing.hd:1 assert src/lib.hd:19\n",
+                &already,
+                None
+            )
+            .is_ok()
+        );
+    }
+    let expected = r#"[{"message":"<std>/testing.hd:1205 assert src/lib.hd:19"}]"#.to_owned();
+    assert!(
+        judge_stream(
+            "stdout",
+            "{\"message\":\"<std>/testing.hd:1207 assert src/lib.hd:19\"}\n",
+            &[],
+            Some(&expected)
+        )
+        .is_ok()
+    );
+    assert!(
+        judge_stream(
+            "stdout",
+            "{\"message\":\"<std>/testing.hd:1207 assert src/lib.hd:20\"}\n",
+            &[],
+            Some(&expected)
+        )
+        .is_err()
+    );
 }
