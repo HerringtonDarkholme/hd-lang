@@ -1,0 +1,20 @@
+# @dump: stdout
+# A reference to a trait method whose `Self` has several instantiations of
+# the trait projects `Self::Out` at the reference's own trait arguments.
+# `i32` implements `Add[i32]` (built in) and std's `Add[Simd[i32, N]]`, so
+# `i32::add` as `fn(i32, i32) -> i32` must not take the vector impl's `Out`,
+# whose `N` nothing fixes (it crashed the ownership check before).
+use std.format.debug
+use std.ops.{Add, Mul}
+use std.simd.Simd
+
+fn apply(f: fn(i32, i32) -> i32, a: i32, b: i32) -> i32:
+    f(a, b)
+
+pub fn main() -> void $ Console:
+    println(apply(i32::add, 3, 4))
+    println(apply(Add::add, 5, 6))
+    let scale: fn(f32, Simd[f32, 2]) -> Simd[f32, 2] = f32::mul
+    println(debug(scale(2.0, Simd::splat(1.5))))
+    let grow: fn(Simd[f32, 2], f32) -> Simd[f32, 2] = Simd::[f32, 2]::mul
+    println(debug(grow(Simd::splat(1.5), 4.0)))
