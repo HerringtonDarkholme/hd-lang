@@ -10,9 +10,9 @@ stdout:     the property discarded 21 cases, more than 10 times its 2 cases
 stdout:     repro: hd test src/lib.hd --filter "a panic after a discard is a discard" --seed 1
 stdout: PANIC src/lib.hd:45: at the limit the body runs
 stdout:     panic: assertion-failed: the body ran
-stdout:     <std>/testing.hd:1207 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:49 test "at the limit the body runs"
-stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:50 test "at the limit the body runs"
 stdout:     input: 1
 stdout:     shrink: attempts 0, improvements 0, cache hits 0, validation runs 0

@@ -8,9 +8,9 @@ stdout: NOTE src/lib.hd:12: an old file is ignored
 stdout:     Ignoring a regression entry from an unsupported format. The property will run with normal generation.
 stdout: PANIC src/lib.hd:13: typed nodes are saved
 stdout:     panic: assertion-failed: a low level with a high ratio
-stdout:     <std>/testing.hd:1207 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:17 test "typed nodes are saved"
-stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:18 test "typed nodes are saved"
 stdout:     input: Reading { level: -50, ratio: 0.5 }
 stdout:     shrink: attempts 196, improvements 28, cache hits 148, validation runs 2
@@ -24,9 +24,9 @@ run: hd test --seed 2 --filter typed
 exit: 1
 stdout: PANIC src/lib.hd:13: typed nodes are saved
 stdout:     panic: assertion-failed: a low level with a high ratio
-stdout:     <std>/testing.hd:1207 std.testing.assert
+stdout:     <std>/testing.hd:LINE std.testing.assert
 stdout:     src/lib.hd:17 test "typed nodes are saved"
-stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
+stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
 stdout:     src/lib.hd:18 test "typed nodes are saved"
 stdout:     input: Reading { level: -50, ratio: 0.5 }
 stdout:     shrink: attempts 93, improvements 0, cache hits 16, validation runs 0
