@@ -7,9 +7,6 @@
 # with no copy of the other fields. The legality cases stay copies: a
 # read of the element in the window (`place_read`), a write that may hit
 # it (`aliasing_write`), and a path that skips the store (`early_exit`).
-# expected: `scalar`, `nested`, `nested_place` and `field_read` copy every
-# field out and store every one back: a place move takes only a counted
-# read, so no local of a scalar struct becomes its place (#2550).
 struct Small:
     a: u64
     b: u64

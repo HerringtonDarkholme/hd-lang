@@ -196,7 +196,10 @@ window. A `Store` that one path reaches moved and another not would need
 a flag, so the place's moves stay copies. A local that holds the moved
 value for the whole window and is changed only in parts becomes the
 place itself, as `modify` does: `let mut c = xs[i]; c.a += 1; xs[i] = c`
-writes `xs[i].a` alone. A local changed as a collection (`block.push`)
+writes `xs[i].a` alone. The place, not the count, decides: a struct with
+no counted field has nothing to move, so its read takes part only when
+it binds such a local, and stays a copy unless the local becomes the
+place (#2550). A local changed as a collection (`block.push`)
 stays a local, whose header a loop of pushes keeps in a register. A move out of an element makes
 the list unique first; the checks of that list inside the window then
 go. Map values change through `MapSet`, which releases the old value
