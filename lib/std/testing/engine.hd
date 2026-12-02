@@ -31,6 +31,8 @@ pub struct PropertySpec:
     pub seed: i64
     ## The saved failure's nodes, which run after the examples; `.None` when none is saved.
     pub saved: List[i64]?
+    ## The panic category the property expects (`expect_panic`).
+    pub expect_panic: string?
 
 ## How a case ended (`std-testing.prop.outcome`), as the host read it.
 ## See [std-testing.prop.outcome](../../../spec/std/testing.md#r-std-testing.prop.outcome).
@@ -59,6 +61,8 @@ pub struct ShrinkTarget:
     pub seed: i64
     ## Every attempt runs fresh: `hd test --shrink-fresh`, or the failure's reproduction found state dependence.
     pub strict: bool
+    ## The failure's panic category, `.None` for a failure without a panic.
+    pub category: string?
 
 ## One shrink attempt to run: its request, whether it needs a fresh instance, and whether the attempt before it became the best failure.
 ## See [std-testing.prop.shrink-fresh](../../../spec/std/testing.md#r-std-testing.prop.shrink-fresh).
@@ -78,6 +82,8 @@ pub struct ShrinkStats:
     pub validations: usize
     ## The improvement the property reports: 0 for the failure shrinking started from, `k` for the `k`th kept attempt.
     pub chosen: usize
+    ## Whether the reported failure is saved as the property's regression file.
+    pub save: bool
 
 ## One input of a step.
 ## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
@@ -120,6 +126,7 @@ struct Plan:
     passed: usize
     discarded: u64
     saved: List[i64]?
+    expect_panic: string?
     # Whether the last case was a generated one.
     fresh: bool
 
@@ -312,7 +319,7 @@ fn validated(s: *mut Shrinker, index: usize, outcome: AttemptOutcome) -> EngineS
 
 fn shrunk(s: *mut Shrinker, kept: bool, chosen: usize) -> EngineStep:
     s.validating = .None
-    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict, validations: s.validations, chosen: chosen })
+    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict, validations: s.validations, chosen: chosen, save: true })
 
 fn request(s: *mut Shrinker) -> CaseRequest:
     CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }
@@ -336,14 +343,20 @@ fn advance(input: EngineInput) -> EngineStep:
                 passed: 0,
                 discarded: 0,
                 saved: spec.saved,
+                expect_panic: spec.expect_panic,
                 fresh: false,
             })
             plan = .Some(p)
             next(p)
         .Shrink(target) =>
-            budget := match plan:
-                .Some(p) => p.shrink
+            p := match plan:
+                .Some(p) => p
                 .None => panic("std.testing.engine: a shrink before its property started")
+            # A failure of the expected category passes, unshrunk and
+            # unsaved (`std-testing.prop.expect-panic`).
+            if p.expect_panic.is_some() && p.expect_panic == target.category:
+                return .Shrunk(false, ShrinkStats { attempts: 0, improvements: 0, confirmations: 0, strict: target.strict, validations: 0, chosen: 0, save: false })
+            budget := p.shrink
             let s: *mut Shrinker = box(Shrinker {
                 best: target.draws,
                 size: target.size,
@@ -440,7 +453,7 @@ tests:
     # r-std-testing.runner.case.size-count: the examples, then the saved
     # failure replayed exactly, then generated cases from consecutive seeds.
     it("plans examples, then the saved failure, then generated cases"):
-        spec := PropertySpec { cases: 2, shrink: 10, examples: 1, seed: 20, saved: .Some([1, 8]) }
+        spec := PropertySpec { cases: 2, shrink: 10, examples: 1, seed: 20, saved: .Some([1, 8]), expect_panic: .None }
         assert_equal(shape(advance(.Start(spec))), "example 0 seed 20 size 0 mode 0 replay 0")
         assert_equal(outcome(.Passed), "example - seed 21 size 0 mode 2 replay 2")
         assert_equal(outcome(.Passed), "example - seed 22 size 0 mode 0 replay 0")
@@ -452,7 +465,7 @@ tests:
     # r-std-testing.prop.discard-limit: past 10 times `cases` discards, and
     # a draw past the limit counts as one.
     it("ends a property past its discard limit"):
-        spec := PropertySpec { cases: 1, shrink: 0, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: 0, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         assert_equal(shape(advance(.Start(spec))), "example - seed 0 size 0 mode 0 replay 0")
         for _ in 0..9:
             _ := advance(.Outcome(.Discarded))
@@ -461,18 +474,18 @@ tests:
 
     # A property with nothing to run ends at its start.
     it("ends a property with no cases at once"):
-        spec := PropertySpec { cases: 0, shrink: 0, examples: 0, seed: 5, saved: .None }
+        spec := PropertySpec { cases: 0, shrink: 0, examples: 0, seed: 5, saved: .None, expect_panic: .None }
         assert_equal(shape(advance(.Start(spec))), "done")
 
     # Runs a shrink session of `draws` with `budget` attempts, where a
     # candidate fails when `fails` says so; the kept keys, and the
     # candidates tried.
     fn shrink_with(draws: List[i64], budget: usize, fails: fn(List[i64]) -> bool) -> (List[i64], List[List[i64]]):
-        spec := PropertySpec { cases: 1, shrink: budget, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: budget, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         _ := advance(.Start(spec))
         let mut best = draws
         let mut tried: List[List[i64]] = []
-        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0, strict: false }))
+        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0, strict: false, category: .None }))
         while true:
             match step:
                 .Try(a) =>
@@ -503,9 +516,9 @@ tests:
 
     # A stopped attempt, a timeout or one that never ran, ends the session.
     it("stops at a stopped attempt"):
-        spec := PropertySpec { cases: 1, shrink: 50, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: 50, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         _ := advance(.Start(spec))
-        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0, strict: false }))
+        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0, strict: false, category: .None }))
         assert_equal(shape(first), "try 0")
         assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1 at 0")
 
@@ -513,9 +526,9 @@ tests:
     # instance reruns fresh before it is kept; one that passes fresh makes
     # the rest of the session strict.
     it("confirms a reused improvement fresh, and goes strict when it does not hold"):
-        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         _ := advance(.Start(spec))
-        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false }))), "try 0")
+        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false, category: .None }))), "try 0")
         # The empty candidate fails in a reused instance: a confirmation.
         assert_equal(shape(advance(.Attempt(.Failed([], true)))), "try 0 fresh")
         # It passes fresh: not kept, and every later attempt is fresh.
@@ -527,9 +540,9 @@ tests:
             _ => assert(false, reason="a next attempt")
 
     it("keeps a reused improvement that holds fresh"):
-        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false }))
+        _ := advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false, category: .None }))
         _ := advance(.Attempt(.Failed([], true)))
         step := advance(.Attempt(.Failed([], false)))
         match step:
@@ -549,9 +562,9 @@ tests:
     # r-std-testing.prop.validate: a final improvement that does not fail
     # again walks back to the last one that does.
     it("walks back the chain to the last improvement that reproduces"):
-        spec := PropertySpec { cases: 1, shrink: 3, examples: 0, seed: 0, saved: .None }
+        spec := PropertySpec { cases: 1, shrink: 3, examples: 0, seed: 0, saved: .None, expect_panic: .None }
         _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [9, 9, 9], size: 0, seed: 0, strict: true }))
+        _ := advance(.Shrink(ShrinkTarget { draws: [9, 9, 9], size: 0, seed: 0, strict: true, category: .None }))
         # Three attempts, each a fresh improvement.
         _ := advance(.Attempt(.Failed([9, 9], false)))
         _ := advance(.Attempt(.Failed([9], false)))
@@ -560,7 +573,21 @@ tests:
         assert_equal(shape(advance(.Attempt(.Failed([9], false)))), "shrunk after 3 at 2")
         # When none holds, the failure shrinking started from is reported.
         _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [9], size: 0, seed: 0, strict: true }))
+        _ := advance(.Shrink(ShrinkTarget { draws: [9], size: 0, seed: 0, strict: true, category: .None }))
         assert_equal(shape(advance(.Attempt(.Failed([], false)))), "validate 1")
         assert_equal(shape(advance(.Attempt(.Other))), "shrunk after 1 at 0")
+
+    # r-std-testing.prop.expect-panic: a failure of the expected category
+    # passes, unshrunk and unsaved.
+    it("leaves an expected panic unshrunk and unsaved"):
+        spec := PropertySpec { cases: 1, shrink: 9, examples: 0, seed: 0, saved: .None, expect_panic: .Some("explicit-panic") }
+        _ := advance(.Start(spec))
+        match advance(.Shrink(ShrinkTarget { draws: [3], size: 0, seed: 0, strict: false, category: .Some("explicit-panic") })):
+            .Shrunk(_, stats) =>
+                assert(!stats.save)
+                assert_equal(stats.attempts, 0)
+            _ => assert(false, reason="no attempt")
+        # Another category shrinks.
+        _ := advance(.Start(spec))
+        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [3], size: 0, seed: 0, strict: false, category: .Some("assertion-failed") }))), "try 0")
 

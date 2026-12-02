@@ -1108,6 +1108,7 @@ pub struct PropertySpec {
     pub examples: usize,
     pub seed: i64,
     pub saved: Option<Vec<i64>>,
+    pub expect_panic: Option<String>,
 }
 
 impl Wire for PropertySpec {
@@ -1117,6 +1118,7 @@ impl Wire for PropertySpec {
         self.examples.enc(e);
         self.seed.enc(e);
         self.saved.enc(e);
+        self.expect_panic.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -1125,6 +1127,7 @@ impl Wire for PropertySpec {
             examples: Wire::dec(d)?,
             seed: Wire::dec(d)?,
             saved: Wire::dec(d)?,
+            expect_panic: Wire::dec(d)?,
         })
     }
 }
@@ -1161,6 +1164,7 @@ pub struct ShrinkStats {
     pub strict: bool,
     pub validations: usize,
     pub chosen: usize,
+    pub save: bool,
 }
 
 impl Wire for ShrinkStats {
@@ -1171,6 +1175,7 @@ impl Wire for ShrinkStats {
         self.strict.enc(e);
         self.validations.enc(e);
         self.chosen.enc(e);
+        self.save.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -1180,6 +1185,7 @@ impl Wire for ShrinkStats {
             strict: Wire::dec(d)?,
             validations: Wire::dec(d)?,
             chosen: Wire::dec(d)?,
+            save: Wire::dec(d)?,
         })
     }
 }
@@ -1191,6 +1197,7 @@ pub struct ShrinkTarget {
     pub size: i32,
     pub seed: i64,
     pub strict: bool,
+    pub category: Option<String>,
 }
 
 impl Wire for ShrinkTarget {
@@ -1199,6 +1206,7 @@ impl Wire for ShrinkTarget {
         self.size.enc(e);
         self.seed.enc(e);
         self.strict.enc(e);
+        self.category.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -1206,6 +1214,7 @@ impl Wire for ShrinkTarget {
             size: Wire::dec(d)?,
             seed: Wire::dec(d)?,
             strict: Wire::dec(d)?,
+            category: Wire::dec(d)?,
         })
     }
 }

@@ -265,6 +265,7 @@ property-discards	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-failure-origin	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-generator-trap	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-list-nodes	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
+property-expect-panic	cli.test.runner,cli.test.report.summary,cli.exit.success
 property-shrink-reuse	cli.test.runner,cli.test.report.failure,cli.test.shrink-fresh,cli.exit.test-failure
 property-shrink-timeout	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-regression-format	cli.test.runner,cli.test.report.failure,cli.test.seed.report,cli.exit.test-failure

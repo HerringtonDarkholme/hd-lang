@@ -192,6 +192,7 @@ impl State {
                 examples: usize::try_from(examples).unwrap_or(usize::MAX),
                 seed: state.case.seed.unwrap_or(0),
                 saved: saved.into_iter().next(),
+                expect_panic: state.case.expect_panic.clone(),
             };
             match state.step(EngineInput::Start { spec })? {
                 EngineStep::Run { request } => Some(request),

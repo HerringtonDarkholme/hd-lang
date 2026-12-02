@@ -115,12 +115,14 @@ export const PropertySpec = data({
   examples: unsigned,
   seed: signed64,
   saved: option(list(signed64)),
+  expect_panic: option(str),
 });
 export const ShrinkTarget = data({
   draws: list(signed64),
   size: signed,
   seed: signed64,
   strict: boolean,
+  category: option(str),
 });
 export const EngineInput = variants({
   Start: { spec: PropertySpec },
@@ -140,6 +142,7 @@ export const ShrinkStats = data({
   strict: boolean,
   validations: unsigned,
   chosen: unsigned,
+  save: boolean,
 });
 export const EngineStep = variants({
   Run: { request: CaseRequest },

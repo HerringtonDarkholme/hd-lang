@@ -87,7 +87,8 @@ impl Attempt {
 enum Next {
     Try(CaseRequest, bool),
     Validate(usize),
-    End(usize),
+    /// The improvement to report, and whether it is saved.
+    End(usize, bool),
 }
 
 /// Where a property's failure comes from (`std-testing.prop.origin`): its
@@ -308,12 +309,9 @@ fn execute_property(
             }
             let plan = current.draws.plan.clone();
             let target = origin(&current, &case.frames);
-            // A failure of the expected category passes, unshrunk and
-            // unsaved (`std-testing.prop.expect-panic`).
-            let expected = case.expect_panic.is_some() && case.expect_panic == target.category;
             let mut failing = current;
-            if let Some(plan) = plan
-                .filter(|plan| plan.example.is_none() && !failing.draws.unavailable && !expected)
+            if let Some(plan) =
+                plan.filter(|plan| plan.example.is_none() && !failing.draws.unavailable)
             {
                 // The engine runs the shrink session; the host runs each
                 // attempt it names and keeps the best failure it reports
@@ -326,12 +324,16 @@ fn execute_property(
                         // State dependence found in reproduction, or the
                         // flag, makes every attempt fresh (Q11).
                         strict: case.shrink_fresh || !note.is_empty(),
+                        // A failure of the expected category passes,
+                        // unshrunk and unsaved (`std-testing.prop.expect-panic`).
+                        category: target.category.clone(),
                     },
                 })?;
                 // The host keeps the chain of improvements, the failure
                 // shrinking started from first, for validation's walk-back
                 // (`std-testing.prop.validate`).
                 let mut chain = vec![failing.clone()];
+                let save;
                 let mut last: Option<Attempt> = None;
                 loop {
                     let (kept, next) = match step {
@@ -339,7 +341,9 @@ fn execute_property(
                             (attempt.kept, Next::Try(attempt.request, attempt.fresh))
                         }
                         EngineStep::Validate { index, kept } => (kept, Next::Validate(index)),
-                        EngineStep::Shrunk { kept, stats } => (kept, Next::End(stats.chosen)),
+                        EngineStep::Shrunk { kept, stats } => {
+                            (kept, Next::End(stats.chosen, stats.save))
+                        }
                         _ => return Err("the property engine answered out of turn".into()),
                     };
                     // A passing attempt keeps its instance for the next one
@@ -349,7 +353,8 @@ fn execute_property(
                         chain.push(last.take().ok_or("the property engine kept no attempt")?);
                     }
                     let (request, reuse) = match next {
-                        Next::End(chosen) => {
+                        Next::End(chosen, saved) => {
+                            save = saved;
                             failing = chain
                                 .get(chosen)
                                 .cloned()
@@ -403,7 +408,7 @@ fn execute_property(
                     last = Some(next);
                     step = state.lock().step(EngineInput::Attempt { outcome })?;
                 }
-                if let Some(path) = &case.regression {
+                if let Some(path) = case.regression.as_ref().filter(|_| save) {
                     let origin = failing.category().unwrap_or("failure").to_owned();
                     save_regression(path, &origin, &failing.draws.nodes)?;
                 }

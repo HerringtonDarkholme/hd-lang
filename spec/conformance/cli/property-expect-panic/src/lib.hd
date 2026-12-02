@@ -1,0 +1,11 @@
+use std.testing.{Choices, it_prop_with}
+
+fn count(c: &mut Choices) -> i64:
+    c.int(0..=100)
+
+tests:
+    # Every case panics with the category the property expects.
+    it_prop_with("expects a panic", gen=count, expect_panic="explicit-panic", prop=fn!(n: i64):
+        if n >= 0:
+            panic("always")
+    )

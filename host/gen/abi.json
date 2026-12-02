@@ -296,10 +296,10 @@
       { "name": "OutputNotGranted", "fields": [{ "name": "path", "type": "string" }] }
     ] },
     "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
-    "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "List[i64]?" }] },
+    "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "List[i64]?" }, { "name": "expect_panic", "type": "string?" }] },
     "ShrinkAttempt": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "fresh", "type": "bool" }, { "name": "kept", "type": "bool" }] },
-    "ShrinkStats": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "attempts", "type": "usize" }, { "name": "improvements", "type": "usize" }, { "name": "confirmations", "type": "usize" }, { "name": "strict", "type": "bool" }, { "name": "validations", "type": "usize" }, { "name": "chosen", "type": "usize" }] },
-    "ShrinkTarget": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "draws", "type": "List[i64]" }, { "name": "size", "type": "i32" }, { "name": "seed", "type": "i64" }, { "name": "strict", "type": "bool" }] },
+    "ShrinkStats": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "attempts", "type": "usize" }, { "name": "improvements", "type": "usize" }, { "name": "confirmations", "type": "usize" }, { "name": "strict", "type": "bool" }, { "name": "validations", "type": "usize" }, { "name": "chosen", "type": "usize" }, { "name": "save", "type": "bool" }] },
+    "ShrinkTarget": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "draws", "type": "List[i64]" }, { "name": "size", "type": "i32" }, { "name": "seed", "type": "i64" }, { "name": "strict", "type": "bool" }, { "name": "category", "type": "string?" }] },
     "Signal": { "kind": "enum", "module": "lib/std/host.hd", "generics": [], "variants": [
       { "name": "Interrupt", "fields": [] },
       { "name": "Terminate", "fields": [] },

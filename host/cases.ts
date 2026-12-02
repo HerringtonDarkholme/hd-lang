@@ -609,7 +609,14 @@ class Property {
         this.notice = UNSUPPORTED;
       }
     }
-    const spec = { cases, shrink, examples, seed: this.seed, saved };
+    const spec = {
+      cases,
+      shrink,
+      examples,
+      seed: this.seed,
+      saved,
+      expect_panic: c.expectPanic ?? null,
+    };
     this.queue(engine.step({ tag: "Start", spec }));
   }
 
@@ -761,10 +768,6 @@ async function reportPropertyFailure({
   }
   const { run } = current;
   const target = origin(current);
-  // A failure of the expected category passes, unshrunk and unsaved
-  // (std-testing.prop.expect-panic).
-  const expected =
-    c.expectPanic != null && current.r.trapped && current.r.panic?.category === c.expectPanic;
   let failing = current;
   // The failure's record, as the case reports it.
   const report = (got: Dynamic): CaseRecord => {
@@ -773,7 +776,7 @@ async function reportPropertyFailure({
     const prefix = `the generator trapped after drawing [${nodeTexts(got.run.nodes).join(", ")}]`;
     return result(c, caseResult, { input: got.run.shown ?? prefix });
   };
-  if (run.plan && run.plan.example === null && !run.unavailable && !expected) {
+  if (run.plan && run.plan.example === null && !run.unavailable) {
     // The engine runs the shrink session; the host runs each attempt it
     // names and keeps the best failure it reports
     // (std-testing.prop.generate-and-shrink). The supervisor holds the
@@ -789,7 +792,14 @@ async function reportPropertyFailure({
     // State dependence found in reproduction, or --shrink-fresh, makes
     // every attempt fresh (Q11).
     const strict = c.shrinkFresh === true || note !== "";
-    let step = p.engine.step({ tag: "Shrink", target: { draws: run.draws, size, seed, strict } });
+    // A failure of the expected category passes, unshrunk and unsaved
+    // (std-testing.prop.expect-panic): the engine decides.
+    const category = current.r.trapped ? (current.r.panic?.category ?? null) : null;
+    let step = p.engine.step({
+      tag: "Shrink",
+      target: { draws: run.draws, size, seed, strict, category },
+    });
+    let save = true;
     // The chain of improvements, the failure shrinking started from first,
     // for validation's walk-back (std-testing.prop.validate).
     const chain: Dynamic[] = [failing];
@@ -808,6 +818,7 @@ async function reportPropertyFailure({
       }
       if (step.tag === "Shrunk") {
         failing = chain[step.stats.chosen];
+        save = step.stats.save;
         break;
       }
       let reuse = false;
@@ -831,7 +842,7 @@ async function reportPropertyFailure({
             : { tag: "Other" };
       step = p.engine.step({ tag: "Attempt", outcome });
     }
-    const saved = regressionOf(p, failing);
+    const saved = save ? regressionOf(p, failing) : null;
     if (saved !== null) {
       runner.files.write(saved.file, saved.text);
     }
