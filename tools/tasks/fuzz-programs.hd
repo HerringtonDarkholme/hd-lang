@@ -4,7 +4,7 @@ use std.fs.FsWrite
 use std.process.{ExitCode, Process}
 use std.task.{apply, timeout}
 use std.time.{Clock, minutes}
-use pkg.runner.{Options, RunError, Stats, campaign, save_stats}
+use pkg.fuzz_runner.{Options, RunError, Stats, campaign, save_stats}
 
 pub fn main!() -> ExitCode $ Args + Console + FsWrite + Process + Clock:
     options := match Options::parse_args():

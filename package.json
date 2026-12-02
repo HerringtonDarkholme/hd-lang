@@ -18,7 +18,7 @@
     "test": "node --test --experimental-strip-types 'host/*.test.ts' 'bench/metrics/*.test.ts' 'spec/tools/*.test.ts' 'scripts/*.test.ts'",
     "test:all": "pnpm test && pnpm run test:ui",
     "test:ui": "node --test --experimental-strip-types 'website/test/*.test.ts' 'website/playground/test/**/*.test.ts'",
-    "fuzz:programs": "bash scripts/fuzz-programs.sh",
+    "fuzz:programs": "bash scripts/hd-tools.sh fuzz-programs",
     "metrics": "node --experimental-strip-types bench/metrics/run.ts",
     "test:web-compiler": "pnpm run -s build:web-compiler && node scripts/test-web-compiler.ts",
     "spec": "bash scripts/hd-tools.sh spec",

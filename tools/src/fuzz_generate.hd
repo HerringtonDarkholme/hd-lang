@@ -1,7 +1,7 @@
 use std.random.Rng
 use std.text.StringBuilder
-use pkg.expression.{Expression, tree}
-use pkg.features
+use pkg.fuzz_expression.{Expression, tree}
+use pkg.fuzz_features as features
 
 # Generation parameters bound program size, not the language. Expression
 # construction and rendering use iterative worklists.

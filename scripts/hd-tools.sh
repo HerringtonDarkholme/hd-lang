@@ -33,7 +33,29 @@ export HD_JOBS=2
 # Preserve the invocation directory for driver tasks before entering the package.
 # Git Bash supplies the native Windows path to the native Wasmtime runner.
 export HD_TOOLS_ROOT="$tools_root"
-export HD_TOOLS_CWD="$(pwd -W 2>/dev/null || pwd)"
+if [[ "$OSTYPE" == msys* || "$OSTYPE" == cygwin* ]]; then
+  export HD_TOOLS_CWD="$(pwd -W 2>/dev/null || pwd)"
+else
+  export HD_TOOLS_CWD="$PWD"
+fi
+tools_run_flags=(--release --engine wasmtime)
+tools_deadline="${HD_TOOLS_TIME_LIMIT:-10min}"
+# Keep the existing fuzzer driver's checked arithmetic and long-run deadline.
+if [[ "$tools_task" == fuzz-programs ]]; then
+  tools_run_flags=(--engine wasmtime)
+  tools_deadline="${HD_TOOLS_TIME_LIMIT:-${HD_FUZZ_TIME_LIMIT:-1h}}"
+  # The driver defaults to the same compiler selected by this bootstrap.
+  tools_explicit=false
+  # cost: one pass over caller arguments; no filesystem walk.
+  for tools_arg in "$@"; do
+    if [[ "$tools_arg" == --hd || "$tools_arg" == --hd=* ]]; then
+      tools_explicit=true
+    fi
+  done
+  if [[ "$tools_explicit" == false ]]; then
+    set -- --hd "$tools_compiler" "$@"
+  fi
+fi
 cd -- "$tools_root/tools"
-exec "$tools_compiler" run "$tools_task" --release --engine wasmtime \
-  --time-limit "${HD_TOOLS_TIME_LIMIT:-10min}" -- "$@"
+exec "$tools_compiler" run "$tools_task" "${tools_run_flags[@]}" \
+  --time-limit "$tools_deadline" -- "$@"
