@@ -100,6 +100,7 @@ rt:panic#13
 rt:panic_str
 rt:loan_share
 rt:loan_unshare
+rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -284,6 +285,7 @@ rt:panic#13
 rt:panic_str
 rt:loan_share
 rt:loan_unshare
+rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -438,6 +440,7 @@ rt:panic#11
 rt:panic_str
 rt:loan_share
 rt:loan_unshare
+rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new
@@ -615,6 +618,7 @@ rt:panic#11
 rt:panic_str
 rt:loan_share
 rt:loan_unshare
+rt:loan_shared
 rt:panic_with
 rt:to_buf
 rt:new

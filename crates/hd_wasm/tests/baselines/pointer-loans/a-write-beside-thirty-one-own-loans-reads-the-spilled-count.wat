@@ -4,10 +4,10 @@
   (import "fixture" "rt:loan_shared" (func $rt:loan_shared (param i32) (result i32)))
   (import "fixture" "rt:panic'2" (func $rt:panic'2))
   (import "fixture" "heap" (memory $heap 1))
-  (func $tally (param $t i32) (result i32) (local $t3 i32) (local $t0 i32) (local $t1 i32) (local $t2 i32)
+  (func $tally (param $t i32) (result i32) (local $t3 i64) (local $t0 i32) (local $t1 i32) (local $t2 i32)
     block
       ;; ...
-    ;; 44 |     t.count += 1
+    ;; 45 |     t.count += 1
       local.get $t
       i32.load $heap offset=4
       local.set $t0
@@ -31,12 +31,15 @@
       i32.const 4128768
       i32.and
       local.tee $t2
-      local.get $t3
-      i32.const 10
+      i32.const 21
       i32.shr_u
+      local.get $t3
+      i64.const 32
+      i64.shr_u
+      i32.wrap_i64
+      i32.eqz
+      i32.eqz
       i32.xor
-      i32.const 2097152
-      i32.and
       local.get $t2
       i32.const 2031616
       i32.and
@@ -52,8 +55,7 @@
         i32.shr_u
       end
       local.get $t3
-      i32.const 2147483647
-      i32.and
+      i32.wrap_i64
       i32.ne
       i32.or
       if
