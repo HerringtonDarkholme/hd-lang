@@ -287,6 +287,13 @@ struct Shrinker:
     left: usize
     attempts: usize
     improvements: usize
+    hits: usize
+    # The cache, Hegel's (exec_cache.rs), for this session only: a run by
+    # the digest of the candidate that asked for it, and by the digest of
+    # the keys it recorded. A run in a reused instance never stands in for a
+    # fresh one, and never replaces one.
+    asked: Map[u64, Run]
+    traces: Map[u64, Run]
     # Every attempt fresh; a would-be improvement from a reused instance
     # being rerun fresh (Q11).
     strict: bool
@@ -396,6 +403,9 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     s.left = s.left - 1
     s.attempts = s.attempts + 1
     stopped := r.request.is_none() || r.origin.category == .Some("time-limit")
+    if !stopped:
+        note(&mut s.asked, digest(s.candidate), r)
+        note(&mut s.traces, digest(r.draws), r)
     holds := !stopped && r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin)
     let accepted = if stopped:
         s.left = 0
@@ -416,6 +426,11 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     if accepted:
         s.round = true
         s.improvements = s.improvements + 1
+    moved(s, accepted)
+    .Some(accepted)
+
+# Moves the passes past the candidate just judged.
+fn moved(s: *mut Shrinker, accepted: bool) -> void:
     if s.stage == 0:
         if !accepted:
             s.index = s.index + 1
@@ -427,7 +442,39 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
             s.low = 0
         else:
             s.low = s.middle + 1
-    .Some(accepted)
+
+# The 64-bit FNV-1a digest of keys, eight bytes each, little-endian: the
+# cache's key (exec_cache.rs:46 digests with FNV-1a too). A collision can
+# only skip a candidate's run, never report a failure no run showed.
+fn digest(keys: List[i64]) -> u64:
+    let mut h: u64 = 0xcbf29ce484222325
+    for k in keys:
+        let mut b: u64 = 0
+        while b < 64:
+            h = (h ^ ((u64(k) >> b) & 255)).wrapping_mul(0x100000001b3)
+            b = b + 8
+    h
+
+# Keeps a run in the cache, unless only a reused run would replace a fresh one.
+fn note(cache: &mut Map[u64, Run], key: u64, r: Run) -> void:
+    match cache.get(key):
+        .Some(old) =>
+            if !old.reused && r.reused:
+                return
+        .None => pass
+    _ := cache.insert(key, r)
+
+# A run the cache holds for the candidate, as its keys or as a run's
+# recorded keys. In a strict session only a fresh run stands in.
+fn cached(s: *mut Shrinker) -> Run?:
+    key := digest(s.candidate)
+    let found: Run? = match s.asked.get(key):
+        .Some(r) => .Some(r)
+        .None => s.traces.get(key)
+    match found:
+        .Some(r) =>
+            if r.reused && s.strict: .None else: .Some(r)
+        .None => .None
 
 # The next attempt of the session, or its end. A shrink attempt replays its
 # candidate's keys guided (`std-testing.replay.uses`). Once the passes are
@@ -443,8 +490,13 @@ fn attempt(p: *mut Prop, s: *mut Shrinker, judged: bool?) -> EngineStep:
         return run(p, guided(s), true, stopped(p, s))
     if s.halted:
         return report(p, failure(p, s.chain[s.chain.len() - 1], .Some(s)))
-    if propose(s):
-        return run(p, guided(s), s.strict, stopped(p, s))
+    # A candidate the cache holds is judged without a run: the best only
+    # gets simpler, so a run already judged is no improvement now.
+    while propose(s):
+        if cached(s).is_none():
+            return run(p, guided(s), s.strict, stopped(p, s))
+        s.hits = s.hits + 1
+        moved(s, false)
     if s.improvements > 0:
         p.stage = 4
         s.validating = s.improvements
@@ -528,8 +580,8 @@ fn verdict(
 # The report of a failing run: its panic, its input or the prefix a
 # trapped generator drew, and, after a shrink session, the regression
 # file's text (`std-testing.prop.regression-format`) and the session's
-# counters: attempts with confirmations, improvements, cache hits (none
-# before stage 3) and fresh replays (`std-testing.prop.counters`).
+# counters: attempts with confirmations, improvements, cache hits and
+# fresh replays (`std-testing.prop.counters`).
 fn failure(p: *mut Prop, at: usize, s: (*mut Shrinker)?) -> PropertyReport:
     r := p.runs[at]
     let mut texts: List[string] = []
@@ -549,7 +601,7 @@ fn failure(p: *mut Prop, at: usize, s: (*mut Shrinker)?) -> PropertyReport:
                 text = text + t + "\n"
             regression = .Some(text)
             counts = .Some(
-                "attempts ${s.attempts}, improvements ${s.improvements}, cache hits 0, validation runs ${p.replays}",
+                "attempts ${s.attempts}, improvements ${s.improvements}, cache hits ${s.hits}, validation runs ${p.replays}",
             )
         .None => pass
     PropertyReport {
@@ -794,6 +846,9 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             left: p.shrink,
             attempts: 0,
             improvements: 0,
+            hits: 0,
+            asked: {},
+            traces: {},
             strict: p.strict || p.note.len() > 0,
             confirming: false,
             halted: false,
@@ -1034,6 +1089,56 @@ tests:
             "run - seed 7 size 0 mode 1 replay 0 fresh",
         )
         assert_equal(after(passing([0])), "run - seed 7 size 0 mode 1 replay 1 fresh")
+
+    # The cache (stage 3): no candidate runs twice in a session, so body
+    # runs equal distinct candidates plus fresh confirmations (Q11).
+    it("runs each distinct candidate once, plus fresh confirmations"):
+        _ := advance(.Start(spec(1, 300)))
+        let step = advance(.Batched(BatchResult { passed: 0, stopped: .Some(failing([40, 9])) }))
+        let mut seen: Map[string, bool] = {}
+        let runs = 0
+        let confirmations = 0
+        while true:
+            match step:
+                .Run(r) =>
+                    q := r.request
+                    if q.mode == 2:
+                        step = advance(.Ran(failing([3])))
+                        continue
+                    runs = runs + 1
+                    if r.fresh:
+                        confirmations = confirmations + 1
+                    else:
+                        assert(seen.insert(debug(q.replay), true).is_none(), reason="ran twice")
+                    keys := q.replay
+                    fails := keys.len() == 2 && keys[0] >= 3
+                    let mut out = if fails: failing(keys) else: passing(keys)
+                    out.reused = !r.fresh
+                    step = advance(.Ran(out))
+                .Report(r) =>
+                    assert_equal(runs, seen.len() + confirmations)
+                    assert(confirmations > 0)
+                    assert(r.shrink.unwrap_or("").starts_with("attempts $runs, "))
+                    break
+                _ => assert(false, reason="out of turn")
+
+    # A guided candidate whose recorded keys are the best's is no new
+    # improvement, so it needs no fresh confirmation either.
+    it("takes no run that normalizes to the best as an improvement"):
+        _ := advance(.Start(spec(1, 40)))
+        let step = advance(.Batched(BatchResult { passed: 0, stopped: .Some(failing([5])) }))
+        while true:
+            match step:
+                .Run(r) =>
+                    if r.request.mode == 2:
+                        step = advance(.Ran(failing([5])))
+                        continue
+                    assert(!r.fresh, reason="a confirmation")
+                    step = advance(.Ran(rec([5], .Some("assertion-failed"), 10, true)))
+                .Report(r) =>
+                    assert(r.shrink.unwrap_or("").contains(", improvements 0, "))
+                    break
+                _ => assert(false, reason="out of turn")
 
     # r-std-testing.prop.validate: a final improvement that does not fail
     # again walks back to the failure shrinking started from.
