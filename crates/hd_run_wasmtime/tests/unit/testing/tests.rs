@@ -335,7 +335,10 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
     let mut results = Vec::new();
     execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("shrink run");
     assert_eq!(reuse_flags, [false; 7]);
-    assert_eq!(std::fs::read_to_string(&path).expect("saved"), "3\n");
+    assert_eq!(
+        std::fs::read_to_string(&path).expect("saved"),
+        "hd-choices 1 failure\ni 3\n"
+    );
     assert_eq!(results[0].input.as_deref(), Some("3"));
     assert_eq!(results[0].us, 7);
     assert!(results[0].trapped);
@@ -350,8 +353,10 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
         decoder.zz().expect("size");
-        assert_eq!(decoder.leb().expect("one draw"), 1);
-        replayed.push(decoder.zz().expect("saved draw"));
+        // One node, its entry tag and value, replayed exactly.
+        assert_eq!(decoder.leb().expect("one node"), 2);
+        assert_eq!(decoder.zz().expect("integer node"), 1);
+        replayed.push(decoder.zz().expect("saved value"));
         state.show("saved");
         Ok(BodyResult::default())
     });
@@ -398,7 +403,10 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
         calls, 2,
         "an unavailable replay stops the whole shrink loop"
     );
-    assert_eq!(std::fs::read_to_string(path).unwrap(), "8\n");
+    assert_eq!(
+        std::fs::read_to_string(path).unwrap(),
+        "hd-choices 1 failure\ni 8\n"
+    );
     assert_eq!(results[0].input.as_deref(), Some("counterexample"));
     assert_eq!(
         results[0].stderr,

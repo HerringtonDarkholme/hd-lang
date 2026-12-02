@@ -265,6 +265,7 @@ property-discards	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-failure-origin	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-generator-trap	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-list-nodes	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
+property-regression-format	cli.test.runner,cli.test.report.failure,cli.test.seed.report,cli.exit.test-failure
 property-stateful-replay	cli.test.runner,cli.test.report.heading,cli.test.report.failure,cli.test.seed.report,cli.exit.test-failure
 qualified-type-names	cli.json.lines.build,cli.json.kind,cli.json.diagnostic,cli.json.diagnostic.fields,cli.diagnostic.file,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.hd-failure
 lint-fix-derivation-fact	cli.json.diagnostic.nonempty-fixes,cli.json.fix.object.v2,cli.json.fix.edit,cli.json.fix.offsets,cli.json.fix.disjoint,cli.lint.fix.report-only,cli.exit.success

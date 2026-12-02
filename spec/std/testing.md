@@ -95,12 +95,13 @@ trait Arbitrary:
 31. r[std-testing.prop.discard] A case that `assume` discards, or that draws past its limit, does not count toward `cases`. The runner generates another case in its place.
 32. r[std-testing.prop.body-no-discard] Only a generator discards a case, through `Choices.assume`. A property body has no `Choices`, so it cannot discard one.
 33. r[std-testing.prop.discard-limit] A property test fails when more than 10 times `cases` of its cases are discarded or draw past their limit, as Hypothesis's `filter_too_much` health check does.
-34. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk choice stream in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
-35. r[std-testing.prop.regression-format] The file holds the stream's draws in order, one decimal number per line.
-36. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved stream before it generates new cases.
-37. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
-38. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
-39. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
+34. r[std-testing.prop.regression-file] The runner saves a failing property's shrunk nodes in `<package root>/__regressions__/<module>/<test-slug>`. `<module>` and `<test-slug>` are as for a [snapshot file](#snapshot-files).
+35. r[std-testing.prop.regression-format] The file starts with the line `hd-choices 1`, its format and version, then a space and the failure's panic category. One line follows for each node, in order: `i` and the integer's value in decimal, or `f` and the float's bits as `0x` and 16 hex digits.
+36. r[std-testing.prop.regression-unsupported] A file without that first line is in another format. The runner ignores it, and the property's report notes: "Ignoring a regression entry from an unsupported format. The property will run with normal generation." Nothing promises that the old failure is found again.
+37. r[std-testing.prop.regression-replay] On the next run, the runner replays a property's saved nodes exactly, by [`std-testing.replay.exact`](#r-std-testing.replay.exact), before it generates new cases.
+38. r[std-testing.prop.shared-instance] Within a property test, each case reuses the preceding case's instance when that case completed successfully.
+39. r[std-testing.prop.shrink-fresh] Each shrink attempt runs in a fresh program instance.
+40. r[std-testing.prop.state-dependent-failure] A failure absent from fresh-instance replay fails with its input, seed, and explanation of earlier cases' state, without shrinking or saving a regression.
 
 ```text
 use std.testing.{Arbitrary, Choices}

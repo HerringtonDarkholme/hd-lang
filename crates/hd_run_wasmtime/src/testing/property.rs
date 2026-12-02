@@ -104,7 +104,8 @@ impl Property {
             return Ok(None);
         };
         let mode = match kind {
-            PlanKind::Shrink | PlanKind::Saved => 1,
+            PlanKind::Shrink => 1,
+            PlanKind::Saved => 2,
             PlanKind::Example | PlanKind::Fresh => 0,
         };
         Ok(Some(Plan {

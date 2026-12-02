@@ -216,6 +216,7 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
         row: case.row,
         input: case.input,
         failure: case.failure,
+        notice: case.notice,
         frames: case.frames,
         snapshots: case
             .snapshots

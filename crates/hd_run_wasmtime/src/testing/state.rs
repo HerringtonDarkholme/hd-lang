@@ -39,6 +39,9 @@ pub(crate) struct Inner {
     pub(crate) body: BodyState,
     timeout: Option<i64>,
     ended: bool,
+    /// The notice of a regression file in another format, for the
+    /// property's record.
+    pub(crate) notice: Option<&'static str>,
     files: Files,
 }
 
@@ -59,6 +62,7 @@ impl State {
             body: BodyState::default(),
             timeout: None,
             ended: false,
+            notice: None,
             files,
         })))
     }
@@ -133,7 +137,9 @@ impl State {
     ) -> Result<Option<PropertyCase>, String> {
         let mut state = self.lock();
         if state.property.is_none() {
-            let replays = load_regression(state.case.regression.as_deref(), state.files.deadline)?;
+            let (replays, notice) =
+                load_regression(state.case.regression.as_deref(), state.files.deadline)?;
+            state.notice = notice;
             state.property = Some(Property::new(
                 cases,
                 shrink,

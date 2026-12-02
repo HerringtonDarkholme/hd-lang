@@ -1,0 +1,32 @@
+# A regression file is typed and versioned: `hd-choices 1 <origin>`, then
+# one node per line. A file with no header, today's old format, is ignored
+# with a notice (std-testing.prop.regression-format,
+# std-testing.prop.regression-unsupported).
+run: hd test --seed 1
+exit: 1
+stdout: NOTE src/lib.hd:12: an old file is ignored
+stdout:     Ignoring a regression entry from an unsupported format. The property will run with normal generation.
+stdout: PANIC src/lib.hd:13: typed nodes are saved
+stdout:     panic: assertion-failed: a low level with a high ratio
+stdout:     <std>/testing.hd:1157 std.testing.assert
+stdout:     src/lib.hd:17 test "typed nodes are saved"
+stdout:     <std>/testing.hd:1083 std.testing.prop_with_case
+stdout:     src/lib.hd:18 test "typed nodes are saved"
+stdout:     input: Reading { level: -50, ratio: 0.5 }
+stdout:     repro: hd test src/lib.hd --filter "typed nodes are saved" --seed 1
+stdout: test result: FAILED. 1 passed; 1 failed; 0 ignored
+same-text: __regressions__/pkg/typed-nodes-are-saved want/typed
+
+# Another seed replays the saved nodes exactly before any new case
+# (std-testing.prop.regression-replay).
+run: hd test --seed 2 --filter typed
+exit: 1
+stdout: PANIC src/lib.hd:13: typed nodes are saved
+stdout:     panic: assertion-failed: a low level with a high ratio
+stdout:     <std>/testing.hd:1157 std.testing.assert
+stdout:     src/lib.hd:17 test "typed nodes are saved"
+stdout:     <std>/testing.hd:1083 std.testing.prop_with_case
+stdout:     src/lib.hd:18 test "typed nodes are saved"
+stdout:     input: Reading { level: -50, ratio: 0.5 }
+stdout:     repro: hd test src/lib.hd --filter "typed nodes are saved" --seed 2
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

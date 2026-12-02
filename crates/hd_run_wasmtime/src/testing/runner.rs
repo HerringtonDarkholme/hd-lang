@@ -199,6 +199,13 @@ fn execute_property(
     first: Attempt,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
+    // A regression file in another format is ignored with its notice
+    // (`std-testing.prop.regression-unsupported`).
+    let notice = state.lock().notice.map(str::to_owned);
+    let emit = &mut |mut run: CaseRun| {
+        run.notice.clone_from(&notice);
+        emit(run);
+    };
     let first_result = first.result.clone();
     let mut total = first.result.us;
     let mut ordinal = 1;
@@ -321,7 +328,8 @@ fn execute_property(
                     },
                 )?;
                 if let Some(path) = &case.regression {
-                    save_regression(path, &failing.draws.draws)?;
+                    let origin = failing.category().unwrap_or("failure").to_owned();
+                    save_regression(path, &origin, &failing.draws.nodes)?;
                 }
             }
             failing.result.us = total;

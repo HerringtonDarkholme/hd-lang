@@ -14,14 +14,14 @@
 //   ran in the first instance; each later row runs in an instance of its
 //   own, and every row is reported (std-testing.it-each, .it-each.name).
 // - `PropertyRunner.start(...)`: a property case. The runner runs it once
-//   per case in one instance while bodies succeed: the examples first, then a saved
-//   regression stream, then `cases` generated cases from consecutive
-//   seeds (std-testing.prop.examples, .prop.regression-replay,
-//   .runner.case.seed-step). A discarded case does not count, and more
-//   than 10 times `cases` discards fail the property
-//   (std-testing.prop.discard, .prop.discard-limit). A failing case's
-//   choice stream is shrunk, at most `shrink` attempts, its shrunk stream
-//   saved, and the shrunk input's `Debug` text reported
+//   per case in one instance while bodies succeed or are skipped: the
+//   examples first, then a saved regression entry, replayed exactly, then
+//   `cases` generated cases from consecutive seeds (std-testing.prop.examples,
+//   .prop.regression-replay, .runner.case.seed-step). A discarded case does
+//   not count, and more than 10 times `cases` discards fail the property
+//   (std-testing.prop.discard, .prop.discard-limit). A failing case's node
+//   keys are shrunk, at most `shrink` attempts, its shrunk nodes saved, and
+//   the shrunk input's `Debug` text reported
 //   (std-testing.prop.generate-and-shrink, .prop.regression-file, .prop.failure-input).
 //
 // Each run of a body gets a temporary directory of its own: the case's
@@ -89,6 +89,8 @@ export interface CaseRecord extends DynamicRecord {
   frames?: [number, number][];
   input?: string;
   failure?: string;
+  // A notice for the case's report, such as an ignored regression file.
+  notice?: string;
   category?: string;
   message?: string;
 }
@@ -505,6 +507,8 @@ class Property {
   discarded: number;
   regression: Dynamic;
   replays: bigint[][];
+  // The notice of a regression file in another format, for the record.
+  notice: string | null = null;
   pending: Dynamic;
   retry: Dynamic = null;
 
@@ -523,12 +527,12 @@ class Property {
     this.replays = [];
     const text = this.regression ? files.read(this.regression.file) : null;
     if (text !== null) {
-      const stream = text
-        .split("\n")
-        .map((line: string) => line.trim())
-        .filter((line: string) => line !== "")
-        .map((line: string) => BigInt(line));
-      this.replays.push(stream);
+      const nodes = readRegression(text, this.regression.shown);
+      if (nodes === null) {
+        this.notice = UNSUPPORTED;
+      } else {
+        this.replays.push(nodes);
+      }
     }
     // What the next instance runs, when the runner chose it.
     this.pending = null;
@@ -560,7 +564,7 @@ class Property {
     }
     if (this.replays.length > 0) {
       const replay = this.replays.shift();
-      return { example: null, seed, size: this.size, replay, kind: "saved", mode: 1 };
+      return { example: null, seed, size: this.size, replay, kind: "saved", mode: 2 };
     }
     if (this.passed < this.cases) {
       return { example: null, seed, size: this.size, replay: [], kind: "fresh", mode: 0 };
@@ -763,6 +767,15 @@ async function reproduce(
   return { replayed, note: "" };
 }
 
+// Saves a shrunk failure's nodes at its origin
+// (std-testing.prop.regression-file).
+function saveRegression(runner: Runner, property: Property, failing: Dynamic): void {
+  if (property.regression) {
+    const origin = failing.r.trapped ? (failing.r.panic?.category ?? "failure") : "failure";
+    runner.files.write(property.regression.file, writeRegression(origin, failing.run.nodes));
+  }
+}
+
 async function reportPropertyFailure({
   runner,
   c,
@@ -805,12 +818,7 @@ async function reportPropertyFailure({
       return got.outcome === "fail" && origin(got) === target ? got : null;
     };
     failing = await shrink(current, attempt, p.shrink);
-    if (p.regression) {
-      runner.files.write(
-        p.regression.file,
-        failing.run.draws.map((value: bigint) => `${value}\n`).join(""),
-      );
-    }
+    saveRegression(runner, p, failing);
   }
   const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
   runner.emit(result(c, caseResult, { input: failing.run.shown ?? "" }));
@@ -838,7 +846,73 @@ function reportDiscardLimit(
 }
 
 // Runs a property case to its end and reports it in one record.
-async function runProperty({ runner, c, ctl, first, firstResult }: DynamicRecord): Promise<void> {
+// The first word and version of a regression file
+// (std-testing.prop.regression-format): `hd-choices 1 <origin>`, then one
+// node per line, `i <integer>` or `f 0x<bits>`. A file in another format
+// is ignored with a notice (std-testing.prop.regression-unsupported).
+const HEADER = "hd-choices 1";
+const UNSUPPORTED =
+  "Ignoring a regression entry from an unsupported format. The property will run with normal generation.";
+
+// A saved failure's nodes, entry tag and value bits each, or null for a
+// file in another format.
+function readRegression(text: string, shown: string): bigint[] | null {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  if (lines[0] !== HEADER && !lines[0]?.startsWith(`${HEADER} `)) {
+    return null;
+  }
+  return lines.slice(1).flatMap((line) => {
+    const [kind, value = ""] = line.split(" ");
+    if (kind === "i" && /^-?[0-9]+$/.test(value)) {
+      return [value.startsWith("-") ? 257n : 1n, BigInt.asIntN(64, BigInt(value))];
+    }
+    if (kind === "f" && /^0x[0-9a-f]{1,16}$/.test(value)) {
+      return [2n, BigInt.asIntN(64, BigInt(value))];
+    }
+    throw new Error(`${shown}: invalid regression node ${JSON.stringify(line)}`);
+  });
+}
+
+function writeRegression(origin: string, nodes: bigint[]): string {
+  let text = `${HEADER} ${origin}\n`;
+  for (let at = 0; at + 1 < nodes.length; at += 2) {
+    const [tag, bits] = [nodes[at]!, nodes[at + 1]!];
+    if (tag === 257n) {
+      text += `i ${bits}\n`;
+    } else if (tag === 1n) {
+      text += `i ${BigInt.asUintN(64, bits)}\n`;
+    } else {
+      text += `f 0x${BigInt.asUintN(64, bits).toString(16).padStart(16, "0")}\n`;
+    }
+  }
+  return text;
+}
+
+// Every record of a property carries the notice of an ignored regression
+// file.
+async function runProperty(options: DynamicRecord): Promise<void> {
+  const { runner, ctl } = options;
+  const emit = runner.emit;
+  if (ctl.prop.notice !== null) {
+    runner.emit = (record: CaseRecord) => emit({ ...record, notice: ctl.prop.notice });
+  }
+  try {
+    await runPropertyCases(options);
+  } finally {
+    runner.emit = emit;
+  }
+}
+
+async function runPropertyCases({
+  runner,
+  c,
+  ctl,
+  first,
+  firstResult,
+}: DynamicRecord): Promise<void> {
   const property = ctl.prop;
   let k = 1;
   const timing = { total: firstResult.us };

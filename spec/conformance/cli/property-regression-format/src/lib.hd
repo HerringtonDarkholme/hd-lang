@@ -1,0 +1,18 @@
+use std.testing.{assert, Choices, it_prop_with}
+
+@derive(Debug)
+struct Reading:
+    level: i64
+    ratio: f64
+
+fn reading(c: &mut Choices) -> Reading:
+    Reading { level: c.int(-100..=100), ratio: c.float(0.0..=1.0) }
+
+tests:
+    it_prop_with("an old file is ignored", gen=reading, cases=5, prop=fn!(r: Reading): pass)
+    it_prop_with(
+        "typed nodes are saved",
+        gen=reading,
+        prop=fn!(r: Reading):
+            assert(r.level > -50 || r.ratio < 0.5, reason="a low level with a high ratio")
+    )

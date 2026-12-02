@@ -22,6 +22,7 @@ mod tests {
             snapshots: vec![hd_run_wasmtime::internals::testing::Recorded {
                 text: "a\tb\n\"".into(),
             }],
+            notice: Some("a notice".into()),
         };
         assert_eq!(
             CaseRun::from_json_line(&result.to_json_line()).expect("round trip"),

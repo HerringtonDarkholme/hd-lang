@@ -120,6 +120,10 @@ impl CaseRun {
             panic,
             frames,
             snapshots,
+            notice: object
+                .contains_key("notice")
+                .then(|| string("notice"))
+                .transpose()?,
         })
     }
 
@@ -155,13 +159,11 @@ impl CaseRun {
             )
             .expect("write result");
         }
-        if let Some(input) = &self.input {
-            write!(
-                line,
-                ",\"input\":{}",
-                serde_json::to_string(input).expect("serialize string")
-            )
-            .expect("write string");
+        for (key, text) in [("input", &self.input), ("notice", &self.notice)] {
+            if let Some(text) = text {
+                let text = serde_json::to_string(text).expect("serialize string");
+                write!(line, ",\"{key}\":{text}").expect("write string");
+            }
         }
         if !self.frames.is_empty() {
             let frames: Vec<String> = self

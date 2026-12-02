@@ -129,28 +129,59 @@ pub(crate) fn file_error(path: &Path, error: &std::io::Error) -> String {
     format!("{}: {error}", path.display())
 }
 
+/// The first word and version of a regression file
+/// (`std-testing.prop.regression-format`): `hd-choices 1 <origin>`, then
+/// one node per line, `i <integer>` or `f 0x<bits>`.
+const HEADER: &str = "hd-choices 1";
+
+/// The notice for a regression file in another format, which the run
+/// ignores (`std-testing.prop.regression-unsupported`, Q7).
+pub const UNSUPPORTED: &str = "Ignoring a regression entry from an unsupported format. The property will run with normal generation.";
+
+/// A saved failure's nodes, for an exact replay: each node's entry tag and
+/// value bits. A file in another format is no entry: its notice instead.
 pub fn load_regression(
     path: Option<&Path>,
     deadline: Option<Instant>,
-) -> Result<Vec<Vec<i64>>, String> {
+) -> Result<(Vec<Vec<i64>>, Option<&'static str>), String> {
     let Some(path) = path.filter(|path| path.exists()) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     let bytes = crate::fs::read_file_until(path, deadline).map_err(|e| file_error(path, &e))?;
     let text = String::from_utf8_lossy(&bytes);
-    let stream = text
+    let mut lines = text
         .lines()
         .map(|line| line.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            line.parse::<i64>()
-                .map_err(|e| format!("{}: invalid regression draw {line:?}: {e}", path.display()))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(vec![stream])
+        .filter(|line| !line.is_empty());
+    if !lines.next().is_some_and(|first| {
+        first
+            .strip_prefix(HEADER)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    }) {
+        return Ok((Vec::new(), Some(UNSUPPORTED)));
+    }
+    let mut nodes = Vec::new();
+    for line in lines {
+        let node = match line.split_once(' ') {
+            Some(("i", value)) if value.starts_with('-') => {
+                value.parse::<i64>().ok().map(|v| [257, v])
+            }
+            Some(("i", value)) => value.parse::<u64>().ok().map(|v| [1, v.cast_signed()]),
+            Some(("f", bits)) => bits
+                .strip_prefix("0x")
+                .and_then(|bits| u64::from_str_radix(bits, 16).ok())
+                .map(|bits| [2, bits.cast_signed()]),
+            _ => None,
+        };
+        nodes.extend(
+            node.ok_or_else(|| format!("{}: invalid regression node {line:?}", path.display()))?,
+        );
+    }
+    Ok((vec![nodes], None))
 }
 
-pub fn save_regression(path: &Path, stream: &[i64]) -> Result<(), String> {
+/// Saves a failure's `nodes` (entry tag and value bits each) at `origin`.
+pub fn save_regression(path: &Path, origin: &str, nodes: &[i64]) -> Result<(), String> {
     use std::fmt::Write as _;
     use std::io::Write as _;
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -159,9 +190,15 @@ pub fn save_regression(path: &Path, stream: &[i64]) -> Result<(), String> {
         .filter(|path| !path.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     std::fs::create_dir_all(parent).map_err(|e| file_error(parent, &e))?;
-    let mut text = String::new();
-    for draw in stream {
-        writeln!(text, "{draw}").expect("write to string");
+    let mut text = format!("{HEADER} {origin}\n");
+    for node in nodes.chunks_exact(2) {
+        let bits = node[1];
+        match node[0] {
+            1 => writeln!(text, "i {}", bits.cast_unsigned()),
+            257 => writeln!(text, "i {bits}"),
+            _ => writeln!(text, "f 0x{:016x}", bits.cast_unsigned()),
+        }
+        .expect("write to string");
     }
     // Persistence is runner bookkeeping after guest execution, not a new
     // guest body under its expired deadline. Write a regular file and rename

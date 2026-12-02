@@ -90,8 +90,8 @@ const PROPERTIES: &str = include_str!("programs/property_tests/properties.hd");
 /// `.prop.regression-replay`, `cli.test.seed.report`: a passing property, a
 /// failing one shrunk to its least input and printed with `Debug`, an
 /// `assume` that discards, and `it_prop_with` with a generator and
-/// `cases=8`. The shrunk stream is saved, one draw per line, and a run
-/// with another seed replays it first.
+/// `cases=8`. The shrunk nodes are saved under a versioned header, one
+/// node per line, and a run with another seed replays them first.
 #[test]
 fn a_failing_property_shrinks_saves_and_replays() {
     let root = package("hd-props-shrink", PROPERTIES);
@@ -115,7 +115,10 @@ fn a_failing_property_shrinks_saves_and_replays() {
     );
     assert_eq!(out.status.code(), Some(1));
     let saved = root.join("__regressions__/pkg/points-stay-near");
-    assert_eq!(std::fs::read_to_string(&saved).expect("saved"), "50\n30\n");
+    assert_eq!(
+        std::fs::read_to_string(&saved).expect("saved"),
+        "hd-choices 1 assertion-failed\ni 50\ni 30\n"
+    );
     // Another seed replays the saved stream before any new case.
     let out = hd_test(&root, &["--seed", "123", "--filter", "points"]);
     assert_eq!(

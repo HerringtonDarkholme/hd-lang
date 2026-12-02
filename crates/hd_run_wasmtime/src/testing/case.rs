@@ -89,6 +89,8 @@ pub struct CaseRun {
     /// The snapshots an update run recorded, in call order
     /// (`cli.test.snapshot.update`).
     pub snapshots: Vec<Recorded>,
+    /// A notice for the case's report, such as an ignored regression file.
+    pub notice: Option<String>,
 }
 
 /// A failing `snapshot` call that an update run recorded instead of
@@ -119,6 +121,7 @@ impl CaseRun {
             panic: body.panic,
             frames: body.frames,
             snapshots: Vec::new(),
+            notice: None,
         }
     }
 }

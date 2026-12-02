@@ -242,6 +242,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
     let mut report = Report {
         rep: Reporter::stdout(o.json),
         inputs: hd_base::HashMap::default(),
+        notices: hd_base::HashMap::default(),
         text: String::new(),
         passed: 0,
         failed: 0,
@@ -1698,6 +1699,9 @@ fn run(
         if let Some(input) = &c.input {
             report.inputs.insert(k.clone(), input.clone());
         }
+        if let Some(notice) = &c.notice {
+            report.notices.insert(k.clone(), notice.clone());
+        }
         // The snapshots an update run recorded
         // (`cli.test.snapshot.update`); one that cannot be
         // rewritten fails its case, since the host let it
@@ -1970,6 +1974,8 @@ struct Report {
     rep: Reporter,
     /// A failed property case's input, shrunk when applicable (`std-testing.prop.failure-input`).
     inputs: hd_base::HashMap<CaseKey, String>,
+    /// A case's notice, which its report prints whatever its outcome.
+    notices: hd_base::HashMap<CaseKey, String>,
     text: String,
     passed: usize,
     failed: usize,
@@ -2005,6 +2011,9 @@ impl Report {
             let repro = repro(c, &name, seeds.get(i).copied().flatten());
             let input = self.inputs.remove(&k);
             let mut t = String::new();
+            if let Some(notice) = self.notices.remove(&k) {
+                let _ = writeln!(t, "NOTE {at}: {name}\n    {notice}");
+            }
             // The outcome and message of the case's test object.
             let (outcome, message) = match r {
                 CaseResult::Passed { .. } => {

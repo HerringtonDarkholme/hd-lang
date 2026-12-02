@@ -767,6 +767,9 @@ pub struct CaseRun {
     /// The snapshots an update run recorded in this case, in call order
     /// (`cli.test.snapshot.update`).
     pub snapshots: Vec<Recorded>,
+    /// A notice for the case's report, such as an ignored regression file
+    /// (`std-testing.prop.regression-unsupported`).
+    pub notice: Option<String>,
 }
 
 /// A failing `snapshot` call that an update run recorded instead of
@@ -1403,6 +1406,7 @@ fn parse_case(line: &str) -> Option<CaseRun> {
                 "stderr" => r.stderr = v,
                 "input" => r.input = Some(v),
                 "failure" => r.failure = Some(v),
+                "notice" => r.notice = Some(v),
                 "updates" => r.snapshots = parse_updates(&v)?,
                 "category" => r.panic.get_or_insert_with(Panic::default).category = v,
                 "message" => r.panic.get_or_insert_with(Panic::default).message = v,
