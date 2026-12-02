@@ -1,5 +1,5 @@
 # test: list, walk, stat, lstat and glob retain provider-owned names in both dialects
-# Spec std/fs: std-fs.types.named-entry-metadata, std-fs.entry.name, std-fs.entry.name.literal, std-fs.glob.result.
+# Spec std/fs: std-fs.types.changed-entry-metadata, std-fs.entry.name, std-fs.entry.name.literal, std-fs.glob.result.
 use std.fs.{FsRead, FsWrite, MemoryFs, glob, walk}
 use std.path.Path
 use std.testing.{assert, assert_equal}

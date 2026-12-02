@@ -37,6 +37,48 @@ mod tests {
     }
 
     #[test]
+    fn metadata_change_time_survives_backdated_modification_time() {
+        use hd_run_wasmtime::internals::abi::{Entry, FsError};
+        use hd_run_wasmtime::internals::codec::{Dec, Wire};
+        use std::time::{Duration, UNIX_EPOCH};
+        let dir = TempDir::new();
+        let path = dir.path("time.txt");
+        fs::write(&path, "seed").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_secs(1)))
+            .unwrap();
+        for method in ["stat", "lstat"] {
+            let result = invoke(method, &path, None);
+            let entry = Result::<Option<Entry>, FsError>::dec(&mut Dec::new(result.done()))
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            assert_eq!(entry.modified.as_ref().map(|t| t.millis), Some(1000));
+            #[cfg(unix)]
+            {
+                let changed = entry.changed.unwrap().millis;
+                assert!(changed > 3100);
+                let deadline = changed.max(1000) + 2100;
+                assert_eq!(deadline - changed, 2100);
+                assert_eq!(deadline - (changed + 2100), 0);
+            }
+            #[cfg(not(unix))]
+            assert_eq!(entry.changed, None);
+        }
+        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
+            .unwrap()
+            .unwrap();
+        #[cfg(unix)]
+        assert!(entries[0].changed.is_some());
+        #[cfg(not(unix))]
+        assert_eq!(entries[0].changed, None);
+    }
+
+    #[test]
     fn reads_text_strictly_and_preserves_every_bom() {
         let dir = TempDir::new();
         let path = dir.path("text");
@@ -161,6 +203,9 @@ mod tests {
             let _: i64 = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
             let _: Option<u32> = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
             assert_eq!(d.str().unwrap(), name);
+            let changed: Option<hd_run_wasmtime::internals::abi::Timestamp> =
+                hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
+            assert!(changed.is_some());
         }
         let link = dir.path("link");
         let mut expected = Enc::default();
@@ -168,6 +213,7 @@ mod tests {
         crate::fs::test_support::modified(&mut expected, &link);
         crate::fs::test_support::mode(&mut expected, &link);
         expected.str("link");
+        crate::fs::test_support::changed(&mut expected, &link);
         assert_eq!(invoke("lstat", &link, None).done(), expected.done());
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
         assert!(fs::metadata(dir.path("é")).is_ok());

@@ -253,6 +253,7 @@ pub struct Entry {
     pub modified: Option<Timestamp>,
     pub mode: Option<u32>,
     pub name: String,
+    pub changed: Option<Timestamp>,
 }
 
 impl Wire for Entry {
@@ -263,6 +264,7 @@ impl Wire for Entry {
         self.modified.enc(e);
         self.mode.enc(e);
         self.name.enc(e);
+        self.changed.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -272,6 +274,7 @@ impl Wire for Entry {
             modified: Wire::dec(d)?,
             mode: Wire::dec(d)?,
             name: Wire::dec(d)?,
+            changed: Wire::dec(d)?,
         })
     }
 }

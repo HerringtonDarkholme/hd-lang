@@ -119,3 +119,16 @@ pub(crate) fn mode(e: &mut Enc, path: impl AsRef<std::path::Path>) {
         std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
     e.leb(1).leb(u64::from(bits));
 }
+
+/// The change timestamp of the entry itself, for the scoped/ambient symlink
+/// byte-protocol cases. ctime is independent of modification/birth time.
+#[cfg(unix)]
+pub(crate) fn changed(e: &mut Enc, path: impl AsRef<std::path::Path>) {
+    use hd_run_wasmtime::internals::codec::Wire;
+    use std::os::unix::fs::MetadataExt;
+    let metadata = fs::symlink_metadata(path).unwrap();
+    let nanos = i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec());
+    let millis = i64::try_from(nanos / 1_000_000).unwrap();
+    e.leb(1);
+    millis.enc(e);
+}
