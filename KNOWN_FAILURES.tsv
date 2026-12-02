@@ -1,2 +1,1 @@
 path	issue	engine	reason
-lang/expressions/unary-and-binary-operators/operator-traits/operator-right-operand-head-selects-the-implementation.hd	#2545		with two implementations of the operator trait, the right operand checks against the left type only; a generic call's open literal then takes its default and no implementation fits
