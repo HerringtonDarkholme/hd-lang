@@ -1,0 +1,20 @@
+use std.testing.{assert, Choices, it_prop_with}
+use std.thread.{Scope, scope}
+
+# A program that starts threads has a shared heap, where the case's draw
+# buffer lives (#2554).
+fn doubled(n: i64) -> i64:
+    scope(fn(s: &mut Scope) -> i64:
+        handle := s.spawn(fn() -> i64: n * 2)
+        handle.join()
+    )
+
+fn price(c: &mut Choices) -> i64:
+    c.int(0..=1000)
+
+tests:
+    it_prop_with(
+        "a threaded program shrinks",
+        gen=price,
+        prop=fn!(n: i64): assert(doubled(n) < 1000, reason="a large double")
+    )

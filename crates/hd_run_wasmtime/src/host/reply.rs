@@ -67,7 +67,7 @@ pub(crate) fn put_bytes(
 
 /// The `length` bytes of the guest heap at `address`, or `None` past its
 /// end. A shared heap (a program that starts threads) has no safe view, so
-/// it is `None` too.
+/// it is `None` too; gap: #2554.
 pub(crate) fn heap_bytes(
     store: impl wasmtime::AsContext,
     heap: Option<&wasmtime::Extern>,
