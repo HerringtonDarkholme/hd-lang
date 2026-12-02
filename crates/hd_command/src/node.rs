@@ -805,6 +805,12 @@ pub struct HostCase {
     /// The registration function: `it`, `it_each`, `it_prop` or
     /// `it_prop_with`. Only an `it_each` case runs rows.
     pub kind: String,
+    /// The panic category the case expects, which a property's failure
+    /// passes with, unshrunk and unsaved (`std-testing.prop.expect-panic`).
+    pub expect_panic: Option<String>,
+    /// The program's frame classes (`LineTable::classes`), which a
+    /// property failure's origin reads (`std-testing.prop.origin`).
+    pub frames: std::sync::Arc<str>,
     pub temp_dir: PathBuf,
     pub seed: Option<i64>,
     pub grants: Grants,
@@ -850,10 +856,12 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str) -> String {
     let limit = env
         .wall_ms
         .map_or(String::new(), |ms| format!("\"timeLimitMs\":{ms},"));
+    let frames = cases.first().map_or("", |c| &c.frames);
     let mut out = format!(
-        "{{\"program\":{},\"args\":[],\"node\":{},{limit}\"programs\":{programs}{launcher},\"cases\":[",
+        "{{\"program\":{},\"args\":[],\"node\":{},{limit}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
         quote(env.program),
-        quote(node)
+        quote(node),
+        quote(frames)
     );
     for (i, c) in cases.iter().enumerate() {
         if i > 0 {
@@ -874,10 +882,13 @@ fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str) -> String {
         };
         let _ = write!(
             out,
-            "{{\"test\":{},\"init\":{},\"kind\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}}}",
+            "{{\"test\":{},\"init\":{},\"kind\":{},\"expectPanic\":{},\"tempDir\":{},\"seed\":{seed},\"grants\":{},\"snapshot\":{{\"dir\":{},\"shown\":{},\"slug\":{},\"update\":{}}},\"regression\":{regression}}}",
             c.test,
             c.init,
             quote(&c.kind),
+            c.expect_panic
+                .as_deref()
+                .map_or_else(|| "null".to_owned(), quote),
             quote(&c.temp_dir.to_string_lossy()),
             grants_json(&c.grants),
             quote(&s.root.join(&s.folder).to_string_lossy()),
@@ -1728,6 +1739,8 @@ mod tests {
             test: 2,
             init: 1,
             kind: "it_prop".into(),
+            expect_panic: Some("explicit-panic".into()),
+            frames: "hsu".into(),
             temp_dir: PathBuf::from("/tmp/hd-test-1-0/4"),
             seed: Some(9),
             grants: Grants::with_limits(vec![
@@ -1755,7 +1768,7 @@ mod tests {
         assert_eq!(
             host_config(&env, &cases, "26.13.1"),
             format!(
-                r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"cases":[{{"test":2,"init":1,"kind":"it_prop","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
+                r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
             )
         );
     }

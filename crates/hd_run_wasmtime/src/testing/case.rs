@@ -5,6 +5,12 @@ pub struct TestCase {
     pub test: u32,
     pub init: u32,
     pub kind: String,
+    /// The panic category a property's failure passes with, unshrunk and
+    /// unsaved (`std-testing.prop.expect-panic`).
+    pub expect_panic: Option<String>,
+    /// The program's frame classes (`hd_run::frames::LineTable::classes`),
+    /// which a property failure's origin reads (`std-testing.prop.origin`).
+    pub frames: std::sync::Arc<str>,
     pub temp_dir: Option<PathBuf>,
     pub seed: Option<i64>,
     pub snapshot: Option<Snapshot>,

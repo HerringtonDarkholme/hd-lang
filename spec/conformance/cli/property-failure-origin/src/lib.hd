@@ -1,0 +1,25 @@
+use std.testing.{assert, Choices, it_prop_with}
+
+let calls = 0
+
+fn price(c: &mut Choices) -> i64:
+    c.int(0..=1000)
+
+fn digit(c: &mut Choices) -> i64:
+    c.int(0..=9)
+
+tests:
+    # A large price fails the first assert and a small one the second, so
+    # shrinking keeps the first's origin and stops at 500.
+    it_prop_with("keeps its failure", gen=price, prop=fn!(n: i64):
+        assert(n < 500, reason="a large price")
+        assert(n == 0 || n >= 500, reason="a small price")
+    )
+
+    # The third case fails only after earlier cases ran in its instance;
+    # replayed fresh, it fails at the second assert twice, which shrinks.
+    it_prop_with("moves to its second assert", gen=digit, cases=5, prop=fn!(n: i64):
+        calls = calls + 1
+        assert(calls < 3, reason="earlier cases ran")
+        assert(n < 5, reason="a digit of five or more")
+    )

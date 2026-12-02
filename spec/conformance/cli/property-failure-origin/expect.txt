@@ -1,0 +1,29 @@
+# A shrink candidate counts only when it fails at the target's origin, so
+# a large price that fails the first assert shrinks to 500, never into the
+# second assert that small prices fail (std-testing.prop.origin).
+run: hd test --filter keeps --seed 1
+exit: 1
+stdout: PANIC src/lib.hd:14: keeps its failure
+stdout:     panic: assertion-failed: a large price
+stdout:     <std>/testing.hd:1045 std.testing.assert
+stdout:     src/lib.hd:15 test "keeps its failure"
+stdout:     <std>/testing.hd:990 std.testing.prop_with_case
+stdout:     src/lib.hd:17 test "keeps its failure"
+stdout:     input: 500
+stdout:     repro: hd test src/lib.hd --filter "keeps its failure" --seed 1
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
+
+# Seed 3's third case, 9, fails the first assert after two cases ran in
+# its instance. Replayed fresh, it fails the second assert, and again on a
+# second fresh replay, so that origin is shrunk (std-testing.prop.reproduce).
+run: hd test --filter moves --seed 3
+exit: 1
+stdout: PANIC src/lib.hd:21: moves to its second assert
+stdout:     panic: assertion-failed: a digit of five or more
+stdout:     <std>/testing.hd:1045 std.testing.assert
+stdout:     src/lib.hd:24 test "moves to its second assert"
+stdout:     <std>/testing.hd:990 std.testing.prop_with_case
+stdout:     src/lib.hd:25 test "moves to its second assert"
+stdout:     input: 5
+stdout:     repro: hd test src/lib.hd --filter "moves to its second assert" --seed 3
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

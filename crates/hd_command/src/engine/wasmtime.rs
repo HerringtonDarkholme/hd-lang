@@ -163,6 +163,8 @@ impl Session {
                 test: case.test,
                 init: case.init,
                 kind: case.kind.clone(),
+                expect_panic: case.expect_panic.clone(),
+                frames: std::sync::Arc::clone(&case.frames),
                 temp_dir: Some(case.temp_dir.clone()),
                 seed: case.seed,
                 snapshot: Some(hd_run_wasmtime::testing::Snapshot {

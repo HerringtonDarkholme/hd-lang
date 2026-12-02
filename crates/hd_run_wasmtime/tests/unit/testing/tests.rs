@@ -434,3 +434,55 @@ fn record(state: &State, key: i64) {
         })
         .expect("read the draw buffer");
 }
+
+/// A failing case's origin: an `assertion-failed` panic at `site`.
+fn failed_at(site: u32) -> BodyResult {
+    BodyResult {
+        status: 3,
+        trapped: true,
+        panic: Some(PanicInfo {
+            category: "assertion-failed".into(),
+            ..PanicInfo::default()
+        }),
+        frames: vec![(1, site)],
+        us: 1,
+        ..BodyResult::default()
+    }
+}
+
+/// `std-testing.prop.reproduce`: a failure in a shared instance whose fresh
+/// replay fails at another origin gets a second fresh replay; when the two
+/// disagree, the property is reported nondeterministic, unshrunk and
+/// unsaved. Every replay is fresh.
+#[test]
+fn fresh_replays_that_disagree_report_nondeterminism() {
+    let owner = State::new(TestCase::default());
+    let path = std::path::PathBuf::from(owner.temp_dir().unwrap()).join("regression");
+    let (mut calls, mut count) = (Vec::new(), 0);
+    let mut fake = Fake(|state: State, reuse: bool| {
+        calls.push(reuse);
+        count += 1;
+        state.start(5, 20, 0)?.expect("plan");
+        record(&state, 1);
+        state.show("1");
+        Ok(match count {
+            1 => BodyResult::default(),
+            site => failed_at(site),
+        })
+    });
+    let case = TestCase {
+        seed: Some(10),
+        regression: Some(path.clone()),
+        frames: "uu".into(),
+        ..TestCase::default()
+    };
+    let mut results = Vec::new();
+    execute_case(&case, &mut fake, &mut |result| results.push(result)).unwrap();
+    assert_eq!(calls, [false, true, false, false]);
+    let message = results[0].failure.as_deref().expect("runner failure");
+    assert!(
+        message.contains("seed 11") && message.contains("nondeterministic"),
+        "{message}"
+    );
+    assert!(!path.exists());
+}

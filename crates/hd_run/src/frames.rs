@@ -290,6 +290,33 @@ impl LineTable {
         Ok(())
     }
 
+    /// One class per function index, for a property failure's origin
+    /// (`std-testing.prop.origin`): `h` for a function whose frames a
+    /// panic's frame list leaves out (one without rows, such as a runtime
+    /// helper or a panic stub, or one whose item `hidden` names), `s` for a
+    /// std function, and `u` for any other.
+    #[must_use]
+    pub fn classes(&self, hidden: impl Fn(&str) -> bool) -> String {
+        let count = u32::try_from(self.starts.len()).unwrap_or(u32::MAX) + self.imports;
+        (0..count)
+            .map(|f| {
+                let Some(name) = self.names.get(&f).filter(|_| self.rows.contains_key(&f)) else {
+                    return 'h';
+                };
+                let item = name
+                    .rsplit_once('#')
+                    .map_or(name.as_str(), |(item, _)| item);
+                if hidden(item) {
+                    'h'
+                } else if item.starts_with("std.") {
+                    's'
+                } else {
+                    'u'
+                }
+            })
+            .collect()
+    }
+
     /// The frames that land on an anchored call, innermost first. A frame
     /// belongs to the row with the greatest offset at or below its address
     /// (§15.9, Q1). A frame in a function without rows, such as a runtime

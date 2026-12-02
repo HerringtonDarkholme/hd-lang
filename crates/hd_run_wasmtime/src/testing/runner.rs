@@ -37,6 +37,51 @@ impl Attempt {
     }
 }
 
+/// Where a property's failure comes from (`std-testing.prop.origin`): its
+/// category, its site, the first raw frame that `frames` does not class
+/// hidden, and the site's caller, the next such frame, when the site is a
+/// std function's. A resource exhaustion is its category alone. Origins
+/// compare as raw `(function, offset)` frames, within one run.
+#[derive(Debug, PartialEq, Eq)]
+struct Origin {
+    category: Option<String>,
+    site: Option<(u32, u32)>,
+    caller: Option<(u32, u32)>,
+}
+
+fn origin(attempt: &Attempt, frames: &str) -> Origin {
+    let category = attempt
+        .result
+        .panic
+        .as_ref()
+        .map(|panic| panic.category.clone());
+    if matches!(
+        category.as_deref(),
+        Some("stack-exhausted" | "heap-exhausted" | "time-limit")
+    ) {
+        return Origin {
+            category,
+            site: None,
+            caller: None,
+        };
+    }
+    let class = |f: u32| frames.as_bytes().get(f as usize).copied();
+    let mut shown = attempt
+        .result
+        .frames
+        .iter()
+        .filter(|(f, _)| class(*f) != Some(b'h'));
+    let site = shown.next().copied();
+    let caller = site
+        .filter(|(f, _)| class(*f) == Some(b's'))
+        .and_then(|_| shown.next().copied());
+    Origin {
+        category,
+        site,
+        caller,
+    }
+}
+
 fn body(
     state: &State,
     runner: &mut impl BodyRunner,
@@ -121,48 +166,82 @@ fn execute_property(
             break;
         }
         if current.failed() {
-            if current.reused
-                && let Some(mut plan) = current.draws.plan.clone()
-            {
-                let seed = plan.seed;
-                plan.replay.clone_from(&current.draws.draws);
+            let mut replay = |ordinal: &mut u64,
+                              total: &mut u64,
+                              of: &Attempt|
+             -> Result<Option<Attempt>, String> {
+                let Some(mut plan) = of.draws.plan.clone() else {
+                    return Ok(None);
+                };
+                plan.replay.clone_from(&of.draws.draws);
                 state
                     .lock()
                     .property
                     .as_mut()
                     .expect("property")
                     .retry(plan);
-                let replayed = body(state, runner, 0, ordinal, false)?;
-                ordinal += 1;
-                total = total.saturating_add(replayed.result.us);
+                let replayed = body(state, runner, 0, *ordinal, false)?;
+                *ordinal += 1;
+                *total = total.saturating_add(replayed.result.us);
+                Ok(Some(replayed))
+            };
+            let mut ending = None;
+            if current.reused
+                && let Some(replayed) = replay(&mut ordinal, &mut total, &current)?
+            {
                 if !replayed.result.ended && (!replayed.failed() || replayed.discarded()) {
-                    let ended = if replayed.discarded() {
+                    ending = Some(if replayed.discarded() {
                         "was discarded"
                     } else {
                         "passed"
-                    };
-                    let input = current.draws.shown.clone().unwrap_or_default();
-                    let failure = format!(
-                        "input {input} (seed {seed}) failed only after earlier cases ran in the same instance and {ended} when replayed in a fresh instance; the property depends on state left by earlier cases"
-                    );
-                    let mut result = CaseRun::from_body(case.test, current.result);
-                    result.status = 1;
-                    result.trapped = false;
-                    result.panic = None;
-                    result.frames.clear();
-                    result.us = total;
-                    result.input = Some(input);
-                    result.failure = Some(failure);
-                    emit(result);
-                    return Ok(());
+                    });
+                } else if origin(&replayed, &case.frames) != origin(&current, &case.frames) {
+                    // Discovery ran in a shared instance; a second fresh
+                    // replay decides between earlier cases' state and
+                    // nondeterminism (`std-testing.prop.reproduce`).
+                    let again = replay(&mut ordinal, &mut total, &current)?.expect("a plan");
+                    if !again.failed()
+                        || origin(&again, &case.frames) != origin(&replayed, &case.frames)
+                    {
+                        ending = Some(
+                            "failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there",
+                        );
+                    }
                 }
-                current = replayed;
+                if ending.is_none() {
+                    current = replayed;
+                }
+            }
+            if let Some(ended) = ending {
+                let seed = current.draws.plan.as_ref().map_or(0, |plan| plan.seed);
+                let input = current.draws.shown.clone().unwrap_or_default();
+                let failure = if ended.starts_with("failed") {
+                    format!("input {input} (seed {seed}) {ended}; the property is nondeterministic")
+                } else {
+                    format!(
+                        "input {input} (seed {seed}) failed only after earlier cases ran in the same instance and {ended} when replayed in a fresh instance; the property depends on state left by earlier cases"
+                    )
+                };
+                let mut result = CaseRun::from_body(case.test, current.result);
+                result.status = 1;
+                result.trapped = false;
+                result.panic = None;
+                result.frames.clear();
+                result.us = total;
+                result.input = Some(input);
+                result.failure = Some(failure);
+                emit(result);
+                return Ok(());
             }
             let plan = current.draws.plan.clone();
+            let target = origin(&current, &case.frames);
+            // A failure of the expected category passes, unshrunk and
+            // unsaved (`std-testing.prop.expect-panic`).
+            let expected = case.expect_panic.is_some() && case.expect_panic == target.category;
             let mut failing = current;
-            if let Some(plan) =
-                plan.filter(|plan| plan.kind != PlanKind::Example && !failing.draws.unavailable)
-            {
+            if let Some(plan) = plan.filter(|plan| {
+                plan.kind != PlanKind::Example && !failing.draws.unavailable && !expected
+            }) {
                 let budget = state.lock().property.as_ref().expect("property").shrink;
                 failing = property::shrink(
                     failing,
@@ -178,9 +257,11 @@ fn execute_property(
                         let next = body(state, runner, 0, ordinal, false)?;
                         ordinal += 1;
                         total = total.saturating_add(next.result.us);
+                        // Only a failure at the target's origin counts
+                        // (`std-testing.prop.origin`).
                         Ok(if next.draws.plan.is_none() {
                             property::Trial::Unavailable
-                        } else if next.failed() {
+                        } else if next.failed() && origin(&next, &case.frames) == target {
                             property::Trial::Candidate(next)
                         } else {
                             property::Trial::NotFailed

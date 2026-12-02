@@ -59,6 +59,7 @@ export interface CaseConfig {
   test: number;
   init: number;
   kind: string;
+  expectPanic?: string | null;
   tempDir: string | null;
   seed: number | null;
   grants: Record<string, false | string[]>;
@@ -69,6 +70,9 @@ export interface CaseConfig {
 export interface RunConfig {
   program: string;
   args: string[];
+  // The program's frame classes, one per function index: `h` hidden, `s`
+  // std, `u` user (std-testing.prop.origin).
+  frames?: string;
   programs?: null;
   cases: CaseConfig[];
 }
@@ -669,6 +673,24 @@ async function shrink(
   return state.best;
 }
 
+// Where a property's failure comes from (std-testing.prop.origin): its
+// category, its site, the first raw frame that `classes` (the program's
+// frame classes) does not class hidden, and the site's caller, the next
+// such frame, when the site is a std function's. A resource exhaustion is
+// its category alone. Origins compare as raw [function, offset] frames,
+// within one run.
+const EXHAUSTION = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
+const originOf = (r: Dynamic, classes: string): string => {
+  const category = r.trapped ? (r.panic?.category ?? null) : null;
+  if (EXHAUSTION.has(category)) {
+    return JSON.stringify([category]);
+  }
+  const shown = (r.frames ?? []).filter(([f]: [number, number]) => classes[f] !== "h");
+  const site = shown[0] ?? null;
+  const caller = site && classes[site[0]] === "s" ? (shown[1] ?? null) : null;
+  return JSON.stringify([category, site, caller]);
+};
+
 async function reportPropertyFailure({
   runner,
   c,
@@ -678,12 +700,31 @@ async function reportPropertyFailure({
   timing,
 }: DynamicRecord): Promise<void> {
   let { run } = current;
+  const classes: string = runner.config.frames ?? "";
+  const origin = (got: Dynamic): string => originOf(got.r, classes);
   if (current.reused && run.plan) {
-    p.retry = { ...run.plan, replay: [...run.draws] };
-    const replayed = await again(null);
+    const replay = async (): Promise<Dynamic> => {
+      p.retry = { ...run.plan, replay: [...run.draws] };
+      return again(null);
+    };
+    const replayed = await replay();
+    let ended: string | null = null;
     if (replayed.outcome === "pass" || replayed.outcome === "discard") {
-      const ended = replayed.outcome === "pass" ? "passed" : "was discarded";
-      const failure = `input ${run.shown ?? ""} (seed ${run.plan.seed}) failed only after earlier cases ran in the same instance and ${ended} when replayed in a fresh instance; the property depends on state left by earlier cases`;
+      ended = replayed.outcome === "pass" ? "passed" : "was discarded";
+    } else if (origin(replayed) !== origin(current)) {
+      // Discovery ran in a shared instance; a second fresh replay decides
+      // between earlier cases' state and nondeterminism
+      // (std-testing.prop.reproduce).
+      const second = await replay();
+      if (second.outcome !== "fail" || origin(second) !== origin(replayed)) {
+        ended =
+          "failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there";
+      }
+    }
+    if (ended !== null) {
+      const failure = ended.startsWith("failed")
+        ? `input ${run.shown ?? ""} (seed ${run.plan.seed}) ${ended}; the property is nondeterministic`
+        : `input ${run.shown ?? ""} (seed ${run.plan.seed}) failed only after earlier cases ran in the same instance and ${ended} when replayed in a fresh instance; the property depends on state left by earlier cases`;
       runner.emit(
         result(
           c,
@@ -696,12 +737,18 @@ async function reportPropertyFailure({
     current = replayed;
     run = current.run;
   }
+  const target = origin(current);
+  // A failure of the expected category passes, unshrunk and unsaved
+  // (std-testing.prop.expect-panic).
+  const expected =
+    c.expectPanic != null && current.r.trapped && current.r.panic?.category === c.expectPanic;
   let failing = current;
-  if (run.plan && run.plan.kind !== "example" && !run.unavailable) {
+  if (run.plan && run.plan.kind !== "example" && !run.unavailable && !expected) {
     const size = run.plan.size;
+    // Only a failure at the target's origin counts (std-testing.prop.origin).
     const attempt = async (stream: bigint[]) => {
       const got = await again({ replay: stream, size, kind: "shrink" });
-      return got.outcome === "fail" ? got : null;
+      return got.outcome === "fail" && origin(got) === target ? got : null;
     };
     failing = await shrink(current, attempt, p.shrink);
     if (p.regression) {

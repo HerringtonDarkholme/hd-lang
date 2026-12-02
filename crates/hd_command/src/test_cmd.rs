@@ -373,6 +373,18 @@ impl Frames {
 }
 
 impl Frames {
+    /// The program's frame classes (`LineTable::classes`), which a
+    /// property failure's origin reads (`std-testing.prop.origin`); empty
+    /// when it has no line table.
+    fn classes(&self, wasm: &[u8]) -> String {
+        self.table
+            .get_or_init(|| hd_run::frames::LineTable::parse(wasm).ok())
+            .as_ref()
+            .map_or_else(String::new, |table| {
+                table.classes(|item| self.positions.hidden(item))
+            })
+    }
+
     /// Where a failed `std.testing.snapshot` call's site is in a package
     /// file (`cli.test.snapshot.update`): a doc test's program span moved
     /// to its block's `##` lines (`cli.test.doc.update-prefix`), whose
@@ -1585,12 +1597,25 @@ fn run(
     let make_cases = |program: usize| -> Vec<HostCase> {
         let prog = &built[program];
         let cases_to_run = &running[program];
+        // Only a property case reads the classes, once per program.
+        let frames: std::sync::Arc<str> = match (&prog.frames, &prog.wasm) {
+            (Some(frames), Some(wasm))
+                if cases_to_run
+                    .iter()
+                    .any(|&(i, _)| cases[i].kind.starts_with("it_prop")) =>
+            {
+                frames.classes(wasm).into()
+            }
+            _ => std::sync::Arc::default(),
+        };
         cases_to_run
             .iter()
             .map(|&(i, (test, init))| HostCase {
                 test,
                 init,
                 kind: cases[i].kind.clone(),
+                expect_panic: cases[i].expect_panic.clone(),
+                frames: std::sync::Arc::clone(&frames),
                 temp_dir: temps[program].case(i),
                 seed: seeds[i],
                 snapshot: Snapshot {
