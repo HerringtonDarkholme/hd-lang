@@ -129,8 +129,14 @@ impl Property {
     }
 }
 
+/// Shortlex over the keys, each an unsigned node key that the `i64`
+/// exchange carries as its bit pattern.
 fn simpler(a: &[i64], b: &[i64]) -> bool {
-    a.len() < b.len() || (a.len() == b.len() && a < b)
+    a.len() < b.len()
+        || (a.len() == b.len()
+            && a.iter()
+                .map(|k| k.cast_unsigned())
+                .lt(b.iter().map(|k| k.cast_unsigned())))
 }
 
 pub enum Trial<T> {
@@ -193,19 +199,33 @@ pub fn shrink<T>(
                 index += 1;
             }
         }
+        // Moves each key toward 0 by bisection among the keys of its
+        // parity, which keeps an integer key's sign (Hegel's zigzag index,
+        // `core/choices.rs:144`), then tries the key just below it once.
         let mut index = 0;
         while index < draws(&best).len() && left > 0 {
-            let mut low = 0;
+            let mut low = 0u64;
             while left > 0 {
                 let stream = draws(&best);
-                let Some(&value) = stream.get(index).filter(|value| **value > low) else {
+                let Some(value) = stream
+                    .get(index)
+                    .map(|value| value.cast_unsigned())
+                    .filter(|value| *value > low)
+                else {
                     break;
                 };
-                let middle = low + (value - low) / 2;
+                let mut middle = low + (value - low) / 2;
+                middle += (middle ^ value) & 1;
+                let last = middle >= value;
+                if last {
+                    middle = value - 1;
+                }
                 let mut stream = stream.to_vec();
-                stream[index] = middle;
+                stream[index] = middle.cast_signed();
                 if try_stream(&stream, &mut best, &mut left)? {
                     improved = true;
+                } else if last {
+                    break;
                 } else {
                     low = middle + 1;
                 }

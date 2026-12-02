@@ -82,15 +82,19 @@ pub trait PropertyRunner:
 
 # The only source of randomness a generator sees
 # (spec/std/testing.md#property-tests). `std.testing` creates each one from
-# the case's `PropertyCase` (r-std-testing.choices.from-case). Every member
-# draws an integer from 0 to a bound: the draw at position `i` replays
-# `replay[i]`, limited to the bound, and every other draw is fresh, from a
-# `SeededRandom` that the case's seed starts (r-std-testing.runner.replay,
-# r-std-testing.runner.random). Each draw is recorded through the case's
-# `PropertyRunner` before it is used (r-std-testing.runner.record-every), so
-# the runner can replay and shrink the case. Once a case's draws have spent
-# the draw limit, every member returns its simplest value without drawing
-# (spec/std/testing.md#draw-limit). The fresh draws of the first generated
+# the case's `PropertyCase` (r-std-testing.choices.from-case). Every draw is
+# a typed choice node, an integer or a float, ported from Hegel's choice
+# model (`core/choices.rs`). A node's keys order its values from the
+# simplest, key 0, as Hegel's `to_index` and `sort_key` do, so the runner
+# shrinks a case by moving keys toward 0. The node at position `i` reads
+# the replayed keys there under its own constraint, and a key that names
+# no value of it gives the simplest value; every other node is fresh, from
+# a `SeededRandom` that the case's seed starts (r-std-testing.runner.replay,
+# r-std-testing.runner.random). Each node's keys are recorded through the
+# case's `PropertyRunner` before the value is used
+# (r-std-testing.runner.record-every). Once a case's nodes have spent the
+# draw limit, every member returns its simplest value without drawing
+# (spec/std/testing.md#draw-limit). The fresh nodes of the first generated
 # cases take edge values (spec/std/testing.md#edge-values).
 ## The source of one case's drawn values, which the runner records so it can replay and shrink the case.
 ## See [std-testing.choices.declare-ref](../../spec/std/testing.md#r-std-testing.choices.declare-ref).
@@ -99,123 +103,332 @@ pub struct Choices:
     random: *mut dyn Random
     size: i32
     replay: List[i64]
+    # The next key of `replay` that a node reads.
+    at: usize
+    # The nodes the case has drawn.
     draws: usize
     # The edge the case's fresh draws take: 0 low, 1 high, 2 zero, 3 none
     # (r-std-testing.edge.plan).
     edge: i64
 
+# The bounds of a float node, in `f64`: `lo..hi`, or `lo..=hi` when
+# `inclusive`. With `any`, every value instead, NaN and both infinities
+# included. A `narrow` node holds an `f32`, so its values are those of
+# `f32`.
+struct FloatRange:
+    lo: f64
+    hi: f64
+    inclusive: bool
+    any: bool
+    narrow: bool
+
+impl FloatRange:
+    # Whether the node may take `v`. `-0.0` is below `0.0`, as in Hegel's
+    # `sign_aware_lte` (core/choices.rs).
+    fn fits(&self, v: f64) -> bool:
+        if self.narrow && !v.is_nan() && f64(f32(v)) != v:
+            return false
+        if self.any:
+            return true
+        if v.is_nan() || !sign_below(self.lo, v, true):
+            return false
+        sign_below(v, self.hi, self.inclusive)
+
+    # The simplest value: 0.0, else -0.0, else the bound nearest 0.0
+    # (r-std-testing.limit.simplest.float). A `..` range's nearest bound
+    # below 0.0 is the value just below its end.
+    fn simplest(&self) -> f64:
+        if self.fits(0.0):
+            return 0.0
+        if self.fits(-0.0):
+            return -0.0
+        if self.lo > 0.0:
+            return self.lo
+        if self.inclusive:
+            return self.hi
+        below(self.hi, self.narrow)
+
+# `a` is below `b`, or equal to it when `equal`, with `-0.0` below `0.0`.
+fn sign_below(a: f64, b: f64, equal: bool) -> bool:
+    if a == b:
+        if a == 0.0 && a.to_bits() != b.to_bits():
+            return a.to_bits() != 0
+        return equal
+    a < b
+
+# The greatest value of the width below `x`, a finite value no greater
+# than 0.0.
+fn below(x: f64, narrow: bool) -> f64:
+    if narrow:
+        bits := f32(x).to_bits()
+        return f64(f32::from_bits(if bits & 0x7fffffff == 0: 0x80000001 else: bits + 1))
+    bits := x.to_bits()
+    f64::from_bits(if bits & 0x7fffffffffffffff == 0: 0x8000000000000001 else: bits + 1)
+
+# Hegel's `IntegerChoice::to_index` (core/choices.rs:144) on offsets from a
+# range's start: `top` is the largest offset and `simplest` the simplest's.
+# The key is the distance from the simplest, the offset above it before the
+# one below at equal distance. A range holds at most 2^64 values, so every
+# key fits a `u64`.
+fn int_key(offset: u64, top: u64, simplest: u64) -> u64:
+    if offset == simplest:
+        return 0
+    above := top - simplest
+    if offset > simplest:
+        d := offset - simplest - 1
+        return min_u64(d, above) + min_u64(d, simplest) + 1
+    d := simplest - offset
+    count := min_u64(d - 1, above) + min_u64(d - 1, simplest)
+    if d <= above: count + 2 else: count + 1
+
+# The offset of `key`, Hegel's `IntegerChoice::from_index`
+# (core/choices.rs:165), or `.None` past the range.
+fn int_offset(key: u64, top: u64, simplest: u64) -> u64?:
+    if key == 0:
+        return .Some(simplest)
+    if key > top:
+        return .None
+    above := top - simplest
+    near := min_u64(above, simplest)
+    if key - 1 < near * 2:
+        d := key / 2 + key % 2
+        return .Some(if key % 2 == 1: simplest + d else: simplest - d)
+    d := key - near
+    .Some(if above > simplest: simplest + d else: simplest - d)
+
+fn min_u64(a: u64, b: u64) -> u64:
+    if a < b: a else: b
+
+# Whether `N` is a signed type: its all-ones bit pattern is negative.
+fn signed[N < Integer]() -> bool:
+    let ones: u64 = 0xffffffffffffffff
+    N(ones) < N::zero()
+
+# Hegel's float lex index of a value at least 0.0, NaN excluded
+# (`float_to_index`, core/float_index.rs:68): integral values below 2^56
+# are their own index; any other value comes after them, ordered by its
+# exponent's distance from 1.0, then by its mantissa with the fraction bits
+# reversed, so a fraction of small denominator comes first. Hegel tags
+# those with the top bit; here they start at 2^56 instead, the same order
+# with no index left unused, so every key below NaN's names one value.
+fn float_lex(v: f64) -> u64:
+    if v < 72057594037927936.0 && v.floor() == v:
+        return u64(v)
+    bits := v.to_bits()
+    exponent := (bits >> 52) & 0x7ff
+    (
+        0x100000000000000
+        + ((lex_exponent(exponent) << 52) | lex_mantissa(exponent, bits & 0xfffffffffffff))
+    )
+
+# The value at least 0.0 whose lex index is `key` (`index_to_float`,
+# core/float_index.rs:88); NaN's index and any above it give NaN.
+fn float_at(key: u64) -> f64:
+    if key < 0x100000000000000:
+        return f64(key)
+    if key >= 0x8100000000000000:
+        return f64::from_bits(0x7ff8000000000000)
+    enc := ((key - 0x100000000000000) >> 52) & 0x7ff
+    exponent := if enc == 2047: 2047 else if enc <= 1023: enc + 1023 else: 2046 - enc
+    f64::from_bits((exponent << 52) | lex_mantissa(exponent, key & 0xfffffffffffff))
+
+# `encode_exponent` (core/float_index.rs:5): exponents nearest 1.0 first.
+fn lex_exponent(exponent: u64) -> u64:
+    if exponent == 2047: 2047 else if exponent >= 1023: exponent - 1023 else: 2046 - exponent
+
+# `update_mantissa` (core/float_index.rs:38), its own inverse: reverses
+# the bits of the fraction.
+fn lex_mantissa(exponent: u64, mantissa: u64) -> u64:
+    if exponent <= 1023:
+        return reverse_low(mantissa, 52)
+    if exponent <= 1074:
+        width := 1075 - exponent
+        fraction := mantissa & ((u64(1) << u32(width)) - 1)
+        return (mantissa ^ fraction) | reverse_low(fraction, width)
+    mantissa
+
+# The low `width` bits of `v`, reversed.
+fn reverse_low(v: u64, width: u64) -> u64:
+    if width == 0:
+        return 0
+    let x = v
+    x = ((x >> 1) & 0x5555555555555555) | ((x & 0x5555555555555555) << 1)
+    x = ((x >> 2) & 0x3333333333333333) | ((x & 0x3333333333333333) << 2)
+    x = ((x >> 4) & 0x0f0f0f0f0f0f0f0f) | ((x & 0x0f0f0f0f0f0f0f0f) << 4)
+    x = ((x >> 8) & 0x00ff00ff00ff00ff) | ((x & 0x00ff00ff00ff00ff) << 8)
+    x = ((x >> 16) & 0x0000ffff0000ffff) | ((x & 0x0000ffff0000ffff) << 16)
+    ((x >> 32) | (x << 32)) >> u32(64 - width)
+
+# A float's two keys, Hegel's `FloatChoice::sort_key` (core/choices.rs:773):
+# the lex index of its magnitude, then 1 for a negative sign. NaN, one
+# quiet NaN, sorts last, just after infinity.
+fn float_keys(v: f64) -> (u64, u64):
+    if v.is_nan():
+        return (0x8100000000000000, 0)
+    bits := v.to_bits()
+    (float_lex(f64::from_bits(bits & 0x7fffffffffffffff)), bits >> 63)
+
 impl Choices:
-    # Whether the draw limit of 256 draws is spent. No public member reads
+    # Whether the draw limit of 256 nodes is spent. No public member reads
     # it (r-std-testing.limit.no-api).
     fn spent(&self) -> bool:
         self.draws >= 256
 
-    # One recorded draw from 0 to `bound`: the replayed draw at this
-    # position, limited to `bound`, else a fresh one. A shrunk draw moves
-    # toward 0.
-    fn next(&mut self, bound: i64) -> i64:
-        self.next_edge(bound, 0, self.reach_cap(bound), -1)
+    # The node's next replayed key, or `.None` past the replay's end.
+    fn replayed(&mut self) -> u64?:
+        if self.at >= self.replay.len():
+            return .None
+        key := self.replay[self.at]
+        self.at = self.at + 1
+        .Some(u64(key))
 
-    # `next` with the draws that an edge case takes: `low`, `high`, and
-    # `zero` are the values of a low, a high, and a zero edge, or -1 for a
-    # draw that has none (r-std-testing.edge.plan).
-    fn next_edge(&mut self, bound: i64, low: i64, high: i64, zero: i64) -> i64:
-        index := self.draws
+    # Records one key of the node being drawn.
+    fn record(&mut self, key: u64) -> void:
+        self.runner.record(i64(key))
+
+    # One integer node: an offset from 0 to `top` whose simplest is
+    # `simplest`, recorded as its key. An edge case's fresh node takes the
+    # offset `low` or `high`, or the simplest when `zero`
+    # (r-std-testing.edge.plan).
+    fn int_node(&mut self, top: u64, simplest: u64, low: u64, high: u64, zero: bool) -> u64:
         self.draws = self.draws + 1
-        let value: i64 = 0
-        if index < self.replay.len():
-            value = self.replay[index]
-            if value > bound:
-                value = bound
-            if value < 0:
-                value = 0
-        else:
-            value = self.fresh(bound, low, high, zero)
-        self.runner.record(value)
-        value
+        let key: u64 = match self.replayed():
+            .Some(replayed) => replayed
+            .None =>
+                if self.edge == 0:
+                    int_key(low, top, simplest)
+                else if self.edge == 1:
+                    int_key(high, top, simplest)
+                else if self.edge == 2 && zero:
+                    0
+                else:
+                    self.fresh_key(top)
+        offset := match int_offset(key, top, simplest):
+            .Some(at) => at
+            .None =>
+                key = 0
+                simplest
+        self.record(key)
+        offset
 
-    # A random draw from 0 to `bound`, at most 2^(3 + size), so draws grow
-    # from case to case: 0 one time in ten, the top one time in twenty, and
-    # else uniform.
-    fn fresh(&mut self, bound: i64, low: i64, high: i64, zero: i64) -> i64:
-        if self.edge == 0 && low >= 0:
-            return low
-        if self.edge == 1 && high >= 0:
-            return high
-        if self.edge == 2 && zero >= 0:
-            return zero
-        cap := self.reach_cap(bound)
-        if cap <= 0:
+    # A fresh key from 0 to `top`, at most 2^(3 + size), so draws grow from
+    # case to case: 0 one time in ten, the top one time in twenty, and else
+    # uniform.
+    fn fresh_key(&mut self, top: u64) -> u64:
+        cap := self.reach(top)
+        if cap == 0:
             return 0
         pick := self.random.next_u64() % 20
         if pick < 2:
             return 0
         if pick == 2:
             return cap
-        i64((self.random.next_u64() >> 1) % u64(cap + 1))
+        if cap == 0xffffffffffffffff:
+            return self.random.next_u64()
+        self.random.next_u64() % (cap + 1)
 
-    # `bound`, limited to the reach that `size` allows.
-    fn reach_cap(&self, bound: i64) -> i64:
-        let reach: i64 = 4611686018427387904
-        if self.size < 59:
-            reach = i64(1) << u32(3 + self.size)
-        if reach < bound: reach else: bound
+    # `top`, limited to the reach that `size` allows.
+    fn reach(&self, top: u64) -> u64:
+        if self.size >= 61:
+            return top
+        min_u64(top, u64(1) << u32(3 + self.size))
 
-    # A recorded offset from 0 to `last`; the shrunk offset moves toward 0.
-    # An offset past the largest `i64` picks a half first. `zero` is the
-    # offset of the zero edge, or -1 for none (r-std-testing.edge.plan).
-    fn offset(&mut self, last: u64, zero: u64?) -> u64:
-        let half: u64 = 0x7FFFFFFFFFFFFFFF
-        let edge: i64 = -1
-        match zero:
-            .Some(at) =>
-                if at <= half:
-                    edge = i64(at)
-            .None => pass
-        if last <= half:
-            return u64(self.next_edge(i64(last), 0, i64(last), edge))
-        if self.next(1) == 0:
-            return u64(self.next_edge(i64(half), 0, i64(half), edge))
-        half + 1 + u64(self.next(i64(last - half - 1)))
+    # A count from 0 to `max`, whose high edge is the reach.
+    fn count(&mut self, max: usize) -> usize:
+        top := u64(max)
+        usize(self.int_node(top, 0, 0, self.reach(top), false))
+
+    # One float node of `range`, recorded as its two keys. A replayed pair
+    # of keys that names no value of the range gives the simplest, as
+    # Hegel's guided replay puns (core/state.rs:3452).
+    fn float_node(&mut self, range: FloatRange) -> f64:
+        self.draws = self.draws + 1
+        let value: f64 = match self.replayed():
+            .Some(magnitude) =>
+                sign := match self.replayed():
+                    .Some(negative) => negative
+                    .None => 0
+                at := float_at(magnitude)
+                if sign == 1: -at else: at
+            .None => self.fresh_float(range)
+        if value.is_nan():
+            value = f64::from_bits(0x7ff8000000000000)
+        if !range.fits(value):
+            value = range.simplest()
+        keys := float_keys(value)
+        self.record(keys._0)
+        self.record(keys._1)
+        value
+
+    # A fresh float of `range`: the simplest one time in ten, a bound one
+    # time in ten, and else uniform between the bounds. With `any`: NaN,
+    # an infinity, -0.0, a subnormal or a value near the largest one time
+    # in ten each, and else uniform from -1000.0 to 1000.0
+    # (r-std-testing.arbitrary.float).
+    fn fresh_float(&mut self, range: FloatRange) -> f64:
+        if range.any:
+            pick := self.random.next_u64() % 10
+            tiny := if range.narrow: 1.401298464324817e-45 else: 4.9406564584124654e-324
+            huge := if range.narrow: 3.4028234663852886e38 else: 1.7976931348623157e308
+            return match pick:
+                5 => f64::from_bits(0x7ff8000000000000)
+                6 =>
+                    f64::from_bits(
+                        if self.random.next_u64() % 2 == 0:
+                            0x7ff0000000000000
+                        else:
+                            0xfff0000000000000
+                    )
+                7 => f64::from_bits(0x8000000000000000)
+                8 =>
+                    f64(1 + self.random.next_u64() % (if range.narrow: 1000 else: 1000000)) * tiny
+                9 => (self.unit() * 2.0 - 1.0) * huge
+                _ => (self.unit() * 2.0 - 1.0) * 1000.0
+        pick := self.random.next_u64() % 20
+        if pick < 2:
+            return range.simplest()
+        if pick == 2:
+            return range.lo
+        if pick == 3:
+            return if range.inclusive: range.hi else: below(range.hi, range.narrow)
+        t := self.unit()
+        value := range.lo * (1.0 - t) + range.hi * t
+        if range.narrow: f64(f32(value)) else: value
+
+    # A uniform float from 0.0 up to 1.0, excluding 1.0.
+    fn unit(&mut self) -> f64:
+        f64(self.random.next_u64() >> 11) / 9007199254740992.0
 
     # An integer of `range`; the simplest is 0, or the bound nearest 0. A
-    # range of at most one value returns its start without a draw.
+    # range of at most one value returns its start without a draw. One
+    # node covers any range of any integer type: a value's offset from the
+    # start fits a `u64`, with signed values ordered by flipping their sign
+    # bit.
     ## Draws an integer of `range`.
     ## See [std-testing.choices.int-range](../../spec/std/testing.md#r-std-testing.choices.int-range).
     pub fn int[N < Integer](&mut self, range: Range[N]) -> N:
-        zero := N::zero()
-        one := N::one()
         let last: N = range.end
         if !range.inclusive:
             if range.end <= range.start:
                 return range.start
-            last = range.end - one
+            last = range.end - N::one()
         start := range.start
         if last <= start:
             return start
+        let flip: u64 = if signed::[N](): 0x8000000000000000 else: 0
+        low := u64(start) ^ flip
+        top := (u64(last) ^ flip) - low
+        zero := u64(N::zero()) ^ flip
+        let simplest: u64 = 0
+        if zero > low:
+            simplest = min_u64(zero - low, top)
+        holds := zero >= low && zero - low <= top
         if self.spent():
-            return if start > zero: start else if last < zero: last else: zero
-        if start >= zero:
-            offset := self.offset(
-                last.to_u64() - start.to_u64(),
-                if start == zero: .Some(0) else: .None
-            )
-            return N::from_u64(start.to_u64() + offset)
-        # The magnitude of a negative bound, `-(b + 1) + 1`, which cannot overflow.
-        low := (zero - (start + one)).to_u64() + 1
-        let count: u64 = 0
-        if last >= zero:
-            count = last.to_u64() + low
-        else:
-            count = low - ((zero - (last + one)).to_u64() + 1)
-        offset := self.offset(count, if last >= zero: .Some(low) else: .None)
-        if offset < low:
-            # A negative result: `-(low - offset)`, written as `-(low - offset - 1) - 1`.
-            return (zero - N::from_u64(low - offset - 1)) - one
-        N::from_u64(offset - low)
+            return N((low + simplest) ^ flip)
+        N((low + self.int_node(top, simplest, 0, top, holds)) ^ flip)
 
-    # A finite float of `range`; the simplest is 0.0, or the bound nearest
-    # 0.0. The `..` form never returns its end.
+    # A float of `range`; the simplest is 0.0, or the bound nearest 0.0.
+    # The `..` form never returns its end.
     ## Draws a finite float of `range`.
     ## See [std-testing.choices.float-range](../../spec/std/testing.md#r-std-testing.choices.float-range).
     pub fn float[F < Float](&mut self, range: Range[F]) -> F:
@@ -223,27 +436,31 @@ impl Choices:
         hi := range.end
         if !(lo < hi):
             return lo
-        zero := F::zero()
+        bounds := FloatRange {
+            lo: f64(lo),
+            hi: f64(hi),
+            inclusive: range.inclusive,
+            any: false,
+            # `f32` rounds 0.1; `f64` holds it as written.
+            narrow: f64(F(0.1)) != 0.1,
+        }
         if self.spent():
-            return if lo > zero: lo else if hi < zero: hi else: zero
-        steps := F::from_i64(1000000)
-        t := F::from_i64(self.next(if range.inclusive: 1000000 else: 999999)) / steps
-        value := lo * (F::one() - t) + hi * t
-        if value < lo:
-            lo
-        else if value >= hi && !range.inclusive:
-            lo
-        else if value > hi:
-            hi
-        else:
-            value
+            return F(bounds.simplest())
+        F(self.float_node(bounds))
+
+    # Any float of the width, NaN, both infinities and -0.0 included: the
+    # default `f32` and `f64` generators (r-std-testing.arbitrary.float).
+    fn any_float(&mut self, narrow: bool) -> f64:
+        if self.spent():
+            return 0.0
+        self.float_node(FloatRange { lo: 0.0, hi: 0.0, inclusive: true, any: true, narrow: narrow })
 
     ## Draws a `bool`.
     ## See [std-testing.choices.bool](../../spec/std/testing.md#r-std-testing.choices.bool).
     pub fn bool(&mut self) -> bool:
         if self.spent():
             return false
-        self.next(1) == 1
+        self.int_node(1, 0, 0, 1, false) == 1
 
     # One of `items`; earlier items shrink first, and the simplest is the first.
     # An empty list panics (r-std-testing.choices.choose.empty).
@@ -254,7 +471,8 @@ impl Choices:
             panic("Choices.choose: no items to choose from")
         if self.spent():
             return items[0]
-        items[usize(self.next(i64(items.len() - 1)))]
+        top := u64(items.len() - 1)
+        items[usize(self.int_node(top, 0, 0, self.reach(top), false))]
 
     ## Draws at most `max` items, each drawn by `item`.
     ## See [std-testing.choices.list-max-ref](../../spec/std/testing.md#r-std-testing.choices.list-max-ref).
@@ -262,7 +480,7 @@ impl Choices:
         let mut items: List[T] = []
         if self.spent():
             return items
-        let count: usize = usize(self.next(i64(max)))
+        count := self.count(max)
         while items.len() < count:
             items.push(item(self))
         items
@@ -280,7 +498,7 @@ impl Choices:
         let mut entries: Map[K, V] = {}
         if self.spent():
             return entries
-        let count: usize = usize(self.next(i64(max)))
+        count := self.count(max)
         let index: usize = 0
         while index < count:
             drawn := key(self)
@@ -296,7 +514,7 @@ impl Choices:
             return ""
         letters := ["a", "b", "z", " ", "0", "\u{E9}", "\u{3C0}", "\u{1F600}"]
         let mut chosen: List[string] = []
-        let count: usize = usize(self.next(i64(max_chars)))
+        count := self.count(max_chars)
         let index: usize = 0
         while index < count:
             chosen.push(self.choose(letters))
@@ -309,7 +527,7 @@ impl Choices:
     fn extreme(&mut self) -> i64:
         if self.spent():
             return 0
-        self.next_edge(9, 8, 9, 0)
+        i64(self.int_node(9, 0, 8, 9, true))
 
     # A false `ok` discards the case with the discard panic, which the
     # runner reads as a discard before `show`
@@ -331,7 +549,7 @@ impl Choices:
         let mut items: List[T] = []
         if self.spent():
             return items
-        let count: usize = usize(self.next(i64(max)))
+        count := self.count(max)
         while items.len() < count:
             items.push(T::arbitrary(self))
         items
@@ -340,7 +558,7 @@ impl Choices:
         let mut entries: Map[K, V] = {}
         if self.spent():
             return entries
-        let count: usize = usize(self.next(i64(max)))
+        count := self.count(max)
         let index: usize = 0
         while index < count:
             drawn := K::arbitrary(self)
@@ -480,36 +698,15 @@ impl Arbitrary for u64:
             9 => 18446744073709551615
             _ => c.int(0..=1000)
 
-# Any `f64`, NaN, both infinities, -0.0, and subnormals included
-# (r-std-testing.arbitrary.float). The simplest is 0.0.
+# Any `f64` or `f32`, NaN, both infinities, -0.0, and subnormals included
+# (r-std-testing.arbitrary.float), as one float node. The simplest is 0.0.
 impl Arbitrary for f64:
     fn arbitrary(c: &mut Choices) -> f64:
-        let zero: f64 = 0.0
-        match c.int(0..=9):
-            5 => zero / zero
-            6 =>
-                if c.bool(): -1.0 / zero else: 1.0 / zero
-            7 => zero * -1.0
-            8 => f64(c.int(1..=1000000)) * 4.9406564584124654e-324
-            9 => c.float(-1.0..=1.0) * 1.7976931348623157e308
-            _ => c.float(-1000.0..=1000.0)
+        c.any_float(false)
 
 impl Arbitrary for f32:
     fn arbitrary(c: &mut Choices) -> f32:
-        let zero: f32 = 0.0
-        let tiny: f32 = 1.4e-45
-        let huge: f32 = 3.4028235e38
-        let low: f32 = -1000.0
-        let high: f32 = 1000.0
-        let unit: f32 = 1.0
-        match c.int(0..=9):
-            5 => zero / zero
-            6 =>
-                if c.bool(): -unit / zero else: unit / zero
-            7 => zero * -unit
-            8 => f32(c.int(1..=1000)) * tiny
-            9 => c.float(-unit..=unit) * huge
-            _ => c.float(low..=high)
+        f32(c.any_float(true))
 
 impl Arbitrary for bool:
     fn arbitrary(c: &mut Choices) -> bool:
@@ -686,6 +883,7 @@ fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
         random: SeededRandom::new(u64(current.seed)),
         size: current.size,
         replay: current.replay,
+        at: 0,
         draws: 0,
         edge: edge_plan(current.seed, current.size),
     }
@@ -872,3 +1070,66 @@ pub fn commands[M, C](
         history.push(command)
         model = advance(&model, &command)
     history
+
+tests:
+    # One integer node covers every `u64` and `i64` range (r-std-testing.choices.int-range.convert).
+    it("an integer key is its distance from the simplest, the value above first"):
+        let all: u64 = 0xffffffffffffffff
+        # The full `u64` range: the key is the value.
+        for value in [0, 1, 2, 1000, 0x8000000000000000, all - 1, all]:
+            assert_equal(int_key(value, all, 0), value)
+            assert_equal(int_offset(value, all, 0), .Some(value))
+        # The full `i64` range, as offsets from its start: 0, 1, -1, 2, -2, ...
+        let zero: u64 = 0x8000000000000000
+        for pair in [(0, 0), (1, 1), (2, -1), (3, 2), (4, -2)]:
+            offset := u64(pair._1) ^ zero
+            assert_equal(int_key(offset, all, zero), u64(pair._0))
+            assert_equal(int_offset(u64(pair._0), all, zero), .Some(offset))
+        # The largest value, then its negation, then the smallest, last.
+        assert_equal(int_key(all, all, zero), all - 2)
+        assert_equal(int_key(1, all, zero), all - 1)
+        assert_equal(int_key(0, all, zero), all)
+        # Past one side of the simplest, keys go on along the other.
+        assert_equal(int_key(9, 9, 2), 9)
+        assert_equal(int_offset(9, 9, 2), .Some(9))
+        assert_equal(int_offset(10, 9, 2), .None)
+
+    # Hegel's float order (core/float_index.rs): integral values first, then
+    # exponents by distance from 1.0, those of 1.0 and above first.
+    it("float keys order 0.0, integers, fractions, infinity, then NaN, each sign after"):
+        let zero: f64 = 0.0
+        ordered := [
+            0.0,
+            1.0,
+            2.0,
+            3.0,
+            1.5,
+            1.25,
+            1.75,
+            2.5,
+            1.7976931348623157e308,
+            0.5,
+            4.9406564584124654e-324,
+            1.0 / zero,
+            zero / zero,
+        ]
+        let previous: (u64, u64) = float_keys(0.0)
+        for index in 1..ordered.len():
+            next := float_keys(ordered[index])
+            assert(next._0 > previous._0, reason="${ordered[index]} after ${ordered[index - 1]}")
+            previous = next
+        assert_equal(float_keys(-0.0), (0, 1))
+        assert_equal(float_keys(-2.0), (2, 1))
+        for value in [
+            0.0,
+            1.0,
+            0.1,
+            1.5,
+            3.25,
+            1.0e300,
+            4.9406564584124654e-324,
+            2.2250738585072014e-308,
+            1.0 / zero,
+        ]:
+            assert_equal(float_at(float_lex(value)).to_bits(), value.to_bits(), reason="$value")
+        assert(float_at(float_keys(zero / zero)._0).is_nan())

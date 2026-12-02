@@ -497,14 +497,16 @@ const outcome = (run: Run, result: Dynamic): string => {
   return result.status === 0 ? "pass" : "fail";
 };
 
-// `a` is simpler than `b`: shorter, or as long and smaller draw by draw.
+// `a` is simpler than `b`: shorter, or as long and smaller key by key. A
+// key is an unsigned node key that the `i64` exchange carries as its bit
+// pattern.
 const simpler = (left: bigint[], right: bigint[]): boolean => {
   if (left.length !== right.length) {
     return left.length < right.length;
   }
   for (let i = 0; i < left.length; i++) {
     if (left[i] !== right[i]) {
-      return left[i] < right[i];
+      return BigInt.asUintN(64, left[i]!) < BigInt.asUintN(64, right[i]!);
     }
   }
   return false;
@@ -556,19 +558,30 @@ async function zeroDraws(state: Dynamic): Promise<void> {
   }
 }
 
+// Moves each key toward 0 by bisection among the keys of its parity, which
+// keeps an integer key's sign (Hegel's zigzag index), then tries the key
+// just below it once.
 async function reduceDraws(state: Dynamic): Promise<void> {
   for (let i = 0; i < state.best.run.draws.length && state.left > 0; i++) {
     let lo = 0n;
     while (state.left > 0) {
       const draws = state.best.run.draws;
-      if (i >= draws.length || draws[i] <= lo) {
+      const key = i < draws.length ? BigInt.asUintN(64, draws[i]) : 0n;
+      if (key <= lo) {
         break;
       }
-      const mid = lo + (draws[i] - lo) / 2n;
+      let mid = lo + (key - lo) / 2n;
+      mid += (mid ^ key) & 1n;
+      const last = mid >= key;
+      if (last) {
+        mid = key - 1n;
+      }
       const candidate = [...draws];
-      candidate[i] = mid;
+      candidate[i] = BigInt.asIntN(64, mid);
       if (await tryShrink(state, candidate)) {
         state.improved = true;
+      } else if (last) {
+        break;
       } else {
         lo = mid + 1n;
       }

@@ -2227,6 +2227,7 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
     ("regex.hd", include_str!("../../../lib/std/regex.hd")),
     ("remote.hd", include_str!("../../../lib/std/remote.hd")),
     ("hash.hd", include_str!("../../../lib/std/hash.hd")),
+    ("testing.hd", include_str!("../../../lib/std/testing.hd")),
     (
         "encoding/hex.hd",
         include_str!("../../../lib/std/encoding/hex.hd"),
@@ -2382,6 +2383,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "lang/10-modules.md#r-module.remote.codec"
             } else if *path == "hash.hd" {
                 "std/hash.md#r-std-hash.adler32.value"
+            } else if *path == "testing.hd" {
+                "std/testing.md#r-std-testing.choices.node-key"
             } else if *path == "encoding/hex.hd" {
                 "std/encoding.md#r-std-encoding.hex.decode"
             } else if *path == "encoding/base64.hd" {
