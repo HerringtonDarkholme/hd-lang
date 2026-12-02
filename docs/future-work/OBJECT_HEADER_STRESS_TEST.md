@@ -560,9 +560,8 @@ No new code: Case 1's block on a target with 64-bit addresses.
 encodes its narrow klass (`compressedKlass.hpp`): every record must sit
 in one 4 GiB window from a base. V2's glue slot indexes a function table,
 whose bound on a native target is no engine's. V3, V3a, V4 and V4a carry
-the full slot or address. V4's descriptor address becomes 8 bytes, so
-its memory64 header is 24 bytes, or a compressed address with V1a's
-window. Case 14 judges only the target change: V0's 16-bit cap stays on
+the full slot or address. V4's descriptor address becomes 8 bytes and
+takes the spare word's place, so its memory64 header stays 16 bytes. Case 14 judges only the target change: V0's 16-bit cap stays on
 every target (Cases 3 to 5).
 
 **What breaks.** Nothing new fails, but V1 and V1a keep a limit (the
@@ -728,6 +727,10 @@ order it against the candidate index.
    fixed at the cost of a map insert, lookup and removal per escaped
    object, and a map that follows objects across threads (Case 10)?
 
+V3a removes the resizing, not the link-time decision: an allocation
+still learns at link whether to insert into the map, by a helper link
+picks (candidate 1) or a run-time test of its descriptor constant.
+
 ### P6: Where The Size Class Comes From
 
 **Effect.** V0 decodes the class from the descriptor it already loaded
@@ -863,7 +866,7 @@ to compare. P2 needs no measurement: #2549 has the repro.
 
 ## Changes After Review
 
-Five reviews of PR #2548, on 2026-12-01 and 2026-12-02, found these
+Six reviews of PR #2548, on 2026-12-01 and 2026-12-02, found these
 errors. Each was checked against the code before the revision that fixed
 it. Problem IDs below are the current ones.
 
@@ -890,6 +893,7 @@ it. Problem IDs below are the current ones.
 | 4 | Case 2 and Case 9 under V4, V1 "dominated", P12's type pointer, the threaded trailer in P8 | corrected |
 | 4 | inputs stood in for emitted counts; no small-width tests | Measurements Needed now asks for counts and reduced widths |
 | 5 | V4a's load count; V4's class source; Case 14's V0 and V4 on memory64; escaped allocation rates | Case 1, P6, Case 14 and Measurements Needed corrected |
+| 6 | V3a still decides escapes at link; V4's memory64 header fits 16 bytes | P5 and Case 14 corrected |
 
 ## Parse Log
 
