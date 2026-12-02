@@ -279,7 +279,10 @@ export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
     mode: modeBits(st, kind === "Directory"),
     name,
     changed: process.platform === "win32" ? null : timestamp(st.ctimeNs),
-    file_id: { volume: st.dev, index: st.ino },
+    // Node exposes signed OS fields (notably macOS dev_t) as signed BigInts.
+    // Match Rust MetadataExt's u64 casts without losing any identity bits.
+    // Cost: two fixed-width conversions of this same metadata result.
+    file_id: { volume: BigInt.asUintN(64, st.dev), index: BigInt.asUintN(64, st.ino) },
   };
 };
 
