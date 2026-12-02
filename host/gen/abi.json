@@ -38,6 +38,7 @@
       { "name": "rename", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "copy", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
+      { "name": "hard_link", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "set_permissions", "wait": "may", "resource": "path", "params": ["Path", "u32"], "result": "Result[void, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
     ]},
@@ -203,13 +204,14 @@
       { "name": "Batch", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "count", "type": "usize" }] },
       { "name": "Report", "fields": [{ "name": "report", "type": "PropertyReport" }] }
     ] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }, { "name": "file_id", "type": "FileId?" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },
       { "name": "Symlink", "fields": [] }
     ] },
     "File": { "kind": "handle" },
+    "FileId": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "volume", "type": "u64" }, { "name": "index", "type": "u64" }] },
     "FileWriter": { "kind": "handle" },
     "FormError": { "kind": "enum", "module": "lib/std/url_internal.hd", "generics": [], "variants": [
       { "name": "Unsupported", "fields": [{ "name": "field", "type": "string" }] },

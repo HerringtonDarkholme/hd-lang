@@ -132,3 +132,16 @@ pub(crate) fn changed(e: &mut Enc, path: impl AsRef<std::path::Path>) {
     e.leb(1);
     millis.enc(e);
 }
+
+#[cfg(unix)]
+#[path = "../../support/identity.rs"]
+mod identity;
+
+#[cfg(unix)]
+pub(crate) fn file_id(e: &mut Enc, path: impl AsRef<std::path::Path>) {
+    use hd_run_wasmtime::internals::codec::Wire;
+    let value = identity::file_id(path.as_ref())
+        .expect("identity metadata")
+        .map(|(volume, index)| hd_run_wasmtime::internals::abi::FileId { volume, index });
+    value.enc(e);
+}

@@ -98,6 +98,51 @@ fn tree() -> (TempDir, Grants) {
 }
 
 #[test]
+fn hard_link_requires_both_paths_in_the_write_grant() {
+    let (dir, g) = tree();
+    let sandbox = Sandbox::default();
+    for (source, destination, denied) in [
+        ("outside/a.txt", "granted/from-outside", "outside/a.txt"),
+        (
+            "granted/sub/a.txt",
+            "outside/from-inside",
+            "outside/from-inside",
+        ),
+    ] {
+        assert_eq!(
+            call(
+                &sandbox,
+                &g,
+                &dir.0,
+                "hard_link",
+                source,
+                Some(destination.as_bytes())
+            )
+            .done(),
+            error(denied, 2).done()
+        );
+        assert!(!dir.0.join(destination).exists());
+    }
+    assert_eq!(
+        call(
+            &sandbox,
+            &g,
+            &dir.0,
+            "hard_link",
+            "granted/sub/a.txt",
+            Some(b"granted/alias")
+        )
+        .done(),
+        &[0]
+    );
+    fs::write(dir.0.join("granted/alias"), "shared").unwrap();
+    assert_eq!(
+        fs::read_to_string(dir.0.join("granted/sub/a.txt")).unwrap(),
+        "shared"
+    );
+}
+
+#[test]
 fn dot_dot_cannot_leave_a_granted_directory() {
     let (dir, g) = tree();
     let sandbox = Sandbox::default();
@@ -237,6 +282,7 @@ fn a_planted_link_to_outside_is_refused() {
     crate::fs::test_support::mode(&mut link, dir.0.join("granted/near"));
     link.str("near");
     crate::fs::test_support::changed(&mut link, dir.0.join("granted/near"));
+    crate::fs::test_support::file_id(&mut link, dir.0.join("granted/near"));
     assert_eq!(call("lstat", "granted/near", None).done(), link.done());
     assert_eq!(call("remove", "granted/near", None).done(), &[0]);
     assert!(dir.0.join("granted/sub/a.txt").exists());

@@ -108,6 +108,8 @@ hd_sched = { path = "../hd_sched" }
 hd_testkit = { path = "../hd_testkit" }
 
 [target.'cfg(windows)'.dependencies]
+# Optional by-handle identity fields; cap-fs-ext's dev/ino accessors unwrap them.
+cap-primitives = "=4.0.3"
 # `Process.run!` puts each child in a Job object whose termination kills
 # the child and its descendants (`std-process.cancel`), as a process
 # group kill does on Unix (owner decision, #160).

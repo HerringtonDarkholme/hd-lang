@@ -733,3 +733,52 @@ if (entry("test", metadata).modified === null) throw new Error("mtime must remai
     { timeout: 5000, stdio: "pipe" },
   );
 });
+test("file identities distinguish hard links, independent copies and symlinks", (testContext) => {
+  const root = fixture(testContext, { first: "same", independent: "same" });
+  const source = join(root, "first");
+  const alias = join(root, "alias");
+  const other = join(root, "independent");
+  const read = fileOperations["hd:FsRead"];
+  const write = fileOperations["hd:FsWrite"];
+  assert.deepEqual(write.hard_link(source, alias), Ok(undefined));
+  const original = (read.stat(source) as Dynamic).value.file_id;
+  assert.notEqual(original, null);
+  assert.deepEqual((read.stat(alias) as Dynamic).value.file_id, original);
+  assert.notDeepEqual((read.stat(other) as Dynamic).value.file_id, original);
+  assert.deepEqual(write.write_text(alias, "changed"), Ok(undefined));
+  assert.deepEqual(read.read_text(source), Ok("changed"));
+  assert.deepEqual((read.stat(source) as Dynamic).value.file_id, original);
+  const entries = (read.list_dir(root) as Dynamic).value as Dynamic[];
+  assert.equal(
+    entries.filter(
+      (entry) => entry.file_id.volume === original.volume && entry.file_id.index === original.index,
+    ).length,
+    2,
+  );
+  if (process.platform !== "win32") {
+    const symbol = join(root, "symbol");
+    symlinkSync(source, symbol);
+    assert.notDeepEqual((read.lstat(symbol) as Dynamic).value.file_id, original);
+    assert.deepEqual((read.stat(symbol) as Dynamic).value.file_id, original);
+  }
+});
+
+test("hard links require both paths in the write grant", (testContext) => {
+  const root = fixture(testContext, { "granted/first": "inside", "outside/first": "outside" });
+  const api = netHost(testContext, "hd:FsWrite", { grants: { FsWrite: [join(root, "granted")] } });
+  for (const [source, destination, denied] of [
+    ["outside/first", "granted/alias", "outside/first"],
+    ["granted/first", "outside/alias", "outside/alias"],
+  ]) {
+    assert.deepEqual(api.call("hard_link", join(root, source!), join(root, destination!)), {
+      result: Err({ tag: "NotGranted", path: join(root, denied!) }),
+    });
+    assert.equal(existsSync(join(root, destination!)), false);
+  }
+  assert.deepEqual(
+    api.call("hard_link", join(root, "granted/first"), join(root, "granted/alias")),
+    {
+      result: Ok(undefined),
+    },
+  );
+});

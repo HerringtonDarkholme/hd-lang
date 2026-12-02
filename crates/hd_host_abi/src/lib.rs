@@ -332,6 +332,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "hard_link",
+                &[B("Path"), B("Path")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "set_permissions",
                 &[B("Path"), B("u32")],
                 B("Result[void, FsError]"),

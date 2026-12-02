@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+mod identity;
+
 pub mod process_wire;
 
 use std::collections::BTreeMap;
@@ -126,6 +128,13 @@ impl Enc {
     /// The provider-known name, following metadata fields in the Entry wire record.
     pub fn entry_name(self, path: &Path) -> Self {
         self.str(&path.file_name().unwrap_or_default().to_string_lossy())
+    }
+
+    pub fn file_id(self, path: &Path) -> Self {
+        match identity::file_id(path).expect("identity metadata") {
+            Some((volume, index)) => self.leb(1).leb(volume).leb(index),
+            None => self.leb(0),
+        }
     }
 
     pub fn bytes(mut self, value: &[u8]) -> Self {

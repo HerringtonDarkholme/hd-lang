@@ -208,7 +208,7 @@ impl Job {
                 &self.cwd,
                 !matches!(
                     self.method.as_str(),
-                    "lstat" | "read_link" | "remove" | "rename"
+                    "lstat" | "read_link" | "remove" | "rename" | "hard_link"
                 ),
             )),
             Err(err) => Some(failure(
@@ -291,7 +291,7 @@ pub fn start(
     } else {
         None
     };
-    let to = if matches!(method, "rename" | "copy") {
+    let to = if matches!(method, "rename" | "copy" | "hard_link") {
         let abi::Path(to) = Wire::dec(&mut d)?;
         Some(to)
     } else {
@@ -317,7 +317,7 @@ pub fn start(
     // Reject NUL before OS access, after checking the grant.
     for (p, name) in std::iter::once((
         &path,
-        if matches!(method, "rename" | "copy") {
+        if matches!(method, "rename" | "copy" | "hard_link") {
             "source path"
         } else {
             "path"
@@ -335,7 +335,7 @@ pub fn start(
     // link itself; `stat` follows it (std-fs.read.stat).
     let follow = !matches!(
         method,
-        "lstat" | "read_link" | "remove" | "remove_dir_all" | "rename"
+        "lstat" | "read_link" | "remove" | "remove_dir_all" | "rename" | "hard_link"
     );
     let create = method == "create_dir_all";
     let place_of =
@@ -630,6 +630,9 @@ pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
         changed: st.changed.map(|millis| abi::Timestamp { millis }),
         mode: Some(st.mode),
         name,
+        file_id: st
+            .file_id
+            .map(|(volume, index)| abi::FileId { volume, index }),
     }
 }
 

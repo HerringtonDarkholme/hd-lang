@@ -424,6 +424,7 @@ pub struct Entry {
     pub mode: Option<u32>,
     pub name: String,
     pub changed: Option<Timestamp>,
+    pub file_id: Option<FileId>,
 }
 
 impl Wire for Entry {
@@ -435,6 +436,7 @@ impl Wire for Entry {
         self.mode.enc(e);
         self.name.enc(e);
         self.changed.enc(e);
+        self.file_id.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -445,6 +447,7 @@ impl Wire for Entry {
             mode: Wire::dec(d)?,
             name: Wire::dec(d)?,
             changed: Wire::dec(d)?,
+            file_id: Wire::dec(d)?,
         })
     }
 }
@@ -482,6 +485,26 @@ impl Wire for EntryKind {
 
 /// `File`, a host handle: its handle number.
 pub type File = Handle;
+
+/// `FileId` of `lib/std/fs.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileId {
+    pub volume: u64,
+    pub index: u64,
+}
+
+impl Wire for FileId {
+    fn enc(&self, e: &mut Enc) {
+        self.volume.enc(e);
+        self.index.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            volume: Wire::dec(d)?,
+            index: Wire::dec(d)?,
+        })
+    }
+}
 
 /// `FileWriter`, a host handle: its handle number.
 pub type FileWriter = Handle;
@@ -1525,6 +1548,7 @@ pub enum Id {
     FsWriteRename,
     FsWriteCopy,
     FsWriteSymlink,
+    FsWriteHardLink,
     FsWriteSetPermissions,
     FsWriteCreate,
     RandomNextU64,
@@ -1875,6 +1899,15 @@ pub static METHODS: &[HostMethod] = &[
         id: Id::FsWriteSymlink,
         module: "hd:FsWrite",
         name: "symlink",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteHardLink,
+        module: "hd:FsWrite",
+        name: "hard_link",
         wait: Wait::May,
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
