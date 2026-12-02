@@ -33,7 +33,11 @@
 //! hash) twice on the suite's shared store, once on one thread and once
 //! on a pool of eight, the second warm but for its linked module, and
 //! fails the case unless both make the same bytes (`warm`: both on one
-//! thread). CI's four conformance jobs each check one shard.
+//! thread). CI's four modes each check one determinism shard, independently
+//! of the case partitions within a mode.
+//! `HD_CONFORMANCE_SHARD=k/n` selects case indices congruent to k modulo n,
+//! after the ordinary target/tier/phase filters. Empty/unset runs all cases.
+//! It does not change the per-path determinism selection or executor order.
 //! `HD_CONFORMANCE_TIER=lang|std` selects that tier's runtime cases for
 //! timing, without applying the rule.
 //!
@@ -585,6 +589,12 @@ struct Determinism {
     threads: bool,
 }
 
+impl Determinism {
+    fn contains(self, hash: u64) -> bool {
+        hash % self.shards == self.shard
+    }
+}
+
 fn determinism() -> Option<Determinism> {
     static ON: std::sync::OnceLock<Option<Determinism>> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
@@ -628,7 +638,7 @@ thread_local! {
 fn executors() -> Option<[Executor; 2]> {
     let d = determinism()?;
     let hash = CASE_HASH.with(std::cell::Cell::get);
-    if hash % d.shards != d.shard {
+    if !d.contains(hash) {
         return None;
     }
     let one = Executor::Serial(SerialOrder::Priority);
@@ -2849,6 +2859,135 @@ fn local_selection_guard(selected: Option<usize>, total: usize) {
     }
 }
 
+/// Like Google Test's `ShouldRunTestOnShard`: partition the already-selected
+/// manifest order, independently of the path hash used by determinism.
+/// No limit on the number of shards; k/n requires only 0 <= k < n.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CaseShard {
+    index: usize,
+    count: usize,
+}
+
+impl CaseShard {
+    fn parse(value: Option<&str>) -> Result<Option<Self>, String> {
+        let Some(value) = value.filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
+        let parsed = value
+            .split_once('/')
+            .and_then(|(k, n)| Some((k.parse::<usize>().ok()?, n.parse::<usize>().ok()?)));
+        match parsed {
+            Some((index, count)) if index < count => Ok(Some(Self { index, count })),
+            _ => Err("HD_CONFORMANCE_SHARD must be k/n with 0 <= k < n".to_owned()),
+        }
+    }
+
+    fn contains(self, index: usize) -> bool {
+        index % self.count == self.index
+    }
+
+    fn retain(self, cases: &mut Vec<Case>) {
+        // cost: O(selected cases), one in-place retain pass; O(1) extra space.
+        let mut index = 0;
+        cases.retain(|_| {
+            let keep = self.contains(index);
+            index += 1;
+            keep
+        });
+    }
+}
+
+#[test]
+fn case_shard_selection_is_explicit_and_validated() {
+    for value in [None, Some("")] {
+        assert_eq!(CaseShard::parse(value), Ok(None));
+    }
+    assert_eq!(
+        CaseShard::parse(Some("0/1")),
+        Ok(Some(CaseShard { index: 0, count: 1 }))
+    );
+    assert_eq!(
+        CaseShard::parse(Some("2/3")),
+        Ok(Some(CaseShard { index: 2, count: 3 }))
+    );
+    for value in [
+        "0",
+        "0/0",
+        "1/1",
+        "0/2/3",
+        "/2",
+        "-1/2",
+        "a/2",
+        "0/99999999999999999999999999",
+    ] {
+        assert!(CaseShard::parse(Some(value)).is_err(), "{value}");
+    }
+}
+
+#[test]
+fn case_shards_cover_every_selected_case_once_with_determinism_intact() {
+    let all = cases();
+    // Metadata only: none of these programs is compiled or executed here.
+    for selected in [
+        all.clone(),
+        all.into_iter()
+            .filter(|case| case.phase == Phase::Runtime)
+            .collect(),
+    ] {
+        let expected: Vec<_> = selected.iter().map(|case| case.path.as_str()).collect();
+        for count in [1, 2, 3, 7] {
+            let mut coverage = BTreeMap::<&str, usize>::new();
+            let mut deterministic = BTreeMap::<String, usize>::new();
+            for index in 0..count {
+                let shard = CaseShard { index, count };
+                let mut actual = selected.clone();
+                shard.retain(&mut actual);
+                let paths: Vec<_> = actual.iter().map(|case| case.path.as_str()).collect();
+                assert_eq!(
+                    paths,
+                    expected
+                        .iter()
+                        .copied()
+                        .skip(index)
+                        .step_by(count)
+                        .collect::<Vec<_>>()
+                );
+                for (ordinal, path) in expected.iter().enumerate() {
+                    if shard.contains(ordinal) {
+                        *coverage.entry(path).or_default() += 1;
+                    }
+                }
+                // Each existing mode checks hash%4 == mode. Across the case
+                // partitions, each runtime path must still be checked once.
+                for mode in 0..4 {
+                    let determinism = Determinism {
+                        shard: mode,
+                        shards: 4,
+                        threads: true,
+                    };
+                    for case in &actual {
+                        let hash = hd_base::hash128(case.path.as_bytes()).0;
+                        let low = u64::try_from(hash & u128::from(u64::MAX)).unwrap();
+                        if case.phase == Phase::Runtime && determinism.contains(low) {
+                            *deterministic.entry(case.path.clone()).or_default() += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(coverage.len(), expected.len());
+            assert!(coverage.values().all(|count| *count == 1));
+            assert_eq!(
+                deterministic.len(),
+                selected
+                    .iter()
+                    .filter(|case| case.phase == Phase::Runtime)
+                    .count()
+            );
+            assert!(deterministic.values().all(|count| *count == 1));
+        }
+    }
+}
+
 /// `HD_CONFORMANCE_ONLY=a,b`: run only the cases whose path or rule
 /// contains one of the comma-separated parts, print each verdict with the
 /// first diagnostic or unsupported reason, and judge the selected cases.
@@ -3086,6 +3225,18 @@ fn specification_conformance_passes_except_known_failures() {
     if runtime_only {
         cases.retain(|case| case.phase == Phase::Runtime);
     }
+    let shard = CaseShard::parse(selection_env("HD_CONFORMANCE_SHARD").as_deref())
+        .unwrap_or_else(|error| panic!("{error}"));
+    if let Some(shard) = shard {
+        let total = cases.len();
+        shard.retain(&mut cases);
+        println!(
+            "conformance case shard {}/{}: {} of {total} selected cases",
+            shard.index,
+            shard.count,
+            cases.len()
+        );
+    }
     let store = new_store();
     let started = Instant::now();
     let results = {
@@ -3142,18 +3293,19 @@ fn specification_conformance_passes_except_known_failures() {
             },
         })
         .collect();
-    let (summary, errors) = if only.is_some() || selected_tier.is_some() || runtime_only {
-        known_failures::judge_selection("driver", engine, build(), &known, &outcomes)
-    } else {
-        known_failures::judge(
-            "driver",
-            engine,
-            build(),
-            &known,
-            |path| !path.starts_with("cli/"),
-            &outcomes,
-        )
-    };
+    let (summary, errors) =
+        if only.is_some() || selected_tier.is_some() || runtime_only || shard.is_some() {
+            known_failures::judge_selection("driver", engine, build(), &known, &outcomes)
+        } else {
+            known_failures::judge(
+                "driver",
+                engine,
+                build(),
+                &known,
+                |path| !path.starts_with("cli/"),
+                &outcomes,
+            )
+        };
     // Straight to stdout, past the test harness's capture, so a passing run
     // shows the counts too.
     std::io::stdout()

@@ -206,28 +206,21 @@ jobs:
       - name: Doc tests
         run: cargo test --release --all-features --workspace --doc
 
-  # Format, lint, the web build, the specification, the scale check and the
-  # ownership counts share one setup. Each check runs whatever an earlier one
-  # did, so one failure hides no other, and any failure fails the job. The
-  # scale check and the counts run the Build job's tools.
+  # Artifact-independent checks overlap Build. Keep native benchmark-package,
+  # scale and count gates in native-checks below, using Build's exact tools.
   checks:
     name: Checks
-    needs: build
-    if: github.event_name != 'schedule'
+    needs: dedupe
+    if: github.event_name != 'schedule' && needs.dedupe.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # The count steps read main's stored measurement of the merge base.
-    permissions:
-      contents: read
-      actions: read
     env:
       # Keep repository tools on the released compiler, independently of
-      # the main-branch compiler downloaded below for its own gates.
+      # the main-branch compiler used by the native gates.
       HD: hd
-      # Stage0 uses its adjacent released SDK. Main's downloaded compiler
-      # uses target/tools/lib/std beside its own executable.
+      # Stage0 uses its adjacent released SDK.
     steps:
-      # Change quality and the count steps read earlier commits.
+      # Change quality reads earlier commits.
       - name: Check out
         uses: actions/checkout@v5
         with:
@@ -250,9 +243,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Restored before the build is fetched: on a key that matches only by
-      # prefix (a manifest changed), rust-cache cleans target/, which
-      # deleted the fetched target/tools and test list (run 45365652912).
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
         # Only main saves; a branch restores main's entry. Branch copies
@@ -261,15 +251,6 @@ jobs:
         # main's sccache objects: Windows hit 8 of 30 (#2437).
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: Fetch the build
-        uses: actions/download-artifact@v4
-        with:
-          name: release-build
-          path: target
-
-      - name: Unpack the build
-        run: zstd -dc target/ci-build.tar.zst | tar -xf -
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -347,12 +328,6 @@ jobs:
           fi
           bash scripts/hd-tools.sh check-change "$base" HEAD
 
-      # Each check runs under its time budget (scripts/check-budgets.tsv).
-      - name: Check bench packages and expected output
-        if: ${{ !cancelled() }}
-        timeout-minutes: 1
-        run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
-
       - name: Lint and format JS/TS
         if: ${{ !cancelled() }}
         run: |
@@ -417,6 +392,62 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/hd-tools.sh check-budget check:spec -- bash scripts/hd-tools.sh check-spec --skip-std-api
 
+      - name: Test conservative-site comparator
+        if: ${{ !cancelled() }}
+        run: node --test bench/counts/conservative-baseline.test.ts
+
+  # These gates need Build's exact native compiler and count probes. No Rust
+  # cache/build here; download once, then preserve every original gate.
+  native-checks:
+    name: Native gates
+    needs: build
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    env:
+      HD: hd
+    steps:
+      # Native count gates read main's stored measurement of the merge base.
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Set up stage0 hd for repository tools
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.7
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version-file: package.json
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Fetch the build
+        uses: actions/download-artifact@v4
+        with:
+          name: release-build
+          path: target
+
+      - name: Unpack the build
+        run: zstd -dc target/ci-build.tar.zst | tar -xf -
+
+      # Each check runs under its time budget (scripts/check-budgets.tsv).
+      - name: Check bench packages and expected output
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: bash scripts/hd-tools.sh check-budget check:bench-packages -- bash scripts/hd-tools.sh check-bench-packages --hd target/tools/hd
+
       # The generated scale check (#1880, bench/metrics/scripts/scale.ts): its
       # own correct programs, holding every syntax node kind, at n and 4n,
       # judged by the compiler's deterministic work counters.
@@ -445,10 +476,6 @@ jobs:
           cat planted.log
           test "$status" -eq 1
           grep -q "FAIL scale: fn-items check: .*hashes" planted.log
-
-      - name: Test conservative-site comparator
-        if: ${{ !cancelled() }}
-        run: node --test bench/counts/conservative-baseline.test.ts
 
       # Each count is compared with main's measurement of the merge base,
       # stored by main's runs as the `ownership-costs` artifact; nothing is
@@ -543,18 +570,13 @@ jobs:
             target/conservative-sites/reports/*.tsv
           if-no-files-found: ignore
 
-      # The Build job's binaries are not this job's to cache.
-      - name: Keep the build out of the Rust cache
-        if: always()
-        run: rm -rf target/release target/tools
-
   # CI tests in release for speed (owner, 2026-10-11: dev took 26 min,
   # release 6). Local gates stay in the dev profile, where debug
   # assertions and overflow checks are on.
   #
-  # Two jobs run the Build job's test binaries side by side: the CLI's and
-  # the wasmtime host's, and every other crate's. The host's binaries ran
-  # with the others (424 s against the CLI's 162 s, run 45198757197).
+  # Keep CLI/host isolated; balance the measured driver all/conformance
+  # binaries against the workspace remainder (including driver stages).
+  # The inverted remainder also covers future workspace test targets.
   # Conformance's suite runs in its own jobs below.
   test:
     name: Rust tests (${{ matrix.shard }})
@@ -568,8 +590,13 @@ jobs:
         include:
           - shard: cli and host
             invert: ""
-          - shard: workspace
+            pattern: "^crates/(hd_command|hd_run_wasmtime)/"
+          - shard: driver workloads
+            invert: ""
+            pattern: "^crates/hd_driver/(all|conformance)$"
+          - shard: workspace remainder
             invert: "-v"
+            pattern: "^crates/(hd_command|hd_run_wasmtime)/|^crates/hd_driver/(all|conformance)$"
     steps:
       - name: Check out
         uses: actions/checkout@v5
@@ -607,7 +634,7 @@ jobs:
       - name: Test
         env:
           HD: hd
-        run: scripts/ci-tests.sh ${{ matrix.invert }} '^crates/(hd_command|hd_run_wasmtime)/' --skip specification_conformance_passes_except_known_failures
+        run: scripts/ci-tests.sh ${{ matrix.invert }} '${{ matrix.pattern }}' --skip specification_conformance_passes_except_known_failures
 
       - name: Keep CLI resource diagnostics
         if: always() && matrix.shard == 'cli and host'
@@ -835,7 +862,7 @@ jobs:
   # Split from the tests so the longest suite overlaps with the rest. Each
   # mode runs the Build job's conformance binary.
   conformance:
-    name: Driver conformance (${{ matrix.mode }})
+    name: Driver conformance (${{ matrix.mode }}, ${{ matrix.partition }})
     needs: build
     env:
       HD_VERIFY: "1"
@@ -845,8 +872,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four runs, no repeats (2026-11-23):
-        # - Each job also builds a quarter of the runtime cases twice, on one
+        # Four modes, each partitioned by case index with no repeats:
+        # - Each mode still builds a quarter of the runtime cases twice, on one
         #   thread and on eight, cold and warm on the shared store, and needs
         #   the same bytes (HD_CONFORMANCE_DETERMINISM, #2479, #2485).
         # - Parse and type cases (4,533 of 8,875) only check, so their verdict
@@ -854,6 +881,8 @@ jobs:
         #   others run the runtime cases (HD_CONFORMANCE_PHASE=runtime).
         # - `node and wasmtime` runs every case on Node too, so there is no
         #   separate Node-only run.
+        partition: ["0/2", "1/2"]
+        mode: [node and wasmtime, checked, optimized, checked optimized]
         include:
           # Every engine: each runs a build tuned for its own target and the
           # outputs are compared (crates/hd_opt/DESIGN.md (optimization
@@ -917,6 +946,7 @@ jobs:
       # once, in the Rust tests job.
       - name: Conformance
         env:
+          HD_CONFORMANCE_SHARD: ${{ matrix.partition }}
           HD_CONFORMANCE_ENGINE: ${{ matrix.engine }}
           HD_CONFORMANCE_PIPELINE: ${{ matrix.pipeline }}
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}
@@ -931,7 +961,7 @@ jobs:
       # forwarding, lane 281), and one that lets such a read keep the buffer
       # turns a move into a copy (lane 282).
       - name: Room audit and std runtime modules (optimized)
-        if: ${{ !cancelled() && matrix.pipeline == 'optimized' }}
+        if: ${{ !cancelled() && matrix.pipeline == 'optimized' && matrix.partition == '0/2' }}
         env:
           HD_CONFORMANCE_PIPELINE: optimized
           HD_CONFORMANCE_CHECKED: ${{ matrix.checked }}
@@ -940,7 +970,7 @@ jobs:
       # Runs std's runtime modules with the checked runtime's asserts too; the
       # Rust tests job runs them plain.
       - name: Std runtime modules (checked)
-        if: ${{ !cancelled() && matrix.mode == 'checked' }}
+        if: ${{ !cancelled() && matrix.mode == 'checked' && matrix.partition == '0/2' }}
         env:
           HD_CONFORMANCE_CHECKED: "1"
         run: scripts/ci-tests.sh '^crates/hd_driver/conformance$' --exact std_runtime_modules_pass_their_hd_tests_on_the_linear_backend
