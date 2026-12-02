@@ -168,6 +168,19 @@ impl Em<'_, '_, '_> {
             self.f.call(shim);
             return Ok(());
         }
+        // A nested enum may remain a lazy borrow of its place, with only
+        // its discriminant in a local. Its explicit shim count still acts
+        // on the payload where it lies, like rustc's drop_in_place.
+        // Cost: constant map probes; count_portion reads only counted leaves.
+        let memory = self
+            .lazy
+            .get(&value)
+            .map(|place| (place.at, place.off))
+            .or_else(|| self.mem_vals.get(&value).copied());
+        if let Some((at, off)) = memory {
+            let leaves = crate::layout::mem(self.pool(), self.env(), t)?.leaves;
+            return self.count_portion(Lies::Mem(at, off, &leaves), t, retain, portion);
+        }
         let Some(ls) = self.vals.get(&value).cloned() else {
             return Ok(());
         };
