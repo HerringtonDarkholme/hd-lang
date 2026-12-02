@@ -1,0 +1,244 @@
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_compare.trim
+use std.text.StringBuilder
+
+# The reference uses Number(), Math.round() and toFixed(1). Keep their
+# rounding separate from hd's ties-away / ties-even operations.
+# https://tc39.es/ecma262/multipage/numbers-and-dates.html#sec-math.round
+pub fn number(text: string?) -> f64:
+    let .Some(raw) = text else:
+        return 0.0 / 0.0
+    value := trim(raw)
+    if value.is_empty():
+        return 0.0
+    if value == "Infinity" || value == "+Infinity":
+        return 1.0 / 0.0
+    if value == "-Infinity":
+        return -1.0 / 0.0
+    if value.len() >= 2 && value[0] == 48u8:
+        width := match value[1]:
+            120 => 4
+            88 => 4
+            111 => 3
+            79 => 3
+            98 => 1
+            66 => 1
+            _ => 0
+        if width != 0:
+            return radix_number(value.slice(2, value.len()), width)
+    start := if value.starts_with("+") || value.starts_with("-"): 1 else: 0
+    if start < value.len() && (value[start] == 73u8 || value[start] == 105u8):
+        return 0.0 / 0.0
+    value.parse::[f64]().unwrap_or(0.0 / 0.0)
+
+# Read a power-of-two radix once, retaining binary64's 53 significant bits
+# and the guard/sticky rounding bits. No arbitrary-sized integer is needed.
+fn radix_number(text: string, width: usize) -> f64:
+    if text.is_empty():
+        return 0.0 / 0.0
+    let mantissa: u64 = 0
+    let bits = 0
+    let guard = false
+    let sticky = false
+    for byte in text.bytes():
+        digit := if byte >= 48u8 && byte <= 57u8:
+            usize(byte - 48u8)
+        else if byte >= 65u8 && byte <= 70u8:
+            usize(byte - 65u8) + 10
+        else if byte >= 97u8 && byte <= 102u8:
+            usize(byte - 97u8) + 10
+        else:
+            16
+        if digit >= (1usize << width):
+            return 0.0 / 0.0
+        for shift in 0..width:
+            bit := (digit >> (width - shift - 1)) & 1
+            if bits == 0 && bit == 0:
+                continue
+            if bits < 53:
+                mantissa = (mantissa << 1) | u64(bit)
+            else if bits == 53:
+                guard = bit == 1
+            else:
+                sticky = sticky || bit == 1
+            bits += 1
+    if bits <= 53:
+        return f64(mantissa)
+    if guard && (sticky || mantissa % 2 == 1):
+        mantissa += 1
+    f64(mantissa) * 2.0 ** f64(bits - 53)
+
+fn rounded(value: f64) -> f64:
+    if !value.is_finite() || value == 0.0:
+        return value
+    low := value.floor()
+    if value - low < 0.5: low else: low + 1.0
+
+fn fixed(value: f64, places: usize) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    if value == 0.0:
+        return 0.0.to_fixed(places)
+    magnitude := value.abs()
+    if magnitude >= 1e21:
+        return number_label(value)
+    # toFixed chooses the greater magnitude at an exact decimal halfway.
+    # Test the exact binary rational, not the rounded product value * 10.
+    # A binary64 significand times 10 or 1000 fits in 64 bits.
+    bits := magnitude.to_bits()
+    exponent := i32((bits >> 52) & 0x7ff)
+    mantissa := (bits & 0xfffffffffffff) | (if exponent == 0: 0 else: 0x10000000000000)
+    shift := if exponent == 0: 1074 else: 1075 - exponent
+    if shift > 0 && shift < 64:
+        numerator := mantissa * (if places == 1: 10 else: 1000)
+        mask := (1u64 << u32(shift)) - 1
+        if (numerator & mask) == (1u64 << u32(shift - 1)):
+            adjusted := f64::from_bits(bits + 1)
+            return (if value < 0.0: -adjusted else: adjusted).to_fixed(places)
+    value.to_fixed(places)
+
+fn grouped(value: f64) -> string:
+    if value.is_nan():
+        return "NaN"
+    if !value.is_finite():
+        return (if value < 0.0: "-∞" else: "∞")
+    # The producer emits integral byte counts; rates passed here are rounded.
+    # Retain Intl's three-place display ceiling when rendering the fields.
+    text := fixed(value.abs(), 3)
+    let (whole, fraction) = text.split_once(".").unwrap_or((text, ""))
+    out := StringBuilder::new()
+    if value < 0.0 || (value.to_bits() >> 63) != 0:
+        out.push("-")
+    for i in 0..whole.len():
+        if i > 0 && (whole.len() - i) % 3 == 0:
+            out.push(",")
+        out.push(whole.slice(i, i + 1))
+    let end = fraction.len()
+    while end > 0 && fraction[end - 1] == 48u8:
+        end -= 1
+    tail := fraction.slice(0, end)
+    if !tail.is_empty():
+        out.push(".$tail")
+    out.build()
+
+fn median(values: &mut List[f64]) -> f64:
+    values.sort_by(fn(left, right): left.partial_cmp(right).unwrap_or(.Equal))
+    mid := values.len() / 2
+    if values.len() % 2 == 1: values[mid] else: (values[mid - 1] + values[mid]) / 2.0
+
+struct Cell:
+    key: string
+    base: List[f64] = []
+    next: List[f64] = []
+
+pub struct Samples:
+    cells: List[Cell] = []
+    indices: Map[string, usize] = {}
+
+impl Samples:
+    pub fn new() -> Samples:
+        Samples {}
+
+    pub fn add(&mut self, text: string, next: bool) -> void:
+        # cost: one pass over TSV bytes, one map lookup and append per row.
+        # Mutate each cell in place: no growing sample-list snapshots.
+        for line in trim(text).split("\n"):
+            fields := [for field in line.split("\t") => field]
+            key := [for i in 0..4 => fields.get(i).unwrap_or("")].join("\t")
+            index := match self.indices.get(key):
+                .Some(index) => index
+                .None =>
+                    index := self.cells.len()
+                    self.indices[key] = index
+                    self.cells.push(Cell { key })
+                    index
+            ns := number(fields.get(4))
+            if next:
+                self.cells[index].next.push(ns)
+            else:
+                self.cells[index].base.push(ns)
+
+    pub fn report(
+        &mut self,
+        base_sizes: (u64, u64),
+        next_sizes: (u64, u64),
+    ) -> Result[string, ToolError]:
+        out := StringBuilder::new()
+        out.push("| Shape | Order | Bytes | main µs (MB/s) | branch µs (MB/s) | change |\n")
+        out.push("| --- | --- | ---: | ---: | ---: | ---: |\n")
+        # cost: O(sum(samples_per_cell * log(samples_per_cell)) + output bytes),
+        # matching the TS runner's per-cell median sort, with O(samples) space.
+        for cell in &mut self.cells:
+            if cell.base.is_empty() || cell.next.is_empty():
+                return .Err(.Host("missing variant samples for ${cell.key}"))
+            fields := [for field in cell.key.split("\t") => field]
+            bytes := number(fields.get(3))
+            before := median(&mut cell.base)
+            after := median(&mut cell.next)
+            change := rounded((after - before) / before * 100.0)
+            sign := if change > 0.0: "+" else: ""
+            out.push(
+                "| ${fields[0]} | ${fields[1]} | ${grouped(bytes)} | ${micros(before)} (${rate(bytes, before)}) | ${micros(after)} (${rate(bytes, after)}) | $sign${number_label(change)}% |\n",
+            )
+        out.push("\n| Wasm size (release) | main | branch | change |\n")
+        out.push("| --- | ---: | ---: | ---: |\n")
+        out.push(size_row("decode program", base_sizes._0, next_sizes._0))
+        out.push(size_row("20 derived types", base_sizes._1, next_sizes._1))
+        .Ok(out.build())
+
+fn micros(ns: f64) -> string:
+    if ns >= 100000.0: grouped(rounded(ns / 1000.0)) else: fixed(ns / 1000.0, 1)
+
+fn rate(bytes: f64, ns: f64) -> string:
+    number_label(rounded(bytes / ns * 1000.0))
+
+fn size_row(label: string, before: u64, after: u64) -> string:
+    sign := if after >= before: "+" else: ""
+    percent := fixed((f64(after) - f64(before)) / f64(before) * 100.0, 1)
+    "| $label | ${grouped(f64(before))} | ${grouped(f64(after))} | $sign$percent% |\n"
+
+tests:
+    it("json decode report: Number accepts whitespace, infinity and power-of-two radices"):
+        for (text, expected) in [
+            ("", 0.0),
+            ("\u{feff}2.5 ", 2.5),
+            ("0x10", 16.0),
+            ("0b101", 5.0),
+            ("0o17", 15.0),
+            ("Infinity", 1.0 / 0.0),
+            ("0x20000000000001", 9007199254740992.0),
+        ]:
+            assert_equal(number(.Some(text)), expected)
+        assert(number(.None).is_nan())
+        assert(number(.Some("0b2")).is_nan())
+        assert(number(.Some("inf")).is_nan())
+        assert(number(.Some("-infinity")).is_nan())
+
+    it("json decode report: JavaScript decimal ties and signed changes"):
+        for (value, expected) in [
+            (0.25, "0.3"),
+            (-0.25, "-0.3"),
+            (0.15, "0.1"),
+            (2.55, "2.5"),
+            (0.0, "0.0"),
+        ]:
+            assert_equal(fixed(value, 1), expected)
+        assert_equal(rounded(-2.5), -2.0)
+        assert_equal(rounded(2.5), 3.0)
+        assert_equal(grouped(1234567.0), "1,234,567")
+
+    it("json decode report: preserves first appearance and sorts all batches for medians"):
+        let mut samples = Samples::new()
+        samples.add("b\ty\t2\t1000\t500\na\tx\t1\t2000\t300\nb\ty\t2\t1000\t100\n", false)
+        samples.add("a\tx\t1\t2000\t600\nb\ty\t2\t1000\t250\n", true)
+        text := samples.report((1000, 2000), (1010, 1900)).expect("report")
+        assert(text.contains("| b | y | 1,000 | 0.3 (3333) | 0.3 (4000) | -17% |"))
+        assert(text.find("| b |").expect("b") < text.find("| a |").expect("a"))
+        assert(text.contains("| decode program | 1,000 | 1,010 | +1.0% |"))
+        assert(text.contains("| 20 derived types | 2,000 | 1,900 | -5.0% |"))
+
+    it("json decode report: a missing variant fails instead of fabricating a comparison"):
+        let mut samples = Samples::new()
+        samples.add("a\tx\t1\t1000\t100", false)
+        assert(samples.report((0, 0), (0, 0)).is_err())

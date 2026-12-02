@@ -1,0 +1,35 @@
+use pkg.doc_files.{ToolError, invocation_directory, repository_root}
+use pkg.json_decode.number
+use pkg.json_decode_files.compare
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, FsWrite}
+use std.process.{ExitCode, Process}
+use std.host.Env
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + FsWrite + Process + Clock + Env:
+    arguments := args()
+    if arguments.get(0).unwrap_or("").is_empty() || arguments.get(1).unwrap_or("").is_empty():
+        eprintln("usage: bash scripts/hd-tools.sh json-decode BASE_HD NEW_HD [ROUNDS]")
+        return ExitCode(2)
+    result := execute!(arguments)
+    match result:
+        .Ok(report) =>
+            print(report)
+            ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
+
+fn execute!(
+    arguments: List[string],
+) -> Result[string, ToolError] $ FsRead + FsWrite + Process + Clock + Env:
+    root := repository_root!()?
+    compare!(
+        root,
+        arguments[0],
+        arguments[1],
+        number(.Some(arguments.get(2).unwrap_or("2"))),
+        invocation_directory(),
+    )

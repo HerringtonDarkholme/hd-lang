@@ -1,0 +1,131 @@
+use pkg.doc_files.ToolError
+use pkg.json_decode.Samples
+use std.fs.{FsRead, FsWrite, copy, stat, temp_dir}
+use std.path.Path
+use std.process.{Command, Process, ProcessError, ProcessOutput}
+use std.task.{TimedOut, apply, timeout}
+use std.time.{Clock, Duration}
+
+@error
+enum InvocationError:
+    @error("$error")
+    Process(
+        @from
+        error: ProcessError,
+    )
+    @error("$error")
+    Deadline(
+        @from
+        error: TimedOut,
+    )
+
+pub struct Built:
+    pub main: Path
+    pub sizes: (u64, u64)
+
+fn invoke!(
+    command: *mut Command,
+    seconds: i64,
+    capture: bool,
+) -> Result[string, ToolError] $ Process + Clock:
+    let result: Result[ProcessOutput, InvocationError] = apply!(timeout(
+        Duration::seconds(seconds),
+        cleanup=1s,
+    ), fn!() -> Result[ProcessOutput, InvocationError] $ Process:
+        if capture: .Ok(command.run!()?) else: .Ok(ProcessOutput { status: command.status!()? })
+    )
+    output := result.map_err(fn(error): ToolError.Host("$error"))?
+    output.ok().map_err(fn(error): ToolError.Host("$error")).map(fn(value): value.stdout)
+
+pub fn build!(
+    source: Path,
+    directory: Path,
+    compiler: string,
+) -> Result[Built, ToolError] $ FsRead + FsWrite + Process + Clock:
+    for file in ["hd.toml", "main.hd", "types20.hd"]:
+        copy!(source.join(file), directory.join(file)).map_err(fn(error): ToolError.Host("$error"))?
+    for file in ["main.hd", "types20.hd"]:
+        _ := invoke!(
+            Command::new(compiler).args(["build", "--release", file]).current_dir(directory),
+            300,
+            false,
+        )?
+    main := directory.join("build/release/files/main.wasm")
+    types := directory.join("build/release/files/types20.wasm")
+    main_size := stat!(main)
+        .map_err(fn(error): ToolError.Host("$error"))?
+        .ok_or(ToolError.Host("missing $main"))?
+        .size
+    types_size := stat!(types)
+        .map_err(fn(error): ToolError.Host("$error"))?
+        .ok_or(ToolError.Host("missing $types"))?
+        .size
+    .Ok(Built { main, sizes: (main_size, types_size) })
+
+pub fn compare!(
+    root: Path,
+    base: string,
+    next: string,
+    rounds: f64,
+    directory: Path,
+) -> Result[string, ToolError] $ FsRead + FsWrite + Process + Clock:
+    using! old_dir = temp_dir!("json-decode-base-").map_err(fn(error): ToolError.Host("$error"))?
+    using! new_dir = temp_dir!("json-decode-new-").map_err(fn(error): ToolError.Host("$error"))?
+    source := root.join("bench/json-decode")
+    old := build!(source, old_dir.path, base)?
+    now := build!(source, new_dir.path, next)?
+    let mut samples = Samples::new()
+    let round = 0.0
+    while round < rounds:
+        for (built, is_next) in [(old, false), (now, true)]:
+            command := Command::new("node")
+                .args([string(root.join("host/run.ts")), string(built.main)])
+                .current_dir(directory)
+            samples.add(invoke!(command, 600, true)?, is_next)
+        round += 1.0
+    samples.report(old.sizes, now.sizes)
+
+tests:
+    use std.fs.{MemoryFs, create_dir_all, read_text, write_text, write_bytes}
+    use std.process.ScriptedProcess
+    use std.time.{ManualClock, Timestamp}
+
+    it("json decode process: copies each package and invokes two inherited release builds"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        process.reply_status("compiler", .Ok(0))
+        process.reply_status("compiler", .Ok(0))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/source")).is_ok())
+            assert(create_dir_all!(Path("/work/build/release/files")).is_ok())
+            for file in ["hd.toml", "main.hd", "types20.hd"]:
+                assert(write_text!(Path("/source").join(file), "source: $file").is_ok())
+            assert(write_bytes!(Path("/work/build/release/files/main.wasm"), [1u8, 2, 3]).is_ok())
+            assert(write_bytes!(Path("/work/build/release/files/types20.wasm"), [4u8, 5]).is_ok())
+            built := build!(Path("/source"), Path("/work"), "compiler").expect("build")
+            assert_equal(built.sizes, (3u64, 2u64))
+            for file in ["hd.toml", "main.hd", "types20.hd"]:
+                assert_equal(read_text!(Path("/work").join(file)).expect("copy"), "source: $file")
+        commands := process.received_status()
+        assert_equal(commands.len(), 2)
+        for (i, file) in ["main.hd", "types20.hd"].enumerate():
+            assert_equal(commands[i].args, ["build", "--release", file])
+            assert_equal(commands[i].current_dir, .Some(Path("/work")))
+        assert(process.received().is_empty())
+
+    it("json decode process: build failure stops before running and removes the temporary package"):
+        fs := MemoryFs::new()
+        process := ScriptedProcess::new()
+        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
+        process.reply_status("base", .Ok(7))
+        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
+            assert(create_dir_all!(Path("/repo/bench/json-decode")).is_ok())
+            for file in ["hd.toml", "main.hd", "types20.hd"]:
+                assert(write_text!(Path("/repo/bench/json-decode").join(file), file).is_ok())
+            assert(compare!(Path("/repo"), "base", "new", 2.0, Path("/caller")).is_err())
+            commands := process.received_status()
+            assert_equal(commands.len(), 1)
+            directory := commands[0].current_dir.expect("temporary package")
+            assert(stat!(directory).expect("stat").is_none())
+        assert(process.received().is_empty())
