@@ -312,7 +312,7 @@ fn min(a: usize, b: usize) -> usize:
 
 # A shrink session (`std-testing.prop.generate-and-shrink`), Hegel's
 # shrinker (shrinker/mod.rs) over the best failure's keys: its passes,
-# stepped in rounds while a round improves and attempts are left. The
+# run by its scheduler while attempts are left. The
 # engine answers between attempts, so each pass is a resumable state
 # machine: `w` holds its loop state, and each call of its step gets the
 # verdict on the candidate it proposed last and proposes the next, or ends
@@ -357,11 +357,31 @@ struct Shrinker:
     candidate: List[i64]
     # The run of the last candidate judged, which some passes read.
     seen: Run?
-    # The passes in their order, the one stepping, the improvements when the
-    # round began, and the stepping pass's state.
+    # Hegel's stall guard (shrinker/mod.rs:262-285), on the engine's own
+    # count of candidates judged (runs and cache hits, not confirmations):
+    # the count, its value at the last improvement, and the limit between
+    # the two past which candidates are judged without a run.
+    calls: usize
+    quiet: usize
+    stall: usize
+    # The scheduler: the passes in their order, the one stepping, each
+    # stepped pass's rank this round, whether the round improved, its first
+    # call, the most calls a failing step took, whether `remove_discarded`
+    # may still help and is stepping before the pass, the keys and
+    # improvements when the pass began and when its step began, and the
+    # stepping pass's state.
     order: List[usize]
     slot: usize
-    began: usize
+    ranks: List[i64]
+    any: bool
+    first: usize
+    slowest: usize
+    discards: bool
+    pre: bool
+    before: usize
+    epoch: usize
+    step_epoch: usize
+    step_calls: usize
     w: Walk
 
 let mut shrinker: *mut Shrinker? = .None
@@ -448,6 +468,8 @@ fn propose(s: *mut Shrinker) -> bool:
 fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     s.left = s.left - 1
     s.attempts = s.attempts + 1
+    if !s.confirming:
+        s.calls = s.calls + 1
     stopped := r.request.is_none() || r.origin.category == .Some("time-limit")
     if !stopped:
         note(&mut s.asked, digest(s.candidate), r)
@@ -473,6 +495,10 @@ fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     if accepted:
         s.round = true
         s.improvements = s.improvements + 1
+        # An improvement after a long search widens the stall limit.
+        if 2 * (s.calls - s.quiet) > s.stall:
+            s.stall = 2 * (s.calls - s.quiet)
+        s.quiet = s.calls
     .Some(accepted)
 
 # Stage 2's three passes, as one pass step: moves past the candidate just
@@ -504,15 +530,17 @@ fn moved(s: *mut Shrinker, accepted: bool) -> void:
 # on the last candidate.
 fn next_candidate(s: *mut Shrinker, verdict: bool) -> bool:
     let mut ok = verdict
-    while s.left > 0:
+    while s.left > 0 && s.improvements < 500:
         match schedule(s, ok):
             .Some(c) => s.candidate = c
             .None => return false
         s.seen = .None
         ok = s.candidate == s.best.draws
-        if !ok && below(s.candidate, s.best.draws):
+        stalled := s.improvements > 0 && s.calls - s.quiet >= s.stall
+        if !ok && !stalled && below(s.candidate, s.best.draws):
             match cached(s):
                 .Some(r) =>
+                    s.calls = s.calls + 1
                     s.hits = s.hits + 1
                     s.seen = .Some(r)
                 .None => return true
@@ -523,8 +551,13 @@ fn next_candidate(s: *mut Shrinker, verdict: bool) -> bool:
 fn below(c: List[i64], best: List[i64]) -> bool:
     !simpler(best, if c.len() > best.len(): c.slice(0, best.len()) else: c)
 
-# The passes in Hegel's order, each stepped to its end, in rounds while a
-# round improves.
+# Hegel's scheduler (scheduling.rs:126-200). A round steps each pass in
+# order, again while its steps improve; a deterministic pass stops after
+# one step that does not. Before each pass, `remove_discarded` steps while
+# it can help. The round's end ranks the passes, stably: those that deleted
+# keys, then those that improved, then the rest; a round with no
+# improvement ends the session. No pass ported yet is stochastic, so Hegel's
+# six failed steps for one (`mutate_and_shrink`) wait for it.
 fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
     let mut ok = verdict
     while true:
@@ -533,18 +566,56 @@ fn schedule(s: *mut Shrinker, verdict: bool) -> List[i64]?:
         s.w.alt = []
         if other.len() > 0 && !ok:
             return .Some(other)
-        match pass_step(s, s.order[s.slot], ok):
+        match pass_step(s, if s.pre: 0 else: s.order[s.slot], ok):
             .Some(c) => return .Some(c)
             .None => pass
         ok = false
-        s.w = walk()
-        s.slot = s.slot + 1
-        if s.slot == s.order.len():
-            if s.improvements == s.began:
-                return .None
-            s.began = s.improvements
-            s.slot = 0
+        if s.pre:
+            s.discards = s.w.phase == 1
+            s.pre = false
+            s.before = s.best.draws.len()
+            s.epoch = s.improvements
+        else if s.improvements > s.step_epoch:
+            s.any = true
+        else:
+            if s.calls - s.step_calls > s.slowest:
+                s.slowest = s.calls - s.step_calls
+            rank := if s.best.draws.len() < s.before: -1 else if s.improvements > s.epoch: 0 else: 1
+            s.ranks.push(rank)
+            s.slot = s.slot + 1
+            if s.slot == s.order.len():
+                if !s.any:
+                    return .None
+                let mut order: List[usize] = []
+                for r in [-1, 0, 1]:
+                    for x in 0..s.ranks.len():
+                        if s.ranks[x] == r:
+                            order.push(s.order[x])
+                s.order = order
+                s.ranks = []
+                s.any = false
+                s.slot = 0
+                s.quiet = s.calls
+                s.first = s.calls
+                s.slowest = 1
+            s.w = walk()
+            if s.discards:
+                s.pre = true
+                continue
+            s.before = s.best.draws.len()
+            s.epoch = s.improvements
+        stepping(s)
     .None
+
+# Starts a pass's step: the stall limit grows to twice the most calls a
+# failing step took, plus the round's calls so far.
+fn stepping(s: *mut Shrinker) -> void:
+    limit := 2 * s.slowest + (s.calls - s.first)
+    if limit > s.stall:
+        s.stall = limit
+    s.step_epoch = s.improvements
+    s.step_calls = s.calls
+    s.w = walk()
 
 # One step of pass `id`, numbered as Hegel lists its passes
 # (shrinker/mod.rs:700); 12 is stage 2's three.
@@ -1809,9 +1880,21 @@ fn begin(p: *mut Prop, at: usize) -> EngineStep:
             round: false,
             candidate: [],
             seen: .None,
+            calls: 0,
+            quiet: 0,
+            stall: 500,
             order: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
             slot: 0,
-            began: 0,
+            ranks: [],
+            any: false,
+            first: 0,
+            slowest: 1,
+            discards: true,
+            pre: true,
+            before: 0,
+            epoch: 0,
+            step_epoch: 0,
+            step_calls: 0,
             w: walk(),
         },
     )
@@ -2206,6 +2289,51 @@ tests:
         let s = session([3, 1, 2])
         assert_equal(sort_values(s, false), .Some([1, 2, 3]))
         assert_equal(sort_values(s, false), .Some([1, 3, 2]))
+
+    # Hegel's scheduler (scheduling.rs:126): a deterministic pass is
+    # stepped again only while its steps improve.
+    it("steps a pass again only while its steps improve"):
+        let s = session([9, 9])
+        s.pre = false
+        s.slot = 7
+        stepping(s)
+        assert_equal(s.order[7], 7)
+        assert_equal(schedule(s, false), .Some([0, 0]))
+        assert_equal(schedule(s, false), .Some([0, 9]))
+        assert_equal(schedule(s, false), .Some([9, 0]))
+        # The step ends having improved: the pass steps again.
+        s.improvements = s.improvements + 1
+        assert_equal(schedule(s, false), .Some([0, 0]))
+        assert_equal(s.slot, 7)
+        # A step that does not improve hands over to the next pass.
+        _ := schedule(s, false)
+        _ := schedule(s, false)
+        _ := schedule(s, false)
+        assert_equal(s.slot, 8)
+
+    # The stall limit grows to twice the slowest failing step plus the
+    # round's calls; past it, candidates are judged without a run.
+    it("grows the stall limit with the slowest failing step, and stops at it"):
+        let s = session([9, 9])
+        s.slowest = 300
+        s.calls = 100
+        stepping(s)
+        assert_equal(s.stall, 700)
+        s.slowest = 1
+        stepping(s)
+        assert_equal(s.stall, 700)
+        # 100 calls since the last improvement, none this round: past the
+        # limit of 2, every candidate is judged without a run.
+        s.improvements = 1
+        s.quiet = 0
+        s.first = s.calls
+        s.stall = 0
+        s.any = false
+        stepping(s)
+        assert_equal(s.stall, 2)
+        attempts := s.attempts
+        assert(!next_candidate(s, false))
+        assert_equal(s.attempts, attempts)
 
     # r-std-testing.prop.validate: a final improvement that does not fail
     # again walks back to the failure shrinking started from.
