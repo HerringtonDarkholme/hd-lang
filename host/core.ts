@@ -846,15 +846,8 @@ function argsProvider({
   return { program: () => program, list: () => args };
 }
 
-// The `length` bytes of the guest heap at `address`, or null past its end
-// or when the module exports no heap.
-export const heapBytes = (st: Dynamic, address: number, length: number): Uint8Array | null => {
-  const heap: WebAssembly.Memory | null = st.heap;
-  if (!heap || address + length > heap.buffer.byteLength) {
-    return null;
-  }
-  return new Uint8Array(heap.buffer, address, length).slice();
-};
+// The guest heap's bytes, or null when the module exports no heap.
+export const heapBuffer = (st: Dynamic): ArrayBufferLike | null => st.heap?.buffer ?? null;
 
 // `hd:PropertyRunner`: property cases ask the test runner what to draw.
 function propertyRunnerProvider({
@@ -875,8 +868,7 @@ function propertyRunnerProvider({
       return env.runner.start(cases, shrink, examples);
     },
     buffer: (address: Dynamic) => env.runner?.buffer(Number(address)),
-    show: (text: string) =>
-      env.runner?.show(text, (address: number, length: number) => heapBytes(st, address, length)),
+    show: (text: string) => env.runner?.show(text, heapBuffer(st)),
   };
 }
 

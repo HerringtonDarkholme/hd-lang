@@ -289,6 +289,11 @@ fn draw_format() -> u32:
 fn draw_bytes() -> usize:
     16384
 
+# The room a case's draw buffer starts with; it doubles as entries need
+# it, up to `draw_bytes`, so a case pays for the bytes it draws.
+fn first_bytes() -> usize:
+    4096
+
 # The labels of the spans of a list element, a map entry, a string's char,
 # and `Choices.draw`: the 64-bit FNV-1a hash of `std.testing.` and the
 # member's name.
@@ -310,12 +315,23 @@ impl Choices:
     fn spent(&self) -> bool:
         self.draws >= 256 || self.status != 0
 
-    # The address of a new entry of `words` words, or 0 when the buffer has
-    # no room for it: the case then stops drawing.
+    # The address of a new entry of `words` words, or 0 when the bound
+    # leaves no room for it: the case then stops drawing. A full buffer
+    # doubles; its bytes move before the runner hears the new address, so
+    # a trap always finds a readable buffer.
     fn room(&mut self, words: usize) -> usize:
-        if 16 + self.used + words * 8 > self.buffer.capacity():
+        need := 16 + self.used + words * 8
+        if need > draw_bytes():
             self.stop(2)
             return 0
+        if need > self.buffer.capacity():
+            let size = self.buffer.capacity() * 2
+            while size < need:
+                size = size * 2
+            self.buffer.grow(if size > draw_bytes(): draw_bytes() else: size)
+            start := self.buffer.at(0).address
+            store_u32(start + 12, u32(self.buffer.capacity() - 16))
+            self.runner.buffer(start)
         self.buffer.at(16 + self.used).address
 
     # Moves the header's length past the entry just written.
@@ -994,12 +1010,12 @@ fn prop_with_case![T < Debug, R, $ Q](
 # records its draws through it with no requirement row
 # (r-std-testing.runner.choices).
 fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
-    buffer := Buffer::[u8]::new(draw_bytes())
+    buffer := Buffer::[u8]::new(first_bytes())
     start := buffer.at(0).address
     store_u32(start, draw_format())
     store_u32(start + 4, 0)
     store_u32(start + 8, 0)
-    store_u32(start + 12, u32(draw_bytes() - 16))
+    store_u32(start + 12, u32(first_bytes() - 16))
     runner.buffer(start)
     Choices {
         runner: runner,

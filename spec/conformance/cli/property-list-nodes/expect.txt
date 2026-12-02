@@ -5,9 +5,9 @@ run: hd test --seed 3
 exit: 1
 stdout: PANIC src/lib.hd:7: short lists
 stdout:     panic: assertion-failed: two or more digits
-stdout:     <std>/testing.hd:1045 std.testing.assert
+stdout:     <std>/testing.hd:1061 std.testing.assert
 stdout:     src/lib.hd:10 test "short lists"
-stdout:     <std>/testing.hd:990 std.testing.prop_with_case
+stdout:     <std>/testing.hd:1006 std.testing.prop_with_case
 stdout:     src/lib.hd:11 test "short lists"
 stdout:     input: [0, 0]
 stdout:     repro: hd test src/lib.hd --filter "short lists" --seed 3

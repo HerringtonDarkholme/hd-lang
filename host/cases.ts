@@ -41,7 +41,7 @@
 // `judge` handles results for a runner that reads these records itself
 // (the playground; `hd test` judges them in test_cmd.rs).
 
-import { EndCase, heapBytes } from "./core.ts";
+import { EndCase, heapBuffer } from "./core.ts";
 import type { Host, Sink } from "./core.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -292,9 +292,7 @@ class Runner {
     const ran = await this.execute(live, context);
     // A case that trapped before `show` leaves its nodes in its draw
     // buffer, written before the trap (std-testing.runner.buffer).
-    runner?.read?.((address: number, length: number) =>
-      heapBytes(live.host.core.st, address, length),
-    );
+    runner?.read?.(heapBuffer(live.host.core.st));
     this.notify({ type: "done" });
     const finished = finishRun({ live, ran, dir, started, updates, files: this.files });
     if (finished.release) {
@@ -336,70 +334,83 @@ const encodeUpdates = (updates: string[]): string =>
 // carries (`draw_format` in lib/std/testing.hd).
 const DRAW_FORMAT = 1;
 
-// What one run of a property case did: the keys of its nodes, read from
-// its draw buffer, its input's text once shown, and what it was asked to
-// run.
+// Each draw-buffer entry kind's node keys and its width in words: an
+// integer node, a float node, a span start, a span stop.
+const ENTRIES: Record<number, [number, number]> = { 1: [1, 3], 2: [2, 4], 3: [0, 2], 4: [0, 1] };
+
+// What one run of a property case did: its draw buffer's entries, whose
+// node keys only a failure decodes, its input's text once shown, and what
+// it was asked to run.
 class Run {
-  draws: bigint[];
-  shown: string | null;
-  plan: Dynamic;
-  // The address of its draw buffer, whether that was read, the status in
-  // its header, and whether the heap could not be read.
+  shown: string | null = null;
+  plan: Dynamic = null;
+  // The address of its draw buffer, whether that was read, its entries,
+  // the status in its header, and whether the heap could not be read.
   buffer: number | null = null;
   read = false;
+  entries: Uint8Array | null = null;
   status = 0;
   unavailable = false;
+  #draws: bigint[] | null = null;
 
-  constructor() {
-    this.draws = [];
-    this.shown = null;
-    this.plan = null;
+  // The keys of its nodes, in order. A span is skipped; one a trap left
+  // open ends at the buffer's end.
+  get draws(): bigint[] {
+    if (this.#draws === null) {
+      this.#draws = [];
+      const entries = this.entries ?? new Uint8Array(0);
+      const view = new DataView(entries.buffer, entries.byteOffset, entries.byteLength);
+      const words = Math.floor(entries.length / 8);
+      for (let at = 0; at < words;) {
+        const tag = view.getUint32(at * 8, true) & 0xff;
+        const entry = ENTRIES[tag];
+        if (entry === undefined) {
+          throw new Error(`the draw buffer has an entry of kind ${tag}`);
+        }
+        const [keys, width] = entry;
+        for (let key = 1; key <= keys && at + key < words; key++) {
+          this.#draws.push(view.getBigInt64((at + key) * 8, true));
+        }
+        at += width;
+      }
+    }
+    return this.#draws;
   }
 }
 
-// Reads a run's draw buffer through `heap(address, length)`
-// (std-testing.runner.buffer): its header, then its entries, each node's
-// keys in order. A span is skipped; one a trap left open ends at the
-// buffer's end. With no readable heap the run has no nodes, and its
-// failure is not shrunk.
-function readDraws(run: Run, heap: (address: number, length: number) => Uint8Array | null): void {
+// A view of the heap the last draw buffer was read in, kept while the heap
+// keeps its bytes.
+let heapView: DataView | null = null;
+
+// Reads a run's draw buffer in `heap` (std-testing.runner.buffer): its
+// header in place, and a copy of its entries. With no readable heap the
+// run has no nodes, and its failure is not shrunk.
+function readDraws(run: Run, heap: ArrayBufferLike | null): void {
   if (run.buffer === null || run.read) {
     return;
   }
   run.read = true;
-  const header = heap(run.buffer, 16);
-  if (header === null) {
+  if (heap === null || run.buffer + 16 > heap.byteLength) {
     run.unavailable = true;
     return;
   }
-  const head = new DataView(header.buffer);
-  const version = head.getUint32(0, true);
+  if (heapView?.buffer !== heap) {
+    heapView = new DataView(heap);
+  }
+  const head = heapView;
+  const version = head.getUint32(run.buffer, true);
   if (version !== DRAW_FORMAT) {
     throw new Error(
       `the draw buffer has format ${version}, and this runner reads format ${DRAW_FORMAT}`,
     );
   }
-  run.status = head.getUint32(4, true);
-  const entries = heap(run.buffer + 16, head.getUint32(8, true));
-  if (entries === null) {
+  run.status = head.getUint32(run.buffer + 4, true);
+  const length = head.getUint32(run.buffer + 8, true);
+  if (run.buffer + 16 + length > heap.byteLength) {
     run.unavailable = true;
     return;
   }
-  const view = new DataView(entries.buffer);
-  const words = Math.floor(entries.length / 8);
-  const word = (at: number): bigint => view.getBigInt64(at * 8, true);
-  for (let at = 0; at < words;) {
-    const tag = Number(word(at) & 0xffn);
-    const [keys, width] =
-      tag === 1 ? [1, 3] : tag === 2 ? [2, 4] : tag === 3 ? [0, 2] : tag === 4 ? [0, 1] : [-1, 0];
-    if (keys < 0) {
-      throw new Error(`the draw buffer has an entry of kind ${tag}`);
-    }
-    for (let key = 1; key <= keys && at + key < words; key++) {
-      run.draws.push(word(at + key));
-    }
-    at += width;
-  }
+  run.entries = new Uint8Array(heap, run.buffer + 16, length).slice();
 }
 
 // The runner state of one configured case, and the hooks that each of its
@@ -457,13 +468,13 @@ class Case {
       buffer: (address: number) => {
         run.buffer = address;
       },
-      show: (text: string, heap: (address: number, length: number) => Uint8Array | null) => {
+      show: (text: string, heap: ArrayBufferLike | null) => {
         readDraws(run, heap);
         if (run.shown === null) {
           run.shown = text;
         }
       },
-      read: (heap: (address: number, length: number) => Uint8Array | null) => readDraws(run, heap),
+      read: (heap: ArrayBufferLike | null) => readDraws(run, heap),
     };
   }
 }
@@ -680,16 +691,50 @@ async function shrink(
 // its category alone. Origins compare as raw [function, offset] frames,
 // within one run.
 const EXHAUSTION = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
-const originOf = (r: Dynamic, classes: string): string => {
-  const category = r.trapped ? (r.panic?.category ?? null) : null;
+const originOf = (record: Dynamic, classes: string): string => {
+  const category = record.trapped ? (record.panic?.category ?? null) : null;
   if (EXHAUSTION.has(category)) {
     return JSON.stringify([category]);
   }
-  const shown = (r.frames ?? []).filter(([f]: [number, number]) => classes[f] !== "h");
+  const shown = (record.frames ?? []).filter(([fn]: [number, number]) => classes[fn] !== "h");
   const site = shown[0] ?? null;
   const caller = site && classes[site[0]] === "s" ? (shown[1] ?? null) : null;
   return JSON.stringify([category, site, caller]);
 };
+
+// Replays a failure found in a shared instance in a fresh one
+// (std-testing.prop.reproduce): the replay to shrink, or why the property
+// fails unshrunk. A replay that fails elsewhere gets a second fresh replay,
+// which decides between earlier cases' state and nondeterminism.
+async function reproduce(
+  current: Dynamic,
+  property: Property,
+  again: (pending: Dynamic) => Promise<Dynamic>,
+  origin: (got: Dynamic) => string,
+): Promise<{ replayed: Dynamic } | { failure: string }> {
+  const { run } = current;
+  const replay = async (): Promise<Dynamic> => {
+    property.retry = { ...run.plan, replay: [...run.draws] };
+    return again(null);
+  };
+  const replayed = await replay();
+  const input = `input ${run.shown ?? ""} (seed ${run.plan.seed})`;
+  if (replayed.outcome === "pass" || replayed.outcome === "discard") {
+    const ended = replayed.outcome === "pass" ? "passed" : "was discarded";
+    return {
+      failure: `${input} failed only after earlier cases ran in the same instance and ${ended} when replayed in a fresh instance; the property depends on state left by earlier cases`,
+    };
+  }
+  if (origin(replayed) !== origin(current)) {
+    const second = await replay();
+    if (second.outcome !== "fail" || origin(second) !== origin(replayed)) {
+      return {
+        failure: `${input} failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic`,
+      };
+    }
+  }
+  return { replayed };
+}
 
 async function reportPropertyFailure({
   runner,
@@ -699,44 +744,24 @@ async function reportPropertyFailure({
   again,
   timing,
 }: DynamicRecord): Promise<void> {
-  let { run } = current;
   const classes: string = runner.config.frames ?? "";
   const origin = (got: Dynamic): string => originOf(got.r, classes);
-  if (current.reused && run.plan) {
-    const replay = async (): Promise<Dynamic> => {
-      p.retry = { ...run.plan, replay: [...run.draws] };
-      return again(null);
-    };
-    const replayed = await replay();
-    let ended: string | null = null;
-    if (replayed.outcome === "pass" || replayed.outcome === "discard") {
-      ended = replayed.outcome === "pass" ? "passed" : "was discarded";
-    } else if (origin(replayed) !== origin(current)) {
-      // Discovery ran in a shared instance; a second fresh replay decides
-      // between earlier cases' state and nondeterminism
-      // (std-testing.prop.reproduce).
-      const second = await replay();
-      if (second.outcome !== "fail" || origin(second) !== origin(replayed)) {
-        ended =
-          "failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there";
-      }
-    }
-    if (ended !== null) {
-      const failure = ended.startsWith("failed")
-        ? `input ${run.shown ?? ""} (seed ${run.plan.seed}) ${ended}; the property is nondeterministic`
-        : `input ${run.shown ?? ""} (seed ${run.plan.seed}) failed only after earlier cases ran in the same instance and ${ended} when replayed in a fresh instance; the property depends on state left by earlier cases`;
+  if (current.reused && current.run.plan) {
+    const reproduced = await reproduce(current, p, again, origin);
+    if ("failure" in reproduced) {
+      const { failure } = reproduced;
       runner.emit(
         result(
           c,
           { ...current.r, status: 1, trapped: false, us: timing.total, failure },
-          { input: run.shown ?? "" },
+          { input: current.run.shown ?? "" },
         ),
       );
       return;
     }
-    current = replayed;
-    run = current.run;
+    current = reproduced.replayed;
   }
+  const { run } = current;
   const target = origin(current);
   // A failure of the expected category passes, unshrunk and unsaved
   // (std-testing.prop.expect-panic).

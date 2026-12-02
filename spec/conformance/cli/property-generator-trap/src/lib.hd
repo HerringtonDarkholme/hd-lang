@@ -12,6 +12,18 @@ fn digit(c: &mut Choices) -> i64:
 fn nothing(c: &mut Choices) -> i64:
     panic("the generator fails at once")
 
+# Draws 200 bits, past the buffer's first room, before it traps, so the
+# runner reads the prefix where the buffer moved.
+fn grown(c: &mut Choices) -> i64:
+    n := c.int(0..=9)
+    for _ in 0..200:
+        _ := c.bool()
+    if n >= 3:
+        let empty: List[i64] = []
+        return c.choose(empty)
+    n
+
 tests:
     it_prop_with("trap after a draw", gen=digit, prop=fn!(n: i64): pass)
     it_prop_with("trap before a draw", gen=nothing, prop=fn!(n: i64): pass)
+    it_prop_with("trap after the buffer grows", gen=grown, prop=fn!(n: i64): pass)
