@@ -169,13 +169,16 @@ impl File for MemoryFile
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead:
     $.use(FsRead).open!(path)
 
-## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
-## See [std-fs.write.hard-link-methods](../../spec/std/fs.md#r-std-fs.write.hard-link-methods).
+## The host capability to change the file system: `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
+## See [std-fs.write.strict-methods](../../spec/std/fs.md#r-std-fs.write.strict-methods).
 pub trait FsWrite:
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]
     fn remove!(&mut self, path: Path) -> Result[void, FsError]
     fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
@@ -433,6 +436,21 @@ pub fn append_text!(path: Path, text: string) -> Result[void, FsError] $ FsWrite
 pub fn create_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
     files := $.use(FsWrite)
     files.create_dir_all!(path)
+
+## Creates one directory; its parent must already exist and the path must not exist.
+## See [std-fs.write.create-dir](../../spec/std/fs.md#r-std-fs.write.create-dir).
+pub fn create_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).create_dir!(path)
+
+## Removes a file or symlink without removing a directory.
+## See [std-fs.write.remove-file](../../spec/std/fs.md#r-std-fs.write.remove-file).
+pub fn remove_file!(path: Path) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).remove_file!(path)
+
+## Removes one empty directory without recursively removing its contents.
+## See [std-fs.write.remove-dir](../../spec/std/fs.md#r-std-fs.write.remove-dir).
+pub fn remove_dir!(path: Path) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).remove_dir!(path)
 
 ## Removes the file or the empty directory at `path`.
 ## See [std-fs.helper.remove](../../spec/std/fs.md#r-std-fs.helper.remove).
@@ -1259,8 +1277,11 @@ impl FsWrite for MemoryFs:
         .Ok(())
 
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        source := self.resolve(from, true)?
         bytes := self.read_bytes!(from)?
-        self.write_bytes!(to, bytes)
+        mode := self.records[self.files[source]].mode
+        self.write_bytes!(to, bytes)?
+        self.set_permissions!(to, mode)
 
     fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
         key := self.resolve(path, true)?
@@ -1348,6 +1369,47 @@ impl FsWrite for MemoryFs:
             .Some(id) => self.records[id].mode = mode
             .None => self.modes[key] = mode
         .Ok(())
+
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        if string(path).is_empty():
+            return .Err(FsError.NotFound(path))
+        key := self.resolve(path, false)?
+        if self.files.contains_key(key) || self.links.contains_key(key) || self.dir_at(key):
+            return .Err(FsError.AlreadyExists(path))
+        if self.file_above(key):
+            return .Err(FsError.NotADirectory(path))
+        match self.missing_parent(key, path):
+            .Some(error) => return .Err(error)
+            .None => pass
+        self.dirs.push(key)
+        id := self.allocate_id()
+        self.ids[key] = id
+        .Ok(())
+
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        if string(path).is_empty():
+            return .Err(FsError.NotFound(path))
+        key := self.resolve(path, false)?
+        if self.links.contains_key(key):
+            _ := self.links.remove(key)
+            _ := self.ids.remove(key)
+            return .Ok(())
+        if self.files.contains_key(key):
+            self.forget_file(key)
+            _ := self.modified.remove(key)
+            _ := self.modes.remove(key)
+            return .Ok(())
+        if self.dir_at(key):
+            return .Err(FsError.IsADirectory(path))
+        .Err(if self.file_above(key): FsError.NotADirectory(path) else: FsError.NotFound(path))
+
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        if string(path).is_empty():
+            return .Err(FsError.NotFound(path))
+        key := self.resolve(path, false)?
+        if self.links.contains_key(key) || self.files.contains_key(key):
+            return .Err(FsError.NotADirectory(path))
+        self.remove!(path)
 
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
         key := self.resolve(path, true)?

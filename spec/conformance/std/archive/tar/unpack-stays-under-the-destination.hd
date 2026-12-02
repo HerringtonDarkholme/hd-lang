@@ -144,7 +144,7 @@ tests:
                 "out/dot/x 644 dot\n",
                 "out/pkg 755 dir",
                 "out/pkg/a.txt 600 alpha\n",
-                "out/pkg/hard 644 alpha\n",
+                "out/pkg/hard 600 alpha\n",
                 "out/pkg/link 777 -> a.txt",
                 "out/pkg/run.sh 755 #!/bin/sh\n",
                 "out/pkg/up 777 -> ../pkg/a.txt",

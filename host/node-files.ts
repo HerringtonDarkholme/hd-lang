@@ -536,6 +536,9 @@ export const fileOperations = {
       Ok(opening(path, () => appendFileSync(path, text))),
     append_bytes: (path: string, bytes: Uint8Array) =>
       Ok(opening(path, () => appendFileSync(path, bytes))),
+    create_dir: (path: string) => Ok(opening(path, () => mkdirSync(path))),
+    remove_file: (path: string) => Ok(opening(path, () => unlinkSync(path))),
+    remove_dir: (path: string) => Ok(opening(path, () => rmdirSync(path))),
     create_dir_all: {
       run: (path: string) => {
         if (existsSync(path) && !statSync(path).isDirectory()) {

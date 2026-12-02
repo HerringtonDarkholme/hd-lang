@@ -482,6 +482,24 @@ export const METHODS = {
       params: [Path, bytes],
       result: result(unit, FsError),
     },
+    create_dir: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(unit, FsError),
+    },
+    remove_file: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(unit, FsError),
+    },
+    remove_dir: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(unit, FsError),
+    },
     create_dir_all: {
       wait: "may",
       resource: "path",

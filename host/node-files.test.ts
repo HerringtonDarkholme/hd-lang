@@ -815,3 +815,21 @@ test(
     }
   },
 );
+
+test("strict filesystem operations check grants before changing namespace", (testContext) => {
+  const root = fixture(testContext, { "granted/keep": "inside", "outside/keep": "outside" });
+  const outside = join(root, "outside");
+  const empty = join(outside, "empty");
+  mkdirSync(empty);
+  const api = netHost(testContext, "hd:FsWrite", { grants: { FsWrite: [join(root, "granted")] } });
+  for (const [method, path] of [
+    ["create_dir", join(outside, "new")],
+    ["remove_file", join(outside, "keep")],
+    ["remove_dir", empty],
+  ] as const) {
+    assert.deepEqual(api.call(method, path), { result: Err({ tag: "NotGranted", path }) });
+  }
+  assert.equal(existsSync(join(outside, "new")), false);
+  assert.equal(existsSync(join(outside, "keep")), true);
+  assert.equal(existsSync(empty), true);
+});

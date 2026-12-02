@@ -125,6 +125,9 @@ pub trait FsWrite:
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
     fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]
     fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]
     fn remove!(&mut self, path: Path) -> Result[void, FsError]
     fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]
@@ -137,7 +140,7 @@ pub trait FsWrite:
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-1. r[std-fs.write.hard-link-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
+1. r[std-fs.write.strict-methods] `std.fs` declares the host capability trait `FsWrite` with the methods above. Code imports it, as in `use std.fs.FsWrite`.
 2. r[std-fs.write.replace] `write_bytes!` and `write_text!` create the file at `path`, or replace its whole content.
 3. r[std-fs.write.append] `append_text!` adds `text` at the end of the file at `path`, and creates the file when there is none.
 4. r[std-fs.write.append-bytes] `append_bytes!` adds `bytes` at the end of the file at `path`, as `append_text!` adds text.
@@ -155,6 +158,20 @@ pub trait FsWrite:
 16. r[std-fs.write.hard-link.existing] An existing destination is not replaced and returns `AlreadyExists`.
 17. r[std-fs.write.hard-link.grant] The `FsWrite` grant must cover both paths.
 18. r[std-fs.write.hard-link.symlink] Following a symbolic-link original is platform-specific, as Rust's `std::fs::hard_link`; platforms permitting a link to the symlink itself use that behavior.
+
+
+19. r[std-fs.write.create-dir] `create_dir!(path: Path) -> Result[void, FsError] $ FsWrite` creates one directory through the covering provider.
+20. r[std-fs.write.create-dir.exists] An existing path, including a symlink, returns `AlreadyExists(path)` without replacing it.
+21. r[std-fs.write.create-dir.parent] A missing parent returns `NotFound(path)`, and a nondirectory parent returns `NotADirectory(path)`.
+22. r[std-fs.write.remove-file] `remove_file!(path: Path) -> Result[void, FsError] $ FsWrite` removes one file or symbolic link through the covering provider.
+23. r[std-fs.write.remove-file.directory] A directory is not removed and returns an error.
+24. r[std-fs.write.remove-dir] `remove_dir!(path: Path) -> Result[void, FsError] $ FsWrite` removes one empty directory through the covering provider.
+25. r[std-fs.write.remove-dir.nonempty] A nonempty directory returns an error without removing its contents.
+26. r[std-fs.write.strict-remove.missing] `remove_file!` and `remove_dir!` return `NotFound(path)` when the supplied path does not exist.
+27. r[std-fs.write.strict-remove.links] Strict removal never traverses the final symbolic link to remove its target.
+28. r[std-fs.write.strict.host] Hosts use their platform's nonrecursive directory creation, unlink, and directory removal operations, as Rust's corresponding filesystem functions do.
+29. r[std-fs.write.strict.memory] `MemoryFs` implements strict creation and removal for its selected path dialect, preserving entries on failure.
+30. r[std-fs.write.strict.empty] `create_dir!`, `remove_file!`, and `remove_dir!` return `NotFound(path)` for an empty path.
 
 > **Why.** An identity supports one hash lookup per entry, without comparing
 > paths or hashing file contents. Hard links refer to shared filesystem objects;
@@ -212,11 +229,13 @@ See also: [temporary-directory grants](../cli/command-line.md#temporary-director
 10. r[std-fs.copy.destination-parent-file] A destination below a file returns `NotADirectory(to)`.
 11. r[std-fs.copy.alias] Copying a file to another path for the same file succeeds without changing its bytes.
 12. r[std-fs.memory.copy] `MemoryFs.copy!` reads the source bytes and writes them to the destination with its existing read and write errors.
-13. r[std-fs.helper.copy] `pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite` calls `copy!(from, to)` on the covering `FsWrite` provider.
+13. r[std-fs.copy.permissions] Copying also copies the source permission bits to the destination, as Rust’s `std::fs::copy` does.
+14. r[std-fs.helper.copy] `pub fn copy!(from: Path, to: Path) -> Result[void, FsError] $ FsWrite` calls `copy!(from, to)` on the covering `FsWrite` provider.
 
 > **Why.** Copying is one host operation: a program need not read bytes
 > only to send them straight back. Separate source and destination grants
 > preserve the authority of the corresponding read and write operations.
+> Permission copying follows [Rust’s `fs::copy`](https://doc.rust-lang.org/std/fs/fn.copy.html).
 
 ## Copying Trees
 

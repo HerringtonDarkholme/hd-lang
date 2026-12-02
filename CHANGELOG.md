@@ -10,6 +10,17 @@
   reports an I/O error for sockets, devices, and unrecognized filesystem kinds.
   Tar extraction keeps skipping special entries; it creates no pipes or devices.
 
+### Added
+
+- `std.fs.create_dir!` creates one directory without creating missing parents.
+- `std.fs.remove_file!` and `remove_dir!` provide strict file and empty-directory
+  removal. Custom `FsWrite` providers must implement these three operations.
+
+### Fixed
+
+- `std.fs.copy!` preserves source permission bits, including when replacing an
+  existing file or copying through a hard-link alias.
+
 ## v0.0.7 — 2026-12-01
 
 Changes since v0.0.6.

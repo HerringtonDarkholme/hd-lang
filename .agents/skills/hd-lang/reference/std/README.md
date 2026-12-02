@@ -57,7 +57,7 @@ include another module in subsequent regenerations.
 | `std.encoding.json` | [encoding.json.txt](encoding.json.txt) | 39 | `Json`, `JsonObject`, `JsonObjectIter`, `Number`, `JsonError`, `parse`, `to_json`, `from_json`, ... |
 | `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
 | `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
-| `std.fs` | [fs.txt](fs.txt) | 50 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `FsWrite`, ... |
+| `std.fs` | [fs.txt](fs.txt) | 53 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `FsWrite`, ... |
 | `std.hash` | [hash.txt](hash.txt) | 9 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32` |
 | `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
 | `std.http` | [http.txt](http.txt) | 108 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |

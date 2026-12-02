@@ -1,5 +1,6 @@
 use std.fs.{EntryKind, FsError, FsRead, FsWrite, read_text, write_text}
 use std.path.Path
+use std.testing.{assert, assert_equal}
 
 fn kind(k: EntryKind) -> string:
     match k:
@@ -20,6 +21,26 @@ fn outcome(r: Result[void, FsError]) -> string:
 pub fn main!() -> void $ Console + FsRead + FsWrite:
     let mut files = $.use(FsWrite)
     println(outcome(files.create_dir_all!(Path("out/sub"))))
+    assert_equal(files.create_dir!(Path("out/strict")), .Ok(()))
+    files.write_text!(Path("out/strict/file"), "temporary").unwrap()
+    assert(files.remove_dir!(Path("out/strict")).is_err())
+    assert_equal(files.remove_file!(Path("out/strict/file")), .Ok(()))
+    assert_equal(files.remove_dir!(Path("out/strict")), .Ok(()))
+    assert(
+        match files.create_dir!(Path("denied-dir")):
+            .Err(FsError.NotGranted(_)) => true
+            _ => false
+    )
+    assert(
+        match files.remove_file!(Path("secret.txt")):
+            .Err(FsError.NotGranted(_)) => true
+            _ => false
+    )
+    assert(
+        match files.remove_dir!(Path(".")):
+            .Err(FsError.NotGranted(_)) => true
+            _ => false
+    )
     println(outcome(write_text!(Path("out/sub/a.txt"), "h\u{E9}llo")))
     println(outcome(files.append_text!(Path("out/sub/a.txt"), "!")))
     println(outcome(files.write_bytes!(Path("out/sub/b.bin"), [0, 200, 255])))

@@ -1,0 +1,47 @@
+# fixture-test-layout: integration
+# test: copy preserves source permission bits for new, existing and aliased destinations
+# Spec std/fs: std-fs.copy.permissions, std-fs.copy.alias, std-fs.memory.copy.
+use std.fs
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert_equal, temp_dir}
+
+fn mode!(path: Path) -> u32? $ FsRead:
+    fs.stat!(path).unwrap().unwrap().mode
+
+fn exercise!(root: Path, join: fn(Path, string) -> Path) -> void $ FsRead + FsWrite:
+    source := join(root, "source")
+    target := join(root, "target")
+    fs.write_text!(source, "bytes").unwrap()
+    fs.set_permissions!(source, 0o444).unwrap()
+    fs.copy!(source, target).unwrap()
+    assert_equal(mode!(target), mode!(source))
+    assert_equal(fs.read_text!(target), .Ok("bytes"))
+    alias := join(root, "target-alias")
+    fs.hard_link!(target, alias).unwrap()
+    fs.set_permissions!(source, 0o644).unwrap()
+    fs.set_permissions!(target, 0o644).unwrap()
+    fs.write_text!(target, "old longer bytes").unwrap()
+    fs.set_permissions!(source, 0o444).unwrap()
+    fs.copy!(source, target).unwrap()
+    assert_equal(mode!(target), mode!(source))
+    assert_equal(mode!(alias), mode!(source))
+    assert_equal(fs.read_text!(alias), .Ok("bytes"))
+    assert_equal(fs.read_text!(target), .Ok("bytes"))
+    fs.set_permissions!(source, 0o644).unwrap()
+    fs.copy!(source, source).unwrap()
+    assert_equal(fs.read_text!(source), .Ok("bytes"))
+    # Restore writability for Windows temporary-directory cleanup.
+    fs.set_permissions!(target, 0o644).unwrap()
+
+it("copy permissions match on the host and both MemoryFs dialects"):
+    exercise!(temp_dir(), fn(root, part): root.join(part))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(root, join)

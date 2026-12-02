@@ -7852,6 +7852,8 @@ std/fs/memory-file-system/scripted-entry-kinds.hd	runtime	accept	std/fs.md#r-std
 std/archive/tar/fifo-metadata-only.hd	runtime	accept	std/archive.md#r-std-archive.tar.append-fifo
 std/archive/tar/unrepresentable-files.hd	runtime	accept	std/archive.md#r-std-archive.tar.append-special-error
 std/archive/tar/unpacking-special-files.hd	runtime	accept	std/archive.md#r-std-archive.tar.unpack
+std/fs/writing/strict-create-and-remove.hd	runtime	accept	std/fs.md#r-std-fs.write.create-dir
+std/fs/copying-files/copy-permissions.hd	runtime	accept	std/fs.md#r-std-fs.copy.permissions
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

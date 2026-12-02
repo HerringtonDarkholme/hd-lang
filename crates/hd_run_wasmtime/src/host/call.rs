@@ -78,6 +78,9 @@ fn host(
         | Id::FsWriteWriteText
         | Id::FsWriteAppendText
         | Id::FsWriteAppendBytes
+        | Id::FsWriteCreateDir
+        | Id::FsWriteRemoveFile
+        | Id::FsWriteRemoveDir
         | Id::FsWriteCreateDirAll
         | Id::FsWriteRemove
         | Id::FsWriteRename

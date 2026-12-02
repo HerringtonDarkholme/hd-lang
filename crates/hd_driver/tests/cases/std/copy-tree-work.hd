@@ -42,6 +42,13 @@ impl FsRead for Audited:
         self.files.read_link!(path)
 
 impl FsWrite for Audited:
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.work.directories += 1
+        self.files.create_dir!(path)
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_file!(path)
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_dir!(path)
     fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
         self.work.copies += 1
         if self.logging:

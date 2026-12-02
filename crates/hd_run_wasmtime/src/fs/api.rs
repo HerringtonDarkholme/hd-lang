@@ -144,6 +144,8 @@ impl Job {
             if let Err(err) = target
                 .set_len(0)
                 .and_then(|()| io::copy(&mut source, &mut target).map(|_| ()))
+                .and_then(|()| source_meta.permissions().into_std(&target))
+                .and_then(|permissions| target.set_permissions(permissions))
             {
                 return failed(path, Failure::new("copy", err));
             }
@@ -208,7 +210,14 @@ impl Job {
                 &self.cwd,
                 !matches!(
                     self.method.as_str(),
-                    "lstat" | "read_link" | "remove" | "rename" | "hard_link"
+                    "lstat"
+                        | "read_link"
+                        | "remove"
+                        | "remove_file"
+                        | "remove_dir"
+                        | "create_dir"
+                        | "rename"
+                        | "hard_link"
                 ),
             )),
             Err(err) => Some(failure(
@@ -335,7 +344,15 @@ pub fn start(
     // link itself; `stat` follows it (std-fs.read.stat).
     let follow = !matches!(
         method,
-        "lstat" | "read_link" | "remove" | "remove_dir_all" | "rename" | "hard_link"
+        "lstat"
+            | "read_link"
+            | "remove"
+            | "remove_file"
+            | "remove_dir"
+            | "remove_dir_all"
+            | "create_dir"
+            | "rename"
+            | "hard_link"
     );
     let create = method == "create_dir_all";
     let place_of =

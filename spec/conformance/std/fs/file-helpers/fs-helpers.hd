@@ -3,7 +3,7 @@
 # Also covers std-fs.types.classified-entry-metadata, std-fs.error.one-enum,
 # std-fs.error.other, std-fs.error.traits, std-fs.read.decl,
 # std-fs.read.bytes, std-fs.read.text, std-fs.read.list-dir,
-# std-fs.read.stat, std-fs.write.hard-link-methods, std-fs.write.replace,
+# std-fs.read.stat, std-fs.write.strict-methods, std-fs.write.replace,
 # std-fs.write.append, std-fs.write.create-dir-all,
 # std-fs.write.remove, std-fs.write.rename, std-fs.write.mut-ref.reference-values,
 # std-fs.suspends, and std-fs.helper.suspends.
@@ -31,6 +31,15 @@ impl FsRead for MapFs:
         .Ok(path)
 
 impl FsWrite for MapFs:
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        .Err(FsError.Other("test provider has no directories"))
+
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        self.remove!(path)
+
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        .Err(FsError.NotADirectory(path))
+
     # This deliberately partial error provider models only text files.
     fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
         .Err(.Other("test provider has no directories"))
