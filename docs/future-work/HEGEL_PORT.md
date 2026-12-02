@@ -2,8 +2,7 @@
 
 Status: proposal, 2026-12-01; revised 2026-12-02 for a third and a fourth
 external review; domain: `std.testing` property engine, runtime and host.
-**Stage order and Q1 to Q10 decided by the owner** (see Owner Decisions);
-one new question, Q11. Nothing here is specification. Under review:
+**Stage order and Q1 to Q11 decided by the owner** (see Owner Decisions). Nothing here is specification. Under review:
 [spec/std/testing.md#property-tests](../../spec/std/testing.md#property-tests),
 [#draw-limit](../../spec/std/testing.md#draw-limit),
 [#runner-capabilities](../../spec/std/testing.md#runner-capabilities).
@@ -45,6 +44,12 @@ Owner, 2026-12-01 and 2026-12-02, each question asked on its own (PR
 10. A case that tries to draw past its limit is **`DrawLimitExceeded`**
     (2026-12-02): its body is skipped and it does not count toward `cases`.
 
+11. A shrink attempt that **passes keeps its instance**, in stage 2
+    (2026-12-02); only a failing attempt gets a fresh one. A would-be
+    improvement that was not first in its instance is rerun fresh before it
+    is accepted. A passing attempt then costs 7.5 µs instead of 78 on
+    Wasmtime and 11.9 instead of 283 on Node.
+
 ## The Proposal
 
 The property engine moves into `std.testing`, written in hd. Both hosts run
@@ -80,19 +85,6 @@ fn run_request![T < Debug, R, $ Q](
             prop!(value)          # a panic or trap ends this instance only
         request.conclude(c)       # Passed, Discarded or DrawLimitExceeded
 ```
-
-## The New Question
-
-11. **A shrink attempt that passes keeps its instance.** Q1 keeps
-    `std-testing.prop.shrink-fresh`: every attempt runs fresh. Proposed: a
-    passing attempt leaves its instance to the next, as a passing
-    discovery case does (`std-testing.prop.shared-instance`). A would-be
-    improvement that was not first in its instance is rerun fresh before
-    it is accepted. The risk is the state discovery already accepts, and
-    the rerun keeps it out of the chain. A passing attempt then costs 7.5
-    µs instead of 78 on Wasmtime, 11.9 instead of 283 on Node.
-    **Recommendation:** yes, in stage 2. It narrows Q1's fresh-instance
-    isolation, so it is the owner's call.
 
 ## Problems It Solves
 
@@ -186,7 +178,7 @@ against `shrink=`, and its candidate never runs again.
 2. *Reproduce:* exact replay in a fresh instance. A pass is reported
    state-dependent (`std-testing.prop.state-dependent-failure`); a failure
    at another origin is reported as **nondeterminism**, never retargeted.
-3. *Shrink:* each candidate runs fresh (Q11 would relax passing ones). The
+3. *Shrink:* each candidate runs fresh (Q11: passing ones keep the instance). The
    chain keeps each improvement's recorded nodes, not the candidate.
 4. *Validate:* exact replay of the final improvement, fresh. On a miss the
    host walks back the chain; before stage 4 the only cause is
@@ -251,7 +243,7 @@ engine crossing. Three things get faster in stages 1 to 3:
   Unmeasured; the metric below measures it.
 - *Discards stop costing an instance* (Q9): 7.5 µs instead of 78 on
   Wasmtime, 11.9 instead of 283 on Node.
-- *Passing shrink attempts keep their instance,* if Q11 is accepted. With
+- *Passing shrink attempts keep their instance,* by Q11. With
   a share p of passing attempts, a mean attempt is p × 7.5 + (1 − p) × 78
   µs on Wasmtime. At p = 0.8 that is 22 µs instead of 78, and 66 instead
   of 283 on Node, before the reruns (at most one per improvement). The
@@ -503,7 +495,7 @@ hd paths are from this repository at `ddc010caf4`.
 `std-testing.limit` (Q10), `.prop.discard-limit` (counts
 `DrawLimitExceeded`), `.prop.regression-format` (version header; Q7),
 `.prop.generate-and-shrink` (origin). Stage 2:
-`std-testing.prop.shrink-fresh` (wording, and Q11 if accepted), and the
+`std-testing.prop.shrink-fresh` (wording, and Q11), and the
 `PropertyRunner` rules under
 [Runner Capabilities](../../spec/std/testing.md#runner-capabilities),
 replaced by `TestEngine`. Stage 5: `.prop.regression-file`,
