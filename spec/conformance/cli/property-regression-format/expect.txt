@@ -1,4 +1,4 @@
-# A regression file is typed and versioned: `hd-choices 1 <origin>`, then
+# A regression file is typed and versioned: `hd-choices 2 <origin>`, then
 # one node per line. A file with no header, today's old format, is ignored
 # with a notice (std-testing.prop.regression-format,
 # std-testing.prop.regression-unsupported).

@@ -80,10 +80,10 @@ mod tests {
         let root = PathBuf::from(owner.temp_dir().expect("root"));
         let path = root.join("regressions/a-test");
         assert_eq!(read_regression(Some(&path), None).expect("absent"), None);
-        save_regression(&path, "hd-choices 1 failure\ni 3\n").expect("save");
+        save_regression(&path, "hd-choices 2 failure\ni 3\n").expect("save");
         assert_eq!(
             read_regression(Some(&path), None).expect("read").as_deref(),
-            Some("hd-choices 1 failure\ni 3\n")
+            Some("hd-choices 2 failure\ni 3\n")
         );
     }
 
@@ -97,7 +97,7 @@ mod tests {
         let worker = std::thread::spawn(move || {
             send.send(save_regression(
                 &path,
-                "hd-choices 1 assertion-failed\ni 8\n",
+                "hd-choices 2 assertion-failed\ni 8\n",
             ))
             .unwrap();
         });
@@ -110,7 +110,7 @@ mod tests {
         assert!(path.is_file());
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
-            "hd-choices 1 assertion-failed\ni 8\n"
+            "hd-choices 2 assertion-failed\ni 8\n"
         );
         assert_eq!(
             std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
@@ -125,7 +125,7 @@ mod tests {
         let path = root.join("not-a-file");
         std::fs::create_dir(&path).unwrap();
         std::fs::write(path.join("kept"), "original").unwrap();
-        assert!(save_regression(&path, "hd-choices 1 assertion-failed\ni 8\n").is_err());
+        assert!(save_regression(&path, "hd-choices 2 assertion-failed\ni 8\n").is_err());
         assert_eq!(
             std::fs::read_to_string(path.join("kept")).unwrap(),
             "original"

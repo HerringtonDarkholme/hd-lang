@@ -1645,7 +1645,7 @@ fn failure(p: *mut Prop, at: usize, s: (*mut Shrinker)?) -> PropertyReport:
     let mut counts: string? = .None
     match s:
         .Some(s) =>
-            let mut text = "hd-choices 1 ${r.origin.category.unwrap_or("failure")}\n"
+            let mut text = "hd-choices 2 ${r.origin.category.unwrap_or("failure")}\n"
             for t in texts:
                 text = text + t + "\n"
             regression = .Some(text)
@@ -1683,7 +1683,7 @@ fn saved_nodes(text: string) -> List[i64]?:
         trimmed := line.strip_prefix("\u{feff}").unwrap_or(line).trim()
         if trimmed.len() > 0:
             lines.push(trimmed)
-    if lines.len() == 0 || !(lines[0] == "hd-choices 1" || lines[0].starts_with("hd-choices 1 ")):
+    if lines.len() == 0 || !(lines[0] == "hd-choices 2" || lines[0].starts_with("hd-choices 2 ")):
         return .None
     let mut nodes: List[i64] = []
     for at in 1..lines.len():
@@ -2047,7 +2047,7 @@ tests:
         let mut s = spec(2, 10)
         s.examples = 1
         s.seed = 20
-        s.saved = .Some("hd-choices 1 x\ni 8\n")
+        s.saved = .Some("hd-choices 2 x\ni 8\n")
         assert_equal(shape(advance(.Start(s))), "run 0 seed 20 size 0 mode 0 replay 0")
         assert_equal(after(passing([])), "run - seed 21 size 0 mode 2 replay 2")
         assert_equal(after(passing([8])), "batch 2 seed 22 size 0")
@@ -2067,10 +2067,12 @@ tests:
         assert_equal(batched(1, .Some(discarded)), "batch 1 seed 25 size 1")
         assert_equal(batched(1, .None), "pass")
 
-    # r-std-testing.prop.discard-limit, r-std-testing.prop.regression-unsupported.
+    # r-std-testing.prop.discard-limit, r-std-testing.prop.regression-unsupported:
+    # a format 1 file, from before an integer was one node (#2565), is
+    # ignored.
     it("ends a property past its discard limit, and ignores a file in another format"):
         let mut s = spec(1, 0)
-        s.saved = .Some("1\n2\n")
+        s.saved = .Some("hd-choices 1 explicit-panic\ni 8\ni 3\n")
         assert_equal(shape(advance(.Start(s))), "batch 1 seed 0 size 0")
         limit := CaseRecord {
             request: .Some(ask(0)),
@@ -2162,7 +2164,7 @@ tests:
                         )
                 .Report(r) =>
                     assert_equal(r.input, .Some("[3]"))
-                    assert_equal(r.regression, .Some("hd-choices 1 assertion-failed\ni 3\n"))
+                    assert_equal(r.regression, .Some("hd-choices 2 assertion-failed\ni 3\n"))
                     assert(r.shrink.unwrap_or("").starts_with("attempts $tries, "))
                     break
                 _ => assert(false, reason="out of turn")

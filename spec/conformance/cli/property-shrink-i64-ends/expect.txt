@@ -1,4 +1,4 @@
-# #2565: whole-range `i64` draws at the ends of the type, keys up to
+# #2565: `Arbitrary` pairs of `i64`, one whole-range node per value, keys up to
 # 2^64 - 1, shrink to a minimal pair on every seed. Keys order a pair
 # first by its first value, then its second, each 0, 1, -1, 2, -2, and
 # so on. So (0, 0) is the least pair that divides by zero, and (1, -1)
@@ -6,12 +6,12 @@
 # up (std-testing.prop.generate-and-shrink, std-testing.choices.node-key).
 run: hd test --filter seed-1 --seed 1
 exit: 1
-stdout: PANIC src/lib.hd:22: seed-1
+stdout: PANIC src/lib.hd:17: seed-1
 stdout:     panic: integer-division-by-zero: division by zero
 stdout:     src/lib.hd:7 ends.split
-stdout:     src/lib.hd:22 test "seed-1"
-stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
-stdout:     src/lib.hd:22 test "seed-1"
+stdout:     src/lib.hd:17 test "seed-1"
+stdout:     <std>/testing.hd:LINE std.testing.prop_case
+stdout:     src/lib.hd:17 test "seed-1"
 stdout:     input: (0, 0)
 stdout:     shrink: attempts 2, improvements 0, cache hits 6, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "seed-1" --seed 1
@@ -19,12 +19,12 @@ stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
 run: hd test --filter seed-2 --seed 2
 exit: 1
-stdout: PANIC src/lib.hd:23: seed-2
+stdout: PANIC src/lib.hd:18: seed-2
 stdout:     panic: integer-division-by-zero: division by zero
 stdout:     src/lib.hd:7 ends.split
-stdout:     src/lib.hd:23 test "seed-2"
-stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
-stdout:     src/lib.hd:23 test "seed-2"
+stdout:     src/lib.hd:18 test "seed-2"
+stdout:     <std>/testing.hd:LINE std.testing.prop_case
+stdout:     src/lib.hd:18 test "seed-2"
 stdout:     input: (0, 0)
 stdout:     shrink: attempts 2, improvements 0, cache hits 6, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "seed-2" --seed 2
@@ -32,38 +32,38 @@ stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
 run: hd test --filter seed-3 --seed 3
 exit: 1
-stdout: PANIC src/lib.hd:24: seed-3
+stdout: PANIC src/lib.hd:19: seed-3
 stdout:     panic: explicit-panic: the shares add up to the bill
 stdout:     src/lib.hd:9 ends.split
-stdout:     src/lib.hd:24 test "seed-3"
-stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
-stdout:     src/lib.hd:24 test "seed-3"
+stdout:     src/lib.hd:19 test "seed-3"
+stdout:     <std>/testing.hd:LINE std.testing.prop_case
+stdout:     src/lib.hd:19 test "seed-3"
 stdout:     input: (1, -1)
-stdout:     shrink: attempts 56, improvements 49, cache hits 66, validation runs 2
+stdout:     shrink: attempts 56, improvements 49, cache hits 70, validation runs 2
 stdout:     repro: hd test src/lib.hd --filter "seed-3" --seed 3
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
 run: hd test --filter seed-4 --seed 4
 exit: 1
-stdout: PANIC src/lib.hd:25: seed-4
+stdout: PANIC src/lib.hd:20: seed-4
 stdout:     panic: explicit-panic: the shares add up to the bill
 stdout:     src/lib.hd:9 ends.split
-stdout:     src/lib.hd:25 test "seed-4"
-stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
-stdout:     src/lib.hd:25 test "seed-4"
+stdout:     src/lib.hd:20 test "seed-4"
+stdout:     <std>/testing.hd:LINE std.testing.prop_case
+stdout:     src/lib.hd:20 test "seed-4"
 stdout:     input: (1, -1)
-stdout:     shrink: attempts 16, improvements 2, cache hits 47, validation runs 1
+stdout:     shrink: attempts 56, improvements 49, cache hits 70, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "seed-4" --seed 4
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
 run: hd test --filter seed-5 --seed 5
 exit: 1
-stdout: PANIC src/lib.hd:26: seed-5
+stdout: PANIC src/lib.hd:21: seed-5
 stdout:     panic: integer-division-by-zero: division by zero
 stdout:     src/lib.hd:7 ends.split
-stdout:     src/lib.hd:26 test "seed-5"
-stdout:     <std>/testing.hd:LINE std.testing.prop_with_case
-stdout:     src/lib.hd:26 test "seed-5"
+stdout:     src/lib.hd:21 test "seed-5"
+stdout:     <std>/testing.hd:LINE std.testing.prop_case
+stdout:     src/lib.hd:21 test "seed-5"
 stdout:     input: (0, 0)
 stdout:     shrink: attempts 2, improvements 0, cache hits 6, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "seed-5" --seed 5
