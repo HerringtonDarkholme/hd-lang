@@ -15,6 +15,7 @@ stdout:     src/lib.hd:49 test "at the limit the body runs"
 stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
 stdout:     src/lib.hd:50 test "at the limit the body runs"
 stdout:     input: 1
+stdout:     shrink: attempts 0, improvements 0, cache hits 0, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "at the limit the body runs" --seed 1
 stdout: FAIL src/lib.hd:51: past the limit the body never runs
 stdout:     the property discarded 21 cases, more than 10 times its 2 cases

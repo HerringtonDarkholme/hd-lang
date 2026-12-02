@@ -3425,13 +3425,13 @@ lang/types/numeric-conversions/numeric-literal-adopts-width.hd	type	accept	lang/
 lang/types/numeric-conversions/numeric-explicit-widening.hd	runtime	accept	lang/04-type-system.md#r-types.num.no-implicit
 std/testing/runner-capabilities/test-runner-capabilities.hd	type	accept	std/testing.md#r-std-testing.runner.declares-ref.reference-values
 lang/expressions/postfix-expressions/propagation/test-body-string-result-error.hd	type	reject:unsatisfied-trait-bound	lang/05-expressions.md#r-expr.try.test.explicit-result-error
-std/testing/runner-capabilities/test-body-uses-property-runner.hd	type	reject:missing-requirement	std/testing.md#r-std-testing.runner.body-property
+std/testing/runner-capabilities/test-body-uses-test-execution.hd	type	reject:missing-requirement	std/testing.md#r-std-testing.runner.body-property
 lang/modules/prelude/it-outside-test-code.hd	type	reject:unknown-name	lang/10-modules.md#r-module.prelude.test-only.outside
 lang/expressions/unary-and-binary-operators/shifts/shift-count-signed.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.shift.count-invalid
 lang/expressions/unary-and-binary-operators/shifts/a-shift-count-may-have-any-unsigned-type.hd	type	accept	lang/05-expressions.md#r-expr.shift.count-unsigned
 lang/expressions/unary-and-binary-operators/shifts/unsigned-shift-counts-convert-to-the-shifted-width.hd	runtime	accept	lang/05-expressions.md#r-expr.shift.count-unsigned
 lang/expressions/range-expressions/range-inclusive-field.hd	runtime	accept	lang/05-expressions.md#r-expr.range.inclusive-field
-std/testing/runner-capabilities/property-runner-capabilities.hd	type	accept	std/testing.md#r-std-testing.runner.case-type-struct
+std/testing/runner-capabilities/test-execution-capabilities.hd	type	accept	std/testing.md#r-std-testing.runner.case-type-struct
 std/testing/runner-capabilities/test-body-uses-test-runner.hd	type	accept	std/testing.md#r-std-testing.runner.body-property
 std/testing/snapshot-files/snapshot-file-needs-test-runner.hd	type	reject:missing-requirement	std/testing.md#r-std-testing.snapshot-file.runner
 std/testing/runner-capabilities/property-body-discard-message-fails.hd	runtime	accept	std/testing.md#r-std-testing.runner.discard-after-show

@@ -110,6 +110,8 @@ fn start() -> std::io::Result<Process> {
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/stage-host.ts");
     // cost: one process per test process, plus one per crash or overrun.
     let mut child = crate::node::command()
+        // A property case's engine (`std.testing.engine`).
+        .env("HD_TEST_ENGINE", crate::engine_file())
         .arg(script)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

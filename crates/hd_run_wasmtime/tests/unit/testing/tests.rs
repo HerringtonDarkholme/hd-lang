@@ -1,8 +1,35 @@
 use hd_run_wasmtime::internals::StateExt;
 use hd_run_wasmtime::internals::codec::{Dec, Enc, encode};
 use hd_run_wasmtime::internals::testing::{
-    BodyResult, BodyRunner, CaseRun, PanicInfo, State, TestCase, execute_case,
+    BodyResult, BodyRunner, CaseRun, PanicInfo, PropertyEngine, State, TestCase, execute_case,
 };
+use hd_run_wasmtime::{EngineConfig, PreparedTest, TestEngine, TestHostKind, TestPoolConfig};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::OnceLock;
+
+/// A property engine instance (`std.testing.engine`), each test its own.
+fn engine() -> Rc<RefCell<PropertyEngine>> {
+    static PREPARED: OnceLock<PreparedTest> = OnceLock::new();
+    let prepared = PREPARED.get_or_init(|| {
+        let pool = TestEngine::new(
+            EngineConfig::pipeline(hd_driver::OptLevel::Dev),
+            TestPoolConfig {
+                workers: 4,
+                shrink_spares: 0,
+            },
+        )
+        .expect("engine pool");
+        let module = pool
+            .compile(hd_testkit::engine_wasm())
+            .expect("engine module");
+        pool.prepare(&module, TestHostKind::Unit)
+            .expect("engine imports")
+    });
+    Rc::new(RefCell::new(
+        PropertyEngine::new(prepared).expect("engine instance"),
+    ))
+}
 
 struct Fake<F>(F);
 impl<F: FnMut(State, bool) -> Result<BodyResult, String>> BodyRunner for Fake<F> {
@@ -38,7 +65,10 @@ fn successful_property_bodies_reuse_one_instance_in_seed_order() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .expect("run");
     assert_eq!(reuse_flags, [false, true, true]);
     assert_eq!(plans, [(10, 0), (11, 1), (12, 2)]);
     assert_eq!(results.len(), 1);
@@ -50,7 +80,7 @@ fn successful_property_bodies_reuse_one_instance_in_seed_order() {
 
 #[test]
 fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
-    let owner = State::new(TestCase::default());
+    let owner = State::with_engine(TestCase::default(), Some(engine()));
     let root = std::path::PathBuf::from(owner.temp_dir().unwrap());
     let path = root.join("regression");
     let (mut calls, mut count) = (Vec::new(), 0);
@@ -78,7 +108,10 @@ fn a_shared_instance_failure_that_passes_fresh_replay_is_not_shrunk_or_saved() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).unwrap();
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .unwrap();
     assert_eq!(calls, [false, true, true, false]);
     assert_eq!(seeds, [10, 11, 12, 12]);
     assert_eq!(results.len(), 1);
@@ -117,7 +150,10 @@ fn a_discard_keeps_its_instance_and_the_discard_panic_is_a_failure() {
     });
     let case = TestCase::default();
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .expect("run");
     assert_eq!(calls, [false, true]);
     assert_eq!(results[0].status, 0);
     let mut fake = Fake(|state: State, _: bool| {
@@ -126,7 +162,10 @@ fn a_discard_keeps_its_instance_and_the_discard_panic_is_a_failure() {
         Ok(discarded())
     });
     results.clear();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .expect("run");
     assert_eq!(results[0].input.as_deref(), Some("bad input"));
     assert!(results[0].trapped);
 }
@@ -145,9 +184,14 @@ fn discard_limit_is_exact_and_counts_draws_past_the_limit() {
         Ok(BodyResult::default())
     });
     let mut results = Vec::new();
-    execute_case(&TestCase::default(), &mut fake, &mut |result| {
-        results.push(result);
-    })
+    execute_case(
+        &TestCase::default(),
+        &mut fake,
+        Some(engine()),
+        &mut |result| {
+            results.push(result);
+        },
+    )
     .expect("run");
     assert_eq!(calls, 21);
     assert_eq!(results[0].status, 1);
@@ -173,9 +217,14 @@ fn a_message_imitating_the_discard_report_is_a_failure() {
         })
     });
     let mut results = Vec::new();
-    execute_case(&TestCase::default(), &mut fake, &mut |result| {
-        results.push(result);
-    })
+    execute_case(
+        &TestCase::default(),
+        &mut fake,
+        Some(engine()),
+        &mut |result| {
+            results.push(result);
+        },
+    )
     .expect("run");
     assert_eq!(results.len(), 1);
     assert!(results[0].trapped);
@@ -215,7 +264,10 @@ fn table_rows_are_fresh_and_empty_tables_have_no_result_fields() {
             ..TestCase::default()
         };
         let mut results = Vec::new();
-        execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+        execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+            results.push(result);
+        })
+        .expect("run");
         if count == 0 {
             assert_eq!(rows, [0]);
             assert_eq!(
@@ -246,7 +298,7 @@ fn body_error_still_removes_lazy_temporary_directory() {
         path = Some(directory);
         Err("adapter failed".into())
     });
-    assert!(execute_case(&TestCase::default(), &mut fake, &mut |_| {}).is_err());
+    assert!(execute_case(&TestCase::default(), &mut fake, Some(engine()), &mut |_| {}).is_err());
     assert!(!path.expect("lazy directory").exists());
 }
 
@@ -261,9 +313,14 @@ fn property_exhaustion_is_success_without_a_guest_panic() {
         })
     });
     let mut results = Vec::new();
-    execute_case(&TestCase::default(), &mut fake, &mut |result| {
-        results.push(result);
-    })
+    execute_case(
+        &TestCase::default(),
+        &mut fake,
+        Some(engine()),
+        &mut |result| {
+            results.push(result);
+        },
+    )
     .expect("run");
     assert_eq!(results[0].status, 0);
     assert!(!results[0].trapped);
@@ -293,7 +350,7 @@ fn retained_adapter_is_finalized_on_both_success_and_error() {
             finished: false,
         };
         assert_eq!(
-            execute_case(&TestCase::default(), &mut runner, &mut |_| {}).is_err(),
+            execute_case(&TestCase::default(), &mut runner, None, &mut |_| {}).is_err(),
             fail
         );
         assert!(runner.finished);
@@ -301,8 +358,8 @@ fn retained_adapter_is_finalized_on_both_success_and_error() {
 }
 
 #[test]
-fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
-    let owner = State::new(TestCase::default());
+fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
+    let owner = State::with_engine(TestCase::default(), Some(engine()));
     let root = std::path::PathBuf::from(owner.temp_dir().expect("regression root"));
     let path = root.join("regressions/one");
     let mut reuse_flags = Vec::new();
@@ -313,12 +370,7 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
         decoder.zz().expect("size");
-        let count = decoder.leb().expect("replay length");
-        let draw = if count == 0 {
-            8
-        } else {
-            decoder.zz().expect("replay draw")
-        };
+        let draw = replayed(&mut decoder);
         record(&state, draw);
         state.show(&draw.to_string());
         Ok(BodyResult {
@@ -333,14 +385,23 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("shrink run");
-    assert_eq!(reuse_flags, [false; 7]);
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .expect("shrink run");
+    // Q11: an attempt after a passing one reuses its instance; the final
+    // exact replay that validates the result runs fresh.
+    assert_eq!(
+        reuse_flags,
+        [false, false, false, true, false, false, true, false]
+    );
     assert_eq!(
         std::fs::read_to_string(&path).expect("saved"),
         "hd-choices 1 failure\ni 3\n"
     );
     assert_eq!(results[0].input.as_deref(), Some("3"));
-    assert_eq!(results[0].us, 7);
+    // Every body's time: the case, six attempts and the validation.
+    assert_eq!(results[0].us, 8);
     assert!(results[0].trapped);
     let mut replayed = Vec::new();
     let mut fake = Fake(|state: State, _: bool| {
@@ -360,13 +421,13 @@ fn shrinks_save_recorded_draws_and_every_attempt_is_fresh() {
         state.show("saved");
         Ok(BodyResult::default())
     });
-    execute_case(&case, &mut fake, &mut |_| {}).expect("replay");
+    execute_case(&case, &mut fake, Some(engine()), &mut |_| {}).expect("replay");
     assert_eq!(replayed, [3]);
 }
 
 #[test]
 fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
-    let owner = State::new(TestCase::default());
+    let owner = State::with_engine(TestCase::default(), Some(engine()));
     let root = std::path::PathBuf::from(owner.temp_dir().unwrap());
     let path = root.join("regression");
     let mut calls = 0;
@@ -379,7 +440,7 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
         }
         if calls == 2 {
             // Match the actual native adapter: the replay's CLI deadline
-            // has expired before PropertyRunner.start can run.
+            // has expired before TestExecution.request can run.
             state.set_io_deadline(Some(std::time::Instant::now()));
         }
         Ok(BodyResult {
@@ -398,7 +459,10 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).unwrap();
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .unwrap();
     assert_eq!(
         calls, 2,
         "an unavailable replay stops the whole shrink loop"
@@ -419,6 +483,7 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
             ..TestCase::default()
         },
         &mut later,
+        None,
         &mut |result| results.push(result),
     )
     .unwrap();
@@ -429,6 +494,21 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
 
 /// Gives the case a draw buffer that holds one integer node of key `key`,
 /// which the runner reads as it does at `show` (`std-testing.runner.buffer`).
+/// The one draw a case's request replays, or 8 for a fresh case: a guided
+/// replay's first key, or an exact replay's first node's value bits.
+fn replayed(decoder: &mut Dec<'_>) -> i64 {
+    let count = decoder.leb().expect("replay length");
+    let replay: Vec<i64> = (0..count)
+        .map(|_| decoder.zz().expect("replay word"))
+        .collect();
+    let mode = decoder.zz().expect("mode");
+    match (replay.as_slice(), mode) {
+        ([], _) => 8,
+        ([_, bits, ..], 2) => *bits,
+        ([key, ..], _) => *key,
+    }
+}
+
 fn record(state: &State, key: i64) {
     recorded(state, key, 0);
 }
@@ -473,7 +553,7 @@ fn failed_at(site: u32) -> BodyResult {
 /// unsaved. Every replay is fresh.
 #[test]
 fn fresh_replays_that_disagree_report_nondeterminism() {
-    let owner = State::new(TestCase::default());
+    let owner = State::with_engine(TestCase::default(), Some(engine()));
     let path = std::path::PathBuf::from(owner.temp_dir().unwrap()).join("regression");
     let (mut calls, mut count) = (Vec::new(), 0);
     let mut fake = Fake(|state: State, reuse: bool| {
@@ -494,7 +574,10 @@ fn fresh_replays_that_disagree_report_nondeterminism() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).unwrap();
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .unwrap();
     assert_eq!(calls, [false, true, false, false]);
     let message = results[0].failure.as_deref().expect("runner failure");
     assert!(
@@ -516,11 +599,7 @@ fn an_exhaustion_shrinks_by_its_outermost_body_frame() {
         assert_eq!(decoder.leb().expect("no example"), 0);
         decoder.zz().expect("seed");
         decoder.zz().expect("size");
-        let draw = if decoder.leb().expect("replay length") == 0 {
-            8
-        } else {
-            decoder.zz().expect("replay draw")
-        };
+        let draw = replayed(&mut decoder);
         record(&state, draw);
         state.show(&draw.to_string());
         if draw < 3 {
@@ -548,7 +627,10 @@ fn an_exhaustion_shrinks_by_its_outermost_body_frame() {
         ..TestCase::default()
     };
     let mut results = Vec::new();
-    execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+    execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+        results.push(result);
+    })
+    .expect("run");
     assert_eq!(results[0].input.as_deref(), Some("5"));
 }
 
@@ -573,9 +655,14 @@ fn a_status_outranks_an_ordinary_failure_but_not_a_fatal_one() {
             })
         });
         let mut results = Vec::new();
-        execute_case(&TestCase::default(), &mut fake, &mut |result| {
-            results.push(result);
-        })
+        execute_case(
+            &TestCase::default(),
+            &mut fake,
+            Some(engine()),
+            &mut |result| {
+                results.push(result);
+            },
+        )
         .expect("run");
         assert_eq!(results[0].trapped, failed, "{category}");
     }
@@ -617,7 +704,10 @@ fn runtime_skip_stops_every_property_phase_without_more_attempts() {
             ..TestCase::default()
         };
         let mut results = Vec::new();
-        execute_case(&case, &mut fake, &mut |result| results.push(result)).expect("run");
+        execute_case(&case, &mut fake, Some(engine()), &mut |result| {
+            results.push(result);
+        })
+        .expect("run");
         assert_eq!(calls, skip_at + 1);
         assert_eq!(results.len(), 1);
         let result = &results[0];

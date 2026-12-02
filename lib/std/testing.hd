@@ -47,12 +47,12 @@ pub trait TestRunner:
     # Ends the running test with an ignored outcome and this reason.
     fn skip(&mut self, reason: string) -> never
 
-# What a property runner's `start` returns for one case
-# (r-std-testing.runner.case-type-struct).
-## What a property runner's `start` returns for one case.
+# The case an execution instance runs, which the property engine chose
+# and `TestExecution.request` returns (r-std-testing.runner.case-type-struct).
+## The case an execution instance runs, which the property engine chose.
 ## See [std-testing.runner.case-type-struct](../../spec/std/testing.md#r-std-testing.runner.case-type-struct).
 @derive(Debug)
-pub struct PropertyCase:
+pub struct CaseRequest:
     ## The index of the example that the case runs, or `.None` for a generated case.
     ## See [std-testing.runner.case.example](../../spec/std/testing.md#r-std-testing.runner.case.example).
     pub example: usize?
@@ -69,16 +69,16 @@ pub struct PropertyCase:
     ## See [std-testing.runner.case.mode](../../spec/std/testing.md#r-std-testing.runner.case.mode).
     pub mode: i32
 
-# The property runner records and shrinks each case's draws
-# (src/property-tests.ts); `Choices` replays them.
-## The host capability of a property runner: it records and shrinks each case's draws.
+# All an execution instance of a property test gets: the case the engine
+# (`std.testing.engine`) chose, its draws, its input's text.
+## The host capability of a property test's execution instance: it reads the case to run and exposes the case's draws.
 ## See [std-testing.runner.declares-ref.reference-values](../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
-pub trait PropertyRunner:
+pub trait TestExecution:
     # Reports the caps and the example count, and returns the case to run
-    # (r-std-testing.runner.start-case). Once every example has run, the
-    # runner ends the case as discarded instead
+    # (r-std-testing.runner.start-case). Once the engine has nothing left to
+    # run, the runner ends the case instead
     # (r-std-testing.runner.examples-done).
-    fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase
+    fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
     # Names the address of the case's draw buffer, which the runner reads
     # at `show`, or after the case traps (r-std-testing.runner.buffer).
     fn buffer(&mut self, address: usize) -> void
@@ -87,7 +87,7 @@ pub trait PropertyRunner:
 
 # The only source of randomness a generator sees
 # (spec/std/testing.md#property-tests). `std.testing` creates each one from
-# the case's `PropertyCase` (r-std-testing.choices.from-case). Every draw is
+# the case's `CaseRequest` (r-std-testing.choices.from-case). Every draw is
 # a typed choice node, an integer or a float, ported from Hegel's choice
 # model (`core/choices.rs`). A node's keys order its values from the
 # simplest, key 0, as Hegel's `to_index` and `sort_key` do, so the runner
@@ -103,11 +103,11 @@ pub trait PropertyRunner:
 ## The source of one case's drawn values, which the runner records so it can replay and shrink the case.
 ## See [std-testing.choices.declare-ref](../../spec/std/testing.md#r-std-testing.choices.declare-ref).
 pub struct Choices:
-    runner: *mut dyn PropertyRunner
+    runner: *mut dyn TestExecution
     random: *mut dyn Random
     size: i32
     replay: List[i64]
-    # How the case reads `replay` (`PropertyCase.mode`), and the next word
+    # How the case reads `replay` (`CaseRequest.mode`), and the next word
     # of it that a node reads.
     mode: i32
     at: usize
@@ -1074,7 +1074,7 @@ fn each_case![A, T, $ R](
 # The body of an `it_prop` test case (spec/std/testing.md#property-tests).
 # Its generics and parameters are those of `it_prop`, in order. The runner calls it once
 # per case, each in a fresh instance. It reports its case and shrink caps
-# and its count of examples to the runner's `PropertyRunner`, takes the
+# and its count of examples to the runner's `TestExecution`, takes the
 # example the case names or draws the input with `T`'s `Arbitrary` from a
 # fresh `Choices`, shows the input's `Debug` text, and runs `prop`
 # (r-std-testing.runner.show-before-body).
@@ -1087,9 +1087,9 @@ fn prop_case![T < Arbitrary & Debug, R < Skipped, $ Q](
     shrink: usize,
     examples: List[T],
     prop: fn!(T) -> R $ Q,
-) -> R $ Q + PropertyRunner:
-    let runner: *mut dyn PropertyRunner = $.use(PropertyRunner)
-    current := runner.start(cases, shrink, examples.len())
+) -> R $ Q + TestExecution:
+    let runner: *mut dyn TestExecution = $.use(TestExecution)
+    current := runner.request(cases, shrink, examples.len())
     match current.example:
         .Some(index) =>
             value := examples[index]
@@ -1115,9 +1115,9 @@ fn prop_with_case![T < Debug, R < Skipped, $ Q](
     shrink: usize,
     examples: List[T],
     prop: fn!(T) -> R $ Q,
-) -> R $ Q + PropertyRunner:
-    let runner: *mut dyn PropertyRunner = $.use(PropertyRunner)
-    current := runner.start(cases, shrink, examples.len())
+) -> R $ Q + TestExecution:
+    let runner: *mut dyn TestExecution = $.use(TestExecution)
+    current := runner.request(cases, shrink, examples.len())
     match current.example:
         .Some(index) =>
             value := examples[index]
@@ -1150,11 +1150,11 @@ impl[T < Skipped, E] Skipped for Result[T, E]:
     fn skipped() -> Result[T, E]:
         .Ok(T::skipped())
 
-# A fresh `Choices` for one generated case, from the `PropertyCase` that
+# A fresh `Choices` for one generated case, from the `CaseRequest` that
 # `start` returned. It holds the runner's provider value, so a generator
 # records its draws through it with no requirement row
 # (r-std-testing.runner.choices).
-fn choices(runner: *mut dyn PropertyRunner, current: PropertyCase) -> Choices:
+fn choices(runner: *mut dyn TestExecution, current: CaseRequest) -> Choices:
     buffer := Buffer::[u8]::new(first_bytes())
     start := buffer.at(0).address
     store_u32(start, draw_format())
@@ -1443,9 +1443,9 @@ tests:
     struct Quiet:
         pass
 
-    impl PropertyRunner for Quiet:
-        fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase:
-            PropertyCase { example: .None, seed: 0, size: 0, replay: [], mode: 0 }
+    impl TestExecution for Quiet:
+        fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest:
+            CaseRequest { example: .None, seed: 0, size: 0, replay: [], mode: 0 }
 
         fn buffer(&mut self, address: usize) -> void:
             pass
@@ -1454,10 +1454,10 @@ tests:
             pass
 
     fn replaying(mode: i32, replay: List[i64]) -> Choices:
-        let runner: *mut dyn PropertyRunner = box(Quiet {})
+        let runner: *mut dyn TestExecution = box(Quiet {})
         choices(
             runner,
-            PropertyCase { example: .None, seed: 1, size: 9, replay: replay, mode: mode },
+            CaseRequest { example: .None, seed: 1, size: 9, replay: replay, mode: mode },
         )
 
     # r-std-testing.replay.exact: Hegel's exact replay stops (`Rescue::Stop`).

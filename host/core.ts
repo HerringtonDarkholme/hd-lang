@@ -240,7 +240,7 @@ export { HostContract };
 
 export class Deadlock extends Error {}
 
-// Thrown by a test runner's `PropertyRunner.start` when the case has
+// Thrown by a test runner's `TestExecution.request` when the case has
 // nothing left to run: the instance ends, and the runner counts the case
 // as discarded (std-testing.runner.examples-done).
 export class EndCase extends Error {}
@@ -849,8 +849,9 @@ function argsProvider({
 // The guest heap's bytes, or null when the module exports no heap.
 export const heapBuffer = (st: Dynamic): ArrayBufferLike | null => st.heap?.buffer ?? null;
 
-// `hd:PropertyRunner`: property cases ask the test runner what to draw.
-function propertyRunnerProvider({
+// `hd:TestExecution`: a property test's execution instance asks the test
+// runner which case to run.
+function testExecutionProvider({
   env,
   st,
 }: {
@@ -858,10 +859,11 @@ function propertyRunnerProvider({
   st: Dynamic;
 }): Record<string, ProviderFunction> {
   return {
-    // The property runner's side of a property case
-    // (std-testing.runner.start-case, .buffer, .show): the test runner
-    // decides each case and reads its draw buffer and its input's text.
-    start: (cases: Dynamic, shrink: Dynamic, examples: Dynamic) => {
+    // The execution side of a property case
+    // (std-testing.runner.start-case, .buffer, .show): the runner answers
+    // the case the property engine chose and reads its draw buffer and its
+    // input's text.
+    request: (cases: Dynamic, shrink: Dynamic, examples: Dynamic) => {
       if (!env.runner) {
         throw new HostContract("no property runner binds this run");
       }
@@ -1166,7 +1168,12 @@ function buildCoreImports(options: Dynamic): Dynamic {
     },
     "hd:Args": argsProvider({ program, args }),
     "hd:TestRunner": testRunnerProvider({ env, st, files: env.files ?? layer?.files }),
-    "hd:PropertyRunner": propertyRunnerProvider({ env, st }),
+    "hd:TestExecution": testExecutionProvider({ env, st }),
+    // The property engine's own instance (std.testing.engine).
+    "hd:TestEngine": {
+      input: () => env.engine.input(),
+      answer: (step: Dynamic) => env.engine.answer(step),
+    },
     // A host without workers refuses each crossing; an instance that is
     // no worker has no frame (std-remote.workers.host).
     "hd:Workers": { send: () => Err(variant(CrossError, "Unreachable")) },
@@ -1277,7 +1284,7 @@ function buildCoreImports(options: Dynamic): Dynamic {
 // files (`dir`, `shown`, `slug`, `update`), the test runner's
 // `programs`, the package's executables and tasks by name
 // (cli.test.process), its `runner`, the hooks through which
-// `TestRunner.row` and `PropertyRunner` reach it (`row`, `slugSuffix`,
+// `TestRunner.row` and `TestExecution` reach it (`row`, `slugSuffix`,
 // `start`, `record`, `show`; cases.ts), and `files`, where its snapshot
 // files are when the platform layer's `files` is not where they are.
 // `env.deadline` is when a `--time-limit` ends (cli.limit.time), in

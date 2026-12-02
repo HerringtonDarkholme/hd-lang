@@ -44,6 +44,9 @@ struct Options {
     /// `--seed N`: every property test case's base seed
     /// (`cli.test.seed.flag`).
     seed: Option<i64>,
+    /// `--shrink-fresh`: every shrink attempt runs in a fresh instance
+    /// (`cli.test.shrink-fresh`).
+    shrink_fresh: bool,
     /// `--update`: an update run, which records missing or differing
     /// snapshot files (`std-testing.snapshot-file.missing`).
     update: bool,
@@ -71,6 +74,7 @@ fn parse_with_engine(
         packages: Vec::new(),
         caps: Vec::new(),
         seed: None,
+        shrink_fresh: false,
         update: false,
         engine,
         release: false,
@@ -142,6 +146,8 @@ fn parse_with_engine(
         }
         if text == "--update" {
             o.update = true;
+        } else if text == "--shrink-fresh" {
+            o.shrink_fresh = true;
         } else if text == "--affected" {
             o.affected = true;
         } else if text == "--filter" || text.starts_with("--filter=") {
@@ -242,6 +248,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
     let mut report = Report {
         rep: Reporter::stdout(o.json),
         inputs: hd_base::HashMap::default(),
+        shrinks: hd_base::HashMap::default(),
         notices: hd_base::HashMap::default(),
         text: String::new(),
         passed: 0,
@@ -799,7 +806,34 @@ fn test_one(
     } else {
         None
     };
-    let result = run(&selected, &built, &env, programs.as_ref(), o, report);
+    // The property engine (`std.testing.engine`), built once per toolchain
+    // and kept in the cache, when a property case runs.
+    let property = if selected
+        .iter()
+        .any(|s| matches!(s.case.kind.as_str(), "it_prop" | "it_prop_with"))
+    {
+        let clock = Wall(Instant::now());
+        let none = hd_project::MemorySources::default();
+        let host = Host {
+            std: program.std,
+            render_tir: &[],
+            sources: &none,
+            store: &store,
+            clock: &clock,
+            executor: crate::executor(),
+        };
+        Some(hd_driver::engine_wasm(&host).map_err(|e| report.rep.fail(&e))?)
+    } else {
+        None
+    };
+    let result = run(
+        &selected,
+        &built,
+        &env,
+        (programs.as_ref(), property.as_deref()),
+        o,
+        report,
+    );
     // `cli.test.affected.failed`: a program a case of which failed loses
     // its record, even when the run stopped early.
     let mut failed = vec![false; records.len()];
@@ -1533,7 +1567,7 @@ fn run(
     selected: &[Selected],
     built: &[Built],
     env: &RunEnv<'_>,
-    programs: Option<&TestPrograms>,
+    (programs, property): (Option<&TestPrograms>, Option<&[u8]>),
     options: &Options,
     report: &mut Report,
 ) -> Result<(), ExitCode> {
@@ -1623,6 +1657,7 @@ fn run(
                 frames: std::sync::Arc::clone(&prog.classes),
                 temp_dir: temps[program].case(i),
                 seed: seeds[i],
+                shrink_fresh: options.shrink_fresh,
                 snapshot: Snapshot {
                     folder: format!("__snapshots__/{}", selected[i].snapshots),
                     regressions: format!("__regressions__/{}", selected[i].snapshots),
@@ -1649,6 +1684,7 @@ fn run(
             crate::level_of(options.release),
             options.jobs,
             programs,
+            property,
         )
         .map_err(|error| report.rep.fail(&error))?;
         let mut prepared = Vec::with_capacity(built.len());
@@ -1698,6 +1734,9 @@ fn run(
         }
         if let Some(input) = &c.input {
             report.inputs.insert(k.clone(), input.clone());
+        }
+        if let Some(shrink) = &c.shrink {
+            report.shrinks.insert(k.clone(), shrink.clone());
         }
         if let Some(notice) = &c.notice {
             report.notices.insert(k.clone(), notice.clone());
@@ -1766,6 +1805,7 @@ fn run(
                         program: &prog.program,
                         programs: children.filter(|_| prog.cwd.is_some()),
                         wall_ms: options.limits.wall_ms,
+                        engine: property,
                     },
                     cases: cases_to_run,
                 })
@@ -1979,6 +2019,8 @@ struct Report {
     rep: Reporter,
     /// A failed property case's input, shrunk when applicable (`std-testing.prop.failure-input`).
     inputs: hd_base::HashMap<CaseKey, String>,
+    /// A shrunk property failure's counters (`std-testing.prop.counters`).
+    shrinks: hd_base::HashMap<CaseKey, String>,
     /// A case's notice, which its report prints whatever its outcome.
     notices: hd_base::HashMap<CaseKey, String>,
     text: String,
@@ -2015,6 +2057,7 @@ impl Report {
             };
             let repro = repro(c, &name, seeds.get(i).copied().flatten());
             let input = self.inputs.remove(&k);
+            let shrink = self.shrinks.remove(&k);
             let mut t = String::new();
             if let Some(notice) = self.notices.remove(&k) {
                 let _ = writeln!(t, "NOTE {at}: {name}\n    {notice}");
@@ -2034,6 +2077,9 @@ impl Report {
                     }
                     if let Some(input) = &input {
                         let _ = writeln!(t, "    input: {input}");
+                    }
+                    if let Some(shrink) = &shrink {
+                        let _ = writeln!(t, "    shrink: {shrink}");
                     }
                     let _ = writeln!(t, "    repro: {repro}");
                     ("failed", message)
@@ -2061,6 +2107,9 @@ impl Report {
                     }
                     if let Some(input) = &input {
                         let _ = writeln!(t, "    input: {input}");
+                    }
+                    if let Some(shrink) = &shrink {
+                        let _ = writeln!(t, "    shrink: {shrink}");
                     }
                     let _ = writeln!(t, "    repro: {repro}");
                     ("failed", panic)

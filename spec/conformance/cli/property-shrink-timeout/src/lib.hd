@@ -1,0 +1,16 @@
+use std.testing.{assert, Choices, it_prop_with}
+use std.time.ms
+
+fn price(c: &mut Choices) -> i64:
+    c.int(0..=1000)
+
+tests:
+    # A price under 100 never ends, so the first shrink attempt, the
+    # simplest price, runs past its timeout: shrinking stops there and
+    # reports the failure it holds, on both hosts.
+    it_prop_with("stops at a hanging attempt", gen=price, timeout=300ms, prop=fn!(n: i64):
+        let spins = 0
+        while n < 100:
+            spins = spins + 1
+        assert(n < 500, reason="a large price")
+    )

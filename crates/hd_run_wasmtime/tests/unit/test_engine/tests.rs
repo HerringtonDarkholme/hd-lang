@@ -68,7 +68,7 @@ fn wasm(body: Body, standard: bool) -> Vec<u8> {
         }
         #[cfg(unix)]
         Body::Regression => {
-            imports.import("hd:PropertyRunner", "start", EntityType::Function(4));
+            imports.import("hd:TestExecution", "request", EntityType::Function(4));
             2
         }
         #[cfg(unix)]
@@ -588,7 +588,7 @@ fn execute_case_releases_the_only_slot_while_runner_is_retained() {
     let wasm = wasm(Body::Counter, false);
     let mut first = runner(&engine, &wasm, Limits::default());
     let mut results = Vec::new();
-    hd_run_wasmtime::internals::testing::execute_case(&case(), &mut first, &mut |result| {
+    hd_run_wasmtime::internals::testing::execute_case(&case(), &mut first, None, &mut |result| {
         results.push(result);
     })
     .unwrap();

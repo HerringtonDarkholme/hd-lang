@@ -62,8 +62,28 @@ async function run(
 ) {
   const removed: string[] = [],
     records: CaseRecord[] = [];
+  // A stand-in for the property engine: generated cases of sizes 0 to 3,
+  // then a passing report.
+  let next = 0;
+  const pass = { keep: false, failed: false, run: null, panicked: false, stderr: "" };
+  const none = { input: null, failure: null, notice: null, regression: null, shrink: null };
+  const engine = {
+    step: () =>
+      next < 4
+        ? {
+            tag: "Run",
+            run: {
+              request: { example: null, seed: 1n, size: next++, replay: [], mode: 0 },
+              fresh: false,
+              keep: false,
+              fallback: null,
+            },
+          }
+        : { tag: "Report", report: { ...pass, ...none } },
+  };
   await runCases({
     module,
+    engine,
     config: { program: "cleanup", args: [], cases },
     files: {
       ...files,

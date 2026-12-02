@@ -128,6 +128,10 @@ impl CaseRun {
                 .contains_key("notice")
                 .then(|| string("notice"))
                 .transpose()?,
+            shrink: object
+                .contains_key("shrink")
+                .then(|| string("shrink"))
+                .transpose()?,
         })
     }
 
@@ -166,6 +170,7 @@ impl CaseRun {
         for (key, text) in [
             ("input", &self.input),
             ("notice", &self.notice),
+            ("shrink", &self.shrink),
             ("skipped", &self.skipped),
         ] {
             if let Some(text) = text {
@@ -217,6 +222,7 @@ impl CaseRun {
             && self.stderr == other.stderr
             && self.row == other.row
             && self.input == other.input
+            && self.shrink == other.shrink
             && self
                 .snapshots
                 .iter()

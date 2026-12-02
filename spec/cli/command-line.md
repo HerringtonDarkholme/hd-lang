@@ -744,7 +744,7 @@ hd test --seed 42                 # every property test starts from seed 42
 8. r[cli.test.process.unknown] That provider returns `.Err(ProcessError.NotFound(program))` for a program name that names neither an executable nor a task of the package.
 9. r[cli.test.process.cwd] Each executable that provider starts runs with the package directory, the directory of its `hd.toml`, as its working directory.
 10. r[cli.test.process.decode] The provider decodes the executable's standard output and standard error as UTF-8, and replaces each byte sequence that is not valid UTF-8 with U+FFFD.
-11. r[cli.test.runner] When it runs a test case, `hd test` binds the host traits [`TestRunner` and `PropertyRunner`](../std/testing.md#runner-capabilities) for the `std.testing` code around the body, by [`std-testing.runner.binding`](../std/testing.md#r-std-testing.runner.binding).
+11. r[cli.test.runner] When it runs a test case, `hd test` binds the host traits [`TestRunner` and `TestExecution`](../std/testing.md#runner-capabilities) for the `std.testing` code around the body, by [`std-testing.runner.binding`](../std/testing.md#r-std-testing.runner.binding).
 12. r[cli.test.doc.default] `hd test` runs the package's [doc tests](../lang/10-modules.md#doc-tests) with its other test cases. With a FILE, it runs the doc tests of that file's module.
 13. r[cli.test.doc.name] A doc test is named `doc <module>.<item>[i]`, by the table below.
 14. r[cli.test.doc.filter] `--filter` matches a doc test by that name, so `--filter doc` selects every doc test, and `--filter text.slugify` the doc tests of `slugify` in `src/text.hd`.
@@ -768,12 +768,13 @@ hd test --seed 42                 # every property test starts from seed 42
 32. r[cli.test.seed] `hd test` derives a property test case's **base seed**, the [`seed`](../std/testing.md#r-std-testing.runner.case.seed) of its first case, from the test case's name. The same name gives the same base seed on every run.
 33. r[cli.test.seed.flag] `hd test --seed N` makes N the base seed of every property test case it runs. N is a whole number.
 34. r[cli.test.seed.report] The report of a failing property test case names its base seed, so a run with `--seed` and that seed draws the same cases.
-35. r[cli.test.leak] A test case whose run otherwise passes fails when a host handle that the run opened is still open at its end.
-36. r[cli.test.leak.message] Its failure message names each kind of handle left open, such as `TcpListener`, with its count.
-37. r[cli.test.leak.closed] `hd test` closes those handles once the run ends, so a later test case never sees them.
-38. r[cli.test.leak.runs] Each run of a test case counts alone: a row of an `it_each` test case, and each case of a property test case.
-39. r[cli.test.leak.abandoned] Abandoning a suspension closes no handle, by [`req.abandon.host`](../lang/11-requirements-and-suspension.md#r-req.abandon.host). A handle that an abandoned cleanup left open is still open at the run's end, and fails the test case by [`cli.test.leak`](#r-cli.test.leak).
-40. r[cli.test.cancelled] A test case whose body turns out cancelled, by [`module.testing.cancelled`](../lang/10-modules.md#r-module.testing.cancelled), fails with the message `cancelled`.
+35. r[cli.test.shrink-fresh] `hd test --shrink-fresh` runs every shrink attempt of every property test case in a fresh instance, by [`std-testing.prop.shrink-fresh`](../std/testing.md#r-std-testing.prop.shrink-fresh). It is the baseline for shrink quality, as a property whose cases leave state behind may shrink less well without it.
+36. r[cli.test.leak] A test case whose run otherwise passes fails when a host handle that the run opened is still open at its end.
+37. r[cli.test.leak.message] Its failure message names each kind of handle left open, such as `TcpListener`, with its count.
+38. r[cli.test.leak.closed] `hd test` closes those handles once the run ends, so a later test case never sees them.
+39. r[cli.test.leak.runs] Each run of a test case counts alone: a row of an `it_each` test case, and each case of a property test case.
+40. r[cli.test.leak.abandoned] Abandoning a suspension closes no handle, by [`req.abandon.host`](../lang/11-requirements-and-suspension.md#r-req.abandon.host). A handle that an abandoned cleanup left open is still open at the run's end, and fails the test case by [`cli.test.leak`](#r-cli.test.leak).
+41. r[cli.test.cancelled] A test case whose body turns out cancelled, by [`module.testing.cancelled`](../lang/10-modules.md#r-module.testing.cancelled), fails with the message `cancelled`.
 
 | Part | Value |
 | --- | --- |

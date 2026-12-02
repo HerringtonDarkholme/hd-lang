@@ -13,6 +13,26 @@ use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};
 
 use crate::codec::{Dec, Enc, Handle, Wire};
 
+/// `BatchResult` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BatchResult {
+    pub passed: usize,
+    pub stopped: Option<CaseRecord>,
+}
+
+impl Wire for BatchResult {
+    fn enc(&self, e: &mut Enc) {
+        self.passed.enc(e);
+        self.stopped.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            passed: Wire::dec(d)?,
+            stopped: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `BodyError` of `lib/std/http.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BodyError {
@@ -46,6 +66,79 @@ impl Wire for BodyError {
             _ => Self::Form {
                 error: Wire::dec(d)?,
             },
+        })
+    }
+}
+
+/// `CaseRecord` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaseRecord {
+    pub request: Option<CaseRequest>,
+    pub buffer: Option<Vec<u8>>,
+    pub failed: bool,
+    pub ended: bool,
+    pub skipped: Option<String>,
+    pub category: Option<String>,
+    pub message: Option<String>,
+    pub frames: Vec<i64>,
+    pub shown: Option<String>,
+    pub reused: bool,
+}
+
+impl Wire for CaseRecord {
+    fn enc(&self, e: &mut Enc) {
+        self.request.enc(e);
+        self.buffer.enc(e);
+        self.failed.enc(e);
+        self.ended.enc(e);
+        self.skipped.enc(e);
+        self.category.enc(e);
+        self.message.enc(e);
+        self.frames.enc(e);
+        self.shown.enc(e);
+        self.reused.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            request: Wire::dec(d)?,
+            buffer: Wire::dec(d)?,
+            failed: Wire::dec(d)?,
+            ended: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
+            category: Wire::dec(d)?,
+            message: Wire::dec(d)?,
+            frames: Wire::dec(d)?,
+            shown: Wire::dec(d)?,
+            reused: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `CaseRequest` of `lib/std/testing.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaseRequest {
+    pub example: Option<usize>,
+    pub seed: i64,
+    pub size: i32,
+    pub replay: Vec<i64>,
+    pub mode: i32,
+}
+
+impl Wire for CaseRequest {
+    fn enc(&self, e: &mut Enc) {
+        self.example.enc(e);
+        self.seed.enc(e);
+        self.size.enc(e);
+        self.replay.enc(e);
+        self.mode.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            example: Wire::dec(d)?,
+            seed: Wire::dec(d)?,
+            size: Wire::dec(d)?,
+            replay: Wire::dec(d)?,
+            mode: Wire::dec(d)?,
         })
     }
 }
@@ -240,6 +333,86 @@ impl Wire for Duration {
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
             millis: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `EngineInput` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineInput {
+    Start { spec: PropertySpec },
+    Ran { record: CaseRecord },
+    Batched { result: BatchResult },
+}
+
+impl Wire for EngineInput {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Start { spec } => {
+                e.leb(0);
+                spec.enc(e);
+            }
+            Self::Ran { record } => {
+                e.leb(1);
+                record.enc(e);
+            }
+            Self::Batched { result } => {
+                e.leb(2);
+                result.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Start {
+                spec: Wire::dec(d)?,
+            },
+            1 => Self::Ran {
+                record: Wire::dec(d)?,
+            },
+            _ => Self::Batched {
+                result: Wire::dec(d)?,
+            },
+        })
+    }
+}
+
+/// `EngineStep` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineStep {
+    Run { run: RunRequest },
+    Batch { request: CaseRequest, count: usize },
+    Report { report: PropertyReport },
+}
+
+impl Wire for EngineStep {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Run { run } => {
+                e.leb(0);
+                run.enc(e);
+            }
+            Self::Batch { request, count } => {
+                e.leb(1);
+                request.enc(e);
+                count.enc(e);
+            }
+            Self::Report { report } => {
+                e.leb(2);
+                report.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Run { run: Wire::dec(d)? },
+            1 => Self::Batch {
+                request: Wire::dec(d)?,
+                count: Wire::dec(d)?,
+            },
+            _ => Self::Report {
+                report: Wire::dec(d)?,
+            },
         })
     }
 }
@@ -882,31 +1055,113 @@ impl Wire for ProcessOutput {
     }
 }
 
-/// `PropertyCase` of `lib/std/testing.hd`.
+/// `PropertyReport` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PropertyCase {
-    pub example: Option<usize>,
-    pub seed: i64,
-    pub size: i32,
-    pub replay: Vec<i64>,
-    pub mode: i32,
+pub struct PropertyReport {
+    pub keep: bool,
+    pub failed: bool,
+    pub run: Option<usize>,
+    pub panicked: bool,
+    pub stderr: String,
+    pub input: Option<String>,
+    pub skipped: Option<String>,
+    pub failure: Option<String>,
+    pub notice: Option<String>,
+    pub regression: Option<String>,
+    pub shrink: Option<String>,
 }
 
-impl Wire for PropertyCase {
+impl Wire for PropertyReport {
     fn enc(&self, e: &mut Enc) {
-        self.example.enc(e);
-        self.seed.enc(e);
-        self.size.enc(e);
-        self.replay.enc(e);
-        self.mode.enc(e);
+        self.keep.enc(e);
+        self.failed.enc(e);
+        self.run.enc(e);
+        self.panicked.enc(e);
+        self.stderr.enc(e);
+        self.input.enc(e);
+        self.skipped.enc(e);
+        self.failure.enc(e);
+        self.notice.enc(e);
+        self.regression.enc(e);
+        self.shrink.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
-            example: Wire::dec(d)?,
+            keep: Wire::dec(d)?,
+            failed: Wire::dec(d)?,
+            run: Wire::dec(d)?,
+            panicked: Wire::dec(d)?,
+            stderr: Wire::dec(d)?,
+            input: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
+            failure: Wire::dec(d)?,
+            notice: Wire::dec(d)?,
+            regression: Wire::dec(d)?,
+            shrink: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `PropertySpec` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PropertySpec {
+    pub cases: usize,
+    pub shrink: usize,
+    pub examples: usize,
+    pub seed: i64,
+    pub saved: Option<String>,
+    pub expect_panic: Option<String>,
+    pub classes: String,
+    pub strict: bool,
+}
+
+impl Wire for PropertySpec {
+    fn enc(&self, e: &mut Enc) {
+        self.cases.enc(e);
+        self.shrink.enc(e);
+        self.examples.enc(e);
+        self.seed.enc(e);
+        self.saved.enc(e);
+        self.expect_panic.enc(e);
+        self.classes.enc(e);
+        self.strict.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            cases: Wire::dec(d)?,
+            shrink: Wire::dec(d)?,
+            examples: Wire::dec(d)?,
             seed: Wire::dec(d)?,
-            size: Wire::dec(d)?,
-            replay: Wire::dec(d)?,
-            mode: Wire::dec(d)?,
+            saved: Wire::dec(d)?,
+            expect_panic: Wire::dec(d)?,
+            classes: Wire::dec(d)?,
+            strict: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `RunRequest` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRequest {
+    pub request: CaseRequest,
+    pub fresh: bool,
+    pub keep: bool,
+    pub fallback: Option<PropertyReport>,
+}
+
+impl Wire for RunRequest {
+    fn enc(&self, e: &mut Enc) {
+        self.request.enc(e);
+        self.fresh.enc(e);
+        self.keep.enc(e);
+        self.fallback.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            request: Wire::dec(d)?,
+            fresh: Wire::dec(d)?,
+            keep: Wire::dec(d)?,
+            fallback: Wire::dec(d)?,
         })
     }
 }
@@ -1309,9 +1564,11 @@ pub enum Id {
     TestRunnerSnapshotCheck,
     TestRunnerTempDir,
     TestRunnerSkip,
-    PropertyRunnerStart,
-    PropertyRunnerBuffer,
-    PropertyRunnerShow,
+    TestExecutionRequest,
+    TestExecutionBuffer,
+    TestExecutionShow,
+    TestEngineInput,
+    TestEngineAnswer,
     FsReadFileRead,
     FsReadFileReadAt,
     FsReadFileSize,
@@ -1928,9 +2185,9 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Void,
     },
     HostMethod {
-        id: Id::PropertyRunnerStart,
-        module: "hd:PropertyRunner",
-        name: "start",
+        id: Id::TestExecutionRequest,
+        module: "hd:TestExecution",
+        name: "request",
         wait: Wait::Never,
         resource: None,
         params: &[
@@ -1938,11 +2195,11 @@ pub static METHODS: &[HostMethod] = &[
             Codec::Scalar(Scalar::I32),
             Codec::Scalar(Scalar::I32),
         ],
-        result: Codec::Buffer("PropertyCase"),
+        result: Codec::Buffer("CaseRequest"),
     },
     HostMethod {
-        id: Id::PropertyRunnerBuffer,
-        module: "hd:PropertyRunner",
+        id: Id::TestExecutionBuffer,
+        module: "hd:TestExecution",
         name: "buffer",
         wait: Wait::Never,
         resource: None,
@@ -1950,12 +2207,30 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Void,
     },
     HostMethod {
-        id: Id::PropertyRunnerShow,
-        module: "hd:PropertyRunner",
+        id: Id::TestExecutionShow,
+        module: "hd:TestExecution",
         name: "show",
         wait: Wait::Never,
         resource: None,
         params: &[Codec::Buffer("string")],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::TestEngineInput,
+        module: "hd:TestEngine",
+        name: "input",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Buffer("EngineInput"),
+    },
+    HostMethod {
+        id: Id::TestEngineAnswer,
+        module: "hd:TestEngine",
+        name: "answer",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("EngineStep")],
         result: Codec::Void,
     },
     HostMethod {

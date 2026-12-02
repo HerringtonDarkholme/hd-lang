@@ -67,6 +67,9 @@ pub(crate) fn code_cache() -> Option<hd_run_wasmtime::CodeCache> {
 /// One engine and compiled child-program list for a package's test run.
 pub(crate) struct Session {
     engine: hd_run_wasmtime::TestEngine,
+    /// The property engine's module, on a pool of its own: one instance per
+    /// worker, outside the test pool (`std.testing.engine`).
+    property: Option<hd_run_wasmtime::PreparedTest>,
     children: Vec<hd_run_wasmtime::NamedProgram>,
     _code: Option<hd_run_wasmtime::CodeCache>,
 }
@@ -76,6 +79,7 @@ impl Session {
         level: hd_driver::OptLevel,
         jobs: usize,
         programs: Option<&TestPrograms>,
+        property: Option<&[u8]>,
     ) -> Result<Self, String> {
         let code = code_cache();
         let mut config = hd_run_wasmtime::EngineConfig::pipeline(level);
@@ -119,8 +123,23 @@ impl Session {
                 return Err("internal: Node child programs on Wasmtime".into());
             }
         };
+        let property = match property {
+            Some(wasm) => {
+                let pool = hd_run_wasmtime::TestEngine::new(
+                    config,
+                    hd_run_wasmtime::TestPoolConfig {
+                        workers,
+                        shrink_spares: 0,
+                    },
+                )?;
+                let module = pool.compile(wasm)?;
+                Some(pool.prepare(&module, hd_run_wasmtime::TestHostKind::Unit)?)
+            }
+            None => None,
+        };
         Ok(Self {
             engine,
+            property,
             children,
             _code: code,
         })
@@ -157,7 +176,19 @@ impl Session {
                 Vec::new()
             },
         };
+        // One property engine instance for this worker's cases, made at its
+        // first property case.
+        let mut property = None;
         for case in cases {
+            if case.seed.is_some() && property.is_none() {
+                let prepared = self
+                    .property
+                    .as_ref()
+                    .ok_or("internal: no property engine was built")?;
+                property = Some(std::rc::Rc::new(std::cell::RefCell::new(
+                    hd_run_wasmtime::testing::PropertyEngine::new(prepared)?,
+                )));
+            }
             let snapshot = &case.snapshot;
             let test_case = hd_run_wasmtime::testing::TestCase {
                 test: case.test,
@@ -179,6 +210,7 @@ impl Session {
                         .join(&snapshot.regressions)
                         .join(&snapshot.slug)
                 }),
+                shrink_fresh: case.shrink_fresh,
             };
             let setup = HostSetup {
                 grants: case.grants.clone(),
@@ -192,7 +224,8 @@ impl Session {
                 environment.clone(),
                 setup,
             );
-            hd_run_wasmtime::testing::execute_case(&test_case, &mut runner, &mut |case| {
+            let engine = property.clone().filter(|_| case.seed.is_some());
+            hd_run_wasmtime::testing::execute_case(&test_case, &mut runner, engine, &mut |case| {
                 done(case_run(case));
             })?;
         }
@@ -216,6 +249,7 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
         us: case.us,
         row: case.row,
         input: case.input,
+        shrink: case.shrink,
         failure: case.failure,
         notice: case.notice,
         frames: case.frames,

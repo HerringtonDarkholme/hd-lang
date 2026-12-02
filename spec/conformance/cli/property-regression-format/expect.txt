@@ -13,6 +13,7 @@ stdout:     src/lib.hd:17 test "typed nodes are saved"
 stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
 stdout:     src/lib.hd:18 test "typed nodes are saved"
 stdout:     input: Reading { level: -50, ratio: 0.5 }
+stdout:     shrink: attempts 166, improvements 29, cache hits 0, validation runs 2
 stdout:     repro: hd test src/lib.hd --filter "typed nodes are saved" --seed 1
 stdout: test result: FAILED. 1 passed; 1 failed; 0 ignored
 same-text: __regressions__/pkg/typed-nodes-are-saved want/typed
@@ -28,5 +29,6 @@ stdout:     src/lib.hd:17 test "typed nodes are saved"
 stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
 stdout:     src/lib.hd:18 test "typed nodes are saved"
 stdout:     input: Reading { level: -50, ratio: 0.5 }
+stdout:     shrink: attempts 77, improvements 0, cache hits 0, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "typed nodes are saved" --seed 2
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

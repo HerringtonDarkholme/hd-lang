@@ -22,6 +22,29 @@ import {
 } from "../wire.ts";
 
 // Each std type a host method crosses, from its declaration in lib/std.
+export const CaseRequest = data({
+  example: option(unsigned),
+  seed: signed64,
+  size: signed,
+  replay: list(signed64),
+  mode: signed,
+});
+export const CaseRecord = data({
+  request: option(CaseRequest),
+  buffer: option(bytes),
+  failed: boolean,
+  ended: boolean,
+  skipped: option(str),
+  category: option(str),
+  message: option(str),
+  frames: list(signed64),
+  shown: option(str),
+  reused: boolean,
+});
+export const BatchResult = data({
+  passed: unsigned,
+  stopped: option(CaseRecord),
+});
 export const JsonError = variants({
   UnexpectedEnd: { position: unsigned },
   UnexpectedCharacter: { position: unsigned },
@@ -89,6 +112,45 @@ export const Datagram = data({
 });
 export const Duration = data({
   millis: signed64,
+});
+export const PropertySpec = data({
+  cases: unsigned,
+  shrink: unsigned,
+  examples: unsigned,
+  seed: signed64,
+  saved: option(str),
+  expect_panic: option(str),
+  classes: str,
+  strict: boolean,
+});
+export const EngineInput = variants({
+  Start: { spec: PropertySpec },
+  Ran: { record: CaseRecord },
+  Batched: { result: BatchResult },
+});
+export const PropertyReport = data({
+  keep: boolean,
+  failed: boolean,
+  run: option(unsigned),
+  panicked: boolean,
+  stderr: str,
+  input: option(str),
+  skipped: option(str),
+  failure: option(str),
+  notice: option(str),
+  regression: option(str),
+  shrink: option(str),
+});
+export const RunRequest = data({
+  request: CaseRequest,
+  fresh: boolean,
+  keep: boolean,
+  fallback: option(PropertyReport),
+});
+export const EngineStep = variants({
+  Run: { run: RunRequest },
+  Batch: { request: CaseRequest, count: unsigned },
+  Report: { report: PropertyReport },
 });
 export const EntryKind = variants({
   File: {},
@@ -166,13 +228,6 @@ export const ProcessError = variants({
   Other: { message: str },
   Exited: { output: ProcessOutput },
   OutputNotGranted: { path: str },
-});
-export const PropertyCase = data({
-  example: option(unsigned),
-  seed: signed64,
-  size: signed,
-  replay: list(signed64),
-  mode: signed,
 });
 export const Signal = variants({
   Interrupt: {},
@@ -860,12 +915,12 @@ export const METHODS = {
       result: "void",
     },
   },
-  "hd:PropertyRunner": {
-    start: {
+  "hd:TestExecution": {
+    request: {
       wait: "never",
       resource: null,
       params: ["i32", "i32", "i32"],
-      result: PropertyCase,
+      result: CaseRequest,
     },
     buffer: {
       wait: "never",
@@ -877,6 +932,20 @@ export const METHODS = {
       wait: "never",
       resource: null,
       params: [str],
+      result: "void",
+    },
+  },
+  "hd:TestEngine": {
+    input: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: EngineInput,
+    },
+    answer: {
+      wait: "never",
+      resource: null,
+      params: [EngineStep],
       result: "void",
     },
   },

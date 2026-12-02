@@ -139,8 +139,10 @@ fn host(
         | Id::TestRunnerSnapshotCheck
         | Id::TestRunnerTempDir
         | Id::TestRunnerSkip
-        | Id::PropertyRunnerStart
-        | Id::PropertyRunnerBuffer
-        | Id::PropertyRunnerShow => testing::provider::call(method, caller, params),
+        | Id::TestExecutionRequest
+        | Id::TestExecutionBuffer
+        | Id::TestExecutionShow
+        | Id::TestEngineInput
+        | Id::TestEngineAnswer => testing::provider::call(method, caller, params),
     }
 }

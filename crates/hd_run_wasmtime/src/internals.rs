@@ -550,9 +550,6 @@ pub mod testing {
     pub mod files {
         pub use crate::testing::files::*;
     }
-    pub mod property {
-        pub use crate::testing::property::*;
-    }
 }
 pub mod workers {
     pub use crate::workers::*;

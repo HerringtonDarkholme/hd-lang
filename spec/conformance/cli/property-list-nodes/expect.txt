@@ -10,6 +10,7 @@ stdout:     src/lib.hd:10 test "short lists"
 stdout:     <std>/testing.hd:1133 std.testing.prop_with_case
 stdout:     src/lib.hd:11 test "short lists"
 stdout:     input: [0, 0]
+stdout:     shrink: attempts 47, improvements 3, cache hits 0, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "short lists" --seed 3
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 same-text: __regressions__/pkg/short-lists want/nodes

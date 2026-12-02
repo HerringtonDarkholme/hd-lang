@@ -1,0 +1,7 @@
+# A property whose failure has the panic category it expects passes; the
+# engine leaves the failure unshrunk and unsaved, so no regression file is
+# written (std-testing.prop.expect-panic).
+run: hd test --seed 1
+exit: 0
+stdout: test result: ok. 1 passed; 0 failed; 0 ignored
+no-file: __regressions__/pkg/expects-a-panic
