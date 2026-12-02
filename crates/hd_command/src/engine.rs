@@ -74,8 +74,9 @@ pub(crate) enum PreparedCases<'a> {
 /// One engine and compiled child-program list for a package's test run.
 /// Every test module is prepared before any guest starts.
 pub(crate) enum TestSession {
-    Node,
-    Wasmtime(wasmtime::Session),
+    /// Node, with the property engine's module when a property case runs.
+    Node(Option<Vec<u8>>),
+    Wasmtime(Box<wasmtime::Session>),
 }
 
 impl TestSession {
@@ -84,12 +85,12 @@ impl TestSession {
         level: OptLevel,
         jobs: usize,
         programs: Option<&TestPrograms>,
+        property: Option<&[u8]>,
     ) -> Result<Self, String> {
         match kind {
-            EngineKind::Node => Ok(Self::Node),
-            EngineKind::Wasmtime => {
-                wasmtime::Session::new(level, jobs, programs).map(Self::Wasmtime)
-            }
+            EngineKind::Node => Ok(Self::Node(property.map(<[u8]>::to_vec))),
+            EngineKind::Wasmtime => wasmtime::Session::new(level, jobs, programs, property)
+                .map(|session| Self::Wasmtime(Box::new(session))),
         }
     }
 
@@ -99,7 +100,7 @@ impl TestSession {
         integration: bool,
     ) -> Result<PreparedCases<'a>, String> {
         match self {
-            Self::Node => Ok(PreparedCases::Node(wasm)),
+            Self::Node(_) => Ok(PreparedCases::Node(wasm)),
             Self::Wasmtime(session) => session
                 .prepare(wasm, integration)
                 .map(PreparedCases::Wasmtime),
@@ -115,7 +116,7 @@ impl TestSession {
         done: &mut dyn FnMut(CaseRun),
     ) -> Result<(), String> {
         match (self, prepared) {
-            (Self::Node, PreparedCases::Node(wasm)) => {
+            (Self::Node(engine), PreparedCases::Node(wasm)) => {
                 let programs = match env.programs {
                     Some(TestPrograms::Node(programs)) => Some(programs),
                     None => None,
@@ -128,6 +129,7 @@ impl TestSession {
                     program: env.program,
                     programs,
                     wall_ms: limits.wall_ms,
+                    engine: engine.as_deref(),
                 };
                 crate::node::run_cases(wasm, &env, cases, done)
             }

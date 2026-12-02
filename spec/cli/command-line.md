@@ -744,7 +744,7 @@ hd test --seed 42                 # every property test starts from seed 42
 8. r[cli.test.process.unknown] That provider returns `.Err(ProcessError.NotFound(program))` for a program name that names neither an executable nor a task of the package.
 9. r[cli.test.process.cwd] Each executable that provider starts runs with the package directory, the directory of its `hd.toml`, as its working directory.
 10. r[cli.test.process.decode] The provider decodes the executable's standard output and standard error as UTF-8, and replaces each byte sequence that is not valid UTF-8 with U+FFFD.
-11. r[cli.test.runner] When it runs a test case, `hd test` binds the host traits [`TestRunner` and `PropertyRunner`](../std/testing.md#runner-capabilities) for the `std.testing` code around the body, by [`std-testing.runner.binding`](../std/testing.md#r-std-testing.runner.binding).
+11. r[cli.test.runner] When it runs a test case, `hd test` binds the host traits [`TestRunner` and `TestExecution`](../std/testing.md#runner-capabilities) for the `std.testing` code around the body, by [`std-testing.runner.binding`](../std/testing.md#r-std-testing.runner.binding).
 12. r[cli.test.doc.default] `hd test` runs the package's [doc tests](../lang/10-modules.md#doc-tests) with its other test cases. With a FILE, it runs the doc tests of that file's module.
 13. r[cli.test.doc.name] A doc test is named `doc <module>.<item>[i]`, by the table below.
 14. r[cli.test.doc.filter] `--filter` matches a doc test by that name, so `--filter doc` selects every doc test, and `--filter text.slugify` the doc tests of `slugify` in `src/text.hd`.

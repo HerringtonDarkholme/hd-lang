@@ -40,3 +40,38 @@ pub fn std_sources() -> MemorySources {
     }
     sources
 }
+
+/// The property engine's module (`std.testing.engine`), which a test
+/// harness runs property cases with: built once per process.
+#[must_use]
+pub fn engine_wasm() -> &'static [u8] {
+    static ENGINE: OnceLock<Arc<[u8]>> = OnceLock::new();
+    ENGINE.get_or_init(|| {
+        let store = hd_cache::MemoryStore::default();
+        let none = MemorySources::default();
+        let host = hd_driver::Host {
+            std: std_library(),
+            render_tir: &[],
+            sources: &none,
+            store: &store,
+            clock: &hd_driver::NoClock,
+            executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
+        };
+        hd_driver::engine_wasm(&host).expect("the property engine builds")
+    })
+}
+
+/// [`engine_wasm`] in a file, for a Node host's `HD_TEST_ENGINE`.
+#[must_use]
+pub fn engine_file() -> &'static std::path::Path {
+    static FILE: OnceLock<PathBuf> = OnceLock::new();
+    FILE.get_or_init(|| {
+        let path = std::env::temp_dir().join(format!(
+            "hd-test-engine-{}-{}.wasm",
+            std::process::id(),
+            hd_driver::NATIVE_STD_HASH.0
+        ));
+        std::fs::write(&path, engine_wasm()).expect("write the property engine");
+        path
+    })
+}

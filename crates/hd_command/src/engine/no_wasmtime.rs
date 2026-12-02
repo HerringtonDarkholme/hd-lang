@@ -39,6 +39,7 @@ impl Session {
         _level: hd_driver::OptLevel,
         _jobs: usize,
         _programs: Option<&TestPrograms>,
+        _property: Option<&[u8]>,
     ) -> Result<Self, String> {
         missing()
     }

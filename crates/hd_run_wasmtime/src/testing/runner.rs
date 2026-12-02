@@ -1,7 +1,12 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::case::{BodyResult, CaseRun, TestCase};
+use super::engine::PropertyEngine;
 use super::state::{BodyState, State};
+use crate::abi::{CaseOutcome, CaseRequest, EngineInput, EngineStep};
 use crate::testing::files::save_regression;
-use crate::testing::property::{self, PlanKind};
+use crate::testing::property;
 
 /// Native adapters retain the store only when `reuse` is true and its
 /// previous body succeeded. Fresh bodies run their module init export.
@@ -142,14 +147,16 @@ fn body(
     })
 }
 
-/// Runs ordinary cases, all table rows, or one sequential property.
+/// Runs ordinary cases, all table rows, or one sequential property, whose
+/// cases `engine`, the worker's property engine, plans.
 /// Timing is reported but is deliberately not part of cross-engine parity.
 pub fn execute_case(
     case: &TestCase,
     runner: &mut impl BodyRunner,
+    engine: Option<Rc<RefCell<PropertyEngine>>>,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
-    let result = execute_case_inner(case, runner, emit);
+    let result = execute_case_inner(case, runner, engine, emit);
     runner.finish();
     result
 }
@@ -157,9 +164,10 @@ pub fn execute_case(
 fn execute_case_inner(
     case: &TestCase,
     runner: &mut impl BodyRunner,
+    engine: Option<Rc<RefCell<PropertyEngine>>>,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
-    let state = State::new(case.clone());
+    let state = State::with_engine(case.clone(), engine);
     let first = body(&state, runner, 0, 0, false)?;
     let rows = state.lock().rows;
     if let Some(rows) = rows {
@@ -298,21 +306,29 @@ fn execute_property(
             // unsaved (`std-testing.prop.expect-panic`).
             let expected = case.expect_panic.is_some() && case.expect_panic == target.category;
             let mut failing = current;
-            if let Some(plan) = plan.filter(|plan| {
-                plan.kind != PlanKind::Example && !failing.draws.unavailable && !expected
-            }) {
+            if let Some(plan) = plan
+                .filter(|plan| plan.example.is_none() && !failing.draws.unavailable && !expected)
+            {
                 let budget = state.lock().property.as_ref().expect("property").shrink;
                 failing = property::shrink(
                     failing,
                     budget,
                     |attempt| &attempt.draws.draws,
                     |stream| {
+                        // A guided replay of the candidate's keys
+                        // (`std-testing.runner.case.mode`).
                         state
                             .lock()
                             .property
                             .as_mut()
                             .expect("property")
-                            .replay(stream.to_vec(), plan.size);
+                            .retry(CaseRequest {
+                                example: None,
+                                seed: plan.seed,
+                                size: plan.size,
+                                replay: stream.to_vec(),
+                                mode: 1,
+                            });
                         let next = body(state, runner, 0, ordinal, false)?;
                         ordinal += 1;
                         total = total.saturating_add(next.result.us);
@@ -346,35 +362,32 @@ fn execute_property(
             return Ok(());
         }
         let reuse = current.reusable();
-        {
-            let mut state = state.lock();
-            let property = state.property.as_mut().expect("property");
-            let outcome = current.outcome();
-            if matches!(outcome, Outcome::Discarded | Outcome::DrawLimitExceeded) {
-                property.discarded += 1;
-                if property.discarded > 10 * u64::from(property.cases) {
-                    emit(CaseRun {
-                        test: case.test,
-                        status: 1,
-                        stderr: format!(
-                            "the property discarded {} cases, more than 10 times its {} cases\n",
-                            property.discarded, property.cases
-                        ),
-                        us: total,
-                        ..CaseRun::default()
-                    });
-                    return Ok(());
-                }
-            } else if let Some(plan) = current
-                .draws
-                .plan
-                .as_ref()
-                .filter(|_| outcome == Outcome::Passed)
-            {
-                property.pass(plan.kind);
+        // The engine counts the outcome and answers the next case
+        // (`std-testing.prop.discard-limit`, `std-testing.runner.start-case`).
+        let outcome = match current.outcome() {
+            Outcome::Passed => CaseOutcome::Passed,
+            Outcome::Discarded => CaseOutcome::Discarded,
+            Outcome::DrawLimitExceeded => CaseOutcome::DrawLimitExceeded,
+            Outcome::InvalidReplay => CaseOutcome::InvalidReplay,
+            Outcome::Failed => CaseOutcome::Failed,
+        };
+        let step = state.lock().step(EngineInput::Outcome { outcome })?;
+        match step {
+            EngineStep::Run { request } => {
+                state.lock().property.as_mut().expect("property").queued = Some(request);
             }
-            if !property.more() {
-                break;
+            EngineStep::Done => break,
+            EngineStep::DiscardLimit { discarded, cases } => {
+                emit(CaseRun {
+                    test: case.test,
+                    status: 1,
+                    stderr: format!(
+                        "the property discarded {discarded} cases, more than 10 times its {cases} cases\n"
+                    ),
+                    us: total,
+                    ..CaseRun::default()
+                });
+                return Ok(());
             }
         }
         current = body(state, runner, 0, ordinal, reuse)?;

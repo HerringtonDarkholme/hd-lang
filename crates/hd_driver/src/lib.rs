@@ -342,7 +342,14 @@ pub enum Goal {
     /// one more module of that session, so only it is checked, emitted
     /// and linked as one whole-history module.
     ReplInput { input: u32 },
+    /// The property engine (`std.testing.engine`, `std-testing.engine`): a
+    /// program of std alone, whose one case entry, `hd.test(0, ctx)`, is
+    /// the engine's `step` ([`engine_wasm`]).
+    Engine,
 }
+
+/// The module of the property engine ([`Goal::Engine`]).
+pub const ENGINE_MODULE: &str = hd_resolve::known::ENGINE_MODULE;
 
 /// A test case as the test plan lists it (§19.2), in content order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2607,6 +2614,39 @@ pub fn build(host: &Host<'_>, package: &str, goal: &Goal) -> Output {
     build_packages(host, package, &Packages::default(), goal)
 }
 
+/// The property engine's module (`std.testing.engine`, [`Goal::Engine`]):
+/// std alone, optimized, built once per toolchain and std and kept in
+/// `host.store` under that key, so a later run reads it back. A failed
+/// build is an error that names its diagnostics.
+pub fn engine_wasm(host: &Host<'_>) -> Result<Arc<[u8]>, String> {
+    let key = toolchain_key(
+        COMPILER,
+        TARGET,
+        &format!("engine;std={:032x}", host.std.hash.0),
+    );
+    if let Some(wasm) = host.store.get(EntryKind::Link, &key) {
+        return Ok(wasm);
+    }
+    let packages = Packages {
+        level: OptLevel::Optimized,
+        ..Packages::default()
+    };
+    let none = MemorySources::default();
+    let alone = Host {
+        sources: &none,
+        ..*host
+    };
+    let out = build_packages(&alone, "engine", &packages, &Goal::Engine);
+    let wasm = out.wasm.as_deref().ok_or_else(|| {
+        format!(
+            "the property engine did not build: {}",
+            messages(&out).join("; ")
+        )
+    })?;
+    host.store.put(EntryKind::Link, &key, wasm);
+    Ok(Arc::from(wasm))
+}
+
 /// `build`, for a root package with dependencies.
 #[must_use]
 pub fn build_packages(
@@ -3042,7 +3082,9 @@ fn build_packages_inner(
             .link
             .contains(&"inline_counts"),
         build_profile: match goal {
-            Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } => {
+            // The engine keeps its state across `step`s, which a checked
+            // case's end would reinitialize, so its caller picks a profile.
+            Goal::Program { .. } | Goal::ReplInput { .. } | Goal::Fixture { .. } | Goal::Engine => {
                 packages.build_profile
             }
             Goal::Tests { .. } | Goal::Scenario { .. } | Goal::Analyze | Goal::CheckTests => {
@@ -4397,7 +4439,7 @@ impl Run<'_> {
             Goal::Fixture { module: entry } => {
                 module.path == format!("{}.{entry}", hd_project::package_ident(&self.package))
             }
-            Goal::Tests { .. } | Goal::ReplInput { .. } => false,
+            Goal::Tests { .. } | Goal::ReplInput { .. } | Goal::Engine => false,
             Goal::Analyze => self.entry_module(m) && module.role != Role::Test,
             Goal::CheckTests => {
                 self.entry_module(m)
@@ -4534,6 +4576,12 @@ impl Run<'_> {
         }
         for rt in rt_roots(&self.table, self.checked(), self.report()) {
             starts.extend(self.module_units(rt.idx()));
+        }
+        // The engine's entry is a std module ([`Goal::Engine`]).
+        if matches!(self.goal, Goal::Engine)
+            && let Some(m) = self.table.module(ENGINE_MODULE)
+        {
+            starts.extend(self.module_units(m.idx()));
         }
         starts.extend_from_slice(self.language_units());
         let reached = self.reach_mask(starts);
@@ -5728,6 +5776,13 @@ impl Run<'_> {
                         .position(|module| module.path == path)?,
                 )
             }
+            // The engine's entry is a std module, whose units reach the rest.
+            Goal::Engine => Some(
+                self.table
+                    .modules
+                    .iter()
+                    .position(|module| module.path == ENGINE_MODULE)?,
+            ),
             _ => None,
         };
         let mut stack: Vec<usize> = if let Some(entry) = program {
@@ -10110,7 +10165,8 @@ impl Run<'_> {
             | Goal::ReplInput { .. }
             | Goal::Tests { .. }
             | Goal::Scenario { .. }
-            | Goal::Fixture { .. } => {
+            | Goal::Fixture { .. }
+            | Goal::Engine => {
                 if !lock(&self.diags).has_errors() {
                     sp.add(TaskKind::Ext(ExtTask::Collect), &orders);
                 }
@@ -10649,6 +10705,13 @@ impl Run<'_> {
                 );
                 (key, cases)
             }
+            Goal::Engine => {
+                let root = names.item(ENGINE_MODULE, "step");
+                (
+                    ENGINE_MODULE.to_owned(),
+                    vec![(root, ENGINE_MODULE.to_owned())],
+                )
+            }
             Goal::Analyze | Goal::CheckTests => return,
         };
         if matches!(self.goal, Goal::Program { .. } | Goal::Scenario { .. })
@@ -10778,7 +10841,11 @@ impl Run<'_> {
         let script = match self.goal {
             Goal::Program { .. } | Goal::Scenario { .. } => !has_main,
             Goal::ReplInput { .. } => true,
-            Goal::Tests { .. } | Goal::Fixture { .. } | Goal::Analyze | Goal::CheckTests => false,
+            Goal::Tests { .. }
+            | Goal::Engine
+            | Goal::Fixture { .. }
+            | Goal::Analyze
+            | Goal::CheckTests => false,
         };
         let root = if script { init_of(&entry_key) } else { main };
         // A body the ownership passes refused reads as missing: say why.

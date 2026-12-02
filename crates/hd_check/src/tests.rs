@@ -691,7 +691,7 @@ fn add_key(cx: &BodyCx<'_>, used: &mut RowData, runner: DefId) {
 /// `Result[void, &dyn Error]` (`module.testing.reg.body-closure-result.reference-values`). Its
 /// row is the keys of `profile` that the body uses, and the runner
 /// capability that the std body uses: `TestRunner` for a table,
-/// `PropertyRunner` for a property, which the runner binds for that std
+/// `TestExecution` for a property, which the runner binds for that std
 /// code alone (`std-testing.runner.binding`, `.runner.body-property`).
 fn check_registration(
     cx: &BodyCx<'_>,
@@ -744,7 +744,7 @@ fn check_registration(
     let runner = if kind == "it_each" {
         known.test_runner
     } else {
-        known.property_runner
+        known.test_execution
     };
     add_key(cx, &mut used, runner);
     // A `timeout` is reported through `TestRunner` (`case_timeout`).

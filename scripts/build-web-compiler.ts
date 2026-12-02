@@ -48,6 +48,9 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { instantiateCompilerModule } from "../website/playground/src/compiler-host.ts";
+import type { CompilerExports } from "../website/playground/src/compiler-wire.ts";
+import { STD_METADATA } from "../website/src/std-assets.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const TARGET_DIR = process.env.CARGO_TARGET_DIR
@@ -417,6 +420,38 @@ function recordAttribution(
   console.table(attribution.crates);
 }
 
+// The property engine's module (std.testing.engine), which the playground
+// runs property tests with: built once by the web compiler from the std
+// bundle it ships beside, named by its hash and listed in that bundle's
+// metadata, so it always matches the std that wrote its draw buffers.
+// cost: one engine build per web build.
+function writeEngine(compiler: string, std: string): string {
+  const instance = instantiateCompilerModule(
+    new WebAssembly.Module(readFileSync(compiler)),
+    readFileSync(std),
+  );
+  const exports = instance.exports as unknown as CompilerExports;
+  const output = (kind: number) =>
+    new Uint8Array(
+      exports.memory.buffer,
+      exports.hd_output(kind) >>> 0,
+      exports.hd_output_len(kind) >>> 0,
+    );
+  if (exports.hd_engine() !== 0) {
+    throw new Error(`the property engine did not build: ${new TextDecoder().decode(output(0))}`);
+  }
+  const bytes = output(1).slice();
+  const file = `hd-engine-${createHash("sha256").update(bytes).digest("hex")}.wasm`;
+  const assets = dirname(std);
+  writeFileSync(join(assets, file), bytes);
+  const metadata = join(assets, STD_METADATA);
+  writeFileSync(
+    metadata,
+    JSON.stringify({ ...JSON.parse(readFileSync(metadata, "utf8")), engine: file }) + "\n",
+  );
+  return join(assets, file);
+}
+
 function build() {
   mkdirSync(TARGET_DIR, { recursive: true });
   for (const crate of ["hd_web", "hd_wat"]) {
@@ -481,6 +516,7 @@ function build() {
           { cwd: root, encoding: "utf8", timeout: 60_000 },
         ).trim();
         report("browser std bundle", sizes(asset));
+        report("property engine", sizes(writeEngine(output, asset)));
       }
       if (mapPath && reportDir) {
         // LLD's map describes the linked module. Binaryen changes its function

@@ -799,7 +799,34 @@ fn test_one(
     } else {
         None
     };
-    let result = run(&selected, &built, &env, programs.as_ref(), o, report);
+    // The property engine (`std.testing.engine`), built once per toolchain
+    // and kept in the cache, when a property case runs.
+    let property = if selected
+        .iter()
+        .any(|s| matches!(s.case.kind.as_str(), "it_prop" | "it_prop_with"))
+    {
+        let clock = Wall(Instant::now());
+        let none = hd_project::MemorySources::default();
+        let host = Host {
+            std: program.std,
+            render_tir: &[],
+            sources: &none,
+            store: &store,
+            clock: &clock,
+            executor: crate::executor(),
+        };
+        Some(hd_driver::engine_wasm(&host).map_err(|e| report.rep.fail(&e))?)
+    } else {
+        None
+    };
+    let result = run(
+        &selected,
+        &built,
+        &env,
+        (programs.as_ref(), property.as_deref()),
+        o,
+        report,
+    );
     // `cli.test.affected.failed`: a program a case of which failed loses
     // its record, even when the run stopped early.
     let mut failed = vec![false; records.len()];
@@ -1533,7 +1560,7 @@ fn run(
     selected: &[Selected],
     built: &[Built],
     env: &RunEnv<'_>,
-    programs: Option<&TestPrograms>,
+    (programs, property): (Option<&TestPrograms>, Option<&[u8]>),
     options: &Options,
     report: &mut Report,
 ) -> Result<(), ExitCode> {
@@ -1649,6 +1676,7 @@ fn run(
             crate::level_of(options.release),
             options.jobs,
             programs,
+            property,
         )
         .map_err(|error| report.rep.fail(&error))?;
         let mut prepared = Vec::with_capacity(built.len());
@@ -1766,6 +1794,7 @@ fn run(
                         program: &prog.program,
                         programs: children.filter(|_| prog.cwd.is_some()),
                         wall_ms: options.limits.wall_ms,
+                        engine: property,
                     },
                     cases: cases_to_run,
                 })

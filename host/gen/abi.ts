@@ -45,6 +45,20 @@ export const BodyError = variants({
   Json: { error: JsonError },
   Form: { error: FormError },
 });
+export const CaseOutcome = variants({
+  Passed: {},
+  Discarded: {},
+  DrawLimitExceeded: {},
+  InvalidReplay: {},
+  Failed: {},
+});
+export const CaseRequest = data({
+  example: option(unsigned),
+  seed: signed64,
+  size: signed,
+  replay: list(signed64),
+  mode: signed,
+});
 export const ChildOutput = handle;
 export const ChildProcess = handle;
 export const ChildStdin = handle;
@@ -89,6 +103,22 @@ export const Datagram = data({
 });
 export const Duration = data({
   millis: signed64,
+});
+export const PropertySpec = data({
+  cases: unsigned,
+  shrink: unsigned,
+  examples: unsigned,
+  seed: signed64,
+  saved: option(list(signed64)),
+});
+export const EngineInput = variants({
+  Start: { spec: PropertySpec },
+  Outcome: { outcome: CaseOutcome },
+});
+export const EngineStep = variants({
+  Run: { request: CaseRequest },
+  Done: {},
+  DiscardLimit: { discarded: unsigned64, cases: unsigned },
 });
 export const EntryKind = variants({
   File: {},
@@ -165,13 +195,6 @@ export const ProcessError = variants({
   Other: { message: str },
   Exited: { output: ProcessOutput },
   OutputNotGranted: { path: str },
-});
-export const PropertyCase = data({
-  example: option(unsigned),
-  seed: signed64,
-  size: signed,
-  replay: list(signed64),
-  mode: signed,
 });
 export const Signal = variants({
   Interrupt: {},
@@ -853,12 +876,12 @@ export const METHODS = {
       result: str,
     },
   },
-  "hd:PropertyRunner": {
-    start: {
+  "hd:TestExecution": {
+    request: {
       wait: "never",
       resource: null,
       params: ["i32", "i32", "i32"],
-      result: PropertyCase,
+      result: CaseRequest,
     },
     buffer: {
       wait: "never",
@@ -870,6 +893,20 @@ export const METHODS = {
       wait: "never",
       resource: null,
       params: [str],
+      result: "void",
+    },
+  },
+  "hd:TestEngine": {
+    input: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: EngineInput,
+    },
+    answer: {
+      wait: "never",
+      resource: null,
+      params: [EngineStep],
       result: "void",
     },
   },

@@ -143,7 +143,7 @@ calls a method compile none of its code.
 `hd_host_abi::TABLE` mirrors std's capability traits (`Console`,
 `ConsoleInput`, `Clock`, `FsRead`, `FsWrite`, `Random`, `Http`, `Net`,
 `Process`, `Sys`, `Env`, `Args`) with every host method; `RUNNERS` holds
-`TestRunner` and `PropertyRunner`, and `HANDLES` the `std.net` handle
+`TestRunner` and `TestExecution`, and `HANDLES` the `std.net` handle
 traits. A test checks the table against std. It is not an intrinsic
 registry.
 

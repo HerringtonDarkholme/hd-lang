@@ -32,6 +32,8 @@ const now = () => performance.timeOrigin + performance.now();
 const plain = (list: string): DynamicRecord => ({
   program: "",
   args: [],
+  // A property case's engine (std.testing.engine), which the harness built.
+  engine: process.env.HD_TEST_ENGINE ?? null,
   cases: list
     .split(",")
     .filter((item) => item !== "")
@@ -225,6 +227,9 @@ if (workerData?.hdTestRun === true) {
   await runCases(
     {
       module: run.module,
+      // The property engine's module (std.testing.engine), compiled once
+      // per worker.
+      engine: run.config.engine ? new WebAssembly.Module(readFileSync(run.config.engine)) : null,
       config: run.config,
       createHost: (sink, env) => {
         env.module = run.module;

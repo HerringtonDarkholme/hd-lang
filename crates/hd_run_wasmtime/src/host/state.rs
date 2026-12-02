@@ -100,6 +100,9 @@ pub struct Host {
     /// remove outstanding temporary trees at the instance boundary.
     pub(crate) temporary_directories: crate::fs::temp::Directories,
     pub(crate) testing: Option<crate::testing::State>,
+    /// The property engine's step under way, in the engine's own instance
+    /// (`crate::testing::engine`).
+    pub(crate) engine: Option<std::sync::Arc<std::sync::Mutex<crate::testing::engine::EngineIo>>>,
     pub(crate) environment: Option<crate::test_engine::TestEnvironment>,
     /// The process's working directory, read at the first filesystem call
     /// that has no test environment. macOS's `getcwd` opens, inspects and
@@ -167,6 +170,7 @@ impl Host {
             c_heap: None,
             handles: crate::native::Handles::default(),
             testing: None,
+            engine: None,
             environment: None,
             process_cwd: None,
             env_overlay: crate::process::environment::Environment::default(),

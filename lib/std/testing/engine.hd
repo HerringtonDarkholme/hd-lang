@@ -1,0 +1,186 @@
+# std.testing.engine: the property engine
+# (docs/future-work/HEGEL_PORT.md, "Where the engine lives", option (c)).
+# `hd test` builds this module alone, once per toolchain, and runs one
+# instance of it per worker, apart from the test module: it never runs
+# user code and never shares the program's memory. The host drives it one
+# step at a time: each `step` reads the host's input through `TestEngine`
+# and answers the next case to run, or the property's end. Values of the
+# property's input type exist only in the execution instances; the engine
+# sees cases and their outcomes.
+use std.testing.CaseRequest
+
+## The host capability of the property engine: the host's input for one step, and the engine's answer.
+## See [std-testing.runner.declares-ref.reference-values](../../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
+pub trait TestEngine:
+    # The input of this step: a property to start, or the outcome of the
+    # case the last answer named.
+    fn input(&mut self) -> EngineInput
+    # The engine's answer to this step.
+    fn answer(&mut self, step: EngineStep) -> void
+
+## A property the engine starts: its caps and example count, which its first execution reports, its base seed, and the nodes of its saved failure.
+## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+pub struct PropertySpec:
+    ## The number of generated cases that must pass.
+    pub cases: usize
+    ## The property's `shrink` cap.
+    pub shrink: usize
+    ## The number of explicit examples, which run first.
+    pub examples: usize
+    ## The base seed (`cli.test.seed`).
+    pub seed: i64
+    ## The saved failure's nodes, which run after the examples; `.None` when none is saved.
+    pub saved: List[i64]?
+
+## How a case ended (`std-testing.prop.outcome`), as the host read it.
+## See [std-testing.prop.outcome](../../../spec/std/testing.md#r-std-testing.prop.outcome).
+pub enum CaseOutcome:
+    Passed
+    Discarded
+    DrawLimitExceeded
+    InvalidReplay
+    Failed
+
+## One input of a step.
+## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+pub enum EngineInput:
+    Start(spec: PropertySpec)
+    Outcome(outcome: CaseOutcome)
+
+## The engine's answer: the next case to run, or the property's end.
+## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+pub enum EngineStep:
+    ## Run `request`.
+    Run(request: CaseRequest)
+    ## Every case ran and none failed.
+    Done
+    ## More cases were discarded than 10 times `cases` (`std-testing.prop.discard-limit`).
+    DiscardLimit(discarded: u64, cases: usize)
+
+# The plan of one property (`std-testing.runner.start-case`): its examples,
+# then its saved failure, then generated cases until `cases` passed. Each
+# case's seed is one more than the one before it
+# (`std-testing.runner.case.seed-step`); a generated case's size grows with
+# each one that passed.
+struct Plan:
+    cases: usize
+    examples: usize
+    example: usize
+    seed: i64
+    size: i32
+    passed: usize
+    discarded: u64
+    saved: List[i64]?
+    # Whether the last case was a generated one.
+    fresh: bool
+
+let mut plan: *mut Plan? = .None
+
+# One step of the engine, the root `hd test` calls. Its cost is O(1) plus
+# the copy of the case it answers.
+fn step() -> void $ TestEngine:
+    host := $.use(TestEngine)
+    host.answer(advance(host.input()))
+
+fn advance(input: EngineInput) -> EngineStep:
+    match input:
+        .Start(spec) =>
+            let p: *mut Plan = box(Plan {
+                cases: spec.cases,
+                examples: spec.examples,
+                example: 0,
+                seed: spec.seed,
+                size: 0,
+                passed: 0,
+                discarded: 0,
+                saved: spec.saved,
+                fresh: false,
+            })
+            plan = .Some(p)
+            next(p)
+        .Outcome(outcome) =>
+            p := match plan:
+                .Some(p) => p
+                .None => panic("std.testing.engine: an outcome before its property started")
+            match outcome:
+                .Discarded => return discard(p)
+                .DrawLimitExceeded => return discard(p)
+                .Passed =>
+                    if p.fresh:
+                        p.passed = p.passed + 1
+                        p.size = p.size + 1
+                _ => pass
+            next(p)
+
+# A discarded case, or one that drew past the limit, counts against the
+# property's discard limit (`std-testing.prop.discard-limit`).
+fn discard(p: *mut Plan) -> EngineStep:
+    p.discarded = p.discarded + 1
+    if p.discarded > 10 * u64(p.cases):
+        return .DiscardLimit(p.discarded, p.cases)
+    next(p)
+
+# The next case of the plan, or its end.
+fn next(p: *mut Plan) -> EngineStep:
+    seed := p.seed
+    p.fresh = false
+    if p.example < p.examples:
+        p.seed = seed + 1
+        p.example = p.example + 1
+        return .Run(CaseRequest { example: .Some(p.example - 1), seed: seed, size: 0, replay: [], mode: 0 })
+    match p.saved:
+        .Some(nodes) =>
+            p.seed = seed + 1
+            p.saved = .None
+            return .Run(CaseRequest { example: .None, seed: seed, size: p.size, replay: nodes, mode: 2 })
+        .None => pass
+    if p.passed < p.cases:
+        p.seed = seed + 1
+        p.fresh = true
+        return .Run(CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 })
+    .Done
+
+tests:
+    use std.testing.assert_equal
+
+    # The step's answer, in short: what a request runs, or how the plan ended.
+    fn shape(step: EngineStep) -> string:
+        match step:
+            .Run(r) =>
+                example := match r.example:
+                    .Some(at) => "$at"
+                    .None => "-"
+                "example $example seed ${r.seed} size ${r.size} mode ${r.mode} replay ${r.replay.len()}"
+            .Done => "done"
+            .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
+
+    fn outcome(o: CaseOutcome) -> string:
+        shape(advance(.Outcome(o)))
+
+    # r-std-testing.runner.engine.steps, r-std-testing.runner.case.seed-step,
+    # r-std-testing.runner.case.size-count: the examples, then the saved
+    # failure replayed exactly, then generated cases from consecutive seeds.
+    it("plans examples, then the saved failure, then generated cases"):
+        spec := PropertySpec { cases: 2, shrink: 10, examples: 1, seed: 20, saved: .Some([1, 8]) }
+        assert_equal(shape(advance(.Start(spec))), "example 0 seed 20 size 0 mode 0 replay 0")
+        assert_equal(outcome(.Passed), "example - seed 21 size 0 mode 2 replay 2")
+        assert_equal(outcome(.Passed), "example - seed 22 size 0 mode 0 replay 0")
+        # A discarded generated case takes a seed but no size.
+        assert_equal(outcome(.Discarded), "example - seed 23 size 0 mode 0 replay 0")
+        assert_equal(outcome(.Passed), "example - seed 24 size 1 mode 0 replay 0")
+        assert_equal(outcome(.Passed), "done")
+
+    # r-std-testing.prop.discard-limit: past 10 times `cases` discards, and
+    # a draw past the limit counts as one.
+    it("ends a property past its discard limit"):
+        spec := PropertySpec { cases: 1, shrink: 0, examples: 0, seed: 0, saved: .None }
+        assert_equal(shape(advance(.Start(spec))), "example - seed 0 size 0 mode 0 replay 0")
+        for _ in 0..9:
+            _ := advance(.Outcome(.Discarded))
+        assert_equal(outcome(.DrawLimitExceeded), "example - seed 10 size 0 mode 0 replay 0")
+        assert_equal(outcome(.Discarded), "discarded 11 of 1")
+
+    # A property with nothing to run ends at its start.
+    it("ends a property with no cases at once"):
+        spec := PropertySpec { cases: 0, shrink: 0, examples: 0, seed: 5, saved: .None }
+        assert_equal(shape(advance(.Start(spec))), "done")

@@ -136,7 +136,7 @@ fn every_known_item_is_declared() {
         ("prop_case", known.prop_case),
         ("prop_with_case", known.prop_with_case),
         ("test_runner", known.test_runner),
-        ("property_runner", known.property_runner),
+        ("test_execution", known.test_execution),
     ];
     for (name, def) in fields {
         // BUG: `check_equal` (and the test case bodies `each_case`,

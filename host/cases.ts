@@ -13,10 +13,11 @@
 // - `TestRunner.row(count)` in an `it_each` case: `count` rows. Row 0
 //   ran in the first instance; each later row runs in an instance of its
 //   own, and every row is reported (std-testing.it-each, .it-each.name).
-// - `PropertyRunner.start(...)`: a property case. The runner runs it once
-//   per case in one instance while bodies succeed or are skipped: the
-//   examples first, then a saved regression entry, replayed exactly, then
-//   `cases` generated cases from consecutive seeds (std-testing.prop.examples,
+// - `TestExecution.request(...)`: a property case. The property engine
+//   (`PropertyEngine`, std.testing.engine) plans its cases, which run in
+//   one instance while bodies succeed or are skipped: the examples first,
+//   then a saved regression entry, replayed exactly, then `cases`
+//   generated cases from consecutive seeds (std-testing.prop.examples,
 //   .prop.regression-replay, .runner.case.seed-step). A discarded case does
 //   not count, and more than 10 times `cases` discards fail the property
 //   (std-testing.prop.discard, .prop.discard-limit). A failing case's node
@@ -97,6 +98,9 @@ export interface CaseRecord extends DynamicRecord {
 
 export interface RunCasesOptions {
   module: WebAssembly.Module;
+  // The property engine's module (std.testing.engine), when a property
+  // case runs, or a stand-in that answers its steps.
+  engine?: WebAssembly.Module | EngineSteps | null;
   config: RunConfig;
   createHost(sink: Sink, env: DynamicRecord): Host;
   files: TestFiles;
@@ -176,8 +180,15 @@ function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): 
 //   for the case or row that began), `deadline` (`at`, `ms`), `fact`
 //   (`label`, of the facts body that runs, or null) and `done`.
 // - `emit(record)`: one result.
+// What the runner asks of the property engine: one step at a time.
+export interface EngineSteps {
+  step(input: Dynamic): Dynamic;
+}
+
 class Runner {
   module: WebAssembly.Module;
+  engineModule: WebAssembly.Module | EngineSteps | null;
+  #engine: EngineSteps | null = null;
   config: Dynamic;
   createHost: RunCasesOptions["createHost"];
   files: TestFiles;
@@ -186,8 +197,9 @@ class Runner {
   deadline: number | null;
   live: Dynamic = null;
 
-  constructor({ module, config, createHost, files, notify, emit }: RunCasesOptions) {
+  constructor({ module, engine, config, createHost, files, notify, emit }: RunCasesOptions) {
     this.module = module;
+    this.engineModule = engine ?? null;
     this.config = config;
     this.createHost = createHost;
     this.files = files;
@@ -212,6 +224,19 @@ class Runner {
   release(): void {
     this.live?.host.close();
     this.live = null;
+  }
+
+  // This worker's property engine, made at its first property case.
+  engine(): EngineSteps {
+    if (this.#engine === null) {
+      const engine = this.engineModule;
+      if (engine === null) {
+        throw new Error("internal: no property engine was built");
+      }
+      this.#engine =
+        engine instanceof WebAssembly.Module ? new PropertyEngine(engine, this.createHost) : engine;
+    }
+    return this.#engine;
   }
 
   createLive(context: Dynamic, dir: string | null, runner: Dynamic, updates: Dynamic): Dynamic {
@@ -430,6 +455,68 @@ function readDraws(run: Run, heap: ArrayBufferLike | null): void {
 
 // The runner state of one configured case, and the hooks that each of its
 // instances calls.
+// The property engine's instance (std.testing.engine): one per worker,
+// apart from the test module's instances, so it runs no user code and
+// shares no memory with it. The runner drives it one step at a time: the
+// step's input waits here, the engine's one case entry runs, and it leaves
+// its answer (TestEngine.input, TestEngine.answer). Cost per step: the
+// input's and the answer's encoding plus the step's own work.
+export class PropertyEngine implements EngineSteps {
+  #input: Dynamic = null;
+  #answer: Dynamic = null;
+  #err = "";
+  #run: () => number;
+
+  constructor(module: WebAssembly.Module, createHost: RunCasesOptions["createHost"]) {
+    const host = createHost(
+      {
+        out: () => {},
+        err: (text: string) => {
+          this.#err += text;
+        },
+      },
+      {
+        args: [],
+        program: "hd-engine",
+        grants: {},
+        synchronous: true,
+        engine: {
+          input: () => this.#input,
+          answer: (step: Dynamic) => {
+            this.#answer = step;
+          },
+        },
+      },
+    );
+    const instance = new WebAssembly.Instance(module, host.imports as WebAssembly.Imports);
+    const exports = instance.exports as Record<string, (...args: number[]) => number>;
+    host.prime(instance);
+    exports["hd.test.init"]!(0);
+    this.#run = () => {
+      host.prime(instance);
+      return exports["hd.test"]!(0, 0);
+    };
+  }
+
+  // One step: the engine reads `input` and answers. A trap in the engine
+  // is an engine fault, never the property's.
+  step(input: Dynamic): Dynamic {
+    this.#input = input;
+    this.#answer = null;
+    let status: number;
+    try {
+      status = this.#run();
+    } catch (error) {
+      throw new Error(`the property engine failed; this is a bug in hd: ${error}\n${this.#err}`);
+    }
+    const answer = this.#answer;
+    if (status !== 0 || answer === null) {
+      throw new Error(`the property engine gave no answer; this is a bug in hd: ${this.#err}`);
+    }
+    return answer;
+  }
+}
+
 class Case {
   runner: Runner;
   context: Dynamic;
@@ -471,6 +558,7 @@ class Case {
             cases,
             shrink,
             examples,
+            engine: this.runner.engine(),
           });
         }
         const plan = this.prop!.next();
@@ -494,87 +582,62 @@ class Case {
   }
 }
 
-// The cases of one property test and its counts
-// (spec/std/testing.md#runner-capabilities).
+// A property's host side (spec/std/testing.md#runner-capabilities): its
+// `shrink` cap and regression file, the case the engine answered last,
+// and a case the host runs itself, a replay or a shrink attempt.
 class Property {
-  cases: number;
   shrink: number;
-  examples: number;
-  example: number;
   seed: bigint;
-  size: number;
-  passed: number;
-  discarded: number;
   regression: Dynamic;
-  replays: bigint[][];
   // The notice of a regression file in another format, for the record.
   notice: string | null = null;
-  pending: Dynamic;
+  engine: EngineSteps;
+  queued: Dynamic = null;
+  pending: Dynamic = null;
   retry: Dynamic = null;
 
-  constructor({ c, files, cases, shrink, examples }: DynamicRecord) {
-    this.cases = cases;
+  // Starts the property in the engine with the caps the first execution
+  // reports, its base seed (cli.test.seed) and its saved failure.
+  constructor({ c, files, cases, shrink, examples, engine }: DynamicRecord) {
     this.shrink = shrink;
-    this.examples = examples;
-    this.example = 0;
-    // The base seed (cli.test.seed); each case's is one more than the
-    // case's before it (std-testing.runner.case.seed-step).
     this.seed = BigInt(c.seed ?? 0);
-    this.size = 0;
-    this.passed = 0;
-    this.discarded = 0;
+    this.engine = engine;
     this.regression = c.regression ?? null;
-    this.replays = [];
+    let saved: bigint[] | null = null;
     const text = this.regression ? files.read(this.regression.file) : null;
     if (text !== null) {
-      const nodes = readRegression(text, this.regression.shown);
-      if (nodes === null) {
+      saved = readRegression(text, this.regression.shown);
+      if (saved === null) {
         this.notice = UNSUPPORTED;
-      } else {
-        this.replays.push(nodes);
       }
     }
-    // What the next instance runs, when the runner chose it.
-    this.pending = null;
+    const spec = { cases, shrink, examples, seed: this.seed, saved };
+    this.queue(engine.step({ tag: "Start", spec }));
   }
 
-  // The case the next `start` returns, or null when nothing is left.
+  // Keeps the engine's answer: the case to run next, or null.
+  queue(step: Dynamic): Dynamic {
+    this.queued = step.tag === "Run" ? step.request : null;
+    return step;
+  }
+
+  // The case the next `request` returns, or null when nothing is left.
   next(): Dynamic {
     if (this.retry) {
       const plan = this.retry;
       this.retry = null;
       return plan;
     }
-    const seed = this.seed;
-    this.seed += 1n;
     if (this.pending !== null) {
-      const pendingCase = this.pending;
+      // A guided replay of a shrink candidate's keys
+      // (std-testing.runner.case.mode).
+      const { replay, size } = this.pending;
       this.pending = null;
-      return {
-        example: null,
-        seed,
-        size: pendingCase.size,
-        replay: pendingCase.replay,
-        kind: pendingCase.kind,
-        mode: 1,
-      };
+      return { example: null, seed: this.seed, size, replay, mode: 1 };
     }
-    if (this.example < this.examples) {
-      return { example: this.example++, seed, size: 0, replay: [], kind: "example", mode: 0 };
-    }
-    if (this.replays.length > 0) {
-      const replay = this.replays.shift();
-      return { example: null, seed, size: this.size, replay, kind: "saved", mode: 2 };
-    }
-    if (this.passed < this.cases) {
-      return { example: null, seed, size: this.size, replay: [], kind: "fresh", mode: 0 };
-    }
-    return null;
-  }
-
-  // Whether anything is left to run.
-  more(): boolean {
-    return this.example < this.examples || this.replays.length > 0 || this.passed < this.cases;
+    const plan = this.queued;
+    this.queued = null;
+    return plan;
   }
 }
 
@@ -586,6 +649,14 @@ const FATAL = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
 // discard and a draw past the limit that its draw buffer's status holds;
 // an ordinary failure; a pass. Whether a replay was valid is kept apart.
 const STATUS = ["", "discard", "limit", "invalid"];
+// Each outcome as the engine's `CaseOutcome` names it.
+const OUTCOMES: Record<string, string> = {
+  pass: "Passed",
+  discard: "Discarded",
+  limit: "DrawLimitExceeded",
+  invalid: "InvalidReplay",
+  fail: "Failed",
+};
 const outcome = (run: Run, result: Dynamic): string => {
   if (result.ended) {
     return "ended";
@@ -810,11 +881,11 @@ async function reportPropertyFailure({
   const expected =
     c.expectPanic != null && current.r.trapped && current.r.panic?.category === c.expectPanic;
   let failing = current;
-  if (run.plan && run.plan.kind !== "example" && !run.unavailable && !expected) {
+  if (run.plan && run.plan.example === null && !run.unavailable && !expected) {
     const size = run.plan.size;
     // Only a failure at the target's origin counts (std-testing.prop.origin).
     const attempt = async (stream: bigint[]) => {
-      const got = await again({ replay: stream, size, kind: "shrink" });
+      const got = await again({ replay: stream, size });
       return got.outcome === "fail" && origin(got) === target ? got : null;
     };
     failing = await shrink(current, attempt, p.shrink);
@@ -824,27 +895,6 @@ async function reportPropertyFailure({
   // A generator that trapped shows no input: its drawn prefix.
   const prefix = `the generator trapped after drawing [${nodeTexts(failing.run.nodes).join(", ")}]`;
   runner.emit(result(c, caseResult, { input: failing.run.shown ?? prefix }));
-}
-
-function reportDiscardLimit(
-  runner: Runner,
-  context: Dynamic,
-  path: Property,
-  total: number,
-): boolean {
-  if (path.discarded <= 10 * path.cases) {
-    return false;
-  }
-  runner.emit(
-    result(context, {
-      status: 1,
-      trapped: false,
-      stdout: "",
-      stderr: `the property discarded ${path.discarded} cases, more than 10 times its ${path.cases} cases\n`,
-      us: total,
-    }),
-  );
-  return true;
 }
 
 // Runs a property case to its end and reports it in one record.
@@ -944,18 +994,24 @@ async function runPropertyCases({
       await reportPropertyFailure({ runner, c, p: property, current, again, timing });
       return;
     }
-    // A discard and a draw past the limit count against the discard limit
-    // (std-testing.prop.discard-limit); an invalid replay does not.
-    if (caseOutcome === "discard" || caseOutcome === "limit") {
-      property.discarded += 1;
-      if (reportDiscardLimit(runner, c, property, timing.total)) {
-        return;
-      }
-    } else if (caseOutcome === "pass" && run.plan && run.plan.kind === "fresh") {
-      property.passed += 1;
-      property.size += 1;
+    // The engine counts the outcome and answers the next case
+    // (std-testing.prop.discard-limit, std-testing.runner.start-case).
+    const step = property.queue(
+      property.engine.step({ tag: "Outcome", outcome: { tag: OUTCOMES[caseOutcome] } }),
+    );
+    if (step.tag === "DiscardLimit") {
+      runner.emit(
+        result(c, {
+          status: 1,
+          trapped: false,
+          stdout: "",
+          stderr: `the property discarded ${step.discarded} cases, more than 10 times its ${step.cases} cases\n`,
+          us: timing.total,
+        }),
+      );
+      return;
     }
-    if (!property.more()) {
+    if (step.tag === "Done") {
       break;
     }
     // A case whose body did not run keeps its instance too (Q9).

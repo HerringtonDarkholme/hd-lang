@@ -559,18 +559,28 @@ pub static RUNNERS: &[HostTrait] = &[
         ],
     },
     HostTrait {
-        key: "PropertyRunner",
-        std_path: "std.testing.PropertyRunner",
+        key: "TestExecution",
+        std_path: "std.testing.TestExecution",
         methods: &[
             m(
-                "start",
+                "request",
                 &[S(Scalar::I32), S(Scalar::I32), S(Scalar::I32)],
-                B("PropertyCase"),
+                B("CaseRequest"),
                 Wait::Never,
                 None,
             ),
             m("buffer", &[S(Scalar::I32)], V, Wait::Never, None),
             m("show", &[B("string")], V, Wait::Never, None),
+        ],
+    },
+    // The property engine's (`std.testing.engine`), which only its own
+    // instance imports.
+    HostTrait {
+        key: "TestEngine",
+        std_path: "std.testing.engine.TestEngine",
+        methods: &[
+            m("input", &[], B("EngineInput"), Wait::Never, None),
+            m("answer", &[B("EngineStep")], V, Wait::Never, None),
         ],
     },
 ];
@@ -865,7 +875,13 @@ pub fn handle_trait(std_path: &str) -> Option<&'static HostTrait> {
 }
 
 /// Non-capability import modules (§16.4).
-pub const RUNTIME_MODULES: &[&str] = &["hd:rt", "hd:TestRunner", "hd:PropertyRunner", "hd:hook"];
+pub const RUNTIME_MODULES: &[&str] = &[
+    "hd:rt",
+    "hd:TestRunner",
+    "hd:TestExecution",
+    "hd:TestEngine",
+    "hd:hook",
+];
 
 /// The runtime's own imports (§17.2).
 pub const RUNTIME_IMPORTS: &[(&str, &str)] = &[

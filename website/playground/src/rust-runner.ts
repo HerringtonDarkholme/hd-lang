@@ -12,6 +12,7 @@
 import { instantiateCompiler } from "./compiler-host.ts";
 
 import { judge, runCases, type CaseRecord, type Verdict } from "../../../host/cases.ts";
+import stdAsset from "../assets/hd-std.json" with { type: "json" };
 import { createWebHost, memoryFiles, unboundTraits } from "../../../host/web.ts";
 import {
   GOAL,
@@ -149,18 +150,23 @@ function reportLines(at: string, name: string, verdict: Verdict, input?: string)
 const runs = (test: WireTest): boolean =>
   test.run !== null && test.ignore === null && test.unsupported === null;
 
+/** Loads the property engine's module (std.testing.engine), once. */
+export type EngineLoader = () => Promise<WebAssembly.Module>;
+
 async function collectRecords({
   programs,
   cases,
   bytes,
   files,
   records,
+  engine,
 }: {
   programs: NonNullable<Compiled["json"]["programs"]>;
   cases: readonly WireTest[];
   bytes: Uint8Array[];
   files: ReturnType<typeof memoryFiles>;
   records: CaseRecord[][];
+  engine: EngineLoader;
 }): Promise<string | undefined> {
   for (const [index, program] of programs.entries()) {
     const own = cases.flatMap((test, at) => (test.program === index && runs(test) ? [at] : []));
@@ -173,8 +179,10 @@ async function collectRecords({
       return `${program.file ?? "the tests"} needs ${missing.join(" and ")}, which the playground does not provide; run it with hd test`;
     }
     const byExport = new Map(own.map((at) => [cases[at]!.run![0], at]));
+    const property = own.some((at) => cases[at]!.seed !== null);
     await runCases({
       module,
+      engine: property ? await engine() : null,
       config: {
         program: program.file ?? "",
         args: [],
@@ -284,6 +292,7 @@ async function runTests(
   diagnostics: readonly RunDiagnostic[],
   emit: (line: string) => void,
   finish: Finish,
+  engine: EngineLoader,
 ): Promise<RunResult> {
   const cases = compiled.json.tests ?? [];
   if (cases.length === 0) {
@@ -298,7 +307,7 @@ async function runTests(
   const files = memoryFiles();
   // Each case's result records, by its index in `cases`.
   const records: CaseRecord[][] = cases.map(() => []);
-  const unavailable = await collectRecords({ programs, cases, bytes, files, records });
+  const unavailable = await collectRecords({ programs, cases, bytes, files, records, engine });
   if (unavailable) {
     return finish("failure", diagnostics, unavailable);
   }
@@ -330,6 +339,23 @@ export function createRustRunner(
   },
 ): RustRunner {
   const printer = createWatPrinter(loadWat);
+  // The property engine this compiler builds from its own std, once.
+  let engine: Promise<WebAssembly.Module> | null = null;
+  const buildEngine: EngineLoader = () =>
+    (engine ??= compiler.then((exports) => {
+      const output = (kind: number) =>
+        new Uint8Array(
+          exports.memory.buffer,
+          exports.hd_output(kind) >>> 0,
+          exports.hd_output_len(kind) >>> 0,
+        );
+      if (exports.hd_engine() !== 0) {
+        throw new Error(
+          `the property engine did not build: ${new TextDecoder().decode(output(0))}`,
+        );
+      }
+      return WebAssembly.compile(output(1).slice());
+    }));
   const compiler = Promise.all([bytes, std]).then(
     async ([source, bundle]) =>
       (await instantiateCompiler(source, bundle)).instance.exports as unknown as CompilerExports,
@@ -390,7 +416,7 @@ export function createRustRunner(
     onStdout: (line: string, debug?: boolean) => void = () => undefined,
   ): Promise<RunResult> {
     const built = await compileProject(project, mode);
-    return "mode" in built ? runCompiled(built, onStdout) : built;
+    return "mode" in built ? runCompiled(built, onStdout, buildEngine) : built;
   }
 
   async function watProject(project: Project, onLoading?: () => void): Promise<WatResult> {
@@ -441,6 +467,22 @@ export function createRustRunner(
   return { ready, compiler, runProject, compileProject, watProject };
 }
 
+// The prebuilt property engine beside the std bundle (its metadata's
+// `engine`, scripts/build-web-compiler.ts), fetched and compiled once.
+let fetched: Promise<WebAssembly.Module> | null = null;
+const fetchEngine: EngineLoader = () =>
+  (fetched ??= (async () => {
+    const file = (stdAsset as { readonly engine?: string }).engine;
+    if (file === undefined) {
+      throw new Error("the web build has no property engine; rebuild the web compiler");
+    }
+    const response = await fetch(new URL(file, import.meta.url));
+    if (!response.ok) {
+      throw new Error(`property engine: HTTP ${response.status}`);
+    }
+    return WebAssembly.compile(await response.arrayBuffer());
+  })());
+
 /**
  * Runs what `compileProject` built: Run instantiates the program with the
  * browser host, and Test runs its cases. It needs no compiler, so the run
@@ -449,6 +491,7 @@ export function createRustRunner(
 export async function runCompiled(
   run: CompiledRun,
   onStdout: (line: string, debug?: boolean) => void = () => undefined,
+  engine: EngineLoader = fetchEngine,
 ): Promise<RunResult> {
   const started = performance.now() - run.milliseconds;
   const stdout: string[] = [];
@@ -466,7 +509,7 @@ export async function runCompiled(
   const { compiled, diagnostics, who } = run;
   if (run.mode === "test") {
     try {
-      return await runTests(compiled, diagnostics, emit, finish);
+      return await runTests(compiled, diagnostics, emit, finish, engine);
     } catch (error) {
       const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       return finish("failure", diagnostics, message);

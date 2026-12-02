@@ -27,7 +27,7 @@ build.
 | boundary encoders and decoders | generated per boundary type | like a derive, from the type's structure (§17.4) |
 | `Array[T]` operations, string byte access, `dbg`, panics | intrinsics (`hd_resolve::intrinsics::INTRINSICS`) | a few Wasm instructions each |
 | float text, float parsing, case mapping | host primitives (`hd:prim`, §17.2) | the spec makes them host work |
-| capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `PropertyRunner` | host | §17 |
+| capability methods, `hd:rt` (block, abort, stderr, stdout, panic), `TestRunner`, `TestExecution`, `TestEngine` | host | §17 |
 
 Planned, not built: `Hasher` with `write_u8` to `write_u64` and
 `write_str` default methods (a std and spec change), so an integer or
@@ -71,7 +71,7 @@ site, emitted as a counter in a stats build, so the
 `hd_run::needs`). Each capability trait's methods are imported from
 module `hd:<Key>`, with `Key` as in the grant table (`hd:Console`,
 `hd:FsRead`, `hd:Http`). Non-capability imports use `hd:rt`, `hd:prim`,
-`hd:TestRunner`, `hd:PropertyRunner` and, in hook builds, `hd:hook`.
+`hd:TestRunner`, `hd:TestExecution`, `hd:TestEngine` and, in hook builds, `hd:hook`.
 
 `hd FILE.wasm` treats a module with an import outside the ABI table
 (`hd_host_abi::is_known_import`) as not built by `hd`
@@ -98,7 +98,7 @@ pub struct HostMethod {
     pub resource: Option<ResourceArg>,  // which argument the grant checks: Path | Host | Addr | EnvName | Program | SysName
 }
 pub static TABLE: &[HostTrait];         // capability traits
-pub static RUNNERS: &[HostTrait];       // WorkerPort, TestRunner, PropertyRunner
+pub static RUNNERS: &[HostTrait];       // WorkerPort, TestRunner, TestExecution, TestEngine
 pub static HANDLES: &[HostTrait];       // Net's TcpStream, TcpListener, UdpSocket
 pub const PRIMITIVES: &[&str];          // the hd:prim imports
 ```

@@ -63,7 +63,7 @@ trait Arbitrary:
 | r[std-testing.choices.draw] Draw | `fn draw[T < Arbitrary](&mut self) -> T` | `T::arbitrary(self)`, the type's default |
 
 1. r[std-testing.choices.declare-ref] `std.testing` declares `Choices` and `Arbitrary`. Neither is a prelude name. `Choices` is a struct that a generator takes behind `&mut`, as `&mut Choices`, and each member above takes `&mut self`, so every draw advances the one source.
-2. r[std-testing.choices.from-case] `std.testing` creates the `Choices` of each generated case from the [`PropertyCase`](#runner-capabilities) that the runner returns. Each draw is a choice node, and `Choices` reports each node's keys to the runner, so the runner can replay and shrink a case.
+2. r[std-testing.choices.from-case] `std.testing` creates the `Choices` of each generated case from the [`CaseRequest`](#runner-capabilities) that the runner returns. Each draw is a choice node, and `Choices` reports each node's keys to the runner, so the runner can replay and shrink a case.
 3. r[std-testing.choices.node-kind] A choice node is an integer node or a float node. `int`, `bool`, `choose`, and the continue bits of `list`, `map`, and `string` draw integer nodes; `float` and the default `f32` and `f64` generators draw float nodes.
 4. r[std-testing.choices.node-key] A node's keys order its values from the simplest, whose keys are all 0, as Hegel's choice indexes do. An integer node has one key: the value's distance from the simplest, counting the value above the simplest before the value below it at the same distance. So the key of a whole `u64` range is the value, and that of a whole `i64` range runs 0, 1, -1, 2, -2, and so on.
 5. r[std-testing.choices.int-node.one] One integer node covers any range of any integer type, so no range needs two nodes.
@@ -605,7 +605,9 @@ tests:
 ## Runner Capabilities
 
 `std.testing` reaches the test runner through two host capability traits,
-and describes each property case with a struct value:
+and describes each property case with a struct value. A property's cases
+are planned by the property engine, a module of std that the runner runs
+apart from the test program:
 
 ```text
 pub trait TestRunner:
@@ -614,12 +616,12 @@ pub trait TestRunner:
     fn snapshot_check(&mut self, text: string) -> string
     fn temp_dir(&mut self) -> string
 
-pub trait PropertyRunner:
-    fn start(&mut self, cases: usize, shrink: usize, examples: usize) -> PropertyCase
+pub trait TestExecution:
+    fn request(&mut self, cases: usize, shrink: usize, examples: usize) -> CaseRequest
     fn buffer(&mut self, address: usize) -> void
     fn show(&mut self, text: string) -> void
 
-pub struct PropertyCase:
+pub struct CaseRequest:
     pub example: usize?
     pub seed: i64
     pub size: i32
@@ -627,11 +629,11 @@ pub struct PropertyCase:
     pub mode: i32
 ```
 
-1. r[std-testing.runner.declares-ref.reference-values] `std.testing` declares the host capability traits `TestRunner` and `PropertyRunner` with the methods above. Each method takes `&mut self`, so `$.use(TestRunner)` is a `&mut dyn TestRunner` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Code imports them, as in `use std.testing.TestRunner`.
-2. r[std-testing.runner.case-type-struct] `std.testing` declares the public struct value `PropertyCase` with the fields above. Code imports it, as in `use std.testing.PropertyCase`.
+1. r[std-testing.runner.declares-ref.reference-values] `std.testing` declares the host capability traits `TestRunner` and `TestExecution` with the methods above. Each method takes `&mut self`, so `$.use(TestRunner)` is a `&mut dyn TestRunner` by [`req.ref.use.reference-values`](../lang/11-requirements-and-suspension.md#r-req.ref.use.reference-values). Code imports them, as in `use std.testing.TestRunner`.
+2. r[std-testing.runner.case-type-struct] `std.testing` declares the public struct value `CaseRequest` with the fields above. Code imports it, as in `use std.testing.CaseRequest`.
 3. r[std-testing.runner.plain] Every method is a plain call, not a bang call.
-4. r[std-testing.runner.binding] When it runs a test case, the test runner binds `TestRunner` for the `std.testing` code that runs the case around its body. For a property test case, it also binds `PropertyRunner`.
-5. r[std-testing.runner.body-property] A test body's row may hold `TestRunner`, by [`module.testing.unit-row.test-runner`](../lang/10-modules.md#r-module.testing.unit-row.test-runner), but not `PropertyRunner`. So a body that uses `PropertyRunner` without a provider scope is an error. Error: `missing-requirement`.
+4. r[std-testing.runner.binding] When it runs a test case, the test runner binds `TestRunner` for the `std.testing` code that runs the case around its body. For a property test case, it also binds `TestExecution`.
+5. r[std-testing.runner.body-property] A test body's row may hold `TestRunner`, by [`module.testing.unit-row.test-runner`](../lang/10-modules.md#r-module.testing.unit-row.test-runner), but not `TestExecution`. So a body that uses `TestExecution` without a provider scope is an error. Error: `missing-requirement`.
 
 | Rule | Method | What it does |
 | --- | --- | --- |
@@ -639,11 +641,11 @@ pub struct PropertyCase:
 | r[std-testing.runner.timeout] Timeout | `report_timeout(millis)` | reports the test case's `timeout` in milliseconds, before its body runs |
 | r[std-testing.runner.snapshot-check] Snapshot | `snapshot_check(text)` | compares `text` with the running test case's next [snapshot file](#snapshot-files), and records the file in an update run; returns `""` when the text matches or was recorded, else a message that says how the text differs or that the file is missing |
 | r[std-testing.runner.temp-dir] Temporary directory | `temp_dir()` | returns the absolute path of the running test case's [temporary directory](#temporary-directories), and makes the directory on the case's first call |
-| r[std-testing.runner.start-case] Start | `start(cases, shrink, examples)` | reports a property's `cases`, `shrink`, and count of `examples`, and returns the `PropertyCase` that the case runs |
+| r[std-testing.runner.start-case] Request | `request(cases, shrink, examples)` | reports a property's `cases`, `shrink`, and count of `examples`, and returns the `CaseRequest` that the case runs, which the [property engine](#r-std-testing.runner.engine) chose |
 | r[std-testing.runner.buffer-method] Buffer | `buffer(address)` | names the heap address of the case's [draw buffer](#r-std-testing.runner.buffer) before the case's first node, and again each time the buffer moves |
 | r[std-testing.runner.show] Show | `show(text)` | reports the `Debug` text of the case's input, which a failure report prints, and has the runner read the case's draw buffer |
 
-| Rule | Field of `PropertyCase` | Holds |
+| Rule | Field of `CaseRequest` | Holds |
 | --- | --- | --- |
 | r[std-testing.runner.case.example] Example | `example` | the index of the example that the case runs, or `.None` for a generated case |
 | r[std-testing.runner.case.seed] Seed | `seed` | the seed of the case's fresh draws |
@@ -651,9 +653,9 @@ pub struct PropertyCase:
 | r[std-testing.runner.case.replay] Replay | `replay` | the recorded nodes that the case replays or shrinks, in order; empty for a fresh case |
 | r[std-testing.runner.case.mode] Mode | `mode` | how the case reads `replay`: `0` draws fresh, `1` replays guided by node keys, `2` replays exactly, each node's kind and value |
 
-6. r[std-testing.runner.examples-done] Once every example has run, `start` ends the case instead of returning, and the runner counts the case as discarded.
+6. r[std-testing.runner.examples-done] Once the property engine has no case left to run, `request` ends the case instead of returning, and the runner counts the case as discarded.
 7. r[std-testing.runner.show-before-body] `std.testing` calls `show` once for each case, after it has drawn or taken the input and before the property body runs.
-8. r[std-testing.runner.choices] Each `Choices` holds its case's `PropertyRunner` provider, a `&mut dyn PropertyRunner`, so it records its draws through it with no requirement row, by [`req.use.value.flow`](../lang/11-requirements-and-suspension.md#r-req.use.value.flow).
+8. r[std-testing.runner.choices] Each `Choices` holds its case's `TestExecution` provider, a `&mut dyn TestExecution`, so it records its draws through it with no requirement row, by [`req.use.value.flow`](../lang/11-requirements-and-suspension.md#r-req.use.value.flow).
 9. r[std-testing.runner.replay] In a guided replay, a node takes the value its keys in `replay` name under the node's own range. A node whose keys name no value of that range, or that `replay` holds no keys for, takes its simplest value, and keys left over are dropped. In a fresh case every node is fresh.
 10. r[std-testing.replay.exact] An exact replay gives each node the value `replay` holds for it when the node's kind matches and its range holds the value, even if the range changed. A missing node, a node of another kind, or a value out of range makes the case an invalid replay, which stops its drawing.
 11. r[std-testing.replay.exact.extra] A node of an exact replay that the case did not read makes the case an invalid replay too. An invalid replay never runs its body.
@@ -666,9 +668,11 @@ pub struct PropertyCase:
 18. r[std-testing.runner.random] The fresh draws of a case come from a [`Random`](random.md#random-source) provider that `std.testing` seeds with the case's `seed`. So the same seed draws the same cases.
 19. r[std-testing.runner.case.size-count] The `size` of a run's first generated case is 0. Each later generated case has one more than the case before it, a discarded case not counting.
 20. r[std-testing.runner.case.seed-step] The `seed` of each case of a run, a discarded one included, is one more than the `seed` of the case before it.
+21. r[std-testing.runner.engine] The test runner plans a property's cases with the property engine, the module `std.testing.engine`. The runner builds it from std alone, once per toolchain. It runs one instance of it for each worker, apart from the test program's instances, and every property that worker runs shares it. So the engine runs no code of the program under test and shares no memory with it. A trap in the engine is an internal error of the runner, never a failure of the property.
+22. r[std-testing.runner.engine.steps] The runner drives the engine one step at a time. It starts a property with the caps and count of examples of the property's first `request`, its base seed and its saved failure, and after each case it gives the engine the case's [outcome](#r-std-testing.prop.outcome). Each step answers the next `CaseRequest`, the property's end, or the end of its [discard limit](#r-std-testing.prop.discard-limit). The engine reaches the runner through the host capability trait `TestEngine`, which only the engine's instance binds; `std.testing` does not re-export `std.testing.engine`, so no other code can name it.
 
 ```text
-use std.testing.{PropertyRunner, TestRunner}
+use std.testing.{TestExecution, TestRunner}
 
 struct FirstRow:
     rows: usize
@@ -690,8 +694,8 @@ impl TestRunner for FirstRow:
 fn pick(rows: List[string]) -> string $ TestRunner:
     rows[$.use(TestRunner).row(rows.len())]
 
-fn label(text: string) -> void $ PropertyRunner:
-    $.use(PropertyRunner).show(text)
+fn label(text: string) -> void $ TestExecution:
+    $.use(TestExecution).show(text)
 
 tests:
     it("picks a row"):

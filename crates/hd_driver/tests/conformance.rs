@@ -1586,6 +1586,8 @@ fn ensure_worker(slot: &mut Option<EntryWorker>) -> std::io::Result<()> {
                 "NODE_COMPILE_CACHE",
                 Path::new(env!("CARGO_TARGET_TMPDIR")).join("node-compile-cache"),
             )
+            // A property case's engine (`std.testing.engine`).
+            .env("HD_TEST_ENGINE", hd_testkit::engine_file())
             .arg(worker_script())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -2229,6 +2231,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
     ("hash.hd", include_str!("../../../lib/std/hash.hd")),
     ("testing.hd", include_str!("../../../lib/std/testing.hd")),
     (
+        "testing/engine.hd",
+        include_str!("../../../lib/std/testing/engine.hd"),
+    ),
+    (
         "encoding/hex.hd",
         include_str!("../../../lib/std/encoding/hex.hd"),
     ),
@@ -2385,6 +2391,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "std/hash.md#r-std-hash.adler32.value"
             } else if *path == "testing.hd" {
                 "std/testing.md#r-std-testing.choices.node-key"
+            } else if *path == "testing/engine.hd" {
+                "std/testing.md#r-std-testing.runner.engine.steps"
             } else if *path == "encoding/hex.hd" {
                 "std/encoding.md#r-std-encoding.hex.decode"
             } else if *path == "encoding/base64.hd" {

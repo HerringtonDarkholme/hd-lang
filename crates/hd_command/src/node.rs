@@ -849,19 +849,25 @@ pub struct TestEnv<'a> {
     /// The `--time-limit` in milliseconds that each case gets on its own
     /// (`cli.limit.test`).
     pub wall_ms: Option<u64>,
+    /// The property engine's module (`std.testing.engine`), when a
+    /// property case runs.
+    pub engine: Option<&'a [u8]>,
 }
 
 /// The test host's configuration: the program's shared environment, with
 /// `node`, the oldest Node the host runs on, then each case's.
-fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str) -> String {
+fn host_config(env: &TestEnv<'_>, cases: &[HostCase], node: &str, engine: Option<&Path>) -> String {
     let programs = env.programs.map_or("null", |p| p.json.as_str());
+    let engine = engine.map_or(String::new(), |path| {
+        format!("\"engine\":{},", quote(&path.to_string_lossy()))
+    });
     let launcher = process_launcher();
     let limit = env
         .wall_ms
         .map_or(String::new(), |ms| format!("\"timeLimitMs\":{ms},"));
     let frames = cases.first().map_or("", |c| &c.frames);
     let mut out = format!(
-        "{{\"program\":{},\"args\":[],\"node\":{},{limit}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
+        "{{\"program\":{},\"args\":[],\"node\":{},{limit}{engine}\"programs\":{programs}{launcher},\"frames\":{},\"cases\":[",
         quote(env.program),
         quote(node),
         quote(frames)
@@ -1173,6 +1179,15 @@ pub(crate) fn run_batch(
         jobs.max(1)
     );
     let mut tests = Vec::with_capacity(programs.len());
+    // The property engine's module, written once for the batch.
+    let engine = match programs.iter().find_map(|p| p.env.engine) {
+        Some(bytes) => {
+            let path = dir.0.join("engine.wasm");
+            std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+            Some(path)
+        }
+        None => None,
+    };
     for (index, program) in programs.iter().enumerate() {
         let wasm = dir.0.join(format!("program-{index}.wasm"));
         let config = dir.0.join(format!("program-{index}.json"));
@@ -1180,7 +1195,12 @@ pub(crate) fn run_batch(
             .map_err(|error| format!("{}: {error}", wasm.display()))?;
         std::fs::write(
             &config,
-            host_config(&program.env, program.cases, NODE_ENGINE),
+            host_config(
+                &program.env,
+                program.cases,
+                NODE_ENGINE,
+                engine.as_deref().filter(|_| program.env.engine.is_some()),
+            ),
         )
         .map_err(|error| format!("{}: {error}", config.display()))?;
         if index > 0 {
@@ -1302,7 +1322,15 @@ fn run_host(
 ) -> Result<(), String> {
     let dir = Scratch::new(wasm)?;
     let config = dir.0.join("config.json");
-    std::fs::write(&config, host_config(env, cases, node))
+    let engine = match env.engine {
+        Some(bytes) => {
+            let path = dir.0.join("engine.wasm");
+            std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some(path)
+        }
+        None => None,
+    };
+    std::fs::write(&config, host_config(env, cases, node, engine.as_deref()))
         .map_err(|e| format!("{}: {e}", config.display()))?;
     // cost: one Node process per test program, which runs its cases.
     let mut command = node_command();
@@ -1727,6 +1755,7 @@ mod tests {
             program: "main.hd",
             programs: None,
             wall_ms: None,
+            engine: None,
         };
         let run = |node: &str| run_host(b"\0asm\x01\0\0\0", &env, &[], &mut |_| {}, node);
         let refused = run("999.0.0").unwrap_err();
@@ -1764,13 +1793,14 @@ mod tests {
             program: "tests/report.hd",
             programs: None,
             wall_ms: Some(300),
+            engine: None,
         };
         // `Path::join` writes the platform separator after the root, so
         // Windows has `/pkg\__snapshots__` (JSON-escaped below).
         let sep = if cfg!(windows) { r"\\" } else { "/" };
         let launcher = process_launcher();
         assert_eq!(
-            host_config(&env, &cases, "26.13.1"),
+            host_config(&env, &cases, "26.13.1", None),
             format!(
                 r#"{{"program":"tests/report.hd","args":[],"node":"26.13.1","timeLimitMs":300,"programs":null{launcher},"frames":"hsu","cases":[{{"test":2,"init":1,"kind":"it_prop","expectPanic":"explicit-panic","tempDir":"/tmp/hd-test-1-0/4","seed":9,"grants":{{"Console":false,"FsWrite":["/tmp/a\"b"]}},"snapshot":{{"dir":"/pkg{sep}__snapshots__/tests.report","shown":"__snapshots__/tests.report","slug":"sums-prices","update":false}},"regression":{{"file":"/pkg{sep}__regressions__/tests.report/sums-prices","shown":"__regressions__/tests.report/sums-prices"}}}}]}}"#
             )

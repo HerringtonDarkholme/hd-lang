@@ -164,6 +164,21 @@ pub struct Session {
 }
 
 impl Session {
+    /// The property engine's module (`std.testing.engine`) for this std,
+    /// which the web build ships beside the std bundle
+    /// (`scripts/build-web-compiler.ts`).
+    pub fn engine(&self) -> Result<std::sync::Arc<[u8]>, String> {
+        let none = MemorySources::default();
+        hd_driver::engine_wasm(&Host {
+            std: &self.std,
+            render_tir: &[],
+            sources: &none,
+            store: &self.store,
+            clock: &NoClock,
+            executor: Executor::Serial(SerialOrder::Priority),
+        })
+    }
+
     #[must_use]
     pub fn new(std: hd_driver::StandardLibrary) -> Session {
         Session {

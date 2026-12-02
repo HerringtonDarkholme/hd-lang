@@ -50,6 +50,76 @@ impl Wire for BodyError {
     }
 }
 
+/// `CaseOutcome` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CaseOutcome {
+    Passed,
+    Discarded,
+    DrawLimitExceeded,
+    InvalidReplay,
+    Failed,
+}
+
+impl Wire for CaseOutcome {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Passed => {
+                e.leb(0);
+            }
+            Self::Discarded => {
+                e.leb(1);
+            }
+            Self::DrawLimitExceeded => {
+                e.leb(2);
+            }
+            Self::InvalidReplay => {
+                e.leb(3);
+            }
+            Self::Failed => {
+                e.leb(4);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(5)? {
+            0 => Self::Passed,
+            1 => Self::Discarded,
+            2 => Self::DrawLimitExceeded,
+            3 => Self::InvalidReplay,
+            _ => Self::Failed,
+        })
+    }
+}
+
+/// `CaseRequest` of `lib/std/testing.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaseRequest {
+    pub example: Option<usize>,
+    pub seed: i64,
+    pub size: i32,
+    pub replay: Vec<i64>,
+    pub mode: i32,
+}
+
+impl Wire for CaseRequest {
+    fn enc(&self, e: &mut Enc) {
+        self.example.enc(e);
+        self.seed.enc(e);
+        self.size.enc(e);
+        self.replay.enc(e);
+        self.mode.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            example: Wire::dec(d)?,
+            seed: Wire::dec(d)?,
+            size: Wire::dec(d)?,
+            replay: Wire::dec(d)?,
+            mode: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `ChildOutput`, a host handle: its handle number.
 pub type ChildOutput = Handle;
 
@@ -240,6 +310,77 @@ impl Wire for Duration {
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
             millis: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `EngineInput` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineInput {
+    Start { spec: PropertySpec },
+    Outcome { outcome: CaseOutcome },
+}
+
+impl Wire for EngineInput {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Start { spec } => {
+                e.leb(0);
+                spec.enc(e);
+            }
+            Self::Outcome { outcome } => {
+                e.leb(1);
+                outcome.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(2)? {
+            0 => Self::Start {
+                spec: Wire::dec(d)?,
+            },
+            _ => Self::Outcome {
+                outcome: Wire::dec(d)?,
+            },
+        })
+    }
+}
+
+/// `EngineStep` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EngineStep {
+    Run { request: CaseRequest },
+    Done,
+    DiscardLimit { discarded: u64, cases: usize },
+}
+
+impl Wire for EngineStep {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Run { request } => {
+                e.leb(0);
+                request.enc(e);
+            }
+            Self::Done => {
+                e.leb(1);
+            }
+            Self::DiscardLimit { discarded, cases } => {
+                e.leb(2);
+                discarded.enc(e);
+                cases.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Run {
+                request: Wire::dec(d)?,
+            },
+            1 => Self::Done,
+            _ => Self::DiscardLimit {
+                discarded: Wire::dec(d)?,
+                cases: Wire::dec(d)?,
+            },
         })
     }
 }
@@ -879,31 +1020,31 @@ impl Wire for ProcessOutput {
     }
 }
 
-/// `PropertyCase` of `lib/std/testing.hd`.
+/// `PropertySpec` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PropertyCase {
-    pub example: Option<usize>,
+pub struct PropertySpec {
+    pub cases: usize,
+    pub shrink: usize,
+    pub examples: usize,
     pub seed: i64,
-    pub size: i32,
-    pub replay: Vec<i64>,
-    pub mode: i32,
+    pub saved: Option<Vec<i64>>,
 }
 
-impl Wire for PropertyCase {
+impl Wire for PropertySpec {
     fn enc(&self, e: &mut Enc) {
-        self.example.enc(e);
+        self.cases.enc(e);
+        self.shrink.enc(e);
+        self.examples.enc(e);
         self.seed.enc(e);
-        self.size.enc(e);
-        self.replay.enc(e);
-        self.mode.enc(e);
+        self.saved.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
-            example: Wire::dec(d)?,
+            cases: Wire::dec(d)?,
+            shrink: Wire::dec(d)?,
+            examples: Wire::dec(d)?,
             seed: Wire::dec(d)?,
-            size: Wire::dec(d)?,
-            replay: Wire::dec(d)?,
-            mode: Wire::dec(d)?,
+            saved: Wire::dec(d)?,
         })
     }
 }
@@ -1305,9 +1446,11 @@ pub enum Id {
     TestRunnerReportTimeout,
     TestRunnerSnapshotCheck,
     TestRunnerTempDir,
-    PropertyRunnerStart,
-    PropertyRunnerBuffer,
-    PropertyRunnerShow,
+    TestExecutionRequest,
+    TestExecutionBuffer,
+    TestExecutionShow,
+    TestEngineInput,
+    TestEngineAnswer,
     FsReadFileRead,
     FsReadFileReadAt,
     FsReadFileSize,
@@ -1915,9 +2058,9 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("string"),
     },
     HostMethod {
-        id: Id::PropertyRunnerStart,
-        module: "hd:PropertyRunner",
-        name: "start",
+        id: Id::TestExecutionRequest,
+        module: "hd:TestExecution",
+        name: "request",
         wait: Wait::Never,
         resource: None,
         params: &[
@@ -1925,11 +2068,11 @@ pub static METHODS: &[HostMethod] = &[
             Codec::Scalar(Scalar::I32),
             Codec::Scalar(Scalar::I32),
         ],
-        result: Codec::Buffer("PropertyCase"),
+        result: Codec::Buffer("CaseRequest"),
     },
     HostMethod {
-        id: Id::PropertyRunnerBuffer,
-        module: "hd:PropertyRunner",
+        id: Id::TestExecutionBuffer,
+        module: "hd:TestExecution",
         name: "buffer",
         wait: Wait::Never,
         resource: None,
@@ -1937,12 +2080,30 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Void,
     },
     HostMethod {
-        id: Id::PropertyRunnerShow,
-        module: "hd:PropertyRunner",
+        id: Id::TestExecutionShow,
+        module: "hd:TestExecution",
         name: "show",
         wait: Wait::Never,
         resource: None,
         params: &[Codec::Buffer("string")],
+        result: Codec::Void,
+    },
+    HostMethod {
+        id: Id::TestEngineInput,
+        module: "hd:TestEngine",
+        name: "input",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Buffer("EngineInput"),
+    },
+    HostMethod {
+        id: Id::TestEngineAnswer,
+        module: "hd:TestEngine",
+        name: "answer",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("EngineStep")],
         result: Codec::Void,
     },
     HostMethod {

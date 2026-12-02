@@ -148,7 +148,7 @@ The design record in #182 is closed; no implementation ticket is open.
 - **Host traits.** wasmtime runs the default profile's `Console`,
   `ConsoleInput`, `Clock`, `Args`, `Env`, `FsRead`, `FsWrite`, `Process`,
   `Random`, `Sys`, `Http`, `Net` and their handle traits, the `hd:rt` and
-  `hd:prim` imports, `TestRunner`, `PropertyRunner`, and the conformance
+  `hd:prim` imports, `TestRunner`, `TestExecution`, `TestEngine`, and the conformance
   runtime profiles (`profiles.rs`). A module that imports any other trait
   is refused at load with a message naming it, except a package host trait
   its `hd.capabilities` contract describes: instantiation refuses that one
@@ -295,8 +295,16 @@ grants, arguments, seed, snapshot paths and temporary directory.
 
 **`it_prop`.** One property test is one test case:
 
-- The runner implements `PropertyRunner` on the host (`property.rs`).
-  `start` returns the case's `PropertyCase` through the exchange buffer;
+- The property engine, `lib/std/testing/engine.hd`, plans the cases
+  ([`std-testing.runner.engine`](../../spec/std/testing.md#r-std-testing.runner.engine)):
+  `hd test` builds it once per toolchain (`hd_driver::engine_wasm`,
+  `Goal::Engine`, kept in the cache) and runs one instance of it per
+  worker, outside the test pool (`testing/engine.rs`, `PropertyEngine`
+  in `host/cases.ts`). The host drives it a step at a time through
+  `TestEngine` (`input`, `answer`): a property's start, then each case's
+  outcome; each step answers the next case, the end, or the discard limit.
+- The runner implements `TestExecution` on the host (`provider.rs`).
+  `request` returns the case's `CaseRequest` through the exchange buffer;
   `buffer` names the case's draw buffer in the heap, which the runner
   reads at `show` or after a trap; `show` sends the input's `Debug` text.
 - **A pass keeps the instance** for the next generated case, and so does
@@ -351,7 +359,9 @@ Today it shows both values as `debug` renders them
 
 The playground runs a program's tests in its compiler worker with the same
 case loop as `hd test` on Node (`host/cases.ts`). The JS host implements
-`TestRunner` and `PropertyRunner`. Implementation differs: every body
+`TestRunner` and `TestExecution`, and runs the property engine module
+that the web build ships beside the std bundle
+(`scripts/build-web-compiler.ts`). Implementation differs: every body
 run, property cases included, gets a fresh `WebAssembly.Instance`, where
 §19.4 keeps the instance after a pass. Not judged: results can differ
 only for a property whose cases leave state behind.

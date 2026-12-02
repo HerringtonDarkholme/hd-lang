@@ -1,9 +1,10 @@
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::cell::{RefCell, RefMut};
+use std::rc::Rc;
 
 use super::case::{Recorded, TestCase};
-use crate::abi::PropertyCase;
+use super::engine::PropertyEngine;
+use crate::abi::{CaseRequest, EngineInput, EngineStep, PropertySpec};
 use crate::testing::files::{Files, load_regression};
-use crate::testing::property::{Plan, Property};
 
 /// The format version of a property case's draw buffer, which its header
 /// carries (`draw_format` in `lib/std/testing.hd`).
@@ -26,9 +27,24 @@ pub(crate) struct BodyState {
     /// limit exceeded, 3 invalid replay.
     pub(crate) status: u32,
     pub(crate) shown: Option<String>,
-    pub(crate) plan: Option<Plan>,
+    pub(crate) plan: Option<CaseRequest>,
     /// The snapshots an update run recorded in this body.
     pub(crate) snapshots: Vec<Recorded>,
+}
+
+/// A property's host side: its `shrink` cap, the case the engine answered
+/// last, and a case the host runs itself, a replay or a shrink attempt.
+pub(crate) struct Property {
+    pub(crate) shrink: u32,
+    pub(crate) queued: Option<CaseRequest>,
+    pending: Option<CaseRequest>,
+}
+
+impl Property {
+    /// Runs `request` next, ahead of the engine's plan.
+    pub(crate) fn retry(&mut self, request: CaseRequest) {
+        self.pending = Some(request);
+    }
 }
 
 pub(crate) struct Inner {
@@ -36,6 +52,7 @@ pub(crate) struct Inner {
     row: u32,
     pub(crate) rows: Option<u32>,
     pub(crate) property: Option<Property>,
+    engine: Option<Rc<RefCell<PropertyEngine>>>,
     pub(crate) body: BodyState,
     timeout: Option<i64>,
     ended: bool,
@@ -46,19 +63,38 @@ pub(crate) struct Inner {
 }
 
 /// Shared by replacement stores, but exclusively run by one property
-/// worker. A store owns a clone, not a second property controller.
+/// worker on one thread, as its stores are. A store owns a clone, not a
+/// second property controller.
 #[derive(Clone)]
-pub struct State(Arc<Mutex<Inner>>);
+pub struct State(Rc<RefCell<Inner>>);
+
+impl Inner {
+    /// One step of the property engine.
+    pub(crate) fn step(&mut self, input: EngineInput) -> Result<EngineStep, String> {
+        self.engine
+            .as_ref()
+            .ok_or("no property engine runs this test")?
+            .borrow_mut()
+            .step(input)
+    }
+}
 
 impl State {
     #[must_use]
     pub fn new(case: TestCase) -> Self {
+        Self::with_engine(case, None)
+    }
+
+    /// A case's state whose property cases `engine` plans.
+    #[must_use]
+    pub fn with_engine(case: TestCase, engine: Option<Rc<RefCell<PropertyEngine>>>) -> Self {
         let files = Files::new(&case);
-        Self(Arc::new(Mutex::new(Inner {
+        Self(Rc::new(RefCell::new(Inner {
             case,
             row: 0,
             rows: None,
             property: None,
+            engine,
             body: BodyState::default(),
             timeout: None,
             ended: false,
@@ -67,8 +103,8 @@ impl State {
         })))
     }
 
-    pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    pub(crate) fn lock(&self) -> RefMut<'_, Inner> {
+        self.0.borrow_mut()
     }
 
     pub fn begin_body(&self, row: u32, ordinal: u64) {
@@ -129,34 +165,44 @@ impl State {
         self.lock().files.cleanup();
     }
 
+    /// The case an execution instance runs (`TestExecution.request`): the
+    /// host's own replay or shrink attempt, else the engine's answer. The
+    /// first call starts the property in the engine with the caps the
+    /// execution reports, its seed and its saved failure; `None` when the
+    /// engine has nothing left to run.
     pub fn start(
         &self,
         cases: u32,
         shrink: u32,
         examples: u32,
-    ) -> Result<Option<PropertyCase>, String> {
+    ) -> Result<Option<CaseRequest>, String> {
         let mut state = self.lock();
-        if state.property.is_none() {
-            let (replays, notice) =
+        let request = if let Some(property) = state.property.as_mut() {
+            property.pending.take().or_else(|| property.queued.take())
+        } else {
+            let (saved, notice) =
                 load_regression(state.case.regression.as_deref(), state.files.deadline)?;
             state.notice = notice;
-            state.property = Some(Property::new(
-                cases,
+            state.property = Some(Property {
                 shrink,
-                examples,
-                state.case.seed.unwrap_or(0),
-                replays,
-            ));
-        }
-        let plan = state
-            .property
-            .as_mut()
-            .expect("property initialized")
-            .next()?;
-        state.ended = plan.is_none();
-        let case = plan.as_ref().map(Plan::case);
-        state.body.plan = plan;
-        Ok(case)
+                queued: None,
+                pending: None,
+            });
+            let spec = PropertySpec {
+                cases: usize::try_from(cases).unwrap_or(usize::MAX),
+                shrink: usize::try_from(shrink).unwrap_or(usize::MAX),
+                examples: usize::try_from(examples).unwrap_or(usize::MAX),
+                seed: state.case.seed.unwrap_or(0),
+                saved: saved.into_iter().next(),
+            };
+            match state.step(EngineInput::Start { spec })? {
+                EngineStep::Run { request } => Some(request),
+                _ => None,
+            }
+        };
+        state.ended = request.is_none();
+        state.body.plan.clone_from(&request);
+        Ok(request)
     }
 
     pub fn set_buffer(&self, address: u32) {

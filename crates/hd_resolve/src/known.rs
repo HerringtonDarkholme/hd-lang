@@ -19,6 +19,9 @@ pub const REMOTE_MODULE: &str = "std.remote";
 pub const TASK_MODULE: &str = "std.task";
 pub const OPS_MODULE: &str = "std.ops";
 pub const TESTING_MODULE: &str = "std.testing";
+/// The property engine, a program of std alone whose entry is `step`
+/// (`std-testing.runner.engine`).
+pub const ENGINE_MODULE: &str = "std.testing.engine";
 pub const ENTRY_MODULE: &str = "std.rt.entry";
 pub const CHECKED_MODULE: &str = "std.rt.checked";
 pub const RUNTIME_MODULE: &str = "std.rt";
@@ -375,7 +378,7 @@ pub struct KnownItems {
     /// The runner capabilities that a test case's std body uses
     /// (`std-testing.runner.binding`).
     pub test_runner: DefId,
-    pub property_runner: DefId,
+    pub test_execution: DefId,
     /// The sealed traits, in the order of the table in spec/lang/09-traits.md
     /// "Sealed Traits" (`trait.sealed.list`).
     sealed: [DefId; 20],
@@ -671,7 +674,7 @@ impl KnownItems {
             prop_case: item(TESTING_MODULE, "prop_case"),
             prop_with_case: item(TESTING_MODULE, "prop_with_case"),
             test_runner: item(TESTING_MODULE, "TestRunner"),
-            property_runner: item(TESTING_MODULE, "PropertyRunner"),
+            test_execution: item(TESTING_MODULE, "TestExecution"),
             sealed: [
                 any,
                 any_val,

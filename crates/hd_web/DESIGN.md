@@ -176,7 +176,7 @@ The JS host is split, not forked:
   built from the generated codecs and method descriptors
   (`host/gen/abi.ts` over `host/wire.ts`'s `Enc`/`Dec`), the grant,
   the `rt`, `prim`, `Console`, `Clock`, `Random`, `Args`, `TestRunner`
-  and `PropertyRunner` providers, and the entry driver. It
+  and `TestExecution` providers, and the entry driver. It
   uses only web-standard APIs. Its synchronous sleep uses `Atomics.wait`
   where `SharedArrayBuffer` exists and spins otherwise, since GitHub
   Pages cannot serve the cross-origin-isolation headers

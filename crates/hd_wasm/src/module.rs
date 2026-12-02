@@ -4081,7 +4081,7 @@ impl Module {
         let report = self.runtime.report().is_some();
         #[cfg(not(feature = "checked-report"))]
         let report = false;
-        let property = imports.iter().any(|im| im.module == "hd:PropertyRunner");
+        let property = imports.iter().any(|im| im.module == "hd:TestExecution");
         if report || property || !self.c_tables.is_empty() {
             exports.export("hd.heap", ExportKind::Memory, HEAP);
         }
