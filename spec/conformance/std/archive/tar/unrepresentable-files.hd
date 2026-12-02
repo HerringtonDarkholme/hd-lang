@@ -1,0 +1,53 @@
+# test: tar packing rejects filesystem kinds without a faithful header before opening them
+# Spec std/archive: std-archive.tar.append-special-error.
+use std.archive.tar.{Builder, TarError}
+use std.fs.{Entry, EntryKind, File, FsError, FsRead, FsWrite, MemoryFs}
+use std.io.{Cursor, IoError}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+struct Seen:
+    opens: usize = 0
+
+struct Classified:
+    files: *mut MemoryFs
+    kind: EntryKind
+    seen: *mut Seen
+
+impl Classified:
+    fn entry(&self, entry: Entry) -> Entry:
+        Entry { ...entry, kind: self.kind }
+
+impl FsRead for Classified:
+    fn read_bytes!(self, path: Path) -> Result[List[u8], FsError]:
+        self.files.read_bytes!(path)
+    fn read_text!(self, path: Path) -> Result[string, FsError]:
+        self.files.read_text!(path)
+    fn list_dir!(self, path: Path) -> Result[List[Entry], FsError]:
+        .Ok(self.files.list_dir!(path)?.map(fn(entry): self.entry(*entry)))
+    fn stat!(self, path: Path) -> Result[Entry?, FsError]:
+        .Ok(self.files.stat!(path)?.map(fn(entry): self.entry(entry)))
+    fn lstat!(self, path: Path) -> Result[Entry?, FsError]:
+        self.stat!(path)
+    fn canonicalize!(self, path: Path) -> Result[Path, FsError]:
+        self.files.canonicalize!(path)
+    fn open!(self, path: Path) -> Result[*mut dyn File, FsError]:
+        self.seen.opens += 1
+        self.files.open!(path)
+
+tests:
+    it("sockets, devices and unknown kinds report an I/O error without opening"):
+        for kind in [EntryKind.Socket, .BlockDevice, .CharDevice, .Other]:
+            files := MemoryFs::new()
+            files.create_dir_all!(Path("src")).unwrap()
+            files.write_text!(Path("src/special"), "not a regular file").unwrap()
+            seen := box(Seen {})
+            $.with(FsRead=Classified { files, kind, seen }):
+                let mut builder = Builder::new(Cursor::new([]))
+                result := builder.append_dir_all!("", Path("src"))
+                assert(
+                    match result:
+                        .Err(TarError.Io(IoError.Other(_))) => true
+                        _ => false
+                )
+            assert_equal(seen.opens, 0)

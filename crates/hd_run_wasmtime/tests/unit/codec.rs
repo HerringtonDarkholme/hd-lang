@@ -161,7 +161,19 @@ mod tests {
             &[1, 0],
         );
         round_trip(&ConsoleError::Other { code: -5 }, &[2, 9]);
-        let err = EntryKind::dec(&mut Dec::new(&[3])).expect_err("no fourth kind");
+        for (kind, tag) in [
+            (EntryKind::File, 0),
+            (EntryKind::Directory, 1),
+            (EntryKind::Symlink, 2),
+            (EntryKind::Fifo, 3),
+            (EntryKind::Socket, 4),
+            (EntryKind::BlockDevice, 5),
+            (EntryKind::CharDevice, 6),
+            (EntryKind::Other, 7),
+        ] {
+            round_trip(&kind, &[tag]);
+        }
+        let err = EntryKind::dec(&mut Dec::new(&[8])).expect_err("past the last kind");
         assert_eq!(err.to_string(), "an argument does not decode");
         let err = ConsoleError::dec(&mut Dec::new(&[1, 3]))
             .expect_err("NotGranted needs a valid stream tag");

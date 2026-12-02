@@ -156,6 +156,11 @@ export const EntryKind = variants({
   File: {},
   Directory: {},
   Symlink: {},
+  Fifo: {},
+  Socket: {},
+  BlockDevice: {},
+  CharDevice: {},
+  Other: {},
 });
 export const Timestamp = data({
   millis: signed64,
@@ -475,6 +480,24 @@ export const METHODS = {
       wait: "may",
       resource: "path",
       params: [Path, bytes],
+      result: result(unit, FsError),
+    },
+    create_dir: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(unit, FsError),
+    },
+    remove_file: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
+      result: result(unit, FsError),
+    },
+    remove_dir: {
+      wait: "may",
+      resource: "path",
+      params: [Path],
       result: result(unit, FsError),
     },
     create_dir_all: {

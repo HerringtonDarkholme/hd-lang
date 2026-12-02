@@ -1,8 +1,9 @@
 # test: Builder writes ustar, with PAX records for what ustar cannot hold, and Archive reads every entry back as written; append_dir_all! archives a tree that unpack! restores
 # fixture-target: wasm32
 # Spec std Archive, Tar: std-archive.tar.builder, std-archive.tar.append, std-archive.tar.append.ustar,
-# std-archive.tar.append.pax, std-archive.tar.append.size, std-archive.tar.append-dir-all,
-# std-archive.tar.finish, std-archive.tar.header.
+# std-archive.tar.append.pax, std-archive.tar.append.size, std-archive.tar.append-typed-tree,
+# std-archive.tar.finish, std-archive.tar.header, std-archive.tar.append-tree.root,
+# std-archive.tar.append-tree.order, std-archive.tar.append-tree.regular, std-archive.tar.append-tree.metadata.
 use std.archive.tar.{Archive, Builder, Header, Kind, TarError}
 use std.fs
 use std.fs.{FsRead, FsWrite, MemoryFs}

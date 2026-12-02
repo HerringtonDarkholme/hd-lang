@@ -1,0 +1,24 @@
+# test: every filesystem entry kind is an equality-consistent map key
+# Spec std/fs: std-fs.entry.kind-hash.
+use std.fs.EntryKind
+use std.testing.assert_equal
+
+pub fn main() -> void:
+    let kinds: List[EntryKind] = [
+        .File,
+        .Directory,
+        .Symlink,
+        .Fifo,
+        .Socket,
+        .BlockDevice,
+        .CharDevice,
+        .Other,
+    ]
+    let mut counts: Map[EntryKind, u32] = {}
+    for kind in kinds:
+        counts[kind] = 1
+    for kind in kinds:
+        counts[kind] += 1
+    assert_equal(counts.len(), 8)
+    for kind in kinds:
+        assert_equal(counts.get(kind), .Some(2))
