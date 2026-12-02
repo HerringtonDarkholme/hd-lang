@@ -22,6 +22,7 @@ bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh generate-bench [OUTPUT_DIRECTORY]
+bash scripts/hd-tools.sh json-decode /absolute/base/hd /absolute/new/hd [ROUNDS]
 bash scripts/hd-tools.sh string-literal-census
 bash scripts/hd-tools.sh check-budget check:types -- pnpm run -s check:types
 bash scripts/hd-tools.sh check-sloppy
@@ -54,6 +55,15 @@ bash scripts/hd-tools.sh generate-bench # default output: bench/generated/out/pa
 
 An explicit output directory is resolved from the launcher's invocation
 directory. Generation does not compile or run the package.
+
+`json-decode` runs the existing JSON-decode A/B benchmark with two compiler
+binaries. It copies the real three-file package into separate temporary
+workspaces, builds both release programs with each compiler, and alternates
+runs through the existing Node engine host. It reports per-cell medians and
+Wasm sizes, then removes its workspaces, including on failure. Build and run
+children retain their five- and ten-minute deadlines. Set
+`HD_TOOLS_TIME_LIMIT` above the launcher's ten-minute default for longer runs;
+`HD_CACHE` is inherited by both measured compilers.
 
 These tasks replace the corresponding TypeScript entry points; shared document
 handling is `src/doc_files.hd`.
