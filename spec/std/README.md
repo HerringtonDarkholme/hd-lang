@@ -165,7 +165,7 @@ give `inf` and `-inf`. The hook, not `lib/std`, writes that text, and the
 `-` of a negative value or of `-0.0`.
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the
-host capabilities `TestRunner` and `PropertyRunner`
+host capabilities `TestRunner` and `TestExecution`
 ([Runner Capabilities](testing.md#runner-capabilities)), so table rows,
 timeouts, snapshot files, and property draws need no primitive.
 

@@ -20,6 +20,7 @@ stdout:     src/lib.hd:35 test "fresh shrink"
 stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
 stdout:     src/lib.hd:37 test "fresh shrink"
 stdout:     input: 3
+stdout:     shrink: attempts 10, improvements 2, cache hits 0, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "fresh shrink" --seed 5
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 file: __regressions__/pkg/fresh-shrink

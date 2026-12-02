@@ -1,7 +1,11 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::case::{BodyResult, CaseRun, TestCase};
+use super::engine::PropertyEngine;
 use super::state::{BodyState, State};
+use crate::abi::{CaseRecord, EngineStep, PropertyReport};
 use crate::testing::files::save_regression;
-use crate::testing::property::{self, PlanKind};
 
 /// Native adapters retain the store only when `reuse` is true and its
 /// previous body succeeded. Fresh bodies run their module init export.
@@ -20,107 +24,35 @@ struct Attempt {
     reused: bool,
 }
 
-/// What a run of a property case came to (`std-testing.prop.outcome`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Outcome {
-    Passed,
-    Discarded,
-    DrawLimitExceeded,
-    InvalidReplay,
-    Failed,
-}
-
-/// The failures that report as themselves, which no discard masks (Q9).
-const FATAL: [&str; 3] = ["stack-exhausted", "heap-exhausted", "time-limit"];
-
 impl Attempt {
-    fn category(&self) -> Option<&str> {
-        self.result
-            .panic
-            .as_ref()
-            .map(|panic| panic.category.as_str())
-    }
-
-    /// The case's outcome, highest first: a fatal failure; the first of
-    /// `InvalidReplay`, `Discarded` and `DrawLimitExceeded` that its draw
-    /// buffer's status holds; an ordinary failure; a pass. An engine fault
-    /// is an error before any outcome, and `replay_valid` is kept apart.
-    fn outcome(&self) -> Outcome {
-        let failed = self.result.trapped || self.result.status != 0;
-        if failed && self.category().is_some_and(|c| FATAL.contains(&c)) {
-            return Outcome::Failed;
-        }
-        match self.draws.status {
-            1 => Outcome::Discarded,
-            2 => Outcome::DrawLimitExceeded,
-            3 => Outcome::InvalidReplay,
-            _ if failed => Outcome::Failed,
-            _ => Outcome::Passed,
-        }
-    }
     fn failed(&self) -> bool {
-        !self.result.ended && self.outcome() == Outcome::Failed
+        self.result.trapped || self.result.status != 0
     }
-    /// Whether an exact replay read the case's nodes as recorded.
-    fn replay_valid(&self) -> bool {
-        self.draws.status != 3
-    }
-    /// The category and message a report shows for its failure.
-    fn panic_text(&self) -> String {
-        self.result
-            .panic
-            .as_ref()
-            .map_or_else(String::new, |panic| {
-                format!("{}: {}", panic.category, panic.message)
-            })
+    /// Whether a batch goes on after it: no failure, no end, and no
+    /// status in its draw buffer's header (`std-testing.runner.buffer`).
+    fn passed(&self) -> bool {
+        let status = self.draws.bytes.as_ref().and_then(|b| b.get(4..8));
+        !self.failed() && !self.result.ended && status.is_none_or(|s| s == [0; 4])
     }
     fn reusable(&self) -> bool {
         !self.result.trapped && !self.result.ended && self.result.status == 0
     }
-}
-
-/// Where a property's failure comes from (`std-testing.prop.origin`): its
-/// category, its site, the first raw frame that `frames` does not class
-/// hidden, and the site's caller, the next such frame, when the site is a
-/// std function's. A resource exhaustion is its category and the
-/// outermost frame inside the property case (`p`), or its category alone.
-/// Origins compare as raw `(function, offset)` frames, within one run.
-#[derive(Debug, PartialEq, Eq)]
-struct Origin {
-    category: Option<String>,
-    site: Option<(u32, u32)>,
-    caller: Option<(u32, u32)>,
-}
-
-fn origin(attempt: &Attempt, frames: &str) -> Origin {
-    let category = attempt
-        .result
-        .panic
-        .as_ref()
-        .map(|panic| panic.category.clone());
-    let class = |f: u32| frames.as_bytes().get(f as usize).copied();
-    if attempt.category().is_some_and(|c| FATAL.contains(&c)) {
-        let raw = &attempt.result.frames;
-        let case = raw.iter().position(|(f, _)| class(*f) == Some(b'p'));
-        return Origin {
-            category,
-            site: case.and_then(|at| at.checked_sub(1)).map(|at| raw[at]),
-            caller: None,
-        };
-    }
-    let mut shown = attempt
-        .result
-        .frames
-        .iter()
-        .filter(|(f, _)| class(*f) != Some(b'h'));
-    let site = shown.next().copied();
-    let caller = site
-        .filter(|(f, _)| matches!(class(*f), Some(b's' | b'p')))
-        .and_then(|_| shown.next().copied());
-    Origin {
-        category,
-        site,
-        caller,
+    /// The run as the engine reads it (`std.testing.engine.CaseRecord`).
+    fn record(&self) -> CaseRecord {
+        let panic = self.result.panic.as_ref();
+        CaseRecord {
+            request: self.draws.plan.clone(),
+            buffer: self.draws.bytes.clone(),
+            failed: self.failed(),
+            ended: self.result.ended,
+            category: panic.map(|p| p.category.clone()),
+            message: panic.map(|p| p.message.clone()),
+            frames: (self.result.frames.iter())
+                .map(|(f, at)| i64::from(*f) << 32 | i64::from(*at))
+                .collect(),
+            shown: self.draws.shown.clone(),
+            reused: self.reused,
+        }
     }
 }
 
@@ -142,14 +74,16 @@ fn body(
     })
 }
 
-/// Runs ordinary cases, all table rows, or one sequential property.
+/// Runs ordinary cases, all table rows, or one sequential property, whose
+/// cases `engine`, the worker's property engine, plans.
 /// Timing is reported but is deliberately not part of cross-engine parity.
 pub fn execute_case(
     case: &TestCase,
     runner: &mut impl BodyRunner,
+    engine: Option<Rc<RefCell<PropertyEngine>>>,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
-    let result = execute_case_inner(case, runner, emit);
+    let result = execute_case_inner(case, runner, engine, emit);
     runner.finish();
     result
 }
@@ -157,9 +91,10 @@ pub fn execute_case(
 fn execute_case_inner(
     case: &TestCase,
     runner: &mut impl BodyRunner,
+    engine: Option<Rc<RefCell<PropertyEngine>>>,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
-    let state = State::new(case.clone());
+    let state = State::with_engine(case.clone(), engine);
     let first = body(&state, runner, 0, 0, false)?;
     let rows = state.lock().rows;
     if let Some(rows) = rows {
@@ -192,6 +127,10 @@ fn execute_case_inner(
     }
 }
 
+/// Runs a property: the engine plans, reproduces, shrinks and reports
+/// (`std.testing.engine`); the host runs each case it asks for, in the
+/// instance before when that one passed and the engine allows it, and keeps
+/// the runs the engine asks it to keep for the report.
 fn execute_property(
     case: &TestCase,
     state: &State,
@@ -199,194 +138,84 @@ fn execute_property(
     first: Attempt,
     emit: &mut impl FnMut(CaseRun),
 ) -> Result<(), String> {
-    // A regression file in another format is ignored with its notice
-    // (`std-testing.prop.regression-unsupported`).
-    let notice = state.lock().notice.map(str::to_owned);
-    let emit = &mut |mut run: CaseRun| {
-        run.notice.clone_from(&notice);
-        emit(run);
-    };
     let first_result = first.result.clone();
     let mut total = first.result.us;
     let mut ordinal = 1;
-    let mut current = first;
+    let mut kept: Vec<Attempt> = Vec::new();
+    let mut last = first;
     loop {
-        if current.result.ended {
-            break;
-        }
-        if current.failed() {
-            let mut replay = |ordinal: &mut u64,
-                              total: &mut u64,
-                              of: &Attempt|
-             -> Result<Option<Attempt>, String> {
-                let Some(mut plan) = of.draws.plan.clone() else {
-                    return Ok(None);
-                };
-                // An exact replay of the nodes the case drew.
-                plan.replay.clone_from(&of.draws.nodes);
-                plan.mode = 2;
-                state
-                    .lock()
-                    .property
-                    .as_mut()
-                    .expect("property")
-                    .retry(plan);
-                let replayed = body(state, runner, 0, *ordinal, false)?;
-                *ordinal += 1;
-                *total = total.saturating_add(replayed.result.us);
-                Ok(Some(replayed))
-            };
-            let mut ending = None;
-            let mut note = String::new();
-            if current.reused
-                && let Some(replayed) = replay(&mut ordinal, &mut total, &current)?
-            {
-                if !replayed.result.ended && (!replayed.failed() || !replayed.replay_valid()) {
-                    ending = Some(match replayed.outcome() {
-                        Outcome::Passed => "passed",
-                        Outcome::Failed | Outcome::InvalidReplay => "drew other nodes",
-                        _ => "was discarded",
-                    });
-                } else if origin(&replayed, &case.frames) != origin(&current, &case.frames) {
-                    // Discovery ran in a shared instance; a second fresh
-                    // replay decides between earlier cases' state and
-                    // nondeterminism (`std-testing.prop.reproduce`).
-                    let again = replay(&mut ordinal, &mut total, &current)?.expect("a plan");
-                    if !again.failed()
-                        || origin(&again, &case.frames) != origin(&replayed, &case.frames)
-                    {
-                        ending = Some(
-                            "failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there",
-                        );
+        let input = (state.lock().property.as_mut())
+            .expect("property")
+            .after(last.passed(), || last.record());
+        let mut reuse = last.reusable();
+        if let Some(input) = input {
+            let step = state.lock().step(input)?;
+            match step {
+                EngineStep::Run { run } => {
+                    if run.keep {
+                        kept.push(last.clone());
                     }
+                    reuse &= !run.fresh;
+                    (state.lock().property.as_mut())
+                        .expect("property")
+                        .retry(run.request);
                 }
-                if ending.is_none() {
-                    if origin(&replayed, &case.frames) != origin(&current, &case.frames) {
-                        note = format!(
-                            "first found at `{}` (state-dependent); shrinking `{}`\n",
-                            current.panic_text(),
-                            replayed.panic_text()
-                        );
+                EngineStep::Batch { request, count } => {
+                    (state.lock().property.as_mut())
+                        .expect("property")
+                        .batch(request, count);
+                }
+                EngineStep::Report { report } => {
+                    if report.keep {
+                        kept.push(last);
                     }
-                    current = replayed;
+                    return emit_report(case, report, &kept, first_result, total, emit);
                 }
-            }
-            if let Some(ended) = ending {
-                let seed = current.draws.plan.as_ref().map_or(0, |plan| plan.seed);
-                let input = current.draws.shown.clone().unwrap_or_default();
-                let failure = if ended.starts_with("failed") {
-                    format!("input {input} (seed {seed}) {ended}; the property is nondeterministic")
-                } else {
-                    format!(
-                        "input {input} (seed {seed}) failed only after earlier cases ran in the same instance and {ended} when replayed in a fresh instance; the property depends on state left by earlier cases"
-                    )
-                };
-                let mut result = CaseRun::from_body(case.test, current.result);
-                result.status = 1;
-                result.trapped = false;
-                result.panic = None;
-                result.frames.clear();
-                result.us = total;
-                result.input = Some(input);
-                result.failure = Some(failure);
-                emit(result);
-                return Ok(());
-            }
-            let plan = current.draws.plan.clone();
-            let target = origin(&current, &case.frames);
-            // A failure of the expected category passes, unshrunk and
-            // unsaved (`std-testing.prop.expect-panic`).
-            let expected = case.expect_panic.is_some() && case.expect_panic == target.category;
-            let mut failing = current;
-            if let Some(plan) = plan.filter(|plan| {
-                plan.kind != PlanKind::Example && !failing.draws.unavailable && !expected
-            }) {
-                let budget = state.lock().property.as_ref().expect("property").shrink;
-                failing = property::shrink(
-                    failing,
-                    budget,
-                    |attempt| &attempt.draws.draws,
-                    |stream| {
-                        state
-                            .lock()
-                            .property
-                            .as_mut()
-                            .expect("property")
-                            .replay(stream.to_vec(), plan.size);
-                        let next = body(state, runner, 0, ordinal, false)?;
-                        ordinal += 1;
-                        total = total.saturating_add(next.result.us);
-                        // Only a failure at the target's origin counts
-                        // (`std-testing.prop.origin`).
-                        Ok(if next.draws.plan.is_none() {
-                            property::Trial::Unavailable
-                        } else if next.failed() && origin(&next, &case.frames) == target {
-                            property::Trial::Candidate(next)
-                        } else {
-                            property::Trial::NotFailed
-                        })
-                    },
-                )?;
-                if let Some(path) = &case.regression {
-                    let origin = failing.category().unwrap_or("failure").to_owned();
-                    save_regression(path, &origin, &failing.draws.nodes)?;
-                }
-            }
-            failing.result.us = total;
-            failing.result.stderr.insert_str(0, &note);
-            let mut result = CaseRun::from_body(case.test, failing.result);
-            // A generator that trapped shows no input: its drawn prefix.
-            result.input = Some(failing.draws.shown.unwrap_or_else(|| {
-                let nodes: Vec<String> = (failing.draws.nodes.chunks_exact(2))
-                    .map(|node| crate::testing::files::node_text(node[0], node[1]))
-                    .collect();
-                format!("the generator trapped after drawing [{}]", nodes.join(", "))
-            }));
-            emit(result);
-            return Ok(());
-        }
-        let reuse = current.reusable();
-        {
-            let mut state = state.lock();
-            let property = state.property.as_mut().expect("property");
-            let outcome = current.outcome();
-            if matches!(outcome, Outcome::Discarded | Outcome::DrawLimitExceeded) {
-                property.discarded += 1;
-                if property.discarded > 10 * u64::from(property.cases) {
-                    emit(CaseRun {
-                        test: case.test,
-                        status: 1,
-                        stderr: format!(
-                            "the property discarded {} cases, more than 10 times its {} cases\n",
-                            property.discarded, property.cases
-                        ),
-                        us: total,
-                        ..CaseRun::default()
-                    });
-                    return Ok(());
-                }
-            } else if let Some(plan) = current
-                .draws
-                .plan
-                .as_ref()
-                .filter(|_| outcome == Outcome::Passed)
-            {
-                property.pass(plan.kind);
-            }
-            if !property.more() {
-                break;
             }
         }
-        current = body(state, runner, 0, ordinal, reuse)?;
+        last = body(state, runner, 0, ordinal, reuse)?;
         ordinal += 1;
-        total = total.saturating_add(current.result.us);
+        total = total.saturating_add(last.result.us);
     }
-    let mut result = CaseRun::from_body(case.test, first_result);
-    result.status = 0;
-    result.trapped = false;
-    result.panic = None;
-    result.frames.clear();
+}
+
+/// The record of the engine's report, and the regression file it saves.
+fn emit_report(
+    case: &TestCase,
+    report: PropertyReport,
+    kept: &[Attempt],
+    first: BodyResult,
+    total: u64,
+    emit: &mut impl FnMut(CaseRun),
+) -> Result<(), String> {
+    let mut result = match report.run {
+        Some(at) if report.failed => {
+            let run = kept
+                .get(at)
+                .ok_or("the property engine reported a run never kept")?;
+            CaseRun::from_body(case.test, run.result.clone())
+        }
+        Some(_) | None if report.failed => CaseRun {
+            test: case.test,
+            ..CaseRun::default()
+        },
+        _ => CaseRun::from_body(case.test, first),
+    };
+    if !report.panicked {
+        result.status = i64::from(report.failed);
+        result.trapped = false;
+        result.panic = None;
+        result.frames.clear();
+    }
+    result.stderr.insert_str(0, &report.stderr);
     result.us = total;
+    result.input = report.input;
+    result.failure = report.failure;
+    result.notice = report.notice;
+    result.shrink = report.shrink;
+    if let (Some(text), Some(path)) = (&report.regression, &case.regression) {
+        save_regression(path, text)?;
+    }
     emit(result);
     Ok(())
 }

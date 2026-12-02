@@ -159,7 +159,7 @@ const COMMANDS: &[Command] = &[
     Command {
         name: "test",
         summary: "run the test cases of the package, or of FILE",
-        usage: "hd test [--release] [--engine NAME] [-p NAME] [--filter PATTERN] [--seed N] [--affected] [--update] [FILE]",
+        usage: "hd test [--release] [--engine NAME] [-p NAME] [--filter PATTERN] [--seed N] [--shrink-fresh] [--affected] [--update] [FILE]",
         about: &[
             "Run the test cases of the package, or of FILE's module. Test builds are",
             "always checked; --release only selects the optimizing pipeline.",
@@ -173,6 +173,10 @@ const COMMANDS: &[Command] = &[
                 "run only the cases whose name contains PATTERN",
             ),
             ("--seed N", "give every property test the base seed N"),
+            (
+                "--shrink-fresh",
+                "run every shrink attempt in a fresh instance",
+            ),
             (
                 "--affected",
                 "run only the test programs whose fingerprint changed since they last passed",

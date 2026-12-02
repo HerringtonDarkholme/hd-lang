@@ -39,6 +39,8 @@ export interface CompilerExports {
   hd_input(len: number): number;
   hd_std(): number;
   hd_compile(): number;
+  /** Builds the property engine's module (std.testing.engine) into output 1. */
+  hd_engine(): number;
   hd_output(kind: number): number;
   hd_output_len(kind: number): number;
 }

@@ -15,6 +15,9 @@ pub struct TestCase {
     pub seed: Option<i64>,
     pub snapshot: Option<Snapshot>,
     pub regression: Option<PathBuf>,
+    /// `hd test --shrink-fresh`: every shrink attempt runs in a fresh
+    /// instance (`cli.test.shrink-fresh`).
+    pub shrink_fresh: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -91,6 +94,8 @@ pub struct CaseRun {
     pub snapshots: Vec<Recorded>,
     /// A notice for the case's report, such as an ignored regression file.
     pub notice: Option<String>,
+    /// A shrunk property failure's counters (`std-testing.prop.counters`).
+    pub shrink: Option<String>,
 }
 
 /// A failing `snapshot` call that an update run recorded instead of
@@ -122,6 +127,7 @@ impl CaseRun {
             frames: body.frames,
             snapshots: Vec::new(),
             notice: None,
+            shrink: None,
         }
     }
 }

@@ -13,10 +13,11 @@
 // - `TestRunner.row(count)` in an `it_each` case: `count` rows. Row 0
 //   ran in the first instance; each later row runs in an instance of its
 //   own, and every row is reported (std-testing.it-each, .it-each.name).
-// - `PropertyRunner.start(...)`: a property case. The runner runs it once
-//   per case in one instance while bodies succeed or are skipped: the
-//   examples first, then a saved regression entry, replayed exactly, then
-//   `cases` generated cases from consecutive seeds (std-testing.prop.examples,
+// - `TestExecution.request(...)`: a property case. The property engine
+//   (`PropertyEngine`, std.testing.engine) plans its cases, which run in
+//   one instance while bodies succeed or are skipped: the examples first,
+//   then a saved regression entry, replayed exactly, then `cases`
+//   generated cases from consecutive seeds (std-testing.prop.examples,
 //   .prop.regression-replay, .runner.case.seed-step). A discarded case does
 //   not count, and more than 10 times `cases` discards fail the property
 //   (std-testing.prop.discard, .prop.discard-limit). A failing case's node
@@ -97,6 +98,9 @@ export interface CaseRecord extends DynamicRecord {
 
 export interface RunCasesOptions {
   module: WebAssembly.Module;
+  // The property engine's module (std.testing.engine), when a property
+  // case runs, or a stand-in that answers its steps.
+  engine?: WebAssembly.Module | EngineSteps | null;
   config: RunConfig;
   createHost(sink: Sink, env: DynamicRecord): Host;
   files: TestFiles;
@@ -176,8 +180,15 @@ function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): 
 //   for the case or row that began), `deadline` (`at`, `ms`), `fact`
 //   (`label`, of the facts body that runs, or null) and `done`.
 // - `emit(record)`: one result.
+// What the runner asks of the property engine: one step at a time.
+export interface EngineSteps {
+  step(input: Dynamic): Dynamic;
+}
+
 class Runner {
   module: WebAssembly.Module;
+  engineModule: WebAssembly.Module | EngineSteps | null;
+  #engine: EngineSteps | null = null;
   config: Dynamic;
   createHost: RunCasesOptions["createHost"];
   files: TestFiles;
@@ -186,8 +197,9 @@ class Runner {
   deadline: number | null;
   live: Dynamic = null;
 
-  constructor({ module, config, createHost, files, notify, emit }: RunCasesOptions) {
+  constructor({ module, engine, config, createHost, files, notify, emit }: RunCasesOptions) {
     this.module = module;
+    this.engineModule = engine ?? null;
     this.config = config;
     this.createHost = createHost;
     this.files = files;
@@ -212,6 +224,19 @@ class Runner {
   release(): void {
     this.live?.host.close();
     this.live = null;
+  }
+
+  // This worker's property engine, made at its first property case.
+  engine(): EngineSteps {
+    if (this.#engine === null) {
+      const engine = this.engineModule;
+      if (engine === null) {
+        throw new Error("internal: no property engine was built");
+      }
+      this.#engine =
+        engine instanceof WebAssembly.Module ? new PropertyEngine(engine, this.createHost) : engine;
+    }
+    return this.#engine;
   }
 
   createLive(context: Dynamic, dir: string | null, runner: Dynamic, updates: Dynamic): Dynamic {
@@ -278,7 +303,8 @@ class Runner {
   }
 
   // Successful property bodies retain their instance and import object.
-  // Rows, failures and every shrink attempt get a fresh instance.
+  // Rows and failures get a fresh instance; a shrink attempt after a pass
+  // reuses it unless the engine asks for a fresh one (Q11).
   async runOnce(context: Dynamic, k: number, runner: Dynamic, reuse = false): Promise<Dynamic> {
     const dir =
       context.tempDir && k > 0 ? this.files.join(context.tempDir, String(k)) : context.tempDir;
@@ -331,66 +357,15 @@ const encodeUpdates = (updates: string[]): string =>
 
 // The format version of a property case's draw buffer, which its header
 // carries (`draw_format` in lib/std/testing.hd).
-const DRAW_FORMAT = 1;
-
-// Each draw-buffer entry kind's node keys and its width in words: an
-// integer node, a float node, a span start, a span stop.
-const ENTRIES: Record<number, [number, number]> = { 1: [1, 3], 2: [2, 4], 3: [0, 2], 4: [0, 1] };
-
-// What one run of a property case did: its draw buffer's entries, whose
-// node keys only a failure decodes, its input's text once shown, and what
-// it was asked to run.
+// What one run of a property case did: the case it ran, its draw buffer's
+// address and bytes, header first, which the engine reads, and its input's
+// text once shown.
 class Run {
   shown: string | null = null;
   plan: Dynamic = null;
-  // The address of its draw buffer, whether that was read, its entries,
-  // the status in its header, and whether the heap could not be read.
   buffer: number | null = null;
   read = false;
-  entries: Uint8Array | null = null;
-  status = 0;
-  unavailable = false;
-  #draws: bigint[] | null = null;
-  #nodes: bigint[] = [];
-
-  // The keys of its nodes, in order. A span is skipped; one a trap left
-  // open ends at the buffer's end.
-  get draws(): bigint[] {
-    this.decode();
-    return this.#draws!;
-  }
-
-  // Its nodes as an exact replay reads them: each node's entry tag and
-  // value bits.
-  get nodes(): bigint[] {
-    this.decode();
-    return this.#nodes;
-  }
-
-  decode(): void {
-    if (this.#draws === null) {
-      this.#draws = [];
-      const entries = this.entries ?? new Uint8Array(0);
-      const view = new DataView(entries.buffer, entries.byteOffset, entries.byteLength);
-      const words = Math.floor(entries.length / 8);
-      for (let at = 0; at < words;) {
-        const tag = view.getUint32(at * 8, true) & 0xff;
-        const entry = ENTRIES[tag];
-        if (entry === undefined) {
-          throw new Error(`the draw buffer has an entry of kind ${tag}`);
-        }
-        const [keys, width] = entry;
-        if (keys > 0 && at + width <= words) {
-          for (let key = 1; key <= keys; key++) {
-            this.#draws.push(view.getBigInt64((at + key) * 8, true));
-          }
-          const word = (index: number): bigint => view.getBigInt64(index * 8, true);
-          this.#nodes.push(word(at), word(at + width - 1));
-        }
-        at += width;
-      }
-    }
-  }
+  bytes: Uint8Array | null = null;
 }
 
 // A view of the heap the last draw buffer was read in, kept while the heap
@@ -398,38 +373,89 @@ class Run {
 let heapView: DataView | null = null;
 
 // Reads a run's draw buffer in `heap` (std-testing.runner.buffer): its
-// header in place, and a copy of its entries. With no readable heap the
-// run has no nodes, and its failure is not shrunk.
+// 16-byte header, whose third word is its entries' length, and those
+// entries, copied. With no readable heap the run has none.
 function readDraws(run: Run, heap: ArrayBufferLike | null): void {
   if (run.buffer === null || run.read) {
     return;
   }
   run.read = true;
   if (heap === null || run.buffer + 16 > heap.byteLength) {
-    run.unavailable = true;
     return;
   }
   if (heapView?.buffer !== heap) {
     heapView = new DataView(heap);
   }
-  const head = heapView;
-  const version = head.getUint32(run.buffer, true);
-  if (version !== DRAW_FORMAT) {
-    throw new Error(
-      `the draw buffer has format ${version}, and this runner reads format ${DRAW_FORMAT}`,
-    );
+  const length = heapView.getUint32(run.buffer + 8, true);
+  if (run.buffer + 16 + length <= heap.byteLength) {
+    run.bytes = new Uint8Array(heap, run.buffer, 16 + length).slice();
   }
-  run.status = head.getUint32(run.buffer + 4, true);
-  const length = head.getUint32(run.buffer + 8, true);
-  if (run.buffer + 16 + length > heap.byteLength) {
-    run.unavailable = true;
-    return;
-  }
-  run.entries = new Uint8Array(heap, run.buffer + 16, length).slice();
 }
 
 // The runner state of one configured case, and the hooks that each of its
 // instances calls.
+// The property engine's instance (std.testing.engine): one per worker,
+// apart from the test module's instances, so it runs no user code and
+// shares no memory with it. The runner drives it one step at a time: the
+// step's input waits here, the engine's one case entry runs, and it leaves
+// its answer (TestEngine.input, TestEngine.answer). Cost per step: the
+// input's and the answer's encoding plus the step's own work.
+export class PropertyEngine implements EngineSteps {
+  #input: Dynamic = null;
+  #answer: Dynamic = null;
+  #err = "";
+  #run: () => number;
+
+  constructor(module: WebAssembly.Module, createHost: RunCasesOptions["createHost"]) {
+    const host = createHost(
+      {
+        out: () => {},
+        err: (text: string) => {
+          this.#err += text;
+        },
+      },
+      {
+        args: [],
+        program: "hd-engine",
+        grants: {},
+        synchronous: true,
+        engine: {
+          input: () => this.#input,
+          answer: (step: Dynamic) => {
+            this.#answer = step;
+          },
+        },
+      },
+    );
+    const instance = new WebAssembly.Instance(module, host.imports as WebAssembly.Imports);
+    const exports = instance.exports as Record<string, (...args: number[]) => number>;
+    host.prime(instance);
+    exports["hd.test.init"]!(0);
+    this.#run = () => {
+      host.prime(instance);
+      return exports["hd.test"]!(0, 0);
+    };
+  }
+
+  // One step: the engine reads `input` and answers. A trap in the engine
+  // is an engine fault, never the property's.
+  step(input: Dynamic): Dynamic {
+    this.#input = input;
+    this.#answer = null;
+    let status: number;
+    try {
+      status = this.#run();
+    } catch (error) {
+      throw new Error(`the property engine failed; this is a bug in hd: ${error}\n${this.#err}`);
+    }
+    const answer = this.#answer;
+    if (status !== 0 || answer === null) {
+      throw new Error(`the property engine gave no answer; this is a bug in hd: ${this.#err}`);
+    }
+    return answer;
+  }
+}
+
 class Case {
   runner: Runner;
   context: Dynamic;
@@ -471,6 +497,8 @@ class Case {
             cases,
             shrink,
             examples,
+            engine: this.runner.engine(),
+            classes: this.runner.config.frames ?? "",
           });
         }
         const plan = this.prop!.next();
@@ -494,429 +522,134 @@ class Case {
   }
 }
 
-// The cases of one property test and its counts
-// (spec/std/testing.md#runner-capabilities).
+// A property's host side (spec/std/testing.md#runner-capabilities): a case
+// the engine asked for, and a batch of generated cases with how many ran.
 class Property {
-  cases: number;
-  shrink: number;
-  examples: number;
-  example: number;
-  seed: bigint;
-  size: number;
-  passed: number;
-  discarded: number;
-  regression: Dynamic;
-  replays: bigint[][];
-  // The notice of a regression file in another format, for the record.
-  notice: string | null = null;
-  pending: Dynamic;
-  retry: Dynamic = null;
+  engine: EngineSteps;
+  pending: Dynamic = null;
+  batch: { first: Dynamic; count: number; at: number } | null = null;
 
-  constructor({ c, files, cases, shrink, examples }: DynamicRecord) {
-    this.cases = cases;
-    this.shrink = shrink;
-    this.examples = examples;
-    this.example = 0;
-    // The base seed (cli.test.seed); each case's is one more than the
-    // case's before it (std-testing.runner.case.seed-step).
-    this.seed = BigInt(c.seed ?? 0);
-    this.size = 0;
-    this.passed = 0;
-    this.discarded = 0;
-    this.regression = c.regression ?? null;
-    this.replays = [];
-    const text = this.regression ? files.read(this.regression.file) : null;
-    if (text !== null) {
-      const nodes = readRegression(text, this.regression.shown);
-      if (nodes === null) {
-        this.notice = UNSUPPORTED;
-      } else {
-        this.replays.push(nodes);
-      }
-    }
-    // What the next instance runs, when the runner chose it.
-    this.pending = null;
+  // Starts the property in the engine with the caps the first execution
+  // reports, its base seed (cli.test.seed), its regression file's text and
+  // the program's frame classes.
+  constructor({ c, files, cases, shrink, examples, engine, classes }: DynamicRecord) {
+    this.engine = engine;
+    const spec = {
+      cases,
+      shrink,
+      examples,
+      seed: BigInt(c.seed ?? 0),
+      saved: c.regression ? files.read(c.regression.file) : null,
+      expect_panic: c.expectPanic ?? null,
+      classes,
+      strict: c.shrinkFresh === true,
+    };
+    this.plan(engine.step({ tag: "Start", spec }));
   }
 
-  // The case the next `start` returns, or null when nothing is left.
+  // Keeps the case or batch the engine names.
+  plan(step: Dynamic): void {
+    if (step.tag === "Run") {
+      this.pending = step.run.request;
+    } else if (step.tag === "Batch") {
+      this.batch = { first: step.request, count: step.count, at: 0 };
+    }
+  }
+
+  // The case the next `request` returns, or null when nothing is left: a
+  // batch's `at`th case has its seed and size `at` more than the first's.
   next(): Dynamic {
-    if (this.retry) {
-      const plan = this.retry;
-      this.retry = null;
-      return plan;
+    const pending = this.pending;
+    this.pending = null;
+    const batch = this.batch;
+    if (pending !== null || batch === null) {
+      return pending;
     }
-    const seed = this.seed;
-    this.seed += 1n;
-    if (this.pending !== null) {
-      const pendingCase = this.pending;
-      this.pending = null;
-      return {
-        example: null,
-        seed,
-        size: pendingCase.size,
-        replay: pendingCase.replay,
-        kind: pendingCase.kind,
-        mode: 1,
-      };
-    }
-    if (this.example < this.examples) {
-      return { example: this.example++, seed, size: 0, replay: [], kind: "example", mode: 0 };
-    }
-    if (this.replays.length > 0) {
-      const replay = this.replays.shift();
-      return { example: null, seed, size: this.size, replay, kind: "saved", mode: 2 };
-    }
-    if (this.passed < this.cases) {
-      return { example: null, seed, size: this.size, replay: [], kind: "fresh", mode: 0 };
-    }
-    return null;
-  }
-
-  // Whether anything is left to run.
-  more(): boolean {
-    return this.example < this.examples || this.replays.length > 0 || this.passed < this.cases;
-  }
-}
-
-// The failures that report as themselves, which no discard masks (Q9).
-const FATAL = new Set(["stack-exhausted", "heap-exhausted", "time-limit"]);
-
-// What a run of a property case came to (std-testing.prop.outcome),
-// highest first: a fatal failure; the first of an invalid replay, a
-// discard and a draw past the limit that its draw buffer's status holds;
-// an ordinary failure; a pass. Whether a replay was valid is kept apart.
-const STATUS = ["", "discard", "limit", "invalid"];
-const outcome = (run: Run, result: Dynamic): string => {
-  if (result.ended) {
-    return "ended";
-  }
-  const failed = result.trapped || result.status !== 0;
-  if (failed && result.trapped && FATAL.has(result.panic?.category)) {
-    return "fail";
-  }
-  if (run.status !== 0) {
-    return STATUS[run.status] ?? "invalid";
-  }
-  return failed ? "fail" : "pass";
-};
-
-// `a` is simpler than `b`: shorter, or as long and smaller key by key. A
-// key is an unsigned node key that the `i64` exchange carries as its bit
-// pattern.
-const simpler = (left: bigint[], right: bigint[]): boolean => {
-  if (left.length !== right.length) {
-    return left.length < right.length;
-  }
-  for (let i = 0; i < left.length; i++) {
-    if (left[i] !== right[i]) {
-      return BigInt.asUintN(64, left[i]!) < BigInt.asUintN(64, right[i]!);
-    }
-  }
-  return false;
-};
-
-// Shrinks a failing case's choice stream (std-testing.prop.generate-and-shrink): deletes
-// blocks of draws, zeroes them, and moves each draw toward 0 by halving
-// the distance, keeping each attempt that still fails with a simpler
-// stream. Each attempt is a run of its own; there are at most `budget`.
-async function tryShrink(state: Dynamic, stream: bigint[]): Promise<boolean> {
-  if (state.left <= 0) {
-    return false;
-  }
-  state.left -= 1;
-  const got = await state.attempt(stream);
-  if (got !== null && simpler(got.run.draws, state.best.run.draws)) {
-    state.best = got;
-    return true;
-  }
-  return false;
-}
-
-async function deleteDraws(state: Dynamic): Promise<void> {
-  for (const k of [8, 4, 2, 1]) {
-    for (let i = 0; i + k <= state.best.run.draws.length && state.left > 0;) {
-      const draws = state.best.run.draws;
-      if (await tryShrink(state, [...draws.slice(0, i), ...draws.slice(i + k)])) {
-        state.improved = true;
-      } else {
-        i += 1;
-      }
-    }
-  }
-}
-
-async function zeroDraws(state: Dynamic): Promise<void> {
-  for (const k of [8, 4, 2, 1]) {
-    for (let i = 0; i + k <= state.best.run.draws.length && state.left > 0; i++) {
-      const draws = state.best.run.draws;
-      if (draws.slice(i, i + k).every((value: bigint) => value === 0n)) {
-        continue;
-      }
-      const candidate = [...draws];
-      candidate.fill(0n, i, i + k);
-      if (await tryShrink(state, candidate)) {
-        state.improved = true;
-      }
-    }
-  }
-}
-
-// Moves each key toward 0 by bisection among the keys of its parity, which
-// keeps an integer key's sign (Hegel's zigzag index), then tries the key
-// just below it once.
-async function reduceDraws(state: Dynamic): Promise<void> {
-  for (let i = 0; i < state.best.run.draws.length && state.left > 0; i++) {
-    let lo = 0n;
-    while (state.left > 0) {
-      const draws = state.best.run.draws;
-      const key = i < draws.length ? BigInt.asUintN(64, draws[i]) : 0n;
-      if (key <= lo) {
-        break;
-      }
-      let mid = lo + (key - lo) / 2n;
-      mid += (mid ^ key) & 1n;
-      const last = mid >= key;
-      if (last) {
-        mid = key - 1n;
-      }
-      const candidate = [...draws];
-      candidate[i] = BigInt.asIntN(64, mid);
-      if (await tryShrink(state, candidate)) {
-        state.improved = true;
-      } else if (last) {
-        break;
-      } else {
-        lo = mid + 1n;
-      }
-    }
-  }
-}
-
-async function shrink(
-  failing: Dynamic,
-  attempt: (stream: bigint[]) => Promise<Dynamic>,
-  budget: number,
-): Promise<Dynamic> {
-  const state = { best: failing, left: budget, attempt, improved: true };
-  while (state.improved && state.left > 0) {
-    state.improved = false;
-    await deleteDraws(state);
-    await zeroDraws(state);
-    await reduceDraws(state);
-  }
-  return state.best;
-}
-
-// Where a property's failure comes from (std-testing.prop.origin): its
-// category, its site, the first raw frame that `classes` (the program's
-// frame classes) does not class hidden, and the site's caller, the next
-// such frame, when the site is a std function's. A resource exhaustion is
-// its category and the outermost frame inside the property case (`p`),
-// or its category alone. Origins compare as raw [function, offset]
-// frames, within one run.
-const originOf = (record: Dynamic, classes: string): string => {
-  const category = record.trapped ? (record.panic?.category ?? null) : null;
-  const frames: [number, number][] = record.frames ?? [];
-  if (FATAL.has(category)) {
-    const at = frames.findIndex(([fn]) => classes[fn] === "p");
-    return JSON.stringify([category, at > 0 ? frames[at - 1] : null]);
-  }
-  const shown = frames.filter(([fn]) => classes[fn] !== "h");
-  const site = shown[0] ?? null;
-  const caller = site && "sp".includes(classes[site[0]] ?? "u") ? (shown[1] ?? null) : null;
-  return JSON.stringify([category, site, caller]);
-};
-
-// Replays a failure found in a shared instance in a fresh one
-// (std-testing.prop.reproduce): the replay to shrink, or why the property
-// fails unshrunk. A replay that fails elsewhere gets a second fresh replay,
-// which decides between earlier cases' state and nondeterminism.
-async function reproduce(
-  current: Dynamic,
-  property: Property,
-  again: (pending: Dynamic) => Promise<Dynamic>,
-  origin: (got: Dynamic) => string,
-): Promise<{ replayed: Dynamic; note: string } | { failure: string }> {
-  const { run } = current;
-  const replay = async (): Promise<Dynamic> => {
-    // An exact replay of the nodes the case drew.
-    property.retry = { ...run.plan, replay: [...run.nodes], mode: 2 };
-    return again(null);
-  };
-  const replayed = await replay();
-  const input = `input ${run.shown ?? ""} (seed ${run.plan.seed})`;
-  if (replayed.outcome !== "fail" || replayed.run.status === 3) {
-    const ended = { pass: "passed", fail: "drew other nodes", invalid: "drew other nodes" }[
-      replayed.outcome as string
-    ];
     return {
-      failure: `${input} failed only after earlier cases ran in the same instance and ${ended ?? "was discarded"} when replayed in a fresh instance; the property depends on state left by earlier cases`,
+      ...batch.first,
+      seed: batch.first.seed + BigInt(batch.at),
+      size: batch.first.size + batch.at,
     };
   }
-  if (origin(replayed) !== origin(current)) {
-    const second = await replay();
-    if (second.outcome !== "fail" || origin(second) !== origin(replayed)) {
-      return {
-        failure: `${input} failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic`,
-      };
+
+  // What the engine hears after a run: the run, a batch's end, or null
+  // while a batch goes on.
+  after(passed: boolean, record: () => Dynamic): Dynamic {
+    const batch = this.batch;
+    this.batch = null;
+    if (batch === null) {
+      return { tag: "Ran", record: record() };
     }
-    const text = (got: Dynamic): string => `${got.r.panic?.category}: ${got.r.panic?.message}`;
-    const note = `first found at \`${text(current)}\` (state-dependent); shrinking \`${text(replayed)}\`\n`;
-    return { replayed, note };
-  }
-  return { replayed, note: "" };
-}
-
-// Saves a shrunk failure's nodes at its origin
-// (std-testing.prop.regression-file).
-function saveRegression(runner: Runner, property: Property, failing: Dynamic): void {
-  if (property.regression) {
-    const origin = failing.r.trapped ? (failing.r.panic?.category ?? "failure") : "failure";
-    runner.files.write(property.regression.file, writeRegression(origin, failing.run.nodes));
-  }
-}
-
-async function reportPropertyFailure({
-  runner,
-  c,
-  p,
-  current,
-  again,
-  timing,
-}: DynamicRecord): Promise<void> {
-  const classes: string = runner.config.frames ?? "";
-  const origin = (got: Dynamic): string => originOf(got.r, classes);
-  let note = "";
-  if (current.reused && current.run.plan) {
-    const reproduced = await reproduce(current, p, again, origin);
-    if ("failure" in reproduced) {
-      const { failure } = reproduced;
-      runner.emit(
-        result(
-          c,
-          { ...current.r, status: 1, trapped: false, us: timing.total, failure },
-          { input: current.run.shown ?? "" },
-        ),
-      );
-      return;
+    if (passed && batch.at + 1 < batch.count) {
+      this.batch = { ...batch, at: batch.at + 1 };
+      return null;
     }
-    current = reproduced.replayed;
-    note = reproduced.note;
+    const stopped = passed ? null : record();
+    return { tag: "Batched", result: { passed: batch.at + (passed ? 1 : 0), stopped } };
   }
-  const { run } = current;
-  const target = origin(current);
-  // A failure of the expected category passes, unshrunk and unsaved
-  // (std-testing.prop.expect-panic).
-  const expected =
-    c.expectPanic != null && current.r.trapped && current.r.panic?.category === c.expectPanic;
-  let failing = current;
-  if (run.plan && run.plan.kind !== "example" && !run.unavailable && !expected) {
-    const size = run.plan.size;
-    // Only a failure at the target's origin counts (std-testing.prop.origin).
-    const attempt = async (stream: bigint[]) => {
-      const got = await again({ replay: stream, size, kind: "shrink" });
-      return got.outcome === "fail" && origin(got) === target ? got : null;
-    };
-    failing = await shrink(current, attempt, p.shrink);
-    saveRegression(runner, p, failing);
-  }
-  const caseResult = { ...failing.r, stderr: note + failing.r.stderr, us: timing.total };
-  // A generator that trapped shows no input: its drawn prefix.
-  const prefix = `the generator trapped after drawing [${nodeTexts(failing.run.nodes).join(", ")}]`;
-  runner.emit(result(c, caseResult, { input: failing.run.shown ?? prefix }));
 }
 
-function reportDiscardLimit(
-  runner: Runner,
-  context: Dynamic,
-  path: Property,
-  total: number,
-): boolean {
-  if (path.discarded <= 10 * path.cases) {
-    return false;
+// A run as the engine reads it (std.testing.engine.CaseRecord).
+const recordOf = ({ run, r: ran, reused }: Dynamic): Dynamic => ({
+  request: run.plan,
+  buffer: run.bytes,
+  failed: ran.trapped || ran.status !== 0,
+  ended: ran.ended === true,
+  category: ran.trapped ? (ran.panic?.category ?? null) : null,
+  message: ran.trapped ? (ran.panic?.message ?? null) : null,
+  frames: (ran.frames ?? []).map(([fn, at]: number[]) => (BigInt(fn!) << 32n) | BigInt(at!)),
+  shown: run.shown,
+  reused,
+});
+
+// Whether a batch goes on after a run: no failure, no end, and no status
+// in its draw buffer's header.
+const passes = ({ run, r: ran }: Dynamic): boolean =>
+  !ran.trapped &&
+  ran.status === 0 &&
+  ran.ended !== true &&
+  (run.bytes === null || (run.bytes[4] | run.bytes[5] | run.bytes[6] | run.bytes[7]) === 0);
+
+// The run a report shows: a kept run, the property's first run for a pass,
+// or none for a failure without a run (the discard limit).
+function reportedRun(report: Dynamic, kept: Dynamic[], first: Dynamic): Dynamic {
+  if (!report.failed) {
+    return first;
   }
-  runner.emit(
-    result(context, {
-      status: 1,
-      trapped: false,
-      stdout: "",
-      stderr: `the property discarded ${path.discarded} cases, more than 10 times its ${path.cases} cases\n`,
-      us: total,
-    }),
+  if (report.run === null) {
+    return { status: 1, trapped: false, stdout: "", stderr: "" };
+  }
+  return kept[report.run].r;
+}
+
+// The record of the engine's report, and the regression file it saves.
+function reportOf({ context, report, kept, first, us }: DynamicRecord): Dynamic {
+  const base = reportedRun(report, kept, first);
+  const shown = report.panicked ? base : { ...base, status: report.failed ? 1 : 0, trapped: false };
+  const extra = Object.fromEntries(
+    ["input", "notice", "shrink"]
+      .filter((key) => report[key] !== null)
+      .map((key) => [key, report[key]]),
   );
-  return true;
+  const run = {
+    ...shown,
+    stderr: report.stderr + shown.stderr,
+    us,
+    failure: report.failure ?? undefined,
+  };
+  const regression =
+    report.regression !== null && context.regression
+      ? { file: context.regression.file, text: report.regression }
+      : null;
+  return { record: result(context, run, extra), regression };
 }
 
-// Runs a property case to its end and reports it in one record.
-// The first word and version of a regression file
-// (std-testing.prop.regression-format): `hd-choices 1 <origin>`, then one
-// node per line, `i <integer>` or `f 0x<bits>`. A file in another format
-// is ignored with a notice (std-testing.prop.regression-unsupported).
-const HEADER = "hd-choices 1";
-const UNSUPPORTED =
-  "Ignoring a regression entry from an unsupported format. The property will run with normal generation.";
-
-// A saved failure's nodes, entry tag and value bits each, or null for a
-// file in another format.
-function readRegression(text: string, shown: string): bigint[] | null {
-  const lines = text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line !== "");
-  if (lines[0] !== HEADER && !lines[0]?.startsWith(`${HEADER} `)) {
-    return null;
-  }
-  return lines.slice(1).flatMap((line) => {
-    const [kind, value = ""] = line.split(" ");
-    if (kind === "i" && /^-?[0-9]+$/.test(value)) {
-      return [value.startsWith("-") ? 257n : 1n, BigInt.asIntN(64, BigInt(value))];
-    }
-    if (kind === "f" && /^0x[0-9a-f]{1,16}$/.test(value)) {
-      return [2n, BigInt.asIntN(64, BigInt(value))];
-    }
-    throw new Error(`${shown}: invalid regression node ${JSON.stringify(line)}`);
-  });
-}
-
-function writeRegression(origin: string, nodes: bigint[]): string {
-  let text = `${HEADER} ${origin}\n`;
-  for (const node of nodeTexts(nodes)) {
-    text += `${node}\n`;
-  }
-  return text;
-}
-
-// Each node as a regression file writes it: `i <integer>` or `f 0x<bits>`.
-function nodeTexts(nodes: bigint[]): string[] {
-  const texts = [];
-  for (let at = 0; at + 1 < nodes.length; at += 2) {
-    const [tag, bits] = [nodes[at]!, nodes[at + 1]!];
-    if (tag === 257n) {
-      texts.push(`i ${bits}`);
-    } else if (tag === 1n) {
-      texts.push(`i ${BigInt.asUintN(64, bits)}`);
-    } else {
-      texts.push(`f 0x${BigInt.asUintN(64, bits).toString(16).padStart(16, "0")}`);
-    }
-  }
-  return texts;
-}
-
-// Every record of a property carries the notice of an ignored regression
-// file.
-async function runProperty(options: DynamicRecord): Promise<void> {
-  const { runner, ctl } = options;
-  const emit = runner.emit;
-  if (ctl.prop.notice !== null) {
-    runner.emit = (record: CaseRecord) => emit({ ...record, notice: ctl.prop.notice });
-  }
-  try {
-    await runPropertyCases(options);
-  } finally {
-    runner.emit = emit;
-  }
-}
-
+// Runs a property: the engine plans, reproduces, shrinks and reports
+// (std.testing.engine); the runner runs each case it asks for, in the
+// instance before when that one passed and the engine allows it, and keeps
+// the runs the engine asks it to keep for the report. Each report a
+// shrink would give if stopped goes to the supervisor, so a timeout that
+// stops this worker still reports and saves it (std-testing.prop.shrink-timeout).
 async function runPropertyCases({
   runner,
   c,
@@ -924,44 +657,50 @@ async function runPropertyCases({
   first,
   firstResult,
 }: DynamicRecord): Promise<void> {
-  const property = ctl.prop;
-  let k = 1;
-  const timing = { total: firstResult.us };
-  const again = async (pending: Dynamic, reuse = false): Promise<Dynamic> => {
-    property.pending = pending;
-    const run = new Run();
-    const result = await runner.runOnce(c, k++, ctl.hooks(run), reuse);
-    timing.total += result.us;
-    return { run, r: result, outcome: outcome(run, result), reused: reuse };
-  };
-  let current = { run: first, r: firstResult, outcome: outcome(first, firstResult) };
+  const property: Property = ctl.prop;
+  const kept: Dynamic[] = [];
+  let count = 1;
+  let us = firstResult.us;
+  let last = { run: first, r: firstResult, reused: false };
   for (;;) {
-    const { run, outcome: caseOutcome } = current;
-    if (caseOutcome === "ended") {
-      break;
-    }
-    if (caseOutcome === "fail") {
-      await reportPropertyFailure({ runner, c, p: property, current, again, timing });
+    const input = property.after(passes(last), () => recordOf(last));
+    let reuse = !last.r.trapped && last.r.status === 0;
+    const step = input === null ? null : property.engine.step(input);
+    if (step?.tag === "Report") {
+      if (step.report.keep) {
+        kept.push(last);
+      }
+      const { record, regression } = reportOf({
+        context: c,
+        report: step.report,
+        kept,
+        first: firstResult,
+        us,
+      });
+      if (regression !== null) {
+        runner.files.write(regression.file, regression.text);
+      }
+      runner.emit(record);
       return;
     }
-    // A discard and a draw past the limit count against the discard limit
-    // (std-testing.prop.discard-limit); an invalid replay does not.
-    if (caseOutcome === "discard" || caseOutcome === "limit") {
-      property.discarded += 1;
-      if (reportDiscardLimit(runner, c, property, timing.total)) {
-        return;
+    if (step?.tag === "Run") {
+      if (step.run.keep) {
+        kept.push(last);
       }
-    } else if (caseOutcome === "pass" && run.plan && run.plan.kind === "fresh") {
-      property.passed += 1;
-      property.size += 1;
+      reuse &&= !step.run.fresh;
+      if (step.run.fallback !== null) {
+        const fallback = { context: c, report: step.run.fallback, kept, first: firstResult, us };
+        runner.notify({ type: "best", ...reportOf(fallback) });
+      }
     }
-    if (!property.more()) {
-      break;
+    if (step !== null) {
+      property.plan(step);
     }
-    // A case whose body did not run keeps its instance too (Q9).
-    current = await again(null, !current.r.trapped && current.r.status === 0);
+    const run = new Run();
+    const ran = await runner.runOnce(c, count++, ctl.hooks(run), reuse);
+    us += ran.us;
+    last = { run, r: ran, reused: reuse };
   }
-  runner.emit(result(c, { ...firstResult, status: 0, trapped: false, us: timing.total }));
 }
 
 // Runs the cases of `options.config` from `start` (a case index, and for a
@@ -1012,7 +751,7 @@ export async function runCases(
         runner.emit(result(context, caseResult, { row: 0, rows }));
         await rowsFrom(1, rows);
       } else if (ctl.kind === "prop") {
-        await runProperty({ runner, c: context, ctl, first, firstResult: caseResult });
+        await runPropertyCases({ runner, c: context, ctl, first, firstResult: caseResult });
       } else {
         runner.emit(result(context, caseResult));
       }

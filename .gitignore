@@ -57,6 +57,7 @@ target/
 website/playground/assets/hd_web.wasm
 website/playground/assets/hd-std.json
 website/playground/assets/hd-std-*.bundle
+website/playground/assets/hd-engine-*.wasm
 
 # Native builds and compiler outputs
 *.o

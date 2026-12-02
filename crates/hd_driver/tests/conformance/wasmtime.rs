@@ -204,6 +204,7 @@ fn native_test_results(
         testing::{TestCase, execute_case},
     };
     static ENGINE: OnceLock<Result<TestEngine, String>> = OnceLock::new();
+    static PROPERTY: OnceLock<Result<hd_run_wasmtime::PreparedTest, String>> = OnceLock::new();
     let engine = ENGINE
         .get_or_init(|| {
             let workers =
@@ -238,6 +239,23 @@ fn native_test_results(
         program: String::new(),
         children: Vec::new(),
     };
+    // One property engine for the program's property cases, on a pool of
+    // its own (`std.testing.engine`).
+    let property = PROPERTY
+        .get_or_init(|| {
+            let pool = TestEngine::new(
+                hd_run_wasmtime::EngineConfig::pipeline(level()),
+                TestPoolConfig {
+                    workers: u32::try_from(workers()).map_err(|_| "too many test workers")?,
+                    shrink_spares: 0,
+                },
+            )?;
+            let module = pool.compile(hd_testkit::engine_wasm())?;
+            pool.prepare(&module, TestHostKind::Unit)
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut engine = None;
     let mut results = Vec::new();
     for (test, (export, init)) in runs {
         let case = TestCase {
@@ -257,7 +275,16 @@ fn native_test_results(
                 program: String::new(),
             },
         );
-        execute_case(&case, &mut runner, &mut |result| results.push(result))?;
+        let prop = matches!(test.kind.as_str(), "it_prop" | "it_prop_with");
+        if prop && engine.is_none() {
+            engine = Some(std::rc::Rc::new(std::cell::RefCell::new(
+                hd_run_wasmtime::testing::PropertyEngine::new(property)?,
+            )));
+        }
+        let engine = engine.clone().filter(|_| prop);
+        execute_case(&case, &mut runner, engine, &mut |result| {
+            results.push(result);
+        })?;
     }
     Ok(results)
 }

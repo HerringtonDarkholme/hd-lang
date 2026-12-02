@@ -1382,7 +1382,7 @@ std/testing.md	17	type-fragment	-
 std/testing.md	18	fragment	std/testing/temporary-directories/temp-dir-integration.hd
 std/testing.md	19	mixed	std/testing/unit-test-providers/unit-test-manual-clock.hd|std/testing/unit-test-providers/unit-test-real-clock.hd
 std/testing.md	20	type-fragment	-
-std/testing.md	21	mixed	std/testing/runner-capabilities/test-runner-capabilities.hd|std/testing/runner-capabilities/test-body-uses-test-runner.hd|std/testing/runner-capabilities/test-body-uses-property-runner.hd
+std/testing.md	21	mixed	std/testing/runner-capabilities/test-runner-capabilities.hd|std/testing/runner-capabilities/test-body-uses-test-runner.hd|std/testing/runner-capabilities/test-body-uses-test-execution.hd
 std/testing.md	22	complete	std/testing/property-tests/property-assume-discards.hd
 std/testing.md	23	complete	std/testing/stateful-command-histories/testing-commands.hd
 std/testing.md	24	complete	std/testing/stateful-command-histories/testing-commands.hd

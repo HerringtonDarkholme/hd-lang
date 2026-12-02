@@ -126,6 +126,32 @@ pub extern "C" fn hd_compile() -> u32 {
     })
 }
 
+/// Builds the property engine's module for the std this worker holds
+/// (`std.testing.engine`): output 1 on status 0, else the error as JSON
+/// output 0 and status 2. The web build calls it once and ships the module
+/// beside the std bundle.
+#[unsafe(no_mangle)]
+pub extern "C" fn hd_engine() -> u32 {
+    STATE.with_borrow_mut(|s| {
+        let Some(session) = &s.session else {
+            s.json = b"{\"error\":\"supply a matching std bundle first\"}".to_vec();
+            return 2;
+        };
+        match session.engine() {
+            Ok(wasm) => {
+                s.wasm = wasm.to_vec();
+                s.json.clear();
+                0
+            }
+            Err(error) => {
+                s.json = format!("{{\"error\":{}}}", hd_diag::quote(&error)).into_bytes();
+                s.wasm.clear();
+                2
+            }
+        }
+    })
+}
+
 /// The address of output `kind` (0 JSON, 1 wasm); null for another kind.
 #[unsafe(no_mangle)]
 pub extern "C" fn hd_output(kind: u32) -> *const u8 {

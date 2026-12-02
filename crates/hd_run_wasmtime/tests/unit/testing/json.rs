@@ -23,6 +23,7 @@ mod tests {
                 text: "a\tb\n\"".into(),
             }],
             notice: Some("a notice".into()),
+            shrink: Some("attempts 1".into()),
         };
         assert_eq!(
             CaseRun::from_json_line(&result.to_json_line()).expect("round trip"),
