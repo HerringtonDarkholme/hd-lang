@@ -105,11 +105,13 @@ pub fn site_pointer(b: &Body, site: u32, lent: bool) -> Option<u32> {
 }
 
 /// Gives each pointer local that a closure captures and a loan site goes
-/// through a local counting the function's own loans through it
-/// (`docs/compiler/ownership.md`, "Closures"): its loans' `LoanBegin`s
-/// name it ([`loan_word::COUNTER_SHIFT`]), and each closure that captures
-/// the pointer captures the counter too, shared, so the storage pass gives
-/// it a cell the creator and its closures count in, across suspensions.
+/// through an `i64` local counting the function's own loans through it
+/// (`docs/compiler/ownership.md`, "Closures"; any number of its closures'
+/// activations may hold them, so the count is wide): its loans'
+/// `LoanBegin`s name it ([`loan_word::COUNTER_SHIFT`]), and each closure
+/// that captures the pointer captures the counter too, shared, so the
+/// storage pass gives it a cell the creator and its closures count in,
+/// across suspensions.
 /// An inlined closure's snapshot of a pointer counts as its creator's.
 /// Runs before the storage pass. Cost: one pass over the body, its
 /// captures and its `LoanBegin`s.
@@ -167,7 +169,7 @@ pub(crate) fn share_counters(b: &mut Body, temporary: hd_base::Symbol) -> Result
         if counter[p] == NONE {
             counter[p] = u32_of(b.local_ty.len());
             let syn = b.local_syn[p];
-            b.local_ty.push(Ty::I32);
+            b.local_ty.push(Ty::prim(hd_types::Prim::I64));
             b.local_name.push(temporary);
             b.local_syn.push(syn);
             b.local_flags.push(
@@ -224,7 +226,7 @@ pub(crate) fn share_counters(b: &mut Body, temporary: hd_base::Symbol) -> Result
     // the passes keep it, right after each access through its pointer,
     // whose check reads it, and each loan statement through it.
     let zero = Ref::konst(u32_of(b.consts.len())).0;
-    b.consts.push((Ty::I32, 0));
+    b.consts.push((Ty::prim(hd_types::Prim::I64), 0));
     let root = b.sub_root[0];
     let mut inserts: Vec<BatchInsert> = (0..counter.len())
         .filter(|&p| counter[p] != NONE)

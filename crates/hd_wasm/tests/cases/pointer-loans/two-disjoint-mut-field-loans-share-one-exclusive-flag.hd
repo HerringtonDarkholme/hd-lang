@@ -1,0 +1,18 @@
+# @dump: wat
+# `t` lends two disjoint fields exclusively, so its own count is wide: an
+# `i64`, exclusive loans in its high word, shared ones in its low word.
+# The object's exclusive bit is a flag. Each begin adds 1 << 32 to the
+# own count and sets the bit only when the count reaches one; each end
+# clears it only when the count reaches zero (#2549). With one exclusive
+# slot the loan adds 0x200000 to the state, as before. The write through
+# `other` keeps both loans.
+struct Pair:
+    a: List[i32]
+    b: List[i32]
+
+fn both(t: *mut Pair, other: *mut Pair) -> usize:
+    x := &mut t.a
+    #^^^^^^^^^^^^
+    y := &mut t.b
+    other.a.push(0)
+    x.len() + y.len()

@@ -52,7 +52,30 @@ removed, renamed APIs and anything parked.
 Delete your own stale files. Leave files a running agent is using: its
 tools, logs and measurement directories.
 
-## 4. Docs: text sweep
+## 4. Docs: decide every file (do not skip)
+
+A grep for stale issue numbers is not a cleanup: it left about 6,000 lines of
+finished audits and a built design's prototype folder through eight runs
+(owner, 2026-12-02: "what's your 11pm twice a day cleanup?? why all these
+docs are piled up???").
+
+List **every** file under `docs/`, the root `*.md`, each crate's `DESIGN.md`
+and `.agents/skills`, and give each one decision with a reason, in a table:
+
+| File | Decision | Reason |
+| --- | --- | --- |
+
+- **delete:** a finished audit or report; a fully built design (move any
+  still-true reference text into `docs/compiler` first); a log that commits or
+  issues already record (no cleanup log: git history is the log); a doc whose
+  subject no longer exists.
+- **update:** its claims, status or numbers are stale; fix them now.
+- **keep:** still true and still needed.
+
+The table goes in the cleanup commit body; the one-line report states the
+counts (kept, updated, deleted). A run without the table is not a cleanup.
+
+## 4a. Docs: text sweep
 
 Check every doc against step 0's list. The docs are:
 - root `*.md`;
@@ -154,5 +177,5 @@ Never re-queue a closed or parked item without naming the new evidence.
   attribution trailer.
 - Push.
 - Report in one line: space freed, worktrees and branches removed, docs
-  changed or deleted, folders deleted, KNOWN_FAILURES rows dropped,
+  kept/updated/deleted (from step 4's table), folders deleted, KNOWN_FAILURES rows dropped,
   issues closed.

@@ -1,0 +1,146 @@
+# test: file identity and hard links preserve stored content without merging identical independent files
+# Spec std/fs: std-fs.file-id.decl, std-fs.entry.file-id, std-fs.file-id.unix, std-fs.file-id.windows, std-fs.file-id.node, std-fs.file-id.unavailable, std-fs.file-id.symlink, std-fs.file-id.debug, std-fs.file-id.deserialize, std-fs.write.hard-link, std-fs.write.hard-link.shared, std-fs.write.hard-link.existing, std-fs.write.hard-link.grant, std-fs.write.hard-link.symlink, std-fs.memory.file-id, std-fs.memory.hard-link, std-fs.memory.hard-link.write, std-fs.memory.hard-link.remove, std-fs.memory.hard-link.rename, std-fs.memory.hard-link.symlink.
+# expect-stdout: file identities and hard links passed
+use std.fs.{
+    Entry,
+    FileId,
+    FsError,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    copy,
+    hard_link,
+    list_dir,
+    lstat,
+    read_text,
+    stat,
+    symlink,
+    temp_dir,
+    write_text,
+}
+use std.host.Sys
+use std.encoding.json.decode
+use std.path.Path
+use std.testing.{assert, assert_equal}
+use std.time.Timestamp
+
+fn unique_bytes(entries: List[Entry]) -> u64:
+    let mut seen: Map[FileId, bool] = {}
+    let total = 0u64
+    for entry in entries:
+        match entry.file_id:
+            .Some(id) =>
+                if seen.contains_key(id):
+                    continue
+                seen[id] = true
+            .None => pass
+        total += entry.size
+    total
+
+fn fake!(windows: bool) -> void:
+    fs := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+    fs.create_dir_all!(Path("work/inner")).unwrap()
+    first := Path("work/first")
+    alias := Path("work/alias")
+    copied := Path("work/copied")
+    fs.write_text!(first, "same").unwrap()
+    fs.hard_link!(first, alias).unwrap()
+    fs.copy!(first, copied).unwrap()
+    assert_equal(fs.hard_link!(first, copied), .Err(FsError.AlreadyExists(copied)))
+    assert_equal(fs.read_text!(copied).unwrap(), "same")
+    id := fs.stat!(first).unwrap().unwrap().file_id.unwrap()
+    assert_equal(fs.stat!(alias).unwrap().unwrap().file_id, .Some(id))
+    assert(fs.stat!(copied).unwrap().unwrap().file_id != .Some(id))
+    assert_equal(unique_bytes(fs.list_dir!(Path("work")).unwrap()), 8)
+    let mut snapshot = *fs
+    snapshot.write_text!(alias, "snapshot").unwrap()
+    assert_equal(snapshot.read_text!(first).unwrap(), "snapshot")
+    assert_equal(snapshot.read_text!(alias).unwrap(), "snapshot")
+    assert_equal(
+        fs.read_text!(first).unwrap(),
+        "same",
+        reason="filesystem values own independent snapshots",
+    )
+    snapshot.remove!(first).unwrap()
+    assert_equal(
+        snapshot.read_text!(alias).unwrap(),
+        "snapshot",
+        reason="the remaining alias keeps its snapshot record",
+    )
+    assert_equal(fs.read_text!(first).unwrap(), "same")
+
+    assert(debug(id).starts_with("FileId("))
+    fs.write_text!(alias, "second").unwrap()
+    assert_equal(fs.read_text!(first).unwrap(), "second")
+    assert_equal(fs.stat!(first).unwrap().unwrap().file_id, .Some(id))
+    fs.set_modified(alias, Timestamp::from_unix_milliseconds(7)).unwrap()
+    assert_equal(
+        fs.stat!(first).unwrap().unwrap().modified,
+        .Some(Timestamp::from_unix_milliseconds(7)),
+    )
+    fs.set_permissions!(alias, 0o600).unwrap()
+    assert_equal(fs.stat!(first).unwrap().unwrap().mode, .Some(0o600))
+    before := fs.read_bytes!(first).unwrap()
+    fs.append_text!(first, ".").unwrap()
+    assert_equal(before, "second".to_utf8())
+    assert_equal(fs.read_text!(alias).unwrap(), "second.")
+    assert_equal(fs.stat!(alias).unwrap().unwrap().modified, .None)
+    symbol := Path("work/symbol")
+    fs.symlink!(Path("first"), symbol).unwrap()
+    symbol_id := fs.lstat!(symbol).unwrap().unwrap().file_id.unwrap()
+    assert(symbol_id != id)
+    assert_equal(fs.stat!(symbol).unwrap().unwrap().file_id, .Some(id))
+    fs.hard_link!(symbol, Path("work/symbol-alias")).unwrap()
+    assert_equal(fs.lstat!(Path("work/symbol-alias")).unwrap().unwrap().file_id, .Some(symbol_id))
+    renamed := Path("work/renamed")
+    fs.rename!(first, renamed).unwrap()
+    fs.rename!(alias, renamed).unwrap()
+    assert(fs.stat!(alias).unwrap().is_some(), reason="rename onto the same stored file is a no-op")
+    assert_equal(fs.stat!(renamed).unwrap().unwrap().file_id, .Some(id))
+    fs.remove!(alias).unwrap()
+    fs.write_text!(alias, "new").unwrap()
+    assert(fs.stat!(alias).unwrap().unwrap().file_id != .Some(id))
+    fs.hard_link!(renamed, Path("outside")).unwrap()
+    fs.remove_dir_all!(Path("work")).unwrap()
+    assert_equal(fs.read_text!(Path("outside")).unwrap(), "second.")
+    assert_equal(fs.stat!(Path("outside")).unwrap().unwrap().file_id, .Some(id))
+    other := MemoryFs::new()
+    other.write_text!(Path("same-counter"), "same").unwrap()
+    assert(
+        other.stat!(Path("same-counter")).unwrap().unwrap().file_id != .Some(id),
+        reason="independent providers do not alias",
+    )
+
+pub fn main!() -> void $ FsRead + FsWrite + Sys + Console:
+    decoded := decode::[FileId]("{\"volume\":7,\"index\":9}").unwrap()
+    assert_equal(debug(decoded), "FileId(7:9)")
+    assert_equal(decoded, decode::[FileId]("{\"volume\":7,\"index\":9}").unwrap())
+    assert(decoded != decode::[FileId]("{\"volume\":7,\"index\":10}").unwrap())
+    assert(decode::[FileId]("{\"volume\":-1,\"index\":9}").is_err())
+    assert_equal(Entry { path: Path("none"), kind: .File, size: 0, name: "none" }.file_id, .None)
+    fake!(false)
+    fake!(true)
+    using! directory = temp_dir!("hd-2555-file-identity-").unwrap()
+    first := directory.path.join("first")
+    alias := directory.path.join("alias")
+    copied := directory.path.join("copied")
+    write_text!(first, "same").unwrap()
+    hard_link!(first, alias).unwrap()
+    copy!(first, copied).unwrap()
+    assert_equal(hard_link!(first, copied), .Err(FsError.AlreadyExists(copied)))
+    assert_equal(read_text!(copied).unwrap(), "same")
+    original := stat!(first).unwrap().unwrap()
+    match original.file_id:
+        .Some(id) =>
+            assert_equal(stat!(alias).unwrap().unwrap().file_id, .Some(id))
+            assert(stat!(copied).unwrap().unwrap().file_id != .Some(id))
+            assert_equal(unique_bytes(list_dir!(directory.path).unwrap()), 8)
+        .None => pass
+    write_text!(alias, "changed").unwrap()
+    assert_equal(read_text!(first).unwrap(), "changed")
+    if $.use(Sys).os().unwrap() != "windows":
+        symbol := directory.path.join("symbol")
+        symlink!(first, symbol).unwrap()
+        assert(lstat!(symbol).unwrap().unwrap().file_id != original.file_id)
+        assert_equal(stat!(symbol).unwrap().unwrap().file_id, original.file_id)
+    println("file identities and hard links passed")

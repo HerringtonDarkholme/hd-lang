@@ -127,7 +127,7 @@ hd's output needs none of them: it uses linear memory, and the engine
 turns GC and tail calls off (`wasm_gc(false)`, `wasm_tail_call(false)`,
 `hd_run_wasmtime/src/engine.rs`).
 
-Measured on 2026-11-12 (docs/audit/review-2026-11-12.md, A7): the
+Measured on 2026-11-12 (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md`, A7): the
 wasmtime CLI compiled the 2.56 MB dev module of a generated 200k-line
 package in 0.83 s CPU with Cranelift at opt level 0 (5.1 MB of code),
 1.00 s at opt level 2 (4.7 MB), and 0.23 s with Winch (8.2 MB). So Winch
@@ -166,7 +166,7 @@ Planned, not built: escape analysis and scalar replacement, which the
 1 per iterator chain) needs. The pass table declares a pass only once
 something runs it. Dead-function removal and LEB compaction at link: planned,
 not built. Merging
-byte-identical functions (`fold`): not built yet; see #175. The compact
+byte-identical functions (`fold`): not built, and no issue tracks it. The compact
 `hd.names` section replaces `name` in release builds; the emitter writes
 it, not a link pass.
 

@@ -45,6 +45,11 @@ pub(crate) fn call(
             let state = runner(caller)?;
             Ret::value(&state.temp_dir().map_err(Stop::Internal)?)
         }
+        Id::TestRunnerSkip => {
+            let state = runner(caller)?;
+            state.skip(text(caller, int_arg(params, 0)?)?);
+            return Err(Stop::EndCase.into());
+        }
         Id::TestExecutionRequest => {
             let state = runner(caller)?;
             let mut counts = [0; 3];

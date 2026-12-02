@@ -59,13 +59,13 @@ pub fn main!() -> void $ Console:
 >     uses $1: %12 -> %13 lend, %19 lend, %27 consume, %35 lend, %43 consume, %55 lend last
 >   local $2 r: &string [:= read assigned] value
 >     uses $2: %17 -> %47 lend last
->   local $3 $temporary_owner: i32 [read assigned captured captured-assigned] place
+>   local $3 $temporary_owner: i64 [read assigned captured captured-assigned] place
 >   %0 = Retain %70 Cold row #0 : ()
 >   %1 = Retain %70 Materialize row #0 : ()
 >   %2 = Release %70 FrameDrop row #2 : ()
 >   %3 = Release %70 FrameDrop child #2 : ()
 >   %4 = Box #3 #1 : ()
->   %5 = Store [$3] 0:i32 : ()
+>   %5 = Store [$3] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
 >   %7 = Box #0 #1 : ()
 >   %8 = Store [$0] %6 : ()
@@ -222,13 +222,13 @@ pub fn main!() -> void $ Console:
 >     uses $2: %17 -> %51 lend last
 >   local $4 p: *mut Cell [read assigned] value
 >     uses $4: %21 -> %22 lend, %25 lend last
->   local $6 $temporary_owner: i32 [read assigned captured captured-assigned] place
+>   local $6 $temporary_owner: i64 [read assigned captured captured-assigned] place
 >   %0 = Retain %74 Cold row #0 : ()
 >   %1 = Retain %74 Materialize row #0 : ()
 >   %2 = Release %74 FrameDrop row #2 : ()
 >   %3 = Release %74 FrameDrop child #2 : ()
 >   %4 = Box #6 #1 : ()
->   %5 = Store [$6] 0:i32 : ()
+>   %5 = Store [$6] 0:i64 : ()
 >   %6 = NewStruct ["a" "o"] : Cell
 >   %7 = Box #0 #1 : ()
 >   %8 = Store [$0] %6 : ()

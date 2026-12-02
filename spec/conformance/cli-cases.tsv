@@ -265,7 +265,9 @@ property-discards	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-failure-origin	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-generator-trap	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-list-nodes	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
+property-list-sum-shrink	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-expect-panic	cli.test.runner,cli.test.report.summary,cli.exit.success
+property-shrink-i64-ends	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-shrink-reuse	cli.test.runner,cli.test.report.failure,cli.test.shrink-fresh,cli.exit.test-failure
 property-shrink-timeout	cli.test.runner,cli.test.report.failure,cli.exit.test-failure
 property-regression-format	cli.test.runner,cli.test.report.failure,cli.test.seed.report,cli.exit.test-failure
@@ -435,3 +437,4 @@ test-absolute-paths	cli.test.process,cli.test.process.cwd,cli.host.default-profi
 fs-copy-tree	cli.cap.scope.write-not-read
 thread-stop-holding-a-lock	cli.file.run,cli.exit.program
 thread-block-on-waits	cli.file.run,cli.exit.success
+runtime-skip	cli.json.test.result.fields,cli.test.report.ignored,cli.test.report.summary

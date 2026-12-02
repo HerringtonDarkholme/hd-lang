@@ -1,0 +1,79 @@
+# @dump: wat
+# `tally` holds 31 shared loans through `t`, so its own count may reach
+# the inline field's 31 and is wide: an `i64`, exclusive loans in its
+# high word, shared ones in its low word. The write through `t` compares
+# the exclusive flag with a nonzero exclusive count, then the shared
+# count with the object's: the inline count, or at a full one
+# `rt:loan_shared`, 31 and the spill entry (#2549).
+# With 30 slots or fewer the check is the plain compare.
+struct Team:
+    names: List[string]
+    count: i32
+
+fn tally(t: *mut Team) -> usize:
+    r0 := &t.names
+    r1 := &t.names
+    r2 := &t.names
+    r3 := &t.names
+    r4 := &t.names
+    r5 := &t.names
+    r6 := &t.names
+    r7 := &t.names
+    r8 := &t.names
+    r9 := &t.names
+    r10 := &t.names
+    r11 := &t.names
+    r12 := &t.names
+    r13 := &t.names
+    r14 := &t.names
+    r15 := &t.names
+    r16 := &t.names
+    r17 := &t.names
+    r18 := &t.names
+    r19 := &t.names
+    r20 := &t.names
+    r21 := &t.names
+    r22 := &t.names
+    r23 := &t.names
+    r24 := &t.names
+    r25 := &t.names
+    r26 := &t.names
+    r27 := &t.names
+    r28 := &t.names
+    r29 := &t.names
+    r30 := &t.names
+    t.count += 1
+    #^^^^^^^^^^^
+    (
+        r0.len()
+        + r1.len()
+        + r2.len()
+        + r3.len()
+        + r4.len()
+        + r5.len()
+        + r6.len()
+        + r7.len()
+        + r8.len()
+        + r9.len()
+        + r10.len()
+        + r11.len()
+        + r12.len()
+        + r13.len()
+        + r14.len()
+        + r15.len()
+        + r16.len()
+        + r17.len()
+        + r18.len()
+        + r19.len()
+        + r20.len()
+        + r21.len()
+        + r22.len()
+        + r23.len()
+        + r24.len()
+        + r25.len()
+        + r26.len()
+        + r27.len()
+        + r28.len()
+        + r29.len()
+        + r30.len()
+    )

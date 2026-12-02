@@ -15,42 +15,34 @@ action at a distance.
 ## What Remains
 
 Parked work is labelled `parked` on its own GitHub issue; the old index #833
-is closed. The execution-boundaries design (serializable closures, formerly #166) is [EXECUTION_BOUNDARIES.md](EXECUTION_BOUNDARIES.md), from PR #1139.
-
-### Application and host
-
-- [Streaming Design](STREAMING_DESIGN.md): historical proposal for HTTP bodies,
-  process pipes and shared reader/writer helpers. Implemented file and stdin
-  reads use [`std.io.Read`](../../spec/std/io.md); the proposal's names are placeholders.
+is closed.
 
 ### Language and library
 
-- [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`, staged; direction accepted 2026-10-28; stages 2 and 3 follow the std parity work and the SIMD design (owner, 2026-11-28; #875).
-- [Decimal](DECIMAL.md): parked by the owner on 2026-11-11 until after the ticket push and reference-counting work; the earlier fixed 128-bit package proposal is retained as a dated record (#840).
-- [Execution Boundaries](EXECUTION_BOUNDARIES.md): accepted by the owner 2026-11-21 (proposed 2026-11-02): moving code and data between execution domains on four parts: `Send` and `Wire` bounds, `Remote` interfaces whose objects are reached as `*mut dyn T`, `CrossError` kept apart as `E | CrossError`, and one build per target; every domain runs the same program; domains are run-time values and their kinds are std library; with an 18-case stress test (#166, PR #1139).
-- [Execution Boundaries Plan](EXECUTION_BOUNDARIES_PLAN.md): the staged compiler plan for #2288, stages 1 to 6 with sites, line prices and per-run costs, and the readings stage 0 wrote into the spec for the owner to confirm.
-- [SIMD](SIMD.md): accepted 2026-11-30, every question as recommended (#875; PR #2516); stages 1 to 6 and 8 built (stage 6 partial: four scans stay in Rust), the Mandelbrot port done, stage 7 built: `std.simd` with `Simd[T, N]` and `Mask[T, N]` on stage 1 const generics, Rust's names, Zig's operators; a shared TIR pass splits or scalarizes per target so Wasm and later native backends only lower; probes on Wasm, x86 and NEON; measured speedups for scans, hex, base64, adler32 and DEFLATE; eight questions.
-- [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 after eight external reviews; all questions decided by the owner (PR #2544). Stages 1 and 2 built; stage 3 in progress (#2563). It ports Hegel's property engine into `std.testing` in hd: typed choices and failure origins (stage 1), a std-only engine module that deletes the Rust and TS shrinkers (stage 2), Hegel's shrinker, scheduler and cache (stage 3), and the database (stage 5). In-instance panic recovery (stage 4) waits on benchmarks.
-- [Standard Library](STDLIB.md): the #350 bar and shared module convention, and the std decisions not yet in `lib/std`.
+- [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`. Stage 1 (const generics) is built; stages 2 and 3 are parked (#875; owner, 2026-12-01: `const fn` is later) and reopen with the native backend.
+- [Decimal](DECIMAL.md): parked by the owner on 2026-11-11 (#840); it reopens after the ticket push and the reference-counting work. The fixed 128-bit package proposal is kept as a dated record.
+- [Execution Boundaries](EXECUTION_BOUNDARIES.md): accepted by the owner 2026-11-21: moving code and data between execution domains with `Send` and `Wire` bounds, `Remote` interfaces reached as `*mut dyn T`, `CrossError` kept apart as `E | CrossError`, and one build per target (#166, PR #1139; Appendix D holds parallelism and locality).
+- [Execution Boundaries Plan](EXECUTION_BOUNDARIES_PLAN.md): the staged compiler plan for #2288. Stages 0 to 5 are built and stage 6 is part built; `Mutex[T]` waits on the owner.
+- [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 (PR #2544): Hegel's property engine in `std.testing`, in hd. Stages 1 to 3 are built (#2551, #2557, #2563); #2565 and #2561 are open; stage 4 (in-instance panic recovery) waits on benchmarks; stage 5 (the database) is not started.
+- [The Path To Returned Local References](RETURNED_REFERENCES_PATH.md): stages 1 to 9 are built (the checker's region solver is [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver)); view types for `&mut` parameters and phantom markers are parked (#1357 closed).
+- [simd/](simd/hd.toml): the SIMD design's example package, kept because `the_simd_design_package_checks_against_std` (`crates/hd_command/tests/all/check_cmd.rs`) checks it against `std.simd`.
+- [Standard Library](STDLIB.md): the #350 bar, the shared module convention, and the std decisions not yet in `lib/std`.
 
 ### Tooling
 
-- [Warm Check Cost](WARM_CHECK_COST.md): design exploration for #1801 draft 89 (owner decision): measurements of a warm `hd check` at 500 and 2,000 files, a survey of change detection in git, Go, Zig, TypeScript, Swift, rustc, Salsa, Bazel, Buck2, Ninja and Watchman, and five options from a content-checked racy rule to a resident checker.
-- [Releasing a package](RELEASE.md): proposed API comparison, SemVer advice and explicit local tagging without automatic pushes; every version is compared with the last stable release (#28).
-
-### Memory model and performance
-
-- Parallelism and locality: folded into the execution-boundaries record, PR #1139 (`EXECUTION_BOUNDARIES.md` Appendix D), owner 2026-11-13.
-- [Backend-Neutral TIR](BACKEND_NEUTRAL_TIR.md): accepted design (owner, 2026-11-18), built through step 8 on 2026-11-21 (#2173, #2176 and #2177 closed): a last TIR phase, `Lowered`, is all a backend reads; drop flags, cells, loans, counts and suspension become ordinary locals, statements and blocks; layout moves to a shared per-type crate. It replaces the Instance TIR record (accepted 2026-11-17, built through step 7a; git history at 421bcec83) and folds in its open steps: #2102, #1420, #2107, #2127, #2165, #2166.
-- [The Path To Returned Local References](RETURNED_REFERENCES_PATH.md): accepted 2026-10-29, stages 1 to 9 built (the checker's region solver is [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver)); kept for the parts accepted but not built: view types for `&mut` parameters (#1357) and phantom markers.
+- [Releasing a package](RELEASE.md): a parked proposal (owner, 2026-11-13; #28 and #1820 closed): API comparison, SemVer advice and explicit local tagging. It reopens when the owner starts release tooling.
 
 No native backend is planned (#188 closed), and no direct TLS streams are planned.
-The owner's 2026-11-18 direction names LLVM as a later need; [Backend-Neutral TIR](BACKEND_NEUTRAL_TIR.md) keeps the TIR ready for it and plans no backend.
+The owner's 2026-11-18 direction names LLVM as a later need; lowered TIR
+([docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads))
+keeps TIR ready for it.
 
 The compiler's design is in
 [docs/compiler/ARCHITECTURE.md](../compiler/ARCHITECTURE.md). Built
 designs leave this folder for it: counts per instance, pointer loans and
 raw buffers are [docs/compiler/ownership.md](../compiler/ownership.md),
+lowered TIR is [docs/compiler/tir-v2.md](../compiler/tir-v2.md#lowered-tir-what-a-backend-reads),
+`std.simd`'s lowering is [docs/compiler/lowering-catalog.md](../compiler/lowering-catalog.md#simdt-n-and-maskt-n),
 the lifetime solver is
 [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver),
 the enum layout decisions are [crates/hd_wasm/DESIGN.md §23.14](../../crates/hd_wasm/DESIGN.md#2314-inline-aggregate-layouts),
@@ -60,3 +52,5 @@ package host capabilities and their native bindings are [docs/compiler/package-h
 C providers for host traits are [docs/compiler/native-ffi.md](../compiler/native-ffi.md),
 and JSON decoding is [spec/std/json.md](../../spec/std/json.md) and [spec/std/serde.md](../../spec/std/serde.md#reading).
 The JSON decode and native host binding designs are in git history at 10e74b76a.
+The SIMD, backend-neutral TIR, warm check cost and streaming records are
+in git history at d07db5771, 1586da9d4, 6250d24ee and d86c6e1ae.

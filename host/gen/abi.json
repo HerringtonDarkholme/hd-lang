@@ -38,6 +38,7 @@
       { "name": "rename", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "copy", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
+      { "name": "hard_link", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "set_permissions", "wait": "may", "resource": "path", "params": ["Path", "u32"], "result": "Result[void, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
     ]},
@@ -93,7 +94,8 @@
       { "name": "row", "wait": "never", "resource": null, "params": ["i32"], "result": "i32" },
       { "name": "report_timeout", "wait": "never", "resource": null, "params": ["i64"], "result": "void" },
       { "name": "snapshot_check", "wait": "never", "resource": null, "params": ["string"], "result": "string" },
-      { "name": "temp_dir", "wait": "never", "resource": null, "params": [], "result": "string" }
+      { "name": "temp_dir", "wait": "never", "resource": null, "params": [], "result": "string" },
+      { "name": "skip", "wait": "never", "resource": null, "params": ["string"], "result": "void" }
     ]},
     { "key": "TestExecution", "std": "std.testing.TestExecution", "methods": [
       { "name": "request", "wait": "never", "resource": null, "params": ["i32", "i32", "i32"], "result": "CaseRequest" },
@@ -169,7 +171,7 @@
       { "name": "Json", "fields": [{ "name": "error", "type": "JsonError" }] },
       { "name": "Form", "fields": [{ "name": "error", "type": "FormError" }] }
     ] },
-    "CaseRecord": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest?" }, { "name": "buffer", "type": "List[u8]?" }, { "name": "failed", "type": "bool" }, { "name": "ended", "type": "bool" }, { "name": "category", "type": "string?" }, { "name": "message", "type": "string?" }, { "name": "frames", "type": "List[i64]" }, { "name": "shown", "type": "string?" }, { "name": "reused", "type": "bool" }] },
+    "CaseRecord": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest?" }, { "name": "buffer", "type": "List[u8]?" }, { "name": "failed", "type": "bool" }, { "name": "ended", "type": "bool" }, { "name": "skipped", "type": "string?" }, { "name": "category", "type": "string?" }, { "name": "message", "type": "string?" }, { "name": "frames", "type": "List[i64]" }, { "name": "shown", "type": "string?" }, { "name": "reused", "type": "bool" }] },
     "CaseRequest": { "kind": "data", "module": "lib/std/testing.hd", "generics": [], "fields": [{ "name": "example", "type": "usize?" }, { "name": "seed", "type": "i64" }, { "name": "size", "type": "i32" }, { "name": "replay", "type": "List[i64]" }, { "name": "mode", "type": "i32" }] },
     "ChildOutput": { "kind": "handle" },
     "ChildProcess": { "kind": "handle" },
@@ -203,13 +205,14 @@
       { "name": "Batch", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "count", "type": "usize" }] },
       { "name": "Report", "fields": [{ "name": "report", "type": "PropertyReport" }] }
     ] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }, { "name": "file_id", "type": "FileId?" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },
       { "name": "Symlink", "fields": [] }
     ] },
     "File": { "kind": "handle" },
+    "FileId": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "volume", "type": "u64" }, { "name": "index", "type": "u64" }] },
     "FileWriter": { "kind": "handle" },
     "FormError": { "kind": "enum", "module": "lib/std/url_internal.hd", "generics": [], "variants": [
       { "name": "Unsupported", "fields": [{ "name": "field", "type": "string" }] },
@@ -282,7 +285,7 @@
       { "name": "OutputNotGranted", "fields": [{ "name": "path", "type": "string" }] }
     ] },
     "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
-    "PropertyReport": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "keep", "type": "bool" }, { "name": "failed", "type": "bool" }, { "name": "run", "type": "usize?" }, { "name": "panicked", "type": "bool" }, { "name": "stderr", "type": "string" }, { "name": "input", "type": "string?" }, { "name": "failure", "type": "string?" }, { "name": "notice", "type": "string?" }, { "name": "regression", "type": "string?" }, { "name": "shrink", "type": "string?" }] },
+    "PropertyReport": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "keep", "type": "bool" }, { "name": "failed", "type": "bool" }, { "name": "run", "type": "usize?" }, { "name": "panicked", "type": "bool" }, { "name": "stderr", "type": "string" }, { "name": "input", "type": "string?" }, { "name": "skipped", "type": "string?" }, { "name": "failure", "type": "string?" }, { "name": "notice", "type": "string?" }, { "name": "regression", "type": "string?" }, { "name": "shrink", "type": "string?" }] },
     "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "string?" }, { "name": "expect_panic", "type": "string?" }, { "name": "classes", "type": "string" }, { "name": "strict", "type": "bool" }] },
     "RunRequest": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "fresh", "type": "bool" }, { "name": "keep", "type": "bool" }, { "name": "fallback", "type": "PropertyReport?" }] },
     "Signal": { "kind": "enum", "module": "lib/std/host.hd", "generics": [], "variants": [

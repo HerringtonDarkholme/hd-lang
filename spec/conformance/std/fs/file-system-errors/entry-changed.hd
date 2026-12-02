@@ -1,5 +1,5 @@
 # test: entry change times are independent metadata, optional on unavailable hosts and absent in MemoryFs
-# Spec std/fs: std-fs.entry.changed, std-fs.entry.changed.metadata, std-fs.entry.changed.host, std-fs.entry.changed.precision, std-fs.entry.changed.unknown, std-fs.entry.changed.windows-none, std-fs.memory.changed-none, std-fs.types.changed-entry-metadata.
+# Spec std/fs: std-fs.entry.changed, std-fs.entry.changed.metadata, std-fs.entry.changed.host, std-fs.entry.changed.precision, std-fs.entry.changed.unknown, std-fs.entry.changed.windows-none, std-fs.memory.changed-none, std-fs.types.identified-entry-metadata.
 # expect-stdout: change metadata and settling passed
 use std.fs.{Entry, FsRead, FsWrite, MemoryFs, list_dir, lstat, stat, temp_dir, walk, write_text}
 use std.host.Sys

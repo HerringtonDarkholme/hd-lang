@@ -1446,6 +1446,10 @@ TIR has no `Pin` instruction; collection buffers' reserved word stays 0.
   first: an open-addressed table keyed by the descriptor's address, in a
   raw block allocated on first use, doubled at three quarters full and
   freed when its last entry goes (`SpillTab`, `SpillCap`, `SpillLen`).
+  An own count that may reach 31 or hold two exclusive loans is a wide
+  `i64`; through it the exclusive bit is a flag the first own exclusive
+  loan sets and the last clears, and a write's check reads
+  `rt:loan_shared` at a full count (`Em::own_conflict`).
   The creator and its closures change the cell together (each change
   adds to it, each check reads it); a suspending closure's frame holds
   a count of it across suspensions.

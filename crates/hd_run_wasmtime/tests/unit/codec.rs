@@ -88,6 +88,7 @@ mod tests {
         round_trip(
             &Entry {
                 changed: None,
+                file_id: None,
                 path: Path("p".into()),
                 name: "p".into(),
                 kind: EntryKind::Symlink,
@@ -95,7 +96,7 @@ mod tests {
                 modified: None,
                 mode: None,
             },
-            &[1, b'p', 2, 0xac, 0x02, 0, 0, 1, b'p', 0],
+            &[1, b'p', 2, 0xac, 0x02, 0, 0, 1, b'p', 0, 0],
         );
         round_trip(
             &FsError::InvalidUtf8 {
@@ -112,6 +113,10 @@ mod tests {
         round_trip(
             &Entry {
                 changed: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -123 }),
+                file_id: Some(hd_run_wasmtime::internals::abi::FileId {
+                    volume: 7,
+                    index: 9,
+                }),
                 path: Path("t".into()),
                 name: "t".into(),
                 kind: EntryKind::File,
@@ -119,7 +124,9 @@ mod tests {
                 modified: Some(hd_run_wasmtime::internals::abi::Timestamp { millis: -1 }),
                 mode: Some(0o755),
             },
-            &[1, b't', 0, 3, 1, 1, 1, 0xed, 0x03, 1, b't', 1, 0xf5, 1],
+            &[
+                1, b't', 0, 3, 1, 1, 1, 0xed, 0x03, 1, b't', 1, 0xf5, 1, 1, 7, 9,
+            ],
         );
         round_trip(
             &hd_run_wasmtime::internals::abi::ProcessError::Exited {

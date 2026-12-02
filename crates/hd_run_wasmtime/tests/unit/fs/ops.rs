@@ -79,6 +79,61 @@ mod tests {
     }
 
     #[test]
+    fn hard_links_share_identity_and_writes_but_independent_files_do_not() {
+        use hd_run_wasmtime::internals::abi::{Entry, FsError};
+        use hd_run_wasmtime::internals::codec::{Dec, Wire};
+        let dir = TempDir::new();
+        let source = dir.path("first");
+        let alias = dir.path("alias");
+        let other = dir.path("independent");
+        fs::write(&source, "same").unwrap();
+        fs::write(&other, "same").unwrap();
+        assert_eq!(
+            invoke("hard_link", &source, Some(alias.as_bytes())).done(),
+            &[0]
+        );
+        let stat = |path: &str, method| {
+            let result = invoke(method, path, None);
+            Result::<Option<Entry>, FsError>::dec(&mut Dec::new(result.done()))
+                .unwrap()
+                .unwrap()
+                .unwrap()
+        };
+        let original = stat(&source, "stat").file_id;
+        #[cfg(any(unix, windows))]
+        assert!(original.is_some());
+        assert_eq!(stat(&alias, "stat").file_id, original);
+        assert_ne!(stat(&other, "stat").file_id, original);
+        assert_eq!(invoke("write_text", &alias, Some(b"changed")).done(), &[0]);
+        assert_eq!(fs::read_to_string(&source).unwrap(), "changed");
+        assert_eq!(stat(&source, "stat").file_id, original);
+        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|entry| entry.file_id == original)
+                .count(),
+            2
+        );
+        #[cfg(unix)]
+        {
+            let symbol = dir.path("symbol");
+            std::os::unix::fs::symlink(&source, &symbol).unwrap();
+            assert_ne!(stat(&symbol, "lstat").file_id, original);
+            assert_eq!(stat(&symbol, "stat").file_id, original);
+        }
+        let failed = invoke("hard_link", &source, Some(other.as_bytes()));
+        assert!(matches!(
+            Result::<(), FsError>::dec(&mut Dec::new(failed.done())).unwrap(),
+            Err(FsError::AlreadyExists { .. })
+        ));
+        assert_eq!(fs::read_to_string(&other).unwrap(), "same");
+    }
+
+    #[test]
     fn reads_text_strictly_and_preserves_every_bom() {
         let dir = TempDir::new();
         let path = dir.path("text");
@@ -206,6 +261,9 @@ mod tests {
             let changed: Option<hd_run_wasmtime::internals::abi::Timestamp> =
                 hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
             assert!(changed.is_some());
+            let id: Option<hd_run_wasmtime::internals::abi::FileId> =
+                hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
+            assert!(id.is_some());
         }
         let link = dir.path("link");
         let mut expected = Enc::default();
@@ -214,6 +272,7 @@ mod tests {
         crate::fs::test_support::mode(&mut expected, &link);
         expected.str("link");
         crate::fs::test_support::changed(&mut expected, &link);
+        crate::fs::test_support::file_id(&mut expected, &link);
         assert_eq!(invoke("lstat", &link, None).done(), expected.done());
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
         assert!(fs::metadata(dir.path("é")).is_ok());

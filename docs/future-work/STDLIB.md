@@ -71,7 +71,7 @@ Every I/O module follows one shape:
   accessor copies the payload at most once, and only to convert it.
   Strings are immutable UTF-8, built with `StringBuilder`. A design may
   buffer a whole body only where a streaming terminal can later sit beside
-  it unchanged ([Streaming Design](STREAMING_DESIGN.md)).
+  it unchanged (the streaming proposal: git history at d86c6e1ae, `docs/future-work/STREAMING_DESIGN.md`).
 
 ## Decided, Not Yet In std
 

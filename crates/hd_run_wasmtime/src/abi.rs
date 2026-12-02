@@ -77,6 +77,7 @@ pub struct CaseRecord {
     pub buffer: Option<Vec<u8>>,
     pub failed: bool,
     pub ended: bool,
+    pub skipped: Option<String>,
     pub category: Option<String>,
     pub message: Option<String>,
     pub frames: Vec<i64>,
@@ -90,6 +91,7 @@ impl Wire for CaseRecord {
         self.buffer.enc(e);
         self.failed.enc(e);
         self.ended.enc(e);
+        self.skipped.enc(e);
         self.category.enc(e);
         self.message.enc(e);
         self.frames.enc(e);
@@ -102,6 +104,7 @@ impl Wire for CaseRecord {
             buffer: Wire::dec(d)?,
             failed: Wire::dec(d)?,
             ended: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
             category: Wire::dec(d)?,
             message: Wire::dec(d)?,
             frames: Wire::dec(d)?,
@@ -424,6 +427,7 @@ pub struct Entry {
     pub mode: Option<u32>,
     pub name: String,
     pub changed: Option<Timestamp>,
+    pub file_id: Option<FileId>,
 }
 
 impl Wire for Entry {
@@ -435,6 +439,7 @@ impl Wire for Entry {
         self.mode.enc(e);
         self.name.enc(e);
         self.changed.enc(e);
+        self.file_id.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -445,6 +450,7 @@ impl Wire for Entry {
             mode: Wire::dec(d)?,
             name: Wire::dec(d)?,
             changed: Wire::dec(d)?,
+            file_id: Wire::dec(d)?,
         })
     }
 }
@@ -482,6 +488,26 @@ impl Wire for EntryKind {
 
 /// `File`, a host handle: its handle number.
 pub type File = Handle;
+
+/// `FileId` of `lib/std/fs.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileId {
+    pub volume: u64,
+    pub index: u64,
+}
+
+impl Wire for FileId {
+    fn enc(&self, e: &mut Enc) {
+        self.volume.enc(e);
+        self.index.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            volume: Wire::dec(d)?,
+            index: Wire::dec(d)?,
+        })
+    }
+}
 
 /// `FileWriter`, a host handle: its handle number.
 pub type FileWriter = Handle;
@@ -1061,6 +1087,7 @@ pub struct PropertyReport {
     pub panicked: bool,
     pub stderr: String,
     pub input: Option<String>,
+    pub skipped: Option<String>,
     pub failure: Option<String>,
     pub notice: Option<String>,
     pub regression: Option<String>,
@@ -1075,6 +1102,7 @@ impl Wire for PropertyReport {
         self.panicked.enc(e);
         self.stderr.enc(e);
         self.input.enc(e);
+        self.skipped.enc(e);
         self.failure.enc(e);
         self.notice.enc(e);
         self.regression.enc(e);
@@ -1088,6 +1116,7 @@ impl Wire for PropertyReport {
             panicked: Wire::dec(d)?,
             stderr: Wire::dec(d)?,
             input: Wire::dec(d)?,
+            skipped: Wire::dec(d)?,
             failure: Wire::dec(d)?,
             notice: Wire::dec(d)?,
             regression: Wire::dec(d)?,
@@ -1525,6 +1554,7 @@ pub enum Id {
     FsWriteRename,
     FsWriteCopy,
     FsWriteSymlink,
+    FsWriteHardLink,
     FsWriteSetPermissions,
     FsWriteCreate,
     RandomNextU64,
@@ -1557,6 +1587,7 @@ pub enum Id {
     TestRunnerReportTimeout,
     TestRunnerSnapshotCheck,
     TestRunnerTempDir,
+    TestRunnerSkip,
     TestExecutionRequest,
     TestExecutionBuffer,
     TestExecutionShow,
@@ -1881,6 +1912,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[void, FsError]"),
     },
     HostMethod {
+        id: Id::FsWriteHardLink,
+        module: "hd:FsWrite",
+        name: "hard_link",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
         id: Id::FsWriteSetPermissions,
         module: "hd:FsWrite",
         name: "set_permissions",
@@ -2167,6 +2207,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[],
         result: Codec::Buffer("string"),
+    },
+    HostMethod {
+        id: Id::TestRunnerSkip,
+        module: "hd:TestRunner",
+        name: "skip",
+        wait: Wait::Never,
+        resource: None,
+        params: &[Codec::Buffer("string")],
+        result: Codec::Void,
     },
     HostMethod {
         id: Id::TestExecutionRequest,

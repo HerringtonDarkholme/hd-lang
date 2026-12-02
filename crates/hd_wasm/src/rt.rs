@@ -239,6 +239,9 @@ pub enum Helper {
     LoanShare,
     /// `(header)`: a shared loan's end, from the spill table first.
     LoanUnshare,
+    /// `(header) -> count`: the shared loans on an object whose inline
+    /// count is full, 31 and its spill entry's ([`loan_shared`]).
+    LoanShared,
     /// `(category, message)`: std's `panic_with`, whose report shows the
     /// message after the category when it is not empty
     /// (`flow.panic.report`).
@@ -2656,6 +2659,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         | H::WaitCold
         | H::WaitPoll
         | H::RuntimeType(_)
+        | H::LoanShared
         | H::Race { part: 0, .. }
         | H::All { part: 0, .. } => (1, 1),
         H::Opaque
@@ -3011,6 +3015,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
         }
         Helper::LoanShare => loan_share(m, true),
         Helper::LoanUnshare => loan_share(m, false),
+        Helper::LoanShared => loan_shared(m),
         Helper::PanicStr => {
             let mut f = m.func("rt:panic_str", vec![Val::I32, Val::I32], vec![]);
             f.call(rt_import("panic", &[], &[]));
@@ -5280,6 +5285,37 @@ fn loan_share(m: &Module, begin: bool) -> Func {
         spill_remove(&mut f, m, i, e);
         f.op(Instruction::End);
     }
+    f
+}
+
+/// [`Helper::LoanShared`]: the shared loans on the object whose
+/// descriptor word is at address parameter 0, whose inline count is full:
+/// 31 and its entry in the spill map, as [`loan_share`] keeps them. A
+/// check calls it only at a full count, when its function's own loans
+/// may reach 31 (`emit/borrow.rs`, `Em::own_conflict`).
+fn loan_shared(m: &Module) -> Func {
+    let mut f = m.func("rt:loan_shared", vec![Val::I32], vec![Val::I32]);
+    let (i, e) = (f.local(Val::I32), f.local(Val::I32));
+    let full = (LOAN_STATE - LOAN_EXCL) / LOAN_SHARED;
+    f.global_get(Global::SpillTab);
+    f.op(Instruction::I32Eqz);
+    f.op(Instruction::If(BlockType::Empty));
+    f.u32(full);
+    f.op(Instruction::Return);
+    f.op(Instruction::End);
+    spill_find(&mut f, 0, i, e);
+    f.u32(full);
+    f.get(e);
+    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+    f.op(Instruction::If(BlockType::Result(
+        wasm_encoder::ValType::I32,
+    )));
+    f.get(e);
+    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+    f.op(Instruction::Else);
+    f.i32(0);
+    f.op(Instruction::End);
+    f.op(Instruction::I32Add);
     f
 }
 

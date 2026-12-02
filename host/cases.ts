@@ -92,6 +92,7 @@ export interface CaseRecord extends DynamicRecord {
   failure?: string;
   // A notice for the case's report, such as an ignored regression file.
   notice?: string;
+  skipped?: string;
   category?: string;
   message?: string;
 }
@@ -115,6 +116,7 @@ export interface Panic {
 }
 
 export interface JudgedRecord {
+  skipped?: string;
   failure?: string;
   status: number;
   trapped: boolean;
@@ -125,6 +127,7 @@ export interface JudgedRecord {
 
 export type Verdict =
   | { outcome: "passed" }
+  | { outcome: "ignored"; message: string }
   | { outcome: "failed"; message: string }
   | ({ outcome: "panicked" } & Panic);
 
@@ -134,8 +137,9 @@ const now = () => performance.timeOrigin + performance.now();
 function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): DynamicRecord {
   const { host, io } = live;
   const { trapped, ended, frames, panic } = ran;
+  const skipped: string | undefined = live.env.runner.skipped();
   const leaks = host.leaks?.() ?? [];
-  const leaked = !trapped && ran.status === 0 && leaks.length > 0;
+  const leaked = skipped === undefined && !trapped && ran.status === 0 && leaks.length > 0;
   const status = leaked ? 1 : ran.status;
   if (leaked) {
     io.stderr += leakReport(leaks);
@@ -154,6 +158,7 @@ function finishRun({ live, ran, dir, started, updates, files }: DynamicRecord): 
       status,
       trapped,
       ended,
+      skipped,
       stdout: io.stdout,
       stderr: io.stderr,
       us: Math.round((performance.now() - started) * 1000),
@@ -347,6 +352,7 @@ const result = (context: Dynamic, result: Dynamic, extra: DynamicRecord = {}): C
     : {}),
   ...(result.trapped && result.frames?.length ? { frames: result.frames } : {}),
   ...(result.failure === undefined ? {} : { failure: result.failure }),
+  ...(result.skipped === undefined ? {} : { skipped: result.skipped }),
   ...(result.updates?.length ? { updates: encodeUpdates(result.updates) } : {}),
 });
 
@@ -363,6 +369,7 @@ const encodeUpdates = (updates: string[]): string =>
 class Run {
   shown: string | null = null;
   plan: Dynamic = null;
+  skipped?: string;
   buffer: number | null = null;
   read = false;
   bytes: Uint8Array | null = null;
@@ -476,6 +483,10 @@ class Case {
   hooks(run: Run): DynamicRecord {
     const notify = this.runner.notify;
     return {
+      skip: (reason: string) => {
+        run.skipped = reason;
+      },
+      skipped: () => run.skipped,
       // Only an `it_each` case runs rows; any other case runs row 0.
       row: (count: number) => {
         if (this.kind === null && this.context.kind === "it_each") {
@@ -595,6 +606,7 @@ const recordOf = ({ run, r: ran, reused }: Dynamic): Dynamic => ({
   buffer: run.bytes,
   failed: ran.trapped || ran.status !== 0,
   ended: ran.ended === true,
+  skipped: ran.skipped ?? null,
   category: ran.trapped ? (ran.panic?.category ?? null) : null,
   message: ran.trapped ? (ran.panic?.message ?? null) : null,
   frames: (ran.frames ?? []).map(([fn, at]: number[]) => (BigInt(fn!) << 32n) | BigInt(at!)),
@@ -613,13 +625,10 @@ const passes = ({ run, r: ran }: Dynamic): boolean =>
 // The run a report shows: a kept run, the property's first run for a pass,
 // or none for a failure without a run (the discard limit).
 function reportedRun(report: Dynamic, kept: Dynamic[], first: Dynamic): Dynamic {
-  if (!report.failed) {
-    return first;
+  if (report.run !== null) {
+    return kept[report.run].r;
   }
-  if (report.run === null) {
-    return { status: 1, trapped: false, stdout: "", stderr: "" };
-  }
-  return kept[report.run].r;
+  return report.failed ? { status: 1, trapped: false, stdout: "", stderr: "" } : first;
 }
 
 // The record of the engine's report, and the regression file it saves.
@@ -636,6 +645,7 @@ function reportOf({ context, report, kept, first, us }: DynamicRecord): Dynamic 
     stderr: report.stderr + shown.stderr,
     us,
     failure: report.failure ?? undefined,
+    skipped: report.skipped ?? undefined,
   };
   const regression =
     report.regression !== null && context.regression
@@ -791,6 +801,9 @@ function panicOf(record: JudgedRecord): Panic {
 export function judge(record: JudgedRecord, expectPanic: string | null): Verdict {
   if (record.failure !== undefined) {
     return { outcome: "failed", message: record.failure };
+  }
+  if (record.skipped !== undefined) {
+    return { outcome: "ignored", message: record.skipped };
   }
   if (record.trapped) {
     const panic = panicOf(record);

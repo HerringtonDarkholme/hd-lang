@@ -176,6 +176,13 @@ pub fn run(
             }
             ok(())
         }
+        "hard_link" => {
+            let to = to.ok_or_else(|| Failure::Message("a hard link has no destination".into()))?;
+            place
+                .hard_link(to)
+                .map_err(|err| Failure::new("link", err))?;
+            ok(())
+        }
         "rename" => {
             let to = to.ok_or_else(|| Failure::Message("a rename has no destination".into()))?;
             if let Some(sandbox) = sandbox {

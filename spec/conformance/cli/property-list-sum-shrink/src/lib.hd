@@ -1,0 +1,18 @@
+use std.testing.{assert, Choices, it_prop_with}
+
+fn items(c: &mut Choices) -> List[i64]:
+    c.list(20, fn(inner: &mut Choices) -> i64: inner.int(0..=1000))
+
+fn total(xs: List[i64]) -> i64:
+    let s: i64 = 0
+    for x in xs:
+        s += x
+    s
+
+tests:
+    it_prop_with(
+        "totals stay under 3000",
+        gen=items,
+        shrink=500,
+        prop=fn!(xs: List[i64]): assert(total(xs) < 3000, reason="a total of 3000 or more")
+    )

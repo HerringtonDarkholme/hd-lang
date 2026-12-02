@@ -1,0 +1,16 @@
+# Shrinking deletes a list element with its continue bit (Hegel's
+# `delete_spans`), so a total of 3000 or more from items of at most 1000
+# shrinks to its minimum, three items of 1000
+# (std-testing.prop.generate-and-shrink).
+run: hd test --seed 1
+exit: 1
+stdout: PANIC src/lib.hd:13: totals stay under 3000
+stdout:     panic: assertion-failed: a total of 3000 or more
+stdout:     <std>/testing.hd:1205 std.testing.assert
+stdout:     src/lib.hd:17 test "totals stay under 3000"
+stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
+stdout:     src/lib.hd:18 test "totals stay under 3000"
+stdout:     input: [1000, 1000, 1000]
+stdout:     shrink: attempts 142, improvements 3, cache hits 279, validation runs 1
+stdout:     repro: hd test src/lib.hd --filter "totals stay under 3000" --seed 1
+stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

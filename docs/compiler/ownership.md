@@ -29,7 +29,7 @@ and `crates/hd_tir/src/own/`. The language rules are spec chapter 13.
   possible, not per instance". Per-instance work measured 1.03 times the
   per-body instructions in release, 1.04 in dev, on 25 programs. The
   owner allowed whole-program and cross-function analysis on 2026-11-12
-  (docs/audit/review-2026-11-12.md §13, "Owner Answers").
+  (git history at 55dabb7a7, `docs/audit/review-2026-11-12.md` §13, "Owner Answers").
 - **Aliasing through `*T` is model A, loans** (owner, 2026-11-03): a
   garbage-collected language iterates `for a in arr`, a copy, so the
   friction cases are written as value loops over copy-on-write lists and
@@ -89,10 +89,10 @@ a loan through it, that count is a TIR counter local
 (`own::loans::share_counters`) the loan statements name, the closure
 captures shared, and `OwnLoans` statements use after each loan statement
 and access through the pointer, so liveness keeps it, in suspending
-frames too. The emitter still decides parameter entry and exit counts,
-cancelled-await releases and drop flags, and the peephole deletes
-releases by dataflow (#1420, #1781, #1792; docs/audit/review-2026-11-12.md
-§13).
+frames too. Drop flags, cancelled-await releases and parameters' exit
+counts are TIR statements after `own::elaborate`, checked by the
+lowered-TIR contract ([tir-v2.md](tir-v2.md#lowered-tir-what-a-backend-reads);
+#1420, #1781, #1792).
 
 ### Pipeline
 
@@ -430,7 +430,20 @@ elision removes it because `area` writes nothing through a pointer.
 - **Own loans.** The checker counts, per pointer local and program point,
   the loans its references hold, and the emitted check compares the state
   with that constant. Where the count is not one constant (a loan taken
-  on one branch), a local counter holds it.
+  on one branch), a local counter holds it. Where it may reach 31 (31 or
+  more loan slots through the pointer), hold two exclusive loans (two
+  `&mut` or two-phase slots, as `&mut p.a` and `&mut p.b`), or is a
+  counter a closure shares, it is wide: an `i64`, exclusive loans
+  counted in its high word and shared ones in its low word. The
+  object's exclusive bit is then a flag that the first own exclusive
+  loan sets and the last clears: every exclusive loan on an object is
+  its holder's own through one pointer, since a second passes its check
+  only so. A check compares the flag with a nonzero exclusive count and,
+  for a write, the shared count with the object's, the inline one or,
+  at 31, `rt:loan_shared`'s (31 and the spill entry), so it is exact at
+  every count (#2549). `RefCell` refuses a borrow at `isize::MAX`
+  instead; a 5-bit field must spill. A narrow count emits the plain
+  compare.
 - **Suspension.** A loan held across a bang call stays set; the frame
   keeps the object's address for the end. Abandoning a task runs its
   loan ends, as it runs its drops.

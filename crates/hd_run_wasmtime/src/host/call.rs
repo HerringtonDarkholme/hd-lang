@@ -86,6 +86,7 @@ fn host(
         | Id::FsWriteCopy
         | Id::FsWriteCreate
         | Id::FsWriteSymlink
+        | Id::FsWriteHardLink
         | Id::FsWriteSetPermissions
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush
@@ -138,6 +139,7 @@ fn host(
         | Id::TestRunnerReportTimeout
         | Id::TestRunnerSnapshotCheck
         | Id::TestRunnerTempDir
+        | Id::TestRunnerSkip
         | Id::TestExecutionRequest
         | Id::TestExecutionBuffer
         | Id::TestExecutionShow

@@ -332,6 +332,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "hard_link",
+                &[B("Path"), B("Path")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "set_permissions",
                 &[B("Path"), B("u32")],
                 B("Result[void, FsError]"),
@@ -556,6 +563,7 @@ pub static RUNNERS: &[HostTrait] = &[
                 None,
             ),
             m("temp_dir", &[], B("string"), Wait::Never, None),
+            m("skip", &[B("string")], V, Wait::Never, None),
         ],
     },
     HostTrait {

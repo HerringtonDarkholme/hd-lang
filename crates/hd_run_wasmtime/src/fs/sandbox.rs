@@ -66,6 +66,7 @@ pub(crate) struct Stat {
     pub(crate) len: u64,
     pub(crate) modified: Option<i64>,
     pub(crate) changed: Option<i64>,
+    pub(crate) file_id: Option<(u64, u64)>,
     /// The permission bits (`std-fs.entry.mode`).
     pub(crate) mode: u32,
     /// A FIFO, a device or a socket: opening it can wait on another
@@ -104,6 +105,13 @@ impl From<std::fs::Metadata> for Stat {
             ),
             #[cfg(not(unix))]
             changed: None,
+            #[cfg(unix)]
+            file_id: Some((
+                std::os::unix::fs::MetadataExt::dev(&st),
+                std::os::unix::fs::MetadataExt::ino(&st),
+            )),
+            #[cfg(not(unix))]
+            file_id: None,
             mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
         }
@@ -129,8 +137,61 @@ impl From<cap_std::fs::Metadata> for Stat {
             ),
             #[cfg(not(unix))]
             changed: None,
+            #[cfg(unix)]
+            file_id: Some((
+                cap_std::fs::MetadataExt::dev(&st),
+                cap_std::fs::MetadataExt::ino(&st),
+            )),
+            #[cfg(windows)]
+            file_id: {
+                use cap_primitives::fs::_WindowsByHandle;
+                _WindowsByHandle::volume_serial_number(&st)
+                    .zip(_WindowsByHandle::file_index(&st))
+                    .map(|(volume, index)| (u64::from(volume), index))
+            },
+            #[cfg(not(any(unix, windows)))]
+            file_id: None,
             mode: mode_bits(unix, st.permissions().readonly(), st.is_dir()),
             special: cfg!(unix) && !st.is_file() && !st.is_dir() && !link,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn ambient_metadata(path: &Path, follow: bool) -> io::Result<Stat> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let flags = FILE_FLAG_BACKUP_SEMANTICS
+        | if follow {
+            0
+        } else {
+            FILE_FLAG_OPEN_REPARSE_POINT
+        };
+    // Cost: one attributes-only handle, metadata and identity queries, then
+    // close. No content read; directories and links are handled as entries.
+    // cap-primitives uses this same by-handle path for scoped metadata.
+    let identity = (|| {
+        let file = std::fs::OpenOptions::new()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+            .custom_flags(flags)
+            .open(path)?;
+        cap_std::fs::File::from_std(file).metadata().map(Stat::from)
+    })();
+    match identity {
+        Ok(metadata) => Ok(metadata),
+        // Some filesystems can report basic metadata without by-handle
+        // identity. Preserve their stat result, with file_id absent.
+        Err(_identity_error) => {
+            let metadata = if follow {
+                std::fs::metadata(path)
+            } else {
+                std::fs::symlink_metadata(path)
+            };
+            metadata.map(Stat::from)
         }
     }
 }
@@ -408,7 +469,10 @@ impl Place {
     /// the one at a granted entry's own name.
     pub(crate) fn metadata(&self) -> io::Result<Stat> {
         match self {
+            #[cfg(not(windows))]
             Place::Ambient(path) => std::fs::metadata(path).map(Stat::from),
+            #[cfg(windows)]
+            Place::Ambient(path) => ambient_metadata(path, true),
             Place::Under {
                 dir,
                 rel,
@@ -423,7 +487,10 @@ impl Place {
     /// What is at the place, not following a final symbolic link.
     pub(crate) fn symlink_metadata(&self) -> io::Result<Stat> {
         match self {
+            #[cfg(not(windows))]
             Place::Ambient(path) => std::fs::symlink_metadata(path).map(Stat::from),
+            #[cfg(windows)]
+            Place::Ambient(path) => ambient_metadata(path, false),
             Place::Under { dir, rel, .. } => dir.symlink_metadata(rel).map(Stat::from),
             Place::Unreachable(error) => Err(again(error)),
         }
@@ -667,6 +734,23 @@ impl Place {
                     ..
                 },
             ) => dir.rename(rel, to_dir, to_rel),
+            (Place::Unreachable(error), _) | (_, Place::Unreachable(error)) => Err(again(error)),
+            _ => Err(escape()),
+        }
+    }
+
+    /// Both paths stay under the same `FsWrite` authority, as for rename.
+    pub(crate) fn hard_link(&self, to: &Place) -> io::Result<()> {
+        match (self, to) {
+            (Place::Ambient(from), Place::Ambient(to)) => std::fs::hard_link(from, to),
+            (
+                Place::Under { dir, rel, .. },
+                Place::Under {
+                    dir: to_dir,
+                    rel: to_rel,
+                    ..
+                },
+            ) => dir.hard_link(rel, to_dir, to_rel),
             (Place::Unreachable(error), _) | (_, Place::Unreachable(error)) => Err(again(error)),
             _ => Err(escape()),
         }

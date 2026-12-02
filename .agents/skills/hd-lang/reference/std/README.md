@@ -57,7 +57,7 @@ include another module in subsequent regenerations.
 | `std.encoding.json` | [encoding.json.txt](encoding.json.txt) | 39 | `Json`, `JsonObject`, `JsonObjectIter`, `Number`, `JsonError`, `parse`, `to_json`, `from_json`, ... |
 | `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
 | `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
-| `std.fs` | [fs.txt](fs.txt) | 46 | `FsError`, `EntryKind`, `Entry`, `FsRead`, `File`, `open`, `FsWrite`, `FileWriter`, ... |
+| `std.fs` | [fs.txt](fs.txt) | 49 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `FsWrite`, ... |
 | `std.hash` | [hash.txt](hash.txt) | 9 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32` |
 | `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
 | `std.http` | [http.txt](http.txt) | 108 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
@@ -73,7 +73,7 @@ include another module in subsequent regenerations.
 | `std.result` | [result.txt](result.txt) | 16 | `Result` |
 | `std.sync` | [sync.txt](sync.txt) | 61 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic`, ... |
 | `std.task` | [task.txt](task.txt) | 33 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
-| `std.testing` | [testing.txt](testing.txt) | 29 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
+| `std.testing` | [testing.txt](testing.txt) | 30 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
 | `std.text` | [text.txt](text.txt) | 66 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
 | `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
 | `std.time` | [time.txt](time.txt) | 48 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |

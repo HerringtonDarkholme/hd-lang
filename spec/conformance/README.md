@@ -895,6 +895,11 @@ judge standard output, and one with neither `stderr:` nor `stderr-json:` does no
 standard error.
 Diagnostic message text is free text and no line asserts it.
 
+In CLI stream and transcript comparisons, virtual std frame locations
+`<std>/FILE.hd:N` normalize to `<std>/FILE.hd:LINE` on both sides.
+User-file line numbers and all columns stay exact.
+Engine-to-engine comparison still uses raw status and bytes.
+
 **JSON lines.** The runner splits the stream at U+000A, drops the empty
 piece after the last U+000A, and parses each remaining line as JSON. Every
 line must be a JSON object, and a blank line is an error. This is
