@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: checked | wasmtime checked | release checked | wasmtime release checked
-# expected: exit 0 without count-audit; nested host-result allocations currently leak in dev checked (#2560)
+# expected: exit 0 without count-audit; nested host-result allocations are released
 use std.fs.{FsRead, FsWrite, stat, temp_dir, write_text}
 
 pub fn main!() -> void $ Console + FsRead + FsWrite:

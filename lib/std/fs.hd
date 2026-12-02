@@ -714,12 +714,14 @@ fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
 # (r-std-fs.memory.dialect-directories); `.` is the root (r-std-fs.memory.dialect-root-directories).
 # A symlink is a key in `links` naming its target's text
 # (r-std-fs.memory.links); with no links, every lookup is the plain key.
-# Names index value records by identity, like directory entries and inodes.
+# Names index value records by their provider-local inode number.
+# The record keeps its complete public identity, including its original namespace.
 # Both maps are values, so a MemoryFs copy owns its snapshot while aliases
 # within either snapshot resolve to one record.
 @derive(Debug)
 struct StoredFile:
     bytes: List[u8]
+    file_id: FileId
     names: usize = 1
     modified: Timestamp? = .None
     mode: u32 = 0o644
@@ -729,8 +731,8 @@ struct StoredFile:
 @derive(Debug)
 pub struct MemoryFs:
     dialect: Dialect
-    files: Map[string, FileId]
-    records: Map[FileId, StoredFile]
+    files: Map[string, u64]
+    records: Map[u64, StoredFile]
     ids: Map[string, FileId]
     next_id: u64 = 1
     modified: Map[string, Timestamp]
@@ -945,7 +947,7 @@ impl MemoryFs:
                         size: u64(file.bytes.len()),
                         modified: file.modified,
                         mode: .Some(file.mode),
-                        file_id: .Some(id),
+                        file_id: .Some(file.file_id),
                     },
                 )
             .None =>
@@ -993,7 +995,7 @@ impl MemoryFs:
 
     # Cost: expected O(1) map work per name removed. The last name frees
     # its record without scanning aliases or retaining orphan records.
-    fn release_record(&mut self, id: FileId) -> void:
+    fn release_record(&mut self, id: u64) -> void:
         if self.records[id].names == 1:
             _ := self.records.remove(id)
         else:
@@ -1197,7 +1199,7 @@ impl FsWrite for MemoryFs:
         prefix := if key.ends_with("/"): key else: key + "/"
         # The existing flat fake stores entries by complete path. Deleting a
         # tree filters each map/list once, O(all virtual entries), without recursion.
-        let mut files: Map[string, FileId] = {}
+        let mut files: Map[string, u64] = {}
         for (name, id) in self.files:
             if self.in_tree(name, &key, &prefix):
                 self.release_record(*id)
@@ -1248,8 +1250,8 @@ impl FsWrite for MemoryFs:
                 self.records[id].modified = .None
             .None =>
                 id := self.allocate_id()
-                self.records[id] = StoredFile { bytes }
-                self.files[key] = id
+                self.records[id.index] = StoredFile { bytes, file_id: id }
+                self.files[key] = id.index
         .Ok(())
 
     fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
@@ -1267,9 +1269,9 @@ impl FsWrite for MemoryFs:
             .Some(id) => id
             .None =>
                 made := self.allocate_id()
-                self.records[made] = StoredFile { bytes: [] }
-                self.files[key] = made
-                made
+                self.records[made.index] = StoredFile { bytes: [], file_id: made }
+                self.files[key] = made.index
+                made.index
         self.records[id].bytes.extend(bytes)
         self.records[id].modified = .None
         .Ok(())
@@ -1434,7 +1436,7 @@ impl FsWrite for MemoryFs:
         for (stored, _) in times:
             _ := self.modified.remove(stored)
         _ := self.modified.remove(target)
-        let mut moved: List[(string, FileId)] = []
+        let mut moved: List[(string, u64)] = []
         for (stored, bytes) in self.files:
             if stored.starts_with(under):
                 moved.push((*stored, *bytes))
