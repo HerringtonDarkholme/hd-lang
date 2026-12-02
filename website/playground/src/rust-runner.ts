@@ -290,9 +290,7 @@ function summarizeCases(
 async function runTests(
   compiled: Compiled,
   diagnostics: readonly RunDiagnostic[],
-  emit: (line: string) => void,
-  finish: Finish,
-  engine: EngineLoader,
+  { emit, finish, engine }: { emit: (line: string) => void; finish: Finish; engine: EngineLoader },
 ): Promise<RunResult> {
   const cases = compiled.json.tests ?? [];
   if (cases.length === 0) {
@@ -509,7 +507,7 @@ export async function runCompiled(
   const { compiled, diagnostics, who } = run;
   if (run.mode === "test") {
     try {
-      return await runTests(compiled, diagnostics, emit, finish, engine);
+      return await runTests(compiled, diagnostics, { emit, finish, engine });
     } catch (error) {
       const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
       return finish("failure", diagnostics, message);

@@ -302,7 +302,12 @@ grants, arguments, seed, snapshot paths and temporary directory.
   worker, outside the test pool (`testing/engine.rs`, `PropertyEngine`
   in `host/cases.ts`). The host drives it a step at a time through
   `TestEngine` (`input`, `answer`): a property's start, then each case's
-  outcome; each step answers the next case, the end, or the discard limit.
+  run's record (its draw buffer's bytes, panic, frames and input text);
+  each step answers the next case, a batch of generated cases, or the
+  report. Outcome precedence, origins, the draw-buffer format check,
+  reproduction, shrinking, validation, the regression file's format and
+  the report texts are the engine's; the hosts run cases and keep the runs
+  the engine names.
 - The runner implements `TestExecution` on the host (`provider.rs`).
   `request` returns the case's `CaseRequest` through the exchange buffer;
   `buffer` names the case's draw buffer in the heap, which the runner
@@ -311,23 +316,23 @@ grants, arguments, seed, snapshot paths and temporary directory.
   **a discard** (a status in the draw buffer,
   [`std-testing.runner.discard-read`](../../spec/std/testing.md#r-std-testing.runner.discard-read)).
   **A failure** poisons it, and the runner takes a fresh one. The engine
-  runs the shrink session over the recorded node keys (`Shrink`, then one
-  `Try` and its `Attempt` per attempt, three passes written as a
-  resumable state machine); the host runs each attempt fresh, judges its
-  origin, and keeps the best failure the engine reports. A passing
-  attempt keeps its instance for the next one (Q11); a would-be
-  improvement from a reused instance reruns fresh before it is kept, and
-  one that passes fresh makes the rest of the session strict, every
-  attempt fresh, as state dependence found in reproduction and
-  `hd test --shrink-fresh` do. The engine counts attempts (confirmations
-  included), improvements and confirmations (`ShrinkStats`). The host
-  keeps the chain of improvements; once the passes end, the engine has the
-  last one replayed exactly in a fresh instance (`Validate`) and walks back
-  the chain on a miss
-  ([`std-testing.prop.validate`](../../spec/std/testing.md#r-std-testing.prop.validate)).
+  reproduces it, runs the shrink session over the recorded node keys
+  (three passes written as a resumable state machine) and validates the
+  result, each run a `Run` answer with its `fresh` and `keep` flags; the
+  host runs it and keeps the runs the engine names. A passing attempt
+  keeps its instance for the next one (Q11); a would-be improvement from a
+  reused instance reruns fresh before it is kept, and one that passes
+  fresh makes the rest of the session strict, every attempt fresh, as state
+  dependence found in reproduction and `hd test --shrink-fresh` do. The
+  last improvement replays exactly in a fresh instance before it is
+  reported, walking back on a miss
+  ([`std-testing.prop.validate`](../../spec/std/testing.md#r-std-testing.prop.validate)),
+  and the report shows the session's counters
+  ([`std-testing.prop.counters`](../../spec/std/testing.md#r-std-testing.prop.counters)).
   A timed-out
-  attempt ends the session on both hosts; on Node the supervisor holds
-  the best failure, so a stop reports and saves it
+  attempt ends the session on both hosts; on Node each attempt carries the
+  report a stop gives (`fallback`), which the supervisor holds, so a stop
+  reports and saves it
   ([`std-testing.prop.shrink-timeout`](../../spec/std/testing.md#r-std-testing.prop.shrink-timeout)).
 - **One property runs on one worker.** Its cases may share an instance,
   so splitting them across workers would change their history and so the

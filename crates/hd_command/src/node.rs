@@ -757,6 +757,8 @@ pub struct CaseRun {
     /// A failed property's input, shrunk when applicable, as `Debug` shows it
     /// (`std-testing.prop.failure-input`).
     pub input: Option<String>,
+    /// A shrunk failure's counters (`std-testing.prop.counters`).
+    pub shrink: Option<String>,
     pub failure: Option<String>,
     /// A Wasm trap's frames, innermost first: function index and module
     /// byte offset (`crates/hd_wasm/DESIGN.md` §15.9).
@@ -1441,6 +1443,7 @@ fn parse_case(line: &str) -> Option<CaseRun> {
                 "stdout" => r.stdout = v,
                 "stderr" => r.stderr = v,
                 "input" => r.input = Some(v),
+                "shrink" => r.shrink = Some(v),
                 "failure" => r.failure = Some(v),
                 "notice" => r.notice = Some(v),
                 "updates" => r.snapshots = parse_updates(&v)?,

@@ -10,6 +10,7 @@ stdout:     src/lib.hd:15 test "keeps its failure"
 stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
 stdout:     src/lib.hd:17 test "keeps its failure"
 stdout:     input: 500
+stdout:     shrink: attempts 22, improvements 1, cache hits 0, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "keeps its failure" --seed 1
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored
 
@@ -27,5 +28,6 @@ stdout:     <std>/testing.hd:1131 std.testing.prop_with_case
 stdout:     src/lib.hd:25 test "moves to its second assert"
 stdout:     first found at `assertion-failed: earlier cases ran` (state-dependent); shrinking `assertion-failed: a nine`
 stdout:     input: 9
+stdout:     shrink: attempts 5, improvements 0, cache hits 0, validation runs 2
 stdout:     repro: hd test src/lib.hd --filter "moves to its second assert" --seed 3
 stdout: test result: FAILED. 0 passed; 1 failed; 0 ignored

@@ -248,6 +248,7 @@ pub fn command(args: &[OsString]) -> ExitCode {
     let mut report = Report {
         rep: Reporter::stdout(o.json),
         inputs: hd_base::HashMap::default(),
+        shrinks: hd_base::HashMap::default(),
         notices: hd_base::HashMap::default(),
         text: String::new(),
         passed: 0,
@@ -1734,6 +1735,9 @@ fn run(
         if let Some(input) = &c.input {
             report.inputs.insert(k.clone(), input.clone());
         }
+        if let Some(shrink) = &c.shrink {
+            report.shrinks.insert(k.clone(), shrink.clone());
+        }
         if let Some(notice) = &c.notice {
             report.notices.insert(k.clone(), notice.clone());
         }
@@ -2010,6 +2014,8 @@ struct Report {
     rep: Reporter,
     /// A failed property case's input, shrunk when applicable (`std-testing.prop.failure-input`).
     inputs: hd_base::HashMap<CaseKey, String>,
+    /// A shrunk property failure's counters (`std-testing.prop.counters`).
+    shrinks: hd_base::HashMap<CaseKey, String>,
     /// A case's notice, which its report prints whatever its outcome.
     notices: hd_base::HashMap<CaseKey, String>,
     text: String,
@@ -2046,6 +2052,7 @@ impl Report {
             };
             let repro = repro(c, &name, seeds.get(i).copied().flatten());
             let input = self.inputs.remove(&k);
+            let shrink = self.shrinks.remove(&k);
             let mut t = String::new();
             if let Some(notice) = self.notices.remove(&k) {
                 let _ = writeln!(t, "NOTE {at}: {name}\n    {notice}");
@@ -2065,6 +2072,9 @@ impl Report {
                     }
                     if let Some(input) = &input {
                         let _ = writeln!(t, "    input: {input}");
+                    }
+                    if let Some(shrink) = &shrink {
+                        let _ = writeln!(t, "    shrink: {shrink}");
                     }
                     let _ = writeln!(t, "    repro: {repro}");
                     ("failed", message)
@@ -2092,6 +2102,9 @@ impl Report {
                     }
                     if let Some(input) = &input {
                         let _ = writeln!(t, "    input: {input}");
+                    }
+                    if let Some(shrink) = &shrink {
+                        let _ = writeln!(t, "    shrink: {shrink}");
                     }
                     let _ = writeln!(t, "    repro: {repro}");
                     ("failed", panic)

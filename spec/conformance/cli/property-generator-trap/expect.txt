@@ -13,6 +13,7 @@ stdout:     src/lib.hd:8 gentrap.digit
 stdout:     <std>/testing.hd:1126 std.testing.prop_with_case
 stdout:     src/lib.hd:27 test "trap after a draw"
 stdout:     input: the generator trapped after drawing [i 3]
+stdout:     shrink: attempts 11, improvements 2, cache hits 0, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "trap after a draw" --seed 1
 stdout: PANIC src/lib.hd:28: trap before a draw
 stdout:     panic: explicit-panic: the generator fails at once
@@ -20,6 +21,7 @@ stdout:     src/lib.hd:13 gentrap.nothing
 stdout:     <std>/testing.hd:1126 std.testing.prop_with_case
 stdout:     src/lib.hd:28 test "trap before a draw"
 stdout:     input: the generator trapped after drawing []
+stdout:     shrink: attempts 0, improvements 0, cache hits 0, validation runs 0
 stdout:     repro: hd test src/lib.hd --filter "trap before a draw" --seed 1
 stdout: PANIC src/lib.hd:29: trap after the buffer grows
 stdout:     panic: explicit-panic: Choices.choose: no items to choose from
@@ -28,6 +30,7 @@ stdout:     src/lib.hd:23 gentrap.grown
 stdout:     <std>/testing.hd:1126 std.testing.prop_with_case
 stdout:     src/lib.hd:29 test "trap after the buffer grows"
 stdout:     input: the generator trapped after drawing [i 9, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0, i 0]
+stdout:     shrink: attempts 500, improvements 25, cache hits 0, validation runs 1
 stdout:     repro: hd test src/lib.hd --filter "trap after the buffer grows" --seed 1
 stdout: test result: FAILED. 0 passed; 3 failed; 0 ignored
 same-text: __regressions__/pkg/trap-after-a-draw want/after

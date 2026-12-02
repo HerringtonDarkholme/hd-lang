@@ -22,21 +22,27 @@ import {
 } from "../wire.ts";
 
 // Each std type a host method crosses, from its declaration in lib/std.
-export const AttemptOutcome = variants({
-  Failed: { draws: list(signed64), reused: boolean },
-  Other: {},
-  Stopped: {},
+export const CaseRequest = data({
+  example: option(unsigned),
+  seed: signed64,
+  size: signed,
+  replay: list(signed64),
+  mode: signed,
 });
-export const CaseOutcome = variants({
-  Passed: {},
-  Discarded: {},
-  DrawLimitExceeded: {},
-  InvalidReplay: {},
-  Failed: {},
+export const CaseRecord = data({
+  request: option(CaseRequest),
+  buffer: option(bytes),
+  failed: boolean,
+  ended: boolean,
+  category: option(str),
+  message: option(str),
+  frames: list(signed64),
+  shown: option(str),
+  reused: boolean,
 });
 export const BatchResult = data({
   passed: unsigned,
-  stopped: option(CaseOutcome),
+  stopped: option(CaseRecord),
 });
 export const JsonError = variants({
   UnexpectedEnd: { position: unsigned },
@@ -60,13 +66,6 @@ export const BodyError = variants({
   Used: {},
   Json: { error: JsonError },
   Form: { error: FormError },
-});
-export const CaseRequest = data({
-  example: option(unsigned),
-  seed: signed64,
-  size: signed,
-  replay: list(signed64),
-  mode: signed,
 });
 export const ChildOutput = handle;
 export const ChildProcess = handle;
@@ -118,45 +117,38 @@ export const PropertySpec = data({
   shrink: unsigned,
   examples: unsigned,
   seed: signed64,
-  saved: option(list(signed64)),
+  saved: option(str),
   expect_panic: option(str),
-});
-export const ShrinkTarget = data({
-  draws: list(signed64),
-  size: signed,
-  seed: signed64,
+  classes: str,
   strict: boolean,
-  category: option(str),
 });
 export const EngineInput = variants({
   Start: { spec: PropertySpec },
-  Outcome: { outcome: CaseOutcome },
+  Ran: { record: CaseRecord },
   Batched: { result: BatchResult },
-  Shrink: { target: ShrinkTarget },
-  Attempt: { outcome: AttemptOutcome },
 });
-export const ShrinkAttempt = data({
+export const PropertyReport = data({
+  keep: boolean,
+  failed: boolean,
+  run: option(unsigned),
+  panicked: boolean,
+  stderr: str,
+  input: option(str),
+  failure: option(str),
+  notice: option(str),
+  regression: option(str),
+  shrink: option(str),
+});
+export const RunRequest = data({
   request: CaseRequest,
   fresh: boolean,
-  kept: boolean,
-});
-export const ShrinkStats = data({
-  attempts: unsigned,
-  improvements: unsigned,
-  confirmations: unsigned,
-  strict: boolean,
-  validations: unsigned,
-  chosen: unsigned,
-  save: boolean,
+  keep: boolean,
+  fallback: option(PropertyReport),
 });
 export const EngineStep = variants({
-  Run: { request: CaseRequest },
+  Run: { run: RunRequest },
   Batch: { request: CaseRequest, count: unsigned },
-  Done: {},
-  DiscardLimit: { discarded: unsigned64, cases: unsigned },
-  Try: { attempt: ShrinkAttempt },
-  Validate: { index: unsigned, kept: boolean },
-  Shrunk: { kept: boolean, stats: ShrinkStats },
+  Report: { report: PropertyReport },
 });
 export const EntryKind = variants({
   File: {},

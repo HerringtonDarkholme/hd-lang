@@ -13,47 +13,11 @@ use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};
 
 use crate::codec::{Dec, Enc, Handle, Wire};
 
-/// `AttemptOutcome` of `lib/std/testing/engine.hd`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttemptOutcome {
-    Failed { draws: Vec<i64>, reused: bool },
-    Other,
-    Stopped,
-}
-
-impl Wire for AttemptOutcome {
-    fn enc(&self, e: &mut Enc) {
-        match self {
-            Self::Failed { draws, reused } => {
-                e.leb(0);
-                draws.enc(e);
-                reused.enc(e);
-            }
-            Self::Other => {
-                e.leb(1);
-            }
-            Self::Stopped => {
-                e.leb(2);
-            }
-        }
-    }
-    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(3)? {
-            0 => Self::Failed {
-                draws: Wire::dec(d)?,
-                reused: Wire::dec(d)?,
-            },
-            1 => Self::Other,
-            _ => Self::Stopped,
-        })
-    }
-}
-
 /// `BatchResult` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BatchResult {
     pub passed: usize,
-    pub stopped: Option<CaseOutcome>,
+    pub stopped: Option<CaseRecord>,
 }
 
 impl Wire for BatchResult {
@@ -106,43 +70,43 @@ impl Wire for BodyError {
     }
 }
 
-/// `CaseOutcome` of `lib/std/testing/engine.hd`.
+/// `CaseRecord` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CaseOutcome {
-    Passed,
-    Discarded,
-    DrawLimitExceeded,
-    InvalidReplay,
-    Failed,
+pub struct CaseRecord {
+    pub request: Option<CaseRequest>,
+    pub buffer: Option<Vec<u8>>,
+    pub failed: bool,
+    pub ended: bool,
+    pub category: Option<String>,
+    pub message: Option<String>,
+    pub frames: Vec<i64>,
+    pub shown: Option<String>,
+    pub reused: bool,
 }
 
-impl Wire for CaseOutcome {
+impl Wire for CaseRecord {
     fn enc(&self, e: &mut Enc) {
-        match self {
-            Self::Passed => {
-                e.leb(0);
-            }
-            Self::Discarded => {
-                e.leb(1);
-            }
-            Self::DrawLimitExceeded => {
-                e.leb(2);
-            }
-            Self::InvalidReplay => {
-                e.leb(3);
-            }
-            Self::Failed => {
-                e.leb(4);
-            }
-        }
+        self.request.enc(e);
+        self.buffer.enc(e);
+        self.failed.enc(e);
+        self.ended.enc(e);
+        self.category.enc(e);
+        self.message.enc(e);
+        self.frames.enc(e);
+        self.shown.enc(e);
+        self.reused.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(5)? {
-            0 => Self::Passed,
-            1 => Self::Discarded,
-            2 => Self::DrawLimitExceeded,
-            3 => Self::InvalidReplay,
-            _ => Self::Failed,
+        Ok(Self {
+            request: Wire::dec(d)?,
+            buffer: Wire::dec(d)?,
+            failed: Wire::dec(d)?,
+            ended: Wire::dec(d)?,
+            category: Wire::dec(d)?,
+            message: Wire::dec(d)?,
+            frames: Wire::dec(d)?,
+            shown: Wire::dec(d)?,
+            reused: Wire::dec(d)?,
         })
     }
 }
@@ -374,10 +338,8 @@ impl Wire for Duration {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineInput {
     Start { spec: PropertySpec },
-    Outcome { outcome: CaseOutcome },
+    Ran { record: CaseRecord },
     Batched { result: BatchResult },
-    Shrink { target: ShrinkTarget },
-    Attempt { outcome: AttemptOutcome },
 }
 
 impl Wire for EngineInput {
@@ -387,40 +349,26 @@ impl Wire for EngineInput {
                 e.leb(0);
                 spec.enc(e);
             }
-            Self::Outcome { outcome } => {
+            Self::Ran { record } => {
                 e.leb(1);
-                outcome.enc(e);
+                record.enc(e);
             }
             Self::Batched { result } => {
                 e.leb(2);
                 result.enc(e);
             }
-            Self::Shrink { target } => {
-                e.leb(3);
-                target.enc(e);
-            }
-            Self::Attempt { outcome } => {
-                e.leb(4);
-                outcome.enc(e);
-            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(5)? {
+        Ok(match d.tag(3)? {
             0 => Self::Start {
                 spec: Wire::dec(d)?,
             },
-            1 => Self::Outcome {
-                outcome: Wire::dec(d)?,
+            1 => Self::Ran {
+                record: Wire::dec(d)?,
             },
-            2 => Self::Batched {
+            _ => Self::Batched {
                 result: Wire::dec(d)?,
-            },
-            3 => Self::Shrink {
-                target: Wire::dec(d)?,
-            },
-            _ => Self::Attempt {
-                outcome: Wire::dec(d)?,
             },
         })
     }
@@ -429,75 +377,38 @@ impl Wire for EngineInput {
 /// `EngineStep` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EngineStep {
-    Run { request: CaseRequest },
+    Run { run: RunRequest },
     Batch { request: CaseRequest, count: usize },
-    Done,
-    DiscardLimit { discarded: u64, cases: usize },
-    Try { attempt: ShrinkAttempt },
-    Validate { index: usize, kept: bool },
-    Shrunk { kept: bool, stats: ShrinkStats },
+    Report { report: PropertyReport },
 }
 
 impl Wire for EngineStep {
     fn enc(&self, e: &mut Enc) {
         match self {
-            Self::Run { request } => {
+            Self::Run { run } => {
                 e.leb(0);
-                request.enc(e);
+                run.enc(e);
             }
             Self::Batch { request, count } => {
                 e.leb(1);
                 request.enc(e);
                 count.enc(e);
             }
-            Self::Done => {
+            Self::Report { report } => {
                 e.leb(2);
-            }
-            Self::DiscardLimit { discarded, cases } => {
-                e.leb(3);
-                discarded.enc(e);
-                cases.enc(e);
-            }
-            Self::Try { attempt } => {
-                e.leb(4);
-                attempt.enc(e);
-            }
-            Self::Validate { index, kept } => {
-                e.leb(5);
-                index.enc(e);
-                kept.enc(e);
-            }
-            Self::Shrunk { kept, stats } => {
-                e.leb(6);
-                kept.enc(e);
-                stats.enc(e);
+                report.enc(e);
             }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(7)? {
-            0 => Self::Run {
-                request: Wire::dec(d)?,
-            },
+        Ok(match d.tag(3)? {
+            0 => Self::Run { run: Wire::dec(d)? },
             1 => Self::Batch {
                 request: Wire::dec(d)?,
                 count: Wire::dec(d)?,
             },
-            2 => Self::Done,
-            3 => Self::DiscardLimit {
-                discarded: Wire::dec(d)?,
-                cases: Wire::dec(d)?,
-            },
-            4 => Self::Try {
-                attempt: Wire::dec(d)?,
-            },
-            5 => Self::Validate {
-                index: Wire::dec(d)?,
-                kept: Wire::dec(d)?,
-            },
-            _ => Self::Shrunk {
-                kept: Wire::dec(d)?,
-                stats: Wire::dec(d)?,
+            _ => Self::Report {
+                report: Wire::dec(d)?,
             },
         })
     }
@@ -1138,6 +1049,50 @@ impl Wire for ProcessOutput {
     }
 }
 
+/// `PropertyReport` of `lib/std/testing/engine.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PropertyReport {
+    pub keep: bool,
+    pub failed: bool,
+    pub run: Option<usize>,
+    pub panicked: bool,
+    pub stderr: String,
+    pub input: Option<String>,
+    pub failure: Option<String>,
+    pub notice: Option<String>,
+    pub regression: Option<String>,
+    pub shrink: Option<String>,
+}
+
+impl Wire for PropertyReport {
+    fn enc(&self, e: &mut Enc) {
+        self.keep.enc(e);
+        self.failed.enc(e);
+        self.run.enc(e);
+        self.panicked.enc(e);
+        self.stderr.enc(e);
+        self.input.enc(e);
+        self.failure.enc(e);
+        self.notice.enc(e);
+        self.regression.enc(e);
+        self.shrink.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            keep: Wire::dec(d)?,
+            failed: Wire::dec(d)?,
+            run: Wire::dec(d)?,
+            panicked: Wire::dec(d)?,
+            stderr: Wire::dec(d)?,
+            input: Wire::dec(d)?,
+            failure: Wire::dec(d)?,
+            notice: Wire::dec(d)?,
+            regression: Wire::dec(d)?,
+            shrink: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `PropertySpec` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PropertySpec {
@@ -1145,8 +1100,10 @@ pub struct PropertySpec {
     pub shrink: usize,
     pub examples: usize,
     pub seed: i64,
-    pub saved: Option<Vec<i64>>,
+    pub saved: Option<String>,
     pub expect_panic: Option<String>,
+    pub classes: String,
+    pub strict: bool,
 }
 
 impl Wire for PropertySpec {
@@ -1157,6 +1114,8 @@ impl Wire for PropertySpec {
         self.seed.enc(e);
         self.saved.enc(e);
         self.expect_panic.enc(e);
+        self.classes.enc(e);
+        self.strict.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -1166,93 +1125,34 @@ impl Wire for PropertySpec {
             seed: Wire::dec(d)?,
             saved: Wire::dec(d)?,
             expect_panic: Wire::dec(d)?,
+            classes: Wire::dec(d)?,
+            strict: Wire::dec(d)?,
         })
     }
 }
 
-/// `ShrinkAttempt` of `lib/std/testing/engine.hd`.
+/// `RunRequest` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShrinkAttempt {
+pub struct RunRequest {
     pub request: CaseRequest,
     pub fresh: bool,
-    pub kept: bool,
+    pub keep: bool,
+    pub fallback: Option<PropertyReport>,
 }
 
-impl Wire for ShrinkAttempt {
+impl Wire for RunRequest {
     fn enc(&self, e: &mut Enc) {
         self.request.enc(e);
         self.fresh.enc(e);
-        self.kept.enc(e);
+        self.keep.enc(e);
+        self.fallback.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
             request: Wire::dec(d)?,
             fresh: Wire::dec(d)?,
-            kept: Wire::dec(d)?,
-        })
-    }
-}
-
-/// `ShrinkStats` of `lib/std/testing/engine.hd`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShrinkStats {
-    pub attempts: usize,
-    pub improvements: usize,
-    pub confirmations: usize,
-    pub strict: bool,
-    pub validations: usize,
-    pub chosen: usize,
-    pub save: bool,
-}
-
-impl Wire for ShrinkStats {
-    fn enc(&self, e: &mut Enc) {
-        self.attempts.enc(e);
-        self.improvements.enc(e);
-        self.confirmations.enc(e);
-        self.strict.enc(e);
-        self.validations.enc(e);
-        self.chosen.enc(e);
-        self.save.enc(e);
-    }
-    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(Self {
-            attempts: Wire::dec(d)?,
-            improvements: Wire::dec(d)?,
-            confirmations: Wire::dec(d)?,
-            strict: Wire::dec(d)?,
-            validations: Wire::dec(d)?,
-            chosen: Wire::dec(d)?,
-            save: Wire::dec(d)?,
-        })
-    }
-}
-
-/// `ShrinkTarget` of `lib/std/testing/engine.hd`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShrinkTarget {
-    pub draws: Vec<i64>,
-    pub size: i32,
-    pub seed: i64,
-    pub strict: bool,
-    pub category: Option<String>,
-}
-
-impl Wire for ShrinkTarget {
-    fn enc(&self, e: &mut Enc) {
-        self.draws.enc(e);
-        self.size.enc(e);
-        self.seed.enc(e);
-        self.strict.enc(e);
-        self.category.enc(e);
-    }
-    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(Self {
-            draws: Wire::dec(d)?,
-            size: Wire::dec(d)?,
-            seed: Wire::dec(d)?,
-            strict: Wire::dec(d)?,
-            category: Wire::dec(d)?,
+            keep: Wire::dec(d)?,
+            fallback: Wire::dec(d)?,
         })
     }
 }

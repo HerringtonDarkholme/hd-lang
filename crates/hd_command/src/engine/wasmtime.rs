@@ -248,6 +248,7 @@ fn case_run(case: hd_run_wasmtime::testing::CaseRun) -> CaseRun {
         us: case.us,
         row: case.row,
         input: case.input,
+        shrink: case.shrink,
         failure: case.failure,
         notice: case.notice,
         frames: case.frames,

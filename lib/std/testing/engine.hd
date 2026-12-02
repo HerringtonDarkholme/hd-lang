@@ -4,22 +4,23 @@
 # instance of it per worker, apart from the test module: it never runs
 # user code and never shares the program's memory. The host drives it one
 # step at a time: each `step` reads the host's input through `TestEngine`
-# and answers the next case to run, or the property's end. Values of the
-# property's input type exist only in the execution instances; the engine
-# sees cases and their outcomes.
+# and answers the next case to run, or the property's report. The host
+# only runs cases and keeps the runs the engine asks it to keep; the plan,
+# the draw buffers, outcomes, origins, reproduction, shrinking, validation,
+# the regression file's format and the report's texts are all here.
 use std.testing.CaseRequest
 
 ## The host capability of the property engine: the host's input for one step, and the engine's answer.
 ## See [std-testing.runner.declares-ref.reference-values](../../../spec/std/testing.md#r-std-testing.runner.declares-ref.reference-values).
 pub trait TestEngine:
-    # The input of this step: a property to start, or the outcome of the
-    # case the last answer named.
+    # The input of this step: a property to start, or how the run the
+    # last answer named ended.
     fn input(&mut self) -> EngineInput
     # The engine's answer to this step.
     fn answer(&mut self, step: EngineStep) -> void
 
-## A property the engine starts: its caps and example count, which its first execution reports, its base seed, and the nodes of its saved failure.
-## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+## A property the engine starts: its caps and example count, which its first execution reports, its base seed, its saved regression file, and what the test command says about it.
+## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub struct PropertySpec:
     ## The number of generated cases that must pass.
     pub cases: usize
@@ -29,104 +30,111 @@ pub struct PropertySpec:
     pub examples: usize
     ## The base seed (`cli.test.seed`).
     pub seed: i64
-    ## The saved failure's nodes, which run after the examples; `.None` when none is saved.
-    pub saved: List[i64]?
+    ## The text of the property's regression file, `.None` when it has none.
+    pub saved: string?
     ## The panic category the property expects (`expect_panic`).
     pub expect_panic: string?
+    ## The program's frame classes, one byte per function: `h` hidden, `s` std, `p` the property's case, `u` user code.
+    pub classes: string
+    ## `hd test --shrink-fresh`: every shrink attempt runs fresh.
+    pub strict: bool
 
-## How a case ended (`std-testing.prop.outcome`), as the host read it.
+## How one run of a case ended, as the host saw it: the request it ran, `.None` when it never asked for one; its draw buffer's bytes, header first, `.None` when the heap could not be read; whether it trapped or exited nonzero; whether it found no case left to run; its panic; its trap's frames, innermost first, each `function << 32 | offset`; its input's text; and whether it ran in an instance an earlier run had used.
 ## See [std-testing.prop.outcome](../../../spec/std/testing.md#r-std-testing.prop.outcome).
-pub enum CaseOutcome:
-    Passed
-    Discarded
-    DrawLimitExceeded
-    InvalidReplay
-    Failed
-
-## What a shrink attempt came to, as the host judged it against the failure it shrinks.
-## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
-pub enum AttemptOutcome:
-    ## It failed at the target's origin, with these node keys, in an instance an earlier attempt had used when `reused`.
-    Failed(draws: List[i64], reused: bool)
-    ## It passed, was discarded, or failed elsewhere.
-    Other
-    ## Its time limit ended it, or the host could not run it: shrinking stops.
-    Stopped
-
-## A failure to shrink: the node keys its case drew, at its size and seed.
-## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
-pub struct ShrinkTarget:
-    pub draws: List[i64]
-    pub size: i32
-    pub seed: i64
-    ## Every attempt runs fresh: `hd test --shrink-fresh`, or the failure's reproduction found state dependence.
-    pub strict: bool
-    ## The failure's panic category, `.None` for a failure without a panic.
+pub struct CaseRecord:
+    pub request: CaseRequest?
+    pub buffer: List[u8]?
+    pub failed: bool
+    pub ended: bool
     pub category: string?
+    pub message: string?
+    pub frames: List[i64]
+    pub shown: string?
+    pub reused: bool
 
-## One shrink attempt to run: its request, whether it needs a fresh instance, and whether the attempt before it became the best failure.
-## See [std-testing.prop.shrink-fresh](../../../spec/std/testing.md#r-std-testing.prop.shrink-fresh).
-pub struct ShrinkAttempt:
-    pub request: CaseRequest
-    pub fresh: bool
-    pub kept: bool
-
-## What a shrink session did: the attempts it ran, confirmations included; the improvements it kept; its fresh confirmations; and whether it ended strict.
-## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
-pub struct ShrinkStats:
-    pub attempts: usize
-    pub improvements: usize
-    pub confirmations: usize
-    pub strict: bool
-    ## The fresh exact replays that validated the result.
-    pub validations: usize
-    ## The improvement the property reports: 0 for the failure shrinking started from, `k` for the `k`th kept attempt.
-    pub chosen: usize
-    ## Whether the reported failure is saved as the property's regression file.
-    pub save: bool
-
-## How a batch of generated cases ended: the cases that passed, and the outcome of the one that stopped it, `.None` when every case passed.
+## How a batch of generated cases ended: the cases that passed, and the run that stopped it, `.None` when every case passed.
 ## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub struct BatchResult:
     pub passed: usize
-    pub stopped: CaseOutcome?
+    pub stopped: CaseRecord?
+
+## A property's report: the record the test command judges. A passing report is the property's first run's, passed; a failing one shows the kept run `run`, with its panic when `panicked`, or the stderr text alone when `run` is `.None`.
+## See [std-testing.prop.generate-and-shrink](../../../spec/std/testing.md#r-std-testing.prop.generate-and-shrink).
+pub struct PropertyReport:
+    ## Keep the run that just ended before reporting, as for `RunRequest.keep`.
+    pub keep: bool
+    pub failed: bool
+    pub run: usize?
+    pub panicked: bool
+    ## Text before the run's standard error.
+    pub stderr: string
+    pub input: string?
+    pub failure: string?
+    pub notice: string?
+    ## The regression file's new text, `.None` to leave the file alone.
+    pub regression: string?
+    ## The shrink session's counters (`std-testing.prop.counters`).
+    pub shrink: string?
+
+## A case to run: its request, whether it needs a fresh instance, whether the host keeps the run that just ended (each kept run is numbered from 0, in order), and the report to give if the worker stops before shrinking ends.
+## See [std-testing.prop.shrink-fresh](../../../spec/std/testing.md#r-std-testing.prop.shrink-fresh).
+pub struct RunRequest:
+    pub request: CaseRequest
+    pub fresh: bool
+    pub keep: bool
+    pub fallback: PropertyReport?
 
 ## One input of a step.
-## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub enum EngineInput:
     Start(spec: PropertySpec)
-    Outcome(outcome: CaseOutcome)
+    ## How the run the last answer named ended.
+    Ran(record: CaseRecord)
     ## How the batch the last answer named ended.
     Batched(result: BatchResult)
-    ## Shrink a failure.
-    Shrink(target: ShrinkTarget)
-    ## The outcome of the shrink attempt the last answer named.
-    Attempt(outcome: AttemptOutcome)
 
-## The engine's answer: the next case to run, or the property's end.
-## See [std-testing.runner.start-case](../../../spec/std/testing.md#r-std-testing.runner.start-case).
+## The engine's answer: a case to run, a batch of generated cases, or the property's report.
+## See [std-testing.runner.engine.steps](../../../spec/std/testing.md#r-std-testing.runner.engine.steps).
 pub enum EngineStep:
-    ## Run `request`.
-    Run(request: CaseRequest)
+    Run(run: RunRequest)
     ## Run up to `count` generated cases: the `i`th is `request` with its seed and its size `i` more, and the first that does not pass stops the batch.
     Batch(request: CaseRequest, count: usize)
-    ## Every case ran and none failed.
-    Done
-    ## More cases were discarded than 10 times `cases` (`std-testing.prop.discard-limit`).
-    DiscardLimit(discarded: u64, cases: usize)
-    ## Run a shrink attempt.
-    Try(attempt: ShrinkAttempt)
-    ## Replay the `index`th improvement exactly, in a fresh instance (0 is the failure shrinking started from); `kept` as for `Try`.
-    Validate(index: usize, kept: bool)
-    ## Shrinking ended; `kept` as for `Try`.
-    Shrunk(kept: bool, stats: ShrinkStats)
+    Report(report: PropertyReport)
+
+# A failure's origin (`std-testing.prop.origin`): its category, its site
+# and the site's caller, raw `function << 32 | offset` frames, -1 for none.
+struct Origin:
+    category: string?
+    site: i64
+    caller: i64
+
+fn same(a: Origin, b: Origin) -> bool:
+    a.category == b.category && a.site == b.site && a.caller == b.caller
+
+# One run, read: its request, its outcome (`std-testing.prop.outcome`: 0
+# passed, 1 discarded, 2 past the draw limit, 3 an invalid replay, 4
+# failed, 5 ended with no case to run), whether its replay was valid, its
+# origin, its node keys and its nodes (entry tag and value bits each), as
+# an exact replay reads them, and what its report shows.
+struct Run:
+    request: CaseRequest?
+    outcome: i32
+    valid: bool
+    origin: Origin
+    available: bool
+    draws: List[i64]
+    nodes: List[i64]
+    shown: string?
+    panic: string
+    reused: bool
 
 # The plan of one property (`std-testing.runner.start-case`): its examples,
 # then its saved failure, then generated cases until `cases` passed. Each
 # case's seed is one more than the one before it
 # (`std-testing.runner.case.seed-step`); a generated case's size grows with
-# each one that passed.
-struct Plan:
+# each one that passed. Then, when a case fails, its reproduction
+# (`stage` 1 and 2), its shrink session (3) and validation (4).
+struct Prop:
     cases: usize
     shrink: usize
     examples: usize
@@ -136,9 +144,132 @@ struct Plan:
     passed: usize
     discarded: u64
     saved: List[i64]?
+    notice: string?
     expect_panic: string?
+    classes: string
+    strict: bool
+    stage: i32
+    # The run that just ended, the runs the host keeps, whether this step's
+    # answer keeps the last one, the failure found and its first fresh
+    # replay, the note a report starts with, and the fresh replays run.
+    last: Run?
+    runs: List[Run]
+    keeping: bool
+    found: usize
+    replayed: usize
+    note: string
+    replays: usize
 
-let mut plan: *mut Plan? = .None
+let mut prop: *mut Prop? = .None
+
+# The failures that report as themselves, which no discard masks (Q9).
+fn fatal(category: string?) -> bool:
+    (
+        category == .Some("stack-exhausted")
+        || category == .Some("heap-exhausted")
+        || category == .Some("time-limit")
+    )
+
+fn word32(b: List[u8], at: usize) -> u64:
+    u64(b[at]) | (u64(b[at + 1]) << 8) | (u64(b[at + 2]) << 16) | (u64(b[at + 3]) << 24)
+
+# Reads a run's record (`std-testing.runner.buffer`): the buffer's header,
+# whose format version must be this engine's, then its entries in 8-byte
+# words. An integer node is three words, a float node four, a span start
+# two and a span stop one; a trap may leave the last one cut short. Then
+# the outcome, by precedence: a fatal failure; the status the buffer holds;
+# an ordinary failure; a pass. Cost: one pass over the buffer.
+fn read(p: *mut Prop, record: CaseRecord) -> Run:
+    let mut status: u64 = 0
+    let mut draws: List[i64] = []
+    let mut nodes: List[i64] = []
+    available := record.buffer.is_some()
+    match record.buffer:
+        .Some(b) =>
+            version := word32(b, 0)
+            if version != 1:
+                panic("the draw buffer has format $version, and this engine reads format 1")
+            status = word32(b, 4)
+            end := min(16 + usize(word32(b, 8)), b.len())
+            let mut words: List[i64] = []
+            let mut at: usize = 16
+            while at + 8 <= end:
+                words.push(i64(word32(b, at) | (word32(b, at + 4) << 32)))
+                at = at + 8
+            let mut w: usize = 0
+            while w < words.len():
+                tag := words[w] & 255
+                keys := if tag == 1: 1 else if tag == 2: 2 else: 0
+                width := if tag == 1:
+                    3
+                else if tag == 2:
+                    4
+                else if tag == 3:
+                    2
+                else if tag == 4:
+                    1
+                else:
+                    panic("the draw buffer has an entry of kind $tag")
+                if keys > 0 && w + width <= words.len():
+                    for k in 1..(keys + 1):
+                        draws.push(words[w + k])
+                    nodes.push(words[w])
+                    nodes.push(words[w + width - 1])
+                w = w + width
+        .None => pass
+    let outcome: i32 = 0
+    if record.ended:
+        outcome = 5
+    else if record.failed && fatal(record.category):
+        outcome = 4
+    else if status > 0 && status < 4:
+        outcome = i32(status)
+    else if record.failed:
+        outcome = 4
+    panic_text := match record.category:
+        .Some(c) => "$c: ${record.message.unwrap_or("")}"
+        .None => ""
+    Run {
+        request: record.request,
+        outcome: outcome,
+        valid: status != 3,
+        origin: origin(p, record),
+        available: available,
+        draws: draws,
+        nodes: nodes,
+        shown: record.shown,
+        panic: panic_text,
+        reused: record.reused,
+    }
+
+# A run's origin (`std-testing.prop.origin`): the first frame the classes
+# do not hide, and its caller when that frame is std's or the case's. A
+# resource exhaustion's site is the outermost frame inside the property
+# case, since its innermost frame moves with the input.
+fn origin(p: *mut Prop, record: CaseRecord) -> Origin:
+    class := fn(frame: i64) -> u8:
+        f := usize(frame >> 32)
+        if f < p.classes.len(): p.classes[f] else: 117
+    frames := record.frames
+    if fatal(record.category):
+        let mut site: i64 = -1
+        for at in 0..frames.len():
+            if class(frames[at]) == 112:
+                if at > 0:
+                    site = frames[at - 1]
+                break
+        return Origin { category: record.category, site: site, caller: -1 }
+    let mut shown: List[i64] = []
+    for f in frames:
+        if class(f) != 104:
+            shown.push(f)
+    site := if shown.len() > 0: shown[0] else: -1
+    k := if site >= 0: class(site) else: 0
+    caller := if (k == 115 || k == 112) && shown.len() > 1: shown[1] else: -1
+    Origin { category: record.category, site: site, caller: caller }
+
+fn min(a: usize, b: usize) -> usize:
+    if a < b: a else: b
 
 # A shrink session (`std-testing.prop.generate-and-shrink`): today's three
 # passes, deletion of blocks of 8, 4, 2 and 1 keys, zeroing of such blocks,
@@ -156,14 +287,17 @@ struct Shrinker:
     left: usize
     attempts: usize
     improvements: usize
-    confirmations: usize
     # Every attempt fresh; a would-be improvement from a reused instance
     # being rerun fresh (Q11).
     strict: bool
     confirming: bool
-    # The improvement under validation, once the passes are over.
-    validating: usize?
-    validations: usize
+    # A stopped attempt ended the session: it reports the best failure kept
+    # so far, as a stopped worker does, with no validation.
+    halted: bool
+    # The kept runs of the failure shrinking started from and of each
+    # improvement, and the one under validation once the passes are over.
+    chain: List[usize]
+    validating: usize
     # 0 deletion, 1 zeroing, 2 bisection, 3 the round's end; the block
     # width's position in `widths`, the key's index, and bisection's floor.
     stage: i32
@@ -192,7 +326,6 @@ fn simpler(a: List[i64], b: List[i64]) -> bool:
             return u64(a[at]) < u64(b[at])
     false
 
-# Moves to the next candidate; false when the session is over.
 fn propose(s: *mut Shrinker) -> bool:
     while s.left > 0:
         n := s.best.len()
@@ -251,30 +384,31 @@ fn propose(s: *mut Shrinker) -> bool:
             s.index = 0
     false
 
-# Takes the outstanding candidate's outcome; whether it became the best,
-# or `.None` while it waits for a fresh confirmation. A passing attempt
-# keeps its instance (Q11), so a failure in a reused instance may owe its
-# result to the attempts before it: before it is kept it reruns fresh. A
-# confirmation that does not fail again is evidence of state dependence,
-# and the rest of the session runs strict, every attempt fresh.
-fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool?:
+# Takes the outstanding candidate's run; whether it became the best, or
+# `.None` while it waits for a fresh confirmation. A run that never asked
+# for its case, or ran past its time limit, ends the session on both hosts
+# (`std-testing.prop.shrink-timeout`). A passing attempt keeps its instance
+# (Q11), so a failure in a reused instance may owe its result to the
+# attempts before it: before it is kept it reruns fresh. A confirmation
+# that does not fail again is evidence of state dependence, and the rest of
+# the session runs strict, every attempt fresh.
+fn judge(p: *mut Prop, s: *mut Shrinker, r: Run) -> bool?:
     s.left = s.left - 1
     s.attempts = s.attempts + 1
-    let accepted = match outcome:
-        .Failed(draws, reused) =>
-            if !simpler(draws, s.best):
-                false
-            else if reused && !s.strict && !s.confirming && s.left > 0:
-                s.confirming = true
-                s.confirmations = s.confirmations + 1
-                return .None
-            else:
-                s.best = draws
-                true
-        .Other => false
-        .Stopped =>
-            s.left = 0
-            false
+    stopped := r.request.is_none() || r.origin.category == .Some("time-limit")
+    holds := !stopped && r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin)
+    let accepted = if stopped:
+        s.left = 0
+        s.halted = true
+        false
+    else if !holds || !simpler(r.draws, s.best):
+        false
+    else if r.reused && !s.strict && !s.confirming && s.left > 0:
+        s.confirming = true
+        return .None
+    else:
+        s.best = r.draws
+        true
     if s.confirming:
         s.confirming = false
         if !accepted:
@@ -300,40 +434,184 @@ fn judge(s: *mut Shrinker, outcome: AttemptOutcome) -> bool?:
 # over, the last improvement replays exactly in a fresh instance before it
 # is reported (`std-testing.prop.validate`); a miss walks back the chain of
 # improvements, newest first, to the failure shrinking started from, which
-# was itself observed fresh.
-fn attempt(s: *mut Shrinker, judged: bool?) -> EngineStep:
-    kept := judged == .Some(true)
+# was itself observed fresh. Each attempt comes with the report a stopped
+# worker gives instead.
+fn attempt(p: *mut Prop, s: *mut Shrinker, judged: bool?) -> EngineStep:
+    if judged == .Some(true):
+        s.chain.push(keep(p))
     if judged == .None && s.confirming:
-        return .Try(ShrinkAttempt { request: request(s), fresh: true, kept: false })
+        return run(p, guided(s), true, stopped(p, s))
+    if s.halted:
+        return report(p, failure(p, s.chain[s.chain.len() - 1], .Some(s)))
     if propose(s):
-        return .Try(ShrinkAttempt { request: request(s), fresh: s.strict, kept: kept })
+        return run(p, guided(s), s.strict, stopped(p, s))
     if s.improvements > 0:
-        s.validating = .Some(s.improvements)
-        return .Validate(s.improvements, kept)
-    shrunk(s, kept, 0)
+        p.stage = 4
+        s.validating = s.improvements
+        return run(p, exact(p.runs[s.chain[s.validating]]), true, .None)
+    report(p, failure(p, s.chain[0], .Some(s)))
 
-# The validation of improvement `index` came to `outcome`.
-fn validated(s: *mut Shrinker, index: usize, outcome: AttemptOutcome) -> EngineStep:
-    s.validations = s.validations + 1
-    let holds = match outcome:
-        .Failed(_, _) => true
-        _ => false
-    if holds:
-        return shrunk(s, false, index)
-    if index > 1:
-        s.validating = .Some(index - 1)
-        return .Validate(index - 1, false)
-    shrunk(s, false, 0)
+# The report of a worker stopped in the attempt about to run: the best
+# failure so far, with that attempt counted, as a host that keeps running
+# counts it (`std-testing.prop.shrink-timeout`).
+fn stopped(p: *mut Prop, s: *mut Shrinker) -> PropertyReport?:
+    s.attempts = s.attempts + 1
+    report := failure(p, s.chain[s.chain.len() - 1], .Some(s))
+    s.attempts = s.attempts - 1
+    .Some(report)
 
-fn shrunk(s: *mut Shrinker, kept: bool, chosen: usize) -> EngineStep:
-    s.validating = .None
-    .Shrunk(kept, ShrinkStats { attempts: s.attempts, improvements: s.improvements, confirmations: s.confirmations, strict: s.strict, validations: s.validations, chosen: chosen, save: true })
-
-fn request(s: *mut Shrinker) -> CaseRequest:
+fn guided(s: *mut Shrinker) -> CaseRequest:
     CaseRequest { example: .None, seed: s.seed, size: s.size, replay: s.candidate, mode: 1 }
 
+# The validation of the improvement under validation came to `r`.
+fn validated(p: *mut Prop, s: *mut Shrinker, r: Run) -> EngineStep:
+    p.replays = p.replays + 1
+    if r.outcome == 4 && r.valid && same(r.origin, p.runs[s.chain[0]].origin):
+        return report(p, failure(p, s.chain[s.validating], .Some(s)))
+    s.validating = s.validating - 1
+    if s.validating > 0:
+        return run(p, exact(p.runs[s.chain[s.validating]]), true, .None)
+    report(p, failure(p, s.chain[0], .Some(s)))
+
+# An exact replay of a run's nodes (`std-testing.replay.uses`).
+fn exact(r: Run) -> CaseRequest:
+    let mut request = r.request.unwrap_or(
+        CaseRequest { example: .None, seed: 0, size: 0, replay: [], mode: 0 },
+    )
+    request.replay = r.nodes
+    request.mode = 2
+    request
+
+# Keeps the run that just ended; its number among the kept runs.
+fn keep(p: *mut Prop) -> usize:
+    match p.last:
+        .Some(r) => p.runs.push(r)
+        .None => panic("std.testing.engine: nothing to keep")
+    p.keeping = true
+    p.runs.len() - 1
+
+fn run(p: *mut Prop, request: CaseRequest, fresh: bool, fallback: PropertyReport?) -> EngineStep:
+    keeping := p.keeping
+    p.keeping = false
+    .Run(RunRequest { request: request, fresh: fresh, keep: keeping, fallback: fallback })
+
+fn report(p: *mut Prop, r: PropertyReport) -> EngineStep:
+    let mut out = r
+    out.keep = p.keeping
+    p.keeping = false
+    .Report(out)
+
+# A report with nothing but a verdict, or a message.
+fn verdict(
+    p: *mut Prop,
+    failed: bool,
+    run: usize?,
+    stderr: string,
+    failure: string?,
+) -> PropertyReport:
+    let input: string? = match run:
+        .Some(at) => .Some(p.runs[at].shown.unwrap_or(""))
+        .None => .None
+    PropertyReport {
+        keep: false,
+        failed: failed,
+        run: run,
+        panicked: false,
+        stderr: stderr,
+        input: input,
+        failure: failure,
+        notice: p.notice,
+        regression: .None,
+        shrink: .None,
+    }
+
+# The report of a failing run: its panic, its input or the prefix a
+# trapped generator drew, and, after a shrink session, the regression
+# file's text (`std-testing.prop.regression-format`) and the session's
+# counters: attempts with confirmations, improvements, cache hits (none
+# before stage 3) and fresh replays (`std-testing.prop.counters`).
+fn failure(p: *mut Prop, at: usize, s: (*mut Shrinker)?) -> PropertyReport:
+    r := p.runs[at]
+    let mut texts: List[string] = []
+    let mut w: usize = 0
+    while w + 1 < r.nodes.len():
+        texts.push(node_text(r.nodes[w], r.nodes[w + 1]))
+        w = w + 2
+    input := match r.shown:
+        .Some(text) => text
+        .None => "the generator trapped after drawing [${texts.join(", ")}]"
+    let mut regression: string? = .None
+    let mut counts: string? = .None
+    match s:
+        .Some(s) =>
+            let mut text = "hd-choices 1 ${r.origin.category.unwrap_or("failure")}\n"
+            for t in texts:
+                text = text + t + "\n"
+            regression = .Some(text)
+            counts = .Some(
+                "attempts ${s.attempts}, improvements ${s.improvements}, cache hits 0, validation runs ${p.replays}",
+            )
+        .None => pass
+    PropertyReport {
+        keep: false,
+        failed: true,
+        run: .Some(at),
+        panicked: true,
+        stderr: p.note,
+        input: .Some(input),
+        failure: .None,
+        notice: p.notice,
+        regression: regression,
+        shrink: counts,
+    }
+
+# One node as a regression file writes it: `i <integer>` or `f 0x<bits>`.
+fn node_text(tag: i64, bits: i64) -> string:
+    if tag == 1:
+        return "i ${u64(bits)}"
+    if tag == 257:
+        return "i $bits"
+    "f 0x${u64(bits):016x}"
+
+# A regression file's nodes (`std-testing.prop.regression-format`), or
+# `.None` for a file in another format, which is ignored with its notice
+# (`std-testing.prop.regression-unsupported`).
+fn saved_nodes(text: string) -> List[i64]?:
+    let mut lines: List[string] = []
+    for line in text.lines():
+        trimmed := line.strip_prefix("\u{feff}").unwrap_or(line).trim()
+        if trimmed.len() > 0:
+            lines.push(trimmed)
+    if lines.len() == 0 || !(lines[0] == "hd-choices 1" || lines[0].starts_with("hd-choices 1 ")):
+        return .None
+    let mut nodes: List[i64] = []
+    for at in 1..lines.len():
+        line := lines[at]
+        parsed := match line.split_once(" "):
+            .Some(pair) =>
+                if pair._0 == "i" && pair._1.starts_with("-"):
+                    pair._1.parse::[i64]().ok().map(fn(v: i64) -> (i64, i64): (257, v))
+                else if pair._0 == "i":
+                    pair._1.parse::[u64]().ok().map(fn(v: u64) -> (i64, i64): (1, i64(v)))
+                else if pair._0 == "f" && pair._1.starts_with("0x"):
+                    u64::parse_radix(pair._1.strip_prefix("0x").unwrap_or(""), 16)
+                        .ok()
+                        .map(fn(v: u64) -> (i64, i64): (2, i64(v)))
+                else:
+                    .None
+            .None => .None
+        match parsed:
+            .Some(node) =>
+                nodes.push(node._0)
+                nodes.push(node._1)
+            .None => panic("invalid regression node `$line`")
+    .Some(nodes)
+
+fn unsupported() -> string:
+    "Ignoring a regression entry from an unsupported format. The property will run with normal generation."
+
 # One step of the engine, the root `hd test` calls. Its cost is O(1) plus
-# the copy of the case it answers.
+# the run it reads and the case it answers.
 fn step() -> void $ TestEngine:
     host := $.use(TestEngine)
     host.answer(advance(host.input()))
@@ -341,272 +619,472 @@ fn step() -> void $ TestEngine:
 fn advance(input: EngineInput) -> EngineStep:
     match input:
         .Start(spec) =>
-            let p: *mut Plan = box(Plan {
-                cases: spec.cases,
-                shrink: spec.shrink,
-                examples: spec.examples,
-                example: 0,
-                seed: spec.seed,
-                size: 0,
-                passed: 0,
-                discarded: 0,
-                saved: spec.saved,
-                expect_panic: spec.expect_panic,
-            })
-            plan = .Some(p)
+            let saved: List[i64]?? = match spec.saved:
+                .Some(text) => .Some(saved_nodes(text))
+                .None => .None
+            let p: *mut Prop = box(
+                Prop {
+                    cases: spec.cases,
+                    shrink: spec.shrink,
+                    examples: spec.examples,
+                    example: 0,
+                    seed: spec.seed,
+                    size: 0,
+                    passed: 0,
+                    discarded: 0,
+                    saved: saved.unwrap_or(.None),
+                    notice: if saved == .Some(.None): .Some(unsupported()) else: .None,
+                    expect_panic: spec.expect_panic,
+                    classes: spec.classes,
+                    strict: spec.strict,
+                    stage: 0,
+                    last: .None,
+                    runs: [],
+                    keeping: false,
+                    found: 0,
+                    replayed: 0,
+                    note: "",
+                    replays: 0,
+                }
+            )
+            prop = .Some(p)
             next(p)
-        .Shrink(target) =>
-            p := match plan:
-                .Some(p) => p
-                .None => panic("std.testing.engine: a shrink before its property started")
-            # A failure of the expected category passes, unshrunk and
-            # unsaved (`std-testing.prop.expect-panic`).
-            if p.expect_panic.is_some() && p.expect_panic == target.category:
-                return .Shrunk(false, ShrinkStats { attempts: 0, improvements: 0, confirmations: 0, strict: target.strict, validations: 0, chosen: 0, save: false })
-            budget := p.shrink
-            let s: *mut Shrinker = box(Shrinker {
-                best: target.draws,
-                size: target.size,
-                seed: target.seed,
-                left: budget,
-                attempts: 0,
-                improvements: 0,
-                confirmations: 0,
-                strict: target.strict,
-                confirming: false,
-                validating: .None,
-                validations: 0,
-                stage: 0,
-                width: 0,
-                index: 0,
-                low: 0,
-                middle: 0,
-                last: false,
-                round: false,
-                candidate: [],
-            })
-            shrinker = .Some(s)
-            attempt(s, .Some(false))
-        .Attempt(outcome) =>
-            s := match shrinker:
-                .Some(s) => s
-                .None => panic("std.testing.engine: an attempt outcome outside a shrink")
-            match s.validating:
-                .Some(index) => validated(s, index, outcome)
-                .None => attempt(s, judge(s, outcome))
-        .Outcome(outcome) =>
-            p := match plan:
-                .Some(p) => p
-                .None => panic("std.testing.engine: an outcome before its property started")
-            after(p, outcome)
+        .Ran(record) =>
+            p := current()
+            ran(p, read(p, record))
         .Batched(result) =>
-            p := match plan:
-                .Some(p) => p
-                .None => panic("std.testing.engine: a batch before its property started")
+            p := current()
             # Each case of the batch took a seed; each that passed, a size.
             p.passed = p.passed + result.passed
             p.size = p.size + i32(result.passed)
             p.seed = p.seed + i64(result.passed)
             match result.stopped:
-                .Some(outcome) =>
+                .Some(record) =>
                     p.seed = p.seed + 1
-                    after(p, outcome)
+                    ran(p, read(p, record))
                 .None => next(p)
 
-# The plan after a case that ran alone, or stopped a batch.
-fn after(p: *mut Plan, outcome: CaseOutcome) -> EngineStep:
-    match outcome:
-        .Discarded => discard(p)
-        .DrawLimitExceeded => discard(p)
-        _ => next(p)
+fn current() -> *mut Prop:
+    match prop:
+        .Some(p) => p
+        .None => panic("std.testing.engine: a run before its property started")
+
+fn ran(p: *mut Prop, r: Run) -> EngineStep:
+    p.last = .Some(r)
+    if p.stage == 0:
+        if r.outcome == 5:
+            return report(p, verdict(p, false, .None, "", .None))
+        if r.outcome == 4:
+            return found(p, r)
+        if r.outcome == 1 || r.outcome == 2:
+            return discard(p)
+        return next(p)
+    if p.stage == 1 || p.stage == 2:
+        return reproduced(p, r)
+    s := match shrinker:
+        .Some(s) => s
+        .None => panic("std.testing.engine: an attempt outside a shrink")
+    if p.stage == 3:
+        return attempt(p, s, judge(p, s, r))
+    validated(p, s, r)
 
 # A discarded case, or one that drew past the limit, counts against the
 # property's discard limit (`std-testing.prop.discard-limit`).
-fn discard(p: *mut Plan) -> EngineStep:
+fn discard(p: *mut Prop) -> EngineStep:
     p.discarded = p.discarded + 1
     if p.discarded > 10 * u64(p.cases):
-        return .DiscardLimit(p.discarded, p.cases)
+        count := p.discarded
+        limit := "more than 10 times its ${p.cases} cases"
+        message := "the property discarded $count cases, $limit\n"
+        return report(p, verdict(p, true, .None, message, .None))
     next(p)
 
 # The next case of the plan, or its end. The generated cases go out as one
 # batch, so a passing case costs no crossing of its own: the host runs them
 # from consecutive seeds and sizes until one does not pass.
-fn next(p: *mut Plan) -> EngineStep:
+fn next(p: *mut Prop) -> EngineStep:
     seed := p.seed
     if p.example < p.examples:
         p.seed = seed + 1
         p.example = p.example + 1
-        return .Run(CaseRequest { example: .Some(p.example - 1), seed: seed, size: 0, replay: [], mode: 0 })
+        return run(
+            p,
+            CaseRequest { example: .Some(p.example - 1), seed: seed, size: 0, replay: [], mode: 0 },
+            false,
+            .None,
+        )
     match p.saved:
         .Some(nodes) =>
             p.seed = seed + 1
             p.saved = .None
-            return .Run(CaseRequest { example: .None, seed: seed, size: p.size, replay: nodes, mode: 2 })
+            return run(
+                p,
+                CaseRequest { example: .None, seed: seed, size: p.size, replay: nodes, mode: 2 },
+                false,
+                .None,
+            )
         .None => pass
     if p.passed < p.cases:
-        return .Batch(CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 }, p.cases - p.passed)
-    .Done
+        return .Batch(
+            CaseRequest { example: .None, seed: seed, size: p.size, replay: [], mode: 0 },
+            p.cases - p.passed,
+        )
+    report(p, verdict(p, false, .None, "", .None))
+
+# A failure found (`std-testing.prop.reproduce`). One found in a shared
+# instance replays exactly in a fresh one first.
+fn found(p: *mut Prop, r: Run) -> EngineStep:
+    p.found = keep(p)
+    if r.reused && r.request.is_some():
+        p.stage = 1
+        return run(p, exact(r), true, .None)
+    begin(p, p.found)
+
+# A fresh replay of the failure found. One that does not fail validly says
+# the failure depends on earlier cases' state; one that fails elsewhere
+# gets a second fresh replay, which decides between that state and
+# nondeterminism. The target is never retargeted silently.
+fn reproduced(p: *mut Prop, r: Run) -> EngineStep:
+    p.replays = p.replays + 1
+    f := p.runs[p.found]
+    seed := match f.request:
+        .Some(q) => q.seed
+        .None => 0
+    input := "input ${f.shown.unwrap_or("")} (seed $seed)"
+    if p.stage == 1:
+        if r.outcome != 4 || !r.valid:
+            ended := if r.outcome == 0:
+                "passed"
+            else if r.outcome == 4 || r.outcome == 3:
+                "drew other nodes"
+            else:
+                "was discarded"
+            text := "$input failed only after earlier cases ran in the same instance and $ended when replayed in a fresh instance; the property depends on state left by earlier cases"
+            return report(p, verdict(p, true, .Some(p.found), "", .Some(text)))
+        if same(r.origin, f.origin):
+            return begin(p, keep(p))
+        p.replayed = keep(p)
+        p.stage = 2
+        return run(p, exact(f), true, .None)
+    first := p.runs[p.replayed]
+    if r.outcome != 4 || !same(r.origin, first.origin):
+        text := "$input failed elsewhere when replayed in a fresh instance, and replayed again it did not fail there; the property is nondeterministic"
+        return report(p, verdict(p, true, .Some(p.found), "", .Some(text)))
+    p.note = "first found at `${f.panic}` (state-dependent); shrinking `${first.panic}`\n"
+    begin(p, p.replayed)
+
+# Shrinks the kept run `at`, unless it ran an example, its heap could not
+# be read, or it failed with the category the property expects, which
+# passes unshrunk and unsaved (`std-testing.prop.expect-panic`). State
+# dependence found in reproduction, or `--shrink-fresh`, makes every
+# attempt fresh.
+fn begin(p: *mut Prop, at: usize) -> EngineStep:
+    t := p.runs[at]
+    expected := p.expect_panic.is_some() && p.expect_panic == t.origin.category
+    request := match t.request:
+        .Some(q) => q
+        .None => return report(p, failure(p, at, .None))
+    if request.example.is_some() || !t.available || expected:
+        return report(p, failure(p, at, .None))
+    let s: *mut Shrinker = box(
+        Shrinker {
+            best: t.draws,
+            size: request.size,
+            seed: request.seed,
+            left: p.shrink,
+            attempts: 0,
+            improvements: 0,
+            strict: p.strict || p.note.len() > 0,
+            confirming: false,
+            halted: false,
+            chain: [at],
+            validating: 0,
+            stage: 0,
+            width: 0,
+            index: 0,
+            low: 0,
+            middle: 0,
+            last: false,
+            round: false,
+            candidate: [],
+        },
+    )
+    shrinker = .Some(s)
+    p.stage = 3
+    attempt(p, s, .Some(false))
 
 tests:
     use std.testing.{assert, assert_equal}
+    use std.format.debug
 
-    # The step's answer, in short: what a request runs, or how the plan ended.
+    # A draw buffer: format 1, `status`, and an unsigned integer node per key.
+    fn buffer(status: u64, keys: List[i64]) -> List[u8]:
+        let mut words: List[u64] = []
+        for k in keys:
+            words.push(1)
+            words.push(u64(k))
+            words.push(u64(k))
+        let mut b: List[u8] = []
+        for w32 in [1, status, u64(words.len() * 8), 4096]:
+            for shift in [0, 8, 16, 24]:
+                b.push(u8((w32 >> shift) & 255))
+        for w in words:
+            for shift in [0, 8, 16, 24, 32, 40, 48, 56]:
+                b.push(u8((w >> shift) & 255))
+        b
+
+    fn ask(seed: i64) -> CaseRequest:
+        CaseRequest { example: .None, seed: seed, size: 0, replay: [], mode: 0 }
+
+    # A run of a generated case that drew `keys`: passing, or failing with
+    # `category` at frame `site` (function 1, a user function).
+    fn rec(keys: List[i64], category: string?, site: i64, reused: bool) -> CaseRecord:
+        CaseRecord {
+            request: .Some(ask(7)),
+            buffer: .Some(buffer(0, keys)),
+            failed: category.is_some(),
+            ended: false,
+            category: category,
+            message: .Some("m"),
+            frames: if site >= 0: [(1 << 32) | site] else: [],
+            shown: .Some(debug(keys)),
+            reused: reused,
+        }
+
+    fn passing(keys: List[i64]) -> CaseRecord:
+        rec(keys, .None, -1, true)
+
+    fn failing(keys: List[i64]) -> CaseRecord:
+        rec(keys, .Some("assertion-failed"), 10, false)
+
+    fn spec(cases: usize, shrink: usize) -> PropertySpec:
+        PropertySpec {
+            cases: cases,
+            shrink: shrink,
+            examples: 0,
+            seed: 0,
+            saved: .None,
+            expect_panic: .None,
+            classes: "huuu",
+            strict: false,
+        }
+
+    # The step's answer, in short.
     fn shape(step: EngineStep) -> string:
         match step:
             .Run(r) =>
-                example := match r.example:
+                q := r.request
+                example := match q.example:
                     .Some(at) => "$at"
                     .None => "-"
-                "example $example seed ${r.seed} size ${r.size} mode ${r.mode} replay ${r.replay.len()}"
+                fresh := if r.fresh: " fresh" else: ""
+                keep := if r.keep: " keep" else: ""
+                "run $example seed ${q.seed} size ${q.size} mode ${q.mode} replay ${q.replay.len()}$fresh$keep"
             .Batch(r, count) => "batch $count seed ${r.seed} size ${r.size}"
-            .Done => "done"
-            .DiscardLimit(discarded, cases) => "discarded $discarded of $cases"
-            .Try(a) => "try ${a.request.replay.len()}${(if a.fresh: " fresh" else: "")}"
-            .Shrunk(_, stats) => "shrunk after ${stats.attempts} at ${stats.chosen}"
-            .Validate(index, _) => "validate $index"
+            .Report(r) =>
+                at := match r.run:
+                    .Some(at) => "$at"
+                    .None => "-"
+                if !r.failed:
+                    "pass"
+                else:
+                    "report $at ${r.input.unwrap_or("")}${r.failure.unwrap_or("")}${r.stderr}"
 
-    fn outcome(o: CaseOutcome) -> string:
-        shape(advance(.Outcome(o)))
+    fn after(r: CaseRecord) -> string:
+        shape(advance(.Ran(r)))
+
+    fn batched(passed: usize, stopped: CaseRecord?) -> string:
+        shape(advance(.Batched(BatchResult { passed: passed, stopped: stopped })))
 
     # r-std-testing.runner.engine.steps, r-std-testing.runner.case.seed-step,
     # r-std-testing.runner.case.size-count: the examples, then the saved
     # failure replayed exactly, then generated cases from consecutive seeds.
     it("plans examples, then the saved failure, then generated cases"):
-        spec := PropertySpec { cases: 2, shrink: 10, examples: 1, seed: 20, saved: .Some([1, 8]), expect_panic: .None }
-        assert_equal(shape(advance(.Start(spec))), "example 0 seed 20 size 0 mode 0 replay 0")
-        assert_equal(outcome(.Passed), "example - seed 21 size 0 mode 2 replay 2")
-        assert_equal(outcome(.Passed), "batch 2 seed 22 size 0")
+        let mut s = spec(2, 10)
+        s.examples = 1
+        s.seed = 20
+        s.saved = .Some("hd-choices 1 x\ni 8\n")
+        assert_equal(shape(advance(.Start(s))), "run 0 seed 20 size 0 mode 0 replay 0")
+        assert_equal(after(passing([])), "run - seed 21 size 0 mode 2 replay 2")
+        assert_equal(after(passing([8])), "batch 2 seed 22 size 0")
         # A discarded generated case takes a seed but no size.
-        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))), "batch 2 seed 23 size 0")
-        assert_equal(shape(advance(.Batched(BatchResult { passed: 1, stopped: .Some(.Discarded) }))), "batch 1 seed 25 size 1")
-        assert_equal(shape(advance(.Batched(BatchResult { passed: 1, stopped: .None }))), "done")
+        discarded := CaseRecord {
+            request: .Some(ask(22)),
+            buffer: .Some(buffer(1, [])),
+            failed: false,
+            ended: false,
+            category: .None,
+            message: .None,
+            frames: [],
+            shown: .None,
+            reused: true,
+        }
+        assert_equal(batched(0, .Some(discarded)), "batch 2 seed 23 size 0")
+        assert_equal(batched(1, .Some(discarded)), "batch 1 seed 25 size 1")
+        assert_equal(batched(1, .None), "pass")
 
-    # r-std-testing.prop.discard-limit: past 10 times `cases` discards, and
-    # a draw past the limit counts as one.
-    it("ends a property past its discard limit"):
-        spec := PropertySpec { cases: 1, shrink: 0, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        assert_equal(shape(advance(.Start(spec))), "batch 1 seed 0 size 0")
-        for _ in 0..9:
-            _ := advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))
-        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.DrawLimitExceeded) }))), "batch 1 seed 10 size 0")
-        assert_equal(shape(advance(.Batched(BatchResult { passed: 0, stopped: .Some(.Discarded) }))), "discarded 11 of 1")
+    # r-std-testing.prop.discard-limit, r-std-testing.prop.regression-unsupported.
+    it("ends a property past its discard limit, and ignores a file in another format"):
+        let mut s = spec(1, 0)
+        s.saved = .Some("1\n2\n")
+        assert_equal(shape(advance(.Start(s))), "batch 1 seed 0 size 0")
+        limit := CaseRecord {
+            request: .Some(ask(0)),
+            buffer: .Some(buffer(2, [])),
+            failed: true,
+            ended: false,
+            category: .Some("explicit-panic"),
+            message: .None,
+            frames: [],
+            shown: .None,
+            reused: true,
+        }
+        for _ in 0..10:
+            _ := batched(0, .Some(limit))
+        match advance(.Batched(BatchResult { passed: 0, stopped: .Some(limit) })):
+            .Report(r) =>
+                assert_equal(
+                    r.stderr,
+                    "the property discarded 11 cases, more than 10 times its 1 cases\n",
+                )
+                assert_equal(r.notice, .Some(unsupported()))
+            _ => assert(false, reason="a report")
 
-    # A property with nothing to run ends at its start.
-    it("ends a property with no cases at once"):
-        spec := PropertySpec { cases: 0, shrink: 0, examples: 0, seed: 5, saved: .None, expect_panic: .None }
-        assert_equal(shape(advance(.Start(spec))), "done")
+    # r-std-testing.prop.outcome: a fatal failure outranks a discard, and a
+    # discard outranks an ordinary failure.
+    it("reads outcomes by precedence"):
+        _ := advance(.Start(spec(1, 0)))
+        let p = current()
+        fatal_after_discard := CaseRecord {
+            request: .Some(ask(0)),
+            buffer: .Some(buffer(1, [])),
+            failed: true,
+            ended: false,
+            category: .Some("heap-exhausted"),
+            message: .None,
+            frames: [],
+            shown: .None,
+            reused: false,
+        }
+        assert_equal(read(p, fatal_after_discard).outcome, 4)
+        let mut ordinary = fatal_after_discard
+        ordinary.category = .Some("explicit-panic")
+        assert_equal(read(p, ordinary).outcome, 1)
+        let mut invalid = ordinary
+        invalid.buffer = .Some(buffer(3, [5]))
+        r := read(p, invalid)
+        assert_equal(r.outcome, 3)
+        assert(!r.valid)
+        assert_equal(r.draws, [5])
+        assert_equal(r.nodes, [1, 5])
 
-    # Runs a shrink session of `draws` with `budget` attempts, where a
-    # candidate fails when `fails` says so; the kept keys, and the
-    # candidates tried.
-    fn shrink_with(draws: List[i64], budget: usize, fails: fn(List[i64]) -> bool) -> (List[i64], List[List[i64]]):
-        spec := PropertySpec { cases: 1, shrink: budget, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        _ := advance(.Start(spec))
-        let mut best = draws
-        let mut tried: List[List[i64]] = []
-        let mut step = advance(.Shrink(ShrinkTarget { draws: draws, size: 0, seed: 0, strict: false, category: .None }))
+    # r-std-testing.prop.origin: a std site keeps its caller; a user site
+    # does not; an exhaustion's site is the outermost frame in the case.
+    it("finds a failure's origin"):
+        let mut s = spec(1, 0)
+        s.classes = "hsup"
+        _ := advance(.Start(s))
+        let p = current()
+        let mut r = failing([])
+        r.frames = [(0 << 32) | 1, (1 << 32) | 2, (2 << 32) | 3]
+        o := origin(p, r)
+        assert_equal(o.site, (1 << 32) | 2)
+        assert_equal(o.caller, (2 << 32) | 3)
+        r.frames = [(2 << 32) | 3, (1 << 32) | 2]
+        assert_equal(origin(p, r).caller, -1)
+        r.category = .Some("stack-exhausted")
+        r.frames = [(2 << 32) | 9, (2 << 32) | 4, (3 << 32) | 1]
+        assert_equal(origin(p, r).site, (2 << 32) | 4)
+
+    # r-std-testing.prop.generate-and-shrink, r-std-testing.prop.validate,
+    # r-std-testing.prop.regression-format, r-std-testing.prop.counters.
+    it("shrinks a failure, validates it and reports it with its file"):
+        _ := advance(.Start(spec(1, 100)))
+        # The failure, in a fresh instance: shrinking starts at once.
+        assert_equal(batched(0, .Some(failing([10]))), "run - seed 7 size 0 mode 1 replay 0 keep")
+        let step = advance(.Ran(passing([0])))
+        let tries = 1
         while true:
             match step:
-                .Try(a) =>
-                    tried.push(a.request.replay)
-                    step = advance(.Attempt(if fails(a.request.replay): .Failed(a.request.replay, false) else: .Other))
-                .Shrunk(_, _) => break
-                # Every improvement holds when replayed.
-                .Validate(index, _) => step = advance(.Attempt(.Failed([], false)))
-                _ => panic("out of turn")
-        best = match shrinker:
-            .Some(s) => s.best
-            .None => best
-        (best, tried)
-
-    # r-std-testing.prop.generate-and-shrink: only a failing, strictly
-    # simpler candidate is kept, within the attempt budget.
-    it("keeps failing simpler candidates within its budget"):
-        shrunk := shrink_with([10], 100, fn(c: List[i64]) -> bool: c.len() == 1 && c[0] >= 3)
-        assert_equal(shrunk._0, [3])
-        assert(shrunk._1.len() <= 100)
-        assert_equal(shrunk._1[0], [])
-        bounded := shrink_with([9, 9, 9, 9], 2, fn(c: List[i64]) -> bool: false)
-        assert_equal(bounded._1.len(), 2)
-        assert_equal(bounded._0, [9, 9, 9, 9])
-        none := shrink_with([5], 0, fn(c: List[i64]) -> bool: true)
-        assert_equal(none._1.len(), 0)
-        assert_equal(none._0, [5])
-
-    # A stopped attempt, a timeout or one that never ran, ends the session.
-    it("stops at a stopped attempt"):
-        spec := PropertySpec { cases: 1, shrink: 50, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        _ := advance(.Start(spec))
-        first := advance(.Shrink(ShrinkTarget { draws: [4, 4], size: 0, seed: 0, strict: false, category: .None }))
-        assert_equal(shape(first), "try 0")
-        assert_equal(shape(advance(.Attempt(.Stopped))), "shrunk after 1 at 0")
+                .Run(r) =>
+                    q := r.request
+                    if q.mode == 2:
+                        step = advance(.Ran(failing([3])))
+                    else:
+                        tries = tries + 1
+                        k := if q.replay.len() > 0: q.replay[0] else: 0
+                        step = advance(
+                            .Ran(if q.replay.len() == 1 && k >= 3: failing([k]) else: passing([k]))
+                        )
+                .Report(r) =>
+                    assert_equal(r.input, .Some("[3]"))
+                    assert_equal(r.regression, .Some("hd-choices 1 assertion-failed\ni 3\n"))
+                    assert(r.shrink.unwrap_or("").starts_with("attempts $tries, "))
+                    break
+                _ => assert(false, reason="out of turn")
 
     # Q11, r-std-testing.prop.shrink-fresh: an improvement from a reused
     # instance reruns fresh before it is kept; one that passes fresh makes
     # the rest of the session strict.
     it("confirms a reused improvement fresh, and goes strict when it does not hold"):
-        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        _ := advance(.Start(spec))
-        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false, category: .None }))), "try 0")
-        # The empty candidate fails in a reused instance: a confirmation.
-        assert_equal(shape(advance(.Attempt(.Failed([], true)))), "try 0 fresh")
-        # It passes fresh: not kept, and every later attempt is fresh.
-        assert_equal(shape(advance(.Attempt(.Other))), "try 1 fresh")
-        # A confirmed improvement: a fresh failure is kept at once.
-        step := advance(.Attempt(.Failed([3], false)))
-        match step:
-            .Try(a) => assert(a.kept && a.fresh)
-            _ => assert(false, reason="a next attempt")
-
-    it("keeps a reused improvement that holds fresh"):
-        spec := PropertySpec { cases: 1, shrink: 20, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [7], size: 0, seed: 0, strict: false, category: .None }))
-        _ := advance(.Attempt(.Failed([], true)))
-        step := advance(.Attempt(.Failed([], false)))
-        match step:
-            .Validate(index, kept) =>
-                assert(kept)
-                assert_equal(index, 1)
-            _ => assert(false, reason="a validation")
-        match advance(.Attempt(.Failed([], false))):
-            .Shrunk(kept, stats) =>
-                assert(!kept)
-                assert_equal(stats.confirmations, 1)
-                assert_equal(stats.attempts, 2)
-                assert_equal(stats.chosen, 1)
-                assert(!stats.strict)
-            _ => assert(false, reason="the session's end")
+        _ := advance(.Start(spec(1, 20)))
+        assert_equal(batched(0, .Some(failing([7]))), "run - seed 7 size 0 mode 1 replay 0 keep")
+        assert_equal(
+            after(rec([0], .Some("assertion-failed"), 10, true)),
+            "run - seed 7 size 0 mode 1 replay 0 fresh",
+        )
+        assert_equal(after(passing([0])), "run - seed 7 size 0 mode 1 replay 1 fresh")
 
     # r-std-testing.prop.validate: a final improvement that does not fail
-    # again walks back to the last one that does.
-    it("walks back the chain to the last improvement that reproduces"):
-        spec := PropertySpec { cases: 1, shrink: 3, examples: 0, seed: 0, saved: .None, expect_panic: .None }
-        _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [9, 9, 9], size: 0, seed: 0, strict: true, category: .None }))
-        # Three attempts, each a fresh improvement.
-        _ := advance(.Attempt(.Failed([9, 9], false)))
-        _ := advance(.Attempt(.Failed([9], false)))
-        assert_equal(shape(advance(.Attempt(.Failed([], false)))), "validate 3")
-        assert_equal(shape(advance(.Attempt(.Other))), "validate 2")
-        assert_equal(shape(advance(.Attempt(.Failed([9], false)))), "shrunk after 3 at 2")
-        # When none holds, the failure shrinking started from is reported.
-        _ := advance(.Start(spec))
-        _ := advance(.Shrink(ShrinkTarget { draws: [9], size: 0, seed: 0, strict: true, category: .None }))
-        assert_equal(shape(advance(.Attempt(.Failed([], false)))), "validate 1")
-        assert_equal(shape(advance(.Attempt(.Other))), "shrunk after 1 at 0")
+    # again walks back to the failure shrinking started from.
+    it("walks back when validation misses"):
+        let mut s = spec(1, 1)
+        s.strict = true
+        _ := advance(.Start(s))
+        _ := batched(0, .Some(failing([7])))
+        assert_equal(after(failing([])), "run - seed 7 size 0 mode 2 replay 0 fresh keep")
+        assert_equal(after(passing([])), "report 0 [7]")
+
+    # r-std-testing.prop.reproduce, r-std-testing.prop.state-dependent-failure.
+    it("reproduces a failure from a shared instance fresh"):
+        _ := advance(.Start(spec(3, 0)))
+        assert_equal(
+            batched(1, .Some(rec([4], .Some("assertion-failed"), 10, true))),
+            "run - seed 7 size 0 mode 2 replay 2 fresh keep",
+        )
+        assert(after(passing([4])).ends_with("the property depends on state left by earlier cases"))
+        # Elsewhere twice: shrink the replay, noting where it was found.
+        _ := advance(.Start(spec(3, 0)))
+        _ := batched(1, .Some(rec([4], .Some("assertion-failed"), 10, true)))
+        assert_equal(
+            after(rec([4], .Some("assertion-failed"), 20, false)),
+            "run - seed 7 size 0 mode 2 replay 2 fresh keep",
+        )
+        assert(
+            after(rec([4], .Some("assertion-failed"), 20, false))
+                .ends_with("(state-dependent); shrinking `assertion-failed: m`\n"),
+        )
+        # Elsewhere, then nowhere: nondeterministic.
+        _ := advance(.Start(spec(3, 0)))
+        _ := batched(1, .Some(rec([4], .Some("assertion-failed"), 10, true)))
+        _ := after(rec([4], .Some("assertion-failed"), 20, false))
+        assert(after(passing([4])).ends_with("the property is nondeterministic"))
 
     # r-std-testing.prop.expect-panic: a failure of the expected category
     # passes, unshrunk and unsaved.
     it("leaves an expected panic unshrunk and unsaved"):
-        spec := PropertySpec { cases: 1, shrink: 9, examples: 0, seed: 0, saved: .None, expect_panic: .Some("explicit-panic") }
-        _ := advance(.Start(spec))
-        match advance(.Shrink(ShrinkTarget { draws: [3], size: 0, seed: 0, strict: false, category: .Some("explicit-panic") })):
-            .Shrunk(_, stats) =>
-                assert(!stats.save)
-                assert_equal(stats.attempts, 0)
+        let mut s = spec(1, 9)
+        s.expect_panic = .Some("assertion-failed")
+        _ := advance(.Start(s))
+        match advance(.Batched(BatchResult { passed: 0, stopped: .Some(failing([3])) })):
+            .Report(r) =>
+                assert(r.keep && r.panicked)
+                assert_equal(r.regression, .None)
             _ => assert(false, reason="no attempt")
-        # Another category shrinks.
-        _ := advance(.Start(spec))
-        assert_equal(shape(advance(.Shrink(ShrinkTarget { draws: [3], size: 0, seed: 0, strict: false, category: .Some("assertion-failed") }))), "try 0")
 
+    # r-std-testing.prop.shrink-timeout: an attempt past its time limit
+    # ends the session.
+    it("stops at an attempt past its time limit"):
+        _ := advance(.Start(spec(1, 50)))
+        _ := batched(0, .Some(failing([4, 4])))
+        assert_equal(after(rec([], .Some("time-limit"), 10, false)), "report 0 [4, 4]")
