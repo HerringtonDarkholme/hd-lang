@@ -64,7 +64,7 @@ fn greeting(input: string) -> string:
 >   %3 = Intrinsic Empty [] : ()
 >   %4 = Read move [$27] : string
 >   %5 = Intrinsic Empty [] : ()
->   %6 = Call std/text/searcher[] (%4) : Searcher
+>   %6 = Call std/text/split_searcher[] (%4) : SplitSearcher
 >   %7 = NewStruct [%2 %6 0:usize 0:bool] : Split
 >   %8 = Break L11 %7 : never
 >   %9 = Block - : Split

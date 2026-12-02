@@ -458,7 +458,7 @@ impl string:
     ## Splits the string around each occurrence of `separator`, in order.
     ## See [std-text.string.split](../../spec/std/text.md#r-std-text.string.split).
     pub fn split(self, separator: string) -> Split:
-        Split { text: self, finder: searcher(separator), at: 0, finished: false }
+        Split { text: self, finder: split_searcher(separator), at: 0, finished: false }
 
     # Replaces non-overlapping matches from left to right. An empty `old`
     # inserts `replacement` at every scalar boundary.
@@ -851,11 +851,26 @@ struct Searcher:
 # Rust's str::SplitInternal keeps a searcher, byte cursor and finished flag.
 # HD uses its existing Two-Way searcher; its decided empty separator yields
 # scalars only, without Rust's extra leading/trailing empty pieces.
+# Like Rust's CharSearcher, a byte separator carries its value rather than an
+# owned string. Empty/byte cursors therefore have no separator count to drop.
+enum SplitSearcher:
+    Empty
+    Byte(value: u8)
+    Text(finder: Searcher)
+
+fn split_searcher(separator: string) -> SplitSearcher:
+    size := bytes_len(separator)
+    if size == 0:
+        return .Empty
+    if size == 1:
+        return .Byte(bytes_at(separator, 0))
+    .Text(searcher(separator))
+
 ## A lazy cursor over the pieces from `string.split`.
 ## See [std-text.string.split.iterator](../../spec/std/text.md#r-std-text.string.split.iterator).
 pub struct Split:
     text: string
-    finder: Searcher
+    finder: SplitSearcher
     at: usize
     finished: bool
 
@@ -864,7 +879,10 @@ impl Iterator[string] for Split:
         if self.finished:
             return .None
         size := bytes_len(self.text)
-        width := bytes_len(self.finder.needle)
+        width := match self.finder:
+            .Empty => 0
+            .Byte(_) => 1
+            .Text(finder) => bytes_len(finder.needle)
         if width == 0:
             if self.at >= size:
                 self.finished = true
@@ -876,7 +894,13 @@ impl Iterator[string] for Split:
         # cost: construction preprocesses only the separator; next searches
         # the unconsumed suffix. Across a full traversal the existing Two-Way
         # search costs O(text bytes + separator bytes), with fixed cursor state.
-        match search_from(self.finder, self.text, self.at):
+        let found: usize? = match self.finder:
+            .Empty => .None
+            .Byte(value) =>
+                at := bytes_index(self.text, self.at, value)
+                if at < size: .Some(at) else: .None
+            .Text(finder) => search_from(finder, self.text, self.at)
+        match found:
             .Some(found) =>
                 piece := bytes_slice(self.text, self.at, found)
                 self.at = found + width
@@ -894,11 +918,12 @@ impl Iterator[string] for Lines:
     fn next(&mut self) -> string?:
         piece := self.pieces.next()?
         if self.pieces.finished:
-            if piece.is_empty(): .None else: .Some(piece)
-        else if piece.ends_with("\u{d}"):
-            .Some(bytes_slice(piece, 0, bytes_len(piece) - 1))
-        else:
-            .Some(piece)
+            if piece.is_empty():
+                return .None
+            return .Some(piece)
+        if piece.ends_with("\u{d}"):
+            return .Some(bytes_slice(piece, 0, bytes_len(piece) - 1))
+        .Some(piece)
 
 ## A lazy cursor over the Unicode whitespace-separated words of a string.
 ## See [std-text.split-whitespace.iterator](../../spec/std/text.md#r-std-text.split-whitespace.iterator).

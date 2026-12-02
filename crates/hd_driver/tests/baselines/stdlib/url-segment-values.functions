@@ -41,6 +41,7 @@ std/text/impl string.len#0
 std/rt.scan/utf8_vector_start#4
 std/url/impl Url.path_segments#0
 std/url/impl Url.parse#6
+std/text/split_searcher#0
 std/rt.checked/audit#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
@@ -153,6 +154,7 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/retain_value#0 [std.url.Url]
 std/rt.alloc/release_value#0 [std.url.Url]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -257,6 +259,7 @@ std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [List[(string, stri
 std/url/impl Url.path_segments#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
 std/url/impl Url.parse#6
+std/text/split_searcher#0
 std/rt.checked/audit#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/rt.checked/skipped_test#0
@@ -355,6 +358,7 @@ std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.url.Url]
 std/rt.alloc/retain_value#0 [std.url.Url]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0

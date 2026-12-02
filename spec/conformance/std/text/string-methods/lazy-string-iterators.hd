@@ -1,7 +1,12 @@
 # test: string split iterators advance lazily and stay exhausted
 # Covers std-text.split-iterators.lazy and std-text.split-iterators.exhaustion.
 
-use std.text.{Split, Lines, SplitWhitespace}
+use std.text.{Split, Lines, SplitWhitespace, StringBuilder}
+
+fn owned_separator(text: string, separator: string) -> Split:
+    bytes := StringBuilder::new()
+    bytes.push(separator)
+    text.split(bytes.build())
 
 tests:
     # Covers std-text.string.split.iterator and std-text.string.split.absent-piece.
@@ -67,3 +72,20 @@ tests:
             )
             assert_equal(("first\n" + "rest\n".repeat(width)).lines().take(1).count(), 1)
             assert_equal(("first " + "rest ".repeat(width)).split_whitespace().take(1).count(), 1)
+
+    it("separator variants and copies outlive their construction scope"):
+        assert_equal("a\u{0}b\u{0}".split("\u{0}").collect::[List[string]](), ["a", "b", ""])
+        assert_equal("a\u{7f}b".split("\u{7f}").collect::[List[string]](), ["a", "b"])
+        assert_equal(owned_separator("α😀", "").collect::[List[string]](), ["α", "😀"])
+        let mut byte = owned_separator("a|b", "|")
+        let mut byte_copy = byte
+        assert_equal(byte.next(), .Some("a"))
+        assert_equal(byte_copy.next(), .Some("a"))
+        assert_equal(byte.collect::[List[string]](), ["b"])
+        assert_equal(byte_copy.collect::[List[string]](), ["b"])
+        let mut text = owned_separator("a::β::", "::")
+        let mut text_copy = text
+        assert_equal(text.next(), .Some("a"))
+        assert_equal(text_copy.next(), .Some("a"))
+        assert_equal(text.collect::[List[string]](), ["β", ""])
+        assert_equal(text_copy.collect::[List[string]](), ["β", ""])

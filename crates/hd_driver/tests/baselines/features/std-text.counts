@@ -24,6 +24,6 @@ fn fields(line: string) -> usize:
     for f in line.split(","):
 > app/main/fields
 >   release string? (last use)
->   release std.text.Split [text.0, finder.needle.0] (last use)
+>   release std.text.Split [finder.1, text.0] (last use)
         n += f.len()
     n

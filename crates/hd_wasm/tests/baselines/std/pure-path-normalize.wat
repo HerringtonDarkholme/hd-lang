@@ -19,9 +19,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "searcher" (func $searcher (param i32 i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i32 i32 i64 i32 i32)))
+  (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -434,7 +434,7 @@
       end
     end
   )
-  (func $std/path_posix_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t11 i32)
+  (func $std/path_posix_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -469,54 +469,58 @@
     local.get $t2
     i32.const 105 ;; &"/"
     i32.const 1
-    call $searcher
-    local.set $t5
+    call $split_searcher
     local.set $t1
     local.set $t2
+    local.set $t5
     local.set $t6
     local.set $t7
     local.set $t8
     local.set $t9
     local.set $t10
+    local.set $t11
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $t11
+    local.tee $t12
+    local.get $t11
+    i32.store $heap offset=32
+    local.get $t12
     local.get $t10
-    i32.store $heap
-    local.get $t11
+    i32.store $heap offset=36
+    local.get $t12
     local.get $t9
-    i32.store $heap offset=4
-    local.get $t11
+    i32.store8 $heap
+    local.get $t12
     local.get $t8
-    i32.store $heap offset=8
-    local.get $t11
+    i32.store $heap
+    local.get $t12
     local.get $t7
-    i32.store $heap offset=12
-    local.get $t11
+    i32.store $heap offset=4
+    local.get $t12
     local.get $t6
-    i32.store $heap offset=24
-    local.get $t11
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t11
-    local.get $t1
-    i32.store8 $heap offset=32
-    local.get $t11
+    i64.store $heap offset=8
+    local.get $t12
     local.get $t5
-    i64.store $heap offset=16
-    local.get $t11
+    i32.store $heap offset=16
+    local.get $t12
+    local.get $t2
+    i32.store $heap offset=20
+    local.get $t12
+    local.get $t1
+    i32.store8 $heap offset=24
+    local.get $t12
     i32.const 0
     i32.store $heap offset=40
-    local.get $t11
+    local.get $t12
     i32.const 0
     i32.store8 $heap offset=44
     block
       loop
-        local.get $t11
+        local.get $t12
         call $"impl Iterator[string] for Split.next"
         local.set $t1
         local.set $t2
@@ -560,7 +564,7 @@
             if
               local.get $t4
               call $"impl[T] List[T].last[string]"
-              local.set $t6
+              local.set $t5
               local.set $t7
               block
                 block
@@ -572,7 +576,7 @@
                     unreachable
                   end
                   local.get $t7
-                  local.get $t6
+                  local.get $t5
                   i32.const 294 ;; &".."
                   i32.const 2
                   call $rt:str_eq
@@ -623,22 +627,22 @@
             i32.store $heap
             local.get $t4
             i32.load $heap
-            local.tee $t6
+            local.tee $t5
             i32.load $heap offset=4
             local.tee $t7
-            local.get $t6
+            local.get $t5
             i32.load $heap
             i32.eq
             if
-              local.get $t6
+              local.get $t5
               i32.const 2
               call_indirect $table0 (param i32) (result i32)
-              local.set $t6
+              local.set $t5
               local.get $t4
-              local.get $t6
+              local.get $t5
               i32.store $heap
             end
-            local.get $t6
+            local.get $t5
             local.get $t7
             i32.const 8
             i32.mul
@@ -649,7 +653,7 @@
             local.get $t8
             local.get $t1
             i32.store $heap offset=20
-            local.get $t6
+            local.get $t5
             local.get $t7
             i32.const 1
             i32.add
@@ -661,27 +665,29 @@
         br 0
       end
     end
-    local.get $t11
+    local.get $t12
     if
-      local.get $t11
+      local.get $t12
+      i32.load $heap offset=32
+      local.get $t12
+      i32.load $heap offset=36
+      local.get $t12
+      i32.load8_u $heap
+      local.get $t12
       i32.load $heap
-      local.get $t11
+      local.get $t12
       i32.load $heap offset=4
-      local.get $t11
-      i32.load $heap offset=8
-      local.get $t11
-      i32.load $heap offset=12
-      local.get $t11
-      i32.load $heap offset=24
-      local.get $t11
-      i32.load $heap offset=28
-      local.get $t11
-      i32.load8_u $heap offset=32
-      local.get $t11
-      i64.load $heap offset=16
-      local.get $t11
+      local.get $t12
+      i64.load $heap offset=8
+      local.get $t12
+      i32.load $heap offset=16
+      local.get $t12
+      i32.load $heap offset=20
+      local.get $t12
+      i32.load8_u $heap offset=24
+      local.get $t12
       i32.load $heap offset=40
-      local.get $t11
+      local.get $t12
       i32.load8_u $heap offset=44
       call $"release_value[std.text.Split]"
     end
@@ -716,10 +722,10 @@
       local.tee $t3
       call $rt:str
       local.tee $t4
-      local.tee $t6
+      local.tee $t5
       i32.const 47
       i32.store8 $heap
-      local.get $t6
+      local.get $t5
       i32.const 1
       i32.add
       local.get $t2
@@ -783,9 +789,9 @@
   (import "fixture" "retain" (func $retain (param i32)))
   (import "fixture" "rt:list_unique" (func $rt:list_unique (param i32) (result i32)))
   (import "fixture" "impl string.starts_with" (func $"impl string.starts_with" (param i32 i32 i32 i32) (result i32)))
-  (import "fixture" "searcher" (func $searcher (param i32 i32) (result i32 i32 i32 i32 i32 i64)))
+  (import "fixture" "split_searcher" (func $split_searcher (param i32 i32) (result i32 i32 i32 i64 i32 i32 i32)))
   (import "fixture" "impl Iterator[string] for Split.next" (func $"impl Iterator[string] for Split.next" (param i32) (result i32 i32)))
-  (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i32 i32 i64 i32 i32)))
+  (import "fixture" "release_value[std.text.Split]" (func $"release_value[std.text.Split]" (param i32 i32 i32 i32 i32 i64 i32 i32 i32 i32 i32)))
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
@@ -1228,7 +1234,7 @@
       end
     end
   )
-  (func $std/path_posix_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i32) (local $t5 i64) (local $t11 i32)
+  (func $std/path_posix_internal/normalize (param $t1 i32) (param $t2 i32) (result i32 i32) (local $t3 i32) (local $t4 i32) (local $t0 i32) (local $t11 i32) (local $t10 i32) (local $t9 i32) (local $t8 i32) (local $t7 i32) (local $t6 i64) (local $t5 i32) (local $t12 i32)
     ;; (no span)
     global.get $stack
     global.get $stack_limit
@@ -1263,54 +1269,58 @@
     local.get $t2
     i32.const 105 ;; &"/"
     i32.const 1
-    call $searcher
-    local.set $t5
+    call $split_searcher
     local.set $t1
     local.set $t2
+    local.set $t5
     local.set $t6
     local.set $t7
     local.set $t8
     local.set $t9
     local.set $t10
+    local.set $t11
     local.get $t0
     i64.const 0
     i64.store $heap offset=16
     local.get $t0
     i32.const 24
     i32.add
-    local.tee $t11
+    local.tee $t12
+    local.get $t11
+    i32.store $heap offset=32
+    local.get $t12
     local.get $t10
-    i32.store $heap
-    local.get $t11
+    i32.store $heap offset=36
+    local.get $t12
     local.get $t9
-    i32.store $heap offset=4
-    local.get $t11
+    i32.store8 $heap
+    local.get $t12
     local.get $t8
-    i32.store $heap offset=8
-    local.get $t11
+    i32.store $heap
+    local.get $t12
     local.get $t7
-    i32.store $heap offset=12
-    local.get $t11
+    i32.store $heap offset=4
+    local.get $t12
     local.get $t6
-    i32.store $heap offset=24
-    local.get $t11
-    local.get $t2
-    i32.store $heap offset=28
-    local.get $t11
-    local.get $t1
-    i32.store8 $heap offset=32
-    local.get $t11
+    i64.store $heap offset=8
+    local.get $t12
     local.get $t5
-    i64.store $heap offset=16
-    local.get $t11
+    i32.store $heap offset=16
+    local.get $t12
+    local.get $t2
+    i32.store $heap offset=20
+    local.get $t12
+    local.get $t1
+    i32.store8 $heap offset=24
+    local.get $t12
     i32.const 0
     i32.store $heap offset=40
-    local.get $t11
+    local.get $t12
     i32.const 0
     i32.store8 $heap offset=44
     block
       loop
-        local.get $t11
+        local.get $t12
         call $"impl Iterator[string] for Split.next"
         local.set $t1
         local.set $t2
@@ -1354,7 +1364,7 @@
             if
               local.get $t4
               call $"impl[T] List[T].last[string]"
-              local.set $t6
+              local.set $t5
               local.set $t7
               block
                 block
@@ -1366,7 +1376,7 @@
                     unreachable
                   end
                   local.get $t7
-                  local.get $t6
+                  local.get $t5
                   i32.const 294 ;; &".."
                   i32.const 2
                   call $rt:str_eq
@@ -1417,22 +1427,22 @@
             i32.store $heap
             local.get $t4
             i32.load $heap
-            local.tee $t6
+            local.tee $t5
             i32.load $heap offset=4
             local.tee $t7
-            local.get $t6
+            local.get $t5
             i32.load $heap
             i32.eq
             if
-              local.get $t6
+              local.get $t5
               i32.const 2
               call_indirect $table0 (param i32) (result i32)
-              local.set $t6
+              local.set $t5
               local.get $t4
-              local.get $t6
+              local.get $t5
               i32.store $heap
             end
-            local.get $t6
+            local.get $t5
             local.get $t7
             i32.const 8
             i32.mul
@@ -1443,7 +1453,7 @@
             local.get $t8
             local.get $t1
             i32.store $heap offset=20
-            local.get $t6
+            local.get $t5
             local.get $t7
             i32.const 1
             i32.add
@@ -1455,27 +1465,29 @@
         br 0
       end
     end
-    local.get $t11
+    local.get $t12
     if
-      local.get $t11
+      local.get $t12
+      i32.load $heap offset=32
+      local.get $t12
+      i32.load $heap offset=36
+      local.get $t12
+      i32.load8_u $heap
+      local.get $t12
       i32.load $heap
-      local.get $t11
+      local.get $t12
       i32.load $heap offset=4
-      local.get $t11
-      i32.load $heap offset=8
-      local.get $t11
-      i32.load $heap offset=12
-      local.get $t11
-      i32.load $heap offset=24
-      local.get $t11
-      i32.load $heap offset=28
-      local.get $t11
-      i32.load8_u $heap offset=32
-      local.get $t11
-      i64.load $heap offset=16
-      local.get $t11
+      local.get $t12
+      i64.load $heap offset=8
+      local.get $t12
+      i32.load $heap offset=16
+      local.get $t12
+      i32.load $heap offset=20
+      local.get $t12
+      i32.load8_u $heap offset=24
+      local.get $t12
       i32.load $heap offset=40
-      local.get $t11
+      local.get $t12
       i32.load8_u $heap offset=44
       call $"release_value[std.text.Split]"
     end
@@ -1498,13 +1510,13 @@
         local.get $t4
         i32.const 8
         i32.sub
-        local.tee $t6
+        local.tee $t5
         i32.load $heap
         local.tee $t7
         i32.const 1
         i32.gt_u
         if
-          local.get $t6
+          local.get $t5
           local.get $t7
           i32.const 1
           i32.sub
@@ -1526,10 +1538,10 @@
       local.tee $t3
       call $rt:str
       local.tee $t4
-      local.tee $t6
+      local.tee $t5
       i32.const 47
       i32.store8 $heap
-      local.get $t6
+      local.get $t5
       i32.const 1
       i32.add
       local.get $t2

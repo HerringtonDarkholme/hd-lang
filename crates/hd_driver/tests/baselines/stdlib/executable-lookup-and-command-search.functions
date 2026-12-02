@@ -104,6 +104,7 @@ std/process/ProcessOutput.structure handle 0 2#2
 std/format/impl DebugTuple.named_field#0 [&std.process.ProcessOutput]
 std/format/impl DebugTuple.part#0 [&std.path.Path]
 std/process/ProcessOutput.structure handle 0 2#0
+std/text/split_searcher#0
 std/meta/Walker.data_member#0 [std.core.EqualWalker[std.process.ProcessOutput, &()], std.process.ProcessOutput, string]
 std/process/ProcessOutput.structure handle 0 3#1
 std/process/ProcessOutput.structure handle 0 3#0
@@ -335,6 +336,7 @@ std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.text.Lines]
 std/rt.alloc/release_value#0 [Result[std.process.Child, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.process.Child]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.ProcessError, string]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
@@ -595,6 +597,7 @@ std/process/ProcessOutput.structure handle 0 2#2
 std/format/impl DebugTuple.part#0 [string]
 std/format/impl DebugTuple.named_field#0 [&std.process.ProcessOutput]
 std/process/ProcessOutput.structure handle 0 2#0
+std/text/split_searcher#0
 std/process/ProcessOutput.structure handle 0 3#1
 std/process/ProcessOutput.structure handle 0 3#0
 std/process/derive Eq for ProcessError.eq#0
@@ -795,6 +798,7 @@ std/text/plain_windows#0
 std/rt.alloc/release_value#0 [std.text.Lines]
 std/rt.alloc/release_value#0 [Result[std.process.Child, std.process.ProcessError]]
 std/rt.alloc/release_value#0 [std.process.Child]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 std/rt.alloc/release_value#0 [std.meta.FieldRecord[std.process.ProcessError, string]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]

@@ -46,6 +46,7 @@ std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/rt.scan/utf8_vector_start#4
 std/fs/impl MemoryFs.key#0
+std/text/split_searcher#0
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/path_windows_internal/drive#0
 std/text/impl StringBuilder.push#0
@@ -144,6 +145,7 @@ std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.text.Split]
+std/rt.alloc/release_value#0 [std.text.SplitSearcher]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_copy/1/0

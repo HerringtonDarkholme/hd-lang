@@ -111,7 +111,7 @@ fn fields(line: string) -> usize:
 >   %4 = Intrinsic Empty [] : ()
 >   %5 = Read move [$7] : string
 >   %6 = Intrinsic Empty [] : ()
->   %7 = Call std/text/searcher[] (%5) : Searcher
+>   %7 = Call std/text/split_searcher[] (%5) : SplitSearcher
 >   %8 = NewStruct [%3 %7 0:usize 0:bool] : Split
 >   %9 = Break L2 %8 : never
 >   %10 = Block - : Split
