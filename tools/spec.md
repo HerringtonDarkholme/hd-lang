@@ -14,10 +14,11 @@ implementation APIs, so they serve any implementation.
 | `tools/src/spec_revisions.hd` | lean rewrite inventories and batched historical chapter reads |
 | `tools/src/spec_compare.hd` | indexed example matching and changed-rule text similarity |
 | `tools/src/spec_glossary.hd` | the terms, the Markdown page, and the missing-term report of `glossary` |
-| `spec-prose.ts` | the Markdown block scanner, rule ID markers, and the prefix table |
-| `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../STYLE.md#restyling-a-chapter)) |
+| `tools/src/spec_rules.hd` | Markdown blocks and rule ID markers |
+| `tools/chapter-prefixes.json` | the chapter prefix table |
+| `tools/tasks/rule-inventory.hd` | one chapter's inventory, and the restyle diff ([STYLE.md](../spec/STYLE.md#restyling-a-chapter)) |
 | `tools/tasks/generate-pointer-loan-matrix.hd` | the checked-in pointer-loan runtime matrix (reference kind, path, lifetime, alias action); `bash scripts/hd-tools.sh generate-pointer-loan-matrix` regenerates it; `--check` verifies it |
-| `spec-tools.test.ts` | remaining TS import-boundary and diagnostic-registry tests |
+| `tools/src/spec_style.hd` | style and diagnostic-registry checks, with HD tests |
 
 ## Fixture Phase Audit
 
@@ -72,7 +73,7 @@ the rule text, so the report marks it "heuristic":
 
 ## Auditing Style
 
-`audit` checks the chapters against [STYLE.md](../STYLE.md) and prints a
+`audit` checks the chapters against [STYLE.md](../spec/STYLE.md) and prints a
 summary by chapter. Its findings are warnings; `--strict` makes any warning
 exit 1, and `--list` prints each one.
 
@@ -152,8 +153,8 @@ of the listed kinds is found:
 ## Generating The Glossary
 
 `glossary` collects the defined terms. The hand-written glossaries in
-[spec/README.md](../README.md#glossary) and
-[spec/std/README.md](../std/README.md#glossary) are the primary source. The
+[spec/README.md](../spec/README.md#glossary) and
+[spec/std/README.md](../spec/std/README.md#glossary) are the primary source. The
 chapters add a bold term in prose, a rule, or a table row, and a heading
 whose section opens "A term is a ..." or "The terms are ...". Each term
 carries its chapter, its defining rule ID or section anchor, and a

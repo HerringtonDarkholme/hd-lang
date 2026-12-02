@@ -1,61 +1,81 @@
 # The Standard Library, One File Per Module
 
 Each file lists one module's public items, one per line: full name,
-signature, and a one-line summary. Generated from `hd doc` by
-`scripts/gen-std-api.mjs`; don't edit by hand.
+signature, and a one-line summary. Generated from the current-main SDK's
+`hd doc` output; don't edit by hand.
+
+Regenerate every module reference and this index from the repository root:
+
+```sh
+bash scripts/hd-tools.sh gen-std-api
+bash scripts/hd-tools.sh gen-std-api --check
+```
+
+The task runs on released stage0, but reads documentation with an existing
+current-main SDK: `target/tools/hd`, `target/release/hd`, or `target/debug/hd`.
+Use `--hd PATH` or `HD_DOC` to select another binary, and `HD_DOC_STD` to
+select its std tree. Relative overrides are based at the repository root.
+Its std sources must match `lib/std`; it never builds a compiler. The strict
+`gen-std-api --check` runs in Test / Build after the main SDK is packaged.
+Local `check-spec` skips this check with a notice if no matching SDK exists.
+The dependent Test / Checks job uses `check-spec --skip-std-api` to avoid
+repeating the strict check. Package a local native build with the existing `std-assets native BUILD_JSON DESTINATION`
+task when its adjacent `lib/std` tree is missing.
 
 Open the one module you need, or search them all:
 
 ```sh
-grep -rh 'split' reference/std/          # a name in any module
-grep -h 'pub fn' reference/std/time.txt  # the functions of one module
+rg 'split' .agents/skills/hd-lang/reference/std/
+rg 'pub fn' .agents/skills/hd-lang/reference/std/time.txt
 ```
 
 For what to use for a job, read [std.md](../../std.md) first. For one
 item's full text and examples, run `hd doc std.time.sleep` inside any package.
+The module set is the directory's `*.txt` references; add a module file to
+include another module in subsequent regenerations.
 
 | Module | File | Items | First names |
 | --- | --- | ---: | --- |
-| `std.text` | [text.txt](text.txt) | 60 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
-| `std.num` | [num.txt](num.txt) | 126 | `Num`, `Integer`, `Float`, `ParseNumberError`, `TryFromIntError`, `N`, `i8`, `i16`, ... |
-| `std.convert` | [convert.txt](convert.txt) | 3 | `From`, `TryFrom`, `CharTryFromError` |
+| `std.arena` | [arena.txt](arena.txt) | 4 | `Arena` |
+| `std.cli` | [cli.txt](cli.txt) | 28 | `ArgKind`, `Arg`, `ArgParser`, `Parsed`, `CliError`, `Cli`, `Short`, `short`, ... |
 | `std.cmp` | [cmp.txt](cmp.txt) | 14 | `Ordering`, `PartialOrd`, `Ord`, `min`, `max`, `clamp`, `Reverse`, `Id`, ... |
-| `std.ops` | [ops.txt](ops.txt) | 52 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
-| `std.result` | [result.txt](result.txt) | 15 | `Result` |
-| `std.collections.list` | [collections.list.txt](collections.list.txt) | 60 | `before`, `counts`, `ListDrain`, `list_reserve`, `List` |
-| `std.collections.map` | [collections.map.txt](collections.map.txt) | 15 | `MapKeys`, `MapValues`, `MapDrain`, `Map` |
-| `std.collections.set` | [collections.set.txt](collections.set.txt) | 12 | `Set`, `SetIter`, `Union`, `Intersection` |
 | `std.collections.deque` | [collections.deque.txt](collections.deque.txt) | 13 | `Deque`, `DequeIter` |
 | `std.collections.heap` | [collections.heap.txt](collections.heap.txt) | 8 | `Heap` |
-| `std.iter` | [iter.txt](iter.txt) | 53 | `Iterator`, `ByRef`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, `MapIter`, ... |
-| `std.console` | [console.txt](console.txt) | 20 | `Console`, `ConsoleInput`, `read_line`, `read_all`, `MemoryConsole`, `println`, `print`, `eprintln`, ... |
-| `std.fs` | [fs.txt](fs.txt) | 39 | `FsError`, `EntryKind`, `Entry`, `FsRead`, `FsWrite`, `read_text`, `write_text`, `copy`, ... |
-| `std.path` | [path.txt](path.txt) | 7 | `Path` |
-| `std.cli` | [cli.txt](cli.txt) | 28 | `ArgKind`, `Arg`, `ArgParser`, `Parsed`, `CliError`, `Cli`, `Short`, `short`, ... |
-| `std.host` | [host.txt](host.txt) | 14 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
-| `std.process` | [process.txt](process.txt) | 59 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `which`, `status`, ... |
-| `std.time` | [time.txt](time.txt) | 36 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
-| `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
-| `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
-| `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
-| `std.regex` | [regex.txt](regex.txt) | 22 | `Regex`, `Match`, `Captures`, `RegexError` |
-| `std.encoding.json` | [encoding.json.txt](encoding.json.txt) | 35 | `Json`, `JsonObject`, `JsonObjectIter`, `Number`, `JsonError`, `parse`, `to_json`, `from_json`, ... |
-| `std.encoding.base64` | [encoding.base64.txt](encoding.base64.txt) | 3 | `Base64` |
-| `std.encoding.hex` | [encoding.hex.txt](encoding.hex.txt) | 2 | `hex_encode`, `hex_decode` |
-| `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |
-| `std.task` | [task.txt](task.txt) | 32 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
-| `std.sync` | [sync.txt](sync.txt) | 55 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic`, ... |
-| `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
-| `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `FormError`, `Headers`, ... |
-| `std.url` | [url.txt](url.txt) | 8 | `Url`, `UrlError` |
-| `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
+| `std.collections.list` | [collections.list.txt](collections.list.txt) | 61 | `before`, `counts`, `ListDrain`, `list_reserve`, `List` |
+| `std.collections.map` | [collections.map.txt](collections.map.txt) | 16 | `MapKeys`, `MapValues`, `MapDrain`, `Map` |
+| `std.collections.set` | [collections.set.txt](collections.set.txt) | 12 | `Set`, `SetIter`, `Union`, `Intersection` |
+| `std.console` | [console.txt](console.txt) | 24 | `Console`, `ConsoleInput`, `read_line`, `read_all`, `MemoryConsole`, `println`, `print`, `eprintln`, ... |
+| `std.contract` | [contract.txt](contract.txt) | 4 | `EnsureGuard`, `ensure`, `require` |
+| `std.convert` | [convert.txt](convert.txt) | 3 | `From`, `TryFrom`, `CharTryFromError` |
 | `std.crypto` | [crypto.txt](crypto.txt) | 2 | `Digest` |
-| `std.crypto.sha256` | [crypto.sha256.txt](crypto.sha256.txt) | 6 | `sha256`, `Sha256` |
-| `std.crypto.sha512` | [crypto.sha512.txt](crypto.sha512.txt) | 6 | `sha512`, `Sha512` |
 | `std.crypto.aes` | [crypto.aes.txt](crypto.aes.txt) | 7 | `AesError`, `Aes` |
 | `std.crypto.cipher` | [crypto.cipher.txt](crypto.cipher.txt) | 13 | `Block`, `CipherError`, `Gcm`, `Ctr` |
-| `std.hash` | [hash.txt](hash.txt) | 7 | `Fnv1a`, `hash_of`, `DefaultHasher` |
+| `std.crypto.sha256` | [crypto.sha256.txt](crypto.sha256.txt) | 6 | `sha256`, `Sha256` |
+| `std.crypto.sha512` | [crypto.sha512.txt](crypto.sha512.txt) | 6 | `sha512`, `Sha512` |
+| `std.encoding.base64` | [encoding.base64.txt](encoding.base64.txt) | 3 | `Base64` |
+| `std.encoding.hex` | [encoding.hex.txt](encoding.hex.txt) | 2 | `hex_encode`, `hex_decode` |
+| `std.encoding.json` | [encoding.json.txt](encoding.json.txt) | 39 | `Json`, `JsonObject`, `JsonObjectIter`, `Number`, `JsonError`, `parse`, `to_json`, `from_json`, ... |
+| `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
+| `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
+| `std.fs` | [fs.txt](fs.txt) | 45 | `FsError`, `EntryKind`, `Entry`, `FsRead`, `File`, `open`, `FsWrite`, `FileWriter`, ... |
+| `std.hash` | [hash.txt](hash.txt) | 9 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32` |
+| `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
+| `std.http` | [http.txt](http.txt) | 108 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
+| `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
 | `std.meta` | [meta.txt](meta.txt) | 68 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
-| `std.contract` | [contract.txt](contract.txt) | 4 | `EnsureGuard`, `ensure`, `require` |
-| `std.arena` | [arena.txt](arena.txt) | 4 | `Arena` |
+| `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
+| `std.num` | [num.txt](num.txt) | 138 | `Num`, `Integer`, `Float`, `ParseNumberError`, `TryFromIntError`, `N`, `i8`, `i16`, ... |
+| `std.ops` | [ops.txt](ops.txt) | 58 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
+| `std.path` | [path.txt](path.txt) | 13 | `Dialect`, `Path`, `absolute` |
+| `std.process` | [process.txt](process.txt) | 67 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
+| `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
+| `std.regex` | [regex.txt](regex.txt) | 32 | `escape`, `Regex`, `Match`, `Captures`, `RegexError`, `Replacer`, `Matches`, `CaptureMatches`, ... |
+| `std.result` | [result.txt](result.txt) | 16 | `Result` |
+| `std.sync` | [sync.txt](sync.txt) | 61 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic`, ... |
+| `std.task` | [task.txt](task.txt) | 33 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
 | `std.testing` | [testing.txt](testing.txt) | 28 | `TestRunner`, `PropertyCase`, `PropertyRunner`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
+| `std.text` | [text.txt](text.txt) | 66 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
+| `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
+| `std.time` | [time.txt](time.txt) | 48 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
+| `std.url` | [url.txt](url.txt) | 12 | `UrlError`, `encode_component`, `decode_component`, `Url` |
+| `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |

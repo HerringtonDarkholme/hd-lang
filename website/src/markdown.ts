@@ -3,10 +3,21 @@ import { posix } from "node:path";
 import markdownIt, { type MarkdownIt, type Token } from "markdown-it";
 import footnote from "markdown-it-footnote";
 
-import { isErrorExample, RULE_ID, ruleIdAnchor } from "../../spec/tools/spec-prose.ts";
 import { classify } from "./highlight.ts";
 import { type GrammarIndex, ruleAnchor, ruleTarget, tokenizeEbnf } from "./ebnf.ts";
 import { parsesAsHd } from "./syntax-check.ts";
+
+const RULE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.[a-z][a-z0-9]*(?:-[a-z0-9]+)*)+$/;
+
+/** The HTML id the website gives rule `id`, and the fragment that cites it. */
+function ruleIdAnchor(id: string): string {
+  return `r-${id}`;
+}
+
+/** Whether a code block is an error example: a line ends in `# error` or `# error: CODE`. */
+function isErrorExample(code: string): boolean {
+  return /#\s*error(?::\s*[a-z0-9-]+)?\s*$/m.test(code);
+}
 
 /** A heading found while rendering, used for the page outline and search. */
 export interface Heading {

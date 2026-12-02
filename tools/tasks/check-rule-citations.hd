@@ -1,4 +1,11 @@
-use pkg.doc_files.{DocFile, ToolError, doc_files, repository_root, tracked_files}
+use pkg.doc_files.{
+    DocFile,
+    ToolError,
+    chapter_prefixes_path,
+    doc_files,
+    repository_root,
+    tracked_files,
+}
 use pkg.spec_rules.{corpus_ids, group, pattern, rule_id_pattern}
 use std.cli.{Args, Cli}
 use std.console.eprintln
@@ -66,7 +73,7 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     root := repository_root!()?
     inventory := corpus_ids!(root)?
     ids := inventory.keys().collect::[List[string]]().sorted()
-    metadata := read_text!(root.join("spec/tools/chapter-prefixes.json"))
+    metadata := read_text!(chapter_prefixes_path(root.join("spec")))
         .map_err(fn(error): ToolError.Host("$error"))?
     chapters := decode::[Map[string, string]](metadata)
         .map_err(fn(error): ToolError.Host("$error"))?

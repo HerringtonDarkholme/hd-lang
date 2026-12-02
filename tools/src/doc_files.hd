@@ -5,6 +5,10 @@ use std.process.{Command, Process}
 use std.regex.Regex
 use std.text.r
 
+## Prefix metadata lives with the tools, beside the specification directory.
+pub fn chapter_prefixes_path(specification: Path) -> Path:
+    specification.parent().unwrap_or(Path(".")).join("tools/chapter-prefixes.json")
+
 ## A tracked prose document, with its repository-relative path.
 pub struct DocFile:
     pub file: string
@@ -83,6 +87,7 @@ pub fn doc_files!(root: Path) -> Result[List[DocFile], ToolError] $ Process + Fs
             "docs/*.md",
             "README.md",
             "AGENTS.md",
+            "tools/*.md",
             "crates/README.md",
             "crates/*/DESIGN.md",
             "website/guide/*.md",
