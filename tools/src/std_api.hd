@@ -1,0 +1,160 @@
+use pkg.doc_files.ToolError
+use std.text.StringBuilder
+use std.iter.Iterator
+
+pub struct Entry:
+    pub name: string
+    pub signature: string
+    pub summary: string
+
+struct Section:
+    name: string
+    signature: List[string] = []
+    paragraph: List[string] = []
+    phase: usize = 0
+
+fn heading_name(line: string) -> string?:
+    for prefix in ["## `", "### `"]:
+        if (rest := line.strip_prefix(prefix)).is_some():
+            return rest.unwrap_or("").strip_suffix("`")
+    .None
+
+fn fence_width(line: string) -> usize:
+    if line.is_empty() || (line[0] != 96 && line[0] != 126):
+        return 0
+    let width = 0
+    while width < line.len() && line[width] == line[0]:
+        width += 1
+    if width >= 3: width else: 0
+
+# hd_doc::summary: the first paragraph through its first sentence terminator.
+fn summary(lines: List[string]) -> string:
+    text := lines.join(" ")
+    let offset = 0
+    let mut chars = text.chars().peekable()
+    while (next := chars.next()).is_some():
+        character := next.expect("character")
+        offset += "$character".len()
+        if character == '.' || character == '!' || character == '?':
+            if chars.peek().map(fn(next): next.is_whitespace()).unwrap_or(true):
+                return text.slice(0, offset)
+
+    text
+
+fn finish(section: &Section) -> Result[Entry, ToolError]:
+    if section.phase < 2:
+        return .Err(.Host("${section.name}: hd doc did not provide a complete signature"))
+    .Ok(
+        Entry {
+            name: section.name,
+            signature: section.signature.join(" "),
+            summary: summary(section.paragraph),
+        },
+    )
+
+## Project the compiler's module page into the skill's one-line reference rows.
+pub fn entries(module: string, page: string) -> Result[List[Entry], ToolError]:
+    if !page.starts_with("# Module `$module`\n"):
+        return .Err(.Host("$module: hd doc did not return the requested module page"))
+    lines := page.split("\n")
+    let last = lines.len()
+    while last > 0 && lines[last - 1].trim().is_empty():
+        last -= 1
+    let mut result: List[Entry] = []
+    let mut current = Section { name: "" }
+    let fence = ""
+    # cost: one advancing line scan and one mutable section; no prefix copies.
+    # Match hd_doc's emitted anchor-heading pair, rather than prose headings.
+    for at in 0..lines.len():
+        line := lines[at]
+        if fence.is_empty() && at + 1 == last && line.starts_with("Reference: [$module]("):
+            continue
+        width := fence_width(line)
+        if !fence.is_empty():
+            if (
+                width >= fence.len()
+                && line.starts_with(fence)
+                && line.slice(width, line.len()).trim().is_empty()
+            ):
+                fence = ""
+                if current.phase == 1:
+                    current.phase = 2
+            else if current.phase == 1:
+                current.signature.push(line.trim())
+            continue
+        if width >= 3:
+            fence = line.slice(0, width)
+            if !current.name.is_empty():
+                if current.phase == 0 && line == "```hd":
+                    current.phase = 1
+                else if current.phase >= 2:
+                    current.phase = 4
+            continue
+        if line.starts_with("<a id=\"") && line.ends_with("\"></a>"):
+            title := lines.get(at + 1).and_then(heading_name)
+            if title.is_some():
+                if !current.name.is_empty():
+                    result.push(finish(&current)?)
+                current = Section { name: "$module.${title.unwrap_or("")}" }
+                continue
+        if !current.name.is_empty():
+            if current.phase == 2 && !line.trim().is_empty():
+                current.paragraph.push(line.trim())
+                current.phase = 3
+            else if current.phase == 3:
+                if line.trim().is_empty():
+                    current.phase = 4
+                else:
+                    current.paragraph.push(line.trim())
+    if !current.name.is_empty():
+        result.push(finish(&current)?)
+    .Ok(result)
+
+pub fn reference(module: string, items: List[Entry]) -> string:
+    out := StringBuilder::new()
+    out.push("# $module: one line per public item, NAME  SIGNATURE  -- SUMMARY\n")
+    out.push(
+        "# Generated from `hd doc $module` by tools/tasks/gen-std-api.hd. For one item's full\n",
+    )
+    out.push("# text and examples, run `hd doc $module.NAME` inside any package.\n")
+    for item in items:
+        out.push("${item.name}  ${item.signature}")
+        if !item.summary.is_empty():
+            out.push("  -- ${item.summary}")
+        out.push("\n")
+    out.build()
+
+tests:
+    it("std api: module sections preserve signatures and first-sentence summaries"):
+        page := "# Module `std.sample`\n\n<a id=\"Thing\"></a>\n## `Thing`\n\n```hd\npub struct Thing\n```\n\nA value! More detail.\n\n<a id=\"Thing.make\"></a>\n### `Thing.make`\n\n```hd\npub fn make(\n    value: string = \"a  b\",\n) -> Thing\n```\n\nMakes a value\nfrom text. The rest.\n"
+        items := entries("std.sample", page).expect("page")
+        assert_equal(items.len(), 2)
+        assert_equal(items[0].name, "std.sample.Thing")
+        assert_equal(items[0].signature, "pub struct Thing")
+        assert_equal(items[0].summary, "A value!")
+        assert_equal(items[1].signature, "pub fn make( value: string = \"a  b\", ) -> Thing")
+        assert_equal(items[1].summary, "Makes a value from text.")
+
+    it("std api: fenced examples cannot introduce fake API sections"):
+        page := "# Module `std.sample`\n\n````hd\n<a id=\"fake\"></a>\n## `fake`\n```\n````\n\n<a id=\"real\"></a>\n## `real`\n\n```hd\npub fn real() -> void\n```\n\nDoes real work.\n\n~~~text\n<a id=\"also-fake\"></a>\n## `also-fake`\n~~~\n"
+        items := entries("std.sample", page).expect("page")
+        assert_equal(items.len(), 1)
+        assert_equal(items[0].name, "std.sample.real")
+        assert_equal(items[0].summary, "Does real work.")
+
+    it("std api: malformed module or signature is an error before writing"):
+        assert(entries("std.sample", "# Module `std.other`\n").is_err())
+        assert(
+            entries(
+                "std.sample",
+                "# Module `std.sample`\n<a id=\"x\"></a>\n## `x`\n```hd\npub fn x() -> void\n",
+            )
+                .is_err(),
+        )
+        assert_equal(entries("std.empty", "# Module `std.empty`\n").expect("empty").len(), 0)
+
+    it("std api: an empty final item does not inherit the module reference footer"):
+        page := "# Module `std.sample`\n<a id=\"empty\"></a>\n## `empty`\n\n```hd\npub fn empty() -> void\n```\n\nReference: [std.sample](spec/std/sample.md)\n"
+        items := entries("std.sample", page).expect("page")
+        assert_equal(items.len(), 1)
+        assert_equal(items[0].summary, "")

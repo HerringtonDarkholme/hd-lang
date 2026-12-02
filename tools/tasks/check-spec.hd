@@ -1,3 +1,8 @@
+use pkg.std_api_files.{
+    compiler as std_doc_compiler,
+    generate as generate_std_api,
+    stale as stale_std_api,
+}
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
@@ -12,7 +17,9 @@ use pkg.phase_audit.{check as audit_phases, report as phase_report}
 use pkg.spec_shell.{Failure, opening, headers, closing}
 use std.cli.{Args, Cli}
 use std.console.{print, eprintln}
-use std.fs.FsRead
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.time.Clock
 use std.path.Path
 use std.process.{Command, ExitCode, Process, Stdio}
 
@@ -51,8 +58,18 @@ fn external!(
         return .Ok(+1)
     .Ok(status)
 
-fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
+fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite + Env + Clock:
     root := repository_root!()?
+    reference_output := generate_std_api!(root, std_doc_compiler!(root)?)?
+    stale_references := stale_std_api!(root, reference_output)
+    if !stale_references.is_empty():
+        for file in stale_references:
+            eprintln("stale std API reference: $file")
+        eprintln(
+            "spec check failed: run bash scripts/hd-tools.sh gen-std-api with a current-main SDK",
+        )
+        return .Ok(ExitCode(1))
+    println("std API references current (${reference_output.len() - 1} modules)")
     if report(opening!(root.join("spec"))?):
         return .Ok(ExitCode(1))
     fixtures := check_fixtures!(root.join("spec"))?
@@ -142,7 +159,7 @@ fn run!() -> Result[ExitCode, ToolError] $ Console + Process + FsRead:
     println("spec check passed")
     .Ok(ExitCode(0))
 
-pub fn main!() -> ExitCode $ Args + Console + Process + FsRead:
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite + Env + Clock:
     match Options::parse_args():
         .Ok(_) => pass
         .Err(error) => return error.exit()

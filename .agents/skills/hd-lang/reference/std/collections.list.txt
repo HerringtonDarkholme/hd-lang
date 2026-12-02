@@ -1,11 +1,12 @@
 # std.collections.list: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.collections.list` by scripts/gen-std-api.mjs. For one item's full
+# Generated from `hd doc std.collections.list` by tools/tasks/gen-std-api.hd. For one item's full
 # text and examples, run `hd doc std.collections.list.NAME` inside any package.
 std.collections.list.before  pub fn before[T < Ord](left: T, right: T) -> bool
 std.collections.list.counts  pub fn counts[T < Eq & Hash](items: List[T]) -> Map[T, usize]  -- How many times each element occurs.
-std.collections.list.ListDrain  pub struct ListDrain[T, 'a]  -- A borrowed range drain that restores the unselected tail on drop.
+std.collections.list.ListDrain  pub struct ListDrain[T, 'a]: # private fields omitted  -- A borrowed range drain that restores the unselected tail on drop.
 std.collections.list.ListDrain.rev  pub fn rev(self) -> Rev[Self, T]  -- Reverses the remaining sequence without advancing or buffering it.
 std.collections.list.list_reserve  pub fn list_reserve[T](items: &mut List[T], additional: usize) -> void
+std.collections.list.List  impl[T] List[T]
 std.collections.list.List.with_capacity  pub fn with_capacity(capacity: usize) -> List[T]  -- Returns an empty list with room for at least `capacity` elements.
 std.collections.list.List.reserve  pub fn reserve(&mut self, additional: usize) -> void  -- Reserves room for `additional` elements without changing the length.
 std.collections.list.List.truncate  pub fn truncate(&mut self, len: usize) -> void  -- Removes elements after `len`; a greater length has no effect.
@@ -22,15 +23,15 @@ std.collections.list.List.remove  pub fn remove(&mut self, index: usize) -> T  -
 std.collections.list.List.clear  pub fn clear(&mut self) -> void  -- Removes every item, so `len()` is 0 after it.
 std.collections.list.List.map  pub fn map[U, F < ?Copy & FnMut(&T) -> U](&self, mut transform: F) -> List[U]  -- Returns a new list with `transform` applied to each element, in order.
 std.collections.list.List.filter  pub fn filter[F < ?Copy & FnMut(&T) -> bool](&self, mut keep: F) -> List[T]  -- Returns a new list of the elements for which `keep` is true, in list order.
-std.collections.list.List.get  pub fn get(&self, index: usize) -> T?  -- Returns `.Some` of a copy of the element at `index`, or `.None` when `index` is not less than `len()`. It never panics.
+std.collections.list.List.get  pub fn get(&self, index: usize) -> T?  -- Returns `.Some` of a copy of the element at `index`, or `.None` when `index` is not less than `len()`.
 std.collections.list.List.is_empty  pub fn is_empty(&self) -> bool  -- True exactly when the list has no elements.
 std.collections.list.List.take  pub fn take(&self, count: usize) -> List[T]  -- Returns a new list of the first `count` elements, or of every element when `count` is at least `len()`.
 std.collections.list.List.extend  pub fn extend(&mut self, other: List[T]) -> void  -- Appends each element of `other` to the list, in order, as `push` does.
 std.collections.list.List.first  pub fn first(&self) -> T?  -- Returns a copy of the first element in `.Some`, or `.None` for an empty list.
 std.collections.list.List.last  pub fn last(&self) -> T?  -- Returns a copy of the last element in `.Some`, or `.None` for an empty list.
 std.collections.list.List.reversed  pub fn reversed(&self) -> List[T]  -- Returns a new list of the elements in reverse order.
-std.collections.list.List.sort_by  pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void  -- Sorts the list in ascending order by `compare`, in place. The sort is stable.
-std.collections.list.List.sort_by_key  pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void  -- Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element. The sort is stable.
+std.collections.list.List.sort_by  pub fn sort_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&mut self, compare: F) -> void  -- Sorts the list in ascending order by `compare`, in place.
+std.collections.list.List.sort_by_key  pub fn sort_by_key[K < Ord, F < ?Copy & FnMut(&T) -> K](&mut self, key: F) -> void  -- Sorts the list in ascending order of `key(element)` by `Ord`, in place, calling `key` once per element.
 std.collections.list.List.retain  pub fn retain[F < ?Copy & FnMut(&T) -> bool](&mut self, mut keep: F) -> void  -- Keeps the elements for which `keep` is true, in list order, in place; `keep` runs once per element, in order.
 std.collections.list.List.swap  pub fn swap(&mut self, a: usize, b: usize) -> void  -- Exchanges the elements at `a` and `b`; either index out of range panics with `index-out-of-bounds`.
 std.collections.list.List.chunks  pub fn chunks(&self, size: usize) -> List[ListView[T]]  -- Returns read-only views in consecutive pieces of `size` elements; only the last may be shorter.
@@ -45,15 +46,15 @@ std.collections.list.List.flat_map  pub fn flat_map[U, I < Iterable[U], F < ?Cop
 std.collections.list.List.windows  pub fn windows(&self, size: usize) -> List[ListView[T]]  -- Returns read-only views of every run of `size` consecutive elements, each starting one index later.
 std.collections.list.List.enumerate  pub fn enumerate(&self) -> Enumerate[ListIter[T], T]  -- A lazy snapshot of `(index, item)` pairs, starting at zero.
 std.collections.list.List.view  pub fn view(&self, start: usize, end: usize) -> ListView[T]  -- A read-only window on the elements from `start` up to `end`, with no copy.
-std.collections.list.List.span  pub fn span['a](&'a self) -> Span[T, 'a]  -- Returns a read-only live view of this list. The span cannot outlive the list.
-std.collections.list.List.span_mut  pub fn span_mut['a](&'a mut self) -> SpanMut[T, 'a]  -- Returns a mutable live view of this list. The span cannot outlive the list.
-std.collections.list.List.sorted_by  pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]  -- Returns a new list in ascending order by `compare`. The sort is stable.
+std.collections.list.List.span  pub fn span['a](&'a self) -> Span[T, 'a]  -- Returns a read-only live view of this list.
+std.collections.list.List.span_mut  pub fn span_mut['a](&'a mut self) -> SpanMut[T, 'a]  -- Returns a mutable live view of this list.
+std.collections.list.List.sorted_by  pub fn sorted_by[F < ?Copy & FnMut(&T, &T) -> Ordering](&self, compare: F) -> List[T]  -- Returns a new list in ascending order by `compare`.
 std.collections.list.List.contains  pub fn contains(&self, value: &T) -> bool  -- True exactly when the list has an element equal to `value`.
 std.collections.list.List.index_of  pub fn index_of(&self, value: T) -> usize?  -- Returns the index of the first element equal to `value` by `Eq`, in `.Some`, or `.None`.
 std.collections.list.List.dedup  pub fn dedup(&mut self) -> void  -- Removes consecutive equal elements in place, keeping the first in each run.
 std.collections.list.List.sum  pub fn sum(&self) -> T  -- Returns the sum of the elements, left to right.
 std.collections.list.List.binary_search  pub fn binary_search(&self, value: &T) -> Result[usize, usize]  -- Returns a matching index, or the insertion position when absent.
-std.collections.list.List.sort  pub fn sort(&mut self) -> void  -- Sorts the list in ascending order by `Ord`, in place. The sort is stable.
+std.collections.list.List.sort  pub fn sort(&mut self) -> void  -- Sorts the list in ascending order by `Ord`, in place.
 std.collections.list.List.min  pub fn min(&self) -> T?  -- Returns a copy of the first smallest element by `Ord` in `.Some`, or `.None` for an empty list.
 std.collections.list.List.max  pub fn max(&self) -> T?  -- Returns a copy of the last largest element by `Ord` in `.Some`, or `.None` for an empty list.
 std.collections.list.List.sorted  pub fn sorted(&self) -> List[T]  -- Returns the elements in ascending order by `Ord`.

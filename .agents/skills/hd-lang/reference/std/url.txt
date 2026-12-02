@@ -1,11 +1,15 @@
-std.url.UrlError  pub enum UrlError
-std.url.Url  pub struct Url  -- Parsed URI reference. Public components are values, not references.
+# std.url: one line per public item, NAME  SIGNATURE  -- SUMMARY
+# Generated from `hd doc std.url` by tools/tasks/gen-std-api.hd. For one item's full
+# text and examples, run `hd doc std.url.NAME` inside any package.
+std.url.UrlError  pub enum UrlError: Invalid(text: string) RelativeWithoutBase(text: string) InvalidEncoding(text: string, offset: usize)
+std.url.encode_component  pub fn encode_component(text: string, component: UrlComponent) -> string  -- Percent-encodes UTF-8 text for the required URI component.
+std.url.decode_component  pub fn decode_component(text: string) -> Result[string, UrlError]  -- Strictly decodes percent escapes as UTF-8; a literal plus stays a plus.
+std.url.Url  pub struct Url: pub scheme: string? pub host: string? pub port: u16? pub path: string pub query: List[(string, string)] = [] pub fragment: string? = .None pub raw_path: string # private fields omitted  -- Parsed URI reference.
 std.url.Url.parse  pub fn parse(text: string) -> Result[Url, UrlError]
 std.url.Url.resolve  pub fn resolve(&self, reference: string) -> Result[Url, UrlError]
+std.url.Url.push_segment  pub fn push_segment(&mut self, text: string) -> void  -- Appends one decoded path segment, preserving existing empty segments.
+std.url.Url.path_segments  pub fn path_segments(&self) -> List[string]  -- Splits the encoded path before decoding, retaining empty segments.
 std.url.Url.query_as  pub fn query_as[T < Deserialize](&self) -> Result[T, FormError]
 std.url.Url.set_query_as  pub fn set_query_as[T < Serialize](&mut self, value: T) -> void
 std.url.Url.param  pub fn param(&self, name: string) -> string?
 std.url.Url.add_param  pub fn add_param[T < Display](&mut self, name: string, value: T) -> void
-
-Url fields: scheme: string?, host: string?, port: u16?, path: string, raw_path: string, query: List[(string, string)], fragment: string?.
-Malformed percent escapes and decoded UTF-8 return UrlError.InvalidEncoding(text, offset), with the input byte offset.

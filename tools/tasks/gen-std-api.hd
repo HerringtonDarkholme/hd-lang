@@ -1,0 +1,44 @@
+use pkg.doc_files.{ToolError, repository_root}
+use pkg.std_api_files.{compiler, generate, stale, write}
+use std.cli.{Args, Cli}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.Env
+use std.process.{ExitCode, Process}
+use std.time.Clock
+
+## Regenerate the skill's std references from the current-main SDK's hd doc output.
+@derive(Cli)
+struct Options:
+    ## Fail when a generated reference or its index is stale; leave them unchanged.
+    pub check: bool
+    ## Existing current-main compiler, with its matching adjacent lib/std SDK.
+    pub hd: string? = .None
+
+fn run!(
+    options: Options,
+) -> Result[ExitCode, ToolError] $ Console + Process + FsRead + FsWrite + Env + Clock:
+    root := repository_root!()?
+    output := generate!(root, compiler!(root, options.hd)?)?
+    if options.check:
+        outdated := stale!(root, output)
+        if !outdated.is_empty():
+            for file in outdated:
+                eprintln("stale std API reference: $file")
+            eprintln("run bash scripts/hd-tools.sh gen-std-api with a current-main SDK")
+            return .Ok(ExitCode(1))
+        println("std API references current (${output.len() - 1} modules)")
+    else:
+        write!(root, output)?
+        println("generated ${output.len()} std API reference files")
+    .Ok(ExitCode(0))
+
+pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite + Env + Clock:
+    options := match Options::parse_args():
+        .Ok(value) => value
+        .Err(error) => return error.exit()
+    match run!(options):
+        .Ok(status) => status
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)
