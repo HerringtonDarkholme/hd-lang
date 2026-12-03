@@ -35,7 +35,7 @@ The constructors and the `timeout` option's behavior are described here:
 
 1. r[std-time.suffix.std.duration] A `std.time.Duration` is a whole number of milliseconds, held in an `i64`.
 2. r[std-time.duration.non-negative] A `Duration` is never negative: no call builds one below zero, and `Duration` holds zero milliseconds at the least. It is modeled on Rust's `std::time::Duration`.
-3. r[std-time.suffix.std.duration-api] The public API of `Duration` is `Duration::milliseconds(n: i64)`, `Duration::seconds(n: i64)`, `d.as_milliseconds() -> i64`, `d.checked_sub(rhs: Duration) -> Duration?`, and `d.saturating_sub(rhs: Duration) -> Duration`.
+3. r[std-time.duration.api-checked] The public API of `Duration` is `Duration::milliseconds(n: i64)`, `Duration::seconds(n: i64)`, `d.as_milliseconds() -> i64`, `d.checked_sub(rhs: Duration) -> Duration?`, and `d.saturating_sub(rhs: Duration) -> Duration`, with the additional methods in [Checked Arithmetic And Scaling](#checked-arithmetic-and-scaling).
 4. r[std-time.duration.negative-count] `Duration::milliseconds(n)` and `Duration::seconds(n)` with a negative `n` panic at run time, in every build. Panic: `explicit-panic`.
 5. r[std-time.duration.seconds-overflow] `Duration::seconds(n)` whose milliseconds do not fit in `i64` panics at run time, in every build, as in `Duration::seconds(9223372036854776)`. Panic: `integer-overflow`.
 6. r[std-time.duration.no-neg] `Duration` does not implement `std.ops.Neg`, so `-5s`, which is `-(5s)`, is rejected by the type check: `type-mismatch`.
@@ -249,12 +249,12 @@ pub trait Clock:
 ### Timestamps And Instants
 
 1. r[std-time.timestamp.decl] `std.time` declares `Timestamp`, a point in UTC time held as whole milliseconds since the Unix epoch in an `i64`, with private fields.
-2. r[std-time.timestamp.api-calendar] The public API of `Timestamp` is `Timestamp::from_unix_milliseconds(milliseconds: i64)`, `t.unix_milliseconds() -> i64`, `t.since(earlier: Timestamp) -> Duration`, `t.checked_since(earlier: Timestamp) -> Duration?`, and the two methods of [Dates](#dates): `date` and `to_rfc3339`. Its fixed-offset conversion is [`to_datetime`](#r-std-time.datetime.to-datetime), and RFC 3339 reading is [`impl Parse for Timestamp`](#parsing-rfc-3339).
+2. r[std-time.timestamp.api-checked] The public API of `Timestamp` is `Timestamp::from_unix_milliseconds(milliseconds: i64)`, `t.unix_milliseconds() -> i64`, `t.since(earlier: Timestamp) -> Duration`, `t.checked_since(earlier: Timestamp) -> Duration?`, the two methods of [Dates](#dates), `date` and `to_rfc3339`, and [checked time-point arithmetic](#checked-time-point-arithmetic). Its fixed-offset conversion is [`to_datetime`](#r-std-time.datetime.to-datetime), and RFC 3339 reading is [`impl Parse for Timestamp`](#parsing-rfc-3339).
 3. r[std-time.timestamp.unix-milliseconds] `t.unix_milliseconds()` returns the milliseconds since the Unix epoch that `t` holds, so `Timestamp::from_unix_milliseconds(m).unix_milliseconds()` is `m` for every `m`.
 4. r[std-time.timestamp.since-saturating] `t.since(earlier)` is the time from `earlier` to `t`. It is zero when `earlier` is the later one, and the longest duration when the time does not fit in `i64` milliseconds. It never panics.
 5. r[std-time.timestamp.checked-since] `t.checked_since(earlier)` is `.Some` of that time, and `.None` when `earlier` is the later one or the time does not fit in `i64` milliseconds.
 6. r[std-time.instant.decl] `std.time` declares `Instant`, a reading of the monotonic clock as whole milliseconds since an origin that the provider chooses, with private fields.
-7. r[std-time.instant.api-milliseconds] The public API of `Instant` is `Instant::from_milliseconds(milliseconds: i64)`, `i.as_milliseconds() -> i64`, `i.since(earlier: Instant) -> Duration`, and `i.checked_since(earlier: Instant) -> Duration?`.
+7. r[std-time.instant.api-checked] The public API of `Instant` is `Instant::from_milliseconds(milliseconds: i64)`, `i.as_milliseconds() -> i64`, `i.since(earlier: Instant) -> Duration`, `i.checked_since(earlier: Instant) -> Duration?`, and [checked time-point arithmetic](#checked-time-point-arithmetic).
 8. r[std-time.instant.since] `i.since(earlier)` is the time from `earlier` to `i`, with the cases of [`std-time.timestamp.since-saturating`](#r-std-time.timestamp.since-saturating): zero when `earlier` is the later one, and the longest duration when the time does not fit.
 9. r[std-time.instant.checked-since] `i.checked_since(earlier)` is `.Some` of that time, and `.None` in the cases of [`std-time.timestamp.checked-since`](#r-std-time.timestamp.checked-since).
 10. r[std-time.instant.as-milliseconds] `i.as_milliseconds()` returns the milliseconds since the origin that `i` holds, so `Instant::from_milliseconds(m).as_milliseconds()` is `m` for every `m`.
@@ -738,3 +738,57 @@ fn record(lease: Lease) -> string:
 > `Instant` cross the host boundary into hd, and `sleep!`'s `Duration`
 > cross out, by
 > [`module.boundary.in`](../lang/10-modules.md#r-module.boundary.in).
+
+## Checked Arithmetic And Scaling
+
+The additional operations retain whole, nonnegative milliseconds.
+
+```text
+use std.time.{Duration, Instant, DateTime}
+
+fn scaled(value: Duration, factor: u32) -> Duration?:
+    value.checked_mul(factor)
+
+fn moved(point: Instant, delay: Duration) -> Instant?:
+    point.checked_add(delay)
+
+fn earlier(first: DateTime, second: DateTime) -> bool:
+    first < second
+```
+
+1. r[std-time.duration.checked-add] `Duration.checked_add(rhs: Duration) -> Duration?` returns the sum, or `.None` when its milliseconds exceed `i64::MAX`.
+2. r[std-time.duration.saturating-add] `Duration.saturating_add(rhs: Duration) -> Duration` returns the sum, clamped to `i64::MAX` milliseconds.
+3. r[std-time.duration.checked-mul] `Duration.checked_mul(rhs: u32) -> Duration?` returns the product, or `.None` when its milliseconds exceed `i64::MAX`.
+4. r[std-time.duration.checked-div] `Duration.checked_div(rhs: u32) -> Duration?` returns the quotient truncated to whole milliseconds, or `.None` for zero.
+5. r[std-time.duration.abs-diff] `Duration.abs_diff(rhs: Duration) -> Duration` returns the nonnegative difference between the longer and shorter durations.
+6. r[std-time.duration.scaling] `Duration * u32`, `u32 * Duration`, and `Duration / u32` return `Duration`; division truncates to whole milliseconds.
+7. r[std-time.duration.mul-overflow] A scalar multiplication exceeding `i64::MAX` milliseconds panics in every build. Panic: `integer-overflow`.
+8. r[std-time.duration.div-zero] Dividing a duration by a zero scalar panics in every build. Panic: `integer-division-by-zero`.
+9. r[std-time.duration.div-duration] `Duration.div_duration(rhs: Duration) -> f64` divides the millisecond counts after converting each to `f64`.
+10. r[std-time.duration.ratio-zero] Duration ratios follow floating-point division: a positive duration divided by zero yields positive infinity; zero divided by zero yields NaN.
+
+> **Why.** Rust's `Duration` uses `u32` scaling and checked operations.
+> hd keeps its millisecond representation, including truncation after scalar division.
+
+## Checked Time-point Arithmetic
+
+1. r[std-time.timestamp.checked-add] `Timestamp.checked_add(duration: Duration) -> Timestamp?` returns the shifted timestamp, or `.None` outside signed `i64` milliseconds.
+2. r[std-time.timestamp.checked-sub] `Timestamp.checked_sub(duration: Duration) -> Timestamp?` subtracts the duration, returning `.None` outside signed `i64` milliseconds.
+3. r[std-time.instant.checked-add] `Instant.checked_add(duration: Duration) -> Instant?` returns the shifted instant, or `.None` outside signed `i64` milliseconds.
+4. r[std-time.instant.checked-sub] `Instant.checked_sub(duration: Duration) -> Instant?` subtracts the duration, returning `.None` outside signed `i64` milliseconds.
+5. r[std-time.instant.duration-operators] `Instant + Duration` and `Instant - Duration` shift the instant by that duration, returning `Instant`.
+6. r[std-time.instant.operator-overflow] An instant shift outside signed `i64` milliseconds panics in every build. Panic: `integer-overflow`.
+
+## Hashing And Calendar Order
+
+1. r[std-time.values.hash] `Duration`, `Instant`, `Timestamp`, `Date`, `DateTime`, `UtcOffset`, and `Weekday` implement `Hash` consistently with their existing equality.
+2. r[std-time.date.ord] `Date` implements `PartialOrd` and `Ord`, comparing `(year, month, day)` lexicographically.
+3. r[std-time.datetime.ord] `DateTime` implements `PartialOrd` and `Ord`, comparing arithmetic UTC seconds, then nanoseconds, offset seconds, zone, and remaining fields in declaration order.
+4. r[std-time.datetime.order-seconds] Arithmetic UTC seconds use the existing Gregorian day formula for the supplied fields, adding the time of day and subtracting the offset.
+5. r[std-time.datetime.order-range] Ordering supports the full `i32` year range without timestamp conversion, nanosecond truncation, or field validation.
+6. r[std-time.datetime.order-laws] Equal ordering keys correspond exactly to field equality; `partial_cmp` always returns `.Some(cmp)`.
+7. r[std-time.datetime.order-malformed] Valid records are chronological; malformed records are ordered consistently but not meaningfully.
+
+> **Why.** Public calendar fields can describe malformed records.
+> The arithmetic key and field tie-breakers give every record a total order without a validity split.
+> Calendar fractions remain explicit fields; runtime time still has millisecond precision.

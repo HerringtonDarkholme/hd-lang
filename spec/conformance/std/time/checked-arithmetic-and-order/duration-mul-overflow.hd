@@ -1,0 +1,10 @@
+# test: duration mul overflow panics in every compilation mode
+# Spec std/time: std-time.duration.mul-overflow.
+use std.time.Duration
+
+fn invalid(value: Duration) -> Duration:
+    value * 2u32 # panic: integer-overflow
+
+tests:
+    it("duration mul overflow"):
+        _ := invalid(Duration::milliseconds(9223372036854775807))

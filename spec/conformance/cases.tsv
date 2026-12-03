@@ -2473,7 +2473,7 @@ lang/modules/path-inferred-modules/test-module-top-level-cases.hd	runtime	accept
 std/format/debug-builders/debug-writer-builders.hd	type	accept	std/format.md#r-std-format.debug.builder.struct
 std/testing/property-tests/choices-arbitrary.hd	type	accept	std/testing.md#r-std-testing.choices.declare-ref
 std/time/duration-suffixes/duration-suffix-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.suffix.std.call-overflow
-std/time/duration/duration-api.hd	runtime	accept	std/time.md#r-std-time.suffix.std.duration-api
+std/time/duration/duration-api.hd	runtime	accept	std/time.md#r-std-time.duration.api-checked
 lang/modules/prelude/println-top-level-script.hd	type	accept	lang/10-modules.md#r-module.console.println
 std/testing/snapshot-files/snapshot-mismatch.hd	runtime	panic:assertion-failed	std/testing.md#r-std-testing.snapshot.mismatch
 std/testing/snapshot-files/snapshot-file-missing.hd	runtime	panic:assertion-failed	std/testing.md#r-std-testing.snapshot-file.missing-panic
@@ -7859,6 +7859,11 @@ std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
 std/io/reading-adapters/exact-and-adapters.hd	runtime	accept	std/io.md#r-std-io.read.adapters-decl
 std/io/buffered-writing/shared-buffer.hd	runtime	accept	std/io.md#r-std-io.buf-writer.decl
+std/time/checked-arithmetic-and-order/values.hd	runtime	accept	std/time.md#r-std-time.duration.checked-add
+std/time/checked-arithmetic-and-order/duration-mul-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.mul-overflow
+std/time/checked-arithmetic-and-order/duration-div-zero.hd	runtime	panic:integer-division-by-zero	std/time.md#r-std-time.duration.div-zero
+std/time/checked-arithmetic-and-order/instant-add-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
+std/time/checked-arithmetic-and-order/instant-sub-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

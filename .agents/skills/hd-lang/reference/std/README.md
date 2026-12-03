@@ -76,6 +76,6 @@ include another module in subsequent regenerations.
 | `std.testing` | [testing.txt](testing.txt) | 30 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
 | `std.text` | [text.txt](text.txt) | 66 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
 | `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
-| `std.time` | [time.txt](time.txt) | 48 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
+| `std.time` | [time.txt](time.txt) | 58 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
 | `std.url` | [url.txt](url.txt) | 12 | `UrlError`, `encode_component`, `decode_component`, `Url` |
 | `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |

@@ -4,6 +4,12 @@
 std.time.Duration  pub struct Duration: # private fields omitted  -- A distance in time, as a count of whole milliseconds, never negative.
 std.time.Duration.milliseconds  pub fn milliseconds(count: i64) -> Duration  -- Returns a `Duration` of that many milliseconds.
 std.time.Duration.seconds  pub fn seconds(count: i64) -> Duration  -- Returns a `Duration` of that many seconds.
+std.time.Duration.checked_add  pub fn checked_add(self, rhs: Duration) -> Duration?  -- Adds two durations, returning none when their milliseconds overflow.
+std.time.Duration.saturating_add  pub fn saturating_add(self, rhs: Duration) -> Duration  -- Adds two durations, clamping at the maximum representable duration.
+std.time.Duration.checked_mul  pub fn checked_mul(self, rhs: u32) -> Duration?  -- Multiplies by a nonnegative scalar, returning none on overflow.
+std.time.Duration.checked_div  pub fn checked_div(self, rhs: u32) -> Duration?  -- Divides whole milliseconds by a scalar, returning none for zero.
+std.time.Duration.abs_diff  pub fn abs_diff(self, rhs: Duration) -> Duration  -- The nonnegative distance between two durations.
+std.time.Duration.div_duration  pub fn div_duration(self, rhs: Duration) -> f64  -- The floating-point ratio of two durations, including IEEE zero-divisor results.
 std.time.Duration.checked_sub  pub fn checked_sub(self, rhs: Duration) -> Duration?  -- The duration minus `rhs`, or `.None` when `rhs` is the longer one.
 std.time.Duration.saturating_sub  pub fn saturating_sub(self, rhs: Duration) -> Duration  -- The duration minus `rhs`, or zero when `rhs` is the longer one.
 std.time.Duration.as_milliseconds  pub fn as_milliseconds(self) -> i64  -- The milliseconds since the origin that the instant holds.
@@ -21,6 +27,8 @@ std.time.Timestamp.from_unix_milliseconds  pub fn from_unix_milliseconds(millis:
 std.time.Timestamp.unix_milliseconds  pub fn unix_milliseconds(self) -> i64  -- The milliseconds since the Unix epoch that the timestamp holds.
 std.time.Timestamp.checked_since  pub fn checked_since(self, earlier: Timestamp) -> Duration?  -- The time from `earlier` to the timestamp, or `.None` when `earlier` is the later one.
 std.time.Timestamp.since  pub fn since(self, earlier: Timestamp) -> Duration  -- The time from `earlier` to the timestamp, or zero when `earlier` is the later one.
+std.time.Timestamp.checked_add  pub fn checked_add(self, duration: Duration) -> Timestamp?  -- Moves forward by a duration, returning none outside the signed millisecond range.
+std.time.Timestamp.checked_sub  pub fn checked_sub(self, duration: Duration) -> Timestamp?  -- Moves backward by a duration, returning none outside the signed millisecond range.
 std.time.Timestamp.date  pub fn date(self) -> Date  -- The calendar day of the timestamp in UTC.
 std.time.Timestamp.to_rfc3339  pub fn to_rfc3339(self) -> string  -- The timestamp as RFC 3339 text in UTC.
 std.time.Timestamp.format  pub fn format(self, layout: string) -> string  -- The timestamp in UTC, using a strftime layout.
@@ -47,5 +55,7 @@ std.time.Instant.from_milliseconds  pub fn from_milliseconds(millis: i64) -> Ins
 std.time.Instant.as_milliseconds  pub fn as_milliseconds(self) -> i64
 std.time.Instant.checked_since  pub fn checked_since(self, earlier: Instant) -> Duration?  -- The time from `earlier` to the instant, or `.None` when `earlier` is the later one.
 std.time.Instant.since  pub fn since(self, earlier: Instant) -> Duration  -- The time from `earlier` to the instant, or zero when `earlier` is the later one.
+std.time.Instant.checked_add  pub fn checked_add(self, duration: Duration) -> Instant?  -- Moves forward by a duration, returning none outside the signed millisecond range.
+std.time.Instant.checked_sub  pub fn checked_sub(self, duration: Duration) -> Instant?  -- Moves backward by a duration, returning none outside the signed millisecond range.
 std.time.ManualClock  pub struct ManualClock: # private fields omitted  -- The deterministic `Clock` provider: virtual time that a test advances.
 std.time.ManualClock.new  pub fn new(start: Timestamp) -> *mut ManualClock  -- Returns a `ManualClock` whose current time starts at `start`.
