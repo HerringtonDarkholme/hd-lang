@@ -90,6 +90,18 @@ impl Src<'_> {
     fn name(&self, node: NodeRef<'_>) -> Option<String> {
         node.name(self.toks).map(|t| self.token(t).to_owned())
     }
+    /// The name of a top-level item: a declaration, or a `pub let`
+    /// binding, whose one-name pattern holds its name
+    /// (`module.vis.pub.binding.one-name`). `None` for anything else.
+    fn item_name(&self, node: NodeRef<'_>) -> Option<String> {
+        if Decl::cast(node).is_some() {
+            return self.name(node);
+        }
+        if node.kind() != SyntaxKind::LetStmt || !self.is_pub(node) {
+            return None;
+        }
+        self.name(node.children().next()?)
+    }
     fn is_pub(&self, node: NodeRef<'_>) -> bool {
         node.direct_token(self.toks, TokenKind::KwPub).is_some()
     }
@@ -139,10 +151,12 @@ pub(crate) fn items(text: &str, parse: &Parse, private: bool, foreign: bool) -> 
             methods.extend(found);
             continue;
         }
-        if Decl::cast(node).is_none() || !(private || s.is_pub(node)) {
+        if !(private || s.is_pub(node)) {
             continue;
         }
-        let Some(name) = s.name(node) else { continue };
+        let Some(name) = s.item_name(node) else {
+            continue;
+        };
         out.push(item(&s, node, name, private));
     }
     if foreign {
@@ -210,6 +224,11 @@ fn item(s: &Src<'_>, node: NodeRef<'_>, name: String, private: bool) -> Item {
     let kind = node.kind();
     let signature = match kind {
         SyntaxKind::FnDecl => s.signature(node, false),
+        // A binding through its type, as a function without its body.
+        SyntaxKind::LetStmt => node.direct_token(s.toks, TokenKind::Eq).map_or_else(
+            || s.whole(node),
+            |eq| s.slice(s.start(Src::head(node)), s.start(eq)),
+        ),
         SyntaxKind::TypeDecl => s.whole(node),
         _ if lines.is_empty() => s.signature(node, false),
         _ => format!("{}\n{}", s.signature(node, true), lines.join("\n")),
@@ -296,10 +315,9 @@ pub(crate) fn declared(text: &str, parse: &Parse) -> Vec<Declared> {
             }
             continue;
         }
-        if Decl::cast(node).is_none() {
+        let Some(name) = s.item_name(node) else {
             continue;
-        }
-        let Some(name) = s.name(node) else { continue };
+        };
         let mut shown = Vec::new();
         for m in members(node) {
             if let Some(member) = s.name(m) {
