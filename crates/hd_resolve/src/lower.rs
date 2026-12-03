@@ -24,7 +24,7 @@ use hd_types::{
     Inputs, InternPool, ParamRef, Prim, RowData, RowId, RowParamRef, Ty, TyData, TyList, Types,
 };
 
-use crate::const_eval::{ConstArg, ConstName};
+use crate::const_eval::ConstName;
 use crate::generic_scope::{Entry, Scoped};
 use crate::iface::{
     CallAttrs, Export, Field, FnAttrs, FnSig, Generic, HeadKind, ImplKind, Item, ItemData, Lookup,
@@ -33,6 +33,7 @@ use crate::iface::{
 use crate::known::KnownItems;
 use crate::variance::{self, Seen};
 use crate::view::Src;
+use crate::written::{self, Slot};
 
 mod decls;
 mod decorators;
@@ -1700,59 +1701,6 @@ impl Resolver<'_, '_> {
         }
     }
 
-    /// The number of explicit type, row and const arguments a trait takes;
-    /// its lifetime parameters take lifetime arguments instead.
-    fn trait_arity(&self, tr: DefId) -> Option<usize> {
-        // The parameters a local trait takes from around it have no written
-        // argument (`names.local-type.refs`).
-        if let Some(g) = self.own_traits.borrow().get(&tr) {
-            return Some(g.iter().filter(|g| !g.lifetime && !g.outer).count());
-        }
-        self.item(tr).map(|item| {
-            item.generics
-                .iter()
-                .filter(|g| !g.lifetime && !g.outer)
-                .count()
-        })
-    }
-
-    /// A written type constructor's arguments with the omitted trailing
-    /// ones filled from the declaration's defaults
-    /// (`types.generic.default.written`): `Outcome[string]` is
-    /// `Result[string, AppError]` for `type Outcome[T, E = AppError]`.
-    ///
-    /// The second result names the first type parameter left without an
-    /// argument that has no default (`types.generic.default.written-missing`);
-    /// the third is the number of parameters the declaration has
-    /// (`types.generic.too-long`). `alias` says `def` is an alias, whose
-    /// defaults name its parameters by position.
-    fn fill_type_args(
-        &self,
-        def: DefId,
-        alias: bool,
-        args: &[Ty],
-    ) -> (Vec<Ty>, Option<String>, Option<usize>) {
-        let pool = self.cx.names.pool;
-        let owner = if alias {
-            self.cx.names.known.alias_params
-        } else {
-            def
-        };
-        let fill = |generics: &[Generic]| {
-            let filled = fill_type_args(pool.types(), owner, generics, args);
-            let missing = generics
-                .iter()
-                .skip(filled.len())
-                .find(|g| g.default.is_none())
-                .map(|g| self.cx.names.text(g.name).to_owned());
-            // A lifetime takes no type argument (`ref.lifetime.struct`).
-            let arity = generics.iter().filter(|g| !g.lifetime).count();
-            (filled, missing, Some(arity))
-        };
-        self.with_generics(def, fill)
-            .unwrap_or_else(|| (args.to_vec(), None, None))
-    }
-
     /// How many lifetime parameters the struct, enum, trait or alias `def`
     /// declares.
     fn lifetime_count(&self, def: DefId) -> usize {
@@ -2780,6 +2728,191 @@ struct Outer {
     names: OnceCell<HashSet<Symbol>>,
 }
 
+/// A header's scope for the shared written-type lowerer: its `Gen`.
+struct HeaderScope<'l, 'a, 'r, 'x> {
+    l: &'l mut Lower<'a, 'r, 'x>,
+    gn: &'l Gen,
+}
+
+/// The value of a lowering that cannot stop.
+fn infallible<T>(r: Result<T, std::convert::Infallible>) -> T {
+    match r {
+        Ok(t) => t,
+        Err(e) => match e {},
+    }
+}
+
+impl<'a, 'r: 'a> written::Scope<'a> for HeaderScope<'_, 'a, 'r, '_> {
+    type Stop = std::convert::Infallible;
+
+    fn names(&self) -> Names<'a> {
+        self.l.names
+    }
+
+    fn src(&self) -> Src<'a> {
+        self.l.src
+    }
+
+    fn pool(&self) -> Types<'a> {
+        self.l.names.pool.types()
+    }
+
+    fn diags(&mut self) -> &mut DiagBuf {
+        self.l.diags
+    }
+
+    fn param(&mut self, sym: Symbol, _: NodeRef<'_>) -> Option<written::Param> {
+        let gn = self.gn;
+        if let Some(t) = gn.tys.last(sym) {
+            return Some(written::Param::Type(t.ty));
+        }
+        if gn.rows.contains(sym) {
+            return Some(written::Param::Row);
+        }
+        let &(_, slot, ty, _) = gn.consts.first(sym)?;
+        let prim = match self.l.names.pool.get(ty) {
+            TyData::Prim(p) => Some(p),
+            _ => None,
+        };
+        Some(written::Param::Const(slot, prim))
+    }
+
+    fn self_ty(&mut self) -> Option<Ty> {
+        self.gn.self_ty.or_else(|| self.l.outer_self_ty(self.gn))
+    }
+
+    fn poisoned(&mut self, sym: Symbol) -> bool {
+        self.l.is_poisoned(sym)
+    }
+
+    fn resolve(&mut self, segs: &written::Segs, n: NodeRef<'_>) -> written::Found {
+        match self.l.resolve_path(segs, self.l.src.span(n)) {
+            Some((def, kind)) => written::Found::Item(def, kind),
+            // A path through a module reports what it misses itself.
+            None if segs.len() == 1 => written::Found::None,
+            None => written::Found::Reported,
+        }
+    }
+
+    fn is_outer(&self, sym: Symbol, _: u32) -> bool {
+        self.l.is_outer(sym)
+    }
+
+    fn import_hint(&self, name: &str) -> crate::iface::ImportHint {
+        self.l.import_hint(name)
+    }
+
+    fn type_typo(&self, name: &str) -> Option<String> {
+        let l = &*self.l;
+        let params: Vec<Symbol> = self.gn.tys.iter().map(|p| p.name).collect();
+        let kind = |d| l.kinds.get(&d).copied().or_else(|| l.r.item(d)?.kind());
+        let scope = (l.scope, l.locals, l.at);
+        crate::iface::type_typo(&l.names, scope, Some(&params), name, kind).map(str::to_owned)
+    }
+
+    fn generics<R>(&self, def: DefId, f: impl FnOnce(&[Generic]) -> R) -> Option<R> {
+        self.l.r.with_generics(def, f)
+    }
+
+    /// A declaration of this unit is read from its written list, as its
+    /// parameters may not be lowered yet.
+    fn slot(&self, def: DefId, position: usize) -> Option<Slot> {
+        let r = self.l.r;
+        let Some(rows) = r.row_params.get(&def) else {
+            return self.generics(def, |g| {
+                g.iter()
+                    .filter(|g| !g.lifetime && !g.outer)
+                    .nth(position)
+                    .map(Slot::of)
+            })?;
+        };
+        let row = *rows.get(position)?;
+        Some(
+            match r.const_params.get(&def).and_then(|c| c.get(position)) {
+                Some(&Slot::Const(p)) => Slot::Const(p),
+                _ if row => Slot::Row,
+                _ => Slot::Type,
+            },
+        )
+    }
+
+    fn ty(&mut self, n: NodeRef<'_>) -> Result<Ty, Self::Stop> {
+        Ok(self.l.ty(Some(n), self.gn))
+    }
+
+    fn row(&mut self, n: NodeRef<'_>) -> Result<RowId, Self::Stop> {
+        Ok(self.l.row(Some(n), self.gn))
+    }
+
+    fn tuple_bounded(&self, t: Ty) -> bool {
+        self.l.tuple_bounded(t, self.gn)
+    }
+
+    fn outer_arg(&self, name: Symbol) -> Option<Ty> {
+        let gn = self.gn;
+        let pool = self.l.names.pool;
+        if let Some(t) = gn.tys.last(name) {
+            return Some(t.ty);
+        }
+        if name == self.l.sym("Self")
+            && let Some(t) = gn.self_ty
+        {
+            // The enclosing trait's `Self`, in its own body.
+            return Some(t);
+        }
+        if let Some((_, slot, _, _)) = gn.consts.last(name) {
+            return Some(pool.intern_ty(&TyData::Param(*slot)));
+        }
+        let (_, r) = gn.rows.last(name)?;
+        let row = pool.row(&RowData {
+            keys: vec![],
+            params: vec![*r],
+        });
+        Some(pool.intern_ty(&TyData::Row(row)))
+    }
+
+    fn alias(&mut self, def: DefId, args: &[Ty], span: Span) -> Ty {
+        self.l.record_alias_use(def, args);
+        self.l.expand_alias(def, args, span)
+    }
+
+    fn tops(&mut self) -> Arc<TopBindings> {
+        self.l.r.top_bindings(self.l.module, &self.l.src)
+    }
+
+    fn const_item(&mut self, sym: Symbol, in_binding: bool) -> ConstName<'a> {
+        let l = &*self.l;
+        let kind = l
+            .locals
+            .at(sym, l.at)
+            .filter(|_| !in_binding)
+            .map(|local| local.kind)
+            .or_else(|| {
+                let binding = l.scope.lookup(sym)?;
+                (binding.kind == BindingKind::Item).then(|| {
+                    let def = DefId::from_raw(binding.value);
+                    l.kinds
+                        .get(&def)
+                        .copied()
+                        .or_else(|| l.r.item(def).and_then(|item| item.kind()))
+                })?
+            });
+        match kind {
+            Some(HeadKind::Fn) => ConstName::Runtime,
+            Some(_) => ConstName::Type,
+            None if l.is_poisoned(sym) => ConstName::Poison,
+            None => ConstName::Unknown,
+        }
+    }
+}
+
+impl<'a, 'r, 'x> Lower<'a, 'r, 'x> {
+    /// The shared written-type lowerer's view of this header in `gn`.
+    fn scope<'l>(&'l mut self, gn: &'l Gen) -> HeaderScope<'l, 'a, 'r, 'x> {
+        HeaderScope { l: self, gn }
+    }
+}
+
 struct Lower<'a, 'r, 'x> {
     r: &'a Resolver<'r, 'x>,
     names: Names<'r>,
@@ -3002,64 +3135,6 @@ impl Lower<'_, '_, '_> {
         out
     }
 
-    /// A written use of `def` with its written arguments `args`, after
-    /// the arguments of the parameters it takes from around it: each the
-    /// type, const or row parameter of the same name in scope here. `None` when it takes
-    /// none. A const or row parameter is in scope in a local impl whose
-    /// local target takes it: `impl Held` inside `fn measure[N < const i32]`
-    /// (conformance `a-local-type-names-an-enclosing-const-parameter`) or
-    /// inside `fn run[$ R]` (`a-local-row-holder-method-uses-the-enclosing-context`).
-    /// One not in scope is an enclosing parameter a local impl does
-    /// not take (`names.local-type.refs.impl`), reported at `span`.
-    fn with_outer_args(
-        &mut self,
-        def: DefId,
-        gn: &Gen,
-        args: &[Ty],
-        span: Span,
-    ) -> Option<Vec<Ty>> {
-        let names: Vec<Symbol> = self.r.with_generics(def, |g| {
-            g.iter().take_while(|g| g.outer).map(|g| g.name).collect()
-        })?;
-        if names.is_empty() {
-            return None;
-        }
-        let mut out = Vec::with_capacity(names.len() + args.len());
-        let self_sym = self.names.syms.intern("Self");
-        for n in names {
-            if let Some(t) = gn.tys.last(n) {
-                out.push(t.ty);
-            } else if n == self_sym
-                && let Some(t) = gn.self_ty
-            {
-                // The enclosing trait's `Self`, in its own body.
-                out.push(t);
-            } else if let Some((_, slot, _, _)) = gn.consts.last(n) {
-                out.push(self.names.pool.intern_ty(&TyData::Param(*slot)));
-            } else if let Some((_, r)) = gn.rows.last(n) {
-                let pool = self.names.pool;
-                let row = pool.row(&hd_types::RowData {
-                    keys: vec![],
-                    params: vec![*r],
-                });
-                out.push(pool.intern_ty(&TyData::Row(row)));
-            } else {
-                // A local type and an impl around which take parameters
-                // from the same declarations take the same ones, so only
-                // an impl taking fewer than are around it reaches here.
-                let msg = format!(
-                    "`{}` takes the enclosing parameter `{}`, which this local impl does not take; a local impl names an enclosing parameter only through its local target or trait",
-                    self.names.display_name(def),
-                    self.names.text(n)
-                );
-                self.diags.error(Code::LocalImplOuterParameter, span, &msg);
-                out.push(Ty::POISON);
-            }
-        }
-        out.extend_from_slice(args);
-        Some(out)
-    }
-
     /// Whether the module belongs to the standard library, which is the
     /// one package allowed to implement a sealed trait.
     fn in_std(&self) -> bool {
@@ -3096,16 +3171,8 @@ impl Lower<'_, '_, '_> {
         self.r.cx.world.import_hints().hint(name)
     }
 
-    fn segments(&self, n: NodeRef<'_>) -> Vec<(String, hd_base::TokenIdx)> {
-        n.direct_tokens()
-            .filter(|t| {
-                matches!(
-                    self.src.tkind(*t),
-                    Some(TokenKind::Ident | TokenKind::RawIdent | TokenKind::KwSelfType)
-                )
-            })
-            .map(|t| (self.src.text(t).to_owned(), t))
-            .collect()
+    fn segments(&self, n: NodeRef<'_>) -> written::Segs {
+        written::segments(&self.src, n)
     }
 
     /// Whether a name was bound by a failed `use` (an earlier error).
@@ -3211,275 +3278,6 @@ impl Lower<'_, '_, '_> {
         }
     }
 
-    fn type_args(
-        &mut self,
-        n: NodeRef<'_>,
-        gn: &Gen,
-        def: DefId,
-    ) -> (Vec<Ty>, Vec<(Symbol, Ty)>, Option<RowId>) {
-        let mut args = Vec::new();
-        let mut bindings = Vec::new();
-        let mut row = None;
-        let mut position = 0_usize;
-        if let Some(al) = Src::child(n, SyntaxKind::TypeArgumentList) {
-            for a in al.children() {
-                let at = position;
-                match a.kind() {
-                    SyntaxKind::AssociatedTypeBinding => {
-                        let Some(t) = a.name(&self.src.parse.tokens) else {
-                            continue;
-                        };
-                        let name = self.sym_token(t);
-                        let ty = self.ty(Src::type_child(a), gn);
-                        bindings.push((name, ty));
-                    }
-                    // A row argument keeps its position: an alias's row
-                    // parameter takes it (`req.row.alias.generic.use`).
-                    SyntaxKind::RequirementRow => {
-                        if self.const_slot(def, position) {
-                            self.kind_mismatch(def, position, a, "a row");
-                            args.push(Ty::POISON);
-                        } else {
-                            let r = self.row(Some(a), gn);
-                            row = Some(r);
-                            args.push(self.names.pool.intern_ty(&TyData::Row(r)));
-                        }
-                        position += 1;
-                    }
-                    SyntaxKind::ConstArgument => {
-                        if let Slot::Const(want) = self.slot(def, position) {
-                            args.push(self.lower_const_argument(a, gn, want));
-                        } else {
-                            self.kind_mismatch(def, position, a, "a const expression");
-                            args.push(Ty::POISON);
-                        }
-                        position += 1;
-                    }
-                    // A row slot takes its row after `$` (`req.row.slot.bare`):
-                    // a bare name there is that one kind error, before it can
-                    // be lowered, and misread, as a type.
-                    k if k.is_type() && self.row_slot(def, position) => {
-                        bare_in_row_slot(
-                            self.diags,
-                            &self.src,
-                            a,
-                            self.names.display_name(def),
-                            position,
-                        );
-                        args.push(Ty::POISON);
-                        position += 1;
-                    }
-                    k if k.is_type() => {
-                        if let Slot::Const(want) = self.slot(def, position) {
-                            args.push(self.lower_const_argument(a, gn, want));
-                        } else {
-                            args.push(self.ty(Some(a), gn));
-                        }
-                        position += 1;
-                    }
-                    // ruled out: a match on a syntax kind; a node of another kind is no type argument.
-                    _ => {}
-                }
-                if at == 1
-                    && position == 2
-                    && let Some(msg) = self.names.known.lane_count_error(
-                        def,
-                        || args.get(1).map(|&c| self.names.pool.get(c)),
-                        || self.src.node_text(n).to_owned(),
-                    )
-                {
-                    self.diags
-                        .error(Code::SimdLaneCount, self.src.span(a), &msg);
-                }
-            }
-        }
-        (args, bindings, row)
-    }
-
-    /// The trait arguments of the bound sugar `Fn(A, B) -> O $ R`:
-    /// `[(A, B), O, $ R]`. The parser keeps the whole form in one
-    /// `NamedType`, with its inputs tuple and output as children.
-    fn fn_trait_args(
-        &mut self,
-        n: NodeRef<'_>,
-        gn: &Gen,
-    ) -> (Vec<Ty>, Vec<(Symbol, Ty)>, Option<RowId>) {
-        let pool = self.names.pool;
-        let mut tys = n
-            .children()
-            .filter(|c| c.kind().is_type() && c.kind() != SyntaxKind::RequirementRow);
-        let input = self.ty(tys.next(), gn);
-        let output = self.ty(tys.next(), gn);
-        let row = Src::child(n, SyntaxKind::RequirementRow)
-            .map_or(RowId::EMPTY, |r| self.row(Some(r), gn));
-        (
-            vec![input, output, pool.intern_ty(&TyData::Row(row))],
-            vec![],
-            Some(row),
-        )
-    }
-
-    fn const_slot(&self, def: DefId, position: usize) -> bool {
-        matches!(self.slot(def, position), Slot::Const(_))
-    }
-
-    /// The kind of the generic parameter of `def` at `position` among its
-    /// non-lifetime parameters.
-    fn slot(&self, def: DefId, position: usize) -> Slot {
-        match self.r.const_params.get(&def) {
-            Some(slots) => slots.get(position).copied().unwrap_or(Slot::Type),
-            None => self
-                .r
-                .item(def)
-                .and_then(|i| {
-                    i.generics
-                        .iter()
-                        .filter(|g| !g.lifetime && !g.outer)
-                        .nth(position)
-                        .and_then(|g| g.const_type)
-                })
-                .map_or(Slot::Type, |p| Slot::Const(Some(p))),
-        }
-    }
-
-    /// Whether the generic parameter of `def` at `position` among its
-    /// non-lifetime parameters is a row parameter, whose argument is a row
-    /// slot (`req.row.slot.list`, `req.row.slot.data`).
-    fn row_slot(&self, def: DefId, position: usize) -> bool {
-        self.param_is_row(def, position) == Some(true)
-    }
-
-    /// Whether the generic parameter of `def` at `position` among its
-    /// non-lifetime parameters is a row parameter; `None` past the last.
-    fn param_is_row(&self, def: DefId, position: usize) -> Option<bool> {
-        match self.r.row_params.get(&def) {
-            Some(rows) => rows.get(position).copied(),
-            None => self
-                .r
-                .item(def)
-                .and_then(|i| row_slot(&i.generics, position)),
-        }
-    }
-
-    /// `argument`, a `found`, fills the slot of `def` at `position`, which
-    /// takes another kind (`types.generic.const.argument.kind`).
-    fn kind_mismatch(&mut self, def: DefId, position: usize, argument: NodeRef<'_>, found: &str) {
-        let name = self.names.display_name(def);
-        let expected = if self.const_slot(def, position) {
-            "const"
-        } else if self.row_slot(def, position) {
-            "row"
-        } else {
-            "type"
-        };
-        let msg = crate::generic_kind_mismatch(position, name, expected, found);
-        self.diags
-            .error(Code::GenericKindMismatch, self.src.span(argument), &msg);
-    }
-
-    /// An argument in a const slot of declared type `want`
-    /// (`types.generic.const.argument`): a bare const parameter is its
-    /// [`TyData::Param`], and a closed const expression its evaluated
-    /// [`TyData::Const`] (`types.generic.const.evaluate`). A bare type or
-    /// row parameter is a kind error.
-    fn lower_const_argument(&mut self, argument: NodeRef<'_>, gn: &Gen, want: Option<Prim>) -> Ty {
-        if argument.kind() == SyntaxKind::NamedType {
-            let segs = self.segments(argument);
-            if let [(name, _)] = segs.as_slice() {
-                let sym = self.sym(name);
-                let kind = if gn.tys.contains(sym) {
-                    Some("type")
-                } else if gn.rows.contains(sym) {
-                    Some("row")
-                } else {
-                    None
-                };
-                if let Some(kind) = kind {
-                    let msg = format!(
-                        "`{name}` is a {kind} parameter, not a const parameter or closed const expression"
-                    );
-                    self.diags
-                        .error(Code::GenericKindMismatch, self.src.span(argument), &msg);
-                    return Ty::POISON;
-                }
-            }
-        }
-        let src = self.src;
-        let pool = self.names.pool;
-        let mut declared = None;
-        let tops = self.r.top_bindings(self.module, &src);
-        let result = {
-            let syms = self.names.syms;
-            // A named constant's initializer sees only the module's top
-            // level: no parameter or local of the use (`in_binding`).
-            let mut lookup = |name: &str, in_binding: bool| {
-                let sym = syms.intern(name);
-                if !in_binding && let Some((_, slot, ty, _)) = gn.consts.first(sym) {
-                    declared = Some(*ty);
-                    return ConstName::Param(*slot);
-                }
-                if Prim::ALL.iter().any(|p| p.name() == name) {
-                    return ConstName::Type;
-                }
-                if let Some(binding) = tops.get(&src, name) {
-                    return binding;
-                }
-                let kind = self
-                    .locals
-                    .at(sym, self.at)
-                    .filter(|_| !in_binding)
-                    .map(|local| local.kind)
-                    .or_else(|| {
-                        let binding = self.scope.lookup(sym)?;
-                        if binding.kind == BindingKind::Poison {
-                            return None;
-                        }
-                        (binding.kind == BindingKind::Item).then(|| {
-                            let def = DefId::from_raw(binding.value);
-                            self.kinds
-                                .get(&def)
-                                .copied()
-                                .or_else(|| self.r.item(def).and_then(|item| item.kind()))
-                        })?
-                    });
-                match kind {
-                    Some(HeadKind::Fn) => ConstName::Runtime,
-                    Some(_) => ConstName::Type,
-                    None if self.is_poisoned(sym) => ConstName::Poison,
-                    None if !in_binding && self.is_outer(sym) => ConstName::Untaken,
-                    None => ConstName::Unknown,
-                }
-            };
-            crate::const_eval::const_argument(&src, argument, want, self.names.paths, &mut lookup)
-        };
-        match result {
-            Ok(ConstArg::Value(v)) => pool.intern_ty(&TyData::Const(v)),
-            Ok(ConstArg::Param(p)) => {
-                // A bare parameter keeps its own declared type.
-                if let (Some(want), Some(TyData::Prim(have))) =
-                    (want, declared.map(|t| pool.get(t)))
-                    && want != have
-                {
-                    let msg = format!(
-                        "this const argument has type `{}`, but `{}` is expected",
-                        have.name(),
-                        want.name()
-                    );
-                    self.diags
-                        .error(Code::TypeMismatch, self.src.span(argument), &msg);
-                    return Ty::POISON;
-                }
-                pool.intern_ty(&TyData::Param(p))
-            }
-            Ok(ConstArg::Poison) => Ty::POISON,
-            Err(e) => {
-                self.diags
-                    .error(e.code, self.src.span(argument), &e.message);
-                Ty::POISON
-            }
-        }
-    }
-
     /// A trait reference (a bound, a supertrait, an impl's trait, a `dyn`
     /// or a row key) as a trait-value type, its omitted trailing arguments
     /// filled from their defaults with `self_ty` as `Self`
@@ -3487,21 +3285,13 @@ impl Lower<'_, '_, '_> {
     /// type and a row key.
     fn trait_value(&mut self, n: NodeRef<'_>, gn: &Gen, self_ty: Option<Ty>) -> Option<Ty> {
         let segs = self.segments(n);
-        let span = self.src.span(n);
-        if let [(name, token)] = segs.as_slice()
-            && gn.consts.contains(self.sym_token(*token))
-        {
-            let msg = format!("`{name}` is a const parameter, not a trait");
-            self.diags.error(Code::GenericKindMismatch, span, &msg);
-            return None;
-        }
         if segs
             .first()
             .is_some_and(|s| self.is_poisoned(self.sym_token(s.1)))
         {
             return None;
         }
-        let found = self.resolve_path(&segs, span);
+        let found = self.resolve_path(&segs, self.src.span(n));
         self.trait_value_from(n, gn, self_ty, found)
     }
 
@@ -3522,77 +3312,16 @@ impl Lower<'_, '_, '_> {
             self.diags.error(Code::GenericKindMismatch, span, &msg);
             return None;
         }
-        let Some((def, kind)) = found else {
-            let name = segs.last().map_or("", |s| s.0.as_str()).to_owned();
-            // A row parameter around a local impl that does not take it
-            // (`names.local-type.refs.impl`).
-            if segs.len() == 1 && self.is_outer(self.sym(&name)) {
-                let msg = format!(
-                    "`{name}` is an enclosing parameter this local impl does not take; a local impl names an enclosing parameter only through its local target or trait"
-                );
-                self.diags.error(Code::LocalImplOuterParameter, span, &msg);
-                return None;
-            }
-            if segs.len() == 1 {
-                let hint = self.import_hint(&name);
-                let msg = format!("no trait named `{name}`{}", hint.text);
-                self.diags.error(Code::UnknownTrait, span, &msg);
-                hint.add_fix(&self.src, self.diags);
-            }
-            return None;
+        let found = match found {
+            Some((def, kind)) => written::Found::Item(def, kind),
+            None if segs.len() == 1 => written::Found::None,
+            None => written::Found::Reported,
         };
-        if kind != HeadKind::Trait {
-            let msg = format!(
-                "no trait named `{}`: not a trait",
-                segs.last().map_or("", |s| s.0.as_str())
-            );
-            self.diags.error(Code::UnknownTrait, span, &msg);
-            return None;
-        }
-        let (args, written, _) = if (def == self.names.known.fn_trait
-            || def == self.names.known.fn_mut_trait)
-            && n.direct_token(&self.src.parse.tokens, TokenKind::Arrow)
-                .is_some()
-        {
-            self.fn_trait_args(n, gn)
-        } else {
-            self.type_args(n, gn, def)
-        };
+        let (def, kind) = written::trait_found(&mut self.scope(gn), &segs, span, found, false)?;
+        let args = infallible(written::args(&mut self.scope(gn), n, def));
         self.lifetime_args(n, (def, kind), gn);
-        if let Some(max) = self.r.trait_arity(def)
-            && args.len() > max
-        {
-            self.too_many_args(def, max, args.len(), span);
-            return None;
-        }
-        if self.row_in_type_slot(def, &args, span) {
-            return None;
-        }
-        let args = self.with_outer_args(def, gn, &args, span).unwrap_or(args);
-        let args = self
-            .r
-            .fill_trait_args(def, self.names.pool.list(&args), self_ty);
-        // A binding names an associated type the trait declares or
-        // reaches through its supertraits (trait.binding.name-reach).
-        let written = written
-            .into_iter()
-            .map(|(name, t)| (self.names.text(name).to_owned(), t))
-            .collect();
-        let (bindings, bad) = crate::assoc::resolve_bindings(
-            self.names.pool.types(),
-            self.r,
-            (def, args, self_ty),
-            written,
-        );
-        for b in bad {
-            let (code, msg) = b.diagnostic(self.names.display_name(def));
-            self.diags.error(code, span, &msg);
-        }
-        Some(self.names.pool.intern_ty(&TyData::TraitValue {
-            def,
-            args,
-            bindings,
-        }))
+        let r = self.r;
+        written::trait_value(&mut self.scope(gn), (def, &args), self_ty, r, span)
     }
 
     /// Two bounds of one list fix one associated type
@@ -3699,7 +3428,7 @@ impl Lower<'_, '_, '_> {
     /// stands for its keys, which the row flattens in. A type alias names
     /// a type, never a key (`req.row.alias.type-alias.key`).
     fn alias_in_row(&mut self, c: NodeRef<'_>, def: DefId, gn: &Gen, data: &mut RowData) {
-        let (args, _, _) = self.type_args(c, gn, def);
+        let args = infallible(written::args(&mut self.scope(gn), c, def)).tys;
         let span = self.src.span(c);
         let t = self.expand_alias(def, &args, span);
         let name = self.names.display_name(def).to_owned();
@@ -3822,133 +3551,6 @@ impl Lower<'_, '_, '_> {
         t
     }
 
-    fn ctor(
-        &mut self,
-        def: DefId,
-        (kind, gn, referent): (HeadKind, &Gen, bool),
-        args: &[Ty],
-        row: Option<RowId>,
-        span: Span,
-    ) -> Ty {
-        let pool = self.names.pool;
-        if self.names.declared_in(def, self.names.known.ops_module) {
-            let name = self.names.paths.segment(PathId::from_raw(def.raw()));
-            if name == "Fn" || name == "SuspendFn" {
-                let inputs = args.first().copied().unwrap_or(Ty::POISON);
-                if !self.inputs_tuple(inputs, gn) {
-                    let msg = format!(
-                        "the inputs of `{name}` are a tuple type or a type parameter bounded by `Tuple`, as in `{name}[(A, B), O, $()]`"
-                    );
-                    self.diags.error(Code::GenericKindMismatch, span, &msg);
-                    return Ty::POISON;
-                }
-                // Interning gives a tuple its parameter-per-element form,
-                // a rest element the `List` it is (`fn.type.vararg-rest`).
-                return pool.intern_ty(&TyData::Fn {
-                    params: pool.list(&[inputs]),
-                    result: args.get(1).copied().unwrap_or(Ty::VOID),
-                    row: row.unwrap_or(RowId::EMPTY),
-                    suspends: name == "SuspendFn",
-                    inputs: Inputs::Tuple,
-                    deps: hd_types::FnDeps::NONE,
-                });
-            }
-        }
-        // A written type omits its defaulted trailing arguments
-        // (`types.generic.default.written`, `types.generic.default.bare`).
-        let filled;
-        let with_outer;
-        let args = if matches!(
-            kind,
-            HeadKind::Alias | HeadKind::Struct | HeadKind::Enum | HeadKind::Newtype
-        ) {
-            // A local type takes the parameters around it first
-            // (`names.local-type.refs`); none is written.
-            let written = args.len();
-            with_outer = self.with_outer_args(def, gn, args, span);
-            let args = with_outer.as_deref().unwrap_or(args);
-            let taken = args.len() - written;
-            let (f, missing, arity) = self.r.fill_type_args(def, kind == HeadKind::Alias, args);
-            // `types.generic.too-long`: no more arguments than parameters.
-            if let Some(max) = arity.filter(|max| args.len() > *max) {
-                self.too_many_args(def, max - taken, written, span);
-                return Ty::POISON;
-            }
-            // A parameter left without an argument or a default
-            // (`types.generic.default.written-missing`).
-            if let Some(param) = missing {
-                let msg = format!(
-                    "`{}` is written without its parameter `{param}`, which has no default",
-                    self.names.display_name(def)
-                );
-                self.diags.error(Code::PartialGenericArguments, span, &msg);
-                return Ty::POISON;
-            }
-            filled = f;
-            filled.as_slice()
-        } else {
-            args
-        };
-        match kind {
-            HeadKind::Alias => {
-                self.record_alias_use(def, args);
-                let t = self.expand_alias(def, args, span);
-                // A row alias is row-kinded (`req.row.alias.type-or-key`).
-                if matches!(pool.get(t), TyData::Row(_)) {
-                    let name = self.names.display_name(def);
-                    let msg = format!(
-                        "`{name}` is a row alias, not a type: write it in a row after `$`, as in `$ {name}`"
-                    );
-                    self.diags.error(Code::GenericKindMismatch, span, &msg);
-                    return Ty::POISON;
-                }
-                t
-            }
-            HeadKind::Struct | HeadKind::Enum | HeadKind::Newtype => {
-                // Each argument has the kind of its parameter
-                // (`grammar.type.row-argument.kind`).
-                if self.row_in_type_slot(def, args, span) {
-                    return Ty::POISON;
-                }
-                pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(args)))
-            }
-            HeadKind::Trait => {
-                let msg = format!("`{}` is a trait, not a type", self.names.display_name(def));
-                self.diags.error(Code::TraitUsedAsType, span, &msg);
-                let at = Span {
-                    hi: span.lo,
-                    ..span
-                };
-                let (message, prefix) = if referent {
-                    ("insert `dyn` before the trait name", "dyn ")
-                } else {
-                    ("insert `&dyn` before the trait name", "&dyn ")
-                };
-                self.diags
-                    .add_fix(message, hd_diag::FixSafety::Exact, &[(at, prefix)]);
-                Ty::POISON
-            }
-            HeadKind::Fn | HeadKind::Impl | HeadKind::Binding => {
-                let msg = format!(
-                    "no type named `{}`: not a type",
-                    self.names.display_name(def)
-                );
-                self.diags.error(Code::UnknownType, span, &msg);
-                Ty::POISON
-            }
-        }
-    }
-
-    /// `types.generic.too-long`: a written type or trait with more
-    /// arguments than its declaration has parameters.
-    fn too_many_args(&mut self, def: DefId, max: usize, got: usize, span: Span) {
-        let msg = format!(
-            "`{}` takes {max} type arguments, not {got}",
-            self.names.display_name(def)
-        );
-        self.diags.error(Code::ArgumentCount, span, &msg);
-    }
-
     /// `Self` in a local declaration with none of its own: the target of
     /// the impl around it (`names.self-type.impl`), lowered here, where
     /// the impl's parameters are those the declaration takes from around
@@ -3967,126 +3569,26 @@ impl Lower<'_, '_, '_> {
         Some(self.ty(Some(target), gn))
     }
 
-    /// Whether the named type `n`, `name`, which declares no generic
-    /// parameters, writes a type argument list, which is then too long
-    /// (`types.generic.too-long`).
-    fn type_arguments_written(&mut self, n: NodeRef<'_>, name: &str) -> bool {
-        if Src::child(n, SyntaxKind::TypeArgumentList).is_none() {
-            return false;
-        }
-        let msg = format!("`{name}` takes no type arguments");
-        self.diags
-            .error(Code::ArgumentCount, self.src.span(n), &msg);
-        true
-    }
-
     fn named(&mut self, n: NodeRef<'_>, gn: &Gen, referent: bool) -> Ty {
         let segs = self.segments(n);
         let span = self.src.span(n);
-        let Some((first, ft)) = segs.first().cloned() else {
-            return Ty::POISON;
+        let role = if referent {
+            NameRole::Referent
+        } else {
+            NameRole::Type
         };
-        if segs.len() == 1 {
-            if self.src.tkind(ft) == Some(TokenKind::KwSelfType) {
-                let Some(self_ty) = gn.self_ty.or_else(|| self.outer_self_ty(gn)) else {
-                    // `Self` outside a trait or impl body names nothing
-                    // (`names.self-type.outside`).
-                    let msg = "no type named `Self` here: `Self` names the implementing type inside a trait or impl";
-                    self.diags.error(Code::UnknownType, span, msg);
-                    return Ty::POISON;
-                };
-                if self.type_arguments_written(n, "Self") {
-                    return Ty::POISON;
-                }
+        let (def, kind) = match written::head(&mut self.scope(gn), n, &segs, role) {
+            written::Head::Item(def, kind) => (def, kind),
+            written::Head::SelfTy(t) => {
                 if let Some(slots) = &mut self.slots
-                    && gn.self_slots.len() == self.names.pool.types().ref_slots(self_ty)
+                    && gn.self_slots.len() == self.names.pool.types().ref_slots(t)
                 {
                     slots.extend(&gn.self_slots);
                 }
-                return self_ty;
+                return t;
             }
-            let sym = self.sym_token(ft);
-            if let Some(t) = gn.tys.last(sym) {
-                let t = t.ty;
-                return if self.type_arguments_written(n, &first) {
-                    Ty::POISON
-                } else {
-                    t
-                };
-            }
-            if gn.rows.contains(sym) {
-                let msg = format!(
-                    "`{first}` is a row parameter, not a type: write it in a row after `$`, as in `$ {first}`"
-                );
-                self.diags.error(Code::GenericKindMismatch, span, &msg);
-                return Ty::POISON;
-            }
-            if gn.consts.contains(sym) {
-                let msg = format!(
-                    "`{first}` is a const parameter, not a type: write it in a const generic argument"
-                );
-                self.diags.error(Code::GenericKindMismatch, span, &msg);
-                return Ty::POISON;
-            }
-            let builtin = match first.as_str() {
-                "never" => Some(Ty::NEVER),
-                "void" => Some(Ty::VOID),
-                _ => Prim::ALL
-                    .iter()
-                    .find(|p| p.name() == first)
-                    .map(|p| Ty::prim(*p)),
-            };
-            if let Some(t) = builtin {
-                return if self.type_arguments_written(n, &first) {
-                    Ty::POISON
-                } else {
-                    t
-                };
-            }
-        }
-        if self.is_poisoned(self.sym_token(ft)) {
-            return Ty::POISON;
-        }
-        let Some((def, kind)) = self.resolve_path(&segs, span) else {
-            // A local struct, enum, newtype, alias or trait takes the type,
-            // const and row parameters around it, and a local impl those its
-            // local target or trait takes (`names.local-type.refs`, `enter`):
-            // a name around it that is not in scope is one the impl does not
-            // take (`names.local-type.refs.impl`).
-            if segs.len() == 1 && self.is_outer(self.sym(&first)) {
-                let msg = format!(
-                    "`{first}` is an enclosing parameter this local impl does not take; a local impl names an enclosing parameter only through its local target or trait"
-                );
-                self.diags.error(Code::LocalImplOuterParameter, span, &msg);
-                return Ty::POISON;
-            }
-            if segs.len() == 1 {
-                let hint = self.import_hint(&first);
-                let params: Vec<Symbol> = gn.tys.iter().map(|p| p.name).collect();
-                let best = hint.text.is_empty().then(|| {
-                    let kind = |d| {
-                        self.kinds
-                            .get(&d)
-                            .copied()
-                            .or_else(|| self.r.item(d)?.kind())
-                    };
-                    let scope = (&*self.scope, &*self.locals, self.at);
-                    crate::iface::type_typo(&self.names, scope, Some(&params), &first, kind)
-                });
-                let best = best.flatten().map(str::to_owned);
-                let did = hd_diag::suggest::did_you_mean(best.as_deref());
-                let numeric = if hint.text.is_empty() {
-                    crate::iface::numeric_type_hint(&first)
-                } else {
-                    ""
-                };
-                let msg = format!("no type named `{first}`{}{did}{numeric}", hint.text);
-                self.diags.error(Code::UnknownType, span, &msg);
-                hint.add_fix(&self.src, self.diags);
-                self.diags
-                    .add_typo_fix(self.src.token_span(ft), best.as_deref());
-            }
-            return Ty::POISON;
+            written::Head::Ty(t) => return t,
+            written::Head::Poison => return Ty::POISON,
         };
         let before = self.slots.as_ref().map(Vec::len);
         // An opaque type in a type argument of a list, a map or a trait,
@@ -4097,7 +3599,7 @@ impl Lower<'_, '_, '_> {
         if kind == HeadKind::Trait || def == known.list || def == known.map {
             self.opaque_result = self.opaque_result.map(|(o, s, _)| (o, s, false));
         }
-        let (args, bindings, row) = self.type_args(n, gn, def);
+        let args = infallible(written::args(&mut self.scope(gn), n, def));
         if let (Some((o, s, _)), Some(b)) = (self.opaque_result, borrows) {
             self.opaque_result = Some((o, s, b));
         }
@@ -4117,7 +3619,7 @@ impl Lower<'_, '_, '_> {
         .flatten();
         // Only a trait has associated types (trait.binding.non-trait).
         if matches!(kind, HeadKind::Struct | HeadKind::Enum | HeadKind::Newtype)
-            && let Some((name, _)) = bindings.first()
+            && let Some((name, _)) = args.bindings.first()
         {
             let msg = format!(
                 "`{}` is not a trait, so it has no associated type `{}`",
@@ -4126,7 +3628,8 @@ impl Lower<'_, '_, '_> {
             );
             self.diags.error(Code::UnknownAssociatedType, span, &msg);
         }
-        let t = self.ctor(def, (kind, gn, referent), &args, row, span);
+        let t = written::apply(&mut self.scope(gn), (def, kind), &args, n, referent);
+        let args = args.tys;
         let lifetime_args = self.lifetime_args(n, (def, kind), gn);
         if let Some(before) = before {
             let placed_alias = alias_arg_slots.is_some_and(|arg_slots| {
@@ -4202,8 +3705,8 @@ impl Lower<'_, '_, '_> {
         let Some(generics) = self.r.with_generics(def, <[Generic]>::to_vec) else {
             return false;
         };
-        let filled = self.r.fill_type_args(def, true, args).0;
         let pool = self.names.pool.types();
+        let filled = fill_type_args(pool, self.names.known.alias_params, &generics, args);
         let mut at = 0_usize;
         let mut slots_by_param = Vec::new();
         for (position, (&arg, generic)) in filled.iter().zip(&generics).enumerate() {
@@ -4588,13 +4091,17 @@ impl Lower<'_, '_, '_> {
     /// tuple type, or a type parameter bounded by `Tuple`
     /// (`fn.type.ctor.inputs-tuple`).
     fn inputs_tuple(&self, t: Ty, gn: &Gen) -> bool {
-        inputs_tuple(self.names.pool.types(), t, |t| {
-            gn.tys.of_ty(t).is_some_and(|p| {
-                p.pending
-                    || p.bounds
-                        .iter()
-                        .any(|(def, _)| *def == self.names.known.tuple)
-            })
+        inputs_tuple(self.names.pool.types(), t, |t| self.tuple_bounded(t, gn))
+    }
+
+    /// Whether the type parameter `t` is bounded by `Tuple`, or its bounds
+    /// are not lowered yet.
+    fn tuple_bounded(&self, t: Ty, gn: &Gen) -> bool {
+        gn.tys.of_ty(t).is_some_and(|p| {
+            p.pending
+                || p.bounds
+                    .iter()
+                    .any(|(def, _)| *def == self.names.known.tuple)
         })
     }
 
@@ -5802,26 +5309,6 @@ impl Lower<'_, '_, '_> {
             });
         }
         out
-    }
-
-    /// `grammar.type.row-argument.kind`: reports a row among `args` that
-    /// fills a type parameter of `def`. The other way round, a type in a row
-    /// slot, is reported where it is written ([`Self::bare_in_row_slot`]),
-    /// and leaves poison here.
-    fn row_in_type_slot(&mut self, def: DefId, args: &[Ty], span: Span) -> bool {
-        let pool = self.names.pool;
-        let Some(i) = (0..args.len()).find(|&i| {
-            matches!(pool.get(args[i]), TyData::Row(_)) && self.param_is_row(def, i) == Some(false)
-        }) else {
-            return false;
-        };
-        let msg = format!(
-            "argument {} of `{}` is a type parameter, not a row",
-            i + 1,
-            self.names.display_name(def)
-        );
-        self.diags.error(Code::GenericKindMismatch, span, &msg);
-        true
     }
 
     /// The field nodes under `holder`, in the order [`Self::fields`] lowers
@@ -9547,15 +9034,6 @@ fn resolver<'a, 'b>(
         }
     }
     r
-}
-
-/// The kind of a generic parameter slot: a type (or row) parameter, or a
-/// const parameter with its declared scalar type, `None` when that type
-/// is an error.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Slot {
-    Type,
-    Const(Option<Prim>),
 }
 
 /// A module's top-level bindings by name: each name a root statement

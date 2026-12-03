@@ -1,15 +1,16 @@
 //! Type annotations inside bodies (`crates/hd_check/DESIGN.md` (type checking) §2.4): the same forms
-//! as headers, read through the module scope, the item's type parameters
-//! and the closure's interfaces. An `_` is a fresh variable.
+//! as headers, lowered by the headers' own named-type lowerer
+//! ([`hd_resolve::written`]) through the module scope, the item's type
+//! parameters and the closure's interfaces. An `_` is a fresh variable.
 
 use hd_base::{DefId, Span, StageResult};
 use hd_diag::Code;
 use hd_intern::PathKind;
-use hd_resolve::{BindingKind, Generic, HeadKind, ItemData, Src};
+use hd_resolve::{BindingKind, Generic, HeadKind, ItemData, Src, written};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{NONE, Ref, Tag};
 use hd_types::AdtId;
-use hd_types::{Inputs, ParamRef, Prim, RowData, RowId, Ty, TyData, VarKind};
+use hd_types::{ParamRef, RowData, RowId, Ty, TyData, VarKind};
 
 use crate::body::Ck;
 
@@ -213,136 +214,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// For a const slot of `def` at `position` among its non-lifetime
-    /// parameters, its declared scalar type.
-    fn const_slot_type(&self, def: DefId, position: usize) -> Option<Prim> {
-        let item = self.cx.lookup.item(def)?;
-        item.generics
-            .iter()
-            .filter(|g| !g.lifetime)
-            .nth(position)
-            .and_then(|g| g.const_type)
-    }
-
-    /// The kind of the slot of `def` at `position` among its non-lifetime
-    /// parameters, as `generic-kind-mismatch` names it.
-    fn slot_kind(&self, def: DefId, position: usize) -> &'static str {
-        self.cx
-            .lookup
-            .item(def)
-            .and_then(|item| item.generics.iter().filter(|g| !g.lifetime).nth(position))
-            .map_or("type", Generic::kind_name)
-    }
-
-    /// A const argument of declared type `want`: its evaluated value or a
-    /// bare const parameter (`types.generic.const.argument`).
-    fn const_arg(&mut self, a: NodeRef<'_>, want: Option<Prim>) -> Ty {
-        use hd_resolve::const_eval::{ConstArg, ConstName, const_argument};
-        if a.kind() == SyntaxKind::NamedType {
-            let segs = self.segments(a);
-            if let [name] = segs.as_slice()
-                && let Some(ty) = self.type_param(name)
-                && let TyData::Param(p) = self.pool().get(ty)
-                && self.generic_default_invisible(p, name, a)
-            {
-                return Ty::POISON;
-            }
-        }
-        let src = self.cx.src;
-        let syms = self.cx.names.syms;
-        let paths = self.cx.names.paths;
-        let tops = self.cx.init.borrow_mut().top_bindings(&src);
-        let mut declared = None;
-        let result = {
-            // A named constant's initializer sees only the module's top
-            // level: no parameter or local of the use (`in_binding`).
-            let mut lookup = |name: &str, in_binding: bool| {
-                let sym = syms.intern(name);
-                if !in_binding
-                    && let Some((_, p, prim)) =
-                        self.const_gens.iter().rev().find(|(s, _, _)| *s == sym)
-                {
-                    declared = Some(*prim);
-                    return ConstName::Param(*p);
-                }
-                if !in_binding && let Some(ty) = self.type_param(name) {
-                    return if ty == Ty::POISON {
-                        ConstName::Poison
-                    } else {
-                        ConstName::Type
-                    };
-                }
-                if !in_binding && self.find_local(sym).is_some() {
-                    return ConstName::Runtime;
-                }
-                if let Some(b) = tops.get(&src, name) {
-                    return b;
-                }
-                if Prim::ALL.iter().any(|p| p.name() == name) {
-                    return ConstName::Type;
-                }
-                match self.scope_name(name) {
-                    Some(Named::Item(d)) => {
-                        if self
-                            .cx
-                            .lookup
-                            .item(d)
-                            .is_some_and(|item| item.sig().is_some())
-                        {
-                            ConstName::Runtime
-                        } else {
-                            ConstName::Type
-                        }
-                    }
-                    Some(Named::Poison) => {
-                        self.read_poison_name = true;
-                        ConstName::Poison
-                    }
-                    _ if !in_binding && self.cx.is_enclosing_parameter(name, src.span(a).lo) => {
-                        ConstName::Untaken
-                    }
-                    _ => ConstName::Unknown,
-                }
-            };
-            const_argument(&src, a, want, paths, &mut lookup)
-        };
-        let pool = self.pool();
-        match result {
-            Ok(ConstArg::Value(v)) => pool.intern_ty(&TyData::Const(v)),
-            Ok(ConstArg::Param(p)) => {
-                if let (Some(want), Some(have)) = (want, declared)
-                    && want != have
-                {
-                    let msg = format!(
-                        "this const argument has type `{}`, but `{}` is expected",
-                        have.name(),
-                        want.name()
-                    );
-                    self.err(Code::TypeMismatch, a, &msg);
-                    return Ty::POISON;
-                }
-                pool.intern_ty(&TyData::Param(p))
-            }
-            Ok(ConstArg::Poison) => Ty::POISON,
-            Err(e) => {
-                self.err(e.code, a, &e.message);
-                Ty::POISON
-            }
-        }
-    }
-
-    /// `t`, named by `n` as `name`, which declares no generic parameters:
-    /// any written type argument list is too long
-    /// (`types.generic.too-long`), and the name is poisoned.
-    fn takes_no_arguments(&mut self, n: NodeRef<'_>, name: &str, t: Ty) -> Ty {
-        if Src::child(n, SyntaxKind::TypeArgumentList).is_none() {
-            return t;
-        }
-        let msg = format!("`{name}` takes no type arguments");
-        self.err(Code::ArgumentCount, n, &msg);
-        Ty::POISON
-    }
-
     /// A type parameter or `Self` in scope by name.
     pub(crate) fn type_param(&self, name: &str) -> Option<Ty> {
         if name == "Self" {
@@ -392,87 +263,6 @@ impl Ck<'_, '_> {
         }
     }
 
-    /// `args` written for `item`, after the type, const and row parameters
-    /// a local type takes from around it, each the one of the same name in
-    /// scope here (`names.local-type.refs`, `req.row.param.scopes`).
-    pub(crate) fn with_outer_args<'t>(
-        &self,
-        item: &hd_resolve::Item,
-        args: &'t [Ty],
-    ) -> std::borrow::Cow<'t, [Ty]> {
-        let taken = item.generics.iter().take_while(|g| g.outer).count();
-        if taken == 0 {
-            return std::borrow::Cow::Borrowed(args);
-        }
-        item.generics[..taken]
-            .iter()
-            .map(|g| {
-                if g.const_type.is_some() {
-                    return self
-                        .const_gens
-                        .iter()
-                        .rev()
-                        .find(|c| c.0 == g.name)
-                        .map_or(Ty::POISON, |(_, p, _)| {
-                            self.pool().intern_ty(&TyData::Param(*p))
-                        });
-                }
-                if g.row {
-                    let pool = self.pool();
-                    return self.row_gens.iter().rev().find(|r| r.0 == g.name).map_or(
-                        Ty::POISON,
-                        |(_, p)| {
-                            let row = pool.row(&hd_types::RowData {
-                                keys: vec![],
-                                params: vec![*p],
-                            });
-                            pool.intern_ty(&TyData::Row(row))
-                        },
-                    );
-                }
-                // The enclosing trait's `Self` a local type takes is a
-                // parameter named `Self` in a local impl of that type, whose
-                // own `Self` is the local type.
-                let name = self.cx.names.text(g.name);
-                (name == "Self")
-                    .then(|| self.gens.last(g.name))
-                    .flatten()
-                    .map(|(_, t)| *t)
-                    .or_else(|| self.type_param(name))
-                    .unwrap_or(Ty::POISON)
-            })
-            .chain(args.iter().copied())
-            .collect()
-    }
-
-    /// Reports `item`'s first parameter from around it that is not in scope
-    /// at `n`: one a local impl around `n` does not take
-    /// (`names.local-type.refs.impl`). `with_outer` is
-    /// [`Self::with_outer_args`]'s result, whose leading arguments are
-    /// those parameters, poison where one is not in scope.
-    pub(crate) fn report_untaken_outer(
-        &mut self,
-        item: &hd_resolve::Item,
-        with_outer: &[Ty],
-        n: NodeRef<'_>,
-    ) {
-        let Some(g) = item
-            .generics
-            .iter()
-            .take_while(|g| g.outer)
-            .zip(with_outer)
-            .find_map(|(g, t)| (*t == Ty::POISON).then_some(g))
-        else {
-            return;
-        };
-        let msg = format!(
-            "`{}` takes the enclosing parameter `{}`, which this local impl does not take; a local impl names an enclosing parameter only through its local target or trait",
-            self.cx.names.display_name(item.def),
-            self.cx.names.text(g.name)
-        );
-        self.err(Code::LocalImplOuterParameter, n, &msg);
-    }
-
     /// The arguments of the selected declaration: for a local type, the
     /// type parameters it takes from around it, each the one of the same
     /// name in scope here (`names.local-type.refs`); then those written,
@@ -485,447 +275,107 @@ impl Ck<'_, '_> {
     ) -> Vec<Ty> {
         let pool = self.pool();
         let def = item.def;
-        let with_outer = self.with_outer_args(item, args);
-        self.report_untaken_outer(item, &with_outer, n);
-        let args = with_outer.as_ref();
+        let span = self.cx.src.span(n);
+        let with_outer = written::with_outer_args(self, def, args, Some(span));
+        let args = with_outer.as_deref().unwrap_or(args);
         // An omitted trailing argument takes its default with the earlier
         // arguments substituted (`types.generic.default.written`).
         let owner = hd_resolve::params_owner(self.cx.names.known, item);
         let mut args = hd_resolve::fill_type_args(pool, owner, &item.generics, args);
-        while let Some(g) = item.generics.get(args.len()) {
-            // `ref.lifetime.struct`: a lifetime has its one argument.
+        self.complete_args(&item.generics, def, &mut args, n);
+        args
+    }
+
+    /// Each parameter of `def` past `args`: a lifetime its one argument
+    /// (`ref.lifetime.struct`), any other a fresh variable.
+    fn complete_args(
+        &mut self,
+        generics: &[Generic],
+        def: DefId,
+        args: &mut Vec<Ty>,
+        n: NodeRef<'_>,
+    ) {
+        let pool = self.pool();
+        while let Some(g) = generics.get(args.len()) {
             args.push(if g.lifetime {
                 hd_resolve::lifetime_arg(pool)
             } else {
                 self.infer.fresh(pool, VarKind::General)
             });
         }
-        self.row_argument_vars(def, &args, n);
-        args
+        self.row_argument_vars(def, args, n);
     }
 
+    /// A written named type, by the lowerer headers share
+    /// ([`hd_resolve::written`]); where a trait goes, a trait value, or a
+    /// row alias for a row key.
     fn named_ty_as(&mut self, n: NodeRef<'_>, role: NameRole) -> StageResult<Ty> {
         let pool = self.pool();
-        let segs = self.segments(n);
-        let mut args = Vec::new();
-        let mut arg_nodes = Vec::new();
-        let mut row = None;
-        // A trait value's associated-type bindings (`dyn Supplier[Item = i32]`).
-        let mut bound = Vec::new();
+        let segs = written::segments(&self.cx.src, n);
+        let (def, kind) = match written::head(self, n, &segs, role) {
+            written::Head::Item(def, kind) => (def, kind),
+            written::Head::Ty(t) | written::Head::SelfTy(t) => return Ok(t),
+            written::Head::Poison => return Ok(Ty::POISON),
+        };
+        // ref.lifetime.not-yet.body: a lifetime argument in a body.
+        let toks = &self.cx.src.parse.tokens;
+        if Src::child(n, SyntaxKind::TypeArgumentList).is_some_and(|al| {
+            al.direct_tokens()
+                .any(|t| toks.kind(t) == TokenKind::Lifetime)
+        }) {
+            self.err(
+                Code::ReferencesNotYetChecked,
+                n,
+                "a lifetime inside a function body is not checked yet",
+            );
+        }
         // An opaque type in a type argument of a list, a map or a trait
         // borrows nothing (`types.opaque.borrows.position`).
+        let known = &self.cx.names.known;
         let borrows = self.opaque_annotation.map(|(_, b)| b);
         if borrows == Some(true)
-            && let Some(def) = self.resolve_path(&segs)
+            && (def == known.list || def == known.map || kind == HeadKind::Trait)
         {
-            let known = &self.cx.names.known;
-            if def == known.list
-                || def == known.map
-                || self.kind_of_item(def) == Some(HeadKind::Trait)
-            {
-                self.opaque_annotation = self.opaque_annotation.map(|(s, _)| (s, false));
-            }
+            self.opaque_annotation = self.opaque_annotation.map(|(s, _)| (s, false));
         }
-        // The constructor, for its const slots (`types.generic.const.argument`).
-        let ctor = self.resolve_path(&segs);
-        let mut position = 0_usize;
-        if let Some(al) = Src::child(n, SyntaxKind::TypeArgumentList) {
-            // ref.lifetime.not-yet.body: a lifetime argument in a body.
-            let toks = &self.cx.src.parse.tokens;
-            if al
-                .direct_tokens()
-                .any(|t| toks.kind(t) == hd_syntax::TokenKind::Lifetime)
-            {
-                self.err(
-                    Code::ReferencesNotYetChecked,
-                    n,
-                    "a lifetime inside a function body is not checked yet",
-                );
-            }
-            for a in al.children() {
-                if a.kind() == SyntaxKind::RequirementRow {
-                    let r = self.row_of(a)?;
-                    row = Some(r);
-                    args.push(pool.intern_ty(&TyData::Row(r)));
-                    arg_nodes.push(a);
-                    position += 1;
-                } else if let Some(want) = ctor
-                    .filter(|_| a.kind() == SyntaxKind::ConstArgument || a.kind().is_type())
-                    .and_then(|d| self.const_slot_type(d, position))
-                {
-                    args.push(self.const_arg(a, Some(want)));
-                    arg_nodes.push(a);
-                    position += 1;
-                } else if a.kind() == SyntaxKind::ConstArgument {
-                    // An unknown constructor is its own error, reported
-                    // with the name below.
-                    if let Some(def) = ctor {
-                        let slot = self.slot_kind(def, position);
-                        let msg = hd_resolve::generic_kind_mismatch(
-                            position,
-                            &segs.join("."),
-                            slot,
-                            "a const expression",
-                        );
-                        self.err(Code::GenericKindMismatch, a, &msg);
-                    }
-                    args.push(Ty::POISON);
-                    arg_nodes.push(a);
-                    position += 1;
-                } else if a.kind() == SyntaxKind::AssociatedTypeBinding {
-                    if let (Some(t), Some(ty)) =
-                        (a.name(&self.cx.src.parse.tokens), Src::type_child(a))
-                    {
-                        let name = self.cx.src.text(t).to_owned();
-                        bound.push((name, self.ty_node(ty)?));
-                    }
-                } else if a.kind().is_type()
-                    && ctor
-                        .and_then(|d| self.cx.lookup.item(d))
-                        .is_some_and(|i| hd_resolve::row_slot(&i.generics, position) == Some(true))
-                {
-                    // A row slot takes its row after `$` (`req.row.slot.bare`):
-                    // a bare name there is that one kind error, before it
-                    // can be lowered, and misread, as a type.
-                    hd_resolve::bare_in_row_slot(
-                        self.diags,
-                        &self.cx.src,
-                        a,
-                        &segs.join("."),
-                        position,
-                    );
-                    args.push(Ty::POISON);
-                    arg_nodes.push(a);
-                    position += 1;
-                } else if a.kind().is_type() {
-                    args.push(self.ty_node(a)?);
-                    arg_nodes.push(a);
-                    position += 1;
-                }
-            }
-        }
-        if let Some(def) = ctor
-            && let Some(msg) = self.cx.names.known.lane_count_error(
-                def,
-                || args.get(1).map(|&c| pool.get(c)),
-                || self.cx.src.node_text(n).to_owned(),
-            )
-            && let Some(&count) = arg_nodes.get(1)
-        {
-            self.err(Code::SimdLaneCount, count, &msg);
-        }
-        if role == NameRole::Trait
-            && segs.len() == 1
-            && (segs[0] == "Fn" || segs[0] == "FnMut")
-            && n.direct_token(&self.cx.src.parse.tokens, TokenKind::Arrow)
-                .is_some()
-        {
-            let mut tys = n
-                .children()
-                .filter(|c| c.kind().is_type() && c.kind() != SyntaxKind::RequirementRow);
-            if let Some(input) = tys.next() {
-                args.push(self.ty_node(input)?);
-                arg_nodes.push(input);
-            }
-            if let Some(output) = tys.next() {
-                args.push(self.ty_node(output)?);
-                arg_nodes.push(output);
-            }
-            let (r, node) = match Src::child(n, SyntaxKind::RequirementRow) {
-                Some(r) => (self.row_of(r)?, r),
-                None => (RowId::EMPTY, n),
-            };
-            row = Some(r);
-            args.push(pool.intern_ty(&TyData::Row(r)));
-            arg_nodes.push(node);
-        }
+        let args = written::args(self, n, def)?;
         if let (Some((s, _)), Some(b)) = (self.opaque_annotation, borrows) {
             self.opaque_annotation = Some((s, b));
         }
-        if segs.len() == 1 {
-            let name = segs[0].as_str();
-            if self
-                .const_gens
-                .iter()
-                .any(|(s, _, _)| self.cx.names.text(*s) == name)
-            {
-                // `types.generic.const.type-position`: only a const slot.
-                let msg = format!(
-                    "`{name}` is a const parameter, not a type: write it in a const generic argument"
-                );
-                self.err(Code::GenericKindMismatch, n, &msg);
-                return Ok(Ty::POISON);
+        if role != NameRole::Trait {
+            let t = written::apply(self, (def, kind), &args, n, role == NameRole::Referent);
+            if t != Ty::POISON {
+                self.check_written_bounds(t, (def, &args.tys), (&args.nodes, n))?;
             }
-            if role == NameRole::Trait && (name == "Self" || self.type_param(name).is_some()) {
-                // A type parameter names a type, never a trait
-                // (`req.key.traits`), as a signature reports it.
-                let msg = format!("no trait named `{name}`");
+            return Ok(t);
+        }
+        if kind == HeadKind::Alias {
+            // Where a trait goes, only a row alias stands besides a trait
+            // (`req.key.traits`, `req.row.alias.type-alias.key`).
+            let t = self.ctor(def, &args.tys, n);
+            if !matches!(pool.get(t), TyData::Row(_) | TyData::Poison) {
+                let msg = format!(
+                    "no trait named `{}`: not a trait",
+                    segs.last().map_or("", |s| s.0.as_str())
+                );
                 self.err(Code::UnknownTrait, n, &msg);
                 return Ok(Ty::POISON);
             }
-            if let Some(t) = self.type_param(name) {
-                if let TyData::Param(p) = pool.get(t)
-                    && self.generic_default_invisible(p, name, n)
-                {
-                    return Ok(Ty::POISON);
-                }
-                if let TyData::Param(p) = pool.get(t)
-                    && self
-                        .row_gens
-                        .iter()
-                        .any(|(_, r)| r.owner == p.owner && r.index == p.index)
-                {
-                    let msg = format!(
-                        "`{name}` is a row parameter, not a type; write it inside a row after `$`"
-                    );
-                    self.err(Code::GenericKindMismatch, n, &msg);
-                    return Ok(Ty::POISON);
-                }
-                return Ok(self.takes_no_arguments(n, name, t));
-            }
-            let builtin = match name {
-                "never" => Some(Ty::NEVER),
-                "void" => Some(Ty::VOID),
-                _ => Prim::ALL
-                    .iter()
-                    .find(|p| p.name() == name)
-                    .map(|p| Ty::prim(*p)),
-            };
-            if let Some(t) = builtin {
-                // A primitive, `void` or `never` is no trait (`req.key.traits`).
-                if role == NameRole::Trait {
-                    let msg = format!("no trait named `{name}`: not a trait");
-                    self.err(Code::UnknownTrait, n, &msg);
-                    return Ok(Ty::POISON);
-                }
-                return Ok(self.takes_no_arguments(n, name, t));
-            }
-        }
-        if self.is_poison_name(&segs[0]) {
-            self.read_poison_name = true;
-            return Ok(Ty::POISON);
-        }
-        let Some(def) = self.resolve_path(&segs) else {
-            // A single name that reaches nothing is `unknown-type`, or
-            // `unknown-trait` where a trait is written (`req.key.in-scope`).
-            if let [name] = segs.as_slice() {
-                if self.cx.is_enclosing_parameter(name, self.cx.src.span(n).lo) {
-                    let msg = format!(
-                        "`{name}` is an enclosing parameter this local impl does not take; a local impl names an enclosing parameter only through its local target or trait"
-                    );
-                    self.err(Code::LocalImplOuterParameter, n, &msg);
-                    return Ok(Ty::POISON);
-                }
-                let (code, what) = match role {
-                    NameRole::Type | NameRole::Referent => (Code::UnknownType, "type"),
-                    NameRole::Trait => (Code::UnknownTrait, "trait"),
-                };
-                let hint = self.import_hint(name);
-                let best = if hint.text.is_empty() && role != NameRole::Trait {
-                    let params: Vec<hd_base::Symbol> = self.gens.iter().map(|g| g.0).collect();
-                    self.type_typo(Some(&params), name)
-                } else {
-                    None
-                };
-                let did = hd_diag::suggest::did_you_mean(best.as_deref());
-                let numeric = if code == Code::UnknownType && hint.text.is_empty() {
-                    hd_resolve::iface::numeric_type_hint(name)
-                } else {
-                    ""
-                };
-                self.err(
-                    code,
-                    n,
-                    &format!("no {what} named `{name}`{}{did}{numeric}", hint.text),
-                );
-                hint.add_fix(&self.cx.src, self.diags);
-                let first = self.cx.src.first(n);
-                self.diags
-                    .add_typo_fix(self.cx.src.token_span(first), best.as_deref());
-                return Ok(Ty::POISON);
-            }
-            // `names.type.qualified`: through a module in scope, a missing
-            // declaration is `unknown-import`; a first name that is no
-            // module is `unknown-name`, as in a signature.
-            if let (Some(Named::Module(m)), [_, name]) = (self.scope_name(&segs[0]), &segs[..]) {
-                self.missing_export(m, name, n);
-            } else {
-                let msg = format!("`{}` is not defined", segs[0]);
-                self.err(Code::UnknownName, n, &msg);
-            }
-            return Ok(Ty::POISON);
-        };
-        if self
-            .cx
-            .names
-            .declared_in(def, self.cx.names.known.ops_module)
-        {
-            let name = self
-                .cx
-                .names
-                .paths
-                .segment(hd_base::PathId::from_raw(def.raw()))
-                .to_owned();
-            if role != NameRole::Trait && (name == "Fn" || name == "SuspendFn") {
-                let inputs = args.first().copied().unwrap_or(Ty::POISON);
-                if !hd_resolve::inputs_tuple(pool, inputs, |t| {
-                    self.env
-                        .clauses_of(t)
-                        .iter()
-                        .any(|&i| self.env.clause_trait()[i as usize] == self.cx.names.known.tuple)
-                }) {
-                    let msg = format!(
-                        "the inputs of `{name}` are a tuple type or a type parameter bounded by `Tuple`, as in `{name}[(A, B), O, $()]`"
-                    );
-                    self.err(Code::GenericKindMismatch, n, &msg);
-                    return Ok(Ty::POISON);
-                }
-                // Interning gives a tuple its parameter-per-element form,
-                // a rest element the `List` it is (`fn.type.vararg-rest`).
-                return Ok(pool.intern_ty(&TyData::Fn {
-                    params: pool.list(&[inputs]),
-                    result: args.get(1).copied().unwrap_or(Ty::VOID),
-                    row: row.unwrap_or(RowId::EMPTY),
-                    suspends: name == "SuspendFn",
-                    inputs: Inputs::Tuple,
-                    deps: hd_types::FnDeps::NONE,
-                }));
-            }
-        }
-        // `types.generic.too-long`: no more arguments than parameters, in a
-        // type, an alias or a trait alike.
-        if let Some(item) = self.cx.lookup.item(def) {
-            // The parameters a local type takes from around it have no
-            // written argument (`names.local-type.refs`).
-            let max = item
-                .generics
-                .iter()
-                .filter(|g| !g.lifetime && !g.outer)
-                .count();
-            if args.len() > max {
-                let msg = format!(
-                    "`{}` takes {max} type arguments, not {}",
-                    self.cx.names.display_name(def),
-                    args.len()
-                );
-                self.err(Code::ArgumentCount, n, &msg);
-                return Ok(Ty::POISON);
-            }
-            // A row slot's argument is a row or, once reported where it is
-            // written, poison (`bare_in_row_slot`); only a row in a type
-            // slot is left to report.
-            if let Some(i) = args
-                .iter()
-                .zip(item.generics.iter().filter(|g| !g.outer))
-                .position(|(a, g)| !g.row && matches!(pool.get(*a), TyData::Row(_)))
-            {
-                let msg = format!(
-                    "argument {} of `{}` is a type parameter, not a row",
-                    i + 1,
-                    self.cx.names.display_name(def)
-                );
-                self.err(Code::GenericKindMismatch, n, &msg);
-                return Ok(Ty::POISON);
-            }
-        }
-        if matches!(self.kind_of_item(def), Some(HeadKind::Fn | HeadKind::Impl)) {
-            // A function's name reaches no type (`unknown-type`).
-            let (code, what) = match role {
-                NameRole::Type | NameRole::Referent => (Code::UnknownType, "type"),
-                NameRole::Trait => (Code::UnknownTrait, "trait"),
-            };
-            let name = self.cx.names.display_name(def);
-            self.err(code, n, &format!("no {what} named `{name}`: not a {what}"));
-            return Ok(Ty::POISON);
-        }
-        if self.kind_of_item(def) == Some(HeadKind::Trait) {
-            if role != NameRole::Trait {
-                // A bare trait name in a type position
-                // (`types.trait.value.dyn-required.reference-values`); the fix is `dyn`.
-                let name = self.cx.names.display_name(def);
-                let msg = format!("`{name}` is a trait, not a type");
-                self.err(Code::TraitUsedAsType, n, &msg);
-                let span = self.cx.src.span(n);
-                let at = Span {
-                    hi: span.lo,
-                    ..span
-                };
-                let (title, prefix) = if role == NameRole::Referent {
-                    ("insert `dyn` before the trait name", "dyn ")
-                } else {
-                    ("insert `&dyn` before the trait name", "&dyn ")
-                };
-                self.diags
-                    .add_fix(title, hd_diag::FixSafety::Exact, &[(at, prefix)]);
-                return Ok(Ty::POISON);
-            }
-            // A written trait value omits its defaulted trailing arguments
-            // (`types.generic.default.written`); no `Self` is known here.
-            // A local trait's parameters from around it come first, each the
-            // one of the same name in scope (`names.local-type.refs`).
-            let args = match self.cx.lookup.item(def) {
-                Some(it) => {
-                    let args = self.with_outer_args(it, &args).into_owned();
-                    self.report_untaken_outer(it, &args, n);
-                    hd_resolve::fill_trait_args(pool, def, &it.generics, pool.list(&args), None)
-                }
-                None => pool.list(&args),
-            };
-            // A binding names the associated type the trait declares or
-            // reaches through its supertraits (trait.binding.name-reach),
-            // as header lowering resolves it.
-            let view = hd_resolve::assoc::LookupView {
-                lookup: self.cx.lookup,
-                names: &self.cx.names,
-            };
-            let (bindings, bad) =
-                hd_resolve::assoc::resolve_bindings(pool, &view, (def, args, None), bound);
-            for b in bad {
-                let (code, msg) = b.diagnostic(self.cx.names.display_name(def));
-                self.err(code, n, &msg);
-            }
-            let t = pool.intern_ty(&TyData::TraitValue {
-                def,
-                args,
-                bindings,
-            });
-            self.check_written_bounds(t, (def, &[]), (&arg_nodes, n))?;
+            self.check_written_bounds(t, (def, &args.tys), (&args.nodes, n))?;
             return Ok(t);
         }
-        // A written type infers nothing: a slot it omits needs a default
-        // (`types.generic.default.written-missing`).
-        if !self.in_explicit_targs
-            && let Some(item) = self.cx.lookup.item(def)
-        {
-            let with_outer = self.with_outer_args(item, &args);
-            self.report_untaken_outer(item, &with_outer, n);
-            let owner = hd_resolve::params_owner(self.cx.names.known, item);
-            let filled = hd_resolve::fill_type_args(pool, owner, &item.generics, &with_outer);
-            if let Some(g) = item
-                .generics
-                .iter()
-                .skip(filled.len())
-                .find(|g| g.default.is_none())
-            {
-                let msg = format!(
-                    "`{}` is written without its parameter `{}`, which has no default",
-                    self.cx.names.display_name(def),
-                    self.cx.names.text(g.name)
-                );
-                self.err(Code::PartialGenericArguments, n, &msg);
-                return Ok(Ty::POISON);
-            }
-        }
-        let t = self.ctor(def, &args, n);
-        // Where a trait goes, only a row alias stands besides a trait: any
-        // other type, a type alias among them, is no trait
-        // (`req.key.traits`, `req.row.alias.type-alias.key`).
-        if role == NameRole::Trait && !matches!(pool.get(t), TyData::Row(_) | TyData::Poison) {
-            let msg = format!("no trait named `{}`: not a trait", segs.join("."));
-            self.err(Code::UnknownTrait, n, &msg);
+        // No `Self` is known here.
+        let span = self.cx.src.span(n);
+        let lookup = self.cx.lookup;
+        let names = self.cx.names;
+        let view = hd_resolve::assoc::LookupView {
+            lookup,
+            names: &names,
+        };
+        let Some(t) = written::trait_value(self, (def, &args), None, &view, span) else {
             return Ok(Ty::POISON);
-        }
-        self.check_written_bounds(t, (def, &args), (&arg_nodes, n))?;
+        };
+        self.check_written_bounds(t, (def, &[]), (&args.nodes, n))?;
         Ok(t)
     }
 
@@ -965,7 +415,8 @@ impl Ck<'_, '_> {
             }
             _ if matches!(item.data, ItemData::Alias { .. }) => {
                 let owner = hd_resolve::params_owner(self.cx.names.known, item);
-                let with_outer = self.with_outer_args(item, written);
+                let with_outer = written::with_outer_args(self, def, written, None)
+                    .unwrap_or_else(|| written.to_vec());
                 filled = hd_resolve::fill_type_args(pool, owner, &item.generics, &with_outer);
                 (owner, None, filled.as_slice())
             }
@@ -1068,17 +519,20 @@ impl Ck<'_, '_> {
     }
 
     /// A dotted path to an item.
-    pub(crate) fn resolve_path(&self, segs: &[String]) -> Option<DefId> {
-        let first = segs.first()?;
+    pub(crate) fn resolve_path<S: AsRef<str>>(&self, segs: &[S]) -> Option<DefId> {
+        let first = segs.first()?.as_ref();
         match (self.scope_name(first)?, segs.len()) {
             (Named::Item(d), 1) => Some(d),
             (Named::Module(m), _) if segs.len() >= 2 => {
                 if segs.len() == 2 {
-                    return self.export(m, &segs[1]);
+                    return self.export(m, segs[1].as_ref());
                 }
-                let base = self.cx.scope_at(self.at).modules.get(m as usize)?.clone();
-                let module = format!("{base}.{}", segs[1..segs.len() - 1].join("."));
-                let sym = self.cx.names.syms.intern(segs.last()?);
+                let mut module = self.cx.scope_at(self.at).modules.get(m as usize)?.clone();
+                for s in &segs[1..segs.len() - 1] {
+                    module.push('.');
+                    module.push_str(s.as_ref());
+                }
+                let sym = self.cx.names.syms.intern(segs.last()?.as_ref());
                 self.cx
                     .lookup
                     .ifaces
@@ -1384,7 +838,7 @@ impl Ck<'_, '_> {
             return Ok(Ty::POISON);
         }
         if let Some(prim) = g.and_then(|g| g.const_type) {
-            return Ok(self.const_arg(t, Some(prim)));
+            return Ok(written::const_arg(self, t, Some(prim)));
         }
         if t.kind() == SyntaxKind::ConstArgument {
             let msg = hd_resolve::generic_kind_mismatch(
@@ -1644,5 +1098,201 @@ impl Ck<'_, '_> {
                 _ => Ty::POISON,
             })
         })
+    }
+}
+
+/// A body's scope for the written-type lowerer headers share: its
+/// generic stacks, module scope and inference holes.
+impl<'c> written::Scope<'c> for Ck<'_, 'c> {
+    type Stop = hd_base::NotImplemented;
+
+    fn names(&self) -> hd_resolve::Names<'c> {
+        self.cx.names
+    }
+
+    fn src(&self) -> Src<'c> {
+        self.cx.src
+    }
+
+    fn pool(&self) -> hd_types::Types<'c> {
+        Ck::pool(self)
+    }
+
+    fn diags(&mut self) -> &mut hd_diag::DiagBuf {
+        self.diags
+    }
+
+    fn param(&mut self, sym: hd_base::Symbol, n: NodeRef<'_>) -> Option<written::Param> {
+        if let Some(&(_, p, prim)) = self.const_gens.iter().rev().find(|c| c.0 == sym) {
+            return Some(written::Param::Const(p, Some(prim)));
+        }
+        let &(_, t) = self.gens.last(sym)?;
+        // A parameter whose declaration failed is poison, reported there.
+        if t == Ty::POISON {
+            return Some(written::Param::Hidden);
+        }
+        let TyData::Param(p) = self.pool().get(t) else {
+            return Some(written::Param::Type(t));
+        };
+        let name = self.cx.names.text(sym);
+        if self.generic_default_invisible(p, name, n) {
+            return Some(written::Param::Hidden);
+        }
+        if self
+            .row_gens
+            .iter()
+            .any(|(_, r)| r.owner == p.owner && r.index == p.index)
+        {
+            return Some(written::Param::Row);
+        }
+        Some(written::Param::Type(t))
+    }
+
+    fn self_ty(&mut self) -> Option<Ty> {
+        self.self_ty
+    }
+
+    fn poisoned(&mut self, sym: hd_base::Symbol) -> bool {
+        let poisoned = self.is_poison_name(self.cx.names.text(sym));
+        self.read_poison_name |= poisoned;
+        poisoned
+    }
+
+    fn resolve(&mut self, segs: &written::Segs, n: NodeRef<'_>) -> written::Found {
+        let names: Vec<&str> = segs.iter().map(|s| s.0.as_str()).collect();
+        if let Some(def) = self.resolve_path(&names) {
+            // A declaration whose header failed is poison.
+            return match self.kind_of_item(def) {
+                Some(kind) => written::Found::Item(def, kind),
+                None => written::Found::Reported,
+            };
+        }
+        if let [_] = names.as_slice() {
+            return written::Found::None;
+        }
+        // `names.type.qualified`: through a module in scope, a missing
+        // declaration is `unknown-import`; a first name that is no module
+        // is `unknown-name`, as in a signature.
+        if let (Some(Named::Module(m)), [_, name]) = (self.scope_name(names[0]), &names[..]) {
+            self.missing_export(m, name, n);
+        } else {
+            let msg = format!("`{}` is not defined", names[0]);
+            self.err(Code::UnknownName, n, &msg);
+        }
+        written::Found::Reported
+    }
+
+    /// A parameter in scope here is no enclosing one left out.
+    fn is_outer(&self, sym: hd_base::Symbol, at: u32) -> bool {
+        self.gens.last(sym).is_none()
+            && !self.const_gens.iter().any(|c| c.0 == sym)
+            && !self.row_gens.iter().any(|r| r.0 == sym)
+            && self.cx.is_enclosing_parameter(self.cx.names.text(sym), at)
+    }
+
+    fn import_hint(&self, name: &str) -> hd_resolve::iface::ImportHint {
+        Ck::import_hint(self, name)
+    }
+
+    fn type_typo(&self, name: &str) -> Option<String> {
+        let params: Vec<hd_base::Symbol> = self.gens.iter().map(|g| g.0).collect();
+        Ck::type_typo(self, Some(&params), name)
+    }
+
+    fn generics<R>(&self, def: DefId, f: impl FnOnce(&[Generic]) -> R) -> Option<R> {
+        self.cx.lookup.item(def).map(|item| f(&item.generics))
+    }
+
+    fn ty(&mut self, n: NodeRef<'_>) -> StageResult<Ty> {
+        self.ty_node(n)
+    }
+
+    fn row(&mut self, n: NodeRef<'_>) -> StageResult<RowId> {
+        self.row_of(n)
+    }
+
+    fn tuple_bounded(&self, t: Ty) -> bool {
+        let tuple = self.cx.names.known.tuple;
+        self.env
+            .clauses_of(t)
+            .iter()
+            .any(|&i| self.env.clause_trait()[i as usize] == tuple)
+    }
+
+    /// The enclosing trait's `Self` a local type takes is a parameter
+    /// named `Self` in a local impl of that type, whose own `Self` is the
+    /// local type.
+    fn outer_arg(&self, name: hd_base::Symbol) -> Option<Ty> {
+        let pool = self.pool();
+        if let Some((_, p, _)) = self.const_gens.iter().rev().find(|c| c.0 == name) {
+            return Some(pool.intern_ty(&TyData::Param(*p)));
+        }
+        if let Some((_, p)) = self.row_gens.iter().rev().find(|r| r.0 == name) {
+            let row = pool.row(&RowData {
+                keys: vec![],
+                params: vec![*p],
+            });
+            return Some(pool.intern_ty(&TyData::Row(row)));
+        }
+        let text = self.cx.names.text(name);
+        (text == "Self")
+            .then(|| self.gens.last(name))
+            .flatten()
+            .map(|(_, t)| *t)
+            .or_else(|| self.type_param(text))
+    }
+
+    fn alias(&mut self, def: DefId, args: &[Ty], _: Span) -> Ty {
+        let Some(ItemData::Alias { body, .. }) = self.cx.lookup.item(def).map(|i| &i.data) else {
+            return Ty::POISON;
+        };
+        hd_resolve::instantiate_alias(self.pool(), self.cx.names.known.alias_params, *body, args)
+    }
+
+    fn infers_omitted(&self) -> bool {
+        self.in_explicit_targs
+    }
+
+    fn complete(&mut self, def: DefId, args: &mut Vec<Ty>, n: NodeRef<'_>) {
+        let Some(item) = self.cx.lookup.item(def) else {
+            return;
+        };
+        self.complete_args(&item.generics, def, args, n);
+    }
+
+    fn tops(&mut self) -> std::sync::Arc<hd_resolve::TopBindings> {
+        let src = self.cx.src;
+        self.cx.init.borrow_mut().top_bindings(&src)
+    }
+
+    fn runtime_local(&self, sym: hd_base::Symbol) -> bool {
+        self.find_local(sym).is_some()
+    }
+
+    fn const_item(
+        &mut self,
+        sym: hd_base::Symbol,
+        _: bool,
+    ) -> hd_resolve::const_eval::ConstName<'c> {
+        use hd_resolve::const_eval::ConstName;
+        match self.scope_name(self.cx.names.text(sym)) {
+            Some(Named::Item(d)) => {
+                if self
+                    .cx
+                    .lookup
+                    .item(d)
+                    .is_some_and(|item| item.sig().is_some())
+                {
+                    ConstName::Runtime
+                } else {
+                    ConstName::Type
+                }
+            }
+            Some(Named::Poison) => {
+                self.read_poison_name = true;
+                ConstName::Poison
+            }
+            _ => ConstName::Unknown,
+        }
     }
 }
