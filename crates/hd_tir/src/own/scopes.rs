@@ -24,8 +24,8 @@ use hd_types::Ty;
 use super::splice::permute_columns;
 
 use crate::ir::{
-    Body, NONE, Ref, Remap, SideRows, Tag, Through, Topology, copy_rows, for_blocks, grow, inside,
-    is_suspension, renumber, return_word, u32_of,
+    Body, NONE, Ref, Remap, SideRows, Tag, Through, Topology, copy_rows, for_blocks, grow, halts,
+    inside, is_suspension, renumber, return_word, u32_of,
 };
 
 /// One open cleanup scope: its suites, and how many its body registered.
@@ -376,10 +376,7 @@ pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
                 if let Some(s) = f.scope {
                     // The body's own end, unless it leaves by its last item.
                     let ends = f.list.last().is_some_and(|&l| {
-                        matches!(
-                            b.tags[l as usize],
-                            Tag::Break | Tag::Continue | Tag::Return | Tag::Unreachable
-                        )
+                        matches!(b.tags[l as usize], Tag::Break | Tag::Continue) || halts(b, l)
                     });
                     if !ends {
                         let at = open.len() - 1;

@@ -8,9 +8,9 @@
   (import "fixture" "impl StringBuilder.text_width" (func $"impl StringBuilder.text_width" (param i32 i32) (result i32)))
   (import "fixture" "impl StringBuilder.value_new" (func $"impl StringBuilder.value_new" (param i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder.value_text" (func $"impl StringBuilder.value_text" (param i32 i32 i32 i32 i32)))
-  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "impl StringBuilder.signed_width" (func $"impl StringBuilder.signed_width" (param i64) (result i32)))
   (import "fixture" "impl StringBuilder.value_signed" (func $"impl StringBuilder.value_signed" (param i32 i32 i32 i64 i32)))
+  (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 1))
   (func $literal_slot (param $raw.0 i32) (param $raw.1 i32) (result i32 i32 i32)
     ;; 30 |     raw |> Point { name: _, x: 0 }
@@ -68,181 +68,151 @@
     local.get $t3
     local.get $t2
   )
-  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $label.1 i32) (local $t2 i32) (local $t1 i32)
+  (func $direct (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 24 |     tag(clean(raw), 2)
-    block
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.text_width"
-      i32.add
-      local.tee $t0
-      i32.const 1
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $label.1
-      local.tee $label.0
-      local.get $label.1
-      i32.const 0
-      i32.const 66 ;; &"["
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $label.0
-      local.get $label.1
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.value_text"
-      local.get $label.0
-      local.get $label.1
-      local.get $t0
-      i32.const 67 ;; &"]"
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      br 0
-      local.get $label.0
-      if
-        local.get $label.0
-        call $rt:release_ref
-      end
-    end
-    block
-      local.get $label.0
-      local.get $label.1
-      call $"impl StringBuilder.text_width"
-      i64.const 2
-      call $"impl StringBuilder.signed_width"
-      local.set $raw.0
-      local.tee $raw.1
-      i32.const 1
-      i32.add
-      local.tee $t0
-      local.get $raw.0
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t1
-      local.tee $t2
-      local.get $t1
-      i32.const 0
-      local.get $label.0
-      local.get $label.1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      local.get $raw.1
-      i32.const 65 ;; &":"
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i64.const 2
-      local.get $raw.0
-      call $"impl StringBuilder.value_signed"
-      br 0
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-    end
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.text_width"
+    i32.add
+    local.tee $t0
+    i32.const 1
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t1
+    local.tee $label.0
+    local.get $t1
+    i32.const 0
+    i32.const 66 ;; &"["
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.get $t1
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.get $t1
+    local.get $t0
+    i32.const 67 ;; &"]"
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.tee $raw.0
+    local.get $t1
+    call $"impl StringBuilder.text_width"
+    i64.const 2
+    call $"impl StringBuilder.signed_width"
+    local.set $raw.1
+    local.tee $t0
+    i32.const 1
+    i32.add
+    local.tee $t2
+    local.get $raw.1
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    local.get $t3
+    i32.const 0
+    local.get $raw.0
+    local.get $t1
+    call $"impl StringBuilder.value_text"
+    local.get $t4
+    local.get $t3
+    local.get $t0
+    i32.const 65 ;; &":"
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    i64.const 2
+    local.get $raw.1
+    call $"impl StringBuilder.value_signed"
     local.get $label.0
     if
       local.get $label.0
       call $rt:release_ref
     end
-    local.get $t2
-    local.get $t1
+    local.get $t4
+    local.get $t3
   )
   (func $method_slot (param $raw.0 i32) (param $raw.1 i32) (result i32)
     ;; 27 |     raw |> _.len()
     local.get $raw.1
   )
-  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $label.1 i32) (local $t2 i32) (local $t1 i32)
+  (func $chain (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $label.0 i32) (local $t1 i32) (local $t4 i32) (local $t3 i32) (local $t2 i32)
     ;; 21 |     raw |> clean |> tag(_, 2)
-    block
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.text_width"
-      i32.add
-      local.tee $t0
-      i32.const 1
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $label.1
-      local.tee $label.0
-      local.get $label.1
-      i32.const 0
-      i32.const 66 ;; &"["
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $label.0
-      local.get $label.1
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.value_text"
-      local.get $label.0
-      local.get $label.1
-      local.get $t0
-      i32.const 67 ;; &"]"
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      br 0
-      local.get $label.0
-      if
-        local.get $label.0
-        call $rt:release_ref
-      end
-    end
-    block
-      local.get $label.0
-      local.get $label.1
-      call $"impl StringBuilder.text_width"
-      i64.const 2
-      call $"impl StringBuilder.signed_width"
-      local.set $raw.0
-      local.tee $raw.1
-      i32.const 1
-      i32.add
-      local.tee $t0
-      local.get $raw.0
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t1
-      local.tee $t2
-      local.get $t1
-      i32.const 0
-      local.get $label.0
-      local.get $label.1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      local.get $raw.1
-      i32.const 65 ;; &":"
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i64.const 2
-      local.get $raw.0
-      call $"impl StringBuilder.value_signed"
-      br 0
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-    end
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.text_width"
+    i32.add
+    local.tee $t0
+    i32.const 1
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t1
+    local.tee $label.0
+    local.get $t1
+    i32.const 0
+    i32.const 66 ;; &"["
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.get $t1
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.get $t1
+    local.get $t0
+    i32.const 67 ;; &"]"
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $label.0
+    local.tee $raw.0
+    local.get $t1
+    call $"impl StringBuilder.text_width"
+    i64.const 2
+    call $"impl StringBuilder.signed_width"
+    local.set $raw.1
+    local.tee $t0
+    i32.const 1
+    i32.add
+    local.tee $t2
+    local.get $raw.1
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t3
+    local.tee $t4
+    local.get $t3
+    i32.const 0
+    local.get $raw.0
+    local.get $t1
+    call $"impl StringBuilder.value_text"
+    local.get $t4
+    local.get $t3
+    local.get $t0
+    i32.const 65 ;; &":"
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $t4
+    local.get $t3
+    local.get $t2
+    i64.const 2
+    local.get $raw.1
+    call $"impl StringBuilder.value_signed"
     local.get $label.0
     if
       local.get $label.0
       call $rt:release_ref
     end
-    local.get $t2
-    local.get $t1
+    local.get $t4
+    local.get $t3
   )
   (func $clean (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 12 |     "[${raw}]"
@@ -279,45 +249,35 @@
   )
   (func $bare (param $raw.0 i32) (param $raw.1 i32) (result i32 i32) (local $t0 i32) (local $t2 i32) (local $t1 i32)
     ;; 18 |     raw |> clean
-    block
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.text_width"
-      i32.add
-      local.tee $t0
-      i32.const 1
-      i32.add
-      call $"impl StringBuilder.value_new"
-      local.set $t1
-      local.tee $t2
-      local.get $t1
-      i32.const 0
-      i32.const 66 ;; &"["
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      i32.const 1
-      local.get $raw.0
-      local.get $raw.1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      local.get $t0
-      i32.const 67 ;; &"]"
-      i32.const 1
-      call $"impl StringBuilder.value_text"
-      local.get $t2
-      local.get $t1
-      return
-      local.get $t2
-      if
-        local.get $t2
-        call $rt:release_ref
-      end
-    end
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.text_width"
+    i32.add
+    local.tee $t0
+    i32.const 1
+    i32.add
+    call $"impl StringBuilder.value_new"
+    local.set $t1
+    local.tee $t2
+    local.get $t1
     i32.const 0
-    i32.const 0
+    i32.const 66 ;; &"["
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
+    i32.const 1
+    local.get $raw.0
+    local.get $raw.1
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
+    local.get $t0
+    i32.const 67 ;; &"]"
+    i32.const 1
+    call $"impl StringBuilder.value_text"
+    local.get $t2
+    local.get $t1
   )
 )

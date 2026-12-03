@@ -23,7 +23,6 @@ fn must(s: string, n: i32) -> usize:
 > app/main/must
 >   release string (last use)
     if n < 0:
->   release string (last use)
         panic("negative: $t")
     t.len()
 

@@ -49,17 +49,17 @@ fn part_bind(small: Photo?, n: i32) -> u32:
 >     uses $4: %10 -> %11 lend last
 >   local $5 p: Photo [read assigned] value
 >     uses $5: %19 -> %13 consume last
->   %0 = Retain %57 Entry local $0 #0 : ()
+>   %0 = Retain %56 Entry local $0 #0 : ()
     match (small, n):
 >   %1 = Read move [$0] : Photo?
 >   %2 = Intrinsic Empty [] : ()
 >   %3 = Read copy [$1] : i32
 >   %4 = NewTuple - [%1 %3] : (Photo?, i32)
 >   %6 = Drop [$2] : ()
->   %54 = Block - : never
->   %55 = Match %4 [%54 %7 %30] : u32
->   %56 = Drop [$0] : ()
->   %57 = Block %55 : u32
+>   %53 = Block - : never
+>   %54 = Match %4 [%53 %7 %30] : u32
+>   %55 = Drop [$0] : ()
+>   %56 = Block %54 : u32
         (.Some(p), 1) => p.width
 >   %5 = Read copy [$2 .width] : u32
 >   %7 = Block %5 : u32
@@ -75,7 +75,6 @@ fn part_bind(small: Photo?, n: i32) -> u32:
 >   %45 = If %34 [%39 %44] : never
 >   %46 = Block - : never
 >   %52 = SwitchTag %31 [#1 %46 %51] : never
->   %53 = Drop [%31] : ()
         (x, _) => width(x)
 >   %8 = Read move [$3] : Photo?
 >   %9 = Intrinsic Empty [] : ()

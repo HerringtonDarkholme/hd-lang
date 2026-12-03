@@ -1,7 +1,9 @@
 # @dump: own stdout
 # @build: dev | release
-# expected: the loop builds; `rest = after` moves the payload into `rest`
-# and nothing reads `rest` after a drop (#2574, invariant 23)
+# #2574: the `else` block's `panic` ends its path, as a `return` would, so
+# no round starts with `after` unbound and `rest = after` moves the payload
+# into `rest`: no copy, retain or drop of `after`. The run panics at `ccc`,
+# which has no `:`.
 fn parse(raw: string) -> usize:
     let rest = raw
     while !rest.is_empty():
