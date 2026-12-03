@@ -1,0 +1,4 @@
+# An integration test case binds the granted Signals of the default profile
+# on every engine, and a timer can cancel its pending wait (#2611).
+run: hd test --format json --time-limit 2s
+stdout-json: [{"kind":"test","name":"a timer can cancel a granted signal wait","outcome":"passed"},{"kind":"summary","passed":1,"failed":0,"status":0}]
