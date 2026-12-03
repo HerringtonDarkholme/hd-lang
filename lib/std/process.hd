@@ -245,6 +245,14 @@ impl Command:
         self.env.push((name, .Some(value)))
         self
 
+    ## Appends each environment setting in order and returns the same command reference.
+    ## See [std-process.command.envs](../../spec/std/process.md#r-std-process.command.envs).
+    pub fn envs(*mut self, values: List[(string, string)]) -> *mut Command:
+        # cost: O(values.len()) amortized appends; no scan of prior edits.
+        for (name, value) in values:
+            self.env.push((name, .Some(value)))
+        self
+
     ## Removes a child environment variable, including an inherited value.
     ## See [std-process.command.env-remove](../../spec/std/process.md#r-std-process.command.env-remove).
     pub fn env_remove(*mut self, name: string) -> *mut Command:

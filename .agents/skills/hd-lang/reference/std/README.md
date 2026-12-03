@@ -70,7 +70,7 @@ include another module in subsequent regenerations.
 | `std.path` | [path.txt](path.txt) | 22 | `Dialect`, `Path`, `absolute`, `main_separator`, `is_separator` |
 | `std.path.posix` | [path.posix.txt](path.posix.txt) | 8 | `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, `add_extension` |
 | `std.path.windows` | [path.windows.txt](path.windows.txt) | 8 | `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, `add_extension` |
-| `std.process` | [process.txt](process.txt) | 67 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
+| `std.process` | [process.txt](process.txt) | 68 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
 | `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
 | `std.regex` | [regex.txt](regex.txt) | 32 | `escape`, `Regex`, `Match`, `Captures`, `RegexError`, `Replacer`, `Matches`, `CaptureMatches`, ... |
 | `std.result` | [result.txt](result.txt) | 16 | `Result` |

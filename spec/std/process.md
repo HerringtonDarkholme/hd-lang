@@ -119,6 +119,8 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 17. r[std-process.command.env-clear] `env_clear(*mut self) -> *mut Command` empties `env`, sets `env_cleared` to `true`, and returns the reference.
 18. r[std-process.command.env-name-comparison] Environment names compare case-insensitively on Windows and exactly on other operating systems.
 19. r[std-process.command.env-parent] A command's environment edits and clearing affect only its child, never its caller's environment.
+20. r[std-process.command.envs] `envs(*mut self, values: List[(string, string)]) -> *mut Command` appends each pair as `(name, .Some(value))`, in order, and returns the same reference.
+21. r[std-process.command.envs-edits] `envs` retains prior edits and `env_cleared`; an empty list leaves the command unchanged.
 
 > **Why.** Rust's `Command` and Go's `exec.Cmd` carry the arguments, the
 > environment, and the directory beside the program, so no call fixes one

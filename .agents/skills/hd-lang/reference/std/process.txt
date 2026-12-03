@@ -26,6 +26,7 @@ std.process.Command.new  pub fn new(program: string) -> *mut Command  -- Returns
 std.process.Command.arg  pub fn arg(*mut self, value: string) -> *mut Command  -- Appends one argument and returns the command, so calls chain.
 std.process.Command.args  pub fn args(*mut self, values: List[string]) -> *mut Command  -- Appends each of `values` as its own argument and returns the command.
 std.process.Command.env  pub fn env(*mut self, name: string, value: string) -> *mut Command  -- Appends one environment pair and returns the command.
+std.process.Command.envs  pub fn envs(*mut self, values: List[(string, string)]) -> *mut Command  -- Appends each environment setting in order and returns the same command reference.
 std.process.Command.env_remove  pub fn env_remove(*mut self, name: string) -> *mut Command  -- Removes a child environment variable, including an inherited value.
 std.process.Command.env_clear  pub fn env_clear(*mut self) -> *mut Command  -- Clears earlier edits and starts the child without inherited variables.
 std.process.Command.current_dir  pub fn current_dir(*mut self, dir: Path) -> *mut Command  -- Sets the directory the child starts in and returns the command.
