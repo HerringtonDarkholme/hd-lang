@@ -787,7 +787,7 @@ pub(crate) fn aliases(
         let from = q.local().filter(|_| q.whole())?;
         Some((to, from, r))
     };
-    if b.tags.iter().any(|&tag| crate::ir::is_suspension(tag))
+    if b.tags.iter().any(|&tag| tag.is_await())
         || cx.suspending(b.item)
         || !(0..b.len()).any(|i| stored_read(b, i).is_some())
     {
@@ -934,7 +934,7 @@ pub(crate) fn forward(
     t: &mut Tables,
     edits: &mut splice::Tables,
 ) -> Result<(), String> {
-    if b.tags.iter().any(|&tag| crate::ir::is_suspension(tag)) {
+    if b.tags.iter().any(|&tag| tag.is_await()) {
         return Ok(());
     }
     classify(b, &mut t.classes);

@@ -3,7 +3,7 @@
 //! call. This proof does not remove pointer access checks or call loans.
 
 use super::{OwnCx, Role, Tri, derive, operands};
-use crate::ir::{Body, Callee, NONE, Proj, ReadMode, Root, Tag, ref_word};
+use crate::ir::{Body, NONE, Proj, ReadMode, Root, Tag, ref_word};
 
 /// Immutable def-use census, shared across effect-summary queries.
 pub(super) struct Calls {
@@ -42,7 +42,7 @@ impl Calls {
                 #[cfg(test)]
                 super::effect_places::work(1);
                 call != NONE
-                    && Callee::from_words(b.record(b.data[call as usize][0]))
+                    && b.callee(call as usize)
                         .is_some_and(|callee| !cx.may_write(&callee))
             })
             .collect()
@@ -67,11 +67,7 @@ impl Calls {
                 let i = word as usize;
                 match b.tags[i] {
                     Tag::Call => {
-                        endpoint = if Callee::from_words(b.record(b.data[i][0])).is_some() {
-                            word
-                        } else {
-                            NONE
-                        };
+                        endpoint = if b.callee(i).is_some() { word } else { NONE };
                     }
                     Tag::Ref
                         if endpoint != NONE
@@ -105,6 +101,7 @@ impl Calls {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{
         BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, TirSink, local_flags,
     };

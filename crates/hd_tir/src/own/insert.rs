@@ -417,7 +417,7 @@ fn values(
                 let awaited = matches!(b.tags[u as usize], Tag::Call | Tag::CallValue)
                     && t.uses[ulo..uhi]
                         .iter()
-                        .any(|&(w, _)| crate::ir::is_suspension(b.tags[w as usize]));
+                        .any(|&(w, _)| b.tags[w as usize].is_await());
                 if awaited || through.contains(&u32_of(v)) {
                     lent.extend(ulo..uhi);
                 }

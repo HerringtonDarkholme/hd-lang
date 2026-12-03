@@ -25,7 +25,7 @@ use super::splice::permute_columns;
 
 use crate::ir::{
     Body, NONE, Ref, Remap, SideRows, Tag, Through, Topology, copy_rows, for_blocks, grow, halts,
-    inside, is_suspension, renumber, return_word, u32_of,
+    inside, renumber, return_word, u32_of,
 };
 
 /// One open cleanup scope: its suites, and how many its body registered.
@@ -219,7 +219,7 @@ impl Copies<'_> {
         list.extend([blk, wrap]);
         let start = self.spans.last().map_or(0, |s| s.1);
         let points: Vec<u32> = (start..wrap)
-            .filter(|&i| is_suspension(b.tags[i as usize]))
+            .filter(|&i| b.tags[i as usize].is_await())
             .collect();
         for p in points {
             let mut exit = Vec::new();
@@ -323,7 +323,7 @@ struct Frame {
 /// # Errors
 /// A suite's copy names a word outside the suite.
 pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
-    if !(0..u32_of(b.len())).any(|i| is_suspension(b.tags[i as usize]) || cleanup(b, i)) {
+    if !(0..u32_of(b.len())).any(|i| b.tags[i as usize].is_await() || cleanup(b, i)) {
         return Ok(());
     }
     let src = b.clone();
@@ -495,7 +495,7 @@ pub(crate) fn lower(b: &mut Body) -> Result<(), String> {
                         continue;
                     }
                 }
-                tag if is_suspension(tag) => {
+                tag if tag.is_await() => {
                     // The point's cancel exit: the suites registered around
                     // it, then out of the body as cancelled. Its block is
                     // numbered after the body, as what the point holds may

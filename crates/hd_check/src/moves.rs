@@ -1188,7 +1188,7 @@ impl Ck<'_, '_> {
                 .map(|s| s.params.iter().map(|p| p.1).collect())
         };
         let params: Option<Vec<Ty>> = match b.tags[i] {
-            Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0])) {
+            Tag::Call | Tag::Await => match b.callee(i) {
                 Some(Callee::Item { def, .. } | Callee::TraitMethod { method: def, .. }) => {
                     sig(def)
                 }

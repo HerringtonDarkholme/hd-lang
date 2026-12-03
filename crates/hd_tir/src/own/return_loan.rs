@@ -117,7 +117,7 @@ fn forward_places_with(b: &mut Body, mut returned: impl FnMut(&crate::ir::Callee
         if b.tags[i] != Tag::Call {
             continue;
         }
-        let Some(callee) = crate::ir::Callee::from_words(b.record(b.data[i][0])) else {
+        let Some(callee) = b.callee(i) else {
             continue;
         };
         let Some(k) = returned(&callee) else {

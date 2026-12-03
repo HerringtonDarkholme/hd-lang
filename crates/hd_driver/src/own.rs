@@ -2347,10 +2347,8 @@ impl Env<'_> {
     /// with such a call can fold more.
     fn root_across_pure_calls(&self, body: &mut Body) {
         let pure = |c: &Callee| !self.may_write(c);
-        let any = (0..body.len()).any(|i| {
-            body.tags[i] == Tag::Call
-                && Callee::from_words(body.record(body.data[i][0])).is_some_and(|c| pure(&c))
-        });
+        let any = (0..body.len())
+            .any(|i| body.tags[i] == Tag::Call && body.callee(i).is_some_and(|c| pure(&c)));
         if any {
             Self::root(body, Some(&pure));
         }
@@ -2491,7 +2489,7 @@ impl InlineEnv for Env<'_> {
             // A generated handle or facts factory builds its static record
             // once and only returns it.
             hd_tir::Tag::Call => matches!(
-                hd_tir::ir::Callee::from_words(body.record(body.data[i][0])),
+                body.callee(i),
                 Some(hd_tir::ir::Callee::Item { def, .. })
                     if matches!(
                         hd_structure::generated_body(&self.run.names(), def),
@@ -3429,7 +3427,8 @@ impl Env<'_> {
             if body.tags[i] != Tag::Call {
                 continue;
             }
-            let Some(mask) = Callee::from_words(body.record(body.data[i][0]))
+            let Some(mask) = body
+                .callee(i)
                 .and_then(|c| self.callee_node(&c))
                 .and_then(|node| all.exclusive(node))
                 .map(|e| e.0)
@@ -3891,7 +3890,7 @@ impl Env<'_> {
                     .zip(r.get(1))
                     .map(|(&d, &l)| self.node(DefId::from_raw(d), TyList(l)))
             } else {
-                Callee::from_words(body.record(body.data[i][0])).and_then(|c| self.callee_node(&c))
+                body.callee(i).and_then(|c| self.callee_node(&c))
             };
             if let Some(n) = node
                 && self.intrinsic(n.0).is_none()

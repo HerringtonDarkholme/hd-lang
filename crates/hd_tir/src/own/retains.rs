@@ -5,8 +5,7 @@
 use super::{OwnCx, ref_copy, splice};
 use crate::ir::count::{At, Info, Part};
 use crate::ir::{
-    Body, Callee, Coercion, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, local_flags, ref_word,
-    u32_of,
+    Body, Coercion, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, local_flags, ref_word, u32_of,
 };
 use hd_types::Ty;
 
@@ -153,14 +152,14 @@ pub(crate) fn returned_ends(
     for (i, &tag) in b.tags.iter().enumerate() {
         super::flow::charge(1);
         if tag == Tag::Call
-            && let Some(callee) = Callee::from_words(b.record(b.data[i][0]))
+            && let Some(callee) = b.callee(i)
             && let Some(k) = cx.returned_loan(&callee)
         {
             candidates.push((i, usize::from(k)));
         }
     }
     let mut answer = vec![None; b.len()];
-    if candidates.is_empty() || b.tags.iter().copied().any(crate::ir::is_suspension) {
+    if candidates.is_empty() || b.tags.iter().copied().any(Tag::is_await) {
         return answer;
     }
     let mut locals: Vec<Local> = (0..b.local_ty.len()).map(|_| Local::default()).collect();
@@ -181,9 +180,7 @@ pub(crate) fn returned_ends(
             breaks[b.data[i][0] as usize] += 1;
         }
         heap_changed |= match tag {
-            Tag::Call => {
-                Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| cx.may_write(&c))
-            }
+            Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::CallValue
             | Tag::DefaultCall
             | Tag::Hook
@@ -411,7 +408,8 @@ pub(crate) fn returned_ends(
 fn returned_lending_use(b: &Body, cx: &dyn OwnCx, i: usize, op: &super::Operand) -> bool {
     match op.role {
         super::Role::Lend | super::Role::Dropped => true,
-        super::Role::Arg(k) if b.tags[i] == Tag::Call => Callee::from_words(b.record(b.data[i][0]))
+        super::Role::Arg(k) if b.tags[i] == Tag::Call => b
+            .callee(i)
             .is_some_and(|c| cx.pass(&c, k as usize, b.call_args(i).len()) == super::Pass::Lent),
         _ => false,
     }
@@ -481,8 +479,7 @@ fn read_through_end(b: &Body, store: usize, end: Tag) -> Option<u32> {
     let p = b.view(b.data[store][0]);
     let l = p.local().filter(|_| p.whole())?;
     // A frame's way out at a suspension point releases the locals it holds.
-    if b.cap_local.iter().any(|c| c.idx() == l as usize)
-        || b.tags.iter().any(|&tag| crate::ir::is_suspension(tag))
+    if b.cap_local.iter().any(|c| c.idx() == l as usize) || b.tags.iter().any(|&tag| tag.is_await())
     {
         return None;
     }
@@ -522,8 +519,7 @@ fn owns_its_count(b: &Body, cx: &dyn OwnCx, results: &[bool], v: u32, depth: u32
         // A physical reference copied from a frame cell has its own count
         // from this pass's result retain. A Ref never hands off its source.
         Tag::Ref => b.data[i][1] & ref_word::TAKES != 0 || results[i],
-        Tag::Call => Callee::from_words(b.record(b.data[i][0]))
-            .is_none_or(|c| cx.returned_loan(&c).is_none()),
+        Tag::Call => b.callee(i).is_none_or(|c| cx.returned_loan(&c).is_none()),
         Tag::CallValue => true,
         // A result that takes a count, stated or its source's.
         Tag::Coerce if b.row_adaptation(i).is_some() || result(b, cx, i) => true,
@@ -643,9 +639,7 @@ pub fn provider_view(b: &Body, i: usize, plain: impl Fn(Ty) -> bool) -> Option<u
 
 pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     match b.tags.get(i) {
-        Some(Tag::Call) => {
-            Callee::from_words(b.record(b.data[i][0])).is_some_and(|c| cx.retains_result(&c))
-        }
+        Some(Tag::Call) => b.callee(i).is_some_and(|c| cx.retains_result(&c)),
         Some(Tag::Coerce) if cx.counted(b.ty[i]) => {
             let kind = b.record(b.data[i][1]).first().copied();
             if kind == Some(Coercion::RefAsProvider as u32) {
@@ -691,6 +685,7 @@ pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{BodyKind, Providers, TirBuilder, TirSink, verify_owned};
     use crate::own::{OwnScratch, Pass, consumers};
     use hd_base::{DefId, NodeIdx};

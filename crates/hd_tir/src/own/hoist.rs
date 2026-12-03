@@ -98,9 +98,8 @@ use super::flow::{BitArena, Flow, Forward, Suites, forward};
 use super::splice;
 use super::{Operand, OwnCx, Role, fill, operands};
 use crate::ir::{
-    Body, BodyKind, Callee, DEREF, ELEM, IntrinsicOp, NONE, PlaceView, Proj, ReadMode, Ref, Root,
-    Tag, Topology, VARIANT, Word, is_suspension, local_flags, place, ref_word, slots, sub_flags,
-    u32_of, unique_word,
+    Body, BodyKind, DEREF, ELEM, IntrinsicOp, NONE, PlaceView, Proj, ReadMode, Ref, Root, Tag,
+    Topology, VARIANT, Word, local_flags, place, ref_word, slots, sub_flags, u32_of, unique_word,
 };
 
 /// The longest chain of reads a place is resolved through.
@@ -423,10 +422,7 @@ pub(crate) fn hoistable(s: &[u32]) -> bool {
 /// `p` holds, a second owner of its buffer, unless its result is uncounted.
 pub(crate) fn writes(b: &Body, cx: &dyn OwnCx, x: usize) -> bool {
     match b.tags[x] {
-        Tag::Call => {
-            Callee::from_words(b.record(b.data[x][0])).is_none_or(|c| cx.may_write(&c))
-                || cx.counted(b.ty[x])
-        }
+        Tag::Call => b.callee(x).is_none_or(|c| cx.may_write(&c)) || cx.counted(b.ty[x]),
         Tag::CallValue | Tag::DefaultCall => true,
         _ => false,
     }
@@ -631,7 +627,7 @@ pub(crate) fn exclusive_place(b: &Body, cx: &dyn OwnCx, l: u32, s: &[u32]) -> bo
     let params = super::params(b);
     s.first() == Some(&DEREF)
         && matches!(b.kind, BodyKind::Fn | BodyKind::DeriveInstance)
-        && !b.tags.iter().any(|&tag| is_suspension(tag))
+        && !b.tags.iter().any(|&tag| tag.is_await())
         && params
             .iter()
             .position(|&p| p == l)
@@ -1017,8 +1013,7 @@ pub(crate) fn fresh_buffers(b: &Body, cx: &dyn OwnCx) -> Vec<u8> {
             if v < n && ref_of[v] != NONE {
                 let kept = b.tags[i] == Tag::Call
                     && b.call_args(i).first() == Some(&op.value)
-                    && Callee::from_words(b.record(b.data[i][0]))
-                        .is_some_and(|c| cx.keeps_unique(&c));
+                    && b.callee(i).is_some_and(|c| cx.keeps_unique(&c));
                 if !kept {
                     level[ref_of[v] as usize] = 0;
                 }
@@ -1903,7 +1898,7 @@ fn regions(b: &mut Body, cx: &dyn OwnCx, topo: &Topology, t: &mut Tables) {
         }
         let xi = u32_of(x);
         let (tag, [a, w]) = (b.tags[x], b.data[x]);
-        if is_suspension(tag) {
+        if tag.is_await() {
             kills.push((xi, Kill::All));
             continue;
         }
@@ -2130,7 +2125,7 @@ fn elem_locals(b: &Body, t: &mut Tables, lo: u32, l: u32) {
 /// and 3).
 fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<usize>) {
     let (tag, [a, w]) = (b.tags[x as usize], b.data[x as usize]);
-    if is_suspension(tag) {
+    if tag.is_await() {
         for c in &mut t.cands[ks] {
             c.ok = false;
         }

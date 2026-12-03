@@ -4,7 +4,7 @@
 
 use super::OwnCx;
 use crate::ir::{
-    Body, Callee, Tag,
+    Body, Tag,
     count::{At, Info, Part},
     u32_of,
 };
@@ -14,10 +14,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
         .iter()
         .enumerate()
         .filter_map(|(i, &tag)| {
-            if tag != Tag::Call
-                || !Callee::from_words(b.record(b.data[i][0]))
-                    .is_some_and(|callee| cx.is_map_probe(&callee))
-            {
+            if tag != Tag::Call || !b.callee(i).is_some_and(|callee| cx.is_map_probe(&callee)) {
                 return None;
             }
             let args = b.call_args(i).len();

@@ -221,7 +221,7 @@ fn item_row(cx: &BodyCx<'_>, def: DefId, targs: TyList, default: bool) -> RowId 
 fn needed_row(cx: &BodyCx<'_>, b: &Body, i: usize) -> RowId {
     let pool = cx.names.pool.types();
     match b.tags[i] {
-        Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0])) {
+        Tag::Call | Tag::Await => match b.callee(i) {
             Some(Callee::Item { def, targs }) => item_row(cx, def, targs, false),
             Some(Callee::TraitMethod {
                 trait_,

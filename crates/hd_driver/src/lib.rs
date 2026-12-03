@@ -14491,15 +14491,13 @@ impl Env<'_> {
                         _ => Vec::new(),
                     }
                 }
-                hd_tir::Tag::Call | hd_tir::Tag::Await => {
-                    match hd_tir::Callee::from_words(body.record(body.data[i][0])) {
-                        Some(hd_tir::Callee::Item { def, targs }) => self.row_keys(def, targs),
-                        Some(hd_tir::Callee::TraitMethod { method, targs, .. }) => {
-                            self.row_keys(method, targs)
-                        }
-                        _ => Vec::new(),
+                hd_tir::Tag::Call | hd_tir::Tag::Await => match body.callee(i) {
+                    Some(hd_tir::Callee::Item { def, targs }) => self.row_keys(def, targs),
+                    Some(hd_tir::Callee::TraitMethod { method, targs, .. }) => {
+                        self.row_keys(method, targs)
                     }
-                }
+                    _ => Vec::new(),
+                },
                 _ => Vec::new(),
             };
             for key in read {

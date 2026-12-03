@@ -4670,8 +4670,7 @@ impl Ck<'_, '_> {
         let inst = result.as_inst()?;
         let i = inst.0 as usize;
         let body = self.b.body();
-        if body.syn.get(i) != Some(&call.index())
-            || !matches!(body.tags.get(i), Some(Tag::Call | Tag::Await))
+        if body.syn.get(i) != Some(&call.index()) || !body.tags.get(i).is_some_and(|t| t.is_call())
         {
             return None;
         }

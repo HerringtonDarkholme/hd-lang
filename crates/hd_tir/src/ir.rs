@@ -104,6 +104,24 @@ macro_rules! tags {
     };
 }
 
+impl Tag {
+    /// Whether this is a call of a known callee, `Call` or `Await`, whose
+    /// first record names it ([`Body::callee`]).
+    #[must_use]
+    pub fn is_call(self) -> bool {
+        matches!(self, Tag::Call | Tag::Await)
+    }
+
+    /// Whether this is a suspension point: an `Await` of any form.
+    #[must_use]
+    pub fn is_await(self) -> bool {
+        matches!(
+            self,
+            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
+        )
+    }
+}
+
 /// What a data word means. `Values`, `Blocks` and `Record` point at a
 /// record in `extra`: a length word, then that many words. `Place` is a
 /// place word ([`place`]): a bare local, or a place record in `extra`.
@@ -1928,6 +1946,12 @@ impl Body {
         Some((DefId::from_raw(callee), source, call))
     }
 
+    /// The callee of call `i`, a `Call` or `Await` ([`Tag::is_call`]).
+    #[must_use]
+    pub fn callee(&self, i: usize) -> Option<Callee> {
+        Callee::from_words(self.record(self.data[i][0]))
+    }
+
     /// A record in `extra`: its words after the length word.
     #[must_use]
     pub fn record(&self, at: u32) -> &[u32] {
@@ -3049,7 +3073,7 @@ pub fn cleanup_suite_violations(b: &Body, suite: u32) -> Vec<u32> {
         .filter(|&i| match b.tags[i as usize] {
             Tag::Return => true,
             Tag::Break | Tag::Continue => !within(b.data[i as usize][0]),
-            tag => is_suspension(tag),
+            tag => tag.is_await(),
         })
         .collect();
     out.sort_stable();
@@ -3207,10 +3231,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                         continue;
                     }
                     for &v in b.record(word) {
-                        if v & Ref::CONST_BIT == 0
-                            && v >= i
-                            && !matches!(tag, Tag::Call | Tag::Await)
-                        {
+                        if v & Ref::CONST_BIT == 0 && v >= i && !tag.is_call() {
                             errs.push(err(1, format!("value %{v} used before it is defined")));
                         }
                     }
@@ -3331,7 +3352,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
                 what: format!("{} into place {p}, which is not writable", tag.name()),
             });
         }
-        if matches!(tag, Tag::Call | Tag::Await) {
+        if tag.is_call() {
             let args = b.call_args(i);
             for (k, &v) in args.iter().enumerate() {
                 let d = v as usize;
@@ -3353,7 +3374,7 @@ pub(crate) fn verify_structure(b: &Body) -> Vec<VerifyError> {
             let suites = cleanup_suite_violations(b, b.data[i][0]);
             for v in suites
                 .into_iter()
-                .filter(|v| !is_suspension(b.tags[*v as usize]))
+                .filter(|v| !b.tags[*v as usize].is_await())
             {
                 errs.push(VerifyError {
                     invariant: 6,
@@ -3494,13 +3515,6 @@ fn place_errors(b: &Body, user: u32, word: u32) -> Vec<VerifyError> {
 #[must_use]
 pub fn u32_of(i: usize) -> u32 {
     u32::try_from(i).expect("insts")
-}
-
-pub(crate) fn is_suspension(tag: Tag) -> bool {
-    matches!(
-        tag,
-        Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-    )
 }
 
 /// Whether statement `x` ends every path through it: a `Return`, an

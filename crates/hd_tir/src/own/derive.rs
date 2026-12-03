@@ -28,8 +28,8 @@ use hd_base::SliceSort as _;
 use super::flow::{Backward, BitArena, Flow, backward};
 use super::{Loc, OwnCx, Pass, Role, Tri, consumes, fill, operands, splice};
 use crate::ir::{
-    Body, BodyKind, Callee, DEREF, ELEM, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode,
-    Ref, Root, Tag, Topology, is_suspension, local_flags, ref_word, sub_flags, u32_of,
+    Body, BodyKind, DEREF, ELEM, IntrinsicOp, NONE, PlaceRoot, Proj, Providers, ReadMode, Ref,
+    Root, Tag, Topology, local_flags, ref_word, sub_flags, u32_of,
 };
 
 /// How far [`Tables::source`] follows a place: a read's or a write's
@@ -684,7 +684,7 @@ impl Tables {
             }
             mark(&mut self.kept_calls, row, &self.mask, NONE);
         }
-        if is_suspension(tag) {
+        if tag.is_await() {
             self.mask.fill(!0);
             mark(&mut self.suspended, row, &self.mask, NONE);
         }
@@ -1261,7 +1261,7 @@ fn index_writes(b: &Body, cx: &dyn OwnCx, t: &mut Tables) {
         let [a, w] = b.data[i];
         let tag = b.tags[i];
         t.effects[i].may = match tag {
-            Tag::Call => Callee::from_words(b.record(a)).is_none_or(|c| cx.may_write(&c)),
+            Tag::Call => b.callee(i).is_none_or(|c| cx.may_write(&c)),
             Tag::Intrinsic => IntrinsicOp::from_u32(a) == Some(IntrinsicOp::Item),
             Tag::CallValue | Tag::DefaultCall | Tag::Hook | Tag::Await => true,
             _ => false,
@@ -1810,7 +1810,7 @@ pub(super) fn lend_copied_parameters(
     }
     if b.tags.iter().any(|&tag| {
         super::flow::charge(1);
-        is_suspension(tag)
+        tag.is_await()
     }) {
         return false;
     }
@@ -1858,9 +1858,7 @@ pub(super) fn lend_copied_parameters(
                             | IntrinsicOp::MapEntry
                     )
                 ))
-            || tag == Tag::Call
-                && Callee::from_words(b.record(b.data[i][0]))
-                    .is_none_or(|c| !cx.call_reads_storage_only(&c));
+            || tag == Tag::Call && b.callee(i).is_none_or(|c| !cx.call_reads_storage_only(&c));
         operands(b, i, &mut ops);
         for op in &ops {
             super::flow::charge(1);
@@ -1872,7 +1870,7 @@ pub(super) fn lend_copied_parameters(
                 Role::Lend => matches!(tag, Tag::Read | Tag::Ref | Tag::Match | Tag::SwitchTag),
                 Role::Dropped => false,
                 Role::Arg(k) => match b.tags[i] {
-                    Tag::Call => Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| {
+                    Tag::Call => b.callee(i).is_none_or(|c| {
                         cx.pass(&c, k as usize, b.call_args(i).len()) == Pass::Owned
                             || cx.retains_result(&c)
                     }),
@@ -2068,7 +2066,7 @@ pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables)
         t.probe = !flagged && cx.summarizes();
         t.excl = (flagged || t.probe)
             && matches!(b.kind, BodyKind::Fn | BodyKind::DeriveInstance)
-            && !b.tags.iter().any(|&tag| is_suspension(tag));
+            && !b.tags.iter().any(|&tag| tag.is_await());
         if t.excl {
             receivers(b, cx, t);
         }
@@ -2851,6 +2849,7 @@ pub(super) fn flatten_match_reference_reads(b: &mut Body, topo: &Topology) {
 #[cfg(test)]
 mod lending_tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{Coercion, Providers, TirBuilder, TirSink};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};

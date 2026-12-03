@@ -7,7 +7,7 @@
 
 use super::OwnCx;
 use crate::ir::{
-    Body, Callee, Ref, Tag, Topology,
+    Body, Ref, Tag, Topology,
     count::{At, Info, Part},
     u32_of,
 };
@@ -18,10 +18,10 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
     for (i, &tag) in b.tags.iter().enumerate() {
         // Split module initializers retain the other steps' instruction
         // columns. Only operations in this body's block tree execute here.
-        if topo.blk[i] == crate::ir::NONE || !matches!(tag, Tag::Call | Tag::Await) {
+        if topo.blk[i] == crate::ir::NONE || !tag.is_call() {
             continue;
         }
-        let Some(callee) = Callee::from_words(b.record(b.data[i][0])) else {
+        let Some(callee) = b.callee(i) else {
             continue;
         };
         let args = b.call_args(i);
@@ -56,6 +56,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ir::Callee;
     use crate::ir::{
         BodyKind, Providers, ReadMode, TirBuilder, TirSink, Topology, count, local_flags,
         verify_owned,

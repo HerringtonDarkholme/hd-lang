@@ -65,8 +65,7 @@ use hd_base::{HashMap, SliceSort as _};
 use super::flow::{Backward, BitArena, Flow, Forward, Suites, backward_blocks, forward};
 use super::{Operand, OwnCx, Role, operands, splice};
 use crate::ir::{
-    Body, DEREF, Loc, NONE, Nest, Proj, ReadMode, Ref, Root, Tag, Topology, is_suspension, place,
-    u32_of,
+    Body, DEREF, Loc, NONE, Nest, Proj, ReadMode, Ref, Root, Tag, Topology, place, u32_of,
 };
 use hd_types::Ty;
 
@@ -646,7 +645,7 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
     t.exact.clear();
     t.exact.resize(b.len(), NONE);
     // A suspension's cancellation leaves with the place moved out.
-    let suspends = b.tags.iter().any(|&tag| is_suspension(tag));
+    let suspends = b.tags.iter().any(|&tag| tag.is_await());
     // A read with no count is a candidate only to become the place of the
     // local it binds ([`uncounted`]).
     let mut binds = vec![false; b.len()];
@@ -855,7 +854,7 @@ fn touches(b: &Body, cx: &dyn OwnCx, t: &mut Tables, reach: &[Reach]) {
                 t.out[r as usize] = true;
             }
         }
-        t.all[i] |= is_suspension(tag) || tag == Tag::Return;
+        t.all[i] |= tag.is_await() || tag == Tag::Return;
         hit.sort_stable();
         hit.dedup();
         t.touch.extend(hit.iter().map(|&bit| (u32_of(i), bit)));

@@ -101,10 +101,9 @@ fn from_fn_lanes(run: &Run<'_>, body: &mut Body, i: usize, from_fn: DefId) -> bo
 /// `Simd[T, N]` result, and its first argument.
 fn vector_call(run: &Run<'_>, body: &Body, i: usize, def: DefId) -> Option<(Ty, u64, u32)> {
     let pool = &run.pool;
-    let (Some(Callee::Item { def: called, .. }), TyData::Adt(_, args)) = (
-        Callee::from_words(body.record(body.data[i][0])),
-        pool.get(body.ty[i]),
-    ) else {
+    let (Some(Callee::Item { def: called, .. }), TyData::Adt(_, args)) =
+        (body.callee(i), pool.get(body.ty[i]))
+    else {
         return None;
     };
     let (&[lane, count], Some(&arg)) =

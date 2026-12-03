@@ -1211,7 +1211,7 @@ fn host_result_tags_only(input: &Input<'_>, method: DefId) -> bool {
 #[must_use]
 pub fn dynamic_method(body: &Body, call: u32) -> Option<DefId> {
     let i = usize::try_from(call).ok()?;
-    if !matches!(body.tags.get(i), Some(Tag::Call | Tag::Await)) {
+    if !body.tags.get(i).is_some_and(|t| t.is_call()) {
         return None;
     }
     let start = usize::try_from(body.data.get(i)?[0]).ok()?;

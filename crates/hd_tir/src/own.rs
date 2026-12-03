@@ -848,7 +848,7 @@ pub(crate) fn keeps_arg(b: &Body, cx: &dyn OwnCx, i: usize, k: u32) -> bool {
     if b.tags[i] != Tag::Call {
         return true;
     }
-    Callee::from_words(b.record(b.data[i][0]))
+    b.callee(i)
         .is_none_or(|c| cx.keeps(&c, k as usize, b.call_args(i).len()))
 }
 
@@ -909,7 +909,7 @@ fn consumes_operand(
             let n = b.call_args(i).len();
             match b.tags[i] {
                 Tag::Call | Tag::Await => {
-                    let Some(callee) = Callee::from_words(b.record(a)) else {
+                    let Some(callee) = b.callee(i) else {
                         return false;
                     };
                     // A default argument's body reads the earlier arguments
@@ -1336,7 +1336,7 @@ pub fn params(b: &Body) -> Vec<u32> {
 /// with a suspension point keeps the plain callee.
 #[must_use]
 pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
-    if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| crate::ir::is_suspension(t)) {
+    if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| t.is_await()) {
         return false;
     }
     let params = params(b);
@@ -1548,7 +1548,7 @@ impl<'a> AllocationOrigins<'a> {
                 continue;
             }
             let memory = (b.tags[i] == Tag::Call)
-                .then(|| Callee::from_words(b.record(a)))
+                .then(|| b.callee(i))
                 .flatten()
                 .map(|c| (self.cx.keeps_unique(&c), self.cx.call_memory(&c)));
             operands(b, i, &mut ops);
@@ -1607,7 +1607,7 @@ impl<'a> AllocationOrigins<'a> {
         };
         let p = b.view(a);
         let origin = match b.tags[i] {
-            Tag::Call => match Callee::from_words(b.record(a)).map(|c| self.cx.call_memory(&c)) {
+            Tag::Call => match b.callee(i).map(|c| self.cx.call_memory(&c)) {
                 Some(CallMemory::Derive(k)) => (b.call_args(i).get(k as usize))
                     .map_or(Origin::External, |&v| self.room(places, v)),
                 // A header load from a local list's own address.
@@ -1746,8 +1746,10 @@ impl<'a> AllocationOrigins<'a> {
         self.values[i] = OriginState::Visiting;
         let [a, w] = self.body.data[i];
         let origin = match self.body.tags[i] {
-            Tag::Call => {
-                Callee::from_words(self.body.record(a)).map_or(AllocationOrigin::NONE, |callee| {
+            Tag::Call => self
+                .body
+                .callee(i)
+                .map_or(AllocationOrigin::NONE, |callee| {
                     match self.cx.call_memory(&callee) {
                         CallMemory::Allocate => AllocationOrigin::from_seed(u32_of(i)),
                         CallMemory::Derive(k) => self
@@ -1760,8 +1762,7 @@ impl<'a> AllocationOrigins<'a> {
                         | CallMemory::Load(_)
                         | CallMemory::Address(_) => AllocationOrigin::NONE,
                     }
-                })
-            }
+                }),
             Tag::Read => {
                 let place = self.body.view(a);
                 if place.in_place(self.body) {
@@ -1850,7 +1851,7 @@ impl EffectIndex {
             flow::charge(1);
             #[cfg(test)]
             effect_places::work(1);
-            crate::ir::is_suspension(tag)
+            tag.is_await()
         });
         Self {
             places,
@@ -1966,7 +1967,7 @@ impl<'a> WriteEffects<'a> {
             effect_places::work(1);
             let [a, _] = b.data[i];
             if b.tags[i] == Tag::Call {
-                if let Some(callee) = Callee::from_words(b.record(a)) {
+                if let Some(callee) = b.callee(i) {
                     match cx.call_memory(&callee) {
                         CallMemory::None => {
                             let arguments = b
@@ -2067,7 +2068,7 @@ impl<'a> WriteEffects<'a> {
             }
             if b.tags[i] == Tag::Ref
                 && consumer != NONE
-                && let Some(callee) = Callee::from_words(b.record(b.data[consumer as usize][0]))
+                && let Some(callee) = b.callee(consumer as usize)
             {
                 out.calls.push(CallEffect {
                     instruction: consumer,
@@ -2161,14 +2162,14 @@ fn write_at(
         }
         // Concrete call-memory effects are dispatched once in equation_in.
         // The range-only query supplies its own conservative call policy.
-        Tag::Call => Callee::from_words(b.record(a)).is_none_or(|callee| may_write(&callee)),
+        Tag::Call => b.callee(i).is_none_or(|callee| may_write(&callee)),
         Tag::CallValue
         | Tag::DefaultCall
         | Tag::Hook
         | Tag::ProviderGet
         | Tag::With
         | Tag::ContextNew => true,
-        t => crate::ir::is_suspension(t),
+        t => t.is_await(),
     }
 }
 

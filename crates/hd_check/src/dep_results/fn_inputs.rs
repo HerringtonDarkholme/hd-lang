@@ -66,8 +66,9 @@ impl Ck<'_, '_> {
         };
         let own = self.cx.lookup.item(b.item).and_then(|it| it.sig());
         for i in 0..b.tags.len() {
-            if matches!(b.tags[i], Tag::Call | Tag::Await) {
-                let Some(sig) = Callee::from_words(b.record(b.data[i][0]))
+            if b.tags[i].is_call() {
+                let Some(sig) = b
+                    .callee(i)
                     .map(|c| match c {
                         Callee::Item { def, .. } => def,
                         Callee::TraitMethod { method, .. } => method,
@@ -313,8 +314,9 @@ impl Ck<'_, '_> {
             self.callee_sources(b, own, values, b.data[v as usize][0], out, seen);
         } else if tag == Tag::Closure {
             out.push(Source::Declared(b.ty[v as usize], &[]));
-        } else if matches!(tag, Tag::Call | Tag::Await)
-            && let Some(sig) = Callee::from_words(b.record(b.data[v as usize][0]))
+        } else if tag.is_call()
+            && let Some(sig) = b
+                .callee(v as usize)
                 .map(|c| match c {
                     Callee::Item { def, .. } => def,
                     Callee::TraitMethod { method, .. } => method,
@@ -415,7 +417,8 @@ impl Ck<'_, '_> {
         if !seen.insert((c, l)) {
             return;
         }
-        let Some(sig) = Callee::from_words(b.record(b.data[c as usize][0]))
+        let Some(sig) = b
+            .callee(c as usize)
             .map(|x| match x {
                 Callee::Item { def, .. } => def,
                 Callee::TraitMethod { method, .. } => method,

@@ -24,7 +24,7 @@ use crate::ir::{Body, Proj, Ref, Root, Tag, place, u32_of};
 /// point keeps every parameter.
 #[must_use]
 pub fn read_only_params(b: &Body, candidates: u64) -> u64 {
-    if candidates == 0 || b.tags.iter().any(|&t| crate::ir::is_suspension(t)) {
+    if candidates == 0 || b.tags.iter().any(|&t| t.is_await()) {
         return 0;
     }
     let params = super::params(b);
@@ -220,7 +220,7 @@ impl Promotion {
     #[must_use]
     pub fn new(b: &Body) -> Self {
         Self {
-            suspends: b.tags.iter().any(|&t| crate::ir::is_suspension(t)),
+            suspends: b.tags.iter().any(|&t| t.is_await()),
             census: Census::new(b),
         }
     }

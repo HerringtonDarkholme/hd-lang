@@ -3,7 +3,7 @@
 //! The miss also stores a copy of the default, which the intrinsic's body lends.
 
 use super::OwnCx;
-use crate::ir::{Body, Callee, IntrinsicOp, Ref, Tag};
+use crate::ir::{Body, IntrinsicOp, Ref, Tag};
 
 /// Whether operand `k` (1, the key, or 2, a probe's default) is copied.
 pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
@@ -13,11 +13,7 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
         {
             b.record(b.data[i][1])
         }
-        Some(Tag::Call)
-            if Callee::from_words(b.record(b.data[i][0])).is_some_and(|c| cx.is_map_probe(&c)) =>
-        {
-            b.call_args(i)
-        }
+        Some(Tag::Call) if b.callee(i).is_some_and(|c| cx.is_map_probe(&c)) => b.call_args(i),
         _ => return false,
     };
     let [_, _, _] = *args else { return false };
@@ -271,7 +267,7 @@ mod tests {
         }
         let mut wrong = b.clone();
         let callee = wrong.data[point][0] as usize;
-        let c = Callee::from_words(wrong.record(wrong.data[point][0])).unwrap();
+        let c = wrong.callee(point).unwrap();
         assert!(Facts.is_map_probe(&c));
         // Item callees encode their def immediately after the record tag.
         let words = Callee::Item {

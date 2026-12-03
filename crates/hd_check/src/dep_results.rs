@@ -2682,10 +2682,10 @@ impl Ck<'_, '_> {
         took: &[(Key, Var)],
     ) -> HashSet<Var> {
         let mut out = HashSet::default();
-        if self.static_targs.is_empty() || !matches!(b.tags[i], Tag::Call | Tag::Await) {
+        if self.static_targs.is_empty() || !b.tags[i].is_call() {
             return out;
         }
-        let Some((def, targs)) = Callee::from_words(b.record(b.data[i][0])).map(|c| match c {
+        let Some((def, targs)) = b.callee(i).map(|c| match c {
             Callee::Item { def, targs } => (def, targs),
             Callee::TraitMethod { method, targs, .. } => (method, targs),
         }) else {
@@ -3030,7 +3030,7 @@ impl Ck<'_, '_> {
         // Links of the slots of one implementation lifetime.
         let mut impl_links: Vec<(Var, Var)> = Vec::new();
         let (def, trait_, self_slots) = match tag {
-            Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0]))? {
+            Tag::Call | Tag::Await => match b.callee(i)? {
                 Callee::Item { def, .. } => (Some(def), None, Vec::new()),
                 Callee::TraitMethod {
                     trait_,
@@ -3460,7 +3460,7 @@ impl Ck<'_, '_> {
                 by_value,
                 closures,
                 paths,
-                store: matches!(tag, Tag::Call | Tag::Await) && held && writes && shared,
+                store: tag.is_call() && held && writes && shared,
                 result: ls.holds(b.ty[i]) && (tag == Tag::CallValue || depends),
                 bare,
                 params,
@@ -3685,8 +3685,8 @@ impl Ck<'_, '_> {
             // type: `f(p)(&q)` calls the function type in `f`'s result.
             let full = std::iter::once(Part::Result).chain(path).collect();
             stack.push(Trace::Value(callee, full));
-        } else if matches!(tag, Tag::Call | Tag::Await)
-            && let Some(sig) = (Callee::from_words(b.record(b.data[i][0])))
+        } else if tag.is_call()
+            && let Some(sig) = (b.callee(i))
                 .map(|c| match c {
                     Callee::Item { def, .. } => def,
                     Callee::TraitMethod { method, .. } => method,
@@ -4464,7 +4464,7 @@ impl Ck<'_, '_> {
     ) -> Vec<(Var, Var)> {
         let pool = ls.pool;
         let mut links = Vec::new();
-        let (def, targs, skip) = match Callee::from_words(b.record(b.data[i][0])) {
+        let (def, targs, skip) = match b.callee(i) {
             Some(Callee::Item { def, targs }) => (def, pool.list_items(targs), 0),
             Some(Callee::TraitMethod {
                 trait_,
@@ -5199,7 +5199,7 @@ impl Ck<'_, '_> {
         let mut out = Vec::new();
         for i in 0..b.len() {
             let method = match b.tags[i] {
-                Tag::Call | Tag::Await => match Callee::from_words(b.record(b.data[i][0])) {
+                Tag::Call | Tag::Await => match b.callee(i) {
                     Some(Callee::Item { def, .. }) => Some(def),
                     Some(Callee::TraitMethod { method, .. }) => Some(method),
                     _ => None,

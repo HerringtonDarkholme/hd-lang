@@ -107,10 +107,7 @@ pub fn run(b: &mut Body, cx: &dyn Cx, release: bool) -> Result<(), String> {
         scans(2 * b.len());
         let mut awaits = vec![false; b.sub_root.len()];
         for i in 0..b.len() {
-            if matches!(
-                b.tags[i],
-                Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-            ) {
+            if b.tags[i].is_await() {
                 awaits[topo.sub[i] as usize] = true;
             }
         }
@@ -1306,7 +1303,7 @@ impl Lists<'_> {
     fn intrinsic(&self, s: u32) -> Option<String> {
         let b = self.b;
         (b.tags[s as usize] == Tag::Call)
-            .then(|| Callee::from_words(b.record(b.data[s as usize][0])))
+            .then(|| b.callee(s as usize))
             .flatten()
             .and_then(|c| self.cx.intrinsic(&c))
     }
