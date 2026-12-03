@@ -151,8 +151,7 @@ pub fn build(m: &Module, row: &RowAdapter) -> Func {
                 f.i32(1);
                 f.op(I::I32Store8(mem(HEAP, mid as u64, 0)));
                 f.get(remaining);
-                f.i32(1);
-                f.op(I::I32Sub);
+                f.sub(1);
                 f.set(remaining);
                 for &j in &groups[mid].1 {
                     let entry = &row.entries[j];

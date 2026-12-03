@@ -719,7 +719,7 @@
               end
               local.get $provider0.vtable
               local.get $t1
-              i32.const 2356 ;; &vtable[rt:dyn_slot, rt:drive]
+              i32.const 2400 ;; &vtable[rt:dyn_slot, rt:drive]
               i32.store $heap offset=12
               local.set $provider0.vtable
               local.get $t1
@@ -755,7 +755,7 @@
                 call $retain
               end
               local.get $t1
-              i32.const 2372 ;; &vtable[main#1]
+              i32.const 2416 ;; &vtable[main#1]
               i32.store $heap offset=32
               local.get $t1
               i32.load $heap offset=32
@@ -1008,7 +1008,7 @@
             local.get $provider0.vtable
             i32.store $heap offset=60
             local.get $t1
-            i32.const 2384 ;; &vtable[main#3]
+            i32.const 2428 ;; &vtable[main#3]
             i32.store $heap offset=68
             local.get $t1
             i32.load $heap offset=68
@@ -2353,7 +2353,7 @@
       call $"wire_decode[(u32)]"
       local.set $t1
       if (result i32)
-        i32.const 2612 ;; &vtable[std/remote/crossing_absent#adapter]
+        i32.const 2656 ;; &vtable[std/remote/crossing_absent#adapter]
         local.get $t1
         i32.const 0
         call $main#1
@@ -2373,7 +2373,7 @@
         local.set $t2
         local.tee $t3
         if
-          i32.const 2624 ;; &vtable[std/remote/crossing_absent#adapter]
+          i32.const 2668 ;; &vtable[std/remote/crossing_absent#adapter]
           local.get $t3
           local.get $t2
           i32.const 0

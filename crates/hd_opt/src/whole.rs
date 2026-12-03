@@ -644,7 +644,7 @@ pub fn completes_at_once(
                     // ruled out: collection assigns Target::Dyn only to
                     // a TraitMethod whose receiver is a trait value.
                     let Some(hd_tir::ir::Callee::TraitMethod { method, .. }) =
-                        hd_tir::ir::Callee::from_words(b.record(b.data[at as usize][0]))
+                        b.callee(at as usize)
                     else {
                         return Err(hd_base::NotImplemented::bug(
                             hd_base::Stage::Collect,
@@ -711,10 +711,7 @@ fn propagate_waits(waits: &mut [bool], edges: &mut [(u32, u32)], work: &mut u64)
 /// Whether tag `t` is a suspension point.
 #[must_use]
 pub fn is_point(t: Tag) -> bool {
-    matches!(
-        t,
-        Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-    )
+    t.is_await()
 }
 
 #[cfg(test)]

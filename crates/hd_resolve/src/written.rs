@@ -610,14 +610,15 @@ pub fn apply<'a, S: Scope<'a>>(
             }
             // Interning gives a tuple its parameter-per-element form, a rest
             // element the `List` it is (`fn.type.vararg-rest`).
-            return pool.intern_ty(&TyData::Fn {
-                params: pool.list(&[inputs]),
-                result: args.tys.get(1).copied().unwrap_or(Ty::VOID),
-                row: args.row.unwrap_or(RowId::EMPTY),
-                suspends: name == "SuspendFn",
-                inputs: Inputs::Tuple,
-                deps: hd_types::FnDeps::NONE,
-            });
+            return pool
+                .fn_ty(
+                    pool.list(&[inputs]),
+                    args.tys.get(1).copied().unwrap_or(Ty::VOID),
+                    args.row.unwrap_or(RowId::EMPTY),
+                )
+                .suspends(name == "SuspendFn")
+                .inputs(Inputs::Tuple)
+                .intern();
         }
     }
     let name = names.display_name(def);

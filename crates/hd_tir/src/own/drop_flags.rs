@@ -305,7 +305,7 @@ pub(crate) fn after(b: &Body, topo: &Topology, i: usize) -> (u32, u32) {
 pub fn part_read_only(b: &Body, out: &mut Vec<bool>) {
     use crate::ir::{Proj, Ref, Word};
     out.clear();
-    let suspends = b.tags.iter().any(|&t| crate::ir::is_suspension(t));
+    let suspends = b.tags.iter().any(|&t| t.is_await());
     out.resize(b.len(), !suspends);
     for i in (0..b.len()).filter(|_| !suspends) {
         // A part's place names no value but its root; a switch reads

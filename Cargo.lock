@@ -872,8 +872,8 @@ name = "hd_host_abi"
 version = "0.0.7"
 dependencies = [
  "hd_base",
+ "hd_node",
  "hd_syntax",
- "hd_testkit",
 ]
 
 [[package]]
@@ -918,6 +918,10 @@ dependencies = [
  "hd_tir",
  "hd_types",
 ]
+
+[[package]]
+name = "hd_node"
+version = "0.0.0"
 
 [[package]]
 name = "hd_opt"
@@ -1051,6 +1055,7 @@ dependencies = [
  "hd_deps",
  "hd_diag",
  "hd_driver",
+ "hd_node",
  "hd_project",
  "hd_sched",
  "hd_syntax",

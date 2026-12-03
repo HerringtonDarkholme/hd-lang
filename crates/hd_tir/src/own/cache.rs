@@ -14,36 +14,28 @@ pub(crate) fn counted(b: &Body, cx: &dyn OwnCx) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Pass;
+
     use super::super::{counts::run, splice};
     use super::*;
-    use crate::ir::{Callee, ReadMode, TirBuilder, local_flags, verify_owned};
+    use crate::ir::{ReadMode, TirBuilder, local_flags, verify_owned};
     use crate::ir::{Tag, Topology};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts, received], {
-        fn suspending(&self, _: DefId) -> bool {
-            false
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts, received],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
         }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(kind: BodyKind, ty: Ty) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), kind);

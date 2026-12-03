@@ -121,8 +121,7 @@ pub fn lower_with_work(f: &mut Func, c: Counts, visit: &mut impl FnMut()) -> boo
         let known = !matches!(form, Kind::Other);
         if known {
             f.get(t);
-            f.i32(8);
-            f.op(I::I32Sub);
+            f.sub(8);
             f.op(I::I32Load(mem(HEAP, 0, 2)));
             if matches!(form, Kind::KnownRelease) && !c.acyclic {
                 f.global_get(Global::Tracing);

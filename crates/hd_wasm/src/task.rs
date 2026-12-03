@@ -145,8 +145,7 @@ pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
     f.get(t);
     f.get(t);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(bits);
-    f.op(Instruction::I32Or);
+    f.or(bits);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
 }
 
@@ -154,8 +153,7 @@ pub fn flags_or(f: &mut Func, t: u32, bits: i32) {
 fn flags_any(f: &mut Func, t: u32, bits: i32) {
     f.get(t);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(bits);
-    f.op(Instruction::I32And);
+    f.and(bits);
 }
 
 /// A new counted object of `size` payload bytes, zeroed, with release
@@ -406,12 +404,10 @@ pub fn guard_frame(f: &mut Func) {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
     f.op(Instruction::LocalTee(flags));
-    f.i32(RUNNING);
-    f.op(Instruction::I32And);
+    f.and(RUNNING);
     f.set(previous);
     f.get(flags);
-    f.i32(RUNNING);
-    f.op(Instruction::I32Or);
+    f.or(RUNNING);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     f.op(Instruction::End);
     let restore = |f: &mut Func| {
@@ -420,8 +416,7 @@ pub fn guard_frame(f: &mut Func) {
         f.get(0);
         f.get(0);
         f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-        f.i32(!RUNNING);
-        f.op(Instruction::I32And);
+        f.and(!RUNNING);
         f.get(previous);
         f.op(Instruction::I32Or);
         f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
@@ -442,8 +437,7 @@ pub fn guard_frame(f: &mut Func) {
 /// Adds `by` to the `abandon()` depth.
 pub fn abandon_by(f: &mut Func, by: i32) {
     f.global_get(Global::Aband);
-    f.i32(by);
-    f.op(Instruction::I32Add);
+    f.add(by);
     f.global_set(Global::Aband);
 }
 
@@ -587,18 +581,15 @@ fn cancel_check(m: &Module) -> Func {
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
     f.set(flags);
     f.get(flags);
-    f.i32(ACTIVE);
-    f.op(Instruction::I32And);
+    f.and(ACTIVE);
     f.op(Instruction::If(BlockType::Empty));
     panic(&mut f, REENTRANT);
     f.op(Instruction::End);
     f.get(flags);
-    f.i32(UNWINDING);
-    f.op(Instruction::I32And);
+    f.and(UNWINDING);
     f.op(Instruction::I32Eqz);
     f.get(flags);
-    f.i32(DONE | CANCELLED);
-    f.op(Instruction::I32And);
+    f.and(DONE | CANCELLED);
     f.i32(0);
     f.op(Instruction::I32Ne);
     f.op(Instruction::I32And);
@@ -608,13 +599,11 @@ fn cancel_check(m: &Module) -> Func {
     f.op(Instruction::End);
     f.get(0);
     f.get(flags);
-    f.i32(CANCELLED);
-    f.op(Instruction::I32Or);
+    f.or(CANCELLED);
     f.global_get(Global::Aband);
     f.op(Instruction::I32Eqz);
     f.op(Instruction::I32Eqz);
-    f.i32(ABANDONED);
-    f.op(Instruction::I32Mul);
+    f.mul(ABANDONED);
     f.op(Instruction::I32Or);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     f.i32(1);
@@ -639,8 +628,7 @@ fn cancel_child(m: &mut Module) -> Func {
     f.call_indirect(vec![Val::I32], vec![]);
     f.get(c);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(UNWINDING);
-    f.op(Instruction::I32And);
+    f.and(UNWINDING);
     f.set(wait);
     f.op(Instruction::End);
     f.get(0);
@@ -659,8 +647,7 @@ fn cancel_leave(m: &Module) -> Func {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
     f.global_get(Global::AbSeen);
-    f.i32(ABANDONED);
-    f.op(Instruction::I32And);
+    f.and(ABANDONED);
     f.op(Instruction::I32Or);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     f.get(1);
@@ -673,8 +660,7 @@ fn cancel_leave(m: &Module) -> Func {
 /// The wake table's slot of handle `h` (a local): its low 20 bits.
 fn slot(f: &mut Func, h: u32) {
     f.get(h);
-    f.i32(0xF_FFFF);
-    f.op(Instruction::I32And);
+    f.and(0xF_FFFF);
 }
 
 /// A wake registration holds the completed handle, registered handle,
@@ -691,10 +677,8 @@ pub const W_SLOT: u64 = 4;
 fn node_address(f: &mut Func, id: u32) {
     f.global_get(Global::NodeTab);
     f.get(id);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
-    f.i32(NODE_STRIDE);
-    f.op(Instruction::I32Mul);
+    f.sub(1);
+    f.mul(NODE_STRIDE);
     f.op(Instruction::I32Add);
 }
 
@@ -708,10 +692,8 @@ fn waker_slot(m: &Module) -> Func {
     f.op(Instruction::I32GtU);
     f.op(Instruction::If(BlockType::Empty));
     f.get(0);
-    f.i32(2);
-    f.op(Instruction::I32Mul);
-    f.i32(16);
-    f.op(Instruction::I32Add);
+    f.mul(2);
+    f.add(16);
     f.set(cap);
     crate::rt::grow_table(
         m,
@@ -779,8 +761,7 @@ fn waker_drop(m: &Module) -> Func {
     f.op(Instruction::If(BlockType::Empty));
     f.get(at);
     f.get(generation);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
     f.get(at);
     f.global_get(Global::NodeFree);
@@ -804,29 +785,24 @@ fn wake_slot(m: &Module) -> Func {
     f.op(Instruction::I32GeU);
     f.op(Instruction::If(BlockType::Empty));
     slot(&mut f, 0);
-    f.i32(2);
-    f.op(Instruction::I32Mul);
-    f.i32(16);
-    f.op(Instruction::I32Add);
+    f.mul(2);
+    f.add(16);
     f.set(cap);
     f.get(cap);
-    f.i32(WAKE_STRIDE);
-    f.op(Instruction::I32Mul);
+    f.mul(WAKE_STRIDE);
     f.call(Sym::Inst(m.runtime.alloc));
     f.set(fresh);
     f.get(fresh);
     f.i32(0);
     f.get(cap);
-    f.i32(WAKE_STRIDE);
-    f.op(Instruction::I32Mul);
+    f.mul(WAKE_STRIDE);
     f.push(crate::bulk::fill(HEAP));
     f.global_get(Global::WakeTab);
     f.op(Instruction::If(BlockType::Empty));
     f.get(fresh);
     f.global_get(Global::WakeTab);
     f.global_get(Global::WakeCap);
-    f.i32(WAKE_STRIDE);
-    f.op(Instruction::I32Mul);
+    f.mul(WAKE_STRIDE);
     f.push(crate::bulk::copy(HEAP, HEAP));
     {
         let r = m.runtime;
@@ -847,8 +823,7 @@ fn wake_slot(m: &Module) -> Func {
 fn wake_address(f: &mut Func, h: u32) {
     f.global_get(Global::WakeTab);
     slot(f, h);
-    f.i32(WAKE_STRIDE);
-    f.op(Instruction::I32Mul);
+    f.mul(WAKE_STRIDE);
     f.op(Instruction::I32Add);
 }
 
@@ -907,26 +882,20 @@ fn blocking_wake_mark(f: &mut Func, handle: u32) {
     let at = f.local(Val::I32);
     f.global_get(Global::BlockingWakes);
     f.set(at);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(at);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, u64::from(F_SAVED), 2)));
-    f.get(handle);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(at);
-    f.i32(1);
-    f.op(Instruction::I32Store(mem(HEAP, BLOCKING_READY, 2)));
-    f.op(Instruction::End);
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, BLOCKING_NEXT, 2)));
-    f.set(at);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(at, |f| {
+        f.get(at);
+        f.op(Instruction::I32Load(mem(HEAP, u64::from(F_SAVED), 2)));
+        f.get(handle);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(at);
+        f.i32(1);
+        f.op(Instruction::I32Store(mem(HEAP, BLOCKING_READY, 2)));
+        f.op(Instruction::End);
+        f.get(at);
+        f.op(Instruction::I32Load(mem(HEAP, BLOCKING_NEXT, 2)));
+        f.set(at);
+    });
 }
 
 /// [`Helper::WakeSignal`]: a wake follows only its enclosing waiters,
@@ -979,50 +948,44 @@ fn wake_link(m: &Module) -> Func {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
     f.set(edge);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(edge);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(id);
-    f.op(Instruction::I32Eq);
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.get(generation);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::I32And);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(edge);
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
-    f.get(2);
-    f.op(Instruction::I32Or);
-    f.op(Instruction::I32Store(mem(HEAP, 12, 2)));
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    // Remember stale storage, but find an existing live target first.
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.helper(Helper::WakerLive);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(stale);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(edge);
-    f.set(stale);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.get(edge);
-    f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
-    f.set(edge);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(edge, |f| {
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.get(id);
+        f.op(Instruction::I32Eq);
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+        f.get(generation);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::I32And);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(edge);
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
+        f.get(2);
+        f.op(Instruction::I32Or);
+        f.op(Instruction::I32Store(mem(HEAP, 12, 2)));
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+        // Remember stale storage, but find an existing live target first.
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+        f.helper(Helper::WakerLive);
+        f.op(Instruction::I32Eqz);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(stale);
+        f.op(Instruction::I32Eqz);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(edge);
+        f.set(stale);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.get(edge);
+        f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
+        f.set(edge);
+    });
     f.get(stale);
     f.op(Instruction::If(BlockType::Empty));
     store_waiter(&mut f, stale, id, generation);
@@ -1069,30 +1032,24 @@ fn store_waiter(f: &mut Func, edge: u32, id: u32, generation: u32) {
 fn wake_notify(m: &Module) -> Func {
     let mut f = m.func("rt:wake_notify", vec![Val::I32], vec![]);
     let node = f.local(Val::I32);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(0);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.helper(Helper::WakerLive);
-    f.set(node);
-    f.get(node);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(node);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
-    f.helper(Helper::WakeSignal);
-    f.op(Instruction::End);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
-    f.set(0);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(0, |f| {
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+        f.helper(Helper::WakerLive);
+        f.set(node);
+        f.get(node);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(node);
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
+        f.helper(Helper::WakeSignal);
+        f.op(Instruction::End);
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
+        f.set(0);
+    });
     f
 }
 
@@ -1121,8 +1078,7 @@ fn waker_new(m: &Module) -> Func {
     f.global_set(Global::NodeFree);
     f.op(Instruction::Else);
     f.global_get(Global::NodeLen);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.set(id);
     f.get(id);
     f.global_set(Global::NodeLen);
@@ -1170,8 +1126,7 @@ fn wake_register(m: &Module) -> Func {
     f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
     f.op(Instruction::End);
     f.get(at);
-    f.i32(8);
-    f.op(Instruction::I32Add);
+    f.add(8);
     f.global_get(Global::Waker);
     f.global_get(Global::WakeBit);
     f.helper(Helper::WakeLink);
@@ -1213,47 +1168,35 @@ fn wake_remove(m: &Module) -> Func {
 fn wake_mark(m: &Module) -> Func {
     let mut f = m.func("rt:wake_mark", vec![Val::I32], vec![]);
     let (i, h, at) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.get(0);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    f.get(i);
-    f.i32(4);
-    f.op(Instruction::I32Mul);
-    f.op(Instruction::I32Load(mem(BUF, 0, 2)));
-    f.set(h);
-    blocking_wake_mark(&mut f, h);
-    // Delivery never creates a registration. A valid general registration
-    // already reserved its slot before returning Pending to the host driver.
-    slot(&mut f, h);
-    f.global_get(Global::WakeCap);
-    f.op(Instruction::I32LtU);
-    f.op(Instruction::If(BlockType::Empty));
-    wake_address(&mut f, h);
-    f.set(at);
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.get(h);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::If(BlockType::Empty));
-    // An old generation must not overwrite a newer completion's mark.
-    f.get(at);
-    f.get(h);
-    f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-    f.get(at);
-    f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
-    f.helper(Helper::WakeNotify);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.get(i);
-    f.i32(1);
-    f.op(Instruction::I32Add);
-    f.set(i);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_lt(i, 0, |f| {
+        f.get(i);
+        f.mul(4);
+        f.op(Instruction::I32Load(mem(BUF, 0, 2)));
+        f.set(h);
+        blocking_wake_mark(f, h);
+        // Delivery never creates a registration. A valid general registration
+        // already reserved its slot before returning Pending to the host driver.
+        slot(f, h);
+        f.global_get(Global::WakeCap);
+        f.op(Instruction::I32LtU);
+        f.op(Instruction::If(BlockType::Empty));
+        wake_address(f, h);
+        f.set(at);
+        f.get(at);
+        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+        f.get(h);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        // An old generation must not overwrite a newer completion's mark.
+        f.get(at);
+        f.get(h);
+        f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
+        f.get(at);
+        f.op(Instruction::I32Load(mem(HEAP, 8, 2)));
+        f.helper(Helper::WakeNotify);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+    });
     f
 }
 
@@ -1734,13 +1677,11 @@ fn host_cancel(m: &Module) -> Func {
     f.get(0);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(CANCELLED);
-    f.op(Instruction::I32Or);
+    f.or(CANCELLED);
     f.global_get(Global::Aband);
     f.op(Instruction::I32Eqz);
     f.op(Instruction::I32Eqz);
-    f.i32(ABANDONED);
-    f.op(Instruction::I32Mul);
+    f.mul(ABANDONED);
     f.op(Instruction::I32Or);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     f.get(0);
@@ -1816,8 +1757,7 @@ pub fn root_poll(
     f.call(Sym::Inst(main));
     f.global_set(Global::Root);
     f.get(0);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.global_set(Global::Owner);
     f.op(Instruction::End);
     f.global_get(Global::Root);
@@ -1832,8 +1772,7 @@ pub fn root_poll(
     f.op(Instruction::End);
     f.global_get(Global::Owner);
     f.get(0);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.op(Instruction::I32Ne);
     f.op(Instruction::If(BlockType::Empty));
     panic(
@@ -2002,8 +1941,7 @@ fn cleanup_poll(m: &Module) -> Func {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_CHILD, 2)));
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(ABANDONED);
-    f.op(Instruction::I32And);
+    f.and(ABANDONED);
     f.i32(0);
     f.op(Instruction::I32Ne);
     f
@@ -2028,12 +1966,10 @@ fn mark_cancelled(f: &mut Func, wait: u32) {
     f.get(0);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_FLAGS, 2)));
-    f.i32(!UNWINDING);
-    f.op(Instruction::I32And);
+    f.and(!UNWINDING);
     f.i32(CANCELLED);
     f.get(wait);
-    f.i32(UNWINDING);
-    f.op(Instruction::I32Mul);
+    f.mul(UNWINDING);
     f.op(Instruction::I32Or);
     f.op(Instruction::I32Or);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
@@ -2177,8 +2113,7 @@ fn wait_signal(m: &Module) -> Func {
     f.get(0);
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, CELL_EPOCH, 2)));
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.op(Instruction::I32Store(mem(HEAP, CELL_EPOCH, 2)));
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
@@ -2274,8 +2209,7 @@ fn all_cell(f: &mut Func, frame: u32, index: u32) {
     f.u32(ALL_CELLS);
     f.op(Instruction::I32Add);
     f.get(index);
-    f.i32(4);
-    f.op(Instruction::I32Mul);
+    f.mul(4);
     f.op(Instruction::I32Add);
 }
 
@@ -2290,8 +2224,7 @@ fn all_node(f: &mut Func, frame: u32, index: u32) {
 fn all_child(f: &mut Func, frame: u32, index: u32) {
     all_field(f, frame, ALL_TASKS);
     f.get(index);
-    f.i32(4);
-    f.op(Instruction::I32Mul);
+    f.mul(4);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Load(mem(
         HEAP,
@@ -2304,20 +2237,9 @@ pub fn all_for(f: &mut Func, end: u32, mut body: impl FnMut(&mut Func, u32)) {
     let index = f.local(Val::I32);
     f.i32(0);
     f.set(index);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(index);
-    f.get(end);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    body(f, index);
-    f.get(index);
-    f.i32(1);
-    f.op(Instruction::I32Add);
-    f.set(index);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_lt(index, end, |f| {
+        body(f, index);
+    });
 }
 
 fn all_done(f: &mut Func, index: u32, state: i32) {
@@ -2326,8 +2248,7 @@ fn all_done(f: &mut Func, index: u32, state: i32) {
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
     f.get(0);
     all_field(f, 0, ALL_LEFT);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.op(Instruction::I32Store(mem(HEAP, ALL_LEFT, 2)));
 }
 
@@ -2372,8 +2293,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Eq);
     f.op(Instruction::BrIf(1));
     f.get(width);
-    f.i32(30);
-    f.op(Instruction::I32Add);
+    f.add(30);
     f.i32(31);
     f.op(Instruction::I32DivU);
     f.set(width);
@@ -2446,8 +2366,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.get(at);
     f.get(at);
     f.get(n);
-    f.i32(4);
-    f.op(Instruction::I32Mul);
+    f.mul(4);
     f.u32(ALL_CELLS);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Add);
@@ -2471,15 +2390,13 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
     f.op(Instruction::I32Eqz);
     f.op(Instruction::BrIf(1));
     f.get(children);
-    f.i32(30);
-    f.op(Instruction::I32Add);
+    f.add(30);
     f.i32(31);
     f.op(Instruction::I32DivU);
     f.set(width);
     all_for(&mut f, width, |f, j| {
         f.get(j);
-        f.i32(31);
-        f.op(Instruction::I32Mul);
+        f.mul(31);
         f.set(base);
         f.get(offset);
         f.get(j);
@@ -2510,8 +2427,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
         f.i32(31);
         f.op(Instruction::End);
         f.op(Instruction::I32Shl);
-        f.i32(1);
-        f.op(Instruction::I32Sub);
+        f.sub(1);
         f.op(Instruction::I32Store(mem(HEAP, 8, 2)));
         f.get(offset);
         f.op(Instruction::I32Eqz);
@@ -2539,8 +2455,7 @@ fn all_cold(m: &Module, elem: &Elem) -> Func {
             f.get(child_at);
             f.get(child_at);
             f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
-            f.i32(ALL_LEAF);
-            f.op(Instruction::I32And);
+            f.and(ALL_LEAF);
             f.get(row);
             f.op(Instruction::I32Or);
             f.op(Instruction::I32Store(mem(HEAP, 12, 2)));
@@ -2588,8 +2503,7 @@ fn all_init(m: &Module) -> Func {
     f.set(count);
     all_for(&mut f, count, |f, j| {
         f.get(count);
-        f.i32(1);
-        f.op(Instruction::I32Sub);
+        f.sub(1);
         f.get(j);
         f.op(Instruction::I32Sub);
         f.set(index);
@@ -2605,8 +2519,7 @@ fn all_init(m: &Module) -> Func {
         f.op(Instruction::Else);
         f.get(node);
         f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
-        f.i32(i32::MAX);
-        f.op(Instruction::I32And);
+        f.and(i32::MAX);
         let parent_index = f.local(Val::I32);
         f.set(parent_index);
         all_node(f, 0, parent_index);
@@ -2679,107 +2592,99 @@ fn all_node_poll(m: &Module, elem: &Elem) -> Func {
     f.get(waker);
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, W_READY, 2)));
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(bits);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    f.get(bits);
-    f.op(Instruction::I32Ctz);
-    f.set(bit);
-    f.get(bits);
-    f.get(bits);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
-    f.op(Instruction::I32And);
-    f.set(bits);
-    f.get(node);
-    f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.get(bit);
-    f.op(Instruction::I32Add);
-    f.set(index);
-    f.get(node);
-    f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
-    f.i32(0);
-    f.op(Instruction::I32LtS);
-    f.op(Instruction::If(BlockType::Empty));
-    all_cell(&mut f, 0, index);
-    f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(waker);
-    f.global_set(Global::Waker);
-    f.i32(1);
-    f.get(bit);
-    f.op(Instruction::I32Shl);
-    f.global_set(Global::WakeBit);
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
-    f.i32(2);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::If(BlockType::Empty));
-    all_cancel_child(&mut f, index);
-    f.op(Instruction::Else);
-    all_child(&mut f, 0, index);
-    f.set(child);
-    if !m.release {
-        f.global_get(Global::AllPolls);
-        f.i32(1);
+    f.while_nonzero(bits, |f| {
+        f.get(bits);
+        f.op(Instruction::I32Ctz);
+        f.set(bit);
+        f.get(bits);
+        f.get(bits);
+        f.sub(1);
+        f.op(Instruction::I32And);
+        f.set(bits);
+        f.get(node);
+        f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
+        f.get(bit);
         f.op(Instruction::I32Add);
-        f.global_set(Global::AllPolls);
-    }
-    f.get(child);
-    f.get(child);
-    f.op(Instruction::I32Load(mem(HEAP, F_POLL, 2)));
-    f.call_indirect(
-        vec![Val::I32],
-        [vec![Val::I32], elem.leaves.iter().map(|l| l.val).collect()].concat(),
-    );
-    for local in tmp.iter().rev() {
-        f.set(*local);
-    }
-    f.set(ready);
-    f.get(ready);
-    f.op(Instruction::If(BlockType::Empty));
-    all_field(&mut f, 0, ALL_RESULTS);
-    f.get(index);
-    f.u32(elem.size);
-    f.op(Instruction::I32Mul);
-    f.op(Instruction::I32Add);
-    f.u32(crate::rt::LIST_ELEMS);
-    f.op(Instruction::I32Add);
-    f.set(result);
-    f.store_locals(result, &elem.leaves, tmp.iter().copied());
-    all_done(&mut f, index, 1);
-    f.op(Instruction::Else);
-    flags_any(&mut f, child, CANCELLED);
-    f.op(Instruction::If(BlockType::Empty));
-    f.get(0);
-    f.i32(3);
-    f.op(Instruction::I32Store(mem(HEAP, F_STATE, 2)));
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.op(Instruction::Else);
-    f.get(0);
-    f.get(index);
-    f.helper(Helper::All {
-        part: 4,
-        elem: elem.clone(),
+        f.set(index);
+        f.get(node);
+        f.op(Instruction::I32Load(mem(HEAP, 12, 2)));
+        f.i32(0);
+        f.op(Instruction::I32LtS);
+        f.op(Instruction::If(BlockType::Empty));
+        all_cell(f, 0, index);
+        f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
+        f.op(Instruction::I32Eqz);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(waker);
+        f.global_set(Global::Waker);
+        f.i32(1);
+        f.get(bit);
+        f.op(Instruction::I32Shl);
+        f.global_set(Global::WakeBit);
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
+        f.i32(2);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        all_cancel_child(f, index);
+        f.op(Instruction::Else);
+        all_child(f, 0, index);
+        f.set(child);
+        if !m.release {
+            f.global_get(Global::AllPolls);
+            f.add(1);
+            f.global_set(Global::AllPolls);
+        }
+        f.get(child);
+        f.get(child);
+        f.op(Instruction::I32Load(mem(HEAP, F_POLL, 2)));
+        f.call_indirect(
+            vec![Val::I32],
+            [vec![Val::I32], elem.leaves.iter().map(|l| l.val).collect()].concat(),
+        );
+        for local in tmp.iter().rev() {
+            f.set(*local);
+        }
+        f.set(ready);
+        f.get(ready);
+        f.op(Instruction::If(BlockType::Empty));
+        all_field(f, 0, ALL_RESULTS);
+        f.get(index);
+        f.u32(elem.size);
+        f.op(Instruction::I32Mul);
+        f.op(Instruction::I32Add);
+        f.u32(crate::rt::LIST_ELEMS);
+        f.op(Instruction::I32Add);
+        f.set(result);
+        f.store_locals(result, &elem.leaves, tmp.iter().copied());
+        all_done(f, index, 1);
+        f.op(Instruction::Else);
+        flags_any(f, child, CANCELLED);
+        f.op(Instruction::If(BlockType::Empty));
+        f.get(0);
+        f.i32(3);
+        f.op(Instruction::I32Store(mem(HEAP, F_STATE, 2)));
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+        f.op(Instruction::Else);
+        f.get(0);
+        f.get(index);
+        f.helper(Helper::All {
+            part: 4,
+            elem: elem.clone(),
+        });
+        f.get(0);
+        f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
+        f.i32(3);
+        f.op(Instruction::I32Eq);
+        f.op(Instruction::If(BlockType::Empty));
+        f.op(Instruction::Return);
+        f.op(Instruction::End);
+        f.op(Instruction::End);
     });
-    f.get(0);
-    f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
-    f.i32(3);
-    f.op(Instruction::I32Eq);
-    f.op(Instruction::If(BlockType::Empty));
-    f.op(Instruction::Return);
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
     f
 }
 
@@ -2790,8 +2695,7 @@ fn all_root(f: &mut Func, elem: &Elem) {
     f.get(count);
     f.op(Instruction::If(BlockType::Empty));
     f.get(count);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     let root = f.local(Val::I32);
     f.set(root);
     all_node(f, 0, root);
@@ -2833,8 +2737,7 @@ fn all_poll(m: &Module, elem: &Elem) -> Func {
     f.global_set(Global::WakeBit);
     f.get(0);
     all_field(&mut f, 0, F_FLAGS);
-    f.i32(!ACTIVE);
-    f.op(Instruction::I32And);
+    f.and(!ACTIVE);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, F_STATE, 2)));
@@ -2904,8 +2807,7 @@ fn all_cancel(m: &Module, elem: &Elem) -> Func {
     f.get(count);
     f.op(Instruction::If(BlockType::Empty));
     f.get(count);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     let root = f.local(Val::I32);
     f.set(root);
     all_node(&mut f, 0, root);
@@ -2959,8 +2861,7 @@ fn all_cancel(m: &Module, elem: &Elem) -> Func {
     f.global_set(Global::WakeBit);
     f.get(0);
     all_field(&mut f, 0, F_FLAGS);
-    f.i32(!ACTIVE);
-    f.op(Instruction::I32And);
+    f.and(!ACTIVE);
     f.op(Instruction::I32Store(mem(HEAP, F_FLAGS, 2)));
     all_field(&mut f, 0, ALL_LEFT);
     f.i32(0);
@@ -3088,8 +2989,7 @@ fn race_task(f: &mut Func, i: u32) {
     f.get(0);
     f.op(Instruction::I32Load(mem(HEAP, u64::from(RACE_LIST), 2)));
     f.get(i);
-    f.i32(4);
-    f.op(Instruction::I32Mul);
+    f.mul(4);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Load(mem(
         HEAP,
@@ -3135,10 +3035,7 @@ fn cancel_tasks(f: &mut Func, skip: Option<u32>, wait: u32) {
     if skip.is_some() {
         f.op(Instruction::End);
     }
-    f.get(i);
-    f.i32(1);
-    f.op(Instruction::I32Add);
-    f.set(i);
+    f.bump(i, 1);
     f.op(Instruction::Br(0));
     f.op(Instruction::End);
     f.op(Instruction::End);
@@ -3235,10 +3132,7 @@ fn race_poll(m: &Module, results: &[Val]) -> Func {
     mark_cancelled(&mut f, wait);
     pending(&mut f);
     f.op(Instruction::End);
-    f.get(i);
-    f.i32(1);
-    f.op(Instruction::I32Add);
-    f.set(i);
+    f.bump(i, 1);
     f.op(Instruction::Br(0));
     f.op(Instruction::End);
     f.op(Instruction::End);

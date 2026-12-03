@@ -178,9 +178,7 @@ pub(crate) fn shims(input: &Input<'_>, m: &mut Module) -> StageResult<()> {
         let calls: HashMap<u32, Target> = (0..b.len())
             .filter(|&i| b.tags[i] == Tag::Call)
             .filter_map(|i| {
-                let Some(hd_tir::ir::Callee::Item { def, targs }) =
-                    hd_tir::ir::Callee::from_words(b.record(b.data[i][0]))
-                else {
+                let Some(hd_tir::ir::Callee::Item { def, targs }) = b.callee(i) else {
                     return None;
                 };
                 let id = table.get(def, Sub::Body(0), targs)?;

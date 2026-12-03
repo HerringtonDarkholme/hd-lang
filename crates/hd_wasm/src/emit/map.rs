@@ -8,7 +8,7 @@
 use crate::op::Op as I;
 use hd_base::StageResult;
 use hd_tir::ir::count::Part;
-use hd_tir::ir::{Callee, IntrinsicOp, NONE, PlaceRoot, Tag};
+use hd_tir::ir::{IntrinsicOp, NONE, PlaceRoot, Tag};
 use hd_types::Ty;
 use wasm_encoder::BlockType;
 
@@ -299,7 +299,9 @@ impl Em<'_, '_, '_> {
             | Tag::Retain
             | Tag::Release
             | Tag::IsUnique => true,
-            Tag::Call => Callee::from_words(self.b.record(self.b.data[k][0]))
+            Tag::Call => self
+                .b
+                .callee(k)
                 .is_some_and(|callee| !self.input.own_cx.may_write(&callee)),
             Tag::Block => self.block_preserves_map_probe(i, map),
             // An inlined body's scope, which runs no cleanup suite.

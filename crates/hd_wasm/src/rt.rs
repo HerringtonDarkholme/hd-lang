@@ -888,8 +888,7 @@ impl Skip {
             f.op(Instruction::I64ExtendI32U);
             f.op(Instruction::I64ShrU);
             f.op(Instruction::I32WrapI64);
-            f.i32(1);
-            f.op(Instruction::I32And);
+            f.and(1);
         }
         let Some(then) = &self.then else { return };
         let go = f.local(Val::I32);
@@ -1742,8 +1741,7 @@ fn dispatch(f: &mut Func, arms: usize, span: usize) -> u32 {
     f.get(0);
     if span > 1 {
         // At most 64: exact as an i32.
-        f.i32(span.trailing_zeros().cast_signed());
-        f.op(Instruction::I32ShrU);
+        f.shr_u(span.trailing_zeros().cast_signed());
     }
     f.br_table(labels, n);
     n
@@ -1754,8 +1752,7 @@ fn dispatch(f: &mut Func, arms: usize, span: usize) -> u32 {
 fn part_case(f: &mut Func, span: usize) {
     f.get(0);
     // A span past i32 keeps every bit: case numbers are i32s.
-    f.i32(i32::try_from(span - 1).unwrap_or(-1));
-    f.op(Instruction::I32And);
+    f.and(i32::try_from(span - 1).unwrap_or(-1));
 }
 
 /// The default arm of a [`dispatch`]: a number past the arms traps.
@@ -1801,8 +1798,7 @@ fn load_word(f: &mut Func, at: u32, idx: u32) {
 fn word_addr(f: &mut Func, at: u32, idx: u32) {
     f.static_addr(at);
     f.get(idx);
-    f.i32(2);
-    f.op(Instruction::I32Shl);
+    f.shl(2);
     f.op(Instruction::I32Add);
 }
 
@@ -1811,14 +1807,6 @@ fn store_word(f: &mut Func, at: u32, idx: u32, value: u32) {
     word_addr(f, at, idx);
     f.get(value);
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
-}
-
-/// `local += by`.
-fn bump(f: &mut Func, local: u32, by: i32) {
-    f.get(local);
-    f.i32(by);
-    f.op(Instruction::I32Add);
-    f.set(local);
 }
 
 /// Marks unit `u` (a local) and pushes it on the stack at `stack`, depth
@@ -1836,7 +1824,7 @@ fn test_visit(f: &mut Func, marks: u32, stack: u32, sp: u32, u: u32) {
     f.i32(1);
     f.op(Instruction::I32Store8(mem(HEAP, 0, 0)));
     store_word(f, stack, sp, u);
-    bump(f, sp, 1);
+    f.bump(sp, 1);
     f.op(Instruction::End);
 }
 
@@ -1848,10 +1836,8 @@ fn test_sift(f: &mut Func, at: u32, r: u32, size: u32, c: u32, t: u32) {
     f.op(Instruction::Loop(BlockType::Empty));
     // c = 2r + 1; stop at the heap's end.
     f.get(r);
-    f.i32(1);
-    f.op(Instruction::I32Shl);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.shl(1);
+    f.add(1);
     f.set(c);
     f.get(c);
     f.get(size);
@@ -1859,15 +1845,13 @@ fn test_sift(f: &mut Func, at: u32, r: u32, size: u32, c: u32, t: u32) {
     f.op(Instruction::BrIf(1));
     // The larger child.
     f.get(c);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.get(size);
     f.op(Instruction::I32LtU);
     f.op(Instruction::If(BlockType::Empty));
     load_word(f, at, c);
     f.get(c);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.set(t);
     load_word(f, at, t);
     f.op(Instruction::I32LtU);
@@ -1912,78 +1896,56 @@ fn test_init_walk(m: &Module, inits: &[Vec<(Hash128, bool)>], g: TestGraph) -> F
     load_word(&mut f, g.at, 0);
     f.set(i);
     f.get(0);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.set(t);
     load_word(&mut f, g.at, t);
     f.set(end);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.get(end);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    load_word(&mut f, g.at, i);
-    f.set(u);
-    test_visit(&mut f, marks, stack, sp, u);
-    bump(&mut f, i, 1);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_lt(i, end, |f| {
+        load_word(f, g.at, i);
+        f.set(u);
+        test_visit(f, marks, stack, sp, u);
+    });
     // The walk: pop a unit, record it, push its unmarked dependencies.
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(sp);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    bump(&mut f, sp, -1);
-    load_word(&mut f, stack, sp);
-    f.set(u);
-    store_word(&mut f, out, n, u);
-    bump(&mut f, n, 1);
-    f.get(u);
-    f.u32(g.unit_offsets);
-    f.op(Instruction::I32Add);
-    f.set(t);
-    load_word(&mut f, g.at, t);
-    f.set(i);
-    bump(&mut f, t, 1);
-    load_word(&mut f, g.at, t);
-    f.set(end);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.get(end);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    load_word(&mut f, g.at, i);
-    f.set(c);
-    test_visit(&mut f, marks, stack, sp, c);
-    bump(&mut f, i, 1);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(sp, |f| {
+        f.bump(sp, -1);
+        load_word(f, stack, sp);
+        f.set(u);
+        store_word(f, out, n, u);
+        f.bump(n, 1);
+        f.get(u);
+        f.u32(g.unit_offsets);
+        f.op(Instruction::I32Add);
+        f.set(t);
+        load_word(f, g.at, t);
+        f.set(i);
+        f.bump(t, 1);
+        load_word(f, g.at, t);
+        f.set(end);
+        f.op(Instruction::Block(BlockType::Empty));
+        f.op(Instruction::Loop(BlockType::Empty));
+        f.get(i);
+        f.get(end);
+        f.op(Instruction::I32GeU);
+        f.op(Instruction::BrIf(1));
+        load_word(f, g.at, i);
+        f.set(c);
+        test_visit(f, marks, stack, sp, c);
+        f.bump(i, 1);
+        f.op(Instruction::Br(0));
+        f.op(Instruction::End);
+        f.op(Instruction::End);
+    });
     // Heapsort the n recorded units: build the heap from n / 2 down, then
     // move the largest to the end, n - 1 times.
     f.get(n);
-    f.i32(1);
-    f.op(Instruction::I32ShrU);
+    f.shr_u(1);
     f.set(i);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    bump(&mut f, i, -1);
-    f.get(i);
-    f.set(r);
-    test_sift(&mut f, out, r, n, c, t);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(i, |f| {
+        f.bump(i, -1);
+        f.get(i);
+        f.set(r);
+        test_sift(f, out, r, n, c, t);
+    });
     f.get(n);
     f.set(end);
     f.op(Instruction::Block(BlockType::Empty));
@@ -1992,7 +1954,7 @@ fn test_init_walk(m: &Module, inits: &[Vec<(Hash128, bool)>], g: TestGraph) -> F
     f.i32(1);
     f.op(Instruction::I32LeU);
     f.op(Instruction::BrIf(1));
-    bump(&mut f, end, -1);
+    f.bump(end, -1);
     f.i32(0);
     f.set(r);
     test_swap(&mut f, out, r, end, t);
@@ -2003,20 +1965,12 @@ fn test_init_walk(m: &Module, inits: &[Vec<(Hash128, bool)>], g: TestGraph) -> F
     // Run the units in order.
     f.i32(0);
     f.set(i);
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(i);
-    f.get(n);
-    f.op(Instruction::I32GeU);
-    f.op(Instruction::BrIf(1));
-    load_word(&mut f, out, i);
-    f.helper(Helper::TestInit {
-        inits: inits.to_vec(),
+    f.while_lt(i, n, |f| {
+        load_word(f, out, i);
+        f.helper(Helper::TestInit {
+            inits: inits.to_vec(),
+        });
     });
-    bump(&mut f, i, 1);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
     f
 }
 
@@ -2495,8 +2449,7 @@ fn profile_tree(
 /// Adds `by` to the forbidden-context counter.
 fn forbid_by(f: &mut Func, by: i32) {
     f.global_get(Global::Forbid);
-    f.i32(by);
-    f.op(Instruction::I32Add);
+    f.add(by);
     f.global_set(Global::Forbid);
 }
 
@@ -2969,8 +2922,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.u32(HEADER);
             f.op(Instruction::I32Add);
             f.get(desc);
-            f.i32(1);
-            f.op(Instruction::I32Sub);
+            f.sub(1);
             f.call_indirect(vec![Val::I32], vec![]);
             f.i32(0);
             f.global_set(Global::Tracing);
@@ -3047,19 +2999,15 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             // Grow the buffer by the pages the text needs beyond its size.
             f.get(1);
             f.op(Instruction::MemorySize(BUF));
-            f.i32(16);
-            f.op(Instruction::I32Shl);
+            f.shl(16);
             f.op(Instruction::I32GtU);
             f.op(Instruction::If(BlockType::Empty));
             f.get(1);
             f.op(Instruction::MemorySize(BUF));
-            f.i32(16);
-            f.op(Instruction::I32Shl);
+            f.shl(16);
             f.op(Instruction::I32Sub);
-            f.i32(0xffff);
-            f.op(Instruction::I32Add);
-            f.i32(16);
-            f.op(Instruction::I32ShrU);
+            f.add(0xffff);
+            f.shr_u(16);
             f.op(Instruction::MemoryGrow(BUF));
             f.i32(-1);
             f.op(Instruction::I32Eq);
@@ -3327,10 +3275,8 @@ fn alloc(m: &Module) -> Func {
     };
     // n = (size + 7) & !7, refusing a wrap past 4 GiB.
     f.get(0);
-    f.i32(7);
-    f.op(Instruction::I32Add);
-    f.i32(-8);
-    f.op(Instruction::I32And);
+    f.add(7);
+    f.and(-8);
     f.set(n);
     f.get(n);
     f.get(0);
@@ -3347,11 +3293,9 @@ fn alloc(m: &Module) -> Func {
     f.op(Instruction::If(BlockType::Empty));
     // pages = n / 64 KiB, rounded up.
     f.get(n);
-    f.i32(16);
-    f.op(Instruction::I32ShrU);
+    f.shr_u(16);
     f.get(n);
-    f.i32(0xffff);
-    f.op(Instruction::I32And);
+    f.and(0xffff);
     f.i32(0);
     f.op(Instruction::I32Ne);
     f.op(Instruction::I32Add);
@@ -3366,12 +3310,10 @@ fn alloc(m: &Module) -> Func {
     f.get(at);
     f.get(pages);
     f.op(Instruction::I32Add);
-    f.i32(16);
-    f.op(Instruction::I32Shl);
+    f.shl(16);
     f.global_set(Global::HeapEnd);
     f.get(at);
-    f.i32(16);
-    f.op(Instruction::I32Shl);
+    f.shl(16);
     f.set(at);
     f.op(Instruction::End);
     f.get(at);
@@ -3412,8 +3354,7 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, 16, 0)));
     f.get(buf);
-    f.i32(20);
-    f.op(Instruction::I32Add);
+    f.add(20);
     f.set(at);
     f.get(0);
     f.set(v);
@@ -3434,16 +3375,14 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     }
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(at);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.set(at);
     f.get(at);
     f.get(v);
     f.op(Instruction::I64Const(10));
     f.op(Instruction::I64RemU);
     f.op(Instruction::I32WrapI64);
-    f.i32(i32::from(b'0'));
-    f.op(Instruction::I32Add);
+    f.add(i32::from(b'0'));
     f.op(Instruction::I32Store8(mem(HEAP, 0, 0)));
     f.get(v);
     f.op(Instruction::I64Const(10));
@@ -3458,8 +3397,7 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
         f.get(neg);
         f.op(Instruction::If(BlockType::Empty));
         f.get(at);
-        f.i32(1);
-        f.op(Instruction::I32Sub);
+        f.sub(1);
         f.set(at);
         f.get(at);
         f.i32(i32::from(b'-'));
@@ -3470,8 +3408,7 @@ fn fmt_int(m: &Module, signed: bool) -> Func {
     f.get(buf);
     f.op(Instruction::I32Sub);
     f.get(buf);
-    f.i32(20);
-    f.op(Instruction::I32Add);
+    f.add(20);
     f.get(at);
     f.op(Instruction::I32Sub);
     f
@@ -3555,12 +3492,8 @@ fn host_prim(m: &Module, name: &str, args: &[PrimArg], result: Option<Val>) -> F
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(at);
     f.op(Instruction::I32Load8U(mem(BUF, 0, 0)));
-    f.get(at);
-    f.i32(1);
-    f.op(Instruction::I32Add);
-    f.set(at);
-    f.i32(0x80);
-    f.op(Instruction::I32And);
+    f.bump(at, 1);
+    f.and(0x80);
     f.op(Instruction::BrIf(0));
     f.op(Instruction::End);
     f.get(n);
@@ -3894,8 +3827,7 @@ fn alloc_class(m: &Module, class: u32, bytes: u32) -> Func {
     f.op(Instruction::BrIf(0));
     f.get(page);
     f.op(Instruction::I32Load16U(mem(HEAP, 14, 1)));
-    f.i32(4);
-    f.op(Instruction::I32Shl);
+    f.shl(4);
     f.set(bump);
     f.get(page);
     f.op(Instruction::I32Load(mem(HEAP, 0, 2)));
@@ -3924,8 +3856,7 @@ fn alloc_class(m: &Module, class: u32, bytes: u32) -> Func {
     f.get(bump);
     f.u32(bytes);
     f.op(Instruction::I32Add);
-    f.i32(4);
-    f.op(Instruction::I32ShrU);
+    f.shr_u(4);
     f.op(Instruction::I32Store16(mem(HEAP, 14, 1)));
     f.get(page);
     f.get(bump);
@@ -3935,8 +3866,7 @@ fn alloc_class(m: &Module, class: u32, bytes: u32) -> Func {
     f.get(page);
     f.get(page);
     f.op(Instruction::I32Load16U(mem(HEAP, 12, 1)));
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.op(Instruction::I32Store16(mem(HEAP, 12, 1)));
     f.get(slot);
     f.op(Instruction::Return);
@@ -4024,8 +3954,7 @@ fn free_class_body(f: &mut Func, m: &Module, block: u32, desc: u32, class: u32) 
     f.op(Instruction::If(BlockType::Empty));
     f.call(Sym::Inst(r.small.metadata));
     f.get(class);
-    f.i32(2);
-    f.op(Instruction::I32Shl);
+    f.shl(2);
     f.op(Instruction::I32Add);
     f.set(list);
     f.get(block);
@@ -4250,8 +4179,7 @@ fn release_drain(m: &Module) -> Func {
         f.u32(HEADER);
         f.op(Instruction::I32Add);
         f.get(slot);
-        f.i32(1);
-        f.op(Instruction::I32Sub);
+        f.sub(1);
         f.call_indirect(vec![Val::I32], vec![]);
     } else {
         dispatch_glue(&mut f, &m.drain_glues, block, slot);
@@ -4299,8 +4227,7 @@ fn free_loaded_object(f: &mut Func, m: &Module, block: u32, desc: u32) {
 /// `block`: one of `glues` by a direct call, any other through the table.
 fn dispatch_glue(f: &mut Func, glues: &[Sym], block: u32, slot: u32) {
     f.get(slot);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.set(slot);
     f.op(Instruction::Block(BlockType::Empty));
     for glue in glues {
@@ -4464,23 +4391,16 @@ fn ctx_new(m: &Module) -> Func {
 /// Emits a loop over the `n` elements of `size` bytes from the address in
 /// local `at`, which it advances: `body` runs with `at` at each element.
 fn each_elem(f: &mut Func, at: u32, n: u32, size: u32, body: &dyn Fn(&mut Func)) {
-    f.op(Instruction::Block(BlockType::Empty));
-    f.op(Instruction::Loop(BlockType::Empty));
-    f.get(n);
-    f.op(Instruction::I32Eqz);
-    f.op(Instruction::BrIf(1));
-    body(f);
-    f.get(at);
-    f.u32(size);
-    f.op(Instruction::I32Add);
-    f.set(at);
-    f.get(n);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
-    f.set(n);
-    f.op(Instruction::Br(0));
-    f.op(Instruction::End);
-    f.op(Instruction::End);
+    f.while_nonzero(n, |f| {
+        body(f);
+        f.get(at);
+        f.u32(size);
+        f.op(Instruction::I32Add);
+        f.set(at);
+        f.get(n);
+        f.sub(1);
+        f.set(n);
+    });
 }
 
 /// A function of `params`, which it ignores, that returns the canonical
@@ -4714,10 +4634,8 @@ fn list_grow(elem: &Elem, m: &Module) -> Func {
     f.u32(most);
     f.op(Instruction::Else);
     f.get(n);
-    f.i32(2);
-    f.op(Instruction::I32Mul);
-    f.i32(4);
-    f.op(Instruction::I32Add);
+    f.mul(2);
+    f.add(4);
     f.op(Instruction::End);
     new_buffer_copy(&mut f, elem, b, n, nb);
     f.get(b);
@@ -4782,10 +4700,8 @@ fn list_reserve(elem: &Elem, m: &Module) -> Func {
     // the buffer has no room; else the buffer's (a shared one's copy).
     f.get(need);
     f.get(n);
-    f.i32(1);
-    f.op(Instruction::I32Shl);
-    f.i32(4);
-    f.op(Instruction::I32Add);
+    f.shl(1);
+    f.add(4);
     f.op(Instruction::LocalTee(nb));
     f.get(need);
     f.get(nb);
@@ -5038,8 +4954,7 @@ fn str_append(m: &Module) -> Func {
         f.op(Instruction::End);
     }
     f.get(left_len);
-    f.i32(1);
-    f.op(Instruction::I32Shl);
+    f.shl(1);
     f.set(capacity);
     f.get(total);
     f.get(capacity);
@@ -5168,23 +5083,20 @@ pub(crate) fn checked_kind(f: &mut Func, m: &Module, kind: u8) {
 pub(crate) fn grow_table(m: &Module, f: &mut Func, [tab, len]: [Global; 2], cap: u32, stride: i32) {
     let fresh = f.local(Val::I32);
     f.get(cap);
-    f.i32(stride);
-    f.op(Instruction::I32Mul);
+    f.mul(stride);
     f.call(Sym::Inst(m.runtime.alloc));
     f.set(fresh);
     f.get(fresh);
     f.i32(0);
     f.get(cap);
-    f.i32(stride);
-    f.op(Instruction::I32Mul);
+    f.mul(stride);
     f.push(crate::bulk::fill(HEAP));
     f.global_get(tab);
     f.op(Instruction::If(BlockType::Empty));
     f.get(fresh);
     f.global_get(tab);
     f.global_get(len);
-    f.i32(stride);
-    f.op(Instruction::I32Mul);
+    f.mul(stride);
     f.push(crate::bulk::copy(HEAP, HEAP));
     {
         let r = m.runtime;
@@ -5248,13 +5160,10 @@ fn loan_share(m: &Module, begin: bool) -> Func {
     if begin {
         // Room for one more at three quarters full.
         f.global_get(Global::SpillLen);
-        f.i32(1);
-        f.op(Instruction::I32Add);
-        f.i32(4);
-        f.op(Instruction::I32Mul);
+        f.add(1);
+        f.mul(4);
         f.global_get(Global::SpillCap);
-        f.i32(3);
-        f.op(Instruction::I32Mul);
+        f.mul(3);
         f.op(Instruction::I32GtU);
         f.op(Instruction::If(BlockType::Empty));
         spill_grow(&mut f, m);
@@ -5274,8 +5183,7 @@ fn loan_share(m: &Module, begin: bool) -> Func {
         f.i32(1);
         f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
         f.global_get(Global::SpillLen);
-        f.i32(1);
-        f.op(Instruction::I32Add);
+        f.add(1);
         f.global_set(Global::SpillLen);
     } else {
         plain(&mut f);
@@ -5285,8 +5193,7 @@ fn loan_share(m: &Module, begin: bool) -> Func {
     f.get(e);
     f.get(e);
     f.op(Instruction::I32Load(mem(HEAP, 4, 2)));
-    f.i32(if begin { 1 } else { -1 });
-    f.op(Instruction::I32Add);
+    f.add(if begin { 1 } else { -1 });
     f.op(Instruction::I32Store(mem(HEAP, 4, 2)));
     if !begin {
         f.get(e);
@@ -5333,15 +5240,12 @@ fn loan_shared(m: &Module) -> Func {
 /// Pushes the home slot of address `key`'s entry in the spill map.
 fn spill_home(f: &mut Func, key: u32) {
     f.get(key);
-    f.i32(4);
-    f.op(Instruction::I32ShrU);
+    f.shr_u(4);
     f.get(key);
-    f.i32(12);
-    f.op(Instruction::I32ShrU);
+    f.shr_u(12);
     f.op(Instruction::I32Xor);
     f.global_get(Global::SpillCap);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.op(Instruction::I32And);
 }
 
@@ -5354,8 +5258,7 @@ fn spill_find(f: &mut Func, key: u32, i: u32, e: u32) {
     f.op(Instruction::Loop(BlockType::Empty));
     f.global_get(Global::SpillTab);
     f.get(i);
-    f.i32(8);
-    f.op(Instruction::I32Mul);
+    f.mul(8);
     f.op(Instruction::I32Add);
     f.set(e);
     f.get(e);
@@ -5368,11 +5271,9 @@ fn spill_find(f: &mut Func, key: u32, i: u32, e: u32) {
     f.op(Instruction::I32Or);
     f.op(Instruction::BrIf(1));
     f.get(i);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.global_get(Global::SpillCap);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.op(Instruction::I32And);
     f.set(i);
     f.op(Instruction::Br(0));
@@ -5407,22 +5308,19 @@ fn spill_grow(f: &mut Func, m: &Module) {
     f.global_get(Global::SpillCap);
     f.set(cap);
     f.get(cap);
-    f.i32(2);
-    f.op(Instruction::I32Mul);
+    f.mul(2);
     f.i32(16);
     f.get(cap);
     f.op(Instruction::Select);
     f.global_set(Global::SpillCap);
     f.global_get(Global::SpillCap);
-    f.i32(8);
-    f.op(Instruction::I32Mul);
+    f.mul(8);
     spill_alloc(f, m);
     f.global_set(Global::SpillTab);
     f.global_get(Global::SpillTab);
     f.i32(0);
     f.global_get(Global::SpillCap);
-    f.i32(8);
-    f.op(Instruction::I32Mul);
+    f.mul(8);
     f.push(crate::bulk::fill(HEAP));
     f.get(old);
     f.op(Instruction::If(BlockType::Empty));
@@ -5433,8 +5331,7 @@ fn spill_grow(f: &mut Func, m: &Module) {
     f.get(at);
     f.get(old);
     f.get(cap);
-    f.i32(8);
-    f.op(Instruction::I32Mul);
+    f.mul(8);
     f.op(Instruction::I32Add);
     f.op(Instruction::I32Eq);
     f.op(Instruction::BrIf(1));
@@ -5448,10 +5345,7 @@ fn spill_grow(f: &mut Func, m: &Module) {
     f.set(count);
     spill_put(f, key, count);
     f.op(Instruction::End);
-    f.get(at);
-    f.i32(8);
-    f.op(Instruction::I32Add);
-    f.set(at);
+    f.bump(at, 8);
     f.op(Instruction::Br(0));
     f.op(Instruction::End);
     f.op(Instruction::End);
@@ -5469,8 +5363,7 @@ fn spill_remove(f: &mut Func, m: &Module, i: u32, e: u32) {
     f.i32(0);
     f.op(Instruction::I32Store(mem(HEAP, 0, 2)));
     f.global_get(Global::SpillLen);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.global_set(Global::SpillLen);
     f.global_get(Global::SpillLen);
     f.op(Instruction::I32Eqz);
@@ -5487,17 +5380,14 @@ fn spill_remove(f: &mut Func, m: &Module, i: u32, e: u32) {
     f.op(Instruction::Block(BlockType::Empty));
     f.op(Instruction::Loop(BlockType::Empty));
     f.get(i);
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.global_get(Global::SpillCap);
-    f.i32(1);
-    f.op(Instruction::I32Sub);
+    f.sub(1);
     f.op(Instruction::I32And);
     f.set(i);
     f.global_get(Global::SpillTab);
     f.get(i);
-    f.i32(8);
-    f.op(Instruction::I32Mul);
+    f.mul(8);
     f.op(Instruction::I32Add);
     f.set(e);
     f.get(e);
@@ -5543,8 +5433,7 @@ fn path_is_windows(m: &Module) -> Func {
         &[],
         &[Val::I32],
     )));
-    f.i32(1);
-    f.op(Instruction::I32Add);
+    f.add(1);
     f.global_set(Global::PathDialect);
     f.op(Instruction::End);
     f.global_get(Global::PathDialect);

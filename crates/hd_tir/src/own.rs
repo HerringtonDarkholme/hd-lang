@@ -226,13 +226,11 @@ pub trait OwnCx {
     fn temporary_owner_name(&self) -> hd_base::Symbol;
 
     /// The declared parameter count, when a source signature is available.
-    fn parameter_count(&self, item: hd_base::DefId) -> Option<usize> {
-        let _ = item;
+    fn parameter_count(&self, _item: hd_base::DefId) -> Option<usize> {
         None
     }
     /// Whether `ty` holds an inline `Drop` value; open types may be unknown.
-    fn holds_drop(&self, ty: Ty) -> Tri {
-        let _ = ty;
+    fn holds_drop(&self, _ty: Ty) -> Tri {
         Tri::Maybe
     }
     /// Whether a value of `ty` lives by address in an instance (#2031,
@@ -241,49 +239,42 @@ pub trait OwnCx {
     /// (`drop_flags.rs`). It answers for the backend's layout: `Maybe`
     /// where that may differ, an open type or one holding a closure the
     /// link widens to its captures (#2535). The default answers no.
-    fn by_address(&self, ty: Ty) -> Tri {
-        let _ = ty;
+    fn by_address(&self, _ty: Ty) -> Tri {
         Tri::No
     }
     /// Whether `ty` has a `Drop` implementation of its own, on it or on a
     /// newtype layer of it, not only on a part: moving a part out of a
     /// value of `ty` skips that hook (`module.rt.drop.glue`). A type
     /// parameter may be unknown. The default answers no.
-    fn own_drop(&self, ty: Ty) -> Tri {
-        let _ = ty;
+    fn own_drop(&self, _ty: Ty) -> Tri {
         Tri::No
     }
     /// Whether a function type declares a suspending body. This is a type
     /// fact, including for a closure whose item is its creator's item.
-    fn function_suspends(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn function_suspends(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether a function type's row names keys or row parameters. A call
     /// may construct a temporary context for its concrete row; an empty
     /// instance or a forwarded open context lowers no copy or release.
-    fn function_has_requirement_row(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn function_has_requirement_row(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether dispatch may load a temporary trait value through a thin
     /// receiver reference. An open receiver may need the count in an instance.
-    fn dynamic_receiver_may_load(&self, callee: &Callee, receiver: Ty) -> bool {
-        let _ = (callee, receiver);
+    fn dynamic_receiver_may_load(&self, _callee: &Callee, _receiver: Ty) -> bool {
         false
     }
 
     /// Whether a call's ABI may construct a temporary row context: a
     /// direct target's row parameters, or a dynamic slot's requirement
     /// row. This reads the selected signature, not a body or its loans.
-    fn call_has_requirement_context(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn call_has_requirement_context(&self, _callee: &Callee) -> bool {
         false
     }
     /// Whether the body's ABI has requirement keys or its own row parameters.
     /// An input without a signature infers these keys from its checked declaration.
-    fn has_requirement_row(&self, item: hd_base::DefId) -> bool {
-        let _ = item;
+    fn has_requirement_row(&self, _item: hd_base::DefId) -> bool {
         false
     }
     /// A direct call forwards this argument as its borrowed result.
@@ -292,8 +283,7 @@ pub trait OwnCx {
     }
     /// Whether this call returns borrowed bits for a counted result.
     /// Its own retain is stated separately after the call.
-    fn retains_result(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn retains_result(&self, _callee: &Callee) -> bool {
         false
     }
     /// Whether this compiler-known call only reads storage: no allocation,
@@ -303,21 +293,18 @@ pub trait OwnCx {
     }
 
     /// Whether a cursor stores a copy of its map operand in its environment.
-    fn copies_map_snapshot(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn copies_map_snapshot(&self, _callee: &Callee) -> bool {
         false
     }
     /// Whether this callee is the map-probe intrinsic. Its three-argument
     /// form inserts on a miss; the two-argument form never copies a key.
-    fn is_map_probe(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn is_map_probe(&self, _callee: &Callee) -> bool {
         false
     }
     /// Whether this callee only changes the list its first argument
     /// refers to in place and leaves that list's buffer unique, copying
     /// a shared one: a reserve.
-    fn keeps_unique(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn keeps_unique(&self, _callee: &Callee) -> bool {
         false
     }
     /// Whether a value of `ty` holds a counted leaf. The passes run over
@@ -327,52 +314,44 @@ pub trait OwnCx {
     /// Whether the layout may be exactly one thin local reference, which
     /// counts nothing. A cold frame keeps that address's object. Open
     /// instance types may qualify.
-    fn may_frame_referent(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn may_frame_referent(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether the concrete value is exactly one counted address, with
     /// no other representation words. The default supplies no such fact.
-    fn single_counted_address(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn single_counted_address(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether this concrete type is a thin counted reference, `*T`.
     /// This is a type fact, independent of a reference's storage or uses.
-    fn thin_counted_reference(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn thin_counted_reference(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether this place is reached through an immutable local reference.
     /// The default supplies no type/projection proof.
-    fn shared_place(&self, b: &Body, word: u32) -> bool {
-        let _ = (b, word);
+    fn shared_place(&self, _b: &Body, _word: u32) -> bool {
         false
     }
     /// Whether place `word` reads a `Buffer`'s room pointer, its `ptr`
     /// field or that field's `address`, through fields and dereferences
     /// only. The room has one owner, the storage holding the buffer
     /// (`module.rt.buffer.not-copyable`). The default answers no.
-    fn room_pointer(&self, b: &Body, word: u32) -> bool {
-        let _ = (b, word);
+    fn room_pointer(&self, _b: &Body, _word: u32) -> bool {
         false
     }
     /// A reference's target type. None for a value that is not a reference.
-    fn reference_target(&self, ty: Ty) -> Option<Ty> {
-        let _ = ty;
+    fn reference_target(&self, _ty: Ty) -> Option<Ty> {
         None
     }
     /// Whether converting the full source `from` to `to` reads an already
     /// erased referent's data owner, rather than keeping the source address
     /// or making a fresh box. Collection and ownership use the same decision.
-    fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
-        let _ = (from, to);
+    fn trait_value_widens(&self, _from: Ty, _to: Ty) -> bool {
         false
     }
     /// Whether every count `ty` holds is a local reference's, thin or a
     /// `&dyn`, which counts nothing (`own/plain.rs`). The default answers no.
-    fn plain_reference(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn plain_reference(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether the backend tracks a value of `ty` (`hd_layout::walk`): one
@@ -408,8 +387,7 @@ pub trait OwnCx {
     }
     /// Whether `callee`'s reference result is a plain address: a
     /// pointer's `as_ref` or `as_mut`. The default answers no.
-    fn plain_result(&self, callee: &Callee) -> bool {
-        let _ = callee;
+    fn plain_result(&self, _callee: &Callee) -> bool {
         false
     }
     /// The arguments of a call of `callee`, by bit, that hold a raw address
@@ -417,8 +395,7 @@ pub trait OwnCx {
     /// (`load_u32`, both of `copy`'s, `Ptr.as_ref`): the intrinsic table's
     /// `addresses`. Such an access is an access of what owns that memory
     /// (`frame::addresses`). The default answers none.
-    fn raw_addresses(&self, callee: &Callee) -> u32 {
-        let _ = callee;
+    fn raw_addresses(&self, _callee: &Callee) -> u32 {
         0
     }
     /// How argument `k` of `n` of a `Call` or `Await` of `callee` is
@@ -436,8 +413,7 @@ pub trait OwnCx {
     /// owned count. This reads its selected signature, independently of
     /// `pass`'s logical summary. The concrete ABI's lends mask may still
     /// lend it; cold, intrinsic and unresolved dynamic calls are separate.
-    fn call_argument_may_own(&self, callee: &Callee, k: usize, n: usize) -> bool {
-        let _ = (callee, k, n);
+    fn call_argument_may_own(&self, _callee: &Callee, _k: usize, _n: usize) -> bool {
         false
     }
     /// [`OwnCx::pass`] for a `CallValue` of a value of function type
@@ -454,16 +430,14 @@ pub trait OwnCx {
     /// the call: stored, captured or returned by the callee. Not
     /// [`OwnCx::pass`]: a suspending or intrinsic callee is passed its
     /// arguments `Lent` and may keep them. The default answers yes.
-    fn keeps(&self, callee: &Callee, k: usize, n: usize) -> bool {
-        let _ = (callee, k, n);
+    fn keeps(&self, _callee: &Callee, _k: usize, _n: usize) -> bool {
         true
     }
     /// Whether `callee` may store origins from argument `from` through
     /// mutable argument `into`. Unlike `keeps`, this includes references
     /// derived from an argument the call itself lends. Unknown relations
     /// conservatively answer yes.
-    fn stores_arg(&self, callee: &Callee, into: usize, from: usize) -> bool {
-        let _ = (callee, into, from);
+    fn stores_arg(&self, _callee: &Callee, _into: usize, _from: usize) -> bool {
         true
     }
     /// Whether a call of `callee` may reach memory outside its arguments:
@@ -482,45 +456,39 @@ pub trait OwnCx {
 
     /// The raw-memory relation of a compiler-supplied call. The default is
     /// none so a target that supplies no such calls stays conservative.
-    fn call_memory(&self, callee: &Callee) -> CallMemory {
-        let _ = callee;
+    fn call_memory(&self, _callee: &Callee) -> CallMemory {
         CallMemory::None
     }
     /// The first fields of the referent of `callee`'s reference parameter
     /// `k` that it or its callees may touch, sorted, into `out`: true when
     /// a release summary names them ([`OwnScratch::param_fields`]), false
     /// for any part.
-    fn param_fields(&self, callee: &Callee, k: usize, out: &mut Vec<u32>) -> bool {
-        let _ = (callee, k, out);
+    fn param_fields(&self, _callee: &Callee, _k: usize, _out: &mut Vec<u32>) -> bool {
         false
     }
     /// Whether parameter `k` of `n` of `item` is declared `&T` or `&mut T`,
     /// no counted reference: the reads behind it that exclusive mode may
     /// borrow across a call ([`crate::ir::sub_flags::EXCLUSIVE`]).
-    fn local_ref_param(&self, item: hd_base::DefId, k: usize, n: usize) -> bool {
-        let _ = (item, k, n);
+    fn local_ref_param(&self, _item: hd_base::DefId, _k: usize, _n: usize) -> bool {
         false
     }
     /// Whether `ty` is a `struct`, whose value lies in the place that holds
     /// it, so a field of the place is a field of the value. The default
     /// answers no.
-    fn in_place_struct(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn in_place_struct(&self, _ty: Ty) -> bool {
         false
     }
     /// An in-place struct declaration's ordered field types, substituted
     /// at `ty`, including open generic fields. Unlike `parts`, this raw
     /// declaration fact does not promise that every field can be split.
-    fn struct_fields(&self, ty: Ty, out: &mut Vec<Ty>) -> bool {
-        let _ = ty;
+    fn struct_fields(&self, _ty: Ty, out: &mut Vec<Ty>) -> bool {
         out.clear();
         false
     }
     /// Whether `ty` is a trait value (`dyn T`, `mut dyn T`): the words of
     /// the counted pointer it is read through, its object held by that
     /// pointer's count. The default answers no.
-    fn trait_value(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn trait_value(&self, _ty: Ty) -> bool {
         false
     }
     /// The parts of a value of `ty` that is laid out in place in every
@@ -542,8 +510,7 @@ pub trait OwnCx {
     /// counted fields or runtime Drop hook. True means the complete
     /// answer is available (an empty vector means no splittable enum).
     /// False leaves explicit cases to `parts`; it proves no default fact.
-    fn empty_variants(&self, ty: Ty, out: &mut Vec<bool>) -> bool {
-        let _ = ty;
+    fn empty_variants(&self, _ty: Ty, out: &mut Vec<bool>) -> bool {
         out.clear();
         false
     }
@@ -560,15 +527,13 @@ pub trait OwnCx {
     /// Whether the body of `item` suspends, so that its frame holds a
     /// count of every parameter. The default answers yes, which leaves
     /// every owned parameter owned.
-    fn suspending(&self, item: hd_base::DefId) -> bool {
-        let _ = item;
+    fn suspending(&self, _item: hd_base::DefId) -> bool {
         true
     }
     /// Whether `item` is a root of the entry that only the entry calls:
     /// `main`, or a test case. Such a root with no suspension point runs
     /// as a plain function, on its first poll.
-    fn entry_root(&self, item: hd_base::DefId) -> bool {
-        let _ = item;
+    fn entry_root(&self, _item: hd_base::DefId) -> bool {
         false
     }
     /// Whether a value of `ty` may hold a list or a map in place, which a
@@ -579,14 +544,12 @@ pub trait OwnCx {
     /// either kind, a trait value, or a type built of one. A type parameter
     /// never points into a local of its body (`ref.generic.body`). Frame locals' origins follow such
     /// values (`frame`). The default answers yes.
-    fn holds_ref(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn holds_ref(&self, _ty: Ty) -> bool {
         true
     }
     /// Whether `ty` is a function value's type. Its value stays one value
     /// whichever local names it. The default answers no.
-    fn function_value(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn function_value(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether a same-value coercion from `from` to `to` lends a counted
@@ -594,8 +557,7 @@ pub trait OwnCx {
     /// where the counted one does and holds none of its count, so the
     /// coercion consumes nothing, and what it lends from lives until the
     /// result's last use (`frame`, rule 5). The default answers no.
-    fn lends(&self, from: Ty, to: Ty) -> bool {
-        let _ = (from, to);
+    fn lends(&self, _from: Ty, _to: Ty) -> bool {
         false
     }
     /// Whether every reference a value of `ty` may hold is counted (a
@@ -603,8 +565,7 @@ pub trait OwnCx {
     /// it points into, and the borrow pass lends one only from a place
     /// that outlives the loan. Roots (`frame`, rule 5) follow no such
     /// value. The default answers no.
-    fn counted_refs_only(&self, ty: Ty) -> bool {
-        let _ = ty;
+    fn counted_refs_only(&self, _ty: Ty) -> bool {
         false
     }
     /// Whether a value of `ty` may be copied (`ref.copy.structure`): `No`
@@ -613,8 +574,7 @@ pub trait OwnCx {
     /// A `&mut` counts as copied here: a copy of one is a reborrow, which
     /// takes no count. The copy verifier ([`uncopied`]) reads it. The
     /// default answers yes.
-    fn copies(&self, ty: Ty) -> Tri {
-        let _ = ty;
+    fn copies(&self, _ty: Ty) -> Tri {
         Tri::Yes
     }
     /// Whether the optimized pipeline's release summaries read the body's
@@ -888,7 +848,7 @@ pub(crate) fn keeps_arg(b: &Body, cx: &dyn OwnCx, i: usize, k: u32) -> bool {
     if b.tags[i] != Tag::Call {
         return true;
     }
-    Callee::from_words(b.record(b.data[i][0]))
+    b.callee(i)
         .is_none_or(|c| cx.keeps(&c, k as usize, b.call_args(i).len()))
 }
 
@@ -949,7 +909,7 @@ fn consumes_operand(
             let n = b.call_args(i).len();
             match b.tags[i] {
                 Tag::Call | Tag::Await => {
-                    let Some(callee) = Callee::from_words(b.record(a)) else {
+                    let Some(callee) = b.callee(i) else {
                         return false;
                     };
                     // A default argument's body reads the earlier arguments
@@ -1376,7 +1336,7 @@ pub fn params(b: &Body) -> Vec<u32> {
 /// with a suspension point keeps the plain callee.
 #[must_use]
 pub fn exclusive_call(b: &Body, call: usize, relies: u64, own: u64) -> bool {
-    if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| crate::ir::is_suspension(t)) {
+    if b.tags[call] != Tag::Call || b.tags.iter().any(|&t| t.is_await()) {
         return false;
     }
     let params = params(b);
@@ -1588,7 +1548,7 @@ impl<'a> AllocationOrigins<'a> {
                 continue;
             }
             let memory = (b.tags[i] == Tag::Call)
-                .then(|| Callee::from_words(b.record(a)))
+                .then(|| b.callee(i))
                 .flatten()
                 .map(|c| (self.cx.keeps_unique(&c), self.cx.call_memory(&c)));
             operands(b, i, &mut ops);
@@ -1647,7 +1607,7 @@ impl<'a> AllocationOrigins<'a> {
         };
         let p = b.view(a);
         let origin = match b.tags[i] {
-            Tag::Call => match Callee::from_words(b.record(a)).map(|c| self.cx.call_memory(&c)) {
+            Tag::Call => match b.callee(i).map(|c| self.cx.call_memory(&c)) {
                 Some(CallMemory::Derive(k)) => (b.call_args(i).get(k as usize))
                     .map_or(Origin::External, |&v| self.room(places, v)),
                 // A header load from a local list's own address.
@@ -1786,8 +1746,10 @@ impl<'a> AllocationOrigins<'a> {
         self.values[i] = OriginState::Visiting;
         let [a, w] = self.body.data[i];
         let origin = match self.body.tags[i] {
-            Tag::Call => {
-                Callee::from_words(self.body.record(a)).map_or(AllocationOrigin::NONE, |callee| {
+            Tag::Call => self
+                .body
+                .callee(i)
+                .map_or(AllocationOrigin::NONE, |callee| {
                     match self.cx.call_memory(&callee) {
                         CallMemory::Allocate => AllocationOrigin::from_seed(u32_of(i)),
                         CallMemory::Derive(k) => self
@@ -1800,8 +1762,7 @@ impl<'a> AllocationOrigins<'a> {
                         | CallMemory::Load(_)
                         | CallMemory::Address(_) => AllocationOrigin::NONE,
                     }
-                })
-            }
+                }),
             Tag::Read => {
                 let place = self.body.view(a);
                 if place.in_place(self.body) {
@@ -1885,7 +1846,20 @@ pub struct EffectIndex {
 impl EffectIndex {
     #[must_use]
     pub fn new(body: &Body) -> Self {
-        Self::new_with(body, |_| {})
+        let places = effect_places::Places::new(body);
+        let suspends = body.tags.iter().any(|&tag| {
+            flow::charge(1);
+            #[cfg(test)]
+            effect_places::work(1);
+            tag.is_await()
+        });
+        Self {
+            places,
+            suspends,
+            element_calls: std::sync::OnceLock::new(),
+            aliases: std::sync::OnceLock::new(),
+            pinned: std::sync::OnceLock::new(),
+        }
     }
 
     /// The same body's cached transparent value identities, in SSA order.
@@ -1895,23 +1869,6 @@ impl EffectIndex {
                 .map(|i| self.places.value_source(body, i))
                 .collect()
         })
-    }
-
-    fn new_with(body: &Body, mut measure: impl FnMut(usize)) -> Self {
-        let places = effect_places::Places::new_with(body, &mut measure);
-        let suspends = body.tags.iter().any(|&tag| {
-            measure(1);
-            #[cfg(test)]
-            effect_places::work(1);
-            crate::ir::is_suspension(tag)
-        });
-        Self {
-            places,
-            suspends,
-            element_calls: std::sync::OnceLock::new(),
-            aliases: std::sync::OnceLock::new(),
-            pinned: std::sync::OnceLock::new(),
-        }
     }
 }
 
@@ -1939,13 +1896,9 @@ impl std::ops::Deref for WriteEffects<'_> {
 impl<'a> WriteEffects<'a> {
     #[must_use]
     pub fn new(body: &'a Body) -> Self {
-        Self::new_with(body, |_| {})
-    }
-
-    fn new_with(body: &'a Body, measure: impl FnMut(usize)) -> Self {
         Self {
             body,
-            index: EffectIndexRef::Owned(Box::new(EffectIndex::new_with(body, measure))),
+            index: EffectIndexRef::Owned(Box::new(EffectIndex::new(body))),
             promotion: std::cell::OnceCell::new(),
         }
     }
@@ -2014,7 +1967,7 @@ impl<'a> WriteEffects<'a> {
             effect_places::work(1);
             let [a, _] = b.data[i];
             if b.tags[i] == Tag::Call {
-                if let Some(callee) = Callee::from_words(b.record(a)) {
+                if let Some(callee) = b.callee(i) {
                     match cx.call_memory(&callee) {
                         CallMemory::None => {
                             let arguments = b
@@ -2115,7 +2068,7 @@ impl<'a> WriteEffects<'a> {
             }
             if b.tags[i] == Tag::Ref
                 && consumer != NONE
-                && let Some(callee) = Callee::from_words(b.record(b.data[consumer as usize][0]))
+                && let Some(callee) = b.callee(consumer as usize)
             {
                 out.calls.push(CallEffect {
                     instruction: consumer,
@@ -2132,10 +2085,15 @@ impl<'a> WriteEffects<'a> {
     #[must_use]
     pub fn in_range(
         &self,
-        range: std::ops::Range<usize>,
+        mut range: std::ops::Range<usize>,
         may_write: &dyn Fn(&Callee) -> bool,
     ) -> bool {
-        writes_with(self, range, may_write, || {})
+        range.any(|i| {
+            flow::charge(1);
+            #[cfg(test)]
+            effect_places::work(1);
+            write_at(self, i, may_write, None)
+        })
     }
 }
 
@@ -2148,20 +2106,6 @@ pub fn writes_in(
     may_write: &dyn Fn(&Callee) -> bool,
 ) -> bool {
     WriteEffects::new(b).in_range(range, may_write)
-}
-
-fn writes_with(
-    effects: &WriteEffects<'_>,
-    mut range: std::ops::Range<usize>,
-    may_write: &dyn Fn(&Callee) -> bool,
-    mut visit: impl FnMut(),
-) -> bool {
-    range.any(|i| {
-        visit();
-        #[cfg(test)]
-        effect_places::work(1);
-        write_at(effects, i, may_write, None)
-    })
 }
 
 fn write_at(
@@ -2218,14 +2162,14 @@ fn write_at(
         }
         // Concrete call-memory effects are dispatched once in equation_in.
         // The range-only query supplies its own conservative call policy.
-        Tag::Call => Callee::from_words(b.record(a)).is_none_or(|callee| may_write(&callee)),
+        Tag::Call => b.callee(i).is_none_or(|callee| may_write(&callee)),
         Tag::CallValue
         | Tag::DefaultCall
         | Tag::Hook
         | Tag::ProviderGet
         | Tag::With
         | Tag::ContextNew => true,
-        t => crate::ir::is_suspension(t),
+        t => t.is_await(),
     }
 }
 
@@ -4117,6 +4061,7 @@ pub(crate) mod tests {
             received,
             holds_coll
         ],
+        lent = [may_write],
         {
             fn pass(&self, callee: &Callee, k: usize, n: usize) -> Pass {
                 match callee {
@@ -4125,9 +4070,6 @@ pub(crate) mod tests {
                 }
             }
 
-            fn may_write(&self, _: &Callee) -> bool {
-                false
-            }
             fn call_memory(&self, callee: &Callee) -> super::CallMemory {
                 match callee {
                     Callee::Item { def, .. } => match def.raw() {

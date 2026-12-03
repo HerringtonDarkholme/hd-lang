@@ -200,11 +200,7 @@ impl OptIn {
         let pool = names.pool.types();
         let (def, args) = pool.adt(*self_ty)?;
         let args = pool.list_items(args);
-        let ty = |t: Ty| {
-            pool.subst(t, &|p: ParamRef| {
-                (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-            })
-        };
+        let ty = |t: Ty| pool.subst_owner(t, def, args);
         let label = |f: &hd_resolve::Field| {
             let n = names.text(f.name);
             // An unnamed payload parameter is `_0`, `_1`... (`data.derive.payload-names`).
@@ -837,11 +833,7 @@ impl<'c> Ck<'_, 'c> {
             Some(
                 gs.into_iter()
                     .map(|b| {
-                        let b = pool.subst(b, &|p: ParamRef| {
-                            (p.owner == def)
-                                .then(|| impl_args.get(usize::from(p.index)).copied())
-                                .flatten()
-                        });
+                        let b = pool.subst_owner(b, def, &impl_args);
                         (m, b)
                     })
                     .collect(),

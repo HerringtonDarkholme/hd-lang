@@ -28,7 +28,8 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
                 };
                 cx.function_has_requirement_row(ty)
             }
-            Tag::Call | Tag::Await => Callee::from_words(b.record(b.data[i][0]))
+            Tag::Call | Tag::Await => b
+                .callee(i)
                 .is_some_and(|c| cx.call_has_requirement_context(&c)),
             Tag::DefaultCall => match b.record(b.data[i][0]) {
                 &[def, args, ..] => cx.call_has_requirement_context(&Callee::Item {

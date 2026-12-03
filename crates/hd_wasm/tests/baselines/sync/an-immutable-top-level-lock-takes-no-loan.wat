@@ -392,7 +392,7 @@
       local.set $env
       i32.const 0
       local.set $s
-      i32.const 620 ;; &vtable[main#2]
+      i32.const 660 ;; &vtable[main#2]
       local.set $s
       local.get $env
       local.get $s

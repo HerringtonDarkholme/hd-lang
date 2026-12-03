@@ -2604,7 +2604,7 @@
   (func $viewed (result i32) (local $source.0 i32) (local $source.1 i32)
     ;; 25 |     let source: (fn!(*Map[string, string], string) -> usize, usize) = (lookup_viewed, 1)
     block
-      i32.const 508 ;; &vtable[lookup_viewed#adapter]
+      i32.const 548 ;; &vtable[lookup_viewed#adapter]
       local.set $source.0
       i32.const 1
       local.set $source.1

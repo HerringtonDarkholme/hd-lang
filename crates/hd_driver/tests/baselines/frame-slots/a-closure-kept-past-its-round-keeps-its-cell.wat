@@ -11,7 +11,7 @@
   (import "fixture" "table0" (table $table0 5 funcref))
   (func $kept (param $n i32) (result i32) (local $f i32) (local $t0 i32) (local $i i32) (local $total i32) (local $step.0 i32) (local $t1 i32)
     ;; 8 |     let mut f: fn() -> i32 = fn() -> i32: +0
-    i32.const 236 ;; &vtable[kept#1]
+    i32.const 276 ;; &vtable[kept#1]
     local.set $f
     ;; 9 |     for i in +0..n:
     block
