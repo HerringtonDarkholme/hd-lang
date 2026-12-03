@@ -32,6 +32,7 @@ std/encoding.json/impl Display for Json.to_string#0
 std/encoding.json/impl JsonObject.position#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
 app/main/Pair.structure handle 0#1
+std/text/replace_text#0
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
 std/rt.alloc/block_of#0
@@ -45,6 +46,7 @@ std/encoding.json/impl Iterator[(string, Json)] for JsonObjectIter.next#0
 std/rt.bytes/impl TextRoom.take_text#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.json/render#0
+std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.json/enum_tagging#0
 std/encoding.json/impl TextWriter.name_next#0
 std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.SkipNone[i64]]
@@ -126,7 +128,6 @@ std/rt.cycle/mark#0
 std/encoding.json/impl Serializer for TextWriter.member#0
 std/encoding.json/impl TextWriter.add_key#0
 std/encoding.json/key_print#0
-std/text/impl string.replace#0
 std/rt.hash/hash_bytes#0
 std/encoding.json/encode_fallback#0 [app.main.Pair]
 std/encoding.json/impl TextWriter.give_up#0

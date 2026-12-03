@@ -1628,10 +1628,32 @@ fn case_ascii_only(text: string) -> bool:
 fn ascii_case(text: string, upper: bool) -> string:
     if !case_ascii_only(text):
         return if upper: host_upper(text) else: host_lower(text)
-    map_ascii_case(text, upper)
+    low := if upper: 97u8 else: 65u8
+    high := low + 25
+    size := bytes_len(text)
+    let first: usize = 0
+    while first < size:
+        byte := bytes_at(text, first)
+        if byte >= low && byte <= high:
+            break
+        first = first + 1
+    if first == size:
+        return text
+    result := new_string(size)
+    address := string_bytes(result).address
+    copy(address, string_bytes(text).address, size)
+    let at = first
+    while at < size:
+        byte := bytes_at(text, at)
+        if byte >= low && byte <= high:
+            mapped := if upper: byte - 32 else: byte + 32
+            store_u8(address + at, mapped)
+        at = at + 1
+    result
 
-# The same mapping kernel serves Unicode case conversion's ASCII fast path
-# and the public ASCII-only operations. Non-ASCII UTF-8 bytes are copied as-is.
+# Keep the legacy Unicode fast path above local: forcing this kernel inline
+# still grows legacy-only modules and duplicates code when both APIs are used.
+# This kernel serves ASCII-only operations; non-ASCII UTF-8 bytes are unchanged.
 # cost: O(input bytes), one output allocation only when a byte changes.
 fn map_ascii_case(text: string, upper: bool) -> string:
     low := if upper: 97u8 else: 65u8

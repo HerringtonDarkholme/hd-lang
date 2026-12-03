@@ -43,7 +43,6 @@ std/rt.cycle/item#0
 std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
 std/text/replace_text#2
-std/text/map_ascii_case#0
 std/rt.alloc/move_table#0
 std/fs/impl MemoryFs.key#0
 std/fs/impl MemoryFs.edit_record#0
@@ -316,7 +315,6 @@ std/path_windows_internal/parent#0
 app/main/main#0
 std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
-std/text/map_ascii_case#0
 std/rt.alloc/move_table#0
 std/fs/impl MemoryFs.key#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#1
