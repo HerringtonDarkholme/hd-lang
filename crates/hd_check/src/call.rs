@@ -7131,12 +7131,12 @@ impl Ck<'_, '_> {
             return;
         }
         let mut todo = vec![t];
-        let mut seen = Vec::new();
+        let mut seen = HashSet::default();
         while let Some(t) = todo.pop() {
-            if !pool.has_opaque(t) || seen.contains(&t) {
+            crate::work::scan_work(1);
+            if !pool.has_opaque(t) || !seen.insert(t) {
                 continue;
             }
-            seen.push(t);
             // An opaque type's arguments, not its bound, may hold another;
             // every other type holds them in its children.
             if let TyData::Opaque { bound, args, .. } = pool.get(t) {
