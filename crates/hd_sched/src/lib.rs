@@ -85,8 +85,6 @@ pub enum TaskKind {
 pub enum ExtTask {
     Collect,
     Link,
-    Precompile,
-    RunCase(u32),
 }
 
 impl TaskKind {
@@ -106,8 +104,6 @@ impl TaskKind {
             TaskKind::PackageResult => "PackageResult",
             TaskKind::Ext(ExtTask::Collect) => "Collect",
             TaskKind::Ext(ExtTask::Link) => "Link",
-            TaskKind::Ext(ExtTask::Precompile) => "Precompile",
-            TaskKind::Ext(ExtTask::RunCase(_)) => "RunCase",
         }
     }
 }

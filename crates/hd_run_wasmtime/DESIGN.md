@@ -71,7 +71,7 @@ site, emitted as a counter in a stats build, so the
 `hd_run::needs`). Each capability trait's methods are imported from
 module `hd:<Key>`, with `Key` as in the grant table (`hd:Console`,
 `hd:FsRead`, `hd:Http`). Non-capability imports use `hd:rt`, `hd:prim`,
-`hd:TestRunner`, `hd:TestExecution`, `hd:TestEngine` and, in hook builds, `hd:hook`.
+`hd:TestRunner`, `hd:TestExecution` and `hd:TestEngine`.
 
 `hd FILE.wasm` treats a module with an import outside the ABI table
 (`hd_host_abi::is_known_import`) as not built by `hd`
