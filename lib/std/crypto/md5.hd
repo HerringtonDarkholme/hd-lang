@@ -6,6 +6,7 @@
 use std.crypto.{Digest}
 use std.io.{Write, IoError}
 use std.meta.inline
+use std.crypto.words_internal.{rotl}
 
 # The 16-byte MD5 digest of `bytes` (r-std-crypto.md5).
 ## The 16-byte MD5 (RFC 1321) digest of `bytes`. Not for security: MD5 is broken for collisions.
@@ -96,10 +97,6 @@ impl Write for Md5:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         self.absorb(bytes)
         .Ok(())
-
-@inline(.Always)
-fn rotl(word: u32, count: u32) -> u32:
-    (word << count) | (word >> (32 - count))
 
 # One MD5 step: `b + rotl(f + a + x + k, s)`.
 @inline(.Always)

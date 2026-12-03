@@ -15,6 +15,7 @@
 # about 300 bytes.
 use std.meta.inline
 use std.rt.{Buffer, copy, fill, load_u8, load_u64, store_u8, store_u64}
+use std.compress.huffman_internal.{code_order, reverse}
 
 # The window keeps the last 32 KiB of output, the farthest a match
 # reaches (RFC 1951, section 2.2), and decodes up to 64 KiB after them
@@ -622,30 +623,6 @@ fn entry_of(symbol: usize, kind: u8) -> u32:
         return ((((2 + (index & 1)) << extra) + 1) << 16) | (extra << 8) | (BASE << 4)
     (u32(symbol) << 16) | (BASE << 4)
 
-# The order of the code length code lengths in a dynamic block header
-# (RFC 1951, section 3.2.7).
-fn code_order(index: usize) -> usize:
-    match index:
-        0 => 16
-        1 => 17
-        2 => 18
-        3 => 0
-        4 => 8
-        5 => 7
-        6 => 9
-        7 => 6
-        8 => 10
-        9 => 5
-        10 => 11
-        11 => 4
-        12 => 12
-        13 => 3
-        14 => 13
-        15 => 2
-        16 => 14
-        17 => 1
-        _ => 15
-
 # The entry of the code at the start of `bits`: the first level, then
 # the second when the first links to one.
 @inline(.Always)
@@ -654,13 +631,3 @@ fn lookup(table: &List[u32], bits: u64) -> u32:
     if (entry >> 4) & 15 != LINK:
         return entry
     table[usize(entry >> 16) + usize((bits >> ROOT) & ((1u64 << u64((entry >> 8) & 15)) - 1))]
-
-# The low `count` bits of `code` in reverse order: DEFLATE sends a code's
-# bits most significant first into a stream read least significant first.
-fn reverse(code: u32, count: u32) -> u32:
-    let (result, rest, left) = (0u32, code, count)
-    while left > 0:
-        result = (result << 1) | (rest & 1)
-        rest = rest >> 1
-        left -= 1
-    result

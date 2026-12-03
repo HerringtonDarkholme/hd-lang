@@ -5,6 +5,7 @@
 use std.crypto.{Digest}
 use std.io.{Write, IoError}
 use std.meta.inline
+use std.crypto.words_internal.{word_be as word}
 
 # The 32-byte SHA-256 digest of `bytes` (r-std-crypto.sha256).
 ## The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
@@ -140,15 +141,6 @@ fn initial_state() -> State:
 @inline(.Always)
 fn rotate_right(word: u32, count: u32) -> u32:
     (word >> count) | (word << (32 - count))
-
-@inline(.Always)
-fn word(bytes: List[u8], at: usize) -> u32:
-    (
-        (u32(bytes[at]) << 24)
-        | (u32(bytes[at + 1]) << 16)
-        | (u32(bytes[at + 2]) << 8)
-        | u32(bytes[at + 3])
-    )
 
 # Schedule word t from words t - 2, t - 7, t - 15 and t - 16 (FIPS 180-4,
 # section 6.2.2, step 1).

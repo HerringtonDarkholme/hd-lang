@@ -1,0 +1,16 @@
+## Word helpers that the hash functions share.
+
+# A left rotation of a 32-bit word.
+@inline(.Always)
+pub fn rotl(word: u32, count: u32) -> u32:
+    (word << count) | (word >> (32 - count))
+
+# The big-endian 32-bit word at `at`, as SHA-1 and SHA-256 read their blocks.
+@inline(.Always)
+pub fn word_be(bytes: List[u8], at: usize) -> u32:
+    (
+        (u32(bytes[at]) << 24)
+        | (u32(bytes[at + 1]) << 16)
+        | (u32(bytes[at + 2]) << 8)
+        | u32(bytes[at + 3])
+    )
