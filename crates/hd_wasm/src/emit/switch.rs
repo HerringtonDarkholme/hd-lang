@@ -92,7 +92,7 @@ impl Em<'_, '_, '_> {
             }
             let r = self.rec(self.b.data[cur as usize][1]);
             let (&other, pairs) = r.split_last()?;
-            for pair in pairs.chunks_exact(2) {
+            for pair in pairs.as_chunks::<2>().0 {
                 if !seen.insert(pair[0]) {
                     return None;
                 }

@@ -111,7 +111,6 @@ fn usage() -> ExitCode {
 /// which run on this thread, take the chains a worker takes
 /// (`grammar.limit.chain`). A main thread gets 8 MiB from the OS, and a
 /// chain of 10,000 calls needs more. Untouched stack pages cost no memory.
-#[must_use]
 pub fn main() -> ExitCode {
     let work = work::start();
     let trace = work::start_trace();

@@ -105,8 +105,8 @@ fn child_mapping_preserves_every_leaf_without_calling_the_mapper() {
     for leaf in leaves {
         assert_eq!(types.map_children(leaf, &mut map), leaf);
     }
-    assert!(map.types.is_empty());
-    assert!(map.rows.is_empty());
+    assert_eq!(map.types, [] as [hd_types::Ty; 0]);
+    assert_eq!(map.rows, [] as [hd_types::RowId; 0]);
 }
 
 #[test]

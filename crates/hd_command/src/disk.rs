@@ -488,9 +488,7 @@ pub fn selection_start(root: &Path) -> (PathBuf, Vec<PathBuf>) {
         return (root.to_path_buf(), vec![root.to_path_buf()]);
     };
     let same = |a: &Path, b: &Path| {
-        hd_run::canonicalize(a)
-            .ok()
-            .is_some_and(|a| hd_run::canonicalize(b).ok() == Some(a))
+        hd_run::canonicalize(a).is_ok_and(|a| hd_run::canonicalize(b).ok() == Some(a))
     };
     let mut all = vec![root.to_path_buf()];
     all.extend(members.into_iter().filter(|m| !same(m, root)));

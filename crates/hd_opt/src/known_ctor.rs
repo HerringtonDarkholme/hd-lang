@@ -273,7 +273,7 @@ fn plan(
         leaves.push(l);
         Some(leaves.len() - 1)
     };
-    for case in pairs.chunks_exact(2) {
+    for case in pairs.as_chunks::<2>().0 {
         charge(1);
         let k = leaf_at(case[1], &mut leaves)?;
         case_of.push((case[0], k));

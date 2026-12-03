@@ -1,0 +1,74 @@
+# @dump: wat
+# @build: release
+# Copy out, change a field, store back, for a struct whose fields are all
+# scalars (`own::place_moves`): `c` holds the element for the whole
+# window and changes only in parts, so it is the element itself, as for
+# a struct with a counted field (`counted`): `xs[i].a` read and written,
+# with no copy of the other fields. The legality cases stay copies: a
+# read of the element in the window (`place_read`), a write that may hit
+# it (`aliasing_write`), and a path that skips the store (`early_exit`).
+struct Small:
+    a: u64
+    b: u64
+    c: u64
+    d: u64
+
+struct Named:
+    a: u64
+    b: u64
+    name: string
+
+struct Inner:
+    x: u64
+    y: u64
+
+struct Outer:
+    inner: Inner
+    z: u64
+
+fn scalar(xs: &mut List[Small], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[i] = c
+
+fn counted(xs: &mut List[Named], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[i] = c
+
+fn nested(xs: &mut List[Outer], i: usize) -> void:
+    let mut c = xs[i]
+    c.inner.x += 1
+    xs[i] = c
+
+fn nested_place(xs: &mut List[Outer], i: usize) -> void:
+    let mut c = xs[i].inner
+    c.y += 1
+    xs[i].inner = c
+
+fn field_read(xs: &mut List[Small], i: usize) -> u64:
+    let mut c = xs[i]
+    c.a += 1
+    let b = c.b
+    xs[i] = c
+    b
+
+fn place_read(xs: &mut List[Small], i: usize) -> u64:
+    let mut c = xs[i]
+    c.a += 1
+    let old = xs[i].a
+    xs[i] = c
+    old
+
+fn aliasing_write(xs: &mut List[Small], i: usize, j: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    xs[j].a = 7
+    xs[i] = c
+
+fn early_exit(xs: &mut List[Small], i: usize) -> void:
+    let mut c = xs[i]
+    c.a += 1
+    if c.a > 10:
+        return
+    xs[i] = c

@@ -83,7 +83,9 @@ fn coercion(names: &Names<'_>, b: &Body, word: u32) -> String {
             names
                 .pool
                 .list_items(hd_types::TyList(e))
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| format!("{} <- {}", ty(names, pair[0]), ty(names, pair[1])))
                 .collect::<Vec<_>>()
                 .join(", ")

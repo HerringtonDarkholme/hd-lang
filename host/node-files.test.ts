@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 
 import { entry, byteOrder, fileOperations, resolvePath, temporaryRoot } from "./node-files.ts";
 import { fixture, netHost, positivePid, signalProcess } from "./node-test-support.ts";
-import { Err, Ok } from "./wire.ts";
+import { FileId } from "./gen/abi.ts";
+import { Dec, Enc, Err, Ok } from "./wire.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 
@@ -823,6 +824,41 @@ test("hard links require both paths in the write grant", (testContext) => {
     },
   );
 });
+
+test(
+  "file identities encode signed OS fields as u64 bit patterns",
+  { timeout: 5000 },
+  (context) => {
+    const root = fixture(context, { file: "x" });
+    const original = statSync(join(root, "file"), { bigint: true });
+    const max = 18_446_744_073_709_551_615n;
+    for (const [dev, ino, volume, index] of [
+      [-800_753_189n, 336n, 18_446_744_072_908_798_427n, 336n],
+      [-1n, -1n, max, max],
+      [0n, max, 0n, max],
+      [max, 0n, max, 0n],
+    ]) {
+      const metadata = new Proxy(original, {
+        get(target, key, receiver) {
+          if (key === "dev") {
+            return dev;
+          }
+          if (key === "ino") {
+            return ino;
+          }
+          return Reflect.get(target, key, receiver);
+        },
+      });
+      const identity = entry("shown", metadata).file_id;
+      assert.deepEqual(identity, { volume, index });
+      const encoder = new Enc();
+      FileId.enc(encoder, identity);
+      const decoder = new Dec(encoder.done());
+      assert.deepEqual(FileId.dec(decoder), identity);
+      assert.equal(decoder.at, encoder.done().length);
+    }
+  },
+);
 
 test(
   "entry metadata distinguishes regular and special file kinds",

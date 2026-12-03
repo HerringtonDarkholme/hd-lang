@@ -40,7 +40,14 @@
 //! A local that holds the moved value for the whole window, stored only
 //! in parts, becomes the place itself ([`in_place`]): `let mut c = xs[i];
 //! c.a += 1; xs[i] = c` reads and writes `xs[i].a`, with no copy of the
-//! other fields, as `xs[i].a += 1` does.
+//! other fields, as `xs[i].a += 1` does. The rule tracks the place, not
+//! the count: a read of a struct with no counted field moves nothing, so
+//! it is a candidate only when it binds a local, and its place moves only
+//! into a holder that becomes the place ([`uncounted`]). Rust's MIR keeps
+//! that copy and LLVM drops it after SROA, as stores of values just loaded
+//! from the same `noalias` address; Swift's SIL keeps it, since its
+//! uniqueness check sits between the read and the store. Here the check
+//! moves before the read, which leaves nothing in between.
 //!
 //! A move out of an element makes each list on its path unique first (an
 //! `IsUnique` before the read), so no second owner sees the moved value
@@ -305,6 +312,7 @@ pub(crate) fn run(
         st,
     );
     t.flow = flow;
+    uncounted(b, cx, t, &moved);
     refills(b, topo, t, &moved);
     let gone = in_place(b, t, edits);
     let mut edited = gone.iter().any(|&g| g);
@@ -405,6 +413,26 @@ fn holders(b: &Body, t: &mut Tables, moved: &[u32]) {
             && t.init[l.idx()] != u32_of(i)
         {
             t.outside[l.idx()] = true;
+        }
+    }
+}
+
+/// A read with no count moves nothing, so its place moves only into a
+/// holder that becomes the place ([`in_place`]); any other move of it
+/// stays a copy, with no check moved, as if the walk had not seen it.
+fn uncounted(b: &Body, cx: &dyn OwnCx, t: &mut Tables, moved: &[u32]) {
+    let mut held = vec![false; b.len()];
+    for (l, &init) in t.init.iter().enumerate() {
+        if init != NONE
+            && !t.outside[l]
+            && let Some(r) = Ref(b.data[init as usize][1]).as_inst()
+        {
+            held[r.0 as usize] = true;
+        }
+    }
+    for &r in moved {
+        if !held[r as usize] && !cx.counted(b.ty[r as usize]) {
+            t.mixed[t.exact[r as usize] as usize] = true;
         }
     }
 }
@@ -619,13 +647,23 @@ fn candidates(b: &Body, topo: &Topology, cx: &dyn OwnCx, t: &mut Tables, reach: 
     t.exact.resize(b.len(), NONE);
     // A suspension's cancellation leaves with the place moved out.
     let suspends = b.tags.iter().any(|&tag| is_suspension(tag));
+    // A read with no count is a candidate only to become the place of the
+    // local it binds ([`uncounted`]).
+    let mut binds = vec![false; b.len()];
+    for i in 0..b.len() {
+        if let Some((_, true)) = b.stored_local(i)
+            && let Some(v) = Ref(b.data[i][1]).as_inst()
+        {
+            binds[v.0 as usize] = true;
+        }
+    }
     for (i, kept) in kept_values(b, cx, t).into_iter().enumerate() {
         if suspends
             || !kept
             || b.tags[i] != Tag::Read
             || b.data[i][1] != ReadMode::Copy as u32
             || topo.sub[i] != 0
-            || !cx.counted(b.ty[i])
+            || !binds[i] && !cx.counted(b.ty[i])
         {
             continue;
         }

@@ -2794,7 +2794,7 @@ impl Em<'_, '_, '_> {
                 // currently have one case; enum decisions can have many.
                 let r = self.rec(bw);
                 let pairs = r.len() / 2;
-                for pair in r[..pairs * 2].chunks_exact(2) {
+                for pair in r[..pairs * 2].as_chunks::<2>().0 {
                     let (case, then) = (pair[0], pair[1]);
                     if self.b.tags[i as usize] == Tag::SwitchTag {
                         self.is_variant(a, case)?;

@@ -69,7 +69,7 @@ impl Em<'_, '_, '_> {
         // Preserve the first checked recipe, like row-set canonicalization.
         let mut seen = hd_base::HashSet::default();
         let mut entries = Vec::new();
-        for pair in pairs.chunks_exact(2) {
+        for pair in pairs.as_chunks::<2>().0 {
             let (required, supplier) = (pair[0], pair[1]);
             if !seen.insert(required) {
                 continue;

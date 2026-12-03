@@ -412,7 +412,7 @@ impl Gen {
             Value::Never => {
                 let _ = writeln!(
                     arm,
-                    "            let value = {call}?;\n            match value {{}}"
+                    "            let Err(error) = {call};\n            Err(error)"
                 );
             }
             _ => {

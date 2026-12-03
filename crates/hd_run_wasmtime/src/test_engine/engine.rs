@@ -116,14 +116,29 @@ impl TestEngine {
     /// Compiles once per engine; kind-specific imports are checked while
     /// preparing. Identical bytes return the shared compilation.
     pub fn compile(&self, wasm: &[u8]) -> Result<TestModule, String> {
+        self.module(wasm, |inner| {
+            inner.cache.get_or_compile(&inner.engine, wasm)
+        })
+    }
+
+    /// [`TestEngine::compile`] for a module hd built itself, the property
+    /// engine (`std.testing.engine`): a warm run loads its whole image and
+    /// translates no function (`code_cache::compile_image`).
+    pub fn compile_image(&self, wasm: &[u8]) -> Result<TestModule, String> {
+        self.module(wasm, |inner| {
+            inner.cache.compile_image(&inner.engine, wasm).map(Arc::new)
+        })
+    }
+
+    fn module(
+        &self,
+        wasm: &[u8],
+        compile: impl FnOnce(&Inner) -> wasmtime::Result<Arc<wasmtime::Module>>,
+    ) -> Result<TestModule, String> {
         if wasm.get(..4) != Some(b"\0asm") {
             return Err("not a Wasm module".into());
         }
-        let module = self
-            .0
-            .cache
-            .get_or_compile(&self.0.engine, wasm)
-            .map_err(|error| format!("{error:#}"))?;
+        let module = compile(&self.0).map_err(|error| format!("{error:#}"))?;
         Ok(TestModule(Arc::new(Compiled {
             report: crate::checked_report::Report::read(wasm),
             module,

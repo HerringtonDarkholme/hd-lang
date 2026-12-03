@@ -143,8 +143,8 @@ fn body_ranges(
         // The suite's colon: the last one outside the line's brackets.
         let mut depth = 0_u32;
         let mut colon = None;
-        for index in first_idx..=last_idx {
-            let kind = tokens.kind[index];
+        for (offset, &kind) in tokens.kind[first_idx..=last_idx].iter().enumerate() {
+            let index = first_idx + offset;
             if kind.opens() {
                 depth += 1;
             } else if kind.closes() {

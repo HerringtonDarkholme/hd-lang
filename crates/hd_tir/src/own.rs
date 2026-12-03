@@ -1575,7 +1575,7 @@ impl<'a> AllocationOrigins<'a> {
             effect_places::work(1);
             let [a, w] = b.data[i];
             let p = b.view(a);
-            let whole = p.local().filter(|_| p.whole()).map_or(NONE, |l| l);
+            let whole = p.local().filter(|_| p.whole()).unwrap_or(NONE);
             if b.tags[i] == Tag::Store && whole != NONE {
                 unshared[whole as usize] &= Ref(w)
                     .as_inst()

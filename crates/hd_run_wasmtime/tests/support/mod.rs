@@ -620,18 +620,20 @@ pub fn run_node(
     // build hd beside this test target before the Windows parity pass.
     #[cfg(windows)]
     let launcher = {
+        // The profile directory holding `hd.exe` is an ancestor of this test
+        // binary at a depth that depends on Cargo's layout (1.100 moved test
+        // binaries under `release/build/<crate>/<hash>/`), so walk up to it.
         let executable = std::env::current_exe().unwrap();
         let hd = executable
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("hd.exe");
-        assert!(
-            hd.is_file(),
-            "build hd_command before Windows process parity: {}",
-            hd.display()
-        );
+            .ancestors()
+            .map(|dir| dir.join("hd.exe"))
+            .find(|hd| hd.is_file())
+            .unwrap_or_else(|| {
+                panic!(
+                    "build hd_command before Windows process parity: no hd.exe above {}",
+                    executable.display()
+                )
+            });
         format!(
             ",\"processLauncher\":{}",
             json_string(&hd.to_string_lossy())
