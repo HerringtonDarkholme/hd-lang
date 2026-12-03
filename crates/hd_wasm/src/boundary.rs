@@ -1989,8 +1989,7 @@ pub fn handle_slot(m: &Module, inner: &Helper, params: &[Val], ctx: bool, result
 /// Pushes the exchange buffer's size in bytes.
 fn buffer_size(f: &mut Func) {
     f.op(I::MemorySize(BUF));
-    f.i32(16);
-    f.op(I::I32Shl);
+    f.shl(16);
 }
 
 /// The `host-contract` panic of a result that does not decode.
@@ -2022,10 +2021,8 @@ pub fn fit(m: &Module) -> Func {
     f.op(I::I32GtU);
     f.op(I::If(BlockType::Empty));
     f.get(0);
-    f.i32(0xffff);
-    f.op(I::I32Add);
-    f.i32(16);
-    f.op(I::I32ShrU);
+    f.add(0xffff);
+    f.shr_u(16);
     f.op(I::MemorySize(BUF));
     f.op(I::I32Sub);
     f.op(I::MemoryGrow(BUF));
@@ -2045,14 +2042,12 @@ pub fn leb_put(m: &Module) -> Func {
     let mut f = m.func("rt:leb_put", vec![Val::I32, Val::I64], vec![Val::I32]);
     let b = f.local(Val::I32);
     f.get(0);
-    f.i32(10);
-    f.op(I::I32Add);
+    f.add(10);
     f.helper(Helper::Fit);
     f.op(I::Loop(BlockType::Empty));
     f.get(1);
     f.op(I::I32WrapI64);
-    f.i32(127);
-    f.op(I::I32And);
+    f.and(127);
     f.set(b);
     f.get(1);
     f.op(I::I64Const(7));
@@ -2063,17 +2058,13 @@ pub fn leb_put(m: &Module) -> Func {
     f.op(I::I64Ne);
     f.op(I::If(BlockType::Empty));
     f.get(b);
-    f.i32(128);
-    f.op(I::I32Or);
+    f.or(128);
     f.set(b);
     f.op(I::End);
     f.get(0);
     f.get(b);
     f.op(I::I32Store8(mem(BUF, 0, 0)));
-    f.get(0);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(0);
+    f.bump(0, 1);
     f.get(1);
     f.op(I::I64Const(0));
     f.op(I::I64Ne);
@@ -2098,14 +2089,10 @@ pub fn leb_get(m: &Module) -> Func {
     f.get(0);
     f.op(I::I32Load8U(mem(BUF, 0, 0)));
     f.set(b);
-    f.get(0);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(0);
+    f.bump(0, 1);
     f.get(r);
     f.get(b);
-    f.i32(127);
-    f.op(I::I32And);
+    f.and(127);
     f.op(I::I64ExtendI32U);
     f.get(sh);
     f.op(I::I64Shl);
@@ -2116,8 +2103,7 @@ pub fn leb_get(m: &Module) -> Func {
     f.op(I::I64Add);
     f.set(sh);
     f.get(b);
-    f.i32(128);
-    f.op(I::I32And);
+    f.and(128);
     f.op(I::BrIf(0));
     f.op(I::End);
     f.get(r);
@@ -2261,8 +2247,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
         LTy::F32 | LTy::F64 => {
             let n = if *b == LTy::F64 { 8 } else { 4 };
             f.get(0);
-            f.i32(n);
-            f.op(I::I32Add);
+            f.add(n);
             f.helper(Helper::Fit);
             f.get(0);
             f.get(1);
@@ -2271,10 +2256,7 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             } else {
                 I::F32Store(mem(BUF, 0, 0))
             });
-            f.get(0);
-            f.i32(n);
-            f.op(I::I32Add);
-            f.set(0);
+            f.bump(0, n);
         }
         LTy::Str | LTy::DiscardStr => {
             put(f, 0, |f| {
@@ -2313,26 +2295,15 @@ fn enc_body(f: &mut Func, b: &LTy, m: &Module) {
             f.u32(LIST_ELEMS);
             f.op(I::I32Add);
             f.set(at);
-            f.op(I::Block(BlockType::Empty));
-            f.op(I::Loop(BlockType::Empty));
-            f.get(i);
-            f.get(n);
-            f.op(I::I32GeU);
-            f.op(I::BrIf(1));
-            enc_call(f, 0, &l.ty, |f| {
-                f.push_leaves(at, &l.elem.leaves);
+            f.while_lt(i, n, |f| {
+                enc_call(f, 0, &l.ty, |f| {
+                    f.push_leaves(at, &l.elem.leaves);
+                });
+                f.get(at);
+                f.u32(l.elem.size);
+                f.op(I::I32Add);
+                f.set(at);
             });
-            f.get(at);
-            f.u32(l.elem.size);
-            f.op(I::I32Add);
-            f.set(at);
-            f.get(i);
-            f.i32(1);
-            f.op(I::I32Add);
-            f.set(i);
-            f.op(I::Br(0));
-            f.op(I::End);
-            f.op(I::End);
         }
         LTy::Record(fields) => {
             let mut params = 1..;
@@ -2577,10 +2548,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             } else {
                 I::F32Load(mem(BUF, 0, 0))
             });
-            f.get(0);
-            f.i32(n);
-            f.op(I::I32Add);
-            f.set(0);
+            f.bump(0, n);
         }
         LTy::DiscardStr => {
             let n = f.local(Val::I32);
@@ -2661,10 +2629,7 @@ fn dec_body(f: &mut Func, b: &LTy, m: &mut Module) {
             // The buffer's length counts the element only once it is
             // stored, so its glue never releases an unwritten one.
             f.get(buf);
-            f.get(i);
-            f.i32(1);
-            f.op(I::I32Add);
-            f.set(i);
+            f.bump(i, 1);
             f.get(i);
             f.op(I::I32Store(mem(HEAP, LIST_LEN, 2)));
             f.get(at);
@@ -2850,8 +2815,7 @@ fn dec_map(f: &mut Func, mp: &LMap) {
     f.i32(1);
     f.i32(32);
     f.get(n);
-    f.i32(1);
-    f.op(I::I32Sub);
+    f.sub(1);
     f.op(I::I32Clz);
     f.op(I::I32Sub);
     f.op(I::I32Shl);
@@ -2865,53 +2829,42 @@ fn dec_map(f: &mut Func, mp: &LMap) {
     f.helper(Helper::MapSeed);
     f.helper(Helper::MapTable { entry: e.clone() });
     f.set(t);
-    f.op(I::Block(BlockType::Empty));
-    f.op(I::Loop(BlockType::Empty));
-    f.get(i);
-    f.get(n);
-    f.op(I::I32GeU);
-    f.op(I::BrIf(1));
-    let key = dec_into(f, 0, &mp.key);
-    let val = dec_into(f, 0, &mp.val);
-    for l in &key {
-        f.get(*l);
-    }
-    f.get(t);
-    f.op(I::I64Load(mem(HEAP, crate::map::SEED, 3)));
-    f.helper(Helper::MapHash {
-        key: e.key_vals(),
-        ops: mp.ops.clone(),
+    f.while_lt(i, n, |f| {
+        let key = dec_into(f, 0, &mp.key);
+        let val = dec_into(f, 0, &mp.val);
+        for l in &key {
+            f.get(*l);
+        }
+        f.get(t);
+        f.op(I::I64Load(mem(HEAP, crate::map::SEED, 3)));
+        f.helper(Helper::MapHash {
+            key: e.key_vals(),
+            ops: mp.ops.clone(),
+        });
+        f.set(h);
+        f.get(t);
+        f.get(h);
+        for l in &key {
+            f.get(*l);
+        }
+        f.helper(Helper::MapFind {
+            entry: e.clone(),
+            ops: mp.ops.clone(),
+        });
+        f.set(probe);
+        // The table takes the key's and the value's counts as they stand.
+        f.get(t);
+        f.get(h);
+        f.get(probe);
+        for l in key.iter().chain(&val) {
+            f.get(*l);
+        }
+        f.helper(Helper::MapPut {
+            entry: e.clone(),
+            ops: mp.ops.clone(),
+        });
+        f.set(t);
     });
-    f.set(h);
-    f.get(t);
-    f.get(h);
-    for l in &key {
-        f.get(*l);
-    }
-    f.helper(Helper::MapFind {
-        entry: e.clone(),
-        ops: mp.ops.clone(),
-    });
-    f.set(probe);
-    // The table takes the key's and the value's counts as they stand.
-    f.get(t);
-    f.get(h);
-    f.get(probe);
-    for l in key.iter().chain(&val) {
-        f.get(*l);
-    }
-    f.helper(Helper::MapPut {
-        entry: e.clone(),
-        ops: mp.ops.clone(),
-    });
-    f.set(t);
-    f.get(i);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(i);
-    f.op(I::Br(0));
-    f.op(I::End);
-    f.op(I::End);
     f.get(t);
 }
 

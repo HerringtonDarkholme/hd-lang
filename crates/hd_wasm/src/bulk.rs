@@ -204,15 +204,13 @@ fn byte_pattern(f: &mut Func, width: u32) {
         // store8 already discards all but the low byte.
         return;
     }
-    f.i32(255);
-    f.op(I::I32And);
+    f.and(255);
     if width == 8 {
         f.op(I::I64ExtendI32U);
         f.op(I::I64Const(0x0101_0101_0101_0101));
         f.op(I::I64Mul);
     } else {
-        f.i32(0x0101_0101);
-        f.op(I::I32Mul);
+        f.mul(0x0101_0101);
     }
 }
 
@@ -409,8 +407,7 @@ fn tiny(f: &mut Func, source: u32, dest: u32, copying: bool) {
         f.get(base);
         f.get(2);
         f.op(I::I32Add);
-        f.i32(1);
-        f.op(I::I32Sub);
+        f.sub(1);
         f.op(I::LocalTee(at));
         f.get(base);
         f.op(I::I32LtU);
@@ -420,8 +417,7 @@ fn tiny(f: &mut Func, source: u32, dest: u32, copying: bool) {
     let half = |f: &mut Func, base: u32| {
         f.get(base);
         f.get(2);
-        f.i32(1);
-        f.op(I::I32ShrU);
+        f.shr_u(1);
         f.op(I::I32Add);
     };
     for k in 0..3 {
@@ -493,8 +489,7 @@ pub fn helper(m: &Module, source: u32, dest: u32, copying: bool) -> Func {
         assert_eq!(f.local(Val::I32), local);
     }
     f.get(2);
-    f.i32(1);
-    f.op(I::I32Sub);
+    f.sub(1);
     f.u32((1 << CLASSES) - 1);
     f.op(I::I32GeU);
     f.op(I::If(BlockType::Empty));
