@@ -257,6 +257,37 @@ fn int_offset(key: u64, top: u64, simplest: u64) -> u64?:
 fn min_u64(a: u64, b: u64) -> u64:
     if a < b: a else: b
 
+# Hegel's `INTERESTING_INTEGERS` (core/state.rs:437), sorted, as 64-bit
+# patterns: 0; the magnitudes 1 to 8, then 2^k - 1 and 2^k for k from 4 to
+# 13, then the largest `i16`, `i32` and `i64`, each with its negative, the
+# limits' negatives one further. Entry 31 is 0; those below it negative.
+fn interesting(at: u64) -> u64:
+    if at == 31:
+        return 0
+    negative := at < 31
+    rank := if negative: 30 - at else: at - 32
+    magnitude := if rank < 8:
+        rank + 1
+    else if rank < 28:
+        (u64(1) << u32(4 + (rank - 8) / 2)) - 1 + (rank - 8) % 2
+    else:
+        # 2^15, 2^31 and 2^63, less one when positive.
+        (u64(1) << u32((u64(1) << u32(rank - 24)) - 1)) - (if negative: 0 else: 1)
+    if negative: ~magnitude + 1 else: magnitude
+
+# The first entry of the pool from `from` on whose pattern with `flip`
+# lies above `bound`, by binary search: those entries rise in that order.
+fn pool_rank(from: u64, flip: u64, bound: u64) -> u64:
+    let mut lo = from
+    let mut hi: u64 = 63
+    while lo < hi:
+        mid := lo + (hi - lo) / 2
+        if interesting(mid) ^ flip <= bound:
+            lo = mid + 1
+        else:
+            hi = mid
+    lo
+
 # Whether `N` is a signed type: its all-ones bit pattern is negative.
 fn signed[N < Integer]() -> bool:
     let ones: u64 = 0xffffffffffffffff
@@ -330,15 +361,16 @@ fn float_keys(v: f64) -> (u64, u64):
 # little-endian words: a header of four `u32`s, the format version
 # (`draw_format`), the status (0 drawing, 1 discarded, 2 draw limit
 # exceeded, 3 invalid replay), the bytes of the entries, and their
-# capacity; then the entries, in 8-byte words. An integer node is three:
-# 1, plus 256 for a signed type; its key; its value's bits. A float node is
+# capacity; then the entries, in 8-byte words. An integer node is four:
+# 1, plus 256 for a signed type; its key; its value's bits; its range's
+# last key, so the engine proposes no key past it. A float node is
 # four: 2, plus 256 for `f32`; its two keys; its value's bits. A span start
 # is two: 3 and the label; a span stop one: 4, plus 256 when the case was
 # discarded inside it. Each entry is written before the length moves past
 # it, so a trap leaves a readable prefix. The bound counts the header, so
 # a case that draws more than it holds stops as `DrawLimitExceeded`.
 fn draw_format() -> u32:
-    1
+    2
 
 fn draw_bytes() -> usize:
     16384
@@ -472,7 +504,7 @@ impl Choices:
         base: u64,
         flip: u64,
     ) -> u64:
-        at := self.room(3)
+        at := self.room(4)
         if at == 0:
             return simplest
         self.draws = self.draws + 1
@@ -500,7 +532,7 @@ impl Choices:
                     else if self.edge == 2 && zero:
                         0
                     else:
-                        self.fresh_key(top)
+                        self.fresh_key(top, simplest, base, flip)
         offset := match int_offset(key, top, simplest):
             .Some(at) => at
             .None =>
@@ -509,24 +541,54 @@ impl Choices:
         store_u64(at, if flip != 0: 257 else: 1)
         store_u64(at + 8, key)
         store_u64(at + 16, (base + offset) ^ flip)
-        self.wrote(3)
+        store_u64(at + 24, top)
+        self.wrote(4)
         offset
 
-    # A fresh key from 0 to `top`, at most 2^(3 + size), so draws grow from
-    # case to case: 0 one time in ten, the top one time in twenty, and else
-    # uniform.
-    fn fresh_key(&mut self, top: u64) -> u64:
+    # A fresh key from 0 to `top`. A range of fewer than 256 values draws
+    # 0 one time in ten, its reach one time in twenty, and else uniformly
+    # within its reach. A wider one samples as Hegel's wide ranges do
+    # (`biased_i128_sample`, core/state.rs:1043), with the mean category
+    # weights of `IntegerGenerationParameters::default` (core/state.rs:647,
+    # the Dirichlet alphas 0.08, 0.8, 0.12 and 2.2 of core/mod.rs:68): an
+    # end of the range or the value next to it, 1/40; one of Hegel's
+    # interesting values in range (`interesting`), 1/4; else the middle.
+    # Hegel's diffuse constants are absent, so their share falls to the
+    # middle, as an empty category's does there. The middle stays within
+    # the reach that `size` allows, and spreads its magnitudes over orders
+    # as Hegel's log-Student-t tails do: a width up to the reach's, then a
+    # key below 2^width. So one node covers the whole range, and its
+    # simplest key stays 0 (Q5).
+    fn fresh_key(&mut self, top: u64, simplest: u64, base: u64, flip: u64) -> u64:
         cap := self.reach(top)
-        if cap == 0:
-            return 0
-        pick := self.random.next_u64() % 20
-        if pick < 2:
-            return 0
-        if pick == 2:
-            return cap
-        if cap == 0xffffffffffffffff:
+        if top < 256:
+            if cap == 0:
+                return 0
+            pick := self.random.next_u64() % 20
+            if pick < 2:
+                return 0
+            if pick == 2:
+                return cap
+            return self.random.next_u64() % (cap + 1)
+        pick := self.random.next_u64() % 1000
+        if pick < 25:
+            # 0 and 1 are the two ends; 2 and 3 one value in from them.
+            end := self.random.next_u64() % 4
+            return int_key(if end % 2 == 0: end / 2 else: top - end / 2, top, simplest)
+        if pick < 275:
+            # The pool's values of the range: past `lo`, and up to `hi`.
+            let from: u64 = if flip != 0: 0 else: 31
+            lo := if base == 0: from else: pool_rank(from, flip, base - 1)
+            hi := pool_rank(from, flip, base + top)
+            if hi > lo:
+                at := lo + self.random.next_u64() % (hi - lo)
+                return int_key((interesting(at) ^ flip) - base, top, simplest)
+        width := u64(64 - cap.leading_zeros())
+        bits := self.random.next_u64() % (width + 1)
+        limit := if bits >= width: cap else: (u64(1) << u32(bits)) - 1
+        if limit == 0xffffffffffffffff:
             return self.random.next_u64()
-        self.random.next_u64() % (cap + 1)
+        self.random.next_u64() % (limit + 1)
 
     # `top`, limited to the reach that `size` allows.
     fn reach(&self, top: u64) -> u64:
@@ -544,7 +606,7 @@ impl Choices:
     fn more(&mut self, count: usize, max: usize) -> bool:
         if count >= max || self.spent():
             return false
-        at := self.room(3)
+        at := self.room(4)
         if at == 0:
             return false
         self.draws = self.draws + 1
@@ -567,7 +629,8 @@ impl Choices:
         store_u64(at, 1)
         store_u64(at + 8, bit)
         store_u64(at + 16, bit)
-        self.wrote(3)
+        store_u64(at + 24, 1)
+        self.wrote(4)
         bit == 1
 
     # One float node of `range`, recorded as its two keys. A replayed pair
@@ -765,14 +828,6 @@ impl Choices:
             self.span_end()
         chosen.join("")
 
-    # Picks the value a default 32- or 64-bit integer takes: 8 is the type's
-    # smallest, 9 its largest, and anything else a small one. A spent budget
-    # picks a small one, the simplest (r-std-testing.edge.int-type).
-    fn extreme(&mut self) -> i64:
-        if self.spent():
-            return 0
-        i64(self.int_node(9, 0, 8, 9, true, 0, 0))
-
     # A false `ok` discards the case and returns, so a generator can return
     # early (Q9): later draws take their simplest values, the body does not
     # run, and a panic after it is still a discard
@@ -891,9 +946,10 @@ impl['a, S] Source[S] for ArbitrarySource[S, 'a]:
 
 # `std` implements `Arbitrary` for the primitives, `string`, `List`, `Map`,
 # `T?`, `Result`, and pairs and triples (r-std-testing.arbitrary.std).
-# The 32- and 64-bit integers draw from -1000 to 1000, or 0 to 1000, and
-# now and then the smallest or the largest value of the type
-# (r-std-testing.edge.int-type).
+# An integer is one node over its type's whole range (Q5), so its simplest
+# is 0 and its smallest and largest values are the least simple; fresh
+# draws favour small and edge values (`Choices.fresh_key`,
+# r-std-testing.edge.int-type).
 impl Arbitrary for i8:
     fn arbitrary(c: &mut Choices) -> i8:
         c.int(-128..=127)
@@ -904,17 +960,11 @@ impl Arbitrary for i16:
 
 impl Arbitrary for i32:
     fn arbitrary(c: &mut Choices) -> i32:
-        match c.extreme():
-            8 => -2147483648
-            9 => 2147483647
-            _ => c.int(-1000..=1000)
+        c.int(-2147483648..=2147483647)
 
 impl Arbitrary for i64:
     fn arbitrary(c: &mut Choices) -> i64:
-        match c.extreme():
-            8 => -9223372036854775807 - 1
-            9 => 9223372036854775807
-            _ => c.int(-1000..=1000)
+        c.int(-9223372036854775807 - 1..=9223372036854775807)
 
 impl Arbitrary for u8:
     fn arbitrary(c: &mut Choices) -> u8:
@@ -926,24 +976,15 @@ impl Arbitrary for u16:
 
 impl Arbitrary for u32:
     fn arbitrary(c: &mut Choices) -> u32:
-        match c.extreme():
-            8 => 0
-            9 => 4294967295
-            _ => c.int(0..=1000)
+        c.int(0..=4294967295)
 
 impl Arbitrary for usize:
     fn arbitrary(c: &mut Choices) -> usize:
-        match c.extreme():
-            8 => 0
-            9 => 4294967295
-            _ => c.int(0..=1000)
+        c.int(0..=4294967295)
 
 impl Arbitrary for u64:
     fn arbitrary(c: &mut Choices) -> u64:
-        match c.extreme():
-            8 => 0
-            9 => 18446744073709551615
-            _ => c.int(0..=1000)
+        c.int(0..=18446744073709551615)
 
 # Any `f64` or `f32`, NaN, both infinities, -0.0, and subnormals included
 # (r-std-testing.arbitrary.float), as one float node. The simplest is 0.0.
