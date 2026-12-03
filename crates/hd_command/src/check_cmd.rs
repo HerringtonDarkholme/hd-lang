@@ -17,7 +17,7 @@ use hd_driver::{Goal, Host, Output};
 use hd_project::{ModuleTable, Role, SourceSet, role_of};
 
 use crate::report::{self, Diag, Summary};
-use crate::{HD_FAILURE, Wall, disk, executor, fail, package_of_cwd};
+use crate::{Flag, Flags, HD_FAILURE, Wall, disk, executor, fail, package_of_cwd};
 
 /// What `hd check` was asked for.
 #[derive(Default)]
@@ -39,24 +39,10 @@ struct Options {
 
 fn options(args: &[OsString], command: &str) -> Result<Options, String> {
     let mut o = Options::default();
+    let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if let Some(format) = report::format_flag(args, i) {
-            let (json, used) = format?;
-            o.json = json;
-            i += used;
-            continue;
-        }
-        if let Some(jobs) = crate::jobs_flag(args, i) {
-            let (n, used) = jobs?;
-            crate::set_jobs(n);
-            i += used;
-            continue;
-        }
-        if let Some(p) = disk::package_flag(args, i) {
-            let (name, used) = p?;
-            o.packages.push(name);
-            i += used;
+        if flags.take(args, &mut i, &[Flag::Format, Flag::Jobs, Flag::Package])? {
             continue;
         }
         let a = &args[i];
@@ -95,6 +81,7 @@ fn options(args: &[OsString], command: &str) -> Result<Options, String> {
             return Err(format!("`hd {command}` takes at most one FILE"));
         }
     }
+    (o.json, o.packages) = (flags.json, flags.packages);
     Ok(o)
 }
 

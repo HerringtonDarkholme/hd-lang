@@ -17,7 +17,7 @@ use hd_deps::{Cache, Edited, Mode, Remote, Source as _, Sum};
 use hd_diag::{Code, Severity};
 use hd_project::{HostPath, Manifest, Requirement, Version};
 
-use crate::report::{Diag, Reporter, format_flag};
+use crate::report::{Diag, Reporter};
 use crate::{HD_FAILURE, disk, fail};
 
 /// The tables of requirements, in the order a manifest lists them.
@@ -42,20 +42,16 @@ fn package(command: &str) -> Result<PathBuf, String> {
 /// The words of a dependency command, with `--format` taken out
 /// (`cli.json.commands`).
 fn words(args: &[OsString]) -> Result<(bool, Vec<String>), String> {
-    let mut json = false;
+    let mut flags = crate::Flags::default();
     let mut out = Vec::new();
     let mut i = 0;
     while i < args.len() {
-        if let Some(format) = format_flag(args, i) {
-            let (j, used) = format?;
-            json = j;
-            i += used;
-            continue;
+        if !flags.take(args, &mut i, &[crate::Flag::Format])? {
+            out.push(args[i].to_string_lossy().into_owned());
+            i += 1;
         }
-        out.push(args[i].to_string_lossy().into_owned());
-        i += 1;
     }
-    Ok((json, out))
+    Ok((flags.json, out))
 }
 
 /// The package a command edits, with its manifest and where selection

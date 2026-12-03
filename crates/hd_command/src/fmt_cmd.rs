@@ -18,12 +18,10 @@ pub(crate) fn command(args: &[OsString]) -> ExitCode {
     let mut i = 0;
     while i < args.len() {
         // `cli.jobs` is accepted; files are formatted one by one.
-        if let Some(jobs) = crate::jobs_flag(args, i) {
-            match jobs {
-                Ok((_, used)) => i += used,
-                Err(e) => return fail(&e),
-            }
-            continue;
+        match crate::Flags::default().take(args, &mut i, &[crate::Flag::Jobs]) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(e) => return fail(&e),
         }
         let a = &args[i];
         i += 1;
