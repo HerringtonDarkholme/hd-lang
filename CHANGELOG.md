@@ -1,5 +1,467 @@
 # Changelog
 
+## v0.0.8 — 2026-12-03
+
+Changes since v0.0.7.
+
+### Breaking
+
+- Retired `grammar.data.no-mut-modifier` (lang/02-grammar.md).
+- Retired `grammar.enum.no-result-type` (lang/02-grammar.md).
+- Retired `grammar.enum.no-type-params` (lang/02-grammar.md).
+- Retired `data.field.no-mut-modifier` (lang/08-data-and-enums.md).
+- Retired `data.field.embedded-no-mut` (lang/08-data-and-enums.md).
+- Retired `module.process.env` (lang/10-modules.md).
+- Retired `std-archive.tar.append-dir-all` (std/archive.md).
+- Retired `std-fs.types.named-entry-metadata` (std/fs.md).
+- Retired `std-fs.write.temporary-decl` (std/fs.md).
+- Retired `std-fs.write.mut-ref.reference-values` (std/fs.md).
+- Retired `std-fs.open.handle` (std/fs.md).
+- Retired `std-fs.open.dispose` (std/fs.md).
+- Retired `std-io.read.decl` (std/io.md).
+- Retired `std-io.read-to-end` (std/io.md).
+- Retired `std-io.error.decl` (std/io.md).
+- Retired `std-io.cursor.position` (std/io.md).
+- Retired `std-io.cursor.write` (std/io.md).
+- Retired `std-num.parse-f64.hook` (std/num.md).
+- Retired `std-num.parse-f64.hook.total` (std/num.md).
+- Retired `std-num.to-fixed.hook` (std/num.md).
+- Retired `std-path.ops.host-methods` (std/path.md).
+- Retired `std-process.command.env-ref` (std/process.md).
+- Retired `std-process.stdio.decl` (std/process.md).
+- Retired `std-testing.runner.record` (std/testing.md).
+- Retired `std-text.string.split.empty-separator` (std/text.md).
+- Retired `std-text.string.split.absent` (std/text.md).
+- Retired `std-text.string.lines.final` (std/text.md).
+- Retired `std-text.split-whitespace.no-empty` (std/text.md).
+- Retired `std-time.suffix.std.duration-api` (std/time.md).
+- Retired `std-time.timestamp.api-calendar` (std/time.md).
+- Retired `std-time.instant.api-milliseconds` (std/time.md).
+
+### [#2536](https://github.com/HerringtonDarkholme/hd-lang/issues/2536) Command cannot remove an inherited environment variable
+
+- process: support child environment removal and clearing (`78131259c`).
+
+### [#2530](https://github.com/HerringtonDarkholme/hd-lang/issues/2530) Caller retains a borrowed argument when the callee writes only a UniqList it allocated itself
+
+- hex and base64 decode and adler32 drop their length-dispatch wrappers (#2530) (`ccc519f78`).
+
+### [#2539](https://github.com/HerringtonDarkholme/hd-lang/issues/2539) Make string splitting return lazy iterators
+
+- text: make split, lines and whitespace splitting lazy (`9164ed01f`).
+- Remove per-item cleanup from lazy string splitting (`2828144ed`).
+
+### [#2541](https://github.com/HerringtonDarkholme/hd-lang/issues/2541) Add step_by to integer ranges
+
+- feat(std): step integer ranges in constant work per item (`2eca74269`).
+- Merge main and correct range stage baseline paths (`5ecf8a1c1`).
+
+### [#2542](https://github.com/HerringtonDarkholme/hd-lang/issues/2542) Website rendering silently starts a web-compiler build
+
+- website: require an explicit prebuilt syntax compiler (`fab492b6b`).
+
+### [#2545](https://github.com/HerringtonDarkholme/hd-lang/issues/2545) Scalar operator overloads break inference in existing SIMD code
+
+- Select an operator's implementation by the right operand's head (#2545) (`7dc404a0a`).
+
+### [#2552](https://github.com/HerringtonDarkholme/hd-lang/issues/2552) Support SIMD values in wide calls and spilled locals
+
+- Lay out vectors in wide-call and local spill frames (`716410a3e`).
+
+### [#2540](https://github.com/HerringtonDarkholme/hd-lang/issues/2540) Support scalar operands with SIMD vectors
+
+- Specify and test scalar operands with SIMD vectors (`fdbb3e814`).
+
+### [#2553](https://github.com/HerringtonDarkholme/hd-lang/issues/2553) CI: split Rust tests (workspace) so a run's wall time stays near 10 minutes
+
+- Merge main into the accepted CI test split (`987d07cfe`).
+
+### [#2555](https://github.com/HerringtonDarkholme/hd-lang/issues/2555) Expose file identity for hard-link-aware disk accounting
+
+- Preserve MemoryFs snapshots with hard-linked file records (`274fe71e7`).
+- Use local inode keys for MemoryFs file records (`f67d85b55`).
+
+### [#2558](https://github.com/HerringtonDarkholme/hd-lang/issues/2558) Decide how opaque FileId enters through the FsRead boundary
+
+- Preserve MemoryFs snapshots with hard-linked file records (`274fe71e7`).
+
+### [#2546](https://github.com/HerringtonDarkholme/hd-lang/issues/2546) Runtime skip outcome for platform-dependent tests
+
+- Add runtime skip outcomes to test runners (`979711415`).
+- Merge the HD property controller into runtime skip (`9c8a0b72c`).
+- Normalize virtual std frames in CLI conformance comparisons (`a86c95fc1`).
+
+### [#2567](https://github.com/HerringtonDarkholme/hd-lang/issues/2567) Node file identities hang on signed macOS device IDs
+
+- Normalize Node filesystem identities to unsigned 64-bit values (`019126213`).
+
+### [#2568](https://github.com/HerringtonDarkholme/hd-lang/issues/2568) Unsigned Node LEB encoding loops forever on negative input
+
+- Reject negative unsigned host integers before encoding (`9521fb89e`).
+
+### [#2570](https://github.com/HerringtonDarkholme/hd-lang/issues/2570) Doc summaries end inside inline code containing sentence punctuation
+
+- Doc summaries never end inside a code span (#2570) (`da1429787`).
+
+### [#2609](https://github.com/HerringtonDarkholme/hd-lang/issues/2609) File.read_at loses unsigned offsets at the Node host boundary
+
+- fix(host): preserve unsigned File.read_at offsets on Node (`a7b98ccdc`).
+
+### [#2612](https://github.com/HerringtonDarkholme/hd-lang/issues/2612) Killing a named Wasmtime child does not wake its timer wait
+
+- host: wake named children when kill interrupts a timer (#2612) (`6bf8f1006`).
+
+### [#2614](https://github.com/HerringtonDarkholme/hd-lang/issues/2614) Reading a taken child pipe past its end differs between Node and Wasmtime
+
+- std.process: route existing resources and merge stderr (`749f9b18b`).
+
+### Other changes
+
+- Port std asset packaging to hd (`c2f68c894`).
+- Set the host-build HD override through workflow env (`8b655dd25`).
+- A copy changed and stored back writes only the parts that changed (lane 394) (`63ce9f983`).
+- Merge remote-tracking branch 'origin/main' into lane/394-copy-out (`922fab4ad`).
+- narrow: walk the body's dominator preorder instead of a block stack (lane 394) (`f8dab2b74`).
+- Merge commit '8b655dd25f2e547bf24e5be1482d40c0cbe1e46d' (`f945ac510`).
+- A caller's count around a call that writes only its own UniqList, as a known failure (`1f3793e1e`).
+- Merge commit 'f8dab2b7449beac0d0d9bc34c65f7d5422b5ee63' (`2a8c5e9cc`).
+- A write into a room the callee owns is not its caller's (#2530) (`a47343cf6`).
+- Merge remote-tracking branch 'origin/main' into lane/395-borrow-and-offsets (`37a0c4263`).
+- A caller's count around a call that moves its UniqList into a List, as a known failure (`81ce8641b`).
+- A write into a list the callee made, through its header, is not its caller's (#2530) (`06eae83e6`).
+- tools: pin stage0 to v0.0.7 and use its regex APIs (`a229ef78d`).
+- The list-header census names each instruction it reads, with no catch-all (`f0f16d55e`).
+- test(process): refresh Command environment stage baselines (`e1d3a5fe5`).
+- Merge commit 'a229ef78d750d1026bf80c7918adc031ad79e466' (`ccf553e76`).
+- Move release.yml's stage0 pin to v0.0.7 with the others (`2b9592b2e`).
+- Delete the copy-out narrowing pass; its cases move to the ownership topic (#2538, lane 396) (`44cbb2903`).
+- Merge commit 'e1d3a5fe58f884a10fef695dddf119ac55b3f888' (`df7e5ea41`).
+- A copy out of a place overwritten before it is seen again moves (#2538, lane 396) (`0bd804429`).
+- Place moves: a reference to the parameter itself takes it out; only plain checks go (lane 396) (`fdb863e90`).
+- Place moves take only a count that goes to another owner (lane 396) (`6be27dd93`).
+- Merge remote-tracking branch 'origin/main' into lane/396-place-move (`d7304551b`).
+- Place moves: the overwrite check states its two transfers without a catch-all (lane 396) (`7ab1717d1`).
+- test(text): refresh transitive split-dependent baselines (`02f0a8906`).
+- A local that holds a moved place's value, changed only in parts, is the place (lane 396) (`75b7066dd`).
+- fix(ci): keep stage0 on its released std SDK (`44740c57d`).
+- Merge remote-tracking branch 'origin/main' into lane/396-place-move (`b8456110e`).
+- Merge remote-tracking branch 'origin/main' into claude/release-stage0-pin (`7829c20c1`).
+- Merge remote-tracking branch 'origin/main' into codex/2539-lazy-string-split-20261201 (`dc90e0b35`).
+- tools: remove the redundant lane-gate shell wrapper (`9e93b4b80`).
+- Merge commit '7829c20c1a2e61e53449b4608b5bb284df82e77c' (`5530da23c`).
+- Merge commit '9e93b4b8071bd6343d33ef0c1cf2336b8bead0c1' (`5eaae69fc`).
+- Merge commit 'fab492b6b8caaea35c5fe90285a71838565d275b' (`a0a3e0f57`).
+- Merge current main for lazy-splitting review follow-up (`e140e96b5`).
+- Assignment to a tuple of places: (a, b) = (b, a) (#2537, lane 397) (`b6b071a48`).
+- hd-lang skill: tuple assignment; plain `let` in its examples (#2537, lane 397) (`bb256b010`).
+- Counts: the tuple-assignment swap after place moves (#2537, lane 397) (`8c114ce99`).
+- Known failures: a false impl overlap without the occurs check, and a scalar-right Simd operator (#2543) (`583358382`).
+- Occurs check in impl head unification; Simd operators lower only vector on vector (Fixes #2543) (`ca99ed5da`).
+- Merge remote-tracking branch 'origin/main' into lane/398-overlap-occurs (`1b1a7283a`).
+- Consolidate the fuzzer into the shared tools package (`2af48024f`).
+- Merge commit '2828144ed0465202b38b32dc0acd5e605306ac6b' (`ddc010caf`).
+- Merge lazy splitting into the consolidated fuzzer delivery (`9a57f2cdb`).
+- Merge commit '1b1a7283a44cd601d554489017a2ddfcfd9461e7' (`90f916fa0`).
+- A load at a bounded offset under a loop guard, as a known failure (`390ed2a3e`).
+- Clear a vector load's bounds check at a bounded offset from its loop's index (`574f6506f`).
+- Regex prefilter: a first loop whose packed-pair loads need no bounds check (`0a4808f79`).
+- Port generated benchmark sources to an hd task (`61d3bbe03`).
+- Merge commit '61d3bbe03bc997bb3aa3ba00bb03b79ceb2f533c' (`eb5999fa5`).
+- Known failure: an open right operand does not select among operator implementations (#2545) (`92c9ddb54`).
+- Std: scalar-with-vector operators for Simd, both orders (#2540) (`8fa20a1d9`).
+- Merge origin/main (lane 400) into lane 401 (`b9285a446`).
+- Port the string literal census to an hd task (`472b51fe1`).
+- Port the metrics fixture guard to an hd task (`68335bc55`).
+- Merge remote-tracking branch 'origin/main' into lane/401-op-rhs-head (`2fb3364d1`).
+- Cleanup: SIMD stage 7 built; skill references for lazy split, env_remove, step_by (`d07db5771`).
+- Mono: a trait member's Self::Out takes the instance's trait arguments (`021d62132`).
+- Clear inherited HD_STD for the metrics stage0 task (`ca218d0b8`).
+- Merge commit '021d62132756fece34c3865c2106ee39141c24ac' (`c3006aa0f`).
+- Restore std API reference generation as an hd task (`23b36ac46`).
+- Merge commit 'ca218d0b8a1fd16cc763f906d114ca3c18830183' (`29168a24b`).
+- Design: port Hegel's property engine into std.testing (accepted) (`fa7e4d8c7`).
+- Hegel port stage 1, phase 1: typed choice nodes with Hegel's keys (#2551) (`cb9f566b8`).
+- Hegel port stage 1, phase 2: a continue bit before each collection element (#2551) (`967e3caf3`).
+- Hegel port stage 1, phase 3: the byte-bounded draw buffer (#2551) (`48288f699`).
+- Hegel port stage 1, phase 4: failure origins on both hosts (#2551) (`7242e495d`).
+- Merge main before revising std reference checks (`d04ac768d`).
+- Merge commit '716410a3e74f3fa8277b6cd541a5517984dacd5f' (`af2436f05`).
+- Merge commit 'fdbb3e814fb93dcbef3932427bdd7624f205345d' (`8124f0869`).
+- Hegel port stage 1: price what a property generator emits (#2551) (`abb4c3921`).
+- Hegel port design: cite Hegel's nondeterminism doc by URL (`3ef720e9e`).
+- Keep std reference checks optional locally and strict in CI (`c3c407f09`).
+- Hegel port stage 1: grow the draw buffer and read it lazily on Node (#2551) (`9d7eb537d`).
+- Merge remote-tracking branch 'origin/codex/2514-std-api-20261202' (`0250b9d59`).
+- Hegel port stage 1: rebless the generator wat after the buffer change (#2551) (`44e0568cf`).
+- Hegel port stage 1, phase 4 (end): outcomes, exhaustion origins, warm builds (#2551) (`e7c1c280e`).
+- Hegel port stage 1, phase 5: guided and exact replay (#2551) (`9e390b26c`).
+- Finish moving specification tooling out of spec (`c465015de`).
+- Hegel port stage 1, phase 6: `assume` returns `bool`; draws past the limit (#2551) (`eba194b48`).
+- Hegel port stage 1, phase 7: the versioned regression file (#2551) (`b61201f32`).
+- Merge remote-tracking branch 'origin/main' into lane/2551-hegel-stage1 (`7ef150c07`).
+- Hegel port stage 1: a float range's simplest value is its least key (#2551) (`a2cbaf519`).
+- Hegel port stage 1: a trapped generator's report shows its drawn prefix (#2551) (`44eee00e8`).
+- Hegel port stage 1: reproduce the threaded-heap gap as a known failure (#2554) (`d9bcf5ec1`).
+- Port JSON decode benchmark orchestration to hd (`b3c65220a`).
+- Merge remote-tracking branch 'origin/main' into lane/2551-hegel-stage1 (`03fc0d892`).
+- Hegel port stage 1: regenerate the std.testing reference (#2551) (`6c82f557b`).
+- Port count-operation gate and result caching to hd (`da557684d`).
+- Use the HD comparator in the count gate regression (`c28dfa2c2`).
+- feat(std): expose entry metadata-change timestamps (`8c6fcf38e`).
+- feat(host): carry metadata-change times through fs entries (`f52404191`).
+- ci: parallelize independent checks and partition test work (`4f449c884`).
+- Merge commit 'c28dfa2c2794d17cc38d4123580b45d7374d537d' (`14d32d932`).
+- Hegel port stage 2, phase 1: the property engine module plans the cases (#2557) (`30c9d69c2`).
+- Hegel port stage 2, phase 2: shrinking is transactional engine steps (#2557) (`1bdea2da7`).
+- fix(host): update metadata records and Windows absence (`771f5233f`).
+- Hegel port stage 2, phase 3: Q11, strict shrinking and --shrink-fresh (#2557) (`c27ed48dd`).
+- Hegel port stage 2, phase 4: validation and walk-back (#2557) (`9e69448f8`).
+- test(std): refresh copy-tree stage layout offsets (`4e53aed3c`).
+- Merge commit '4e53aed3cf7bc47dd638b32ffc34287e007bb067' (`990613dfd`).
+- Hegel port stage 2, phase 5: expect_panic on properties in the engine (#2557) (`0ea6db1a3`).
+- Merge commit '987d07cfe3ea17bdfa1851f188c770159c7db40a' (`9d8bdb66f`).
+- Hegel port stage 2: test harnesses share one engine file per build (#2557) (`d6c1e349b`).
+- Add opaque file identity and shared MemoryFs hard links (`cb1cf850e`).
+- Implement file identity and hard-link operations on both hosts (`3866b0e37`).
+- Record checked host stat result ownership regression (`295ff97dd`).
+- Hegel port stage 2: generated cases cross to the engine in batches (#2557) (`bcffadd08`).
+- Count lazy in-memory enum payloads in generated aggregate shims (`03a44b78b`).
+- Merge the general lazy count fix into FileId validation (`19f7ef310`).
+- Hegel port stage 2, phase 6: the hosts only run cases (#2557) (`f31dfd662`).
+- Hegel port stage 2: report expectations carry the shrink counters (#2557) (`263e7d2bb`).
+- Hegel port stage 3, group 1: the shrink session's execution cache (#2563) (`365580f73`).
+- Hegel port stage 3, group 2: span passes and the pass protocol (#2563) (`f9e7d7307`).
+- Hegel port stage 3, group 3: the choice passes (#2563) (`8cdb81077`).
+- Hegel port stage 2: name the tests the expectation fix updates (#2557) (`db137bc7b`).
+- Hegel port stage 3, group 4: Hegel's scheduler and stall guard (#2563) (`372c14b80`).
+- Hegel port stage 3, group 5: delete stage 2's three passes (#2563) (`367a8ce75`).
+- Merge remote-tracking branch 'origin/lane/2557-hegel-stage2' (`248195907`).
+- Record runtime skip call emission (`f7bb01b8a`).
+- Hegel port stage 3: property fixtures carry stage 3's shrink counters (#2563) (`90eb00e52`).
+- Merge remote-tracking branch 'origin/main' into lane/2563-hegel-stage3 (`673910abb`).
+- Cleanup: Hegel stages 1-2 built; stale branches and builds swept (`03164538a`).
+- Merge the Hegel documentation status update (`c95150d5b`).
+- Merge remote-tracking branch 'origin/codex/2555-file-identity-20261202' (`6b525ff04`).
+- Merge commit '673910abb7f0d194d900372deb8d17586b577e18' (`c2637ddf2`).
+- Property engine: a warm hd test loads the engine module's image (#2561) (`f88778720`).
+- Merge Hegel stage 3 into runtime skip (`ae107355d`).
+- Canonicalize affected CLI std frame expectations (`21b5a01e6`).
+- Unit tests: size the property-engine pool from the test threads (`01cdb12c6`).
+- Shrink threaded programs' property failures on Wasmtime (#2554) (`720757fd0`).
+- Known failure: spilled shared loans are invisible to the borrow check (#2549) (`83acd2b75`).
+- A spilled shared loan is visible to the borrow check (#2549) (`55b6266a5`).
+- Merge current main for the runtime-skip redelivery (`04864c43b`).
+- Merge remote-tracking branch 'origin/lane/2549-spilled-loans' (`48fbb3fb5`).
+- Known failure: disjoint exclusive field loans overflow the exclusive bit (#2549) (`aa0b65794`).
+- Merge commit '04864c43b0caf644cda281051af6913deafbabc5' (`e641fa455`).
+- Disjoint exclusive field loans keep one exclusive flag (#2549) (`08ad0322f`).
+- Merge remote-tracking branch 'origin/main' into lane/2549-spilled-loans (`bc45eb813`).
+- Classify special filesystem entries on both hosts (`3b54e35f1`).
+- Merge current main for FIFO integration fixes (`8db3c8377`).
+- Shrinking reads integer keys as unsigned at the ends of i64 (#2565) (`ae802fa24`).
+- Merge remote-tracking branch 'origin/main' into lane/2565-shrink-extremes (`33db3ce03`).
+- Handle special filesystem entries throughout tar and SDK copying (`a598e3147`).
+- Cleanup skill: decide every doc file, with a table in the commit (`9375ec88e`).
+- Integrate the delivered filesystem-kind prerequisite for ADD-1 (`fb1f5e331`).
+- Docs audit: delete finished audits and built designs, fix stale statuses (`7dd1a3d5c`).
+- Merge remote-tracking branch 'origin/lane/2565-shrink-extremes' (`cc489a511`).
+- Merge branch 'claude/docs-audit-20261202' (`0a4772674`).
+- Known failure: a scalar struct's copy-out and store-back copies every field (#2550) (`a5af6cc99`).
+- Toolchain: Rust 1.100.1 (`e043c5e11`).
+- Refresh EntryKind wire-test discriminants from the ABI model (`370f48e0b`).
+- Include the filesystem-kind codec follow-up before ADD-1 (`bf8829ba9`).
+- A scalar struct's local changed in parts and stored back is the place (#2550) (`83e346c96`).
+- Add strict filesystem operations and preserve copied permissions (`5560d2554`).
+- Integrate current main before filesystem OpenOptions work (`0c0974e94`).
+- Toolchain 1.100.1: clippy fixes, generated companions, Cargo's build layout (`092e4bcbc`).
+- Merge remote-tracking branch 'origin/main' into lane/2550-scalar-copy-out (`abb14f3e8`).
+- Merge remote-tracking branch 'origin/main' into lane/2561-engine-setup (`b7ef10a7a`).
+- Property engine image: Windows compiles, as documented (#2561) (`6e0bf8e5b`).
+- Merge commit '9521fb89e61d60406022fae8c7f93e582be0d0ae' (`5181dcc91`).
+- Merge commit '019126213547843aa5430c92f8dbbc6660ab9151' (`715c3cc61`).
+- Initialize private file kinds without linking a default helper (`8e3319461`).
+- Carry the verified filesystem linkage fix into ADD-1 primitives (`cc2d94e34`).
+- Merge commit '6e0bf8e5b6c0274a05eef9c65cc9a9d7bef81e6c' (`3eb20b420`).
+- Carry the filesystem linkage correction into OpenOptions (`5c12c5892`).
+- Toolchain 1.100.1: find hd.exe above the test binary on Windows (`435e16834`).
+- Port Hegel's redistribute_integers into the engine's integer passes (#2565) (`eaad95a73`).
+- Merge remote-tracking branch 'origin/codex/2474-fs-add1-20261202' (`599744207`).
+- Add OpenOptions and shared read/write file handles (`826b11bdb`).
+- CI: host-crates jobs may run 25 minutes (`5b6cb5ba7`).
+- One node per integer in Arbitrary, the bias in sampling (#2565) (`fae6f96be`).
+- Merge remote-tracking branch 'origin/main' into lane/2565-int-generator (`bf12d224e`).
+- Merge commit '5b6cb5ba795392b0cb202b52ed7375ca5d548194' (`0a569e5bb`).
+- Merge remote-tracking branch 'origin/main' into codex/2474-open-options-20261202 (`a1b7c60af`).
+- Merge commit 'bf12d224e4660b277165a12aba8f8fc522986a99' (`98f092664`).
+- Keep compiled code on Windows behind an owner and DACL check (#2569) (`7e9971177`).
+- Merge remote-tracking branch 'origin/main' into lane/2569-windows-cache (`92b1daa3b`).
+- Refresh File disposal slot after adding Write (`8ad0bffb2`).
+- Windows code cache: as_chunks for the SID and ACL words (`4a9335a74`).
+- Merge commit '8ad0bffb2e2f5dd2c8a02c9995330d7ff262d74f' (`d00b9affd`).
+- Merge commit '4a9335a74794f746dc66e6a82454988a4dd6b3f7' (`47670e2d0`).
+- Host crates CI: run the CLI conformance suite beside the other tests (#2559) (`161e41b22`).
+- Execution boundaries plan: Mutex[T] is built (M1); only the deferred jobs store is left (`98f4c2d16`).
+- Revert the concurrent CLI conformance run (#2559) (`f4c2233ad`).
+- Rust cache key: the pinned toolchain, not the runner image's Rust versions (#2559) (`ed83aef7c`).
+- Rust cache key: name the lockfile and manifests too (#2559) (`331b59a54`).
+- Merge commit '331b59a5434dd058f5461b06c36d920c79a6ad4d' (`6a3748a71`).
+- Merge commit 'da142978788ce997f099e96dcdefd5367ed6e847' (`d8292bec5`).
+- Repoint code comments that cite deleted design docs; delete the built SIMD design package (`1598dd079`).
+- future-work README: drop the deleted simd/ package; correct two stale statuses (`781530e3f`).
+- Conformance: two std/iter reject cases cite the rule they test, not its heading (`6fd0a1bf9`).
+- Conformance: a std/process reject case cites the rule it tests, not its heading (`d94152582`).
+- check-spec: a reject or panic case that cites a heading cites one naming its code (`97458fb1f`).
+- Add owned read adapters and shared buffered writing (`766d8d552`).
+- Add checked time arithmetic and total calendar ordering (`007ce7226`).
+- Include std.io in the generated API reference (`aa6d1e2c0`).
+- Add lazy path cursors and lexical value helpers (`c6af423f7`).
+- Add checked string views and bounded ASCII/text helpers (`b2337d7e1`).
+- Refresh focused stdlib caller and REPL stage baselines (`5da1eb7c2`).
+- Cleanup: execution-boundaries design deleted (built); Hegel status current (`9eb469064`).
+- Merge remote-tracking branch 'origin/main' into lane/conformance-leftovers (`bcae266ca`).
+- hd doc: documented pub let bindings are items (#2572) (`f76b5d3b3`).
+- Keep legacy ASCII size and refresh transitive stage baselines (`bc8ac8944`).
+- hd doc follows pub use: one re-export index for lookup, links, pages and the std reference (#2571) (`8d8721c1c`).
+- Add the ordered Command.envs builder (`bcfb6a170`).
+- Merge remote-tracking branch 'origin/main' into lane/2571-doc-reexports (`fe6fd8723`).
+- bench/rebar: a rebar engine runner for std.regex, with batched samples (#2528) (`d265419d8`).
+- bench/rebar: one second per benchmark and engine, so a run fits ten minutes (`03459a24b`).
+- Merge remote-tracking branch 'origin/main' into lane/2528-rebar (`3b504d772`).
+- Metrics: package std beside the measured compiler (`3b19666a3`).
+- Known failure: host File vtables reject Read's inherited defaults (#2573) (`591a0b210`).
+- rebar report script: braces and descriptive names for the lint (`443ced8e0`).
+- Host handle vtables link inherited default bodies (#2573) (`8fbd4f51e`).
+- Known failure: let-else with a panicking else in a loop fails invariant 23 (#2574) (`de6816b68`).
+- Collect host defaults once per returned handle type (`1651dea47`).
+- Fix std runtime imports and ASCII work accounting (`3ef2341d9`).
+- A call of type never ends its path in the ownership walks (#2574) (`37249c072`).
+- Merge verified std and compiler fixes into the host API batch (`51d707dac`).
+- Merge commit '443ced8e04f848cbb1da7e18faac5b6cce7ba642' (`9d50f4ba5`).
+- Skill limitations: closures cross to threads and workers; only durable jobs are deferred (`b1fda477d`).
+- Merge chat's #2474 std batch (io, time, path, text) with the #2573 compiler fix (`f74323824`).
+- std: a one-line module doc for every documented module (`ecdf35a1e`).
+- Merge remote-tracking branch 'origin/main' into lane/std-doc-pages (`0a13e1761`).
+- Merge commit '37249c0721a8d3a998ffd3101aa2b21777216f1b' (`a097f53ba`).
+- gen-std-api writes hd doc pages, not one-line rows (`1c093f176`).
+- Skill: look a name up in the std pages, then the std source, then hd doc (`f693a9bd3`).
+- Stage harness: an @std-module case demotes the module's own doc block (`76928d3dd`).
+- Add byte I/O, process polling and PATH helpers (`4d17e730c`).
+- fix(host): respect Windows environment name case in grants (`e22101fa3`).
+- test(host): compile Windows environment regression on every host (`71076a481`).
+- Merge remote-tracking branch 'origin/main' into lane/std-doc-pages (`1c47795b1`).
+- Workload tests demote a std module's doc block when they put code before it (`5533d680a`).
+- Delete pub items nothing calls (deletion audit 1, #1065) (`4ce26ec50`).
+- Merge chat's #2474 host batch (byte stdio, process polling, PATH, env) with its Windows env-case fix (`8344ad8fd`).
+- test(std): register Console diagnostic citation exceptions (`4c516739c`).
+- Conformance: list the three moved console cases whose code only a language rule states (`99c2accc4`).
+- Merge lane 423: the skill ships hd doc pages for std (CI green on 5533d680a) (`79880e871`).
+- feat(std): add empty byte sources and discard sinks (`a370442b7`).
+- Merge chat's #2474 ADD-2 empty() and sink() (CI green on a370442b7) (`bc7c00a67`).
+- feat(std): add buffered delimiter reads and record cursors (`e94123ad1`).
+- feat(std): collect lines and write Iterable text verbatim (`cf7060f96`).
+- feat(std): give Cursor checked u64 positioning (`ce66c9c5c`).
+- Merge current main into the ADD-2 work branch (`18b230edc`).
+- feat(std): add checked seeking across stream adapters (`2b6acdde2`).
+- Delete pub wrappers only tests called (deletion audit 1, #1065) (`1edd87caa`).
+- Merge remote-tracking branch 'origin/main' into lane/audit1-dead-rust (`4c5b6aae8`).
+- Known failure: wrapped header expressions leave their suite unparseable (#2607) (`41de53ee8`).
+- Keep DiskStore::root: the Windows code cache checks its directory (`13de8d2bd`).
+- fmt: indent a suite past the line that holds its header (#2607) (`fc0c619f7`).
+- Merge remote-tracking branch 'origin/main' into lane/2607-fmt-let-else (`a741501cc`).
+- Delete ExtTask::Precompile/RunCase and the hd:hook runtime module (`a4eadbb8d`).
+- Make TirBuilder's builder methods inherent; delete the TirSink trait (`8507e40e1`).
+- Disk cache: drop the pre-pack loose-entry migration (`6dc36a184`).
+- Build test hosts with one serial constructor (#2576) (`f62ae6d17`).
+- std: share DEFLATE's code_order/reverse and the hashes' rotl and big-endian word (`5ed12e127`).
+- Merge remote-tracking branch 'origin/claude/2591' into claude/2606-cleanups (`aba134dfb`).
+- Merge remote-tracking branch 'origin/claude/2587' into claude/2606-cleanups (`2fabad8e3`).
+- Merge remote-tracking branch 'origin/claude/2595' into claude/2606-cleanups (`58a70d0cd`).
+- Merge remote-tracking branch 'origin/claude/2594' into claude/2606-cleanups (`3eb0b1fac`).
+- host emission: delete the readers only its test used (`164e9c6d0`).
+- Merge remote-tracking branch 'origin/main' into codex/2474-add2-rest-20261203 (`2bba414e5`).
+- hd: one workspace scope and member path for check, test, clean and run (`1067e0fe6`).
+- Generate compact host ABI codecs and method tables (#2577) (`3cf852eed`).
+- hd: build Program and DiskSources from defaults instead of full literals (`0e9ea77b6`).
+- std: words_internal imports std.meta.inline for its @inline helpers (`5013d4ff2`).
+- Share the hd command, run result, scratch and JSON quoting helpers (#2581) (`6b43434c3`).
+- List the Op instruction set once (#2579) (`38742d897`).
+- Merge remote-tracking branch 'origin/main' into lane/2606-batch1 (`7afd37808`).
+- Regenerate std pages for the two new internal modules (`b5e0e5713`).
+- hd_wasm: constant-operand and loop-frame helpers on Func (`56d484a65`).
+- hd_wasm: one SIMD forward-scan skeleton in scan.rs (`a50802ba2`).
+- hd_wasm: the unit codec test module imports Op itself (`eb8d456d5`).
+- hd_tir: shared lent stubs and round-trip assert in tests (`40524e00d`).
+- hd_check: add_opaque_bounds keeps its visited set in a hash set (`b6d13bdda`).
+- Conformance comparison fails when the engines differ (`50123218c`).
+- Move the pinned-Node locator into hd_node so ABI tests skip the compiler (`a4c507798`).
+- hd_tir: count pass work through flow::charge, not closures (`d685bdff1`).
+- hd_check: share the for lowerings' arm, match, tail and step (`d27679ecb`).
+- hd_run_wasmtime: the fs test support imports std::fs only on unix (`6955109bc`).
+- tir: Body::callee and Tag::is_call/is_await (`b6cf1cb36`).
+- std_interfaces: drop the pinned module list and counts (`69ba1db86`).
+- hd_types: substitution and folding as TyMaps (`36e07ee1a`).
+- std.fs: add handle controls, seeking, metadata and selected times (#2474) (`c01c0c0ac`).
+- std.fs: add a guarded named temporary file (#2474) (`0f8b5135d`).
+- hd_types: subst_owner, generic_param and fn_ty helpers on Types (`f09657272`).
+- Stack exhaustion reads the same on Node and Wasmtime (`75a31250d`).
+- hd_command: one parser for the shared flags; usage prints help::list (`24bc1f664`).
+- host: fix filesystem JS lint and split file-handle methods (#2474) (`4f2d2458f`).
+- Merge commit '69ba1db86508ee788909a9f9734c28f3b59b94e6' (`5239eaf8d`).
+- Rebless the 52 stage baselines that embed the stack-exhaustion text (`101f3ee04`).
+- std.crypto: one block-hash framing for md5, sha1, sha256 and sha512 (`663183369`).
+- Regenerate the std API pages for std.crypto.block_internal (`10d29641c`).
+- Merge origin/main into the filesystem ADD-2 branch (`a5cd1f5c2`).
+- Follow the shared block hash in the driver's std tests (#2593) (`72f4ec879`).
+- Merge remote-tracking branch 'origin/main' into lane/2606-batch2 (`7f69ec860`).
+- hd_types: name fold_node's rebuilt forms instead of an empty catch-all (`b44afd704`).
+- hd_tir: drop ir::parse, the .tir corpus and the round-trip asserts (`8699cec0d`).
+- Merge commit '101f3ee04a7fcb48970b4440f417e4f50827c9bf' (`6ee2c9ea7`).
+- bench: delete profile-signature and the ungated rebuild-scope report (`09410e993`).
+- std.text: add reverse cursors, set trimming and builder edits (`b9c4b1761`).
+- hd_syntax: drop the removed-form errors for mut fields and GADT variants (`a3a94ea15`).
+- hd_tir: one Tag::is_inert classification for the checker's walks (`90d1da46c`).
+- Merge commit 'b44afd704f25a5f1d4244d4bae50e342f74d473c' (`e408c4ac8`).
+- hd fmt: fill lists of short literals to the line width (`d625b2456`).
+- Cleanup: two docs still named code deleted today (`403e5cfdf`).
+- Merge origin/main into lane/2606-batch3 (`cf983cd4d`).
+- hd_resolve: one written-type lowerer for headers and bodies (`f045bfb67`).
+- std.time: DateTime.to_offset and to_utc (#2474 M13) (`0a22b218b`).
+- std.time: DateTime.add_days, add_months and days_until (#2474 M15) (`617186048`).
+- Merge main formatting before stdlib delivery (`a0f6e0a85`).
+- std.time: Date.from_ordinal, weekday and iso_week (#2474 M8, M10) (`17d10cb93`).
+- test: refresh filesystem Entry expectations (#2474) (`322fcb270`).
+- std.process: add catchable child termination (#2474) (`eee276749`).
+- Merge origin/main into lane/2474-time (`d4b4e9053`).
+- std.time: expose duration as floating-point seconds (#2474) (`362274800`).
+- Merge origin/main into lane/2606-batch4 (`ff82413fd`).
+- Merge origin/main into chat's #2474 ADD-2 branch (`33b260d81`).
+- text: string.escape_debug and string.escape_default (M10) (`563e29468`).
+- path: Path.matches(pattern), lexical glob matching (M15) (`b01de712c`).
+- host: temp_dir() -> Path, the temporary-file location (env M9) (`bc3c462eb`).
+- time: Duration::from_secs_f64 (M1) (`fe4d8a8fb`).
+- Merge origin/main into lane/2474-rest (`a0edb414a`).
+- path: Path.matches returns Result[bool, GlobError] (M15) (`e3df6998c`).
+- Merge origin/main into lane/2606-batch4 (`4fa47e24a`).
+- std: float text and parsing in hd, not in the hosts (`0870afd07`).
+- tests: a part taken out of a consumed owner, read after a suspension (`0af321919`).
+- own: a call's counted result points into none of its arguments' cells (`06730417a`).
+- tests: the shared journal sample names a probe import, not a deleted primitive (`42d36807f`).
+- own: price #2613's count change on expr-eval (`9c3eb362f`).
+- std: format float_text_internal with hd fmt (`9cfbf3c76`).
+- Merge commit '9cfbf3c7602b1f7381cf6bbf2d1dcbe30cd9ce86' (`344fd7d37`).
+- Fix the M12/M20 batch on Linux and Windows CI (`0689a0822`).
+- Known failure: a granted Signals wait in a Node integration test (#2611) (`0f3f1c153`).
+- draft: move CI runner fixture assertions into an hd task (`568726ad9`).
+- tools: finalize the approved CI fixture harness migration (`d742f47da`).
+- process: fix the Windows build and price the batch's spawn sites (`8146929f9`).
+- tests: keep browser std asset checks with the website (`ba26936a1`).
+- Serve the signal source to the Node test worker (`c9c38a8a9`).
+- Merge origin/main into chat's browser std tests port (`cc17486c9`).
+- process: Windows lint for hd_command's merged reader; rebless 3 driver stages (`ccd47d071`).
+- Merge commit 'c9c38a8a968c4ca7568f31ca79defa92feb927f9' (`506139624`).
+- Merge commit 'cc17486c96fb4586b73c6fcd1dd09e5a2f95a8fc' (`e7547a23e`).
+- Merge commit 'ccd47d071d751a42c87c4ac8e0491539c841ecfa' (`2537de758`).
+
 ## v0.0.8 — Unreleased
 
 ### Breaking
