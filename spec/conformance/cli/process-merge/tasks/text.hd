@@ -1,0 +1,7 @@
+use std.console.{print, eprint}
+
+pub fn main() -> void $ Console:
+    print("out-1")
+    eprint("err-1")
+    print("out-2")
+    eprint("err-2")

@@ -73,15 +73,16 @@ enum Run {
 }
 
 /// A taken input pipe; `None` once closed. Shared with a pending write.
-struct Input(Arc<Mutex<Option<Writer>>>);
+pub(super) struct Input(pub(super) Arc<Mutex<Option<Writer>>>);
 
 /// A taken output pipe, shared with a pending read.
-struct Output(Arc<Mutex<Reader>>);
+pub(super) struct Output(pub(super) Arc<Mutex<Option<Reader>>>);
 
 /// A resolved request owns no child; cancellation can drop it freely.
 pub struct Prepared {
     // Keep the start allocation out of Done/Work, including Windows' wider paths.
-    request: Box<native::Request>,
+    found: Found,
+    routed: std::io::Result<super::routing::Prepared>,
     modes: [native::Mode; 3],
     path: std::io::Result<Option<std::path::PathBuf>>,
 }
@@ -124,47 +125,50 @@ pub(crate) fn start(
             message: "standard input cannot append to a path".into(),
         });
     }
+    if !matches!(found, Found::Ready(_)) && matches!(call.input, Some(OutputDestination::Stdout)) {
+        return refused(ProcessError::Other {
+            message: "Stdio.Stdout is valid only for stderr".into(),
+        });
+    }
     let modes = [
         native::mode(call.input.as_ref()),
         native::mode(call.stdout.as_ref()),
         native::mode(call.stderr.as_ref()),
     ];
-    let request = match found {
-        Found::Ready(encoded) => return Ret::ready(encoded),
-        Found::Instance(named) => {
-            let name = named.name.clone();
-            // cost: one thread and one instance per spawn, as `run!` pays,
-            // plus a pipe buffer of at most 64 KiB per piped stream.
-            return match test_child::spawn(named, modes, host.deadline()) {
-                Ok(spawned) => Ret::ready(insert(
-                    host,
-                    Child {
-                        name,
-                        id: 0,
-                        run: Some(Run::Instance(spawned.running)),
-                        stdin: spawned.stdin,
-                        stdout: spawned.stdout,
-                        stderr: spawned.stderr,
-                        taken_stdin: None,
-                    },
-                )),
-                Err(encoded) => Ret::ready(encoded),
-            };
-        }
-        Found::Process(request) => request,
+    if let Found::Ready(encoded) = found {
+        return Ret::ready(encoded);
+    }
+    let sources = match super::routing::Sources::claim(host, &call, true) {
+        Ok(sources) => sources,
+        Err(message) => return refused(ProcessError::Other { message }),
     };
-    let name = request.name.clone();
+    let name = match &found {
+        Found::Ready(_) => unreachable!("ruled out: returned the refusal above"),
+        Found::Instance(named) => named.name.clone(),
+        Found::Process(request) => request.name.clone(),
+    };
     pending(
         host.reactor.offload(async move {
-            let path = super::lookup::resolve(
-                request.program.clone(),
-                request.cwd.clone(),
-                request.env.clone(),
-                request.env_cleared,
-            )
-            .await;
+            let path = match &found {
+                Found::Process(request) => {
+                    super::lookup::resolve(
+                        request.program.clone(),
+                        request.cwd.clone(),
+                        request.env.clone(),
+                        request.env_cleared,
+                    )
+                    .await
+                }
+                _ => Ok(None),
+            };
+            let routed = if path.is_ok() {
+                sources.prepare().await
+            } else {
+                Ok(super::routing::Prepared::default())
+            };
             Done::ProcessPrepared(Prepared {
-                request,
+                found,
+                routed,
                 modes,
                 path,
             })
@@ -175,10 +179,50 @@ pub(crate) fn start(
 
 fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
     let Prepared {
-        mut request,
+        found,
+        routed,
         modes,
         path,
     } = prepared;
+    let routed = match routed {
+        Ok(routed) => routed,
+        Err(error) => {
+            return Ok(Ret::encoded(native::failed(ProcessError::Other {
+                message: error.to_string(),
+            })));
+        }
+    };
+    let mut request = match found {
+        Found::Ready(encoded) => return Ok(Ret::encoded(encoded)),
+        Found::Instance(mut named) => {
+            let name = named.name.clone();
+            named.route(routed);
+            let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
+            let started = {
+                let _context = runtime.enter();
+                test_child::spawn(named, modes, host.deadline())
+            };
+            return match started {
+                Ok(spawned) => Ok(Ret::encoded(insert(
+                    host,
+                    Child {
+                        name,
+                        id: 0,
+                        run: Some(Run::Instance(spawned.running)),
+                        stdin: spawned.stdin,
+                        stdout: spawned.stdout,
+                        stderr: spawned.stderr,
+                        taken_stdin: None,
+                    },
+                ))),
+                Err(encoded) => Ok(Ret::encoded(encoded)),
+            };
+        }
+        Found::Process(mut request) => {
+            request.routed = routed;
+            request
+        }
+    };
     request.program = match path.and_then(|path| {
         path.ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "program not found"))
     }) {
@@ -189,7 +233,7 @@ fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
     // cost: one process per call, started on the program thread at once.
     let started = {
         let _context = runtime.enter();
-        native::spawn(&request, modes)
+        native::spawn(&mut request, modes)
     };
     let Started {
         group,
@@ -208,7 +252,7 @@ fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
         id,
         run: Some(Run::Process(group)),
         stdin: stdin.map(|pipe| Box::new(pipe) as Writer),
-        stdout: stdout.map(|pipe| Box::new(pipe) as Reader),
+        stdout,
         stderr: stderr.map(|pipe| Box::new(pipe) as Reader),
         taken_stdin: None,
     };
@@ -243,6 +287,9 @@ pub(crate) fn call(
     }
     let number = u32::try_from(int_arg(params, 0)?).unwrap_or(0);
     match id {
+        Id::ProcessChildStdinHostHandle | Id::ProcessChildOutputHostHandle => {
+            Ok(Ret::encoded(encode(&Some(u64::from(number)))))
+        }
         Id::ProcessChildStdinWrite => {
             let encoded = bytes(caller, int_arg(params, 1)?)?;
             let chunk = Vec::<u8>::dec(&mut Dec::new(&encoded))?;
@@ -318,7 +365,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             let pipe = child
                 .stdout
                 .take()
-                .map(|p| Box::new(Output(Arc::new(Mutex::new(p)))));
+                .map(|p| Box::new(Output(Arc::new(Mutex::new(Some(p))))));
             Ok(Ret::value(
                 &issue(host, OUTPUT, pipe).map(|n| Handle(u64::from(n))),
             ))
@@ -327,7 +374,7 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             let pipe = child
                 .stderr
                 .take()
-                .map(|p| Box::new(Output(Arc::new(Mutex::new(p)))));
+                .map(|p| Box::new(Output(Arc::new(Mutex::new(Some(p))))));
             Ok(Ret::value(
                 &issue(host, OUTPUT, pipe).map(|n| Handle(u64::from(n))),
             ))
@@ -442,7 +489,11 @@ fn read(host: &mut Host, number: u32, max: usize) -> wasmtime::Result<Ret> {
     let pipe = Arc::clone(pipe);
     let work = async move {
         let mut bytes = vec![0; max.min(CHUNK)];
-        let read = pipe.lock().await.read(&mut bytes).await.map(|n| {
+        let mut guard = pipe.lock().await;
+        let Some(pipe) = guard.as_mut() else {
+            return Done::Fs(closed());
+        };
+        let read = pipe.read(&mut bytes).await.map(|n| {
             bytes.truncate(n);
             bytes
         });
@@ -459,7 +510,7 @@ fn read(host: &mut Host, number: u32, max: usize) -> wasmtime::Result<Ret> {
     )
 }
 
-fn owner(kind: &'static str, number: u32) -> Owner {
+pub(super) fn owner(kind: &'static str, number: u32) -> Owner {
     (kind, i64::from(number))
 }
 

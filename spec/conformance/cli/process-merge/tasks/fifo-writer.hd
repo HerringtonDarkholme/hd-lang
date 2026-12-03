@@ -1,0 +1,9 @@
+use std.cli.{Args, args}
+use std.fs.{FsWrite, OpenOptions}
+use std.io.Write
+use std.path.Path
+
+pub fn main!() -> void $ Args + FsWrite:
+    path := Path(args()[0])
+    using! file = OpenOptions::new().write(true).open!(path).expect("open FIFO writer")
+    file.write!("fifo data".repeat(32768).to_utf8()).expect("write FIFO")

@@ -1,0 +1,7 @@
+run: hd test --format json --time-limit 5s
+exit: 0
+stdout-json: [{"kind":"summary","passed":15,"failed":0,"status":0}]
+
+run: hd run --time-limit 20s
+exit: 0
+stdout: external merged streams passed

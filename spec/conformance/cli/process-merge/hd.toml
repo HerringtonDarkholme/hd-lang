@@ -1,0 +1,12 @@
+[package]
+name = "process-merge"
+
+[capabilities]
+Console = true
+ConsoleInput = true
+Process = true
+FsRead = true
+FsWrite = true
+Sys = true
+Clock = true
+Args = true

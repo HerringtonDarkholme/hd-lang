@@ -280,6 +280,7 @@ pub fn set_modified(self, time: Timestamp) -> FileTimes
 
 ```hd
 pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+    fn host_handle(&self) -> u64?
     fn set_len!(&mut self, length: u64) -> Result[void, IoError]
     fn sync_all!(&mut self) -> Result[void, IoError]
     fn sync_data!(&mut self) -> Result[void, IoError]
@@ -290,6 +291,16 @@ pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
 
 A closable file with selected read/write access; aliases share its cursor and close state.
 See [std-fs.open.seek-access-handle](spec/std/fs.md#r-std-fs.open.seek-access-handle).
+
+<a id="File.host_handle"></a>
+### `File.host_handle`
+
+```hd
+fn host_handle(&self) -> u64?
+```
+
+An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+See [std-fs.file.host-handle](spec/std/fs.md#r-std-fs.file.host-handle).
 
 <a id="File.set_len"></a>
 ### `File.set_len`

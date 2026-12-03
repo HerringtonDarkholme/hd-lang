@@ -42,7 +42,9 @@ fn destination(value: &Value) -> io::Result<Option<hd_run::stdio::Destination>> 
     }))
 }
 
-fn command(request: &Value) -> io::Result<Command> {
+type Reader = Box<dyn AsyncRead + Unpin + Send>;
+
+fn command(request: &Value) -> io::Result<(Command, Option<Reader>)> {
     let mut command = Command::new(
         request["program"]
             .as_str()
@@ -70,13 +72,38 @@ fn command(request: &Value) -> io::Result<Command> {
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
     }
-    if let Some(output) = destination(&request["stdout"])? {
-        command.stdout(output.process()?);
+    let stdout = destination(&request["stdout"])?;
+    let merged_reader = if request["stderr"]["tag"].as_str() == Some("Stdout") {
+        let merged = hd_run::stdio::merged_output(
+            stdout.as_ref(),
+            !request["inherit"].as_bool().unwrap_or(false),
+        )?;
+        command.stdout(merged.stdout).stderr(merged.stderr);
+        merged.reader.map(merged_reader).transpose()?
+    } else {
+        if let Some(output) = stdout {
+            command.stdout(output.process()?);
+        }
+        if let Some(output) = destination(&request["stderr"])? {
+            command.stderr(output.process()?);
+        }
+        None
+    };
+    Ok((command, merged_reader))
+}
+
+// Match the native host: synchronous Windows pipe HANDLEs use Tokio's
+// file adapter; Unix pipe descriptors use its nonblocking child adapter.
+fn merged_reader(reader: std::fs::File) -> io::Result<Reader> {
+    #[cfg(windows)]
+    {
+        Ok(Box::new(tokio::fs::File::from_std(reader)))
     }
-    if let Some(output) = destination(&request["stderr"])? {
-        command.stderr(output.process()?);
+    #[cfg(not(windows))]
+    {
+        let reader = std::process::ChildStdout::from(std::os::fd::OwnedFd::from(reader));
+        Ok(Box::new(tokio::process::ChildStdout::from_std(reader)?))
     }
-    Ok(command)
 }
 
 async fn feed(stdin: Option<ChildStdin>, input: &[u8]) -> io::Result<()> {
@@ -123,12 +150,14 @@ async fn complete(
     child: &mut dyn ChildWrapper,
     input: &[u8],
     capture_bytes: bool,
+    merged_reader: Option<Reader>,
 ) -> io::Result<Value> {
     let (stdin, stdout, stderr) = (
         child.stdin().take(),
         child.stdout().take(),
         child.stderr().take(),
     );
+    let stdout = merged_reader.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
     let ((), stdout, stderr) = tokio::try_join!(feed(stdin, input), drain(stdout), drain(stderr))?;
     // Normal completion waits only for the direct child, as the native
     // host does. Detached descendants with closed pipes keep running.
@@ -174,13 +203,16 @@ async fn execute(
         )
     };
     let capture_bytes = request["capture_bytes"].as_bool().unwrap_or(false);
-    let mut wrapped = CommandWrap::from(command(request)?);
+    let (command, merged_reader) = command(request)?;
+    let mut wrapped = CommandWrap::from(command);
     #[cfg(windows)]
     wrapped.wrap(JobObject);
     #[cfg(unix)]
     wrapped.wrap(ProcessGroup::leader());
     // cost: one owned child per request; argument/environment setup is linear in their bytes.
     let mut child = wrapped.spawn()?;
+    // Release retained merged-pipe writers before draining the reader to EOF.
+    drop(wrapped);
     #[cfg(unix)]
     let _foreground = match child
         .id()
@@ -197,7 +229,7 @@ async fn execute(
     let result = tokio::select! {
         biased;
         _ = &mut cancel => None,
-        result = complete(child.as_mut(), &input, capture_bytes) => Some(result),
+        result = complete(child.as_mut(), &input, capture_bytes, merged_reader) => Some(result),
     };
     match result {
         Some(Ok(value)) => Ok(Some(value)),

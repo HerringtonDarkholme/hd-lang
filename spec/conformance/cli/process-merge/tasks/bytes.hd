@@ -1,0 +1,5 @@
+use std.io.{stdout, stderr, Write}
+
+pub fn main!() -> void $ Console:
+    stdout().write!([226u8]).expect("stdout byte")
+    stderr().write!([130u8, 172u8]).expect("stderr bytes")

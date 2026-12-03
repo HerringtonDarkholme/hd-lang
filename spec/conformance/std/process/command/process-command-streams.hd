@@ -1,5 +1,5 @@
 # test: Command stream destinations are values, replace in place, and survive scripted recording
-# Spec std/process: std-process.stdio.decl, std-process.command.stdio-fields, std-process.command.stdout-ref,
+# Spec std/process: std-process.stdio.output-destinations, std-process.command.stdio-fields, std-process.command.stdout-ref,
 # std-process.command.stderr-ref, std-process.command.eq-stdio, std-process.scripted.stdio-recording,
 # std-process.error.display.output-not-granted.
 # expect: test

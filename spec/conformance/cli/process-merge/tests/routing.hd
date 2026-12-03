@@ -1,0 +1,154 @@
+use std.fs.{FsRead, FsWrite, OpenOptions, open, read_text, rename, temp_dir, write_text}
+use std.io.{IoError, Read}
+use std.ops.AsyncDisposable
+use std.process.{
+    Child,
+    Command,
+    Process,
+    ProcessError,
+    ProcessOutput,
+    ScriptedChild,
+    ScriptedProcess,
+    Stdio,
+}
+use std.testing.{assert, assert_equal}
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+it("an open file keeps its cursor when moved to child input"):
+    using! directory = temp_dir!("route-input-").expect("directory")
+    path := directory.path.join("input")
+    write_text!(path, "prefixpayload").expect("write")
+    using! file = open!(path).expect("open")
+    assert_equal(file.read!(6).expect("prefix"), "prefix".to_utf8())
+    rename!(path, directory.path.join("renamed")).expect("rename open file")
+    source := Stdio::from(&*file).expect("source")
+    assert_equal(
+        Command::new("text")
+            .input(source)
+            .stdout(.Null)
+            .stderr(.Null)
+            .run!()
+            .expect("ignored input")
+            .status,
+        0,
+    )
+    child := started!(Command::new("echo").input(source).stdout(.Piped))
+    output := child.wait!().expect("wait")
+    assert_equal((output.stdout, output.status), ("payload", 0))
+    assert_equal(file.read!(1), .Err(IoError.Closed))
+
+it("an open read-write file keeps its cursor for child output"):
+    using! directory = temp_dir!("route-output-").expect("directory")
+    path := directory.path.join("output")
+    write_text!(path, "prefix").expect("write")
+    using! file = OpenOptions::new().read(true).write(true).open!(path).expect("open")
+    assert_equal(file.read!(6).expect("prefix"), "prefix".to_utf8())
+    source := Stdio::from(&*file).expect("source")
+    output := Command::new("text").stdout(source).stderr(.Stdout).run!().expect("run")
+    assert_equal((output.stdout, output.stderr), ("", ""))
+    assert_equal(read_text!(path).expect("read"), "prefixout-1err-1out-2err-2")
+    assert_equal(file.read!(1), .Err(IoError.Closed))
+    match Command::new("text").stdout(source).spawn!():
+        .Err(error) =>
+            assert_equal(error, ProcessError.Other("stdio source is closed or already moved"))
+        .Ok(_) => panic("moved source spawned twice")
+
+it("a closed source is rejected before spawning"):
+    using! directory = temp_dir!("route-closed-").expect("directory")
+    path := directory.path.join("input")
+    write_text!(path, "payload").expect("write")
+    using! file = open!(path).expect("open")
+    source := Stdio::from(&*file).expect("source")
+    file.dispose!()
+    match Command::new("echo").input(source).spawn!():
+        .Err(error) =>
+            assert_equal(error, ProcessError.Other("stdio source is closed or already moved"))
+        .Ok(_) => panic("closed source spawned")
+
+it("a taken output pipe streams into another child with bounded backpressure"):
+    let mut producer = started!(Command::new("large").stdout(.Piped).stderr(.Stdout))
+    pipe := producer.take_stdout().expect("producer stdout")
+    source := Stdio::from_output(&*pipe).expect("source")
+    consumer := started!(Command::new("echo").input(source).stdout(.Piped))
+    output := consumer.wait!().expect("consumer")
+    expected := ("o".repeat(1024) + "e".repeat(1024)).repeat(128)
+    assert_equal(output.stdout, expected)
+    assert_equal(output.status, 0)
+    assert_equal(pipe.read!(1), .Err(IoError.Closed))
+    assert_equal(producer.wait!().expect("producer").status, 0)
+
+it("a taken input pipe becomes another child's output destination"):
+    let mut consumer = started!(Command::new("echo").input(.Piped).stdout(.Piped))
+    pipe := consumer.take_stdin().expect("consumer stdin")
+    source := Stdio::from_stdin(&*pipe).expect("source")
+    producer := started!(Command::new("large").stdout(source).stderr(.Stdout))
+    output_pipe := consumer.take_stdout().expect("consumer stdout")
+    bytes := output_pipe.read_to_end!().expect("routed output")
+    expected := ("o".repeat(1024) + "e".repeat(1024)).repeat(128)
+    assert_equal(string::from_utf8(bytes).expect("UTF-8"), expected)
+    assert_equal(producer.wait!().expect("producer").status, 0)
+    assert_equal(consumer.wait!().expect("consumer").status, 0)
+
+it("status routes both outputs to one open file through the native launcher"):
+    using! directory = temp_dir!("route-status-").expect("directory")
+    path := directory.path.join("output")
+    using! file = OpenOptions::new().write(true).create(true).open!(path).expect("open")
+    source := Stdio::from(&*file).expect("source")
+    status := Command::new("text").stdout(source).stderr(source).status!().expect("status")
+    assert_equal(status, 0)
+    assert_equal(read_text!(path).expect("output"), "out-1err-1out-2err-2")
+
+it("routing preserves a pipe prefix already buffered by the host"):
+    let mut producer = started!(Command::new("text").stdout(.Piped).stderr(.Stdout))
+    pipe := producer.take_stdout().expect("stdout")
+    assert_equal(pipe.read!(3).expect("prefix"), "out".to_utf8())
+    source := Stdio::from_output(&*pipe).expect("source")
+    consumer := started!(Command::new("echo").input(source).stdout(.Piped))
+    assert_equal(consumer.wait!().expect("consumer").stdout, "-1err-1out-2err-2")
+    assert_equal(producer.wait!().expect("producer").status, 0)
+
+it("a taken output resource remains routable after its producer was waited"):
+    let mut producer = started!(Command::new("text").stdout(.Piped).stderr(.Stdout))
+    pipe := producer.take_stdout().expect("stdout")
+    source := Stdio::from_output(&*pipe).expect("source")
+    assert_equal(producer.wait!().expect("producer").status, 0)
+    consumer := started!(Command::new("echo").input(source).stdout(.Piped))
+    assert_equal(consumer.wait!().expect("consumer").stdout, "out-1err-1out-2err-2")
+
+it("scripted process records host sources without transferring their resources"):
+    using! directory = temp_dir!("route-script-").expect("directory")
+    path := directory.path.join("input")
+    write_text!(path, "data").expect("write")
+    using! file = open!(path).expect("open")
+    source := Stdio::from(&*file).expect("source")
+    processes := ScriptedProcess::new()
+    processes.reply("tool", .Ok(ProcessOutput { stdout: "queued" }))
+    processes.reply_spawn("tool", ScriptedChild {})
+    $.with(Process=processes):
+        assert_equal(
+            Command::new("tool")
+                .input(source)
+                .stdout(source)
+                .stderr(source)
+                .run!()
+                .expect("run")
+                .stdout,
+            "queued",
+        )
+        child := started!(Command::new("tool").input(source).stdout(source).stderr(source))
+        assert_equal(child.wait!().expect("wait").status, 0)
+    recorded := processes.received()[0]
+    assert_equal(
+        (recorded.input, recorded.stdout, recorded.stderr),
+        (.Some(source), .Some(source), .Some(source)),
+    )
+    spawned := processes.spawned()[0].command
+    assert_equal(
+        (spawned.input, spawned.stdout, spawned.stderr),
+        (.Some(source), .Some(source), .Some(source)),
+    )
+    assert_equal(file.read!(4).expect("fake did not transfer"), "data".to_utf8())

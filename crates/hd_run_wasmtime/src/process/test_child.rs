@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::task::Poll;
 use std::time::Instant;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Notify, oneshot};
 
 use super::native::{
@@ -43,6 +43,7 @@ pub enum Start {
     /// The child runs on its own thread.
     Run(ChildRun),
     /// A named child whose selected engine runs in a separate process.
+    #[cfg(feature = "testing")]
     Process(Box<Request>),
 }
 
@@ -66,9 +67,12 @@ pub(crate) struct Named {
     pub(crate) name: String,
     args: Vec<String>,
     input: Vec<u8>,
+    input_file: Option<std::fs::File>,
+    relays: super::streams::Relays,
     cwd: PathBuf,
     /// The effective child edits and inheritance flag, folded with the parent.
     env: super::environment::Environment,
+    merge_stderr: bool,
     stdout: Option<Destination>,
     stderr: Option<Destination>,
 }
@@ -97,6 +101,7 @@ pub(crate) struct Running {
     pipes: Arc<Pipes>,
     result: oneshot::Receiver<Ended>,
     completed: Option<Ended>,
+    relays: super::streams::Relays,
 }
 
 /// A `run!` child instance: its thread, and the output it captures.
@@ -174,6 +179,7 @@ pub(crate) fn find(
         Ok(streams) => streams,
         Err(error) => return Ok(Found::Ready(failed(error))),
     };
+    let merge_stderr = matches!(call.stderr, Some(crate::abi::Stdio::Stdout));
     let env = env_overlay.child(&call.env, call.env_cleared);
     let input = call.stdin_bytes.unwrap_or_else(|| call.stdin.into_bytes());
     let (name, args) = (call.program, call.args);
@@ -191,8 +197,11 @@ pub(crate) fn find(
             name,
             args,
             input,
+            input_file: None,
+            relays: super::streams::Relays::default(),
             cwd,
             env,
+            merge_stderr,
             stdout,
             stderr,
         })),
@@ -203,6 +212,9 @@ pub(crate) fn find(
             let mut arguments = prefix.clone();
             arguments.extend(args);
             Found::Process(Box::new(Request {
+                sources: None,
+                routed: super::routing::Prepared::default(),
+                merge_stderr,
                 stdout,
                 stderr,
                 inherit: false,
@@ -220,6 +232,7 @@ pub(crate) fn find(
 
 /// `run.start` of a test case's child: an accepted child instance starts
 /// on its thread, its unset output captured, or inherited when `inherit`.
+#[cfg(feature = "testing")]
 pub fn start(
     bytes: &[u8],
     grants: &Grants,
@@ -228,14 +241,23 @@ pub fn start(
     deadline: Option<Instant>,
     inherit: bool,
 ) -> wasmtime::Result<Start> {
-    let mut named = match find(bytes, grants, environment, env_overlay)? {
+    let named = match find(bytes, grants, environment, env_overlay)? {
         Found::Ready(encoded) => return Ok(Start::Ready(encoded)),
         Found::Process(request) => return Ok(Start::Process(request)),
         Found::Instance(named) => named,
     };
+    Ok(start_named(named, deadline, inherit))
+}
+
+pub(crate) fn start_named(
+    mut named: Box<Named>,
+    deadline: Option<Instant>,
+    inherit: bool,
+) -> Start {
+    let pipes = Arc::new(Pipes::default());
     let (out, err) = (Shared::default(), Shared::default());
     let stream = |to: &Option<Destination>, error: bool, captured: &Shared| match to {
-        Some(to) => to.writer(error),
+        Some(to) => stream_writer(to, error, &pipes),
         None if inherit => Destination::Inherit.writer(error),
         None => Ok(Box::new(captured.clone()) as Box<dyn Write + Send>),
     };
@@ -243,23 +265,39 @@ pub fn start(
         stream(&named.stdout, false, &out),
         stream(&named.stderr, true, &err),
     ) {
-        (Ok(out), Ok(err)) => HostIo {
-            out,
-            err,
-            input: Some(if inherit {
-                Box::new(BufReader::new(io::stdin()))
+        (Ok(out), Ok(err)) => {
+            let (out, err) = if named.merge_stderr {
+                shared_output(out)
             } else {
-                Box::new(Cursor::new(std::mem::take(&mut named.input)))
-            }),
-        },
+                (out, err)
+            };
+            HostIo {
+                out,
+                err,
+                input: Some(if let Some(file) = named.input_file.take() {
+                    match file_input(file, &pipes) {
+                        Ok(input) => input,
+                        Err(error) => {
+                            return Start::Ready(failed(ProcessError::Other {
+                                message: error.to_string(),
+                            }));
+                        }
+                    }
+                } else if inherit {
+                    Box::new(BufReader::new(io::stdin()))
+                } else {
+                    Box::new(Cursor::new(std::mem::take(&mut named.input)))
+                }),
+            }
+        }
         (Err(error), _) | (_, Err(error)) => {
-            return Ok(Start::Ready(failed(ProcessError::Other {
+            return Start::Ready(failed(ProcessError::Other {
                 message: error.to_string(),
-            })));
+            }));
         }
     };
     let name = named.name.clone();
-    Ok(match launch(named, io, deadline, Arc::default()) {
+    match launch(named, io, deadline, pipes) {
         Ok(running) => Start::Run(ChildRun {
             running,
             name,
@@ -267,7 +305,7 @@ pub fn start(
             err,
         }),
         Err(encoded) => Start::Ready(encoded),
-    })
+    }
 }
 
 /// `spawn!` of a named child instance (`std-process.spawn`): each stream
@@ -276,24 +314,32 @@ pub fn start(
 /// instance per spawn, as `run!` makes, and one pipe buffer per piped
 /// stream; each blocked pipe read or write waits without polling.
 pub(crate) fn spawn(
-    named: Box<Named>,
+    mut named: Box<Named>,
     modes: [Mode; 3],
     deadline: Option<Instant>,
 ) -> Result<Spawned, Enc> {
     let pipes = Arc::new(Pipes::default());
     let (mut stdin, mut stdout, mut stderr) = (None, None, None);
-    let input: Option<Box<dyn io::BufRead + Send>> = match modes[0] {
-        Mode::Inherit => Some(Box::new(BufReader::new(io::stdin()))),
-        Mode::Null => None,
-        Mode::Piped => {
-            let (read, write) = tokio::io::duplex(PIPE);
-            stdin = Some(Box::new(write) as Writer);
-            Some(Box::new(BufReader::new(End(read, Arc::clone(&pipes)))))
+    let input: Option<Box<dyn io::BufRead + Send>> = if let Some(file) = named.input_file.take() {
+        Some(
+            file_input(file, &pipes)
+                .map_err(|error| native::finish_error(named.name.clone(), error))?,
+        )
+    } else {
+        match modes[0] {
+            Mode::Inherit => Some(Box::new(BufReader::new(io::stdin()))),
+            Mode::Null => None,
+            Mode::Piped => {
+                let (read, write) = tokio::io::duplex(PIPE);
+                stdin = Some(Box::new(write) as Writer);
+                Some(Box::new(BufReader::new(End(read, Arc::clone(&pipes)))))
+            }
         }
     };
     let output = |to: &Option<Destination>, mode, error, end: &mut Option<Reader>| {
         if to.is_some() || mode != Mode::Piped {
-            let writer = to.as_ref().unwrap_or(&Destination::Inherit).writer(error)?;
+            let writer =
+                stream_writer(to.as_ref().unwrap_or(&Destination::Inherit), error, &pipes)?;
             return Ok(Box::new(Gated(writer, Arc::clone(&pipes))) as Box<dyn Write + Send>);
         }
         let (read, write) = tokio::io::duplex(PIPE);
@@ -302,7 +348,14 @@ pub(crate) fn spawn(
     };
     let refused = |error| native::finish_error(named.name.clone(), error);
     let out = output(&named.stdout, modes[1], false, &mut stdout).map_err(refused)?;
-    let err = output(&named.stderr, modes[2], true, &mut stderr).map_err(refused)?;
+    let (out, err) = if named.merge_stderr {
+        shared_output(out)
+    } else {
+        (
+            out,
+            output(&named.stderr, modes[2], true, &mut stderr).map_err(refused)?,
+        )
+    };
     Ok(Spawned {
         running: launch(named, HostIo { out, err, input }, deadline, pipes)?,
         stdin,
@@ -358,12 +411,17 @@ impl Running {
     }
 
     async fn completion(&mut self) -> Ended {
-        if let Some(ended) = self.completed.take() {
-            return ended;
-        }
-        match (&mut self.result).await {
-            Ok(ended) => ended,
-            Err(_) => Some(Err("the test child thread panicked".into())),
+        let ended = if let Some(ended) = self.completed.take() {
+            ended
+        } else {
+            match (&mut self.result).await {
+                Ok(ended) => ended,
+                Err(_) => Some(Err("the test child thread panicked".into())),
+            }
+        };
+        match self.relays.finish().await {
+            Ok(()) => ended,
+            Err(error) => Some(Err(format!("stdio routing: {error}"))),
         }
     }
 
@@ -458,14 +516,14 @@ impl Pipes {
 /// direction is used, and the other allocates nothing.
 struct End<T>(T, Arc<Pipes>);
 
-impl Read for End<DuplexStream> {
+impl<T: tokio::io::AsyncRead + Unpin> Read for End<T> {
     /// Closed pipes read as the end of input.
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         self.1.block_on(self.0.read(bytes)).unwrap_or(Ok(0))
     }
 }
 
-impl Write for End<DuplexStream> {
+impl<T: tokio::io::AsyncWrite + Unpin> Write for End<T> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.1
             .block_on(self.0.write(bytes))
@@ -480,6 +538,31 @@ impl Write for End<DuplexStream> {
 /// A spawned instance's stream to a destination: after its kill nothing
 /// more reaches it, as nothing does from a killed process (its host's
 /// `stopped` among it).
+// Both descriptors write through the same sink before any capture/decoding.
+// cost: one shared allocation per merged child and one lock per existing write.
+#[derive(Clone)]
+struct SharedOutput(Arc<std::sync::Mutex<Box<dyn Write + Send>>>);
+
+impl Write for SharedOutput {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .flush()
+    }
+}
+
+fn shared_output(writer: Box<dyn Write + Send>) -> (Box<dyn Write + Send>, Box<dyn Write + Send>) {
+    let shared = SharedOutput(Arc::new(std::sync::Mutex::new(writer)));
+    (Box::new(shared.clone()), Box::new(shared))
+}
+
 struct Gated(Box<dyn Write + Send>, Arc<Pipes>);
 
 impl Write for Gated {
@@ -498,11 +581,12 @@ impl Write for Gated {
 /// Starts `named` on its own thread with the streams of `io`, whose
 /// pipes `pipes` ends once its host has dropped.
 fn launch(
-    named: Box<Named>,
+    mut named: Box<Named>,
     io: HostIo,
     deadline: Option<Instant>,
     pipes: Arc<Pipes>,
 ) -> Result<Running, Enc> {
+    let relays = std::mem::take(&mut named.relays);
     let stop = crate::HostInterrupt::new();
     let cancel = stop.clone();
     let cancelled_pipes = Arc::clone(&pipes);
@@ -550,6 +634,7 @@ fn launch(
             pipes,
             result,
             completed: None,
+            relays,
         })
         .map_err(|error| not_run(&error.to_string()))
 }
@@ -645,4 +730,45 @@ fn run(
         Ok(Outcome::Panic(_)) => Ok((3, None)),
         Ok(Outcome::Internal(message)) | Err(message) => Err(message),
     })
+}
+
+impl Named {
+    pub(crate) fn route(&mut self, mut prepared: super::routing::Prepared) {
+        self.input_file = prepared.slots[0].take();
+        if let Some(file) = prepared.slots[1].take() {
+            self.stdout = Some(Destination::File(Arc::new(file)));
+        }
+        if let Some(file) = prepared.slots[2].take() {
+            self.stderr = Some(Destination::File(Arc::new(file)));
+        }
+        self.relays = std::mem::take(&mut prepared.relays);
+    }
+}
+
+// Pipes retain cancellation-aware IO inside embedded children. Regular files
+// retain the ordinary direct path; no relay or extra per-byte copy is added.
+fn file_input(file: std::fs::File, pipes: &Arc<Pipes>) -> io::Result<Box<dyn io::BufRead + Send>> {
+    if file.metadata()?.is_file() {
+        return Ok(Box::new(BufReader::new(file)));
+    }
+    Ok(Box::new(BufReader::new(End(
+        super::streams::async_reader(file)?,
+        Arc::clone(pipes),
+    ))))
+}
+
+fn stream_writer(
+    to: &Destination,
+    error: bool,
+    pipes: &Arc<Pipes>,
+) -> io::Result<Box<dyn Write + Send>> {
+    if let Destination::File(file) = to
+        && !file.metadata()?.is_file()
+    {
+        return Ok(Box::new(End(
+            super::streams::async_writer(file.try_clone()?)?,
+            Arc::clone(pipes),
+        )));
+    }
+    to.writer(error)
 }

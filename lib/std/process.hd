@@ -7,6 +7,8 @@
 # provider. `hd test` binds a host `Process` for an integration test, whose
 # programs are the package's executables
 # (spec/cli/command-line.md#r-cli.test.process).
+use std.encoding.Serialize
+use std.fs.File
 use std.format.DebugWriter
 use std.error.Error
 use std.io.{Cursor, IoError, Read, Write}
@@ -103,14 +105,45 @@ pub enum ProcessError:
     @error("output path not granted: ${path}")
     OutputNotGranted(path: string)
 
-## A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
-## See [std-process.stdio.decl](../../spec/std/process.md#r-std-process.stdio.decl).
+## A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
+## See [std-process.stdio.output-destinations](../../spec/std/process.md#r-std-process.stdio.output-destinations).
 @derive(Debug, Eq)
 pub enum Stdio:
     Inherit
     Null
     Append(path: Path)
     Piped
+    Stdout
+    Handle(source: StdioSource)
+
+## An opaque routed host resource, constructed through Stdio.
+## See [std-process.stdio.source](../../spec/std/process.md#r-std-process.stdio.source).
+@derive(Debug, Eq, Serialize)
+pub struct StdioSource:
+    # The namespace distinguishes file ids from child-pipe ids on each host.
+    kind: u32
+    id: u64
+
+impl Stdio:
+    ## Routes an open host file; ordinary providers have no transferable host handle.
+    ## See [std-process.stdio.from](../../spec/std/process.md#r-std-process.stdio.from).
+    pub fn from(source: &dyn File) -> Result[Stdio, IoError]:
+        routed_source(source.host_handle(), 0u32)
+
+    ## Routes a child input pipe as the new child's output destination.
+    ## See [std-process.stdio.from-stdin](../../spec/std/process.md#r-std-process.stdio.from-stdin).
+    pub fn from_stdin(source: &dyn ChildStdin) -> Result[Stdio, IoError]:
+        routed_source(source.host_handle(), 1u32)
+
+    ## Routes a child output pipe as the new child's input source.
+    ## See [std-process.stdio.from-output](../../spec/std/process.md#r-std-process.stdio.from-output).
+    pub fn from_output(source: &dyn ChildOutput) -> Result[Stdio, IoError]:
+        routed_source(source.host_handle(), 2u32)
+
+fn routed_source(id: u64?, kind: u32) -> Result[Stdio, IoError]:
+    match id:
+        .Some(id) => .Ok(.Handle(StdioSource { kind, id }))
+        .None => .Err(.Other("stdio source has no host handle"))
 
 ## A program to start with its arguments, environment, working directory, and standard input. `run!` starts it.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
@@ -192,11 +225,20 @@ pub trait ChildProcess:
 ## A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 ## See [std-process.pipe.stdin](../../spec/std/process.md#r-std-process.pipe.stdin).
 pub trait ChildStdin < Write:
+    ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+    ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
+    fn host_handle(&self) -> u64?:
+        .None
+
     fn close(&mut self) -> void
 
 ## A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
 ## See [std-process.pipe.output](../../spec/std/process.md#r-std-process.pipe.output).
-pub trait ChildOutput < Read
+pub trait ChildOutput < Read:
+    ## An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+    ## See [std-process.pipe.host-handle](../../spec/std/process.md#r-std-process.pipe.host-handle).
+    fn host_handle(&self) -> u64?:
+        .None
 
 # Owned, not `Copy` (owner decision 1): moving a `Child` hands the process
 # on, and its drop kills the child's process group at once, without
@@ -523,7 +565,11 @@ impl ChildProcess for FakeChild:
         if self.record.ended == ChildEnd.Running:
             self.record.ended = ChildEnd.Waited
         command := self.record.command
-        stdout := if self.stdout_taken || !piped(command.stdout): "" else: self.script.stdout
+        combined := if command.stderr == .Some(Stdio.Stdout):
+            self.script.stdout + self.script.stderr
+        else:
+            self.script.stdout
+        stdout := if self.stdout_taken || !piped(command.stdout): "" else: combined
         stderr := if self.stderr_taken || !piped(command.stderr): "" else: self.script.stderr
         match self.signal:
             .Some(signal) =>
@@ -556,7 +602,11 @@ impl ChildProcess for FakeChild:
         if self.stdout_taken || !piped(self.record.command.stdout):
             return .None
         self.stdout_taken = true
-        .Some(box(FakeOutput { bytes: Cursor::new(self.script.stdout.to_utf8()) }))
+        text := if self.record.command.stderr == .Some(Stdio.Stdout):
+            self.script.stdout + self.script.stderr
+        else:
+            self.script.stdout
+        .Some(box(FakeOutput { bytes: Cursor::new(text.to_utf8()) }))
 
     fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?:
         if self.stderr_taken || !piped(self.record.command.stderr):
@@ -683,6 +733,9 @@ impl Process for ScriptedProcess:
                     .Ok(output) =>
                         let mut named = output
                         named.program = program
+                        if command.stderr == .Some(Stdio.Stdout):
+                            named.stdout = named.stdout + named.stderr
+                            named.stderr = ""
                         .Ok(named)
                     .Err(error) => .Err(error)
             .None => .Err(.NotFound(program))

@@ -1,0 +1,23 @@
+# test: a taken output pipe keeps EOF after its child is waited
+# Spec std/process Child Processes: std-process.pipe.output, std-process.child.wait.
+use std.host.{Sys, current_exe}
+use std.io.BufReader
+use std.process.{Child, Command, Process}
+use std.testing.{assert, assert_equal}
+
+fn started!() -> Child $ Process + Sys:
+    executable := current_exe().expect("current executable")
+    match Command::new(string(executable)).arg("--help").stdout(.Piped).stderr(.Null).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+pub fn main!() -> void $ Process + Sys:
+    let mut child = started!()
+    pipe := child.take_stdout().expect("stdout")
+    let mut reader = BufReader::new(pipe)
+    assert(reader.read_line!().expect("first line").is_some())
+    while reader.read_line!().expect("drain to EOF").is_some():
+        pass
+    child.kill()
+    _ := child.wait!().expect("wait")
+    assert_equal(reader.read_line!(), .Ok(.None))

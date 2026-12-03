@@ -149,13 +149,42 @@ function optionGrants(path: string, options: Dynamic): [string, string][] {
 }
 
 // `hd:FsRead` and `hd:FsWrite`: the file providers (std.fs).
-export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): DynamicRecord {
+export function fsProviders({
+  grant,
+  flush,
+  fsClient,
+  st,
+  env,
+  stdioSources,
+}: DynamicRecord): DynamicRecord {
   // An open file's handle is a number never issued twice, not its
   // descriptor, so an alias of a disposed file is `Closed` even once the
   // OS reuses the descriptor (std-fs.open.dispose-access). A regular file's
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
   const files = new Map<number, OpenFile>();
+  let nativeSeek: ((fd: number, offset: bigint) => number) | undefined;
+  stdioSources?.register(0, {
+    has: (id: number) => files.has(id),
+    take: (id: number) => {
+      const file = files.get(id)!;
+      if ("special" in file) {
+        files.delete(id);
+        return { tag: "SpecialFile", file: file.special };
+      }
+      if (file.kind === "File") {
+        nativeSeek ??= process.getBuiltinModule("node:module").createRequire(import.meta.url)(
+          env.consoleAddonPath ?? "./console-size.node",
+        ).seek_file;
+        const error = nativeSeek!(file.fd, file.at);
+        if (error !== 0) {
+          throw new Error(`cannot position routed file: ${error}`);
+        }
+      }
+      files.delete(id);
+      return { tag: "Descriptor", fd: file.fd };
+    },
+  });
 
   let nextFile = 1;
   const issue = (
@@ -356,6 +385,7 @@ function fileMethods(
   };
 
   return {
+    "File.host_handle": (file: number) => BigInt(file),
     "File.read": (file: number, max: number) => {
       flush();
       const open = files.get(file);

@@ -13,18 +13,12 @@ mod windows;
 
 /// A request for `name` with `argv` and `input`.
 fn request(name: &str, argv: &[String], input: &[u8]) -> Request {
-    Request {
-        stdout: None,
-        stderr: None,
-        inherit: false,
-        program: name.into(),
-        name: name.into(),
-        argv: argv.to_vec(),
-        input: input.to_vec(),
-        env: Vec::new(),
-        env_cleared: false,
-        cwd: None,
-    }
+    let mut request = Request::default();
+    request.program = name.into();
+    request.name = name.into();
+    request.argv = argv.to_vec();
+    request.input = input.to_vec();
+    request
 }
 
 /// The encoded arguments of `Process.run` for `name` and `argv`, with no

@@ -1,0 +1,8 @@
+use std.console.{print, eprint}
+
+pub fn main() -> void $ Console:
+    out := "o".repeat(1024)
+    err := "e".repeat(1024)
+    for _ in 0..128:
+        print(out)
+        eprint(err)

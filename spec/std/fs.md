@@ -839,3 +839,9 @@ impl FileTimes:
 
 > **Why.** The guard reuses `TempDir` storage and existing open-file
 > ownership. It adds no temporary-file host primitive or persistence API.
+
+## File Resource Identity
+
+1. r[std-fs.file.host-handle] `File` provides `host_handle(&self) -> u64?`, defaulting to `.None`; generated host wrappers return an opaque resource id, not an OS descriptor.
+
+See also: [Existing Standard Streams](process.md#existing-standard-streams).

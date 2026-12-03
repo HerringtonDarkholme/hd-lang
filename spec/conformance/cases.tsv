@@ -7908,6 +7908,9 @@ std/time/calendar-arithmetic/add-and-until.hd	runtime	accept	std/time.md#r-std-t
 std/time/date-helpers/ordinal-weekday-iso-week.hd	runtime	accept	std/time.md#r-std-time.date.iso-week
 std/time/date-helpers/weekday-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
 std/time/date-helpers/iso-week-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
+std/process/command/process-merged-stderr.hd	runtime	accept	std/process.md#r-std-process.stdio.merge
+std/process/command/process-stdio-routing.hd	runtime	accept	std/process.md#r-std-process.stdio.from
+std/process/child-processes/output-pipe-after-wait.hd	runtime	accept	std/process.md#r-std-process.child.wait
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

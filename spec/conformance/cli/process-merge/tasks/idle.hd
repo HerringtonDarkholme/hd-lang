@@ -1,0 +1,6 @@
+use std.console.eprint
+use std.time.{Clock, Duration, sleep}
+
+pub fn main!() -> void $ Console + Clock:
+    eprint("ready\n")
+    sleep!(Duration::seconds(3600))

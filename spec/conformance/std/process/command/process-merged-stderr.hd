@@ -1,0 +1,35 @@
+# test: merged destinations retain value behavior and route a scripted child into one pipe
+# Spec std/process: std-process.stdio.output-destinations, std-process.stdio.merge,
+# std-process.stdio.merge-spawn, std-process.scripted.stdio-recording.
+# expect: test
+use std.io.Read
+use std.process.{Child, Command, Process, ProcessOutput, ScriptedChild, ScriptedProcess, Stdio}
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+tests:
+    it("the merge destination is an Eq and Debug value recorded by scripts"):
+        assert_equal(debug(Stdio.Stdout), "Stdio.Stdout")
+        processes := ScriptedProcess::new()
+        processes.reply("tool", .Ok(ProcessOutput { stdout: "out", stderr: "err" }))
+        $.with(Process=processes):
+            output := Command::new("tool").stderr(.Stdout).run!().expect("run")
+            assert_equal((output.stdout, output.stderr), ("outerr", ""))
+        assert_equal(processes.received()[0].stderr, .Some(Stdio.Stdout))
+
+    it("a scripted merged child exposes errors through stdout and no stderr pipe"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn(
+            "tool",
+            ScriptedChild { stdout: "output bytes", stderr: "error bytes" },
+        )
+        $.with(Process=processes):
+            let mut child = started!(Command::new("tool").stdout(.Piped).stderr(.Stdout))
+            assert(child.take_stderr().is_none())
+            pipe := child.take_stdout().expect("stdout")
+            assert_equal(pipe.read_to_end!().expect("read"), "output byteserror bytes".to_utf8())
+            output := child.wait!().expect("wait")
+            assert_equal((output.stdout, output.stderr, output.status), ("", "", 0))

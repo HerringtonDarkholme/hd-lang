@@ -1,0 +1,140 @@
+//! cost: O(1) per slot; the three standard streams bound validation and duplicate detection.
+//! Resolve plain ids in the calling instance; no trait value crosses the ABI.
+//! Validate all slots before claiming any resource. Width is fixed at three,
+//! so duplicate detection and lookup do constant work per command.
+
+use std::fs::File;
+use std::io;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+use super::spawned::{self, Input, OUTPUT, Output, STDIN};
+use super::streams::{Reader, Relays, Source, Writer};
+use crate::abi::{Command, Stdio, StdioSource};
+use crate::host::Host;
+use crate::runtime::reactor::Done;
+
+pub(crate) const STALE: &str = "stdio source is closed or already moved";
+
+#[derive(Clone)]
+enum Resource {
+    File(Arc<File>),
+    Input(Arc<Mutex<Option<Writer>>>),
+    Output(Arc<Mutex<Option<Reader>>>),
+}
+
+pub(crate) struct Sources {
+    slots: [Option<(StdioSource, Resource)>; 3],
+}
+
+#[derive(Default)]
+pub(crate) struct Prepared {
+    pub(crate) slots: [Option<File>; 3],
+    pub(crate) relays: Relays,
+}
+
+impl Sources {
+    pub(crate) fn claim(host: &mut Host, command: &Command, spawn: bool) -> Result<Self, String> {
+        let requested = [
+            if spawn { command.input.as_ref() } else { None },
+            command.stdout.as_ref(),
+            command.stderr.as_ref(),
+        ];
+        let mut slots = [None, None, None];
+        for (index, destination) in requested.into_iter().enumerate() {
+            let Some(Stdio::Handle { source }) = destination else {
+                continue;
+            };
+            let id = u32::try_from(source.id).map_err(|_| STALE.to_owned())?;
+            let resource = match source.kind {
+                0 => crate::fs::file::stdio_source(host, id).map(Resource::File),
+                1 => host
+                    .handles
+                    .host::<Input>(id, STDIN)
+                    .map(|input| Resource::Input(Arc::clone(&input.0))),
+                2 => host
+                    .handles
+                    .host::<Output>(id, OUTPUT)
+                    .map(|output| Resource::Output(Arc::clone(&output.0))),
+                _ => None,
+            }
+            .ok_or_else(|| STALE.to_owned())?;
+            slots[index] = Some((source.clone(), resource));
+        }
+        for (index, slot) in slots.iter().enumerate() {
+            let Some((source, _)) = slot else { continue };
+            if slots[..index]
+                .iter()
+                .flatten()
+                .any(|(prior, _)| prior.kind == source.kind && prior.id == source.id)
+            {
+                continue;
+            }
+            let id = u32::try_from(source.id).map_err(|_| STALE.to_owned())?;
+            match source.kind {
+                0 => crate::fs::file::claim_stdio_source(host, id),
+                kind => {
+                    let (name, interface) = if kind == 1 {
+                        ("ChildStdin", STDIN)
+                    } else {
+                        ("ChildOutput", OUTPUT)
+                    };
+                    host.reactor.dispose_owned(spawned::owner(name, id), || {
+                        Done::Fs(crate::codec::encode(&Err::<(), _>(
+                            crate::abi::IoError::Closed,
+                        )))
+                    });
+                    let _ = host.handles.release(id, interface);
+                }
+            }
+        }
+        Ok(Self { slots })
+    }
+
+    pub(crate) async fn prepare(self) -> io::Result<Prepared> {
+        let mut prepared = Prepared::default();
+        let mut keys: [Option<(u32, u64)>; 3] = [None, None, None];
+        for (index, slot) in self.slots.into_iter().enumerate() {
+            let Some((source, resource)) = slot else {
+                continue;
+            };
+            let key = (source.kind, source.id);
+            if let Some(prior) = keys[..index].iter().position(|prior| *prior == Some(key)) {
+                prepared.slots[index] = prepared.slots[prior]
+                    .as_ref()
+                    .map(File::try_clone)
+                    .transpose()?;
+                keys[index] = Some(key);
+                continue;
+            }
+            let file = match resource {
+                Resource::File(file) => file.try_clone()?,
+                Resource::Input(pipe) => {
+                    let writer = pipe
+                        .lock()
+                        .await
+                        .take()
+                        .ok_or_else(|| io::Error::other(STALE))?;
+                    match writer.into_source()? {
+                        Source::File(file) => file,
+                        Source::Stream(writer) => prepared.relays.writer(writer)?,
+                    }
+                }
+                Resource::Output(pipe) => {
+                    let reader = pipe
+                        .lock()
+                        .await
+                        .take()
+                        .ok_or_else(|| io::Error::other(STALE))?;
+                    match reader.into_source()? {
+                        Source::File(file) => file,
+                        Source::Stream(reader) => prepared.relays.reader(reader)?,
+                    }
+                }
+            };
+            keys[index] = Some(key);
+            prepared.slots[index] = Some(file);
+        }
+        Ok(prepared)
+    }
+}
