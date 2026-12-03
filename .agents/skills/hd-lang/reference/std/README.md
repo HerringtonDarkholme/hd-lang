@@ -67,7 +67,9 @@ include another module in subsequent regenerations.
 | `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
 | `std.num` | [num.txt](num.txt) | 138 | `Num`, `Integer`, `Float`, `ParseNumberError`, `TryFromIntError`, `N`, `i8`, `i16`, ... |
 | `std.ops` | [ops.txt](ops.txt) | 58 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
-| `std.path` | [path.txt](path.txt) | 13 | `Dialect`, `Path`, `absolute` |
+| `std.path` | [path.txt](path.txt) | 22 | `Dialect`, `Path`, `absolute`, `main_separator`, `is_separator` |
+| `std.path.posix` | [path.posix.txt](path.posix.txt) | 8 | `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, `add_extension` |
+| `std.path.windows` | [path.windows.txt](path.windows.txt) | 8 | `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, `add_extension` |
 | `std.process` | [process.txt](process.txt) | 67 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
 | `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
 | `std.regex` | [regex.txt](regex.txt) | 32 | `escape`, `Regex`, `Match`, `Captures`, `RegexError`, `Replacer`, `Matches`, `CaptureMatches`, ... |
