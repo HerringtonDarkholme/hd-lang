@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 use hd_run::{Grants, Limit};
 
-use crate::fs::test_support::{TempDir, error, key};
+use crate::fs::test_support::{error, key, temp_dir};
 use hd_run_wasmtime::internals::codec::Enc;
 use hd_run_wasmtime::internals::fs::api::{Start, start};
 use hd_run_wasmtime::internals::fs::sandbox::Sandbox;
+use hd_testkit::Scratch;
 
 /// `FsRead` and `FsWrite` both limited to `entries`.
 fn grants(entries: &[PathBuf]) -> Grants {
@@ -87,13 +88,13 @@ fn ok_text(text: &str) -> Enc {
 
 /// A tree of `granted/` (with `sub/a.txt`) and `outside/a.txt`, granted
 /// `granted/` alone.
-fn tree() -> (TempDir, Grants) {
-    let dir = TempDir::new();
-    fs::create_dir_all(dir.0.join("granted/sub")).unwrap();
-    fs::create_dir(dir.0.join("outside")).unwrap();
-    fs::write(dir.0.join("granted/sub/a.txt"), "inside").unwrap();
-    fs::write(dir.0.join("outside/a.txt"), "secret").unwrap();
-    let g = grants(&[dir.0.join("granted")]);
+fn tree() -> (Scratch, Grants) {
+    let dir = temp_dir();
+    fs::create_dir_all(dir.join("granted/sub")).unwrap();
+    fs::create_dir(dir.join("outside")).unwrap();
+    fs::write(dir.join("granted/sub/a.txt"), "inside").unwrap();
+    fs::write(dir.join("outside/a.txt"), "secret").unwrap();
+    let g = grants(&[dir.join("granted")]);
     (dir, g)
 }
 
@@ -113,7 +114,7 @@ fn hard_link_requires_both_paths_in_the_write_grant() {
             call(
                 &sandbox,
                 &g,
-                &dir.0,
+                dir.path(),
                 "hard_link",
                 source,
                 Some(destination.as_bytes())
@@ -121,13 +122,13 @@ fn hard_link_requires_both_paths_in_the_write_grant() {
             .done(),
             error(denied, 2).done()
         );
-        assert!(!dir.0.join(destination).exists());
+        assert!(!dir.join(destination).exists());
     }
     assert_eq!(
         call(
             &sandbox,
             &g,
-            &dir.0,
+            dir.path(),
             "hard_link",
             "granted/sub/a.txt",
             Some(b"granted/alias")
@@ -135,9 +136,9 @@ fn hard_link_requires_both_paths_in_the_write_grant() {
         .done(),
         &[0]
     );
-    fs::write(dir.0.join("granted/alias"), "shared").unwrap();
+    fs::write(dir.join("granted/alias"), "shared").unwrap();
     assert_eq!(
-        fs::read_to_string(dir.0.join("granted/sub/a.txt")).unwrap(),
+        fs::read_to_string(dir.join("granted/sub/a.txt")).unwrap(),
         "shared"
     );
 }
@@ -147,7 +148,7 @@ fn dot_dot_cannot_leave_a_granted_directory() {
     let (dir, g) = tree();
     let sandbox = Sandbox::default();
     let call = |method: &str, path: &str, payload: Option<&[u8]>| {
-        call(&sandbox, &g, &dir.0, method, path, payload)
+        call(&sandbox, &g, dir.path(), method, path, payload)
     };
     for path in [
         "granted/../outside/a.txt",
@@ -164,7 +165,7 @@ fn dot_dot_cannot_leave_a_granted_directory() {
         call("read_text", "granted/sub/../sub/a.txt", None).done(),
         ok_text("inside").done()
     );
-    assert_eq!(fs::read(dir.0.join("outside/a.txt")).unwrap(), b"secret");
+    assert_eq!(fs::read(dir.join("outside/a.txt")).unwrap(), b"secret");
 }
 
 /// A `..` after a name that is not an existing directory fails, under a
@@ -182,7 +183,14 @@ fn dot_dot_after_a_missing_name_is_not_found() {
         ("granted/sub/a.txt/../a.txt", 4),
     ] {
         for grants in [&open, &g] {
-            let got = call(&Sandbox::default(), grants, &dir.0, "read_text", path, None);
+            let got = call(
+                &Sandbox::default(),
+                grants,
+                dir.path(),
+                "read_text",
+                path,
+                None,
+            );
             assert_eq!(got.done(), error(path, variant).done(), "{path}");
         }
     }
@@ -192,12 +200,12 @@ fn dot_dot_after_a_missing_name_is_not_found() {
 /// handle of the removed one is forgotten.
 #[test]
 fn a_granted_directory_made_again_is_opened_again() {
-    let dir = TempDir::new();
-    let out = dir.0.join("out");
+    let dir = temp_dir();
+    let out = dir.join("out");
     let g = grants(std::slice::from_ref(&out));
     let sandbox = Sandbox::default();
     let call = |method: &str, path: &str, payload: Option<&[u8]>| {
-        call(&sandbox, &g, &dir.0, method, path, payload)
+        call(&sandbox, &g, dir.path(), method, path, payload)
     };
     // Not there yet: made, with its parents, by `create_dir_all`.
     assert_eq!(call("create_dir_all", "out/a/b", None).done(), &[0]);
@@ -222,11 +230,11 @@ fn a_granted_directory_made_again_is_opened_again() {
 fn a_planted_link_to_outside_is_refused() {
     use std::os::unix::fs::symlink;
     let (dir, g) = tree();
-    symlink(dir.0.join("outside/a.txt"), dir.0.join("granted/file")).unwrap();
-    symlink(dir.0.join("outside"), dir.0.join("granted/dir")).unwrap();
+    symlink(dir.join("outside/a.txt"), dir.join("granted/file")).unwrap();
+    symlink(dir.join("outside"), dir.join("granted/dir")).unwrap();
     let sandbox = Sandbox::default();
     let call = |method: &str, path: &str, payload: Option<&[u8]>| {
-        call(&sandbox, &g, &dir.0, method, path, payload)
+        call(&sandbox, &g, dir.path(), method, path, payload)
     };
     for (method, path, payload, resolved) in [
         ("read_text", "granted/file", None, "outside/a.txt"),
@@ -259,8 +267,8 @@ fn a_planted_link_to_outside_is_refused() {
             "{method} {path}"
         );
     }
-    assert_eq!(fs::read(dir.0.join("outside/a.txt")).unwrap(), b"secret");
-    assert_eq!(fs::read_dir(dir.0.join("outside")).unwrap().count(), 1);
+    assert_eq!(fs::read(dir.join("outside/a.txt")).unwrap(), b"secret");
+    assert_eq!(fs::read_dir(dir.join("outside")).unwrap().count(), 1);
     // `link/..` goes up from where the link leads, as the OS resolves it
     // (`cli.cap.scope.path.access`): `outside/a.txt`, which no entry
     // covers, not `granted/outside/a.txt` by its text.
@@ -271,21 +279,21 @@ fn a_planted_link_to_outside_is_refused() {
     );
     // A link inside that points inside is followed, and `lstat` and
     // `remove` act on the link itself.
-    symlink("sub/a.txt", dir.0.join("granted/near")).unwrap();
+    symlink("sub/a.txt", dir.join("granted/near")).unwrap();
     assert_eq!(
         call("read_text", "granted/near", None).done(),
         ok_text("inside").done()
     );
     let mut link = Enc::default();
     link.leb(0).leb(1).str("granted/near").leb(2).leb(9);
-    crate::fs::test_support::modified(&mut link, dir.0.join("granted/near"));
-    crate::fs::test_support::mode(&mut link, dir.0.join("granted/near"));
+    crate::fs::test_support::modified(&mut link, dir.join("granted/near"));
+    crate::fs::test_support::mode(&mut link, dir.join("granted/near"));
     link.str("near");
-    crate::fs::test_support::changed(&mut link, dir.0.join("granted/near"));
-    crate::fs::test_support::file_id(&mut link, dir.0.join("granted/near"));
+    crate::fs::test_support::changed(&mut link, dir.join("granted/near"));
+    crate::fs::test_support::file_id(&mut link, dir.join("granted/near"));
     assert_eq!(call("lstat", "granted/near", None).done(), link.done());
     assert_eq!(call("remove", "granted/near", None).done(), &[0]);
-    assert!(dir.0.join("granted/sub/a.txt").exists());
+    assert!(dir.join("granted/sub/a.txt").exists());
 }
 
 /// A link outside every grant that points inside one is the path a
@@ -295,22 +303,29 @@ fn a_planted_link_to_outside_is_refused() {
 fn a_link_outside_the_grant_is_not_removed_or_renamed() {
     use std::os::unix::fs::symlink;
     let (dir, g) = tree();
-    symlink(dir.0.join("granted/sub/a.txt"), dir.0.join("outside/in")).unwrap();
+    symlink(dir.join("granted/sub/a.txt"), dir.join("outside/in")).unwrap();
     let sandbox = Sandbox::default();
     assert_eq!(
-        call(&sandbox, &g, &dir.0, "remove", "outside/in", None).done(),
+        call(&sandbox, &g, dir.path(), "remove", "outside/in", None).done(),
         error("outside/in", 2).done()
     );
     let mut args = Enc::default();
     args.str("outside/in").str("granted/moved");
-    let Start::Ready(renamed) =
-        start("FsWrite", "rename", args.done(), &g, &sandbox, None, &dir.0).unwrap()
-    else {
+    let Start::Ready(renamed) = start(
+        "FsWrite",
+        "rename",
+        args.done(),
+        &g,
+        &sandbox,
+        None,
+        dir.path(),
+    )
+    .unwrap() else {
         panic!("a rename was offloaded");
     };
     assert_eq!(renamed.done(), error("outside/in", 2).done());
-    assert!(fs::symlink_metadata(dir.0.join("outside/in")).is_ok());
-    assert!(!dir.0.join("granted/moved").exists());
+    assert!(fs::symlink_metadata(dir.join("outside/in")).is_ok());
+    assert!(!dir.join("granted/moved").exists());
 }
 
 /// A directory inside the grant swapped for a link to outside after the
@@ -321,27 +336,27 @@ fn a_link_swapped_in_after_the_check_is_refused() {
     use std::os::unix::fs::symlink;
     for target in ["../outside", "/"] {
         let (dir, g) = tree();
-        let outside = dir.0.join("outside");
+        let outside = dir.join("outside");
         let swap = || {
-            fs::rename(dir.0.join("granted/sub"), dir.0.join("granted/old")).unwrap();
+            fs::rename(dir.join("granted/sub"), dir.join("granted/old")).unwrap();
             let to = if target == "/" {
                 outside.clone()
             } else {
                 PathBuf::from(target)
             };
-            symlink(to, dir.0.join("granted/sub")).unwrap();
+            symlink(to, dir.join("granted/sub")).unwrap();
         };
-        let read = after_swap(&g, &dir.0, "read_text", "granted/sub/a.txt", None, swap);
+        let read = after_swap(&g, dir.path(), "read_text", "granted/sub/a.txt", None, swap);
         assert_eq!(
             read.done(),
             error("granted/sub/a.txt", 2).done(),
             "{target}"
         );
-        fs::remove_file(dir.0.join("granted/sub")).unwrap();
-        fs::rename(dir.0.join("granted/old"), dir.0.join("granted/sub")).unwrap();
+        fs::remove_file(dir.join("granted/sub")).unwrap();
+        fs::rename(dir.join("granted/old"), dir.join("granted/sub")).unwrap();
         let wrote = after_swap(
             &g,
-            &dir.0,
+            dir.path(),
             "write_text",
             "granted/sub/a.txt",
             Some(b"x"),
@@ -364,20 +379,20 @@ fn a_link_swapped_in_after_the_check_is_refused() {
 fn a_granted_file_swapped_for_a_link_is_refused() {
     use std::os::unix::fs::symlink;
     let (dir, _) = tree();
-    let file = dir.0.join("granted/file.txt");
+    let file = dir.join("granted/file.txt");
     fs::write(&file, "mine").unwrap();
     let g = grants(std::slice::from_ref(&file));
     let swap = || {
         fs::remove_file(&file).unwrap();
-        symlink(dir.0.join("outside/a.txt"), &file).unwrap();
+        symlink(dir.join("outside/a.txt"), &file).unwrap();
     };
     let path = "granted/file.txt";
-    let wrote = after_swap(&g, &dir.0, "write_text", path, Some(b"x"), swap);
+    let wrote = after_swap(&g, dir.path(), "write_text", path, Some(b"x"), swap);
     assert_eq!(wrote.done(), error(path, 2).done());
-    assert_eq!(fs::read(dir.0.join("outside/a.txt")).unwrap(), b"secret");
+    assert_eq!(fs::read(dir.join("outside/a.txt")).unwrap(), b"secret");
     fs::remove_file(&file).unwrap();
     fs::write(&file, "mine").unwrap();
-    let read = after_swap(&g, &dir.0, "read_text", path, None, swap);
+    let read = after_swap(&g, dir.path(), "read_text", path, None, swap);
     assert_eq!(read.done(), error(path, 2).done());
 }
 
@@ -390,16 +405,16 @@ fn a_granted_directory_swapped_after_opening_keeps_its_handle() {
     let (dir, g) = tree();
     let wrote = after_swap(
         &g,
-        &dir.0,
+        dir.path(),
         "write_text",
         "granted/sub/b.txt",
         Some(b"kept"),
         || {
-            fs::rename(dir.0.join("granted"), dir.0.join("moved")).unwrap();
-            symlink(dir.0.join("outside"), dir.0.join("granted")).unwrap();
+            fs::rename(dir.join("granted"), dir.join("moved")).unwrap();
+            symlink(dir.join("outside"), dir.join("granted")).unwrap();
         },
     );
     assert_eq!(wrote.done(), &[0]);
-    assert_eq!(fs::read(dir.0.join("moved/sub/b.txt")).unwrap(), b"kept");
-    assert_eq!(fs::read_dir(dir.0.join("outside")).unwrap().count(), 1);
+    assert_eq!(fs::read(dir.join("moved/sub/b.txt")).unwrap(), b"kept");
+    assert_eq!(fs::read_dir(dir.join("outside")).unwrap().count(), 1);
 }

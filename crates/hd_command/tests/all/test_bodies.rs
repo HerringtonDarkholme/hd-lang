@@ -3,10 +3,9 @@
 //! runs each form of an `it` body and reports its outcome, and checking
 //! holds each form to its rules.
 
-use std::path::Path;
-use std::process::Output;
-
 use hd_testkit::Scratch;
+
+use crate::hd;
 
 /// A fresh package `notes` whose `src/lib.hd` is `lib`.
 fn package(name: &str, lib: &str) -> Scratch {
@@ -15,19 +14,6 @@ fn package(name: &str, lib: &str) -> Scratch {
     std::fs::write(root.join("hd.toml"), "[package]\nname = \"notes\"\n").expect("hd.toml");
     std::fs::write(root.join("src/lib.hd"), lib).expect("lib");
     root
-}
-
-fn hd(root: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 fn text(b: &[u8]) -> String {

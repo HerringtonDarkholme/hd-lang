@@ -10,6 +10,7 @@
 pub mod append;
 pub mod bitset;
 pub mod hash;
+pub mod json;
 pub mod leb;
 pub mod limits;
 pub mod lines;

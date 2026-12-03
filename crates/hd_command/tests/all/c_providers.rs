@@ -13,17 +13,8 @@ use hd_testkit::Scratch;
 /// `hd ARGS` in `root`, with its own cache and no engine from the
 /// environment.
 fn hd(root: &Path, args: &[&str]) -> std::process::Output {
-    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    command
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .env_remove("HD_ENGINE")
-        .env_remove("HD_WAT")
-        .current_dir(root)
-        .args(args);
+    let mut command = crate::hd_cmd(root, &root.with_extension("cache"));
+    command.args(args);
     // A run that hangs fails the test instead of the whole binary.
     hd_testkit::cdylib::output_within(command, std::time::Duration::from_mins(2))
         .unwrap_or_else(|why| panic!("{why}"))

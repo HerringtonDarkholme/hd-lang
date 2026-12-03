@@ -1617,25 +1617,6 @@ fn ensure_worker(slot: &mut Option<EntryWorker>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// A JSON string literal of `text`.
-fn json_string(text: &str, out: &mut String) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = std::fmt::write(out, format_args!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 fn request_header(
     serial: usize,
     wasm_len: usize,
@@ -1649,17 +1630,17 @@ fn request_header(
     header.push_str(&wasm_len.to_string());
     header.push_str(",\"profile\":");
     match profile {
-        Some(name) => json_string(name, &mut header),
+        Some(name) => hd_base::json::push_quoted(&mut header, name),
         None => header.push_str("null"),
     }
     header.push_str(",\"scenario\":");
     match scenario {
-        Some(name) => json_string(name, &mut header),
+        Some(name) => hd_base::json::push_quoted(&mut header, name),
         None => header.push_str("null"),
     }
     if let Some(list) = tests {
         header.push_str(",\"tests\":");
-        json_string(list, &mut header);
+        hd_base::json::push_quoted(&mut header, list);
     }
     header.push_str(",\"args\":[],\"stdinLen\":0}");
     header.into_bytes()

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use hd_testkit::Scratch;
+use hd_testkit::{Ran, Scratch};
 
 fn samples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
@@ -231,12 +231,6 @@ fn shop(name: &str) -> Scratch {
     dir
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
-
 fn ran(dir: &Path, args: &[&str]) -> Ran {
     // One cache per call, not one per process: every call clears its
     // cache first, so a shared name deletes the cache (including
@@ -251,11 +245,7 @@ fn ran(dir: &Path, args: &[&str]) -> Ran {
         .args(args)
         .output()
         .expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+    output.into()
 }
 
 /// `cli.mode.package.nearest`: `hd run` runs the package's one executable

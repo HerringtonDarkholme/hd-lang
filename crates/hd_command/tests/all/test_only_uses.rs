@@ -7,9 +7,10 @@
 
 use hd_base::SliceSort as _;
 use std::path::Path;
-use std::process::Output;
 
 use hd_testkit::Scratch;
+
+use crate::hd_cached;
 
 const COINS: &str = include_str!("programs/test_only_uses/coins.hd");
 
@@ -29,17 +30,6 @@ fn write(root: &Path, files: &[(&str, &str)]) {
     }
 }
 
-fn hd(root: &Path, cache: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(cache))
-        .env_remove("HD_JOBS")
-        .env_remove("HD_ENGINE")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
-}
-
 fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
@@ -48,7 +38,7 @@ fn text(b: &[u8]) -> String {
 /// `summary`.
 fn warm(root: &Path, cache: &Path, summary: &str) {
     for round in ["cold", "warm"] {
-        let out = hd(root, cache, &["test"]);
+        let out = hd_cached(root, cache, &["test"]);
         assert_eq!(text(&out.stdout), summary, "{round}: {}", text(&out.stderr));
         assert_eq!(out.status.code(), Some(0), "{round}");
     }
@@ -56,7 +46,7 @@ fn warm(root: &Path, cache: &Path, summary: &str) {
 
 /// The `PANIC` lines of a failed `hd test`, after checking its status.
 fn panics(root: &Path, cache: &Path) -> Vec<String> {
-    let out = hd(root, cache, &["test"]);
+    let out = hd_cached(root, cache, &["test"]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out.stderr));
     text(&out.stdout)
         .lines()
@@ -68,7 +58,7 @@ fn panics(root: &Path, cache: &Path) -> Vec<String> {
 /// The `argument-count` errors of a failed `hd test`, sorted, after
 /// checking its status.
 fn argument_counts(root: &Path, cache: &Path) -> Vec<String> {
-    let out = hd(root, cache, &["test"]);
+    let out = hd_cached(root, cache, &["test"]);
     assert_eq!(out.status.code(), Some(101), "{}", text(&out.stdout));
     let mut lines: Vec<String> = text(&out.stderr)
         .lines()

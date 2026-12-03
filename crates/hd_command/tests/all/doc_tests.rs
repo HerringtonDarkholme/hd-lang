@@ -17,10 +17,7 @@ fn package() -> PathBuf {
 
 fn hd(cache: &str, args: &[&str]) -> Output {
     let cache = Scratch::unmade(env!("CARGO_TARGET_TMPDIR"), cache);
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(&*cache))
-        .env_remove("HD_JOBS")
-        .current_dir(package())
+    crate::hd_cmd(&package(), &cache)
         .args(args)
         .output()
         .expect("run hd")

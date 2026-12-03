@@ -42,14 +42,7 @@ fn package(name: &str) -> Scratch {
 /// Runs `hd ARGS` and returns its exit status, or fails the test when it
 /// does not finish in time (a regression hangs).
 fn hd(root: &Path, args: &[&str]) -> std::process::ExitStatus {
-    let mut child = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .env_remove("HD_ENGINE")
-        .current_dir(root)
+    let mut child = crate::hd_cmd(root, &root.with_extension("cache"))
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
