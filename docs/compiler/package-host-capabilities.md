@@ -131,10 +131,18 @@ For this example, copy the platform-neutral runtime from the checkout into `embe
 
 ```sh
 node --input-type=module <<'JS'
-import { emitHostSources } from "./scripts/host-emission.ts";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { emitHostJavaScript } from "./scripts/host-emission.ts";
 import { runtimeSources } from "hd-server-sdk/packaging/runtime-model.ts";
 
-await emitHostSources("../embedding-demo/runtime", ".", runtimeSources);
+// runtimeSources maps each output name to its source: `.ts` emits `.js`.
+for (const [name, source] of Object.entries(runtimeSources)) {
+  const text = await readFile(source, "utf8");
+  const output = join("../embedding-demo/runtime", name);
+  await mkdir(dirname(output), { recursive: true });
+  await writeFile(output, source.endsWith(".ts") ? emitHostJavaScript(text, source) : text, { flag: "wx" });
+}
 JS
 ```
 
