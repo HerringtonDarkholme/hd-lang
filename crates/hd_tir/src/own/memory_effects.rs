@@ -116,12 +116,6 @@ pub enum HandleOrigin {
     Unknown,
 }
 
-/// A complete callee effect mapped through this call's actual argument roots.
-#[must_use]
-pub fn through(writes: Writes, arguments: &[Origin]) -> Writes {
-    through_with(writes, arguments, &[], &mut || {})
-}
-
 fn through_with(
     writes: Writes,
     arguments: &[Origin],
@@ -323,7 +317,10 @@ mod tests {
             ]
         );
         assert_eq!(Writes::parameter(64), Writes::EXTERNAL);
-        assert_eq!(through(Writes::parameter(1), &[]), Writes::EXTERNAL);
+        assert_eq!(
+            through_with(Writes::parameter(1), &[], &[], &mut || {}),
+            Writes::EXTERNAL
+        );
     }
 
     #[test]

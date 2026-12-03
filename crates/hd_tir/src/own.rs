@@ -1344,7 +1344,7 @@ pub struct Summary {
     /// of a parameter the body never stores.
     pub returns: Option<u8>,
     /// Whether the body may write memory its caller can reach
-    /// ([`writes`]).
+    /// ([`WriteEffects::writes`]).
     pub writes: bool,
 }
 
@@ -1869,21 +1869,6 @@ impl<'a> AllocationOrigins<'a> {
     }
 }
 
-/// Whether `b` may write memory its caller can reach ([`Summary::writes`]):
-/// a store, uniqueness check, pin or move of a place that is not its own,
-/// a `&mut` or element reference of one that may need uniqueness, an
-/// in-place change of a collection read from one, a call `cx` says may
-/// write, or a call it cannot name (a function value, a trait value, the
-/// host, a provider, a default, a suspension). A place is its own when it
-/// is rooted at a local or a fresh value (a copy included), through the
-/// reads that name their place or an exact local-reference alias. Unknown
-/// references, further dereferences and pointer roots remain conservative;
-/// its caller reaches neither private storage nor a buffer made unique first.
-#[must_use]
-pub fn writes(b: &Body, cx: &dyn OwnCx) -> bool {
-    WriteEffects::new(b).writes(cx)
-}
-
 /// Indexes of one immutable body, shared by promotion's small range
 /// queries and interprocedural summaries. Building is O(N + P + L);
 /// a query visits only its range and its projection/operand words.
@@ -1976,6 +1961,17 @@ impl<'a> WriteEffects<'a> {
         }
     }
 
+    /// Whether the body may write memory its caller can reach
+    /// ([`Summary::writes`]): a store, uniqueness check, pin or move of a
+    /// place that is not its own, a `&mut` or element reference of one that
+    /// may need uniqueness, an in-place change of a collection read from
+    /// one, a call `cx` says may write, or a call it cannot name (a function
+    /// value, a trait value, the host, a provider, a default, a suspension).
+    /// A place is its own when it is rooted at a local or a fresh value (a
+    /// copy included), through the reads that name their place or an exact
+    /// local-reference alias. Unknown references, further dereferences and
+    /// pointer roots remain conservative; its caller reaches neither private
+    /// storage nor a buffer made unique first.
     #[must_use]
     pub fn writes(&self, cx: &dyn OwnCx) -> bool {
         self.equation(cx)
@@ -4325,7 +4321,7 @@ pub(crate) mod tests {
                 call(&mut b, 7, &[], Ty::VOID);
             }
             let root = b.close_block(blk, None, Ty::VOID, n);
-            super::writes(&b.finish(root, &[]).expect("verifies"), &Flat)
+            super::WriteEffects::new(&b.finish(root, &[]).expect("verifies")).writes(&Flat)
         };
         let global = PlaceRoot::Global(DefId::from_raw(5), Ty::STRING);
         assert!(!writes(None, vec![], false));
@@ -4358,7 +4354,7 @@ pub(crate) mod tests {
             }
             call(&mut b, 12, &[address], Ty::VOID);
             let root = b.close_block(blk, None, Ty::VOID, n);
-            super::writes(&b.finish(root, &[]).expect("verifies"), &Memory)
+            super::WriteEffects::new(&b.finish(root, &[]).expect("verifies")).writes(&Memory)
         };
         assert!(!writes(false, false));
         assert!(writes(true, false));
