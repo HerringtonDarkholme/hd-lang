@@ -22,7 +22,7 @@ pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 /// source root as `src`; a package whose `[source] root` names another
 /// directory (`module.manifest.source-root`) has its files listed under
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct DiskSources {
     root: PathBuf,
     files: Vec<SourceEntry>,
@@ -388,6 +388,32 @@ pub struct Program {
     /// This selected package's `[lint]` table. Dependency policy is never
     /// carried into the root command.
     pub lint: Option<hd_project::LintTable>,
+}
+
+impl Program {
+    /// A program of `std` with every other field empty: callers set what
+    /// differs and take the rest with `..Program::base(std)`.
+    fn base(std: &'static hd_driver::StandardLibrary) -> Program {
+        Program {
+            std,
+            host_packages: Vec::new(),
+            c_tables: false,
+            sources: DiskSources::default(),
+            package: String::new(),
+            entry: String::new(),
+            requires: Vec::new(),
+            dev_requires: Vec::new(),
+            deps: Vec::new(),
+            problems: Vec::new(),
+            as_written: None,
+            single_file: false,
+            capabilities: Vec::new(),
+            dev_capabilities: Vec::new(),
+            package_dir: None,
+            entries: Vec::new(),
+            lint: None,
+        }
+    }
 }
 
 /// A package that a path requirement reaches.
@@ -959,12 +985,10 @@ fn sources_listed(root: &Path, whole: bool) -> Result<(DiskSources, String), Str
     });
     let mut sources = DiskSources {
         root: root.to_path_buf(),
-        files: Vec::new(),
         src: (src != "src").then_some(src),
-        synthetic: Vec::new(),
         identity,
         partial: !whole,
-        read: Arc::default(),
+        ..DiskSources::default()
     };
     sources.files = files
         .into_iter()
@@ -1036,23 +1060,14 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
         h.finish()
     });
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources: DiskSources {
             root: root.to_path_buf(),
             files,
-            src: None,
-            synthetic: Vec::new(),
             identity,
-            partial: false,
-            read: Arc::default(),
+            ..DiskSources::default()
         },
         package,
         entry: module_below(&name),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
         problems,
         single_file: true,
         as_written,
@@ -1060,10 +1075,8 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
             Some(r) => capabilities(&r)?,
             None => Vec::new(),
         },
-        dev_capabilities: Vec::new(),
         package_dir: package_root(root),
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1079,32 +1092,17 @@ pub fn load_stdin(text: &str) -> Result<Program, String> {
     // instead of adding one.
     let mut sources = DiskSources {
         root,
-        files: Vec::new(),
-        src: None,
-        synthetic: Vec::new(),
         identity: Some(hd_base::StableHasher::new("disk-stdin").finish()),
-        partial: false,
-        read: Arc::default(),
+        ..DiskSources::default()
     };
     sources.add_synthetic("main.hd", text);
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources,
         package,
         entry: module_below("main.hd"),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
         problems,
         single_file: true,
-        as_written: None,
-        capabilities: Vec::new(),
-        dev_capabilities: Vec::new(),
-        package_dir: None,
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1119,31 +1117,13 @@ pub fn load_session(cwd: &Path) -> Result<Program, String> {
         return load_package(&root, "src/lib.hd");
     }
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources: DiskSources {
             root: cwd.to_path_buf(),
-            files: Vec::new(),
-            src: None,
-            synthetic: Vec::new(),
-            identity: None,
-            partial: false,
-            read: Arc::default(),
+            ..DiskSources::default()
         },
         package: SESSION_PACKAGE.to_owned(),
         entry: String::new(),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
-        problems: Vec::new(),
-        single_file: false,
-        as_written: None,
-        capabilities: Vec::new(),
-        dev_capabilities: Vec::new(),
-        package_dir: None,
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1159,31 +1139,15 @@ pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
         // Nothing else of the package can be read: the program has no
         // sources, and its one problem stops the command.
         return Ok(Program {
-            std: crate::stdlib::library()?,
-            c_tables: false,
             sources: DiskSources {
                 root: root.to_path_buf(),
-                files: Vec::new(),
-                src: None,
-                synthetic: Vec::new(),
-                identity: None,
-                partial: false,
-                read: Arc::default(),
+                ..DiskSources::default()
             },
             package: default_name(root),
             entry: module_below(entry),
-            requires: Vec::new(),
-            dev_requires: Vec::new(),
-            deps: Vec::new(),
-            host_packages: Vec::new(),
             problems: vec![d],
-            single_file: false,
-            as_written: None,
-            capabilities: Vec::new(),
-            dev_capabilities: Vec::new(),
             package_dir: Some(root.to_path_buf()),
-            entries: Vec::new(),
-            lint: None,
+            ..Program::base(crate::stdlib::library()?)
         });
     }
     let sources = sources_of(root)?;
@@ -1239,8 +1203,6 @@ fn loaded_package(
         .map(|e| module_below(&e.file))
         .collect();
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources,
         package,
         host_packages,
@@ -1249,13 +1211,12 @@ fn loaded_package(
         dev_requires,
         deps,
         problems,
-        single_file: false,
-        as_written: None,
         capabilities: capabilities(root)?,
         dev_capabilities: dev_capabilities(root)?,
         package_dir: Some(root.to_path_buf()),
         entries,
         lint,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
