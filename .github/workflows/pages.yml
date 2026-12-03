@@ -50,7 +50,7 @@ jobs:
       - name: Set up hd tools
         uses: HerringtonDarkholme/setup-hd@v1
         with:
-          version: v0.0.7
+          version: v0.0.8
 
       # Run and Check in the playground compile with the Rust compiler's
       # wasm, which the UI tests and the website build need

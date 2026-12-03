@@ -1,0 +1,36 @@
+use pkg.doc_files.invocation_directory
+use pkg.release_publish.{gate, publish}
+use pkg.release_pack.{pack, smoke_native}
+use std.path.Path
+use std.cli.{Args, args}
+use std.console.eprintln
+use std.fs.{FsRead, FsWrite}
+use std.host.{Env, Sys}
+use std.process.{Process, ExitCode}
+use std.time.Clock
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Process + Clock + FsRead + FsWrite + Sys:
+    values := args()
+    if (
+        values.is_empty()
+        || (
+            values[0] != "gate"
+            && values[0] != "publish"
+            && values[0] != "pack"
+            && values[0] != "smoke-native"
+        )
+        || (values[0] == "smoke-native" && values.len() < 2)
+    ):
+        eprintln("usage: release-workflow gate|pack TARGET|smoke-native BUILD_JSON|publish")
+        return ExitCode(1)
+    root := invocation_directory()
+    result := match values[0]:
+        "gate" => gate!(root)
+        "pack" => pack!(root, .Some(values.get(1).unwrap_or("")))
+        "smoke-native" => smoke_native!(root, Path(values[1]))
+        _ => publish!(root)
+    match result:
+        .Ok(_) => ExitCode(0)
+        .Err(error) =>
+            eprintln("$error")
+            ExitCode(1)

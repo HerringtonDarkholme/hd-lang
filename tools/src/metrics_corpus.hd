@@ -53,7 +53,7 @@ impl Parser:
         log := headers.get("log").unwrap_or("")
         if code.is_empty() || mistake.is_empty() || log.is_empty():
             return .Err(.Host("$file: needs mistake, log, and expect headers"))
-        lines := text.split("\n")
+        lines := [for line in text.split("\n") => line]
         let mut marked: List[(usize, string, string)] = []
         for index in 0..lines.len():
             if !lines[index].starts_with("#"):
@@ -73,7 +73,7 @@ impl Parser:
             fixed_text = .Some(
                 [
                     lines.slice(0, index)...,
-                    fixed.unwrap_or("").split("\\n")...,
+                    [for line in fixed.unwrap_or("").split("\\n") => line]...,
                     lines.slice(end, lines.len())...,
                 ].join("\n"),
             )

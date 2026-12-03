@@ -88,7 +88,7 @@ fn attempt!(
         program: hd.argv[0],
         args: [hd.argv.slice(1, hd.argv.len())..., args...],
         current_dir: .Some(cwd),
-        env: [("NO_COLOR", "1"), env...],
+        env: [("NO_COLOR", .Some("1")), [for (key, value) in env => (key, .Some(value))]...],
     }
     apply!(
         timeout(Duration::seconds(seconds), cleanup=1s),
