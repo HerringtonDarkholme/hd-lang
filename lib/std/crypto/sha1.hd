@@ -8,6 +8,7 @@ use std.crypto.{Digest}
 use std.crypto.block_internal.{BlockHash, BlockState}
 use std.io.{Write, IoError}
 use std.meta.inline
+use std.crypto.words_internal.{rotl, word_be as word}
 
 # The 20-byte SHA-1 digest of `bytes` (r-std-crypto.sha1).
 ## The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
@@ -76,10 +77,6 @@ impl Write for Sha1:
         self.core.absorb(bytes)
         .Ok(())
 
-@inline(.Always)
-fn rotl(word: u32, count: u32) -> u32:
-    (word << count) | (word >> (32 - count))
-
 # One round (FIPS 180-4, section 6.1.2): the five words shift by one,
 # `b` rotates and only the new `a` is computed. Inlined, the tuple is five
 # locals. Rounds 0 to 19 choose, 40 to 59 take the majority, the others
@@ -109,15 +106,6 @@ fn parity(s: State, w: u32, k: u32) -> State:
 fn majority(s: State, w: u32) -> State:
     let (_, b, c, d, _) = s
     round(s, (b & c) | ((b | c) & d), w, 0x8f1bbcdc)
-
-@inline(.Always)
-fn word(bytes: List[u8], at: usize) -> u32:
-    (
-        (u32(bytes[at]) << 24)
-        | (u32(bytes[at + 1]) << 16)
-        | (u32(bytes[at + 2]) << 8)
-        | u32(bytes[at + 3])
-    )
 
 # The 64 bytes of `bytes` from `at` folded into `state`, as Go's
 # crypto/sha1/sha1block.go blockGeneric: a sixteen-word schedule that

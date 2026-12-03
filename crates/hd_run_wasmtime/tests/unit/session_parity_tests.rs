@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use super::{Repl, build_linked_input, repl, text, with_session};
 use hd_run::Outcome;
 use hd_run_wasmtime::internals::SessionExt;
+use hd_testkit::Scratch;
 
 /// Bindings, a function, a value, a clock read, a sleep, a line longer
 /// than a request's 8 inline bytes, a panic, and inputs that use earlier
@@ -38,25 +39,9 @@ const INPUTS: [&str; 10] = [
 /// The input each engine runs after its rebuild.
 const AFTER: &str = "println(price(+1))\n";
 
-/// The scratch directory, removed on drop.
-struct Scratch(PathBuf);
-
-impl Scratch {
-    fn new() -> Scratch {
-        let dir = std::env::temp_dir().join(format!("hd-repl-parity-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("the scratch directory");
-        Scratch(dir)
-    }
-
-    fn write(&self, name: &str, bytes: &[u8]) {
-        std::fs::write(self.0.join(name), bytes).expect("writes");
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
+/// Writes `bytes` to the file `name` in `dir`.
+fn write(dir: &Path, name: &str, bytes: &[u8]) {
+    std::fs::write(dir.join(name), bytes).expect("writes");
 }
 
 /// Writes one input that ran as `N.hd`, `N.wasm`, `N.status`, `N.out`
@@ -72,11 +57,15 @@ fn write_input(
     let Outcome::Exit(status) = outcome else {
         panic!("input {number} ended with {outcome:?}");
     };
-    dir.write(&format!("{number}.hd"), source.as_bytes());
-    dir.write(&format!("{number}.wasm"), wasm);
-    dir.write(&format!("{number}.status"), status.to_string().as_bytes());
-    dir.write(&format!("{number}.out"), out.as_bytes());
-    dir.write(&format!("{number}.err"), err.as_bytes());
+    write(dir, &format!("{number}.hd"), source.as_bytes());
+    write(dir, &format!("{number}.wasm"), wasm);
+    write(
+        dir,
+        &format!("{number}.status"),
+        status.to_string().as_bytes(),
+    );
+    write(dir, &format!("{number}.out"), out.as_bytes());
+    write(dir, &format!("{number}.err"), err.as_bytes());
 }
 
 fn script() -> PathBuf {
@@ -85,7 +74,7 @@ fn script() -> PathBuf {
 
 #[test]
 fn a_session_runs_and_replays_the_same_on_node() {
-    let dir = Scratch::new();
+    let dir = Scratch::new(&std::env::temp_dir().to_string_lossy(), "hd-repl-parity");
     let mut numbers = Vec::new();
     let mut base_wasm = Vec::new();
     let mut texts = std::collections::BTreeMap::new();
@@ -108,7 +97,8 @@ fn a_session_runs_and_replays_the_same_on_node() {
             numbers.push(number);
             texts.insert(number, input.to_owned());
         }
-        dir.write(
+        write(
+            &dir,
             "wasmtime.journal",
             repl.session.journal().expect("recording"),
         );
@@ -122,26 +112,27 @@ fn a_session_runs_and_replays_the_same_on_node() {
             &wasm,
             (outcome, text(&io.out), text(&io.err)),
         );
-        dir.write("after", number.to_string().as_bytes());
+        write(&dir, "after", number.to_string().as_bytes());
         let last = *numbers.last().expect("inputs");
         let failed: Vec<u32> = repl.failed().into_iter().filter(|n| *n <= last).collect();
         let start = hd_driver::Session::linked();
         let mut base = build_linked_input(&repl.files, &repl.store, &start, &failed, last);
         assert!(base.diags.is_empty(), "{}", base.render());
         base_wasm = base.wasm.take().expect("the base");
-        dir.write("base.wasm", &base_wasm);
+        write(&dir, "base.wasm", &base_wasm);
         let mut metadata = start;
         metadata.add(base.session_added.take().expect("linked metadata"));
         let next = build_linked_input(&repl.files, &repl.store, &metadata, &failed, number);
         assert!(next.diags.is_empty(), "{}", next.render());
-        dir.write(
+        write(
+            &dir,
             "after-rebuilt.wasm",
             next.wasm.as_ref().expect("the next input"),
         );
         base_added = Some(metadata);
     });
     let inputs: Vec<String> = numbers.iter().map(u32::to_string).collect();
-    dir.write("inputs", inputs.join("\n").as_bytes());
+    write(&dir, "inputs", inputs.join("\n").as_bytes());
 
     let node = hd_testkit::node::child("bash")
         // The task runs the released tool compiler; the parent's HD_STD
@@ -150,7 +141,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
         .arg(script().to_string_lossy().replace('\\', "/"))
         .arg("repl-parity")
         .arg(".")
-        .current_dir(&dir.0)
+        .current_dir(dir.path())
         .output()
         .expect("the hd parity task runs");
     assert!(
@@ -161,7 +152,7 @@ fn a_session_runs_and_replays_the_same_on_node() {
     );
     let said = String::from_utf8_lossy(&node.stdout);
     assert!(said.starts_with("repl parity: 10 inputs"), "{said}");
-    let journal = std::fs::read(dir.0.join("node.journal")).expect("the Node journal");
+    let journal = std::fs::read(dir.join("node.journal")).expect("the Node journal");
 
     with_session(|session, io| {
         let mut repl: Repl<'_> = repl(session);

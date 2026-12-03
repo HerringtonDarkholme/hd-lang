@@ -5,7 +5,7 @@
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, Host, build};
 use hd_project::MemorySources;
 
 fn walk(root: &Path, dir: &Path, out: &mut MemorySources) {
@@ -43,12 +43,8 @@ fn main() {
     let items: Vec<&str> = args.iter().skip(2).map(String::as_str).collect();
     let store = hd_cache::MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: &items,
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
+        ..hd_testkit::serial_host(&sources, &store)
     };
     let out = build(&host, "app", &Goal::Program { entry });
     for (path, text) in &out.tir_text {

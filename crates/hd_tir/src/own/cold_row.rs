@@ -25,7 +25,7 @@ mod tests {
 
     use super::super::{counts::run, splice};
     use super::*;
-    use crate::ir::{BodyKind, Callee, TirBuilder, TirSink, verify_owned};
+    use crate::ir::{BodyKind, Callee, TirBuilder, verify_owned};
     use crate::ir::{Tag, Topology};
     use hd_base::DefId;
     use hd_types::Ty;

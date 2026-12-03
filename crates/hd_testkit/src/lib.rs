@@ -189,6 +189,25 @@ impl Drop for Scratch {
     }
 }
 
+/// A finished command's exit code and its standard output and error as
+/// text.
+#[derive(Debug)]
+pub struct Ran {
+    pub code: Option<i32>,
+    pub out: String,
+    pub err: String,
+}
+
+impl From<std::process::Output> for Ran {
+    fn from(output: std::process::Output) -> Ran {
+        Ran {
+            code: output.status.code(),
+            out: String::from_utf8_lossy(&output.stdout).into_owned(),
+            err: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+}
+
 /// The executors of the matrix (§8.1): every serial order, shuffled with
 /// several seeds, and the pool.
 pub const EXECUTORS: [Executor; 7] = [
@@ -218,7 +237,7 @@ mod tests {
 
     use super::determinism_matrix;
     use hd_cache::MemoryStore;
-    use hd_driver::{Executor, Goal, Host, NoClock, build};
+    use hd_driver::{Executor, Goal, Host, build};
     use hd_project::MemorySources;
 
     fn sample(dir: &str) -> MemorySources {
@@ -256,12 +275,8 @@ mod tests {
         executor: Executor,
     ) -> Vec<u8> {
         let host = Host {
-            std: crate::std_library(),
-            render_tir: &[],
-            sources: src,
-            store,
-            clock: &NoClock,
             executor,
+            ..crate::serial_host(src, store)
         };
         let out = build(
             &host,
@@ -328,4 +343,6 @@ mod tests {
 }
 
 mod stdlib;
-pub use stdlib::{demote_module_doc, engine_file, engine_wasm, std_library, std_sources};
+pub use stdlib::{
+    demote_module_doc, engine_file, engine_wasm, serial_host, std_library, std_sources,
+};

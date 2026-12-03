@@ -9,9 +9,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `n` functions `step0` .. in `fs`, each calling `util.bump`, whose body is
 /// `bump`; `main` calls each and `note()`, whose body is `note`.
@@ -46,14 +45,7 @@ fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
     for (path, text) in files {
         src.insert(path, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

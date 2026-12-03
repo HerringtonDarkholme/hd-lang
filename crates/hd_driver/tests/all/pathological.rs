@@ -3,9 +3,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 // Checker: #1529, lexical depth must not multiply omitted-row body checks.
 /// The issue's `gen.py nest N`, kept here so the test is self-contained.
@@ -41,14 +40,7 @@ fn compile(source: &str, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     build(&host, "app", goal)
 }
 
@@ -3972,14 +3964,7 @@ fn many_trait_impls_called_from_many_modules_index_them_once() {
         let work = |n: usize| {
             let src = struct_of_many_traits_called_from_modules(n);
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let ((out, scan), lookup) = hd_check::work::count_trait_lookup_work(|| {
                 hd_check::work::count_scan_work(|| build(&host, "app", &Goal::Analyze))
             });
@@ -4087,14 +4072,7 @@ fn bound_dispatch_names_its_impls_once_per_module() {
             let mut src = MemorySources::default();
             src.insert("main.hd", &bound_dispatch_impls(n));
             let store = hd_cache::MemoryStore::default();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let cold = build(&host, "app", &Goal::Analyze);
             assert!(cold.diags.is_empty(), "{n}: {}", cold.render());
             let written = store.bytes();
@@ -4154,14 +4132,7 @@ fn trait_value_dispatch_names_its_impls_once_per_module() {
             let mut src = MemorySources::default();
             src.insert("main.hd", &trait_value_dispatch_impls(n));
             let store = hd_cache::MemoryStore::default();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let out = build(&host, "app", &Goal::Analyze);
             assert!(out.diags.is_empty(), "{n}: {}", out.render());
             store.bytes()
@@ -4541,14 +4512,7 @@ fn build_at(source: &str, level: hd_driver::OptLevel) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = hd_driver::Packages {
         level,
         ..hd_driver::Packages::default()
@@ -4861,14 +4825,7 @@ fn moves_of_one_place_verify_in_linear_place_work() {
             let text = program(n);
             src.insert("main.hd", &text);
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let packages = Packages {
                 verify_own: true,
                 ..Packages::default()
@@ -5140,14 +5097,7 @@ fn modules_in_many_units_scan_their_view_once_per_head() {
         let work = |k: usize| {
             let src = modules_in_many_units_call_one_type(k);
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let (out, slots) =
                 hd_types::work::count_view_slots(|| build(&host, "app", &Goal::Analyze));
             assert!(out.diags.is_empty(), "{k}: {}", out.render());
@@ -5623,14 +5573,7 @@ fn suspending_test_entry_roots_use_linear_membership_work() {
             let mut sources = MemorySources::default();
             sources.insert("main_test.hd", &source);
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let (out, work) = hd_wasm::work::count_entry_roots(|| {
                 build(
                     &host,
@@ -5670,14 +5613,7 @@ fn the_constants_pass_probes_init_keys_once_per_function() {
             // 200, and a shared store's cache hit skips the work they count (main
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
             let store = hd_cache::MemoryStore::default();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let (out, work) = hd_wasm::work::count_init_probes(|| build(&host, "app", &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             assert_eq!(out.tests.len(), n, "{n}: one case per test module");
@@ -5708,14 +5644,7 @@ fn collect_roots_look_up_each_root_once() {
             // 200, and a shared store's cache hit skips the work they count (main
             // red at 0f73c1cbe, run 43863426728: 0 and 0).
             let store = hd_cache::MemoryStore::default();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let (out, work) = hd_driver::work::count_root_lookups(|| build(&host, "app", &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
             assert_eq!(out.tests.len(), n, "{n}: one case per test module");
@@ -5745,14 +5674,7 @@ fn the_init_order_is_built_once_per_collect() {
         let run = |n: usize| {
             let src = init_module_chain(n);
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let (out, work) =
                 hd_driver::work::count_init_order_steps(|| build(&host, "app", &goal));
             assert!(!out.diags.has_errors(), "{n}: {}", out.render());
@@ -5846,14 +5768,7 @@ fn a_joined_repl_build_deals_its_inits_in_one_pass() {
             }
             let session = hd_driver::Session::linked();
             let store = crate::warm_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &src,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&src, &store);
             let packages = hd_driver::Packages {
                 session: Some(&session),
                 inputs_from: Some(1),

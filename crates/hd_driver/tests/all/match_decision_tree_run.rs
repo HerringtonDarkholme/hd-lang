@@ -4,9 +4,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, Host, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// Enums `E0` to `E{depth}`, each `A` wrapping the one below, and a
 /// staircase match on `E{depth}`: arm `k` matches `k` levels of `.A`
@@ -39,12 +38,8 @@ fn tir_of_f(main: &str) -> String {
     src.insert("main.hd", main);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: &["app/main/f"],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     assert!(out.diags.is_empty(), "{}", out.render());

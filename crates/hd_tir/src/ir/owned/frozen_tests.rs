@@ -9,7 +9,7 @@
 use super::verify_owned;
 use crate::ir::{
     Body, BodyKind, Callee, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag, TirBuilder,
-    TirSink as _, local_flags,
+    local_flags,
 };
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{InternPool, Ty, TyData};

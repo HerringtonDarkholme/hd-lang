@@ -7,7 +7,7 @@ use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{BindingKind, Generic, HeadKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{NONE, Ref, Tag, TirSink};
+use hd_tir::ir::{NONE, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::{Inputs, ParamRef, Prim, RowData, RowId, Ty, TyData, VarKind};
 

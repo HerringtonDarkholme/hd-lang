@@ -58,8 +58,7 @@ mod tests {
     use super::*;
     use crate::ir::Callee;
     use crate::ir::{
-        BodyKind, Providers, ReadMode, TirBuilder, TirSink, Topology, count, local_flags,
-        verify_owned,
+        BodyKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags, verify_owned,
     };
     use crate::own::{Pass, splice};
     use hd_base::{DefId, NodeIdx, Symbol};

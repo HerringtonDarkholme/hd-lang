@@ -2,9 +2,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// #1526: settling argument goals must not retry the caller body or grow
 /// its native body-check stack with the number/nesting of value uses.
@@ -27,14 +26,7 @@ fn delayed_function_value_arguments_have_bounded_body_work() {
         let mut src = MemorySources::default();
         src.insert("main.hd", &source);
         let store = crate::warm_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&src, &store);
         let (out, counts) =
             hd_check::work::count_item_body_checks(|| build(&host, "app", &Goal::Analyze));
         assert!(

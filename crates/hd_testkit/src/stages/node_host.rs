@@ -158,12 +158,12 @@ fn send(
         if k > 0 {
             header.push(',');
         }
-        json_string(arg, &mut header);
+        hd_base::json::push_quoted(&mut header, arg);
     }
     header.push(']');
     if let Some(tests) = tests {
         header.push_str(",\"tests\":");
-        json_string(tests, &mut header);
+        hd_base::json::push_quoted(&mut header, tests);
     }
     header.push('}');
     let len = u32::try_from(header.len()).map_err(std::io::Error::other)?;
@@ -204,20 +204,4 @@ fn header_number(header: &str, key: &str) -> Option<usize> {
         .find(|c: char| !c.is_ascii_digit())
         .unwrap_or(rest.len());
     rest[..end].parse().ok()
-}
-
-/// Appends `text` as a JSON string literal.
-fn json_string(text: &str, out: &mut String) {
-    out.push('"');
-    for c in text.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            c if (c as u32) < 0x20 => {
-                let _ = std::fmt::Write::write_fmt(out, format_args!("\\u{:04x}", c as u32));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
 }

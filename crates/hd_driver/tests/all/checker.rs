@@ -8,9 +8,8 @@ use std::path::{Path, PathBuf};
 
 use hd_base::Stage;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn walk(root: &Path, dir: &Path, out: &mut MemorySources) {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
@@ -43,14 +42,7 @@ fn std_sources() -> MemorySources {
 fn analyze_std() -> Output {
     let src = std_sources();
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     build(&host, "std", &Goal::Analyze)
 }
 

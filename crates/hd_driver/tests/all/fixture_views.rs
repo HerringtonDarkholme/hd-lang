@@ -1,7 +1,6 @@
 //! Development views preserve actual code and attribution across optimizers.
-use hd_driver::{EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{EngineTarget, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const SOURCE: &str = include_str!("programs/fixture_views/source.hd");
 
@@ -10,14 +9,7 @@ fn count_labels_preserve_bytes_offsets_and_real_source_origins() {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", SOURCE);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Fixture {
         module: "main".into(),
     };

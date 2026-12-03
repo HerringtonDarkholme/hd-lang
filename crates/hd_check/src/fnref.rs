@@ -16,9 +16,7 @@ use hd_base::{DefId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, Severity};
 use hd_resolve::{FnSig, HeadKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{
-    Callee, ChoiceKind, IntrinsicOp, NONE, Providers, Ref, Tag, TirSink, local_flags,
-};
+use hd_tir::ir::{Callee, ChoiceKind, IntrinsicOp, NONE, Providers, Ref, Tag, local_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
 use hd_types::{Inputs, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, with_assoc_args};

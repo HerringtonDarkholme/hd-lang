@@ -36,14 +36,8 @@ fn package(name: &str, lib: &str) -> Scratch {
 }
 
 fn hd(root: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
+    crate::hd_cmd(root, &root.with_extension("cache"))
         .env("HD_JOBS", "2")
-        .env_remove("HD_ENGINE")
-        .current_dir(root)
         .args(args)
         .output()
         .expect("run hd")

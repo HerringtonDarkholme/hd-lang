@@ -2850,7 +2850,7 @@ pub(super) fn flatten_match_reference_reads(b: &mut Body, topo: &Topology) {
 mod lending_tests {
     use super::*;
     use crate::ir::Callee;
-    use crate::ir::{Coercion, Providers, TirBuilder, TirSink};
+    use crate::ir::{Coercion, Providers, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
@@ -3694,7 +3694,7 @@ mod lending_tests {
 #[cfg(test)]
 mod aggregate_identity_tests {
     use super::*;
-    use crate::ir::{TirBuilder, TirSink};
+    use crate::ir::TirBuilder;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
     use std::cell::Cell;

@@ -1,9 +1,8 @@
 //! Cold fat-reference temporaries keep exact owners: the checked runs' exit
 //! audit fails on a leaked owner.
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 #[test]
 fn cold_trait_temporaries_keep_exact_owners() -> Result<(), Box<dyn std::error::Error>> {
@@ -26,14 +25,7 @@ fn cold_trait_temporaries_keep_exact_owners() -> Result<(), Box<dyn std::error::
         let mut sources = MemorySources::default();
         sources.insert("main.hd", source);
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             for checked in [false, true] {
                 let out = build_packages(

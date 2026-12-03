@@ -1,8 +1,7 @@
 //! A closed program's immediate host drives do not root unused cold slots.
 
-use hd_driver::{BuildProfile, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Packages};
+use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn linked_slots(
     source: &str,
@@ -14,14 +13,7 @@ fn linked_slots(
     sources.insert("main.hd", source);
     let store = crate::warm_store();
     let out = hd_driver::build_packages(
-        &Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        },
+        &hd_testkit::serial_host(&sources, &store),
         "app",
         &Packages {
             target,
@@ -211,14 +203,7 @@ fn package_host_routes_with_provider(
         (BuildProfile::Release, OptLevel::Optimized, false),
     ] {
         let out = hd_driver::build_packages(
-            &Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            },
+            &hd_testkit::serial_host(&sources, &store),
             "super-host",
             &Packages {
                 build_profile: profile,
@@ -399,14 +384,7 @@ fn std_drop_host_arguments_cleanup_pending_ready_and_cancelled()
         (BuildProfile::Release, OptLevel::Optimized, false),
     ] {
         let out = hd_driver::build_packages(
-            &Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            },
+            &hd_testkit::serial_host(&sources, &store),
             "std",
             &Packages {
                 profile: Some(vec!["std.coverage.Child".into()]),

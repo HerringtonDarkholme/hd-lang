@@ -2,9 +2,8 @@
 //! hand-written consumer stays ordinary user code.
 
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, Host, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const SOURCE: &str = include_str!("programs/structure_specialize/source.hd");
 
@@ -13,12 +12,8 @@ fn built(level: OptLevel) -> hd_driver::Output {
     sources.insert("main.hd", SOURCE);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: &["app/*"],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..hd_testkit::serial_host(&sources, &store)
     };
     let packages = Packages {
         build_profile: BuildProfile::Release,

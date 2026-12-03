@@ -8,9 +8,8 @@
 //! the row as written and its expanded keys.
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn sources(files: &[(&str, &str)]) -> MemorySources {
     let mut s = MemorySources::default();
@@ -22,14 +21,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
 }
 
 fn run(store: &MemoryStore, src: &MemorySources, goal: &Goal) -> Output {
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(src, store);
     build(&host, "app", goal)
 }
 

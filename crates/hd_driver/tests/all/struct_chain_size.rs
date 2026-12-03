@@ -7,9 +7,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{EngineTarget, Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{EngineTarget, Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// The issue's program in one file: `T{i}` holds `T{i-1}` and an `i32`.
 fn program(k: usize) -> String {
@@ -76,14 +75,7 @@ fn build_wasm_profile(source: &str, release: bool) -> Vec<u8> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {
         target: EngineTarget::V8,
         level: if release {
@@ -322,14 +314,7 @@ fn std_build_bytes_at(source: &str, release: bool) -> usize {
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/chain.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {
         target: EngineTarget::V8,
         std_leaf: Some("rt_tests/chain.hd"),

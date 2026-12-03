@@ -980,8 +980,8 @@ unwraps the newtype.
 ##### The Builder API
 
 ```rust
-/// What the checker calls (src/ir.rs). `TirBuilder` implements it.
-pub trait TirSink {
+/// What the checker calls (src/ir.rs).
+impl TirBuilder {
     fn konst(&mut self, index: u32) -> Ref;
     fn local(&mut self, ty: Ty, name: Symbol, flags: u8, syn: NodeIdx) -> LocalId;
     fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref;
@@ -1015,12 +1015,8 @@ impl TirBuilder {
 
 - The builder is the only writer of TIR. An open block's instruction list
   lives on a scratch stack until the block closes.
-- **The checker is generic over `TirSink`**, as `Checker<B: TirSink>`, so
-  a discarding sink gives a no-emit mode (for the playground and
-  CLI `--fix` rounds) without a second code path.
-  Implementation differs: the checker holds a concrete `TirBuilder`
-  (`Ck::b`, `crates/hd_check/src/body.rs:165`), and there is no
-  discarding sink. Not judged.
+- The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
+  builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal
   class, so a literal may be emitted before its class binds. The checker
   pushes the constant with its class variable as its type

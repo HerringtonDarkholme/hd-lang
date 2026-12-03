@@ -841,7 +841,7 @@ fn span(b: &crate::ir::Body, topo: &Topology, o: u32, end: u32) -> Option<Vec<u3
 mod tests {
     use super::*;
     use crate::ir::Callee;
-    use crate::ir::{BodyKind, Place, PlaceRoot, Providers, Ref, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Place, PlaceRoot, Providers, Ref, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::TyList;
 

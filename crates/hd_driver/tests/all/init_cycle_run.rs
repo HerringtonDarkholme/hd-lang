@@ -13,9 +13,8 @@ use std::path::Path;
 
 use hd_cache::MemoryStore;
 use hd_diag::Code;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use hd_testkit::Scratch;
 
 /// Records lines in order; `main` prints them.
@@ -32,14 +31,7 @@ fn sources(files: &[(&str, &str)]) -> MemorySources {
 }
 
 fn build_in(store: &MemoryStore, src: &MemorySources) -> Output {
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(src, store);
     build(
         &host,
         "app",

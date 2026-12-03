@@ -215,7 +215,7 @@ fn normalize(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Place, PlaceRoot, Proj, TirBuilder, TirSink, verify_checked};
+    use crate::ir::{BodyKind, Place, PlaceRoot, Proj, TirBuilder, verify_checked};
     use hd_base::{DefId, NodeIdx};
 
     const LOCAL_REF: Ty = Ty(81);

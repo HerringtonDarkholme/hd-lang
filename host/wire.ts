@@ -345,3 +345,13 @@ export const boolean: Codec<boolean> = {
   },
   dec: (decoder) => decoder.tag(2) === 1,
 };
+
+// A host method's descriptor (host/gen/abi.ts `METHODS`): `wait`,
+// `resource`, the parameters and the result, each a Wasm scalar type's
+// name or a codec over the exchange buffer.
+export const method = <Params extends unknown[], Value>(
+  wait: "never" | "may",
+  resource: string | null,
+  params: Params,
+  result: Value,
+) => ({ wait, resource, params, result });

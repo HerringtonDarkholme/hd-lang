@@ -533,12 +533,12 @@ fn write_tokens(root: &Serde) -> HostResult<String> {
             Serde::Char(c) => {
                 token(&mut out, "s");
                 out.push(',');
-                json_string(&mut out, c.encode_utf8(&mut [0; 4]));
+                hd_base::json::push_quoted(&mut out, c.encode_utf8(&mut [0; 4]));
             }
             Serde::String(s) => {
                 token(&mut out, "s");
                 out.push(',');
-                json_string(&mut out, s);
+                hd_base::json::push_quoted(&mut out, s);
             }
             Serde::Bytes(bytes) => {
                 token(&mut out, "a");
@@ -589,22 +589,6 @@ fn float(out: &mut String, token: &mut impl FnMut(&mut String, &str), x: f64) {
     } else {
         token(out, "n");
     }
-}
-
-/// `s` as a JSON string literal.
-fn json_string(out: &mut String, s: &str) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0}'..='\u{1f}' => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            _ => out.push(c),
-        }
-    }
-    out.push('"');
 }
 
 /// A container being read: its items so far and how many are left.

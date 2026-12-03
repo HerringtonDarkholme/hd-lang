@@ -281,7 +281,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Coercion, Place, PlaceRoot, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Coercion, Place, PlaceRoot, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 

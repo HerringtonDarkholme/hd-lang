@@ -41,14 +41,8 @@ fn package(name: &str, manifest: &str) -> Scratch {
 }
 
 fn hd(root: &Path, temp: Option<&Path>, args: &[&str]) -> Output {
-    let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    c.env(
-        "HD_CACHE",
-        crate::shared_objects(root.with_extension("cache")),
-    )
-    .env_remove("HD_JOBS")
-    .current_dir(root)
-    .args(args);
+    let mut c = crate::hd_cmd(root, &root.with_extension("cache"));
+    c.args(args);
     if let Some(t) = temp {
         c.env("TMPDIR", t);
     }

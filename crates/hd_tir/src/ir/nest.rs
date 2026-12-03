@@ -228,7 +228,7 @@ pub fn buckets(n: usize, key: impl Fn(usize) -> u32) -> (Vec<u32>, Vec<u32>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, PrimOp, TirBuilder, TirSink as _};
+    use crate::ir::{BodyKind, PrimOp, TirBuilder};
     use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
 

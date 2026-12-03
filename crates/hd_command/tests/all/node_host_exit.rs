@@ -14,12 +14,7 @@ fn host() -> PathBuf {
 }
 
 fn hd(dir: &Path) -> Command {
-    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    command
-        .current_dir(dir)
-        .env("HD_CACHE", crate::shared_objects(dir.join("cache")))
-        .env_remove("HD_ENGINE");
-    command
+    crate::hd_cmd(dir, &dir.join("cache"))
 }
 
 /// Waits for `child` at most `limit`; a child still running is killed and

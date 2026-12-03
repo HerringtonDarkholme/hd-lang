@@ -5,9 +5,10 @@
 //! still writes the pages but reports compiler errors only.
 
 use std::path::Path;
-use std::process::Output;
 
 use hd_testkit::Scratch;
+
+use crate::hd_cached;
 
 fn write(root: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
@@ -15,16 +16,6 @@ fn write(root: &Path, files: &[(&str, &str)]) {
         std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
         std::fs::write(at, text).expect("write");
     }
-}
-
-fn hd(root: &Path, cache: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(cache))
-        .env_remove("HD_JOBS")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 fn text(b: &[u8]) -> String {
@@ -71,7 +62,7 @@ fn project(name: &str) -> (Scratch, Scratch) {
 #[test]
 fn links_resolve_across_modules_and_nested_pages() {
     let (root, cache) = project("hd-doc-links");
-    let out = hd(&root, &cache, &["doc"]);
+    let out = hd_cached(&root, &cache, &["doc"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let doc = "build/doc";
     let cart = read(&root, &format!("{doc}/cart.md"));
@@ -100,7 +91,7 @@ fn links_resolve_across_modules_and_nested_pages() {
 #[test]
 fn a_dependency_name_is_checked_and_shown_as_code() {
     let (root, cache) = project("hd-doc-links-dep");
-    let out = hd(&root, &cache, &["doc"]);
+    let out = hd_cached(&root, &cache, &["doc"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let cart = read(&root, "build/doc/cart.md");
     assert!(
@@ -108,7 +99,7 @@ fn a_dependency_name_is_checked_and_shown_as_code() {
         "{cart}"
     );
     // Only the names that resolve to nothing are reported by lint.
-    let lint = hd(&root, &cache, &["lint"]);
+    let lint = hd_cached(&root, &cache, &["lint"]);
     assert_eq!(lint.status.code(), Some(0), "{}", text(&lint.stderr));
     let err = text(&lint.stderr) + &text(&lint.stdout);
     assert!(err.contains("broken-doc-link"), "{err}");
@@ -124,11 +115,11 @@ fn a_dependency_name_is_checked_and_shown_as_code() {
 #[test]
 fn a_broken_link_warns_and_the_pages_are_written() {
     let (root, cache) = project("hd-doc-links-broken");
-    let out = hd(&root, &cache, &["doc", "--out", "site"]);
+    let out = hd_cached(&root, &cache, &["doc", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let doc_output = text(&out.stderr) + &text(&out.stdout);
     assert!(!doc_output.contains("broken-doc-link"), "{doc_output}");
-    let lint = hd(&root, &cache, &["lint"]);
+    let lint = hd_cached(&root, &cache, &["lint"]);
     assert_eq!(lint.status.code(), Some(0), "{}", text(&lint.stderr));
     let all = text(&lint.stderr) + &text(&lint.stdout);
     assert!(
@@ -143,16 +134,16 @@ fn a_broken_link_warns_and_the_pages_are_written() {
 #[test]
 fn a_private_target_warns_unless_private_items_are_documented() {
     let (root, cache) = project("hd-doc-links-private");
-    let out = hd(&root, &cache, &["doc", "--out", "site"]);
+    let out = hd_cached(&root, &cache, &["doc", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let pkg = read(&root, "site/pkg.md");
     assert!(pkg.contains("Sums a `helper` result"), "{pkg}");
-    let lint = hd(&root, &cache, &["lint"]);
+    let lint = hd_cached(&root, &cache, &["lint"]);
     assert_eq!(lint.status.code(), Some(0), "{}", text(&lint.stderr));
     let all = text(&lint.stderr) + &text(&lint.stdout);
     assert!(all.contains("helper") && all.contains("private"), "{all}");
 
-    let out = hd(&root, &cache, &["doc", "--private", "--out", "site"]);
+    let out = hd_cached(&root, &cache, &["doc", "--private", "--out", "site"]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let pkg = read(&root, "site/pkg.md");
     assert!(pkg.contains("Sums a [`helper`](#helper) result"), "{pkg}");
@@ -163,12 +154,12 @@ fn a_private_target_warns_unless_private_items_are_documented() {
 #[test]
 fn broken_link_policy_is_applied_by_lint() {
     let (root, cache) = project("hd-doc-links-policy");
-    let allowed = hd(&root, &cache, &["lint", "--allow", "broken-doc-link"]);
+    let allowed = hd_cached(&root, &cache, &["lint", "--allow", "broken-doc-link"]);
     assert_eq!(allowed.status.code(), Some(0), "{}", text(&allowed.stderr));
     let all = text(&allowed.stderr) + &text(&allowed.stdout);
     assert!(!all.contains("broken-doc-link"), "{all}");
 
-    let denied = hd(&root, &cache, &["lint", "--deny", "broken-doc-link"]);
+    let denied = hd_cached(&root, &cache, &["lint", "--deny", "broken-doc-link"]);
     assert_eq!(denied.status.code(), Some(101), "{}", text(&denied.stderr));
     let all = text(&denied.stderr) + &text(&denied.stdout);
     assert!(
@@ -180,7 +171,7 @@ fn broken_link_policy_is_applied_by_lint() {
 #[test]
 fn linting_one_file_limits_broken_links_to_its_reachable_modules() {
     let (root, cache) = project("hd-doc-links-file");
-    let lint = hd(&root, &cache, &["lint", "src/lib.hd"]);
+    let lint = hd_cached(&root, &cache, &["lint", "src/lib.hd"]);
     assert_eq!(lint.status.code(), Some(0), "{}", text(&lint.stderr));
     let all = text(&lint.stderr) + &text(&lint.stdout);
     assert!(all.contains("helper"), "{all}");

@@ -9,7 +9,7 @@ use std::fmt::Write;
 use std::fs;
 use std::io::{Read, Write as IoWrite};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -551,29 +551,15 @@ impl Program {
     }
 }
 
-pub struct Scratch(PathBuf);
+pub use hd_testkit::Scratch;
 
-impl Scratch {
-    pub fn new() -> Self {
-        static ID: AtomicU64 = AtomicU64::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "hd-core-parity-{}-{}",
-            std::process::id(),
-            ID.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&dir).unwrap();
-        Self(hd_run::canonicalize(dir).unwrap())
-    }
-
-    pub fn at(&self, name: &str) -> PathBuf {
-        self.0.join(name)
-    }
-}
-
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// A fresh scratch directory under the canonical temporary directory,
+/// removed on drop.
+pub fn scratch() -> Scratch {
+    static ID: AtomicU64 = AtomicU64::new(0);
+    let base = hd_run::canonicalize(std::env::temp_dir()).unwrap();
+    let name = format!("hd-core-parity-{}", ID.fetch_add(1, Ordering::Relaxed));
+    Scratch::new(&base.to_string_lossy(), &name)
 }
 
 /// The Node host's run of `wasm`: its exit code, stdout and stderr.
@@ -582,19 +568,6 @@ pub fn run_node(
     wasm: &[u8],
     limits: &[(String, Limit)],
 ) -> (u8, Vec<u8>, Vec<u8>) {
-    let json_string = |s: &str| {
-        let mut quoted = String::from("\"");
-        for c in s.chars() {
-            match c {
-                '"' => quoted.push_str("\\\""),
-                '\\' => quoted.push_str("\\\\"),
-                c if c <= '\u{1f}' => write!(quoted, "\\u{:04x}", u32::from(c)).unwrap(),
-                c => quoted.push(c),
-            }
-        }
-        quoted.push('"');
-        quoted
-    };
     let grants = limits
         .iter()
         .map(|(key, limit)| {
@@ -604,17 +577,17 @@ pub fn run_node(
                     "[{}]",
                     entries
                         .iter()
-                        .map(|s| json_string(s))
+                        .map(|s| hd_base::json::quote(s))
                         .collect::<Vec<_>>()
                         .join(",")
                 ),
             };
-            format!("{}:{value}", json_string(key))
+            format!("{}:{value}", hd_base::json::quote(key))
         })
         .collect::<Vec<_>>()
         .join(",");
-    let config = scratch.at("run.json");
-    let file = scratch.at("program.wasm");
+    let config = scratch.join("run.json");
+    let file = scratch.join("program.wasm");
     // This embedding supplies the launcher explicitly; the public Node
     // host itself never discovers an executable. CLI integration tests
     // build hd beside this test target before the Windows parity pass.
@@ -636,7 +609,7 @@ pub fn run_node(
             });
         format!(
             ",\"processLauncher\":{}",
-            json_string(&hd.to_string_lossy())
+            hd_base::json::quote(&hd.to_string_lossy())
         )
     };
     #[cfg(not(windows))]

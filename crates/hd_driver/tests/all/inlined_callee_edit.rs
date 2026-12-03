@@ -4,8 +4,7 @@
 //! the old copy.
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Host, Output, build};
 
 /// A build of std as the root package, with `std.inlined.bump` returning
 /// `ret` and `main` printing `bump(41)`; `own` renders `main` after the
@@ -19,12 +18,8 @@ fn build_std(store: &MemoryStore, ret: &str, own: &[&str]) -> Output {
         include_str!("programs/inlined_callee_edit/main_bump.hd"),
     );
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: own,
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..hd_testkit::serial_host(&sources, store)
     };
     let out = build(
         &host,

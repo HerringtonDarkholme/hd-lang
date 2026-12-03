@@ -7,7 +7,7 @@
 use std::path::Path;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -23,12 +23,8 @@ fn sources(dir: &str, files: &[&str]) -> MemorySources {
 
 fn run(store: &MemoryStore, src: &MemorySources, executor: Executor) -> Output {
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: src,
-        store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(src, store)
     };
     let out = build(
         &host,

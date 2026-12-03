@@ -10,7 +10,7 @@ use std::path::Path;
 use hd_testkit::Scratch;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -22,12 +22,8 @@ fn output_of(name: &str, main: &str) -> String {
     src.insert("main.hd", main);
     let wasm = |store: &MemoryStore, executor| {
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&src, store)
         };
         let out = build(
             &host,
@@ -184,13 +180,10 @@ fn a_pool_build_from_a_small_rayon_worker_runs_on_the_pool_stacks()
         .stack_size(64 << 10)
         .build()?;
     let out = small.install(|| {
+        let store = MemoryStore::default();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &MemoryStore::default(),
-            clock: &NoClock,
             executor: Executor::Pool(2),
+            ..hd_testkit::serial_host(&src, &store)
         };
         build(
             &host,

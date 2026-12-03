@@ -20,7 +20,7 @@ use hd_types::AdtId;
 use hd_base::{DefId, NodeIdx, StageResult};
 use hd_diag::Code;
 use hd_syntax::NodeRef;
-use hd_tir::ir::{Coercion, NONE, Ref, Slot, Tag, TirSink};
+use hd_tir::ir::{Coercion, NONE, Ref, Slot, Tag};
 use hd_types::{Ty, TyData, VarKind};
 
 use crate::body::Ck;

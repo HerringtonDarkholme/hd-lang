@@ -7,9 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hd_base::Hash128;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::{MemorySources, SourceEntry, SourceSet};
-use hd_sched::SerialOrder;
 use hd_testkit::CountingStore;
 
 /// A source set that counts the files read through it.
@@ -57,14 +56,7 @@ fn check(sources: &Counted) -> Output {
 /// A run of `goal` over `sources`, its reads counted from zero.
 fn run(sources: &Counted, goal: &Goal) -> Output {
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store: &*store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(sources, &*store);
     sources.reads.store(0, Ordering::Relaxed);
     build_packages(&host, "app", &Packages::default(), goal)
 }
@@ -204,14 +196,7 @@ fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_i
         sources.files.insert(&hd_project::repl_file(n), text);
         let session = hd_driver::Session::linked();
         let store = crate::warm_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &*sources,
-            store: &*store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&*sources, &*store);
         let packages = Packages {
             session: Some(&session),
             inputs_from: Some(1),
@@ -229,14 +214,7 @@ fn a_module_an_earlier_repl_input_left_unread_is_read_when_a_later_one_reaches_i
 fn lookups(sources: &Counted, store: &CountingStore) -> (usize, usize, Output) {
     store.reset();
     sources.reads.store(0, Ordering::Relaxed);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(sources, store);
     let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
     (store.gets(), store.bytes(), out)
 }
@@ -291,14 +269,7 @@ fn lookups_of(
 ) -> (usize, usize, Output) {
     store.reset();
     sources.reads.store(0, Ordering::Relaxed);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(sources, store);
     let out = build_packages(&host, "app", packages, goal);
     (store.gets(), store.bytes(), out)
 }

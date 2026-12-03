@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use hd_testkit::Scratch;
+use hd_testkit::{Ran, Scratch};
 
 fn samples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples")
@@ -231,12 +231,6 @@ fn shop(name: &str) -> Scratch {
     dir
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
-
 fn ran(dir: &Path, args: &[&str]) -> Ran {
     // One cache per call, not one per process: every call clears its
     // cache first, so a shared name deletes the cache (including
@@ -251,11 +245,7 @@ fn ran(dir: &Path, args: &[&str]) -> Ran {
         .args(args)
         .output()
         .expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+    output.into()
 }
 
 /// `cli.mode.package.nearest`: `hd run` runs the package's one executable
@@ -603,21 +593,14 @@ fn version_prints_without_building_or_opening_a_cache() -> Result<(), Box<dyn st
 #[test]
 fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
 -> Result<(), Box<dyn std::error::Error>> {
-    use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+    use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
     let source = include_str!(
         "../../../hd_driver/tests/cases/intrinsics/host-path-dialect-is-a-lazy-fact.hd"
     );
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/command_path_fact.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        render_tir: &[],
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let root = cache("runtime-path-fact-preflight");
     std::fs::create_dir_all(&root)?;
     let engines = [

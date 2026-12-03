@@ -8,11 +8,8 @@
 
 use hd_base::SliceSort as _;
 use hd_cache::{CacheStore, MemoryStore};
-use hd_driver::{
-    BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Output, Packages, build_packages,
-};
+use hd_driver::{BuildProfile, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const FILES: &str = include_str!("programs/profile_handles/files.hd");
 
@@ -38,14 +35,7 @@ fn build_in_mode(
 ) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let module = hd_project::module_path("app", "main.hd");
     let packages = Packages {
         build_profile,

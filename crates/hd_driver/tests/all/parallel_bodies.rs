@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -46,12 +46,8 @@ fn run(
     sources.insert("app/main.hd", src);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&sources, &store)
     };
     let out = build(&host, "demo", goal);
     let entries = store

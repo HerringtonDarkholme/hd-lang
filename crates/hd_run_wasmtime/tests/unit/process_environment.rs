@@ -69,9 +69,7 @@ fn snapshots_merge_only_effective_edits_and_keep_owned_values() {
 #[test]
 fn granted_path_get_and_snapshot_share_windows_name_comparison()
 -> Result<(), Box<dyn std::error::Error>> {
-    use hd_driver::{
-        BuildProfile, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Packages,
-    };
+    use hd_driver::{BuildProfile, EngineTarget, Goal, OptLevel, Packages};
     use hd_run::{GrantValue, Grants, HostSetup, Limits};
     // Type-check this entire regression on every host; execute Windows
     // environment semantics only on Windows, without cross-linking ring.
@@ -82,14 +80,7 @@ fn granted_path_get_and_snapshot_share_windows_name_comparison()
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     // No process-global environment mutation: Windows CI inherits Path/PATH.
     let os_path = std::env::vars_os()
         .find(|(name, _)| name.to_string_lossy().eq_ignore_ascii_case("PATH"))

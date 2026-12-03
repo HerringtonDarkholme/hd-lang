@@ -11,12 +11,7 @@ fn work(name: &str) -> Scratch {
 }
 
 fn hd(dir: &Path) -> Command {
-    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    command
-        .current_dir(dir)
-        .env("HD_CACHE", crate::shared_objects(dir.join("cache")))
-        .env_remove("HD_ENGINE");
-    command
+    crate::hd_cmd(dir, &dir.join("cache"))
 }
 
 fn bounded(mut command: Command) -> Output {

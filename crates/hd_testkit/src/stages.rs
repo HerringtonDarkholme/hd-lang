@@ -19,8 +19,7 @@ mod wat;
 pub use wat::wat_for;
 
 use hd_base::SliceSort as _;
-use hd_driver::{Executor, Goal, Host, NoClock, PositionPool};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Host, PositionPool};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Component, Path, PathBuf};
@@ -779,12 +778,8 @@ fn shared_store() -> &'static hd_cache::MemoryStore {
 pub fn tir(p: &Program) -> String {
     let src = p.sources();
     let host = Host {
-        std: crate::std_library(),
         render_tir: &["app/*"],
-        sources: &src,
-        store: shared_store(),
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..crate::serial_host(&src, shared_store())
     };
     let built = match p.repl {
         // The session through input `n`, built as one run, as a host
@@ -983,14 +978,7 @@ fn check(p: &Program, build: Build, src: &hd_project::MemorySources) -> hd_drive
     } else {
         (src, p.package_name())
     };
-    let host = Host {
-        std: crate::std_library(),
-        render_tir: &[],
-        sources,
-        store: shared_store(),
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = crate::serial_host(sources, shared_store());
     let mut packages = packages(p, build);
     packages.std_leaf = build
         .std
@@ -1012,14 +1000,7 @@ fn check(p: &Program, build: Build, src: &hd_project::MemorySources) -> hd_drive
 #[must_use]
 pub fn tests(p: &Program, at: Build) -> String {
     let src = p.sources();
-    let host = Host {
-        std: crate::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: shared_store(),
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = crate::serial_host(&src, shared_store());
     let packages = packages(p, at);
     let goal = Goal::Tests {
         module: None,
@@ -1144,14 +1125,7 @@ fn link(
         src = p.sources();
         (&src, p.package_name())
     };
-    let host = Host {
-        std: crate::std_library(),
-        render_tir: &[],
-        sources,
-        store: shared_store(),
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = crate::serial_host(sources, shared_store());
     let built = hd_driver::build_packages(
         &host,
         package,

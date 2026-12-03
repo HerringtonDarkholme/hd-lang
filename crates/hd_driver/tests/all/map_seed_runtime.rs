@@ -1,7 +1,6 @@
 //! Internal seed oracles for compiled `Map` and `UniqMap` operations.
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::ops::Range;
@@ -127,14 +126,7 @@ fn compiled_maps_refresh_only_on_empty_transitions_and_replay_seeds()
     let mut sources = MemorySources::default();
     sources.insert("main.hd", include_str!("map_seed_runtime.hd"));
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        render_tir: &[],
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let fixture = hd_driver::build_packages(
         &host,
         "app",

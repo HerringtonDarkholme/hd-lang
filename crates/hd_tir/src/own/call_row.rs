@@ -195,8 +195,7 @@ fn transfer_facts(b: &Body, topo: &Topology, mut visit: impl FnMut()) -> Vec<(u3
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, ChoiceKind, Providers, ReadMode, TirBuilder, TirSink, Topology, count,
-        local_flags,
+        BodyKind, Callee, ChoiceKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags,
     };
     use crate::own::{counts as statements, splice};
     use hd_base::{DefId, NodeIdx, Symbol};

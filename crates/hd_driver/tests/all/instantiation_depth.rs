@@ -10,7 +10,7 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -18,12 +18,8 @@ fn run_in(store: &MemoryStore, executor: Executor, text: &str, goal: &Goal) -> O
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&src, store)
     };
     build(&host, "app", goal)
 }
@@ -207,12 +203,8 @@ fn check_unit_cycle(store: &MemoryStore, a: &str, b: &str, order: SerialOrder) -
     src.insert("a.hd", a);
     src.insert("b.hd", b);
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
         executor: Executor::Serial(order),
+        ..hd_testkit::serial_host(&src, store)
     };
     build(&host, "app", &Goal::Analyze)
 }
@@ -354,14 +346,8 @@ fn the_ownership_walk_stops_at_the_depth_limit_in_each_profile() {
     for packages in [hd_driver::Packages::default(), release] {
         let mut src = MemorySources::default();
         src.insert("main.hd", text);
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &MemoryStore::default(),
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let store = MemoryStore::default();
+        let host = hd_testkit::serial_host(&src, &store);
         let out = hd_driver::build_packages(&host, "app", &packages, &whole_program());
         assert_eq!(codes(&out), ["instantiation-too-deep"], "{}", out.render());
     }

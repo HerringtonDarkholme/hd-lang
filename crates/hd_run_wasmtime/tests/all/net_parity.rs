@@ -83,7 +83,7 @@ fn set_timeout(p: &mut Program, kind: &str, h: i32, millis: Option<i64>) {
 
 #[test]
 fn net_numeric_lookup_and_scope_host_match_ignores_port() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     p.call_waiting(
         "hd:Net",
@@ -112,7 +112,7 @@ fn net_numeric_lookup_and_scope_host_match_ignores_port() {
 
 #[test]
 fn net_invalid_addresses_precede_grants_and_all_open_methods_obey_scopes() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     for method in ["connect", "listen", "bind_udp"] {
         open(&mut p, method, "bad host", 9, net_error(1, "bad host:9"));
@@ -123,7 +123,7 @@ fn net_invalid_addresses_precede_grants_and_all_open_methods_obey_scopes() {
 
 #[test]
 fn tcp_binary_write_read_zero_partial_reads_eof_and_disposal() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     // All waits here are event-driven: the fixture blocks in read_exact until
     // the guest writes, and the guest blocks in each read until bytes or EOF
     // arrive. No wall-clock sleep is asserted. The shared TcpFixture's socket
@@ -180,7 +180,7 @@ fn tcp_binary_write_read_zero_partial_reads_eof_and_disposal() {
 
 #[test]
 fn tcp_listener_accept_write_close_and_disposed_accept() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     // The ABI exposes no listener local_addr, so the peer needs a selected
     // port before the guest binds it. This setup still requires a lease
     // handoff; cleanup tests below never rebind a released guest port.
@@ -250,7 +250,7 @@ fn tcp_listener_accept_write_close_and_disposed_accept() {
 
 #[test]
 fn tcp_timed_out_read_keeps_the_stream_and_zero_bound_returns_only_buffered_bytes() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     // The peer writes only after the guest's "go", so the first bounded
     // read has nothing to take. It then holds the stream open until the
     // guest closes it, so a zero bound finds no end, only buffered bytes.
@@ -323,7 +323,7 @@ fn tcp_timed_out_read_keeps_the_stream_and_zero_bound_returns_only_buffered_byte
 
 #[test]
 fn tcp_nodelay_and_keepalive_set_and_a_closed_stream_is_disposed() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = TcpFixture::new(|mut peer| {
         let mut rest = Vec::new();
         peer.read_to_end(&mut rest).unwrap();
@@ -388,7 +388,7 @@ fn tcp_nodelay_and_keepalive_set_and_a_closed_stream_is_disposed() {
 
 #[test]
 fn connect_checks_the_grant_before_opening_a_socket() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = TcpFixture::new(|mut peer| {
         let mut rest = Vec::new();
         peer.read_to_end(&mut rest).unwrap();
@@ -460,7 +460,7 @@ impl FullListener {
 
 #[test]
 fn bounded_accept_and_receive_time_out_and_the_handles_stay_open() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let echo = UdpFixture::new();
     let echo_port = echo.address.port();
     let timed_out = Enc::default().leb(1).leb(TIMEOUT).0;
@@ -574,7 +574,7 @@ fn datagram(bytes: &[u8], port: u16) -> Vec<u8> {
 
 #[test]
 fn udp_binary_truncation_zero_receive_consumption_and_each_send_grant() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = UdpFixture::new();
     let port = server.address.port();
     let mut p = Program::new();
@@ -628,7 +628,7 @@ fn udp_binary_truncation_zero_receive_consumption_and_each_send_grant() {
 /// i32 bit pattern, so `0x8000_0000` is a bound above any buffered bytes.
 #[test]
 fn tcp_read_maximum_with_the_high_bit_set() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = TcpFixture::new(|mut peer| {
         peer.write_all(b"abcdef").unwrap();
         let _ = peer.read(&mut [0; 1]);
@@ -662,7 +662,7 @@ fn tcp_read_maximum_with_the_high_bit_set() {
 
 #[test]
 fn udp_receive_maximum_with_the_high_bit_set() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = UdpFixture::new();
     let port = server.address.port();
     let mut p = Program::new();
@@ -689,7 +689,7 @@ fn udp_receive_maximum_with_the_high_bit_set() {
 
 #[test]
 fn net_refused_connect_and_occupied_tcp_udp_bind_addresses() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let occupied = TcpListener::bind("127.0.0.1:0").unwrap();
     let tcp_port = occupied.local_addr().unwrap().port();
     let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -723,7 +723,7 @@ fn net_refused_connect_and_occupied_tcp_udp_bind_addresses() {
 
 #[test]
 fn net_unknown_handles_and_stale_finish_calls_are_contract_panics() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for (method, args, payload) in [
         ("TcpStream.read", vec![99, 0], None),
         (
@@ -783,7 +783,7 @@ fn net_unknown_handles_and_stale_finish_calls_are_contract_panics() {
 
 #[test]
 fn closed_udp_disposed_precedes_denied_or_invalid_destination() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     open(&mut p, "bind_udp", "127.0.0.1", 0, vec![0, 1]);
     handle(&mut p, "UdpSocket.close", &[1], None, vec![0]);
@@ -799,7 +799,7 @@ fn closed_udp_disposed_precedes_denied_or_invalid_destination() {
 
 #[test]
 fn unknown_udp_handle_precedes_denied_or_invalid_destination() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for host in ["127.0.0.2", "bad host"] {
         let mut p = Program::new();
         handle(
@@ -948,11 +948,10 @@ fn udp_ipv4_socket_to_numeric_ipv6_reports_the_native_error() {
 /// reach that same socket, and report Closed after disposal/close.
 #[test]
 fn local_address_reports_the_bound_address_and_a_closed_handle_is_closed() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
 
-    let scratch = Scratch::new();
+    let scratch = scratch();
     // Keep competitors bound through BOTH engine runs. A bind/drop handoff
     // can lose its port before the guest binds (#1903), then a hard-coded
     // handle traps after the refused open. Port zero has no such handoff.
@@ -1016,14 +1015,7 @@ pub fn main!() -> Result[void, NetError] $ Net + Console:
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "local-address",
@@ -1051,7 +1043,7 @@ pub fn main!() -> Result[void, NetError] $ Net + Console:
 /// engine reports its own. Both report loopback and a nonzero port.
 #[test]
 fn local_address_of_port_zero_reports_the_port_the_system_picked() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     open(&mut p, "listen", "127.0.0.1", 0, vec![0, 1]);
     handle(&mut p, "TcpListener.local_address", &[1], None, vec![]);
@@ -1115,7 +1107,7 @@ fn pause_for_queued_input(p: &mut Program) {
 
 #[test]
 fn zero_bound_tcp_read_returns_peer_bytes_queued_before_the_probe() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = TcpFixture::new(|mut peer| {
         peer.write_all(b"ping").unwrap();
         let mut rest = Vec::new();
@@ -1145,7 +1137,7 @@ fn zero_bound_tcp_read_returns_peer_bytes_queued_before_the_probe() {
 
 #[test]
 fn zero_bound_udp_receive_returns_peer_datagram_queued_before_the_probe() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let peer = UdpFixture::new();
     let mut p = Program::new();
     open(&mut p, "bind_udp", "127.0.0.1", 0, vec![0, 1]);
@@ -1165,7 +1157,7 @@ fn zero_bound_udp_receive_returns_peer_datagram_queued_before_the_probe() {
 
 #[test]
 fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let address = TcpListener::bind("127.0.0.1:0")
         .unwrap()
         .local_addr()
@@ -1221,11 +1213,10 @@ fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
 #[cfg(unix)]
 #[test]
 fn a_manual_clock_deadline_cancels_a_pending_loopback_connect() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
 
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let full = FullListener::new();
     let source = format!(
         r#"use std.net.{{Net, NetError, TcpStream, connect}}
@@ -1251,14 +1242,7 @@ pub fn main!() -> void $ Console + Net:
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "pending-connect",
@@ -1279,7 +1263,7 @@ pub fn main!() -> void $ Console + Net:
 #[cfg(unix)]
 #[test]
 fn aborted_pending_connects_release_their_operations_before_a_ready_connect() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let full = FullListener::new();
     let ready = TcpFixture::new(|mut peer| {
         let mut bytes = Vec::new();
@@ -1374,9 +1358,9 @@ impl Write for ReleaseOnTick {
 /// only after a blocked write would therefore prevent the release marker.
 #[test]
 fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
+
     use std::process::Stdio;
     use std::sync::mpsc;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1415,14 +1399,7 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,
             "pending-write",
@@ -1459,10 +1436,10 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
             .unwrap();
             assert_eq!(outcome, Outcome::Exit(0));
         } else {
-            let scratch = Scratch::new();
-            let file = scratch.at("pending-write.wasm");
+            let scratch = scratch();
+            let file = scratch.join("pending-write.wasm");
             std::fs::write(&file, wasm).unwrap();
-            let config = scratch.at("run.json");
+            let config = scratch.join("run.json");
             std::fs::write(&config, "{\"timeLimitMs\":20000}").unwrap();
             let mut node = hd_testkit::node::command()
                 .arg(root.join("host/run.ts"))

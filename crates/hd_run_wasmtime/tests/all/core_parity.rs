@@ -13,18 +13,18 @@ use crate::support::*;
 
 #[test]
 fn fs_read_all_methods_binary_text_entries_and_errors() {
-    let scratch = Scratch::new();
-    let dir = scratch.at("entries");
+    let scratch = scratch();
+    let dir = scratch.join("entries");
     fs::create_dir(&dir).unwrap();
     let file = dir.join("a");
     fs::write(&file, b"hello\0world").unwrap();
     let sub = dir.join("z");
     fs::create_dir(&sub).unwrap();
-    let text = scratch.at("text");
+    let text = scratch.join("text");
     fs::write(&text, "héllo").unwrap();
-    let bad = scratch.at("bad");
+    let bad = scratch.join("bad");
     fs::write(&bad, [0xff, 0xfe]).unwrap();
-    let missing = scratch.at("absent");
+    let missing = scratch.join("absent");
     let notdir = file.join("child");
     let deep_missing = missing.join("a/b");
     let mut p = Program::new();
@@ -142,8 +142,8 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
 
 #[test]
 fn fs_write_all_methods_success_and_os_errors() {
-    let scratch = Scratch::new();
-    let area = scratch.at("area");
+    let scratch = scratch();
+    let area = scratch.join("area");
     let binary = area.join("binary");
     let text = area.join("text");
     let nested = area.join("nested/child");
@@ -241,9 +241,9 @@ fn fs_write_all_methods_success_and_os_errors() {
 
 #[test]
 fn filesystem_grants_check_every_method_and_both_rename_paths() {
-    let scratch = Scratch::new();
-    let allowed = scratch.at("allowed");
-    let outside = scratch.at("allowed-sibling");
+    let scratch = scratch();
+    let allowed = scratch.join("allowed");
+    let outside = scratch.join("allowed-sibling");
     fs::create_dir(&allowed).unwrap();
     fs::create_dir(&outside).unwrap();
     let inside_file = allowed.join("file");
@@ -329,9 +329,9 @@ fn filesystem_grants_check_every_method_and_both_rename_paths() {
 #[test]
 fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
     use std::os::unix::fs::symlink;
-    let scratch = Scratch::new();
-    let allowed = scratch.at("allowed");
-    let outside = scratch.at("outside");
+    let scratch = scratch();
+    let allowed = scratch.join("allowed");
+    let outside = scratch.join("outside");
     fs::create_dir(&allowed).unwrap();
     fs::create_dir(&outside).unwrap();
     let file = allowed.join("file");
@@ -483,9 +483,9 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
 #[test]
 fn filesystem_grants_resolve_a_link_before_the_dot_dot_after_it() {
     use std::os::unix::fs::symlink;
-    let scratch = Scratch::new();
-    let granted = scratch.at("granted");
-    let outside = scratch.at("outside");
+    let scratch = scratch();
+    let granted = scratch.join("granted");
+    let outside = scratch.join("outside");
     fs::create_dir_all(granted.join("sub/deep")).unwrap();
     fs::create_dir_all(outside.join("deep")).unwrap();
     fs::write(outside.join("x"), "secret").unwrap();
@@ -597,9 +597,9 @@ fn filesystem_grants_resolve_a_link_before_the_dot_dot_after_it() {
 #[test]
 fn fs_create_dir_broken_symlink_reports_not_found() {
     use std::os::unix::fs::symlink;
-    let scratch = Scratch::new();
-    let broken = scratch.at("broken");
-    symlink(scratch.at("missing-target"), &broken).unwrap();
+    let scratch = scratch();
+    let broken = scratch.join("broken");
+    symlink(scratch.join("missing-target"), &broken).unwrap();
     let mut p = Program::new();
     p.call(
         "hd:FsWrite",
@@ -657,8 +657,8 @@ fn filesystem_invalid_paths_have_readable_native_validation() {
 #[cfg(unix)]
 #[test]
 fn filesystem_long_paths_keep_native_errors_and_operation_context() {
-    let scratch = Scratch::new();
-    let too_long = scratch.at(&"x".repeat(300));
+    let scratch = scratch();
+    let too_long = scratch.join("x".repeat(300));
     let mut p = Program::new();
     for (module, method, syscall) in [
         ("hd:FsRead", "read_bytes", "open"),
@@ -712,8 +712,8 @@ fn filesystem_permission_denied_matches_node() {
             let _ = fs::set_permissions(&self.0, self.1.clone());
         }
     }
-    let scratch = Scratch::new();
-    let locked = scratch.at("locked");
+    let scratch = scratch();
+    let locked = scratch.join("locked");
     fs::write(&locked, "locked").unwrap();
     let original = fs::metadata(&locked).unwrap().permissions();
     let _restore = RestorePermissions(locked.clone(), original);
@@ -769,7 +769,7 @@ fn process_command(
 
 #[test]
 fn process_binary_input_lossy_outputs_status_and_missing_program() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     let script = "const fs=require('node:fs');process.stdout.write(fs.readFileSync(0));process.stderr.write(Buffer.from([255,0,195,169]));process.exitCode=23";
     p.call_waiting(
@@ -791,7 +791,7 @@ fn process_binary_input_lossy_outputs_status_and_missing_program() {
 
 #[test]
 fn process_drains_both_pipes_while_child_waits_for_large_input() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     let script = "const fs=require('node:fs');fs.writeSync(1,Buffer.alloc(70000,65));fs.writeSync(2,Buffer.alloc(70000,66));const b=fs.readFileSync(0);fs.writeSync(1,String(b.length))";
     let input = vec![42; 100_000];
@@ -827,7 +827,7 @@ fn process_child_closing_stdin_retains_output_and_status() {
 #[cfg(unix)]
 #[test]
 fn process_unread_stdin_is_dropped_and_returns_ok() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     // The child reads one line and exits while most of the input is unsent.
     p.call_waiting(
@@ -866,8 +866,8 @@ fn process_unread_stdin_is_dropped_and_returns_ok() {
 #[cfg(unix)]
 #[test]
 fn filesystem_sparse_file_size_bound_matches_node() {
-    let scratch = Scratch::new();
-    let file = scratch.at("too-large");
+    let scratch = scratch();
+    let file = scratch.join("too-large");
     // This allocates no file contents: both hosts must reject from metadata
     // before reading the sparse file or reserving a multi-GiB result.
     fs::File::create(&file)
@@ -892,7 +892,7 @@ fn filesystem_sparse_file_size_bound_matches_node() {
 
 #[test]
 fn process_scope_is_exact_and_refusal_precedes_lookup() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     p.call_waiting(
         "hd:Process",
@@ -926,10 +926,10 @@ fn process_scope_is_exact_and_refusal_precedes_lookup() {
 // not exist is a typed error, not a missing program, on both hosts.
 #[test]
 fn process_child_sees_its_environment_and_directory() {
-    let scratch = Scratch::new();
-    let dir = scratch.at("child-dir");
+    let scratch = scratch();
+    let dir = scratch.join("child-dir");
     fs::create_dir(&dir).unwrap();
-    let missing = scratch.at("no-such-dir");
+    let missing = scratch.join("no-such-dir");
     let script = "process.stdout.write((process.env.HD_PARITY_VAR ?? '') + '|' + (process.env.HD_PARITY_OTHER ?? '') + '|' + require('node:path').basename(process.cwd()))";
     let env_only = "process.stdout.write((process.env.HD_PARITY_VAR ?? '') + '|' + (process.env.HD_PARITY_OTHER ?? ''))";
     let mut p = Program::new();
@@ -972,8 +972,8 @@ fn process_child_sees_its_environment_and_directory() {
 #[test]
 fn process_signal_status_and_permission_denied() {
     use std::os::unix::fs::PermissionsExt;
-    let scratch = Scratch::new();
-    let script = scratch.at("not-executable");
+    let scratch = scratch();
+    let script = scratch.join("not-executable");
     fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o600)).unwrap();
     let mut p = Program::new();
@@ -1005,8 +1005,8 @@ fn process_signal_status_and_permission_denied() {
 #[test]
 fn process_executable_without_shebang_uses_rust_standard_spawning_behavior() {
     use std::os::unix::fs::PermissionsExt;
-    let scratch = Scratch::new();
-    let script = scratch.at("plain-executable");
+    let scratch = scratch();
+    let script = scratch.join("plain-executable");
     fs::write(
         &script,
         "printf 'out:%s' \"$1\"\nprintf 'err' >&2\nexit 19\n",
@@ -1086,7 +1086,7 @@ fn process_invalid_names_and_arguments_return_typed_errors() {
 
 #[test]
 fn process_grant_refusal_precedes_invalid_name_and_argument_validation() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for (name, args) in [("", vec![]), ("a\0b", vec![]), ("node", vec!["a\0b"])] {
         let bytes = process_args(name, &args, b"");
         // Refusal takes precedence over native argument validation.
@@ -1108,8 +1108,8 @@ fn process_grant_refusal_precedes_invalid_name_and_argument_validation() {
 
 #[test]
 fn repeated_identical_import_declarations_link_on_both_engines() {
-    let scratch = Scratch::new();
-    let file = scratch.at("file");
+    let scratch = scratch();
+    let file = scratch.join("file");
     fs::write(&file, "same").unwrap();
     let mut p = Program::new();
     for _ in 0..2 {
@@ -1128,7 +1128,7 @@ fn repeated_identical_import_declarations_link_on_both_engines() {
 
 #[test]
 fn synchronous_provider_finish_rejects_stale_handles() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for (module, methods) in [
         (
             "hd:FsRead",
@@ -1169,7 +1169,7 @@ fn synchronous_provider_finish_rejects_stale_handles() {
 
 #[test]
 fn malformed_structured_arguments_report_host_contract() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for (module, method, bytes) in [
         ("hd:FsRead", "read_bytes", vec![5, b'x']),
         ("hd:FsWrite", "rename", vec![1, b'x']),
@@ -1198,7 +1198,7 @@ fn malformed_structured_arguments_report_host_contract() {
         );
     }
     // A well-formed write outside the grant is refused and writes nothing.
-    let outside = scratch.at("not-granted");
+    let outside = scratch.join("not-granted");
     // A malformed payload is the contract panic even outside the grant:
     // both engines decode every argument before the grant check.
     let mut bytes = Enc::default().str(path(&outside)).0;
@@ -1248,7 +1248,7 @@ fn malformed_structured_arguments_report_host_contract() {
 
 #[test]
 fn sys_all_reads_match_and_scope_refusals_name_the_method() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     for method in ["os", "arch", "hostname", "cpu_count"] {
         p.sys(method);
@@ -1285,7 +1285,7 @@ fn sys_all_reads_match_and_scope_refusals_name_the_method() {
 
 #[test]
 fn random_fill_sizes_and_next_u64_have_observable_entropy() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     let fill = p.import("hd:Random", "fill", &[ValType::I32], &[ValType::I32]);
     let next = p.import("hd:Random", "next_u64", &[], &[ValType::I64]);
@@ -1381,8 +1381,8 @@ fn random_fill_sizes_and_next_u64_have_observable_entropy() {
 
 #[test]
 fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
-    let scratch = Scratch::new();
-    let dir = scratch.at("listing");
+    let scratch = scratch();
+    let dir = scratch.join("listing");
     fs::create_dir(&dir).unwrap();
     for name in ["ä", "z", "A"] {
         fs::write(dir.join(name), b"x").unwrap();
@@ -1430,8 +1430,8 @@ fn assert_native_program(p: Program) {
 
 #[test]
 fn filesystem_text_preserves_utf8_bom_content() {
-    let scratch = Scratch::new();
-    let file = scratch.at("bom");
+    let scratch = scratch();
+    let file = scratch.join("bom");
     fs::write(&file, "\u{feff}\u{feff}héllo").unwrap();
     let mut p = Program::new();
     p.call(
@@ -1445,8 +1445,8 @@ fn filesystem_text_preserves_utf8_bom_content() {
 
 #[test]
 fn filesystem_remove_nonempty_directory_keeps_native_context() {
-    let scratch = Scratch::new();
-    let dir = scratch.at("nonempty");
+    let scratch = scratch();
+    let dir = scratch.join("nonempty");
     fs::create_dir(&dir).unwrap();
     fs::write(dir.join("child"), b"keep").unwrap();
     let native = fs::remove_dir(&dir).unwrap_err();
@@ -1468,11 +1468,11 @@ fn filesystem_remove_nonempty_directory_keeps_native_context() {
 #[cfg(unix)]
 #[test]
 fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
     use hd_run::{Grants, HostSetup, Limits, Outcome};
     use hd_run_wasmtime::{EngineConfig, HostIo};
-    use hd_sched::SerialOrder;
+
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex, mpsc};
@@ -1504,8 +1504,8 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
             .unwrap();
     // Direct Node, supervised Node, then native, each with its own FIFO.
     for mode in 0..3 {
-        let scratch = Scratch::new();
-        let fifo = scratch.at("fifo");
+        let scratch = scratch();
+        let fifo = scratch.join("fifo");
         assert!(
             Command::new("mkfifo")
                 .arg(&fifo)
@@ -1520,14 +1520,7 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,
             "pending-fifo",
@@ -1595,9 +1588,9 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
             .unwrap();
             assert_eq!(outcome, Outcome::Exit(0));
         } else {
-            let file = scratch.at("pending-fifo.wasm");
+            let file = scratch.join("pending-fifo.wasm");
             fs::write(&file, wasm).unwrap();
-            let config = scratch.at("run.json");
+            let config = scratch.join("run.json");
             fs::write(
                 &config,
                 if mode == 0 {

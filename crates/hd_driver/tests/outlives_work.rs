@@ -2,9 +2,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn source(width: usize, depth: usize, constants: bool) -> String {
     let extra = if constants { ", N < const usize" } else { "" };
@@ -58,14 +57,7 @@ fn source(width: usize, depth: usize, constants: bool) -> String {
 fn analyze(store: &MemoryStore, text: &str) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, store);
     build(&host, "app", &Goal::Analyze)
 }
 

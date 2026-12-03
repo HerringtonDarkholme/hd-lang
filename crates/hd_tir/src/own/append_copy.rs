@@ -61,7 +61,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Providers, Ref, TirBuilder, TirSink, Topology, count,
+        BodyKind, Callee, Place, PlaceRoot, Providers, Ref, TirBuilder, Topology, count,
         local_flags, verify_owned,
     };
     use crate::own::splice;

@@ -486,7 +486,7 @@ pub fn check_copy_reasons(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, Providers, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, Callee, Providers, TirBuilder, local_flags};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 

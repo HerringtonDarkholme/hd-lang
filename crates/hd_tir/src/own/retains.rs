@@ -686,7 +686,7 @@ pub(crate) fn result(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
 mod tests {
     use super::*;
     use crate::ir::Callee;
-    use crate::ir::{BodyKind, Providers, TirBuilder, TirSink, verify_owned};
+    use crate::ir::{BodyKind, Providers, TirBuilder, verify_owned};
     use crate::own::{OwnScratch, Pass, consumers};
     use hd_base::{DefId, NodeIdx};
     use hd_types::TyList;

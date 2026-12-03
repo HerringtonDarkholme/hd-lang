@@ -828,7 +828,7 @@ mod tests {
     };
     use crate::ir::{
         Body, BodyKind, Callee, ChoiceKind, IntrinsicOp, Op, Place, PlaceRoot, Proj, Providers,
-        ReadMode, Ref, Tag, TirBuilder, TirSink, local_flags, map_body_types, verify, verify_owned,
+        ReadMode, Ref, Tag, TirBuilder, local_flags, map_body_types, verify, verify_owned,
     };
     use crate::own::tests::{Cx, show};
     use crate::own::{OwnScratch, run};

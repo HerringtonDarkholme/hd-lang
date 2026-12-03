@@ -3,10 +3,9 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, HostPackage, NoClock, Packages};
+use hd_driver::{Goal, HostPackage, Packages};
 use hd_mono::work::count_dyn_work;
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const METHODS: u64 = 4;
 
@@ -40,14 +39,7 @@ fn counted(source: &str) -> Result<u64, String> {
         .map_err(|error| format!("manifest: {error:?}"))?
         .host;
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {
         host_packages: vec![HostPackage {
             package: 0,

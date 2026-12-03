@@ -1411,7 +1411,7 @@ fn csr(nodes: usize, edges: &[(u32, u32)]) -> (Vec<u32>, Vec<u32>) {
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Providers, ReadMode, TirBuilder, TirSink as _, VecOp, place};
+    use hd_tir::ir::{BodyKind, Providers, ReadMode, TirBuilder, VecOp, place};
 
     const LIST: Ty = Ty(9000);
     const REF_LIST: Ty = Ty(9001);

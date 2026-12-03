@@ -1,37 +1,26 @@
+#[cfg(unix)]
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use hd_run::Grants;
+use hd_testkit::Scratch;
 
 use hd_run_wasmtime::internals::codec::Enc;
 
 use hd_run_wasmtime::internals::fs::api::{call, call_until};
 
-pub(crate) struct TempDir(pub(crate) PathBuf);
-
-impl TempDir {
-    pub(crate) fn new() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let path = std::env::temp_dir().join(format!(
-            "hd-fs-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).expect("create test directory");
-        Self(path)
-    }
-
-    pub(crate) fn path(&self, name: &str) -> String {
-        self.0.join(name).to_string_lossy().into_owned()
-    }
+/// A fresh directory under the temporary directory, removed on drop.
+pub(crate) fn temp_dir() -> Scratch {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let name = format!("hd-fs-{}", NEXT.fetch_add(1, Ordering::Relaxed));
+    Scratch::new(&std::env::temp_dir().to_string_lossy(), &name)
 }
 
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+/// `name` under `dir`, as the text a host call takes.
+pub(crate) fn text_path(dir: &Path, name: &str) -> String {
+    dir.join(name).to_string_lossy().into_owned()
 }
 
 /// The trait key of the `Fs` method `method`.

@@ -5,19 +5,95 @@
 use hd_layout::Val;
 use wasm_encoder::{BlockType, Ieee32, Ieee64, Instruction as Wasm, MemArg};
 
+use crate::module::wire::{In, Out, Wire};
+
 /// A label list in its function's immutable target arena.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelListId(pub u32);
 
-#[derive(Clone, Copy, Debug)]
-pub enum Op {
+/// The instruction set, listed once: `ops!` declares [`Op`] from it, its
+/// [`Op::to_wasm`] (a variant maps to the `wasm_encoder` instruction of
+/// its name and fields unless its entry gives the instruction after
+/// `=>`), and its stored form: a variant's tag is its place in the
+/// listing (`module/wire.rs`).
+macro_rules! ops {
+    (
+        $labels:ident;
+        $(
+            $(#[$doc:meta])*
+            $v:ident $(($($a:ident: $t:ty),+))? $({$($f:ident: $ft:ty),+})? $(=> $wasm:expr)?
+        ),+ $(,)?
+    ) => {
+        #[derive(Clone, Copy, Debug)]
+        pub enum Op {
+            $($(#[$doc])* $v $(($($t),+))? $({$($f: $ft),+})?,)+
+        }
+
+        /// [`Op`]'s variants without their fields, in listing order: the tags.
+        #[derive(Clone, Copy)]
+        #[repr(u8)]
+        enum Tag {
+            $($v,)+
+        }
+
+        impl Op {
+            /// Resolves the scalar operation without allocation or information loss.
+            #[must_use]
+            pub fn to_wasm(self, $labels: &[Vec<u32>]) -> Wasm<'_> {
+                match self {
+                    $(Self::$v $(($($a),+))? $({$($f),+})? => {
+                        op_wasm!($v $(($($a),+))? $({$($f),+})? $(=> $wasm)?)
+                    })+
+                }
+            }
+        }
+
+        impl Wire for Op {
+            fn put(&self, o: &mut Out) {
+                match *self {
+                    $(Self::$v $(($($a),+))? $({$($f),+})? => {
+                        (Tag::$v as u8).put(o);
+                        $($($a.put(o);)+)?
+                        $($($f.put(o);)+)?
+                    })+
+                }
+            }
+            fn get(i: &mut In<'_>) -> Option<Self> {
+                const TAGS: &[Tag] = &[$(Tag::$v),+];
+                Some(match *TAGS.get(usize::from(u8::get(i)?))? {
+                    $(Tag::$v => {
+                        $($(let $a = Wire::get(i)?;)+)?
+                        $($(let $f = Wire::get(i)?;)+)?
+                        Self::$v $(($($a),+))? $({$($f),+})?
+                    })+
+                })
+            }
+        }
+    };
+}
+
+/// One [`Op::to_wasm`] arm's instruction: the listing's, or the
+/// `wasm_encoder` instruction of the variant's name and fields.
+macro_rules! op_wasm {
+    ($v:ident $(($($a:ident),+))? $({$($f:ident),+})? => $wasm:expr) => {
+        $wasm
+    };
+    ($v:ident $(($($a:ident),+))? $({$($f:ident),+})?) => {
+        Wasm::$v $(($($a),+))? $({$($f),+})?
+    };
+}
+
+ops! {
+    labels;
     /// `atomic.fence`, and the `i32.atomic.*` instructions on the heap
     /// (`module.rt.memory.atomic`): valid on unshared memory too.
     AtomicFence,
-    Block(BlockType),
-    Br(u32),
-    BrIf(u32),
-    BrTable(LabelListId, u32),
+    Block(bt: BlockType),
+    Br(n: u32),
+    BrIf(n: u32),
+    BrTable(id: LabelListId, default: u32) => {
+        Wasm::BrTable(labels[id.0 as usize].as_slice().into(), default)
+    },
     Drop,
     Else,
     End,
@@ -25,7 +101,7 @@ pub enum Op {
     F32Add,
     F32Ceil,
     F32Copysign,
-    F32Const(Ieee32),
+    F32Const(v: Ieee32),
     F32ConvertI32S,
     F32ConvertI32U,
     F32ConvertI64S,
@@ -37,7 +113,7 @@ pub enum Op {
     F32Ge,
     F32Gt,
     F32Le,
-    F32Load(MemArg),
+    F32Load(m: MemArg),
     F32Lt,
     F32Mul,
     F32Ne,
@@ -45,14 +121,14 @@ pub enum Op {
     F32Neg,
     F32ReinterpretI32,
     F32Sqrt,
-    F32Store(MemArg),
+    F32Store(m: MemArg),
     F32Sub,
     F32Trunc,
     F64Abs,
     F64Add,
     F64Ceil,
     F64Copysign,
-    F64Const(Ieee64),
+    F64Const(v: Ieee64),
     F64ConvertI32S,
     F64ConvertI32U,
     F64ConvertI64S,
@@ -63,7 +139,7 @@ pub enum Op {
     F64Ge,
     F64Gt,
     F64Le,
-    F64Load(MemArg),
+    F64Load(m: MemArg),
     F64Lt,
     F64Mul,
     F64Ne,
@@ -72,13 +148,13 @@ pub enum Op {
     F64PromoteF32,
     F64ReinterpretI64,
     F64Sqrt,
-    F64Store(MemArg),
+    F64Store(m: MemArg),
     F64Sub,
     F64Trunc,
     I32Add,
     I32And,
     I32Clz,
-    I32Const(i32),
+    I32Const(v: i32),
     I32Ctz,
     I32DivS,
     I32DivU,
@@ -92,29 +168,29 @@ pub enum Op {
     I32GtU,
     I32LeS,
     I32LeU,
-    I32AtomicLoad(MemArg),
-    I32AtomicRmwAdd(MemArg),
-    I32AtomicRmwCmpxchg(MemArg),
-    I32AtomicRmwSub(MemArg),
-    I32AtomicStore(MemArg),
-    I32AtomicRmwAnd(MemArg),
-    I32AtomicRmwOr(MemArg),
-    I32AtomicRmwXchg(MemArg),
-    I32AtomicRmwXor(MemArg),
-    I64AtomicLoad(MemArg),
-    I64AtomicRmwAdd(MemArg),
-    I64AtomicRmwAnd(MemArg),
-    I64AtomicRmwCmpxchg(MemArg),
-    I64AtomicRmwOr(MemArg),
-    I64AtomicRmwSub(MemArg),
-    I64AtomicRmwXchg(MemArg),
-    I64AtomicRmwXor(MemArg),
-    I64AtomicStore(MemArg),
-    I32Load(MemArg),
-    I32Load16S(MemArg),
-    I32Load16U(MemArg),
-    I32Load8S(MemArg),
-    I32Load8U(MemArg),
+    I32AtomicLoad(m: MemArg),
+    I32AtomicRmwAdd(m: MemArg),
+    I32AtomicRmwCmpxchg(m: MemArg),
+    I32AtomicRmwSub(m: MemArg),
+    I32AtomicStore(m: MemArg),
+    I32AtomicRmwAnd(m: MemArg),
+    I32AtomicRmwOr(m: MemArg),
+    I32AtomicRmwXchg(m: MemArg),
+    I32AtomicRmwXor(m: MemArg),
+    I64AtomicLoad(m: MemArg),
+    I64AtomicRmwAdd(m: MemArg),
+    I64AtomicRmwAnd(m: MemArg),
+    I64AtomicRmwCmpxchg(m: MemArg),
+    I64AtomicRmwOr(m: MemArg),
+    I64AtomicRmwSub(m: MemArg),
+    I64AtomicRmwXchg(m: MemArg),
+    I64AtomicRmwXor(m: MemArg),
+    I64AtomicStore(m: MemArg),
+    I32Load(m: MemArg),
+    I32Load16S(m: MemArg),
+    I32Load16U(m: MemArg),
+    I32Load8S(m: MemArg),
+    I32Load8U(m: MemArg),
     I32LtS,
     I32LtU,
     I32Mul,
@@ -127,9 +203,9 @@ pub enum Op {
     I32Shl,
     I32ShrS,
     I32ShrU,
-    I32Store(MemArg),
-    I32Store16(MemArg),
-    I32Store8(MemArg),
+    I32Store(m: MemArg),
+    I32Store16(m: MemArg),
+    I32Store8(m: MemArg),
     I32Sub,
     I32TruncSatF32S,
     I32TruncSatF32U,
@@ -140,7 +216,7 @@ pub enum Op {
     I64Add,
     I64And,
     I64Clz,
-    I64Const(i64),
+    I64Const(v: i64),
     I64Ctz,
     I64DivS,
     I64DivU,
@@ -154,7 +230,7 @@ pub enum Op {
     I64GtU,
     I64LeS,
     I64LeU,
-    I64Load(MemArg),
+    I64Load(m: MemArg),
     I64LtS,
     I64LtU,
     I64Mul,
@@ -167,40 +243,56 @@ pub enum Op {
     I64Shl,
     I64ShrS,
     I64ShrU,
-    I64Store(MemArg),
+    I64Store(m: MemArg),
     I64Sub,
     I64TruncSatF32S,
     I64TruncSatF32U,
     I64TruncSatF64S,
     I64TruncSatF64U,
     I64Xor,
-    If(BlockType),
-    LocalGet(u32),
-    LocalSet(u32),
-    LocalTee(u32),
-    Loop(BlockType),
-    MemoryCopy {
-        src_mem: u32,
-        dst_mem: u32,
-    },
-    MemoryFill(u32),
-    MemoryGrow(u32),
+    If(bt: BlockType),
+    LocalGet(n: u32),
+    LocalSet(n: u32),
+    LocalTee(n: u32),
+    Loop(bt: BlockType),
+    MemoryCopy { src_mem: u32, dst_mem: u32 },
+    MemoryFill(n: u32),
+    MemoryGrow(n: u32),
     /// `memory.atomic.notify` and `memory.atomic.wait32` (`module.rt.memory.atomic.wait`).
-    MemoryAtomicNotify(MemArg),
-    MemoryAtomicWait32(MemArg),
-    MemorySize(u32),
+    MemoryAtomicNotify(m: MemArg),
+    MemoryAtomicWait32(m: MemArg),
+    MemorySize(n: u32),
     Return,
     Select,
     Unreachable,
     /// A SIMD128 instruction (`0xfd` prefix, [`simd`]): its opcode, and the
     /// lane of an `extract_lane` or `replace_lane`.
-    Simd(u32, u32),
+    // ruled out: `Func`'s encoder writes these by `simd_bytes`.
+    Simd(code: u32, lane: u32) => {
+        let _ = (code, lane);
+        Wasm::Nop
+    },
     /// A SIMD128 load or store of a vector piece, lane 0 of a `*_lane`.
-    SimdMem(u32, MemArg),
+    SimdMem(code: u32, m: MemArg) => match code {
+        simd::LOAD8_SPLAT => Wasm::V128Load8Splat(m),
+        simd::LOAD16_SPLAT => Wasm::V128Load16Splat(m),
+        simd::LOAD32_ZERO => Wasm::V128Load32Zero(m),
+        simd::LOAD64_ZERO => Wasm::V128Load64Zero(m),
+        simd::STORE => Wasm::V128Store(m),
+        simd::STORE8_LANE => Wasm::V128Store8Lane { memarg: m, lane: 0 },
+        simd::STORE16_LANE => Wasm::V128Store16Lane { memarg: m, lane: 0 },
+        simd::STORE32_LANE => Wasm::V128Store32Lane { memarg: m, lane: 0 },
+        simd::STORE64_LANE => Wasm::V128Store64Lane { memarg: m, lane: 0 },
+        _ => Wasm::V128Load(m),
+    },
     /// `v128.const` of the low and high 8 bytes.
-    V128Const(u64, u64),
+    V128Const(lo: u64, hi: u64) => {
+        Wasm::V128Const((u128::from(hi) << 64 | u128::from(lo)).cast_signed())
+    },
     /// `i8x16.shuffle` of the byte indices, the low 8 and the high 8.
-    I8x16Shuffle(u64, u64),
+    I8x16Shuffle(lo: u64, hi: u64) => {
+        Wasm::I8x16Shuffle((u128::from(hi) << 64 | u128::from(lo)).to_le_bytes())
+    },
 }
 
 /// The SIMD128 opcodes the linear backend emits (`0xfd` prefix).
@@ -351,210 +443,5 @@ impl Op {
             out.push(u8::try_from(lane).unwrap_or(0));
         }
         Some(out)
-    }
-
-    /// Resolves the scalar operation without allocation or information loss.
-    #[must_use]
-    pub fn to_wasm(self, labels: &[Vec<u32>]) -> Wasm<'_> {
-        match self {
-            Self::AtomicFence => Wasm::AtomicFence,
-            Self::Block(x0) => Wasm::Block(x0),
-            Self::Br(x0) => Wasm::Br(x0),
-            Self::BrIf(x0) => Wasm::BrIf(x0),
-            Self::BrTable(id, default) => {
-                Wasm::BrTable(labels[id.0 as usize].as_slice().into(), default)
-            }
-            Self::Drop => Wasm::Drop,
-            Self::Else => Wasm::Else,
-            Self::End => Wasm::End,
-            Self::F32Abs => Wasm::F32Abs,
-            Self::F32Add => Wasm::F32Add,
-            Self::F32Ceil => Wasm::F32Ceil,
-            Self::F32Copysign => Wasm::F32Copysign,
-            Self::F32Const(x0) => Wasm::F32Const(x0),
-            Self::F32ConvertI32S => Wasm::F32ConvertI32S,
-            Self::F32ConvertI32U => Wasm::F32ConvertI32U,
-            Self::F32ConvertI64S => Wasm::F32ConvertI64S,
-            Self::F32ConvertI64U => Wasm::F32ConvertI64U,
-            Self::F32DemoteF64 => Wasm::F32DemoteF64,
-            Self::F32Div => Wasm::F32Div,
-            Self::F32Eq => Wasm::F32Eq,
-            Self::F32Floor => Wasm::F32Floor,
-            Self::F32Ge => Wasm::F32Ge,
-            Self::F32Gt => Wasm::F32Gt,
-            Self::F32Le => Wasm::F32Le,
-            Self::F32Load(x0) => Wasm::F32Load(x0),
-            Self::F32Lt => Wasm::F32Lt,
-            Self::F32Mul => Wasm::F32Mul,
-            Self::F32Ne => Wasm::F32Ne,
-            Self::F32Nearest => Wasm::F32Nearest,
-            Self::F32Neg => Wasm::F32Neg,
-            Self::F32ReinterpretI32 => Wasm::F32ReinterpretI32,
-            Self::F32Sqrt => Wasm::F32Sqrt,
-            Self::F32Store(x0) => Wasm::F32Store(x0),
-            Self::F32Sub => Wasm::F32Sub,
-            Self::F32Trunc => Wasm::F32Trunc,
-            Self::F64Abs => Wasm::F64Abs,
-            Self::F64Add => Wasm::F64Add,
-            Self::F64Ceil => Wasm::F64Ceil,
-            Self::F64Copysign => Wasm::F64Copysign,
-            Self::F64Const(x0) => Wasm::F64Const(x0),
-            Self::F64ConvertI32S => Wasm::F64ConvertI32S,
-            Self::F64ConvertI32U => Wasm::F64ConvertI32U,
-            Self::F64ConvertI64S => Wasm::F64ConvertI64S,
-            Self::F64ConvertI64U => Wasm::F64ConvertI64U,
-            Self::F64Div => Wasm::F64Div,
-            Self::F64Eq => Wasm::F64Eq,
-            Self::F64Floor => Wasm::F64Floor,
-            Self::F64Ge => Wasm::F64Ge,
-            Self::F64Gt => Wasm::F64Gt,
-            Self::F64Le => Wasm::F64Le,
-            Self::F64Load(x0) => Wasm::F64Load(x0),
-            Self::F64Lt => Wasm::F64Lt,
-            Self::F64Mul => Wasm::F64Mul,
-            Self::F64Ne => Wasm::F64Ne,
-            Self::F64Nearest => Wasm::F64Nearest,
-            Self::F64Neg => Wasm::F64Neg,
-            Self::F64PromoteF32 => Wasm::F64PromoteF32,
-            Self::F64ReinterpretI64 => Wasm::F64ReinterpretI64,
-            Self::F64Sqrt => Wasm::F64Sqrt,
-            Self::F64Store(x0) => Wasm::F64Store(x0),
-            Self::F64Sub => Wasm::F64Sub,
-            Self::F64Trunc => Wasm::F64Trunc,
-            Self::I32Add => Wasm::I32Add,
-            Self::I32And => Wasm::I32And,
-            Self::I32Clz => Wasm::I32Clz,
-            Self::I32Const(x0) => Wasm::I32Const(x0),
-            Self::I32Ctz => Wasm::I32Ctz,
-            Self::I32DivS => Wasm::I32DivS,
-            Self::I32DivU => Wasm::I32DivU,
-            Self::I32Eq => Wasm::I32Eq,
-            Self::I32Eqz => Wasm::I32Eqz,
-            Self::I32Extend16S => Wasm::I32Extend16S,
-            Self::I32Extend8S => Wasm::I32Extend8S,
-            Self::I32GeS => Wasm::I32GeS,
-            Self::I32GeU => Wasm::I32GeU,
-            Self::I32GtS => Wasm::I32GtS,
-            Self::I32GtU => Wasm::I32GtU,
-            Self::I32LeS => Wasm::I32LeS,
-            Self::I32LeU => Wasm::I32LeU,
-            Self::I32AtomicLoad(x0) => Wasm::I32AtomicLoad(x0),
-            Self::I32AtomicRmwAdd(x0) => Wasm::I32AtomicRmwAdd(x0),
-            Self::I32AtomicRmwCmpxchg(x0) => Wasm::I32AtomicRmwCmpxchg(x0),
-            Self::I32AtomicRmwSub(x0) => Wasm::I32AtomicRmwSub(x0),
-            Self::I32AtomicStore(x0) => Wasm::I32AtomicStore(x0),
-            Self::I32AtomicRmwAnd(x0) => Wasm::I32AtomicRmwAnd(x0),
-            Self::I32AtomicRmwOr(x0) => Wasm::I32AtomicRmwOr(x0),
-            Self::I32AtomicRmwXchg(x0) => Wasm::I32AtomicRmwXchg(x0),
-            Self::I32AtomicRmwXor(x0) => Wasm::I32AtomicRmwXor(x0),
-            Self::I64AtomicLoad(x0) => Wasm::I64AtomicLoad(x0),
-            Self::I64AtomicRmwAdd(x0) => Wasm::I64AtomicRmwAdd(x0),
-            Self::I64AtomicRmwAnd(x0) => Wasm::I64AtomicRmwAnd(x0),
-            Self::I64AtomicRmwCmpxchg(x0) => Wasm::I64AtomicRmwCmpxchg(x0),
-            Self::I64AtomicRmwOr(x0) => Wasm::I64AtomicRmwOr(x0),
-            Self::I64AtomicRmwSub(x0) => Wasm::I64AtomicRmwSub(x0),
-            Self::I64AtomicRmwXchg(x0) => Wasm::I64AtomicRmwXchg(x0),
-            Self::I64AtomicRmwXor(x0) => Wasm::I64AtomicRmwXor(x0),
-            Self::I64AtomicStore(x0) => Wasm::I64AtomicStore(x0),
-            Self::I32Load(x0) => Wasm::I32Load(x0),
-            Self::I32Load16S(x0) => Wasm::I32Load16S(x0),
-            Self::I32Load16U(x0) => Wasm::I32Load16U(x0),
-            Self::I32Load8S(x0) => Wasm::I32Load8S(x0),
-            Self::I32Load8U(x0) => Wasm::I32Load8U(x0),
-            Self::I32LtS => Wasm::I32LtS,
-            Self::I32LtU => Wasm::I32LtU,
-            Self::I32Mul => Wasm::I32Mul,
-            Self::I32Ne => Wasm::I32Ne,
-            Self::I32Or => Wasm::I32Or,
-            Self::I32Popcnt => Wasm::I32Popcnt,
-            Self::I32ReinterpretF32 => Wasm::I32ReinterpretF32,
-            Self::I32RemS => Wasm::I32RemS,
-            Self::I32RemU => Wasm::I32RemU,
-            Self::I32Shl => Wasm::I32Shl,
-            Self::I32ShrS => Wasm::I32ShrS,
-            Self::I32ShrU => Wasm::I32ShrU,
-            Self::I32Store(x0) => Wasm::I32Store(x0),
-            Self::I32Store16(x0) => Wasm::I32Store16(x0),
-            Self::I32Store8(x0) => Wasm::I32Store8(x0),
-            Self::I32Sub => Wasm::I32Sub,
-            Self::I32TruncSatF32S => Wasm::I32TruncSatF32S,
-            Self::I32TruncSatF32U => Wasm::I32TruncSatF32U,
-            Self::I32TruncSatF64S => Wasm::I32TruncSatF64S,
-            Self::I32TruncSatF64U => Wasm::I32TruncSatF64U,
-            Self::I32WrapI64 => Wasm::I32WrapI64,
-            Self::I32Xor => Wasm::I32Xor,
-            Self::I64Add => Wasm::I64Add,
-            Self::I64And => Wasm::I64And,
-            Self::I64Clz => Wasm::I64Clz,
-            Self::I64Const(x0) => Wasm::I64Const(x0),
-            Self::I64Ctz => Wasm::I64Ctz,
-            Self::I64DivS => Wasm::I64DivS,
-            Self::I64DivU => Wasm::I64DivU,
-            Self::I64Eq => Wasm::I64Eq,
-            Self::I64Eqz => Wasm::I64Eqz,
-            Self::I64ExtendI32S => Wasm::I64ExtendI32S,
-            Self::I64ExtendI32U => Wasm::I64ExtendI32U,
-            Self::I64GeS => Wasm::I64GeS,
-            Self::I64GeU => Wasm::I64GeU,
-            Self::I64GtS => Wasm::I64GtS,
-            Self::I64GtU => Wasm::I64GtU,
-            Self::I64LeS => Wasm::I64LeS,
-            Self::I64LeU => Wasm::I64LeU,
-            Self::I64Load(x0) => Wasm::I64Load(x0),
-            Self::I64LtS => Wasm::I64LtS,
-            Self::I64LtU => Wasm::I64LtU,
-            Self::I64Mul => Wasm::I64Mul,
-            Self::I64Ne => Wasm::I64Ne,
-            Self::I64Or => Wasm::I64Or,
-            Self::I64Popcnt => Wasm::I64Popcnt,
-            Self::I64ReinterpretF64 => Wasm::I64ReinterpretF64,
-            Self::I64RemS => Wasm::I64RemS,
-            Self::I64RemU => Wasm::I64RemU,
-            Self::I64Shl => Wasm::I64Shl,
-            Self::I64ShrS => Wasm::I64ShrS,
-            Self::I64ShrU => Wasm::I64ShrU,
-            Self::I64Store(x0) => Wasm::I64Store(x0),
-            Self::I64Sub => Wasm::I64Sub,
-            Self::I64TruncSatF32S => Wasm::I64TruncSatF32S,
-            Self::I64TruncSatF32U => Wasm::I64TruncSatF32U,
-            Self::I64TruncSatF64S => Wasm::I64TruncSatF64S,
-            Self::I64TruncSatF64U => Wasm::I64TruncSatF64U,
-            Self::I64Xor => Wasm::I64Xor,
-            Self::If(x0) => Wasm::If(x0),
-            Self::LocalGet(x0) => Wasm::LocalGet(x0),
-            Self::LocalSet(x0) => Wasm::LocalSet(x0),
-            Self::LocalTee(x0) => Wasm::LocalTee(x0),
-            Self::Loop(x0) => Wasm::Loop(x0),
-            Self::MemoryCopy { src_mem, dst_mem } => Wasm::MemoryCopy { src_mem, dst_mem },
-            Self::MemoryFill(x0) => Wasm::MemoryFill(x0),
-            Self::MemoryGrow(x0) => Wasm::MemoryGrow(x0),
-            Self::MemoryAtomicNotify(x0) => Wasm::MemoryAtomicNotify(x0),
-            Self::MemoryAtomicWait32(x0) => Wasm::MemoryAtomicWait32(x0),
-            Self::MemorySize(x0) => Wasm::MemorySize(x0),
-            Self::Return => Wasm::Return,
-            Self::Select => Wasm::Select,
-            Self::Unreachable => Wasm::Unreachable,
-            Self::SimdMem(code, m) => match code {
-                simd::LOAD8_SPLAT => Wasm::V128Load8Splat(m),
-                simd::LOAD16_SPLAT => Wasm::V128Load16Splat(m),
-                simd::LOAD32_ZERO => Wasm::V128Load32Zero(m),
-                simd::LOAD64_ZERO => Wasm::V128Load64Zero(m),
-                simd::STORE => Wasm::V128Store(m),
-                simd::STORE8_LANE => Wasm::V128Store8Lane { memarg: m, lane: 0 },
-                simd::STORE16_LANE => Wasm::V128Store16Lane { memarg: m, lane: 0 },
-                simd::STORE32_LANE => Wasm::V128Store32Lane { memarg: m, lane: 0 },
-                simd::STORE64_LANE => Wasm::V128Store64Lane { memarg: m, lane: 0 },
-                _ => Wasm::V128Load(m),
-            },
-            Self::V128Const(lo, hi) => {
-                Wasm::V128Const((u128::from(hi) << 64 | u128::from(lo)).cast_signed())
-            }
-            Self::I8x16Shuffle(lo, hi) => {
-                let b = u128::from(hi) << 64 | u128::from(lo);
-                Wasm::I8x16Shuffle(b.to_le_bytes())
-            }
-            // ruled out: `Func`'s encoder writes these by `simd_bytes`.
-            Self::Simd(..) => Wasm::Nop,
-        }
     }
 }

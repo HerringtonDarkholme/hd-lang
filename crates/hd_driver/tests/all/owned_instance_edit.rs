@@ -7,9 +7,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Dependency, Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `n` structs in `types`, each passed to the generic `keep` and `pair`
 /// of `gen`, whose bodies are `keep` and `pair`; `main` adds `note()`,
@@ -66,14 +65,7 @@ fn build_with(store: &MemoryStore, files: &[(String, String)], dep: &[(&str, &st
     for (path, text) in dep {
         shape.insert(path, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

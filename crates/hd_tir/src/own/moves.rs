@@ -1010,7 +1010,7 @@ fn take(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::Tables, i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, TirBuilder, local_flags};
     use hd_base::{DefId, NodeIdx, SubId, Symbol};
 
     fn loop_reads(width: usize, depth: usize) -> (Body, Vec<u32>, Vec<u32>) {

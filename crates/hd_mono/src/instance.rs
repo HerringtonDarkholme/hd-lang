@@ -257,9 +257,7 @@ pub fn close_body(pool: &InternPool, env: &dyn ProgramEnv, body: &mut Body) -> b
 #[cfg(test)]
 mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{
-        Body, BodyKind, Callee, Providers, Tag, TirBuilder, TirSink as _, local_flags,
-    };
+    use hd_tir::ir::{Body, BodyKind, Callee, Providers, Tag, TirBuilder, local_flags};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
 
     use super::substitute_body;

@@ -1,7 +1,7 @@
 use super::super::reason::LAST_USE;
 use super::super::{counts::run, splice};
 use super::*;
-use crate::ir::{Callee, Providers, TirBuilder, TirSink, local_flags, verify_owned};
+use crate::ir::{Callee, Providers, TirBuilder, local_flags, verify_owned};
 use crate::ir::{Tag, Topology};
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::Ty;

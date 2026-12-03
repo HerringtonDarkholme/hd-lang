@@ -1557,7 +1557,7 @@ pub fn adapter_call_body(
     args: TyList,
     target: &Target,
 ) -> StageResult<Body> {
-    use hd_tir::ir::{BodyKind, Providers, TirBuilder, TirSink, local_flags};
+    use hd_tir::ir::{BodyKind, Providers, TirBuilder, local_flags};
     let s = |t: Ty| subst(pool, env, item, args, t);
     let callee = match target {
         Target::Dyn => {

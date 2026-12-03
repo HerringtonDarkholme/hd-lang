@@ -1,7 +1,6 @@
 //! A sealed family contributes only its primitive heads to the member index.
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::SourceSet as _;
-use hd_sched::SerialOrder;
 
 fn comparisons(width: usize, leading_copy: bool) -> Result<u64, String> {
     let family = include_str!("programs/inherent_numeric_families/family.hd");
@@ -27,14 +26,7 @@ fn comparisons(width: usize, leading_copy: bool) -> Result<u64, String> {
     sources.insert("num.hd", &format!("{family}\n{numeric}"));
     sources.insert("rt_tests/stage_case.hd", &source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let (out, comparisons) = hd_resolve::work::count_member_pairs(|| {
         build_packages(
             &host,

@@ -75,14 +75,7 @@ mod cache_section_tests {
         program.insert("main.hd", include_str!("programs/folder_layout/main.hd"));
         program.insert("shop.hd", include_str!("programs/folder_layout/shop.hd"));
         let compile = |store: &MemoryStore| {
-            let host = super::Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &program,
-                store,
-                clock: &super::NoClock,
-                executor: super::Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&program, store);
             let goal = super::Goal::Program {
                 entry: "main".into(),
             };
@@ -115,14 +108,7 @@ mod cache_section_tests {
         use hd_project::MemorySources;
 
         let compile = |store: &MemoryStore, sources: &MemorySources, goal: super::Goal| {
-            let host = super::Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources,
-                store,
-                clock: &super::NoClock,
-                executor: super::Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(sources, store);
             let out = super::build_packages(&host, "shop", &super::Packages::default(), &goal);
             assert!(out.diags.is_empty(), "{}", out.render());
             assert!(out.wasm.is_some(), "the program builds");
@@ -383,14 +369,7 @@ mod host_declaration_tests {
         let mut files = sources(include_str!("programs/lib/marked_server.hd"));
         files.insert("main.hd", "pub fn main() -> void: pass\n");
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let mut packages = Packages {
             host_packages: vec![metadata(0, &["server.Server"])],
             ..Packages::default()
@@ -415,14 +394,7 @@ mod package_host_abi_tests {
         let mut files = MemorySources::default();
         files.insert("src/main.hd", include_str!("programs/lib/host_abi_main.hd"));
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let mut packages = Packages {
             host_packages: vec![HostPackage {
                 package: 0,
@@ -580,14 +552,7 @@ mod package_host_inheritance_tests {
             include_str!("programs/lib/inherited_host.hd"),
         );
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             host_packages: vec![HostPackage {
                 package: 0,
@@ -688,14 +653,7 @@ mod package_host_reexport_tests {
         let mut sdk = MemorySources::default();
         sdk.insert("src/lib.hd", include_str!("programs/lib/sdk_server.hd"));
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &app,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&app, &store);
         let packages = Packages {
             requires: vec![("wrap".into(), 1)],
             deps: vec![
@@ -758,14 +716,7 @@ mod main_capability_tests {
         let mut files = MemorySources::default();
         files.insert("src/main.hd", source);
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
             entries: vec!["main".to_owned()],
@@ -790,14 +741,7 @@ mod main_capability_tests {
         files.insert("src/lib.hd", "pub fn value() -> i32: +1\n");
         files.insert("tests/one.hd", include_str!("programs/lib/console_test.hd"));
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
             ..Packages::default()
@@ -828,14 +772,7 @@ mod main_capability_tests {
         let mut files = MemorySources::default();
         files.insert("tasks/report.hd", "println(\"report\")\n");
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
             ..Packages::default()
@@ -866,14 +803,7 @@ mod main_capability_tests {
             let mut files = MemorySources::default();
             files.insert("tasks/probe.hd", source.as_str());
             let store = crate::support::warm_std_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                sources: &files,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-                render_tir: &[],
-            };
+            let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 entry_capabilities: true,
                 ..Packages::default()
@@ -933,14 +863,7 @@ mod main_capability_tests {
             let mut files = MemorySources::default();
             files.insert("tasks/report.hd", &source);
             let store = crate::support::warm_std_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                sources: &files,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-                render_tir: &[],
-            };
+            let host = hd_testkit::serial_host(&files, &store);
             let packages = Packages {
                 entry_capabilities: true,
                 ..Packages::default()
@@ -966,14 +889,7 @@ mod main_capability_tests {
         let mut files = MemorySources::default();
         files.insert("src/main.hd", include_str!("programs/lib/private_main.hd"));
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
             entries: vec!["main".to_owned()],
@@ -995,14 +911,7 @@ mod main_capability_tests {
             include_str!("programs/lib/process_trait_main.hd"),
         );
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let declarations =
             hd_project::parse_manifest("[host]\n\"main.Process\" = \"provider.mjs\"\n")
                 .unwrap()
@@ -1030,14 +939,7 @@ mod main_capability_tests {
         let mut files = MemorySources::default();
         files.insert("src/lib.hd", include_str!("programs/lib/library_main.hd"));
         let store = crate::support::warm_std_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &files,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&files, &store);
         let packages = Packages {
             entry_capabilities: true,
             ..Packages::default()
@@ -1051,7 +953,7 @@ mod main_capability_tests {
 mod verification_tests {
     use super::verifies_tir;
     use hd_base::DefId;
-    use hd_tir::ir::{BodyKind, TirBuilder, TirSink};
+    use hd_tir::ir::{BodyKind, TirBuilder};
 
     #[test]
     fn checked_body_verification_rejects_corruption_in_debug_checked_and_ci() {
@@ -1116,14 +1018,7 @@ mod instantiation_chain_tests {
                 let mut sources = MemorySources::default();
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    render_tir: &[],
-                    sources: &sources,
-                    store: &store,
-                    clock: &NoClock,
-                    executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&sources, &store);
                 let out = build_packages(
                     &host,
                     "instances_once",
@@ -1172,12 +1067,8 @@ mod instantiation_chain_tests {
                 let wasm = |executor| {
                     let store = MemoryStore::default();
                     let host = Host {
-                        std: hd_testkit::std_library(),
-                        render_tir: &[],
-                        sources,
-                        store: &store,
-                        clock: &NoClock,
                         executor,
+                        ..hd_testkit::serial_host(sources, &store)
                     };
                     let goal = Goal::Program {
                         entry: "main".into(),
@@ -1231,14 +1122,7 @@ mod instantiation_chain_tests {
                 let mut sources = MemorySources::default();
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    render_tir: &[],
-                    sources: &sources,
-                    store: &store,
-                    clock: &NoClock,
-                    executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&sources, &store);
                 let out = build_packages(
                     &host,
                     "local_instances_once",
@@ -1276,14 +1160,7 @@ mod instantiation_chain_tests {
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
             let store = warm_std_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
                 "inline_chain",
@@ -1345,14 +1222,7 @@ mod instantiation_chain_tests {
                 let mut sources = MemorySources::default();
                 sources.insert("main.hd", &source);
                 let store = warm_std_store();
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    render_tir: &[],
-                    sources: &sources,
-                    store: &store,
-                    clock: &NoClock,
-                    executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&sources, &store);
                 let out = build_packages(
                     &host,
                     "inline_tree",
@@ -1400,14 +1270,7 @@ mod instantiation_chain_tests {
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
             let store = warm_std_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let out = build_packages(
                 &host,
                 "chain",
@@ -1447,14 +1310,7 @@ mod instantiation_chain_tests {
             let mut sources = MemorySources::default();
             sources.insert("main.hd", &source);
             let store = warm_std_store();
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let goal = Goal::Program {
                 entry: "main".into(),
             };
@@ -1508,7 +1364,7 @@ mod secondary_label_codec_tests {
 }
 
 mod privacy_key_tests {
-    use super::{Executor, Goal, Host, MemorySources, NoClock, Packages, build_packages};
+    use super::{Goal, MemorySources, Packages, build_packages};
 
     /// `module.vis.parent`: whether a nested module is visible is a fact of
     /// its parent's text, which the user's own unit does not depend on. A
@@ -1523,14 +1379,7 @@ mod privacy_key_tests {
         sources.insert("shop/ledger.hd", include_str!("programs/privacy/ledger.hd"));
         let mut check = |shop: &str| {
             sources.insert("shop/mod.hd", shop);
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let goal = Goal::Program {
                 entry: "main".into(),
             };

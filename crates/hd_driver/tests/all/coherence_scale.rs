@@ -7,9 +7,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// A program with `n` struct types, each implementing one trait.
 fn program(n: usize) -> String {
@@ -30,14 +29,7 @@ pub(super) fn pairs(n: usize) -> usize {
     let main = program(n);
     src.insert("main.hd", &main);
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

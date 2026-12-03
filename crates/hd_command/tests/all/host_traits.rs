@@ -17,14 +17,8 @@ fn work(name: &str) -> Scratch {
 }
 
 fn hd(dir: &Path, args: &[&str]) -> Command {
-    let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
-    c.env(
-        "HD_CACHE",
-        crate::shared_objects(dir.with_extension("cache")),
-    )
-    .env_remove("HD_JOBS")
-    .current_dir(dir)
-    .args(args);
+    let mut c = crate::hd_cmd(dir, &dir.with_extension("cache"));
+    c.args(args);
     c
 }
 

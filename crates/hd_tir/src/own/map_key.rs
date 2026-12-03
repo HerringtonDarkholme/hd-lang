@@ -29,7 +29,7 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Proj, TirBuilder, TirSink, Topology,
+        BodyKind, Callee, Place, PlaceRoot, Proj, TirBuilder, Topology,
         count::{At, Info, Part},
         local_flags, u32_of, verify_owned,
     };

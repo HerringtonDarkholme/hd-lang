@@ -64,7 +64,7 @@ use hd_resolve::{CallAttrs, FnSig, Generic, Item, ItemData, Lookup, Names};
 use hd_tir::Body;
 use hd_tir::ir::{
     BodyKind, Callee, ChoiceKind, Coercion, NONE, Place, PlaceRoot, Proj, Providers, ReadMode, Ref,
-    Tag, TirBuilder, TirSink, VerifyError, local_flags,
+    Tag, TirBuilder, VerifyError, local_flags,
 };
 use hd_types::ANON_SUM;
 use hd_types::{InternPool, ParamRef, Prim, Ty, TyData, TyList};

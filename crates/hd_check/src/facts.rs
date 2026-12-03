@@ -23,7 +23,7 @@ use hd_resolve::iface::{LITERAL_PREFIX, LITERAL_SUFFIX};
 use hd_resolve::{Head, HeadKind, Item, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
-use hd_tir::ir::{BodyKind, Coercion, NONE, Ref, Tag, TirSink};
+use hd_tir::ir::{BodyKind, Coercion, NONE, Ref, Tag};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, RowId, Ty, TyData, TyList, VarKind};

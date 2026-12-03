@@ -44,11 +44,7 @@ fn clean_build() -> Result<Vec<String>, String> {
         members
             .into_iter()
             .map(|m| {
-                let rel = m
-                    .strip_prefix(&ws)
-                    .unwrap_or(&m)
-                    .to_string_lossy()
-                    .replace('\\', "/");
+                let rel = disk::member_path(&ws, &m);
                 (m.join("build"), format!("{rel}/build"))
             })
             .collect()

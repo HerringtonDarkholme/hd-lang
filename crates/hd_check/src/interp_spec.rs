@@ -13,7 +13,7 @@ use hd_base::StageResult;
 use hd_diag::Code;
 use hd_syntax::format_spec::{Align, Count, FormatSpec, Letter};
 use hd_syntax::{NodeRef, TokenKind};
-use hd_tir::ir::{Callee, PrimOp, Providers, Ref, TirSink};
+use hd_tir::ir::{Callee, PrimOp, Providers, Ref};
 use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::Ck;

@@ -14,7 +14,7 @@
 
 use hd_base::{NodeIdx, StageResult};
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag, TirSink};
+use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag};
 use hd_types::{Prim, Ty};
 
 use crate::body::Ck;

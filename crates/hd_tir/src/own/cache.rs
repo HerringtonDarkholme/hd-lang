@@ -17,7 +17,7 @@ mod tests {
 
     use super::super::{counts::run, splice};
     use super::*;
-    use crate::ir::{ReadMode, TirBuilder, TirSink, local_flags, verify_owned};
+    use crate::ir::{ReadMode, TirBuilder, local_flags, verify_owned};
     use crate::ir::{Tag, Topology};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;

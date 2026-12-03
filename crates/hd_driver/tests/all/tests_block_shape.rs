@@ -5,9 +5,8 @@
 //! An edit that adds and removes a second block updates a warm report.
 
 use hd_diag::Code;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const LIB: &str = "pub fn double(n: i32) -> i32: n * 2\n";
 const BLOCK: &str = "tests:\n    it(\"first\"):\n        pass\n";
@@ -18,14 +17,7 @@ fn analyze(store: &hd_cache::MemoryStore, files: &[(&str, &str)]) -> Output {
     for (path, text) in files {
         src.insert(path, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     build(&host, "app", &Goal::Analyze)
 }
 

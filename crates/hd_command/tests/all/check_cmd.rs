@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hd_testkit::Scratch;
+use hd_testkit::{Ran, Scratch};
 
 fn scratch(name: &str) -> Scratch {
     Scratch::new(env!("CARGO_TARGET_TMPDIR"), name)
@@ -21,31 +21,18 @@ fn package(name: &str, main_source: &str) -> Scratch {
     dir
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
-
 fn check(dir: &Scratch, args: &[&str]) -> Ran {
     check_at(dir, dir, args)
 }
 
 /// `hd check` run in `cwd`, with the build cache of `dir`.
 fn check_at(cwd: &Path, dir: &Scratch, args: &[&str]) -> Ran {
-    let cache = dir.cache();
-    let output = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(cache))
-        .current_dir(cwd)
+    crate::hd_cmd(cwd, &dir.cache())
         .arg("check")
         .args(args)
         .output()
-        .expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+        .expect("run hd")
+        .into()
 }
 
 const CLEAN: &str = include_str!("programs/prints_ok.hd");

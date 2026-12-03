@@ -125,6 +125,78 @@ pub trait Wire: Sized {
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self>;
 }
 
+/// A std data type with its codec, as `abi.rs` declares one: a struct
+/// whose fields cross in declaration order, or a newtype whose one field
+/// crosses as itself.
+macro_rules! wire_struct {
+    ($(#[$doc:meta])* pub struct $n:ident(pub $of:ty);) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct $n(pub $of);
+
+        impl $crate::codec::Wire for $n {
+            fn enc(&self, e: &mut $crate::codec::Enc) {
+                $crate::codec::Wire::enc(&self.0, e);
+            }
+            fn dec(d: &mut $crate::codec::Dec<'_>) -> wasmtime::Result<Self> {
+                Ok(Self($crate::codec::Wire::dec(d)?))
+            }
+        }
+    };
+    (
+        $(#[$doc:meta])*
+        pub struct $n:ident $(<$($g:ident),+>)? { $(pub $f:ident: $t:ty),+ $(,)? }
+    ) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub struct $n $(<$($g),+>)? { $(pub $f: $t),+ }
+
+        impl $(<$($g: $crate::codec::Wire),+>)? $crate::codec::Wire for $n $(<$($g),+>)? {
+            fn enc(&self, e: &mut $crate::codec::Enc) {
+                $($crate::codec::Wire::enc(&self.$f, e);)+
+            }
+            fn dec(d: &mut $crate::codec::Dec<'_>) -> wasmtime::Result<Self> {
+                Ok(Self { $($f: $crate::codec::Wire::dec(d)?),+ })
+            }
+        }
+    };
+}
+pub(crate) use wire_struct;
+
+/// A std enum with its codec, as `abi.rs` declares one: each variant
+/// after its tag, its variant index; the tag crosses first, then the
+/// variant's fields in order. A tag past the last variant fails to decode.
+macro_rules! wire_enum {
+    (
+        $(#[$doc:meta])*
+        pub enum $n:ident $(<$($g:ident),+>)? {
+            $($tag:literal => $v:ident $({ $($f:ident: $t:ty),+ })?),+ $(,)?
+        }
+    ) => {
+        $(#[$doc])*
+        #[derive(Clone, Debug, PartialEq, Eq)]
+        pub enum $n $(<$($g),+>)? { $($v $({ $($f: $t),+ })?),+ }
+
+        impl $(<$($g: $crate::codec::Wire),+>)? $crate::codec::Wire for $n $(<$($g),+>)? {
+            fn enc(&self, e: &mut $crate::codec::Enc) {
+                match self {
+                    $(Self::$v $({ $($f),+ })? => {
+                        e.leb($tag);
+                        $($($crate::codec::Wire::enc($f, e);)+)?
+                    })+
+                }
+            }
+            fn dec(d: &mut $crate::codec::Dec<'_>) -> wasmtime::Result<Self> {
+                Ok(match d.leb()? {
+                    $($tag => Self::$v $({ $($f: $crate::codec::Wire::dec(d)?),+ })?,)+
+                    _ => return Err($crate::codec::decode_error()),
+                })
+            }
+        }
+    };
+}
+pub(crate) use wire_enum;
+
 /// `value`, encoded.
 pub fn encode<T: Wire>(value: &T) -> Enc {
     let mut e = Enc::default();
@@ -285,7 +357,7 @@ impl<A: Wire, B: Wire> Wire for (A, B) {
     }
 }
 
-fn decode_error() -> wasmtime::Error {
+pub(crate) fn decode_error() -> wasmtime::Error {
     crate::host::Stop::Contract("an argument does not decode".into()).into()
 }
 

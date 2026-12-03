@@ -1373,7 +1373,7 @@ pub(super) fn prefix(b: &mut Body, word: u32, end: u32) -> u32 {
 #[cfg(test)]
 mod pin_tests {
     use super::*;
-    use crate::ir::{BodyKind, Place, PlaceRoot, Proj, TirBuilder, TirSink, ref_word};
+    use crate::ir::{BodyKind, Place, PlaceRoot, Proj, TirBuilder, ref_word};
     use hd_base::{DefId, Symbol};
 
     /// The previous insertion predicate, kept only as a differential oracle.

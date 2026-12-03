@@ -7,21 +7,16 @@
 
 use hd_cache::MemoryStore;
 use hd_diag::{Code, Severity};
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Host, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn analyze(main: &str, render: &[&str]) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: render,
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..hd_testkit::serial_host(&src, &store)
     };
     build(&host, "app", &Goal::Analyze)
 }

@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use crate::ir::Callee;
     use crate::ir::{
-        BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, TirSink, local_flags,
+        BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, local_flags,
     };
     use crate::own::WriteEffects;
     use hd_base::{DefId, NodeIdx, Symbol};

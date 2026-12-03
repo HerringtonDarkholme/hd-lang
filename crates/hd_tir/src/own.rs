@@ -2198,7 +2198,7 @@ pub(crate) mod tests {
 
     use super::{OwnScratch, Pass, Tri, run};
     use crate::ir::{
-        Body, BodyKind, Callee, NONE, Providers, ReadMode, Tag, TirBuilder, TirSink, local_flags,
+        Body, BodyKind, Callee, NONE, Providers, ReadMode, Tag, TirBuilder, local_flags,
         verify_owned,
     };
     use hd_base::SliceSort as _;

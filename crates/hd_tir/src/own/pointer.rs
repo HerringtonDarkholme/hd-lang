@@ -841,7 +841,6 @@ fn place_crossings(cx: &impl Context, b: &Body, roots: &Roots, p: &Place) -> Cro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::TirSink as _;
 
     fn storage_body(locals: usize) -> crate::ir::TirBuilder {
         let mut builder = crate::ir::TirBuilder::new(DefId::from_raw(0), crate::ir::BodyKind::Fn);

@@ -3,9 +3,8 @@
 //! solver memoizes a goal), and a trait with no blanket pays no test.
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `k` structs, each with its own impl of `Get` and a function calling
 /// it, so each call is a goal of its own; `Get` has an `Integer` blanket
@@ -30,14 +29,7 @@ fn calls(k: usize, blanket: bool) -> MemorySources {
 fn tests(k: usize, blanket: bool) -> u64 {
     let src = calls(k, blanket);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let (out, n) = hd_types::work::count_blanket_tests(|| build(&host, "app", &Goal::Analyze));
     assert!(out.diags.is_empty(), "{k} {blanket}: {}", out.render());
     n

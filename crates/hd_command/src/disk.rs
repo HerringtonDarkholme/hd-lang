@@ -22,7 +22,7 @@ pub(crate) const TOOLCHAIN: &str = env!("CARGO_PKG_VERSION");
 /// source root as `src`; a package whose `[source] root` names another
 /// directory (`module.manifest.source-root`) has its files listed under
 /// `src/`, and `display` and `disk_path` name them as they are on disk.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct DiskSources {
     root: PathBuf,
     files: Vec<SourceEntry>,
@@ -390,6 +390,32 @@ pub struct Program {
     pub lint: Option<hd_project::LintTable>,
 }
 
+impl Program {
+    /// A program of `std` with every other field empty: callers set what
+    /// differs and take the rest with `..Program::base(std)`.
+    fn base(std: &'static hd_driver::StandardLibrary) -> Program {
+        Program {
+            std,
+            host_packages: Vec::new(),
+            c_tables: false,
+            sources: DiskSources::default(),
+            package: String::new(),
+            entry: String::new(),
+            requires: Vec::new(),
+            dev_requires: Vec::new(),
+            deps: Vec::new(),
+            problems: Vec::new(),
+            as_written: None,
+            single_file: false,
+            capabilities: Vec::new(),
+            dev_capabilities: Vec::new(),
+            package_dir: None,
+            entries: Vec::new(),
+            lint: None,
+        }
+    }
+}
+
 /// A package that a path requirement reaches.
 pub struct DiskPackage {
     pub name: String,
@@ -721,6 +747,33 @@ fn enclosing_workspace(start: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
         .then_some((root, members))
 }
 
+/// `dir` below the workspace root `ws`, with `/` separators: how a command
+/// names a member.
+pub fn member_path(ws: &Path, dir: &Path) -> String {
+    dir.strip_prefix(ws)
+        .unwrap_or(dir)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// The members a command works on, each with [`member_path`]: the ones
+/// `-p` selects, else every member when `start` is in workspace mode;
+/// `None` when neither applies and the command falls back to one package.
+pub fn scope(start: &Path, packages: &[String]) -> Result<Option<Vec<(PathBuf, String)>>, String> {
+    if !packages.is_empty() {
+        return select_members(start, packages).map(Some);
+    }
+    Ok(workspace_root(start).map(|(ws, members)| {
+        members
+            .into_iter()
+            .map(|dir| {
+                let rel = member_path(&ws, &dir);
+                (dir, rel)
+            })
+            .collect()
+    }))
+}
+
 /// The members that `-p NAME` flags select (`cli.workspace.select.*`): by
 /// package name, wherever the command finds the workspace, each with its
 /// directory below the workspace root; a NAME that names no member is an
@@ -735,11 +788,7 @@ pub fn select_members(start: &Path, names: &[String]) -> Result<Vec<(PathBuf, St
         .into_iter()
         .map(|dir| {
             let name = package_name(&dir).unwrap_or_default();
-            let rel = dir
-                .strip_prefix(&root)
-                .unwrap_or(&dir)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = member_path(&root, &dir);
             (dir, rel, name)
         })
         .collect();
@@ -936,12 +985,10 @@ fn sources_listed(root: &Path, whole: bool) -> Result<(DiskSources, String), Str
     });
     let mut sources = DiskSources {
         root: root.to_path_buf(),
-        files: Vec::new(),
         src: (src != "src").then_some(src),
-        synthetic: Vec::new(),
         identity,
         partial: !whole,
-        read: Arc::default(),
+        ..DiskSources::default()
     };
     sources.files = files
         .into_iter()
@@ -1013,23 +1060,14 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
         h.finish()
     });
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources: DiskSources {
             root: root.to_path_buf(),
             files,
-            src: None,
-            synthetic: Vec::new(),
             identity,
-            partial: false,
-            read: Arc::default(),
+            ..DiskSources::default()
         },
         package,
         entry: module_below(&name),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
         problems,
         single_file: true,
         as_written,
@@ -1037,10 +1075,8 @@ pub fn load_file(target: &Path) -> Result<Program, String> {
             Some(r) => capabilities(&r)?,
             None => Vec::new(),
         },
-        dev_capabilities: Vec::new(),
         package_dir: package_root(root),
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1056,32 +1092,17 @@ pub fn load_stdin(text: &str) -> Result<Program, String> {
     // instead of adding one.
     let mut sources = DiskSources {
         root,
-        files: Vec::new(),
-        src: None,
-        synthetic: Vec::new(),
         identity: Some(hd_base::StableHasher::new("disk-stdin").finish()),
-        partial: false,
-        read: Arc::default(),
+        ..DiskSources::default()
     };
     sources.add_synthetic("main.hd", text);
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources,
         package,
         entry: module_below("main.hd"),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
         problems,
         single_file: true,
-        as_written: None,
-        capabilities: Vec::new(),
-        dev_capabilities: Vec::new(),
-        package_dir: None,
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1096,31 +1117,13 @@ pub fn load_session(cwd: &Path) -> Result<Program, String> {
         return load_package(&root, "src/lib.hd");
     }
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources: DiskSources {
             root: cwd.to_path_buf(),
-            files: Vec::new(),
-            src: None,
-            synthetic: Vec::new(),
-            identity: None,
-            partial: false,
-            read: Arc::default(),
+            ..DiskSources::default()
         },
         package: SESSION_PACKAGE.to_owned(),
         entry: String::new(),
-        requires: Vec::new(),
-        dev_requires: Vec::new(),
-        deps: Vec::new(),
-        host_packages: Vec::new(),
-        problems: Vec::new(),
-        single_file: false,
-        as_written: None,
-        capabilities: Vec::new(),
-        dev_capabilities: Vec::new(),
-        package_dir: None,
-        entries: Vec::new(),
-        lint: None,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1136,31 +1139,15 @@ pub fn load_package(root: &Path, entry: &str) -> Result<Program, String> {
         // Nothing else of the package can be read: the program has no
         // sources, and its one problem stops the command.
         return Ok(Program {
-            std: crate::stdlib::library()?,
-            c_tables: false,
             sources: DiskSources {
                 root: root.to_path_buf(),
-                files: Vec::new(),
-                src: None,
-                synthetic: Vec::new(),
-                identity: None,
-                partial: false,
-                read: Arc::default(),
+                ..DiskSources::default()
             },
             package: default_name(root),
             entry: module_below(entry),
-            requires: Vec::new(),
-            dev_requires: Vec::new(),
-            deps: Vec::new(),
-            host_packages: Vec::new(),
             problems: vec![d],
-            single_file: false,
-            as_written: None,
-            capabilities: Vec::new(),
-            dev_capabilities: Vec::new(),
             package_dir: Some(root.to_path_buf()),
-            entries: Vec::new(),
-            lint: None,
+            ..Program::base(crate::stdlib::library()?)
         });
     }
     let sources = sources_of(root)?;
@@ -1216,8 +1203,6 @@ fn loaded_package(
         .map(|e| module_below(&e.file))
         .collect();
     Ok(Program {
-        std: crate::stdlib::library()?,
-        c_tables: false,
         sources,
         package,
         host_packages,
@@ -1226,13 +1211,12 @@ fn loaded_package(
         dev_requires,
         deps,
         problems,
-        single_file: false,
-        as_written: None,
         capabilities: capabilities(root)?,
         dev_capabilities: dev_capabilities(root)?,
         package_dir: Some(root.to_path_buf()),
         entries,
         lint,
+        ..Program::base(crate::stdlib::library()?)
     })
 }
 
@@ -1555,25 +1539,12 @@ mod host_declaration_tests {
 
     #[test]
     fn same_named_packages_keep_separate_host_declarations_without_overriding_grants() {
-        struct Scratch(PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let root = Scratch(std::env::temp_dir().join(format!(
-            "hd-host-metadata-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
-        std::fs::create_dir(&root.0).unwrap();
+        let root =
+            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "hd-host-metadata");
         for name in ["app", "left", "right"] {
-            std::fs::create_dir_all(root.0.join(name).join("src")).unwrap();
+            std::fs::create_dir_all(root.join(name).join("src")).unwrap();
         }
-        let app = root.0.join("app");
+        let app = root.join("app");
         std::fs::write(
             app.join("hd.toml"),
             "[package]\nname = \"app\"\n[dependencies]\nleft = { path = \"../left\" }\nright = { path = \"../right\" }\n[capabilities]\nProcess = false\n",
@@ -1584,10 +1555,10 @@ mod host_declaration_tests {
         )
         .unwrap();
         for name in ["left", "right"] {
-            std::fs::write(root.0.join(name).join("hd.toml"),
+            std::fs::write(root.join(name).join("hd.toml"),
                 "[package]\nname = \"same-sdk\"\n[host]\nServer = \"provider.mjs\"\n[capabilities]\nProcess = true\n").unwrap();
             std::fs::write(
-                root.0.join(name).join("src/lib.hd"),
+                root.join(name).join("src/lib.hd"),
                 include_str!("tests/programs/disk/same_named_packages_keep_separate_host_declarations_without_overriding_grants_2.hd"),
             )
             .unwrap();
@@ -1608,7 +1579,7 @@ mod host_declaration_tests {
             assert_eq!(hosts[i].package, u16::try_from(i).unwrap());
             assert_eq!(
                 hosts[i].identity,
-                hd_run::canonicalize(root.0.join(name))
+                hd_run::canonicalize(root.join(name))
                     .unwrap()
                     .display()
                     .to_string()
@@ -1634,8 +1605,8 @@ mod stamp_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use hd_driver::{Executor, Goal, Host, NoClock, build_packages};
-    use hd_sched::SerialOrder;
+    use hd_driver::{Goal, build_packages};
+
     use hd_testkit::Scratch;
 
     /// A disk set that counts the files read through it.
@@ -1668,14 +1639,7 @@ mod stamp_tests {
             disk: program.sources.clone(),
             reads: AtomicUsize::new(0),
         };
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, store);
         let out = build_packages(&host, &package, &packages, &Goal::Analyze);
         assert!(out.diags.is_empty(), "{}", out.render());
         assert!(!out.entry_capabilities.is_empty(), "main's `Console` row");

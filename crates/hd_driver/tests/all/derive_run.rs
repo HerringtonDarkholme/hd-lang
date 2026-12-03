@@ -7,9 +7,8 @@ use std::path::Path;
 use hd_testkit::Scratch;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, OptLevel, Output, Packages, build_packages};
+use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn build_with(store: &MemoryStore, files: &[(&str, &str)]) -> Output {
     build_at(store, files, OptLevel::Dev)
@@ -20,14 +19,7 @@ fn build_at(store: &MemoryStore, files: &[(&str, &str)], level: OptLevel) -> Out
     for (name, text) in files {
         src.insert(name, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let packages = Packages {
         level,
         ..Packages::default()

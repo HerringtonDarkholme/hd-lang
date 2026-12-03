@@ -22,6 +22,7 @@
 
 use std::path::Path;
 
+use crate::hd;
 use hd_base::SliceSort as _;
 use hd_host_abi::schema::Contract;
 use hd_run::{Consent, Engine as _, GrantValue, Grants, HostSetup, Instance as _, Limits, Outcome};
@@ -52,22 +53,6 @@ fn copy(from: &Path, to: &Path) {
             std::fs::copy(entry.path(), target).expect("copy");
         }
     }
-}
-
-/// `hd ARGS` in `root`, with its own cache.
-fn hd(root: &Path, args: &[&str]) -> std::process::Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .env_remove("HD_ENGINE")
-        .env_remove("HD_WAT")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 /// A case copied to a scratch directory and built for Wasmtime.
