@@ -129,12 +129,7 @@ pub fn project_reference(
 
 impl Em<'_, '_, '_> {
     pub(super) fn ref_layout(&mut self, ty: Ty) -> StageResult<RefLayout> {
-        let m = mem_of(self.pool(), self.env(), ty)?;
-        Ok(RefLayout {
-            size: m.size,
-            leaves: m.leaves,
-            counted: crate::rt::counted_of(self.input, self.m, ty)?,
-        })
+        ref_layout(self.input, self.m, ty)
     }
 
     /// Locals holding value `r`: its instruction's, or a constant's,
@@ -1633,4 +1628,18 @@ pub(super) fn part_use(b: &hd_tir::ir::Body, k: usize) -> Option<u32> {
         }
         _ => None,
     }
+}
+
+/// The layout of a value of type `ty` at a reference's address.
+pub(super) fn ref_layout(
+    input: &crate::Input<'_>,
+    m: &mut crate::module::Module,
+    ty: Ty,
+) -> StageResult<RefLayout> {
+    let mem = mem_of(input.pool, input.env, ty)?;
+    Ok(RefLayout {
+        size: mem.size,
+        leaves: mem.leaves,
+        counted: crate::rt::counted_of(input, m, ty)?,
+    })
 }

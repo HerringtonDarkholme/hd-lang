@@ -3,7 +3,7 @@
 use std.path.Path
 use std.path_windows_internal as win
 use std.iter.{Iterator, DoubleEndedIterator}
-use std.rt.bytes_at
+use std.rt.{bytes_at}
 use std.text.StringBuilder
 
 ## One lexical path component, with UTF-8 text for prefixes and names.

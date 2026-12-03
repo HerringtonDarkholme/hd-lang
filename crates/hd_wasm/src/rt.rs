@@ -430,12 +430,16 @@ pub enum Helper {
     /// it after the call, including its Drop hooks. With `body`, it calls
     /// `target`'s body on its fresh path instead of its cold constructor,
     /// for a target that completes at once (#2419): `results` are then the
-    /// method's, and the body's frame, always 0, is dropped.
+    /// method's, and the body's frame, always 0, is dropped. With `table`,
+    /// a host handle's default body slot (`boundary.rs`), the receiver is
+    /// the trait value of `data` and that module vtable, whose unit is
+    /// never stored ([`crate::module::Module::in_order`]).
     DynSlot {
         target: Hash128,
         body: bool,
         retained_result: Counted,
         leaves: Option<Vec<Leaf>>,
+        table: Option<usize>,
         params: Vec<Val>,
         results: Vec<Val>,
         own: Vec<(u32, Counted)>,
@@ -3153,6 +3157,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             body,
             retained_result,
             leaves,
+            table,
             params,
             results,
             own,
@@ -3162,18 +3167,24 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             let mut all = vec![Val::I32];
             all.extend(params.iter().copied());
             let mut f = m.func("rt:dyn_slot", all, results.clone());
-            let recv = |f: &mut Func| match leaves {
-                Some(ls) => {
-                    for l in ls {
-                        f.get(0);
-                        f.op(l.load(0));
+            let recv = |f: &mut Func| {
+                match leaves {
+                    Some(ls) => {
+                        for l in ls {
+                            f.get(0);
+                            f.op(l.load(0));
+                        }
                     }
+                    None => f.get(0),
                 }
-                None => f.get(0),
+                if let Some(k) = table {
+                    f.push(Ins::VTable(*k));
+                }
             };
-            let rvals = leaves
+            let mut rvals = leaves
                 .as_ref()
                 .map_or(vec![Val::I32], |ls| ls.iter().map(|l| l.val).collect());
+            rvals.extend(table.map(|_| Val::I32));
             own_lent(&mut f, m, &rvals, &recv, params, own);
             recv(&mut f);
             push_slot_params(

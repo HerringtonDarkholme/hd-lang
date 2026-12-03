@@ -5621,6 +5621,7 @@ std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#
 std/fs/permissions-and-real-paths/memory-fs-modes.hd	runtime	accept	std/fs.md#r-std-fs.memory.modes
 std/fs/permissions-and-real-paths/modes-and-canonicalize.hd	runtime	accept	std/fs.md#r-std-fs.read.canonicalize
 std/fs/permissions-and-real-paths/set-permissions-rejects-file-type-bits.hd	runtime	panic:explicit-panic	std/fs.md#r-std-fs.write.set-permissions.require
+std/fs/reading-files-in-chunks/a-host-file-reads-through-the-read-defaults.hd	runtime	accept	std/fs.md#r-std-fs.open.access-handle
 std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std/fs.md#r-std-fs.open.dispose-access
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
 std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	runtime	accept	std/fs.md#r-std-fs.open.read-at

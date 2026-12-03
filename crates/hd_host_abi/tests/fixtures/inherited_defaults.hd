@@ -1,0 +1,15 @@
+# `pull!` is abstract; `pull_twice_and_add_the_offsets!`, whose signature
+# wraps, and `close!` have default bodies (hd_host_abi's mirror test).
+pub trait Source:
+    fn pull!(&mut self) -> i32
+
+    fn pull_twice_and_add_the_offsets!(
+        &mut self,
+        first_offset: i32,
+        second_offset: i32,
+        scale: i32,
+    ) -> i32:
+        (self.pull!() + first_offset + self.pull!() + second_offset) * scale
+
+    fn close!(&mut self) -> void:
+        pass

@@ -1,5 +1,5 @@
 use std.path.Path
-use std.rt.bytes_at
+use std.rt.{bytes_at}
 use std.path_parts_internal as path_parts
 
 # Shared Windows prefix/component parser; private to the std root facade.
