@@ -7,7 +7,8 @@ Processes: exit status, subprocesses through `Command`, and the test provider `S
 - [`ProcessOutput`](#ProcessOutput): What `run!` returns for a started program: its output, exit status, and program name.
 - [`ProcessOutputBytes`](#ProcessOutputBytes): A captured process result whose output bytes have not been decoded as UTF-8.
 - [`ProcessError`](#ProcessError): Why a program did not start: not found or denied (each naming the program), not granted, or another reason with a message.
-- [`Stdio`](#Stdio): A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
+- [`Stdio`](#Stdio): A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
+- [`StdioSource`](#StdioSource): An opaque routed host resource, constructed through Stdio.
 - [`Command`](#Command): A program to start with its arguments, environment, working directory, and standard input.
 - [`Process`](#Process): The host capability to start a program, and wait for it to exit.
 - [`ChildProcess`](#ChildProcess): The provider's handle of one started child, which `Child` owns.
@@ -159,10 +160,53 @@ pub enum Stdio:
     Null
     Append(path: Path)
     Piped
+    Stdout
+    Handle(source: StdioSource)
 ```
 
-A host destination for a command's standard stream: inherited, discarded, appended to a file, or piped to the program by `spawn!`.
-See [std-process.stdio.decl](spec/std/process.md#r-std-process.stdio.decl).
+A command stream destination: inherited, discarded, appended, piped, or standard error merged into standard output.
+See [std-process.stdio.output-destinations](spec/std/process.md#r-std-process.stdio.output-destinations).
+
+<a id="Stdio.from"></a>
+### `Stdio.from`
+
+```hd
+pub fn from(source: &dyn File) -> Result[Stdio, IoError]
+```
+
+Routes an open host file; ordinary providers have no transferable host handle.
+See [std-process.stdio.from](spec/std/process.md#r-std-process.stdio.from).
+
+<a id="Stdio.from_stdin"></a>
+### `Stdio.from_stdin`
+
+```hd
+pub fn from_stdin(source: &dyn ChildStdin) -> Result[Stdio, IoError]
+```
+
+Routes a child input pipe as the new child's output destination.
+See [std-process.stdio.from-stdin](spec/std/process.md#r-std-process.stdio.from-stdin).
+
+<a id="Stdio.from_output"></a>
+### `Stdio.from_output`
+
+```hd
+pub fn from_output(source: &dyn ChildOutput) -> Result[Stdio, IoError]
+```
+
+Routes a child output pipe as the new child's input source.
+See [std-process.stdio.from-output](spec/std/process.md#r-std-process.stdio.from-output).
+
+<a id="StdioSource"></a>
+## `StdioSource`
+
+```hd
+pub struct StdioSource:
+    # private fields omitted
+```
+
+An opaque routed host resource, constructed through Stdio.
+See [std-process.stdio.source](spec/std/process.md#r-std-process.stdio.source).
 
 <a id="Command"></a>
 ## `Command`
@@ -524,21 +568,43 @@ See [std-process.child.provider](spec/std/process.md#r-std-process.child.provide
 
 ```hd
 pub trait ChildStdin < Write:
+    fn host_handle(&self) -> u64?
     fn close(&mut self) -> void
 ```
 
 A child's standard input pipe: a `Write` sink; `close` ends the child's input.
 See [std-process.pipe.stdin](spec/std/process.md#r-std-process.pipe.stdin).
 
+<a id="ChildStdin.host_handle"></a>
+### `ChildStdin.host_handle`
+
+```hd
+fn host_handle(&self) -> u64?
+```
+
+An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+See [std-process.pipe.host-handle](spec/std/process.md#r-std-process.pipe.host-handle).
+
 <a id="ChildOutput"></a>
 ## `ChildOutput`
 
 ```hd
-pub trait ChildOutput < Read
+pub trait ChildOutput < Read:
+    fn host_handle(&self) -> u64?
 ```
 
 A child's standard output or error pipe: a `Read` source, empty at the child's end of output.
 See [std-process.pipe.output](spec/std/process.md#r-std-process.pipe.output).
+
+<a id="ChildOutput.host_handle"></a>
+### `ChildOutput.host_handle`
+
+```hd
+fn host_handle(&self) -> u64?
+```
+
+An opaque host resource id, not an operating-system descriptor; ordinary providers return None.
+See [std-process.pipe.host-handle](spec/std/process.md#r-std-process.pipe.host-handle).
 
 <a id="Child"></a>
 ## `Child`

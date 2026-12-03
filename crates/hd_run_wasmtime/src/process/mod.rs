@@ -15,7 +15,9 @@ use crate::runtime::reactor::Done;
 pub(crate) mod environment;
 pub(crate) mod lookup;
 pub(crate) mod native;
+pub(crate) mod routing;
 pub(crate) mod spawned;
+pub(crate) mod streams;
 pub(crate) mod test_child;
 
 /// `Process.run`'s `.start`, or its `.finish` when `finish`.
@@ -64,46 +66,67 @@ pub(crate) fn call(
     }
     let b = bytes(caller, int_arg(params, 0)?)?;
     let host = caller.data_mut();
-    match &host.environment {
+    let call = crate::abi::Command::dec(&mut Dec::new(&b))?;
+    let found = match &host.environment {
         Some(environment) if host.testing.is_some() => {
-            match test_child::start(
-                &b,
-                &host.grants,
-                environment,
-                &host.env_overlay,
-                host.deadline(),
-                inherit,
-            )? {
-                test_child::Start::Ready(e) => Ret::ready(e),
-                test_child::Start::Run(run) => {
-                    if capture_bytes {
-                        pending(host.reactor.offload(run.wait_bytes()), test_child::not_run)
-                    } else {
-                        pending(host.reactor.offload(run.wait()), test_child::not_run)
-                    }
-                }
-                test_child::Start::Process(mut request) => {
-                    request.inherit = inherit;
-                    let name = request.name.clone();
-                    pending(host.reactor.offload(request.run()), |error| {
-                        native::not_run(&name, error)
-                    })
-                }
-            }
+            test_child::find(&b, &host.grants, environment, &host.env_overlay)?
         }
         environment => {
             let cwd = environment.as_ref().map(|e| e.cwd.as_path());
             match native::start(&b, &host.grants, cwd)? {
-                native::Start::Refused(e) => Ret::ready(e),
+                native::Start::Refused(encoded) => test_child::Found::Ready(encoded),
                 native::Start::Run(mut request) => {
-                    request.inherit = inherit;
                     request.inherit_environment(&host.env_overlay);
-                    let name = request.name.clone();
-                    pending(host.reactor.offload(request.run()), |error| {
-                        native::not_run(&name, error)
-                    })
+                    test_child::Found::Process(request)
                 }
             }
+        }
+    };
+    if let test_child::Found::Ready(encoded) = found {
+        return Ret::ready(encoded);
+    }
+    let sources = match routing::Sources::claim(host, &call, false) {
+        Ok(sources) => sources,
+        Err(message) => return Ret::ready(native::failed(ProcessError::Other { message })),
+    };
+    match found {
+        test_child::Found::Ready(_) => unreachable!("ruled out: returned the refusal above"),
+        test_child::Found::Process(mut request) => {
+            request.inherit = inherit;
+            request.sources = Some(sources);
+            let name = request.name.clone();
+            pending(host.reactor.offload(request.run()), |error| {
+                native::not_run(&name, error)
+            })
+        }
+        test_child::Found::Instance(mut named) => {
+            let deadline = host.deadline();
+            let work = async move {
+                let prepared = match sources.prepare().await {
+                    Ok(prepared) => prepared,
+                    Err(error) => {
+                        return Done::Child(Some(native::failed(ProcessError::Other {
+                            message: error.to_string(),
+                        })));
+                    }
+                };
+                named.route(prepared);
+                match test_child::start_named(named, deadline, inherit) {
+                    test_child::Start::Run(run) => {
+                        if capture_bytes {
+                            run.wait_bytes().await
+                        } else {
+                            run.wait().await
+                        }
+                    }
+                    test_child::Start::Ready(encoded) => Done::Child(Some(encoded)),
+                    #[cfg(feature = "testing")]
+                    test_child::Start::Process(_) => {
+                        unreachable!("ruled out: start_named never performs lookup")
+                    }
+                }
+            };
+            pending(host.reactor.offload(work), test_child::not_run)
         }
     }
 }

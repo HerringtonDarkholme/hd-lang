@@ -1,6 +1,11 @@
 // A child's I/O belongs to this worker, so a synchronous hd:rt.block can
 // keep polling sibling tasks. As with Net, control calls only start, probe,
 // commit or cancel an operation; completion never posts unsolicited replies.
+import type { Readable } from "node:stream";
+import { routedStdio, fileRouteConnection, closeFileRoutes } from "./process-routing.ts";
+import type { RoutedStdio } from "./process-routing.ts";
+import { outputStdio } from "./process-stdio.ts";
+import type { Destination, OutputStdio } from "./process-stdio.ts";
 import { serve, notifyResult } from "./worker-control.ts";
 import { closeSpawned, spawnControl } from "./process-spawn.ts";
 import { executableSearch } from "./process-path.ts";
@@ -12,7 +17,7 @@ import { spawn } from "node:child_process";
 import { openSync, closeSync } from "node:fs";
 import { constants } from "node:os";
 import { workerData } from "node:worker_threads";
-import type { ChildProcess } from "node:child_process";
+import type { ChildProcess, StdioOptions } from "node:child_process";
 import type { MessagePort } from "node:worker_threads";
 
 interface SystemError extends Error {
@@ -33,7 +38,7 @@ type ProcessResult =
   | { error: { code?: string; message: string } }
   | { ok: ProcessOutput };
 
-type OutputDestination = { tag: "Inherit" } | { tag: "Null" } | { tag: "Append"; path: string };
+type OutputDestination = Destination;
 
 interface ProcessStartRequest {
   op: "wait_start";
@@ -56,6 +61,7 @@ type ProcessControlRequest =
   | (Omit<SpawnRequest, "op"> & { op: "spawn_start" })
   | { op: "which_start"; program: string; cwd: string; env: NodeJS.ProcessEnv }
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
+  | { op: "file_route_connect"; routePort: MessagePort }
   | { op: "close" };
 
 interface ProcessState {
@@ -156,7 +162,7 @@ function launcherRequest(request: ProcessStartRequest): string {
 }
 
 // File descriptors are only needed through spawn: the child owns its copies.
-function spawnChild(request: ProcessStartRequest): ChildProcess {
+function spawnChild(request: ProcessStartRequest, outputs?: OutputStdio): ChildProcess {
   const opened: number[] = [];
   const stream = (
     to: OutputDestination | null | undefined,
@@ -169,6 +175,15 @@ function spawnChild(request: ProcessStartRequest): ChildProcess {
     }
     if (to.tag === "Null") {
       return "ignore";
+    }
+    if (to.tag === "Stdout") {
+      throw new Error("Stdio.Stdout is valid only for stderr");
+    }
+    if (to.tag === "Descriptor") {
+      return to.fd;
+    }
+    if (to.tag !== "Append") {
+      throw new Error("stdio source was not prepared");
     }
     try {
       const fd = openSync(to.path, "a");
@@ -189,19 +204,47 @@ function spawnChild(request: ProcessStartRequest): ChildProcess {
       cwd: request.cwd,
       env: request.env,
       detached: detached(),
-      stdio: [request.inherit ? "inherit" : "pipe", stream(request.stdout), stream(request.stderr)],
+      stdio: [
+        request.inherit ? "inherit" : "pipe",
+        outputs?.stdout ?? stream(request.stdout),
+        outputs?.stderr ?? stream(request.stderr),
+      ],
       windowsHide: true,
     });
   } finally {
+    outputs?.closeParents();
     for (const fd of opened) {
       closeSync(fd);
     }
   }
 }
 
-function begin(request: ProcessStartRequest): ProcessState {
+function captureStreams(
+  child: ChildProcess,
+  outputs: OutputStdio | undefined,
+  sinks: {
+    stdout: (bytes: Buffer) => void;
+    stderr: (bytes: Buffer) => void;
+    failed: (error: unknown) => void;
+  },
+): Readable | null {
+  const merged = outputs?.reader ?? null;
+  const output = merged ?? child.stdout;
+  output?.on("data", sinks.stdout);
+  child.stderr?.on("data", sinks.stderr);
+  output?.on("error", sinks.failed);
+  child.stderr?.on("error", sinks.failed);
+  merged?.resume();
+  return merged;
+}
+
+function begin(
+  request: ProcessStartRequest,
+  outputs?: OutputStdio,
+  routing?: RoutedStdio,
+): ProcessState {
   if (process.platform === "win32" || request.inherit) {
-    return beginOwnedProcess(request);
+    return beginOwnedProcess(request, outputs, routing);
   }
   let reaped!: () => void;
   const state: ProcessState = {
@@ -233,10 +276,13 @@ function begin(request: ProcessStartRequest): ProcessState {
     child.stdin?.destroy();
     child.stdout?.destroy();
     child.stderr?.destroy();
+    outputs?.destroy();
+    routing?.abort();
   };
   state.abort = kill;
   try {
-    const child = spawnChild(request);
+    const child = spawnChild(request, outputs);
+    routing?.closeParents();
     state.child = child;
     children.add(state);
     let error: SystemError | null = null;
@@ -269,30 +315,50 @@ function begin(request: ProcessStartRequest): ProcessState {
         chunks.push(bytes);
       }
     };
-    child.stdout?.on("data", collect(stdout, "stdout"));
-    child.stderr?.on("data", collect(stderr, "stderr"));
-    child.stdout?.on("error", failed);
-    child.stderr?.on("error", failed);
+    const merged = captureStreams(child, outputs, {
+      stdout: collect(stdout, "stdout"),
+      stderr: collect(stderr, "stderr"),
+      failed,
+    });
     child.on("close", (status, signal) => {
-      clearTimer(state);
-      closed();
-      if (timeout) {
-        state.result = { timeout: true };
-      } else if (error) {
-        state.result = failure(error);
+      let settled = false;
+      const finish = (): void => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimer(state);
+        closed();
+        if (timeout) {
+          state.result = { timeout: true };
+        } else if (error) {
+          state.result = failure(error);
+        } else {
+          state.result = {
+            ok: {
+              stdout: request.capture_bytes
+                ? Buffer.concat(stdout)
+                : Buffer.concat(stdout).toString("utf8"),
+              stderr: request.capture_bytes
+                ? Buffer.concat(stderr)
+                : Buffer.concat(stderr).toString("utf8"),
+              status: status ?? 128 + (constants.signals[signal as NodeJS.Signals] ?? 0),
+              signal:
+                signal === null ? null : (constants.signals[signal as NodeJS.Signals] ?? null),
+            },
+          };
+        }
+      };
+      const complete = () => {
+        void (routing?.finish() ?? Promise.resolve()).catch(failed).finally(finish);
+      };
+      // ChildProcess knows only its own pipe objects; a shared inherited
+      // endpoint can still have unread bytes when the child close event fires.
+      if (merged && !merged.readableEnded && !merged.destroyed) {
+        merged.once("end", complete);
+        merged.once("close", complete);
       } else {
-        state.result = {
-          ok: {
-            stdout: request.capture_bytes
-              ? Buffer.concat(stdout)
-              : Buffer.concat(stdout).toString("utf8"),
-            stderr: request.capture_bytes
-              ? Buffer.concat(stderr)
-              : Buffer.concat(stderr).toString("utf8"),
-            status: status ?? 128 + (constants.signals[signal as NodeJS.Signals] ?? 0),
-            signal: signal === null ? null : (constants.signals[signal as NodeJS.Signals] ?? null),
-          },
-        };
+        complete();
       }
     });
     if (Number.isFinite(request.timeout)) {
@@ -310,6 +376,8 @@ function begin(request: ProcessStartRequest): ProcessState {
     }
     child.stdin?.end(request.input);
   } catch (error) {
+    outputs?.destroy();
+    routing?.abort();
     kill();
     state.result = failure(error);
     if (!state.child) {
@@ -319,10 +387,78 @@ function begin(request: ProcessStartRequest): ProcessState {
   return state;
 }
 
+function helperStdio(
+  request: ProcessStartRequest,
+  outputs: OutputStdio | undefined,
+  inherited: boolean,
+): StdioOptions {
+  if (outputs) {
+    return [request.inherit ? "inherit" : "pipe", outputs.stdout, outputs.stderr];
+  }
+  return inherited ? "inherit" : ["pipe", "pipe", "pipe"];
+}
+
+function closePrepared(outputs?: OutputStdio, routing?: RoutedStdio): void {
+  outputs?.closeParents();
+  routing?.closeParents();
+}
+
+function watchHelper(child: ChildProcess, failed: (reason: unknown) => void): void {
+  child.on("error", (reason) =>
+    failed(new Error(`cannot start Windows processLauncher: ${reason.message}`)),
+  );
+  child.stdin?.on("error", (reason) => {
+    if (!brokenInput.has(systemError(reason).code ?? "")) {
+      failed(reason);
+    }
+  });
+  child.stdout?.on("error", failed);
+  child.stderr?.on("error", failed);
+}
+
+function captureProtocol(
+  child: ChildProcess,
+  collect: (bytes: Buffer) => void,
+  ended: () => void,
+): void {
+  child.stdout?.on("data", collect);
+  child.stdout?.on("end", ended);
+  child.stderr?.resume();
+}
+
+function helperInput(child: ChildProcess, request: ProcessStartRequest, external: boolean): void {
+  if (external) {
+    child.stdin?.end(request.input);
+  } else {
+    child.stdin?.write(launcherRequest(request));
+  }
+}
+
+function withGuestOutput(
+  result: ProcessResult,
+  request: ProcessStartRequest,
+  external: boolean,
+  buffers: { out: Buffer[]; err: Buffer[] },
+): ProcessResult {
+  if (external && "ok" in result) {
+    result.ok.stdout = request.capture_bytes
+      ? Buffer.concat(buffers.out)
+      : Buffer.concat(buffers.out).toString("utf8");
+    result.ok.stderr = request.capture_bytes
+      ? Buffer.concat(buffers.err)
+      : Buffer.concat(buffers.err).toString("utf8");
+  }
+  return result;
+}
+
 // The helper creates the child suspended and assigns its Job before resuming
 // it. Closing this lifetime pipe asks the helper to kill and reap the Job.
 // Terminating the helper during spawn could strand an unassigned child.
-function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
+function beginOwnedProcess(
+  request: ProcessStartRequest,
+  outputs?: OutputStdio,
+  routing?: RoutedStdio,
+): ProcessState {
   let resolveClosed!: () => void;
   const state: ProcessState = {
     result: null,
@@ -344,8 +480,15 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
       ? `\\\\.\\pipe\\hd-process-${process.pid}-${randomUUID()}`
       : `/tmp/hd-process-${process.pid}-${randomUUID()}`;
   // An inherited output must not share the helper's captured JSON protocol.
+  const external = outputs !== undefined;
+  const protocolRequest = external
+    ? { ...request, inherit: true, stdout: null, stderr: null }
+    : request;
   const inherited =
-    request.inherit || request.stdout?.tag === "Inherit" || request.stderr?.tag === "Inherit";
+    external ||
+    request.inherit ||
+    request.stdout?.tag === "Inherit" ||
+    request.stderr?.tag === "Inherit";
   const server = inherited
     ? createServer((socket) => {
         server!.close();
@@ -361,6 +504,8 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
     }
     aborted = true;
     control?.destroy();
+    outputs?.destroy();
+    routing?.abort();
     settle();
   };
   state.abort = abort;
@@ -385,10 +530,11 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         request.launcher!,
         inherited ? ["--process-job", path] : ["--process-job"],
         {
-          stdio: inherited ? "inherit" : ["pipe", "pipe", "pipe"],
+          stdio: helperStdio(request, outputs, Boolean(inherited)),
           windowsHide: true,
         },
       );
+      closePrepared(outputs, routing);
       state.child = child;
       control = child.stdin;
       children.add(state);
@@ -396,22 +542,18 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         timeout = false,
         size = 0;
       const output: Buffer[] = [];
+      const guestOut: Buffer[] = [],
+        guestErr: Buffer[] = [];
+      let guestDone = !external;
+      let guestOutSize = 0,
+        guestErrSize = 0;
       let exited = false,
         ended = false,
         framed = false;
       const failed = (reason: unknown) => {
         error ??= systemError(reason);
       };
-      child.on("error", (reason) =>
-        failed(new Error(`cannot start Windows processLauncher: ${reason.message}`)),
-      );
-      child.stdin?.on("error", (reason) => {
-        if (!brokenInput.has(systemError(reason).code ?? "")) {
-          failed(reason);
-        }
-      });
-      child.stdout?.on("error", failed);
-      child.stderr?.on("error", failed);
+      watchHelper(child, failed);
       // Each guest stream is independently bounded by the helper. JSON can
       // expand one byte to six, on both streams; its framing is not guest data.
       const collect = (bytes: Buffer) => {
@@ -425,7 +567,32 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
           settle();
         }
       };
-      child.stdout?.on("data", collect);
+      if (!external) {
+        captureProtocol(child, collect, () => {
+          ended = true;
+          settle();
+        });
+      }
+      const collectGuest = (chunks: Buffer[], error: boolean) => (bytes: Buffer) => {
+        if (error) {
+          guestErrSize += bytes.length;
+        } else {
+          guestOutSize += bytes.length;
+        }
+        if (guestOutSize > MAX_BUFFER || guestErrSize > MAX_BUFFER) {
+          failed(Object.assign(new Error("child output exceeds maxBuffer"), { code: "ENOBUFS" }));
+          abort();
+        } else {
+          chunks.push(bytes);
+        }
+      };
+      const merged = external
+        ? captureStreams(child, outputs, {
+            stdout: collectGuest(guestOut, false),
+            stderr: collectGuest(guestErr, true),
+            failed,
+          })
+        : null;
       connect = (socket) => {
         control = socket;
         socket.on("error", failed);
@@ -437,24 +604,25 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         if (aborted) {
           socket.destroy();
         } else {
-          socket.write(launcherRequest(request));
+          socket.write(launcherRequest(protocolRequest));
         }
       };
-      child.stderr?.resume();
       settle = () => {
         if (
           state.result !== null ||
           !exited ||
+          !guestDone ||
           (!framed && !ended && !timeout && !error && !aborted)
         ) {
           return;
         }
         clearTimer(state);
         try {
-          state.result = windowsResult(
-            output,
-            { timeout, error, aborted },
-            request.capture_bytes ?? false,
+          state.result = withGuestOutput(
+            windowsResult(output, { timeout, error, aborted }, request.capture_bytes ?? false),
+            request,
+            external,
+            { out: guestOut, err: guestErr },
           );
         } catch {
           state.result = failure(new Error("invalid Windows processLauncher result"));
@@ -477,11 +645,21 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         }
         settle();
       });
-      child.stdout?.on("end", () => {
-        ended = true;
-        settle();
-      });
       child.on("close", () => {
+        if (external) {
+          const complete = () => {
+            void (routing?.finish() ?? Promise.resolve()).catch(failed).finally(() => {
+              guestDone = true;
+              settle();
+            });
+          };
+          if (merged && !merged.readableEnded && !merged.destroyed) {
+            merged.once("end", complete);
+            merged.once("close", complete);
+          } else {
+            complete();
+          }
+        }
         exited = true;
         if (!request.inherit || error) {
           ended = true;
@@ -490,7 +668,7 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
       });
       // Keep stdin open after the single request; EOF is cancellation, not the
       // end of the guest's stdin (the helper owns that separately).
-      child.stdin?.write(launcherRequest(request));
+      helperInput(child, request, external);
       if (Number.isFinite(request.timeout)) {
         const deadline = Date.now() + request.timeout;
         const expire = () => {
@@ -505,6 +683,8 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         expire();
       }
     } catch (reason) {
+      outputs?.destroy();
+      routing?.abort();
       abort();
       state.result = failure(reason);
       if (!state.child) {
@@ -530,7 +710,7 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
 // by the operation's abort until finish transfers it to the guest handle.
 function search(
   request: { program: string; cwd: string; env: NodeJS.ProcessEnv },
-  start: (path: string | null, own: (abort: () => void) => void) => Promise<unknown>,
+  start: (path: string | null, own: (abort: () => void) => boolean) => Promise<unknown>,
 ): Pending {
   let cancelled = false;
   let abortChild = () => {};
@@ -548,6 +728,10 @@ function search(
       }
       const result = await start(path, (abort) => {
         abortChild = abort;
+        if (cancelled) {
+          abort();
+        }
+        return !cancelled;
       });
       if (!cancelled) {
         state.result = result;
@@ -577,8 +761,8 @@ function startSpawnSearch(request: Extract<ProcessControlRequest, { op: "spawn_s
 } {
   return register(
     search(request, async (path, own) => {
-      const started = spawnControl(
-        { ...request, op: "spawn", program: path ?? absent() },
+      const started = await spawnControl(
+        { ...request, op: "spawn", program: path ?? absent(), own },
         register,
       );
       if (record(started) && typeof started.ok === "number") {
@@ -599,7 +783,36 @@ function startRunSearch(request: ProcessStartRequest): { ok: number } {
   }
   return register(
     search(request, async (path, own) => {
-      const child = begin({ ...request, program: path ?? absent() });
+      let outputs: OutputStdio | undefined;
+      let routing: RoutedStdio | undefined;
+      const routed = [request.stdout, request.stderr].some(
+        (to) => to?.tag === "Descriptor" || to?.tag === "ChildPipe" || to?.tag === "SpecialFile",
+      );
+      if (routed) {
+        routing = await routedStdio([null, request.stdout, request.stderr]);
+        if (!own(() => routing!.abort())) {
+          return null;
+        }
+        outputs = await outputStdio(request.stdout, request.stderr, !request.inherit, routing);
+        if (
+          !own(() => {
+            outputs!.destroy();
+            routing!.abort();
+          })
+        ) {
+          return null;
+        }
+      } else if (
+        process.platform !== "win32" &&
+        !request.inherit &&
+        request.stderr?.tag === "Stdout"
+      ) {
+        outputs = await outputStdio(request.stdout, request.stderr, true);
+        if (!own(outputs.destroy)) {
+          return null;
+        }
+      }
+      const child = begin({ ...request, program: path ?? absent() }, outputs, routing);
       own(child.abort);
       await child.closed;
       return child.result;
@@ -607,7 +820,9 @@ function startRunSearch(request: ProcessStartRequest): { ok: number } {
   );
 }
 
-const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> => {
+const runProcess = (
+  request: Exclude<ProcessControlRequest, { op: "file_route_connect" }>,
+): unknown | Promise<{ ok: null }> => {
   switch (request.op) {
     case "which_start":
       return register(search(request, async (path) => ({ path })));
@@ -636,6 +851,7 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
       return { ok: null };
     case "close": {
       closeSpawned();
+      closeFileRoutes();
       for (const state of operations.values()) {
         state.abort();
       }
@@ -651,6 +867,14 @@ const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> =>
       // as an operation, polled, finished and aborted as a run's is.
       return spawnControl(request, register);
   }
+};
+
+const run = (request: ProcessControlRequest): unknown | Promise<{ ok: null }> => {
+  if (request.op === "file_route_connect") {
+    fileRouteConnection(request.routePort);
+    return { ok: null };
+  }
+  return runProcess(request);
 };
 
 const { port, flag } = workerData as ProcessWorkerData;

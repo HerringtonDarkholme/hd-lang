@@ -43,7 +43,8 @@ pub(crate) fn call(
 ) -> wasmtime::Result<Ret> {
     if matches!(
         method.id,
-        Id::FsReadFileRead
+        Id::FsReadFileHostHandle
+            | Id::FsReadFileRead
             | Id::FsReadFileReadAt
             | Id::FsReadFileSize
             | Id::FsReadFileWrite

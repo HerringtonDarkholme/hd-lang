@@ -123,6 +123,7 @@
       { "name": "Write.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" }
     ]},
     { "key": "FsRead", "std": "std.fs.File", "methods": [
+      { "name": "File.host_handle", "wait": "never", "resource": null, "params": ["i32"], "result": "u64?" },
       { "name": "File.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" },
       { "name": "File.read_at", "wait": "may", "resource": null, "params": ["i32", "i64", "i32"], "result": "Result[List[u8], IoError]" },
       { "name": "File.size", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[u64, IoError]" },
@@ -153,11 +154,13 @@
       { "name": "ChildProcess.release", "wait": "never", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "Process", "std": "std.process.ChildStdin", "methods": [
+      { "name": "ChildStdin.host_handle", "wait": "never", "resource": null, "params": ["i32"], "result": "u64?" },
       { "name": "ChildStdin.write", "wait": "may", "resource": null, "params": ["i32", "List[u8]"], "result": "Result[void, IoError]" },
       { "name": "ChildStdin.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
       { "name": "ChildStdin.close", "wait": "never", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "Process", "std": "std.process.ChildOutput", "methods": [
+      { "name": "ChildOutput.host_handle", "wait": "never", "resource": null, "params": ["i32"], "result": "u64?" },
       { "name": "ChildOutput.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" }
     ]},
     { "key": "ConsoleInput", "std": "std.console.StdinHandle", "methods": [
@@ -341,8 +344,11 @@
       { "name": "Inherit", "fields": [] },
       { "name": "Null", "fields": [] },
       { "name": "Append", "fields": [{ "name": "path", "type": "Path" }] },
-      { "name": "Piped", "fields": [] }
+      { "name": "Piped", "fields": [] },
+      { "name": "Stdout", "fields": [] },
+      { "name": "Handle", "fields": [{ "name": "source", "type": "StdioSource" }] }
     ] },
+    "StdioSource": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "kind", "type": "u32" }, { "name": "id", "type": "u64" }] },
     "TcpListener": { "kind": "handle" },
     "TcpStream": { "kind": "handle" },
     "TerminalSize": { "kind": "data", "module": "lib/std/console.hd", "generics": [], "fields": [{ "name": "columns", "type": "u16" }, { "name": "rows", "type": "u16" }] },

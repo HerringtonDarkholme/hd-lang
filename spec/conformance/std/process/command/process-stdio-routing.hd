@@ -1,0 +1,34 @@
+# test: non-host files and child pipes fail conversion before a process provider is called
+# Spec std/process: std-process.stdio.from, std-process.stdio.from-stdin, std-process.stdio.from-output, std-process.stdio.non-host.
+# expect: test
+use std.fs.{FsRead, FsWrite, MemoryFs}
+use std.io.IoError
+use std.path.Path
+use std.process.{Child, Command, Process, ScriptedChild, ScriptedProcess, Stdio}
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+tests:
+    it("a memory file retains the provided non-host default"):
+        files := MemoryFs::new()
+        files.write_text!(Path("source"), "data").expect("write")
+        file := files.open!(Path("source")).expect("open")
+        assert_equal(file.host_handle(), .None)
+        assert_equal(Stdio::from(&*file), .Err(IoError.Other("stdio source has no host handle")))
+
+    it("scripted child pipes retain the provided non-host default"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("tool", ScriptedChild { stdout: "data" })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("tool").input(.Piped).stdout(.Piped))
+            input := child.take_stdin().expect("input")
+            output := child.take_stdout().expect("output")
+            assert_equal(input.host_handle(), .None)
+            assert_equal(output.host_handle(), .None)
+            failure := IoError.Other("stdio source has no host handle")
+            assert_equal(Stdio::from_stdin(&*input), .Err(failure))
+            assert_equal(Stdio::from_output(&*output), .Err(failure))
+            assert_equal(child.wait!().expect("wait").status, 0)

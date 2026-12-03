@@ -1,0 +1,100 @@
+use std.fs.{FsRead, FsWrite, OpenOptions, open, read_text, temp_dir, write_text}
+use std.host.{Sys, current_exe}
+use std.io.{BufReader, Read}
+use std.process.{Child, Command, Process, Stdio}
+use std.testing.{assert, assert_equal}
+
+fn command(name: string) -> *mut Command $ Sys:
+    executable := current_exe().expect("native hd path")
+    Command::new(string(executable))
+        .args(["run", name, "--engine", "wasmtime", "--time-limit", "5s"])
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+fn killed_pipe_eof!() -> void $ Process + Sys:
+    let mut idle_child = started!(command("idle").stdout(.Piped).stderr(.Stdout))
+    idle_pipe := idle_child.take_stdout().expect("idle merged pipe")
+    let mut reader = BufReader::new(idle_pipe)
+    assert_equal(reader.read_line!().expect("ready"), .Some("ready\n"))
+    idle_child.kill()
+    assert_equal(reader.read_to_end!().expect("merged EOF after kill"), [])
+    idle_ended := idle_child.wait!().expect("killed wait")
+    assert(idle_ended.status != 0)
+
+fn spawned_output!() -> void $ Process + Sys:
+    let mut large_child = started!(command("large").stdout(.Piped).stderr(.Stdout))
+    assert(large_child.take_stderr().is_none())
+    large_pipe := large_child.take_stdout().expect("external merged large_pipe")
+    streamed := large_pipe.read_to_end!().expect("external read")
+    expected := ("o".repeat(1024) + "e".repeat(1024)).repeat(128)
+    assert_equal(string::from_utf8(streamed).expect("external UTF-8"), expected)
+    large_ended := large_child.wait!().expect("external wait")
+    assert_equal(large_ended.status, 0)
+
+fn routed_files!() -> void $ Process + Sys + FsRead + FsWrite:
+    using! directory = temp_dir!("external-route-").expect("directory")
+    path := directory.path.join("input")
+    write_text!(path, "prefixpayload").expect("write")
+    using! input = open!(path).expect("open")
+    assert_equal(input.read!(6).expect("prefix"), "prefix".to_utf8())
+    source := Stdio::from(&*input).expect("source")
+    child := started!(command("echo").input(source).stdout(.Piped))
+    assert_equal(child.wait!().expect("wait").stdout, "payload")
+    using! output = OpenOptions::new().read(true).write(true).open!(path).expect("output")
+    assert_equal(output.read!(6).expect("prefix"), "prefix".to_utf8())
+    destination := Stdio::from(&*output).expect("destination")
+    assert_equal(command("text").stdout(destination).stderr(.Stdout).status!(), .Ok(0))
+    assert_equal(read_text!(path).expect("read"), "prefixout-1err-1out-2err-2")
+
+fn routed_output_pipe!() -> void $ Process + Sys:
+    let mut producer = started!(command("text").stdout(.Piped).stderr(.Stdout))
+    pipe := producer.take_stdout().expect("output")
+    assert_equal(pipe.read!(3).expect("prefix"), "out".to_utf8())
+    source := Stdio::from_output(&*pipe).expect("source")
+    consumer := started!(command("echo").input(source).stdout(.Piped))
+    assert_equal(consumer.wait!().expect("consumer").stdout, "-1err-1out-2err-2")
+    assert_equal(producer.wait!().expect("producer").status, 0)
+
+fn routed_input_pipe!() -> void $ Process + Sys:
+    let mut consumer = started!(command("echo").input(.Piped).stdout(.Piped))
+    pipe := consumer.take_stdin().expect("input")
+    destination := Stdio::from_stdin(&*pipe).expect("destination")
+    producer := started!(command("large").stdout(destination).stderr(.Stdout))
+    output := consumer.wait!().expect("consumer")
+    assert_equal(output.stdout, ("o".repeat(1024) + "e".repeat(1024)).repeat(128))
+    assert_equal(producer.wait!().expect("producer").status, 0)
+
+fn routed_special_file!() -> void $ Process + Sys + FsRead + FsWrite:
+    if $.use(Sys).os().expect("OS") == "windows":
+        return
+    using! directory = temp_dir!("route-fifo-").expect("directory")
+    path := directory.path.join("input")
+    assert_equal(Command::new("mkfifo").arg(string(path)).status!().expect("mkfifo"), 0)
+    writer := started!(command("fifo-writer").args(["--", string(path)]))
+    using! file = open!(path).expect("open FIFO")
+    source := Stdio::from(&*file).expect("source")
+    consumer := started!(command("echo").input(source).stdout(.Piped))
+    assert_equal(consumer.wait!().expect("consumer").stdout, "fifo data".repeat(32768))
+    assert_equal(writer.wait!().expect("writer").status, 0)
+
+pub fn main!() -> void $ Console + Process + Sys + FsRead + FsWrite:
+    captured := command("text").stderr(.Stdout).run!().expect("external capture")
+    assert_equal((captured.stdout, captured.stderr), ("out-1err-1out-2err-2", ""))
+    raw := command("bytes").stderr(.Stdout).output_bytes!().expect("external bytes")
+    assert_equal((raw.stdout, raw.stderr), ([226u8, 130u8, 172u8], []))
+    spawned_output!()
+    using! directory = temp_dir!("external-merge-").expect("temporary directory")
+    path := directory.path.join("log")
+    assert_equal(command("text").stdout(.Append(path)).stderr(.Stdout).status!(), .Ok(0))
+    assert_equal(read_text!(path).expect("external log"), "out-1err-1out-2err-2")
+    discarded := command("text").stdout(.Null).stderr(.Stdout).run!().expect("external null")
+    assert_equal((discarded.stdout, discarded.stderr), ("", ""))
+    killed_pipe_eof!()
+    routed_files!()
+    routed_output_pipe!()
+    routed_input_pipe!()
+    routed_special_file!()
+    println("external merged streams passed")

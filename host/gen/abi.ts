@@ -73,11 +73,17 @@ export const ChildOutput = handle;
 export const ChildProcess = handle;
 export const ChildStdin = handle;
 export const Path = newtype(str);
+export const StdioSource = data({
+  kind: unsigned,
+  id: unsigned64,
+});
 export const Stdio = variants({
   Inherit: {},
   Null: {},
   Append: { path: Path },
   Piped: {},
+  Stdout: {},
+  Handle: { source: StdioSource },
 });
 export const Command = data({
   program: str,
@@ -370,6 +376,7 @@ export const METHODS = {
     read_link: method("may", "path", [Path], result(option(Path), FsError)),
     canonicalize: method("may", "path", [Path], result(Path, FsError)),
     open: method("may", "path", [Path], result(File, FsError)),
+    "File.host_handle": method("never", null, ["i32"], option(unsigned64)),
     "File.read": method("may", null, ["i32", "i32"], result(bytes, IoError)),
     "File.read_at": method("may", null, ["i32", "i64", "i32"], result(bytes, IoError)),
     "File.size": method("may", null, ["i32"], result(unsigned64, IoError)),
@@ -487,9 +494,11 @@ export const METHODS = {
     "ChildProcess.take_stdout": method("never", null, ["i32"], option(ChildOutput)),
     "ChildProcess.take_stderr": method("never", null, ["i32"], option(ChildOutput)),
     "ChildProcess.release": method("never", null, ["i32"], "void"),
+    "ChildStdin.host_handle": method("never", null, ["i32"], option(unsigned64)),
     "ChildStdin.write": method("may", null, ["i32", bytes], result(unit, IoError)),
     "ChildStdin.flush": method("may", null, ["i32"], result(unit, IoError)),
     "ChildStdin.close": method("never", null, ["i32"], "void"),
+    "ChildOutput.host_handle": method("never", null, ["i32"], option(unsigned64)),
     "ChildOutput.read": method("may", null, ["i32", "i32"], result(bytes, IoError)),
   },
   "hd:Sys": {

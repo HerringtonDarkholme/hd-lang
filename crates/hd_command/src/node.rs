@@ -430,7 +430,7 @@ impl Scratch {
 }
 
 /// Read only the module's import metadata; no function bodies or filesystem
-/// probes. Programs importing neither native operation materialize no addon.
+/// probes. Programs importing no native operation materialize no addon.
 fn needs_native_addon(wasm: &[u8]) -> bool {
     if wasm.is_empty() {
         return false;
@@ -443,6 +443,7 @@ fn needs_native_addon(wasm: &[u8]) -> bool {
                 for import in imports.into_imports() {
                     let Ok(import) = import else { return false };
                     if (import.module == "hd:Console" && import.name == "terminal_size")
+                        || (import.module == "hd:FsRead" && import.name == "File.host_handle")
                         || (cfg!(windows) && import.module == "hd:Sys" && import.name == "absolute")
                     {
                         return true;
@@ -1201,6 +1202,7 @@ pub(crate) fn run_batch(
         None => None,
     };
     for (index, program) in programs.iter().enumerate() {
+        dir.prepare_native(program.wasm)?;
         let wasm = dir.0.join(format!("program-{index}.wasm"));
         let config = dir.0.join(format!("program-{index}.json"));
         std::fs::write(&wasm, program.wasm)
@@ -1578,6 +1580,8 @@ mod tests {
         assert!(!binding.try_exists()?);
         scratch.prepare_native(&importing("hd:Sys", "absolute")?)?;
         assert_eq!(binding.try_exists()?, cfg!(windows));
+        scratch.prepare_native(&importing("hd:FsRead", "File.host_handle")?)?;
+        assert_eq!(std::fs::read(&binding)?, super::NODE_CONSOLE_ADDON);
         scratch.prepare_native(&importing("hd:Console", "terminal_size")?)?;
         assert_eq!(std::fs::read(&binding)?, super::NODE_CONSOLE_ADDON);
         std::fs::write(&binding, b"already materialized")?;

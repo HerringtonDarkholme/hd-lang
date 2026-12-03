@@ -28,6 +28,7 @@ import type { FileControl, FileJob, FileTimesInput } from "./node-files.ts";
 import { ioError } from "./node-io.ts";
 import { Err, Ok } from "./wire.ts";
 import type { ChildProcess, Serializable } from "node:child_process";
+import type { FileRouteRequest } from "./stdio-sources.ts";
 import type { MessagePort } from "node:worker_threads";
 
 type Outcome = { result: unknown } | null;
@@ -45,10 +46,16 @@ interface ReadState {
   result: Outcome;
   file: number;
   aborted: boolean;
+  reply?: (outcome: Outcome) => void;
 }
 
 // An open special file: its helper child, the reads sent to it, which it
 // answers in order, and the answered reads the program has not taken.
+function deliverRead(state: ReadState, result: Outcome): void {
+  state.result = result;
+  state.reply?.(result);
+}
+
 interface SpecialFile {
   helper: FileState;
   asked: ReadState[];
@@ -71,6 +78,7 @@ type FileControlRequest =
   | { op: "file_metadata_start"; file: number; path: string }
   | { op: "file_dispose"; file: number }
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
+  | { op: "file_route_connect"; routePort: MessagePort }
   | { op: "close" };
 
 interface ControlWorkerData {
@@ -136,7 +144,7 @@ if (data && "port" in data) {
     }
     files.delete(number);
     for (const read of [...file.asked, ...file.answered]) {
-      read.result = { result: Err({ tag: "Closed" }) };
+      deliverRead(read, { result: Err({ tag: "Closed" }) });
     }
     file.asked.length = 0;
     file.answered.clear();
@@ -172,8 +180,10 @@ if (data && "port" in data) {
           const file = files.get(number);
           const read = file?.asked.shift();
           if (file && read && !read.aborted) {
-            read.result = { result };
-            file.answered.add(read);
+            deliverRead(read, { result });
+            if (!read.reply) {
+              file.answered.add(read);
+            }
           }
           return;
         }
@@ -199,7 +209,7 @@ if (data && "port" in data) {
         if (file) {
           file.stopped = stopped;
           for (const read of file.asked.splice(0)) {
-            read.result = stopped;
+            deliverRead(read, stopped);
           }
         }
         children.delete(state);
@@ -234,7 +244,7 @@ if (data && "port" in data) {
       file.asked.push(state);
       file.helper.child!.send(request as Serializable, (error) => {
         if (error && state.result === null) {
-          state.result = failure(error);
+          deliverRead(state, failure(error));
         }
       });
     }
@@ -278,6 +288,42 @@ if (data && "port" in data) {
   };
   const run = (request: FileControlRequest): unknown | Promise<{ ok: null }> => {
     switch (request.op) {
+      case "file_route_connect": {
+        const port = request.routePort;
+        const owned = new Set<number>();
+        port.on("message", (request: FileRouteRequest) => {
+          const respond = (result: unknown) => port.postMessage({ id: request.id, result });
+          if (request.op === "claim") {
+            const live = files.has(request.file) && !owned.has(request.file);
+            if (live) {
+              owned.add(request.file);
+            }
+            respond(live ? Ok(null) : Err({ tag: "Closed" }));
+          } else if (request.op === "dispose") {
+            if (owned.delete(request.file)) {
+              dispose(request.file);
+            }
+            respond(Ok(null));
+          } else if (!owned.has(request.file)) {
+            respond(Err({ tag: "Closed" }));
+          } else {
+            const state = read(
+              request.file,
+              request.op === "read" ? { max: request.max! } : { bytes: request.bytes! },
+            );
+            state.reply = (outcome) => respond(outcome!.result);
+            if (state.result !== null) {
+              state.reply(state.result);
+            }
+          }
+        });
+        port.on("close", () => {
+          for (const file of owned) {
+            dispose(file);
+          }
+        });
+        return { ok: null };
+      }
       case "wait_start":
         return started(begin(request));
       case "read_start":

@@ -151,6 +151,9 @@ pub(crate) fn call(
         _ => Access::Read,
     };
     let number = u32::try_from(int_arg(params, 0)?).unwrap_or(0);
+    if id == Id::FsReadFileHostHandle {
+        return Ok(Ret::encoded(encode(&Some(u64::from(number)))));
+    }
     // The chunk a write takes, from the exchange buffer, before the host
     // is borrowed.
     let written = match id {
@@ -456,4 +459,19 @@ fn set_times(file: &std::fs::File, times: FileTimes) -> std::io::Result<()> {
         selected = selected.set_modified(time(stamp.millis)?);
     }
     file.set_times(selected)
+}
+
+/// Borrow the already-open resource for process routing without reopening its
+/// path or changing its cursor. Claim happens only after every slot is valid.
+pub(crate) fn stdio_source(host: &mut Host, number: u32) -> Option<Arc<std::fs::File>> {
+    host.handles
+        .host::<Open>(number, FILE)
+        .map(|open| Arc::clone(&open.file))
+}
+
+pub(crate) fn claim_stdio_source(host: &mut Host, number: u32) {
+    host.reactor.dispose_owned(owner(number, Access::Read), || {
+        Done::Fs(encode(&Err::<Vec<u8>, _>(IoError::Closed)))
+    });
+    let _ = host.handles.release(number, FILE);
 }

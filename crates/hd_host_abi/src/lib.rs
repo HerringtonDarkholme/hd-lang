@@ -672,6 +672,13 @@ pub static HANDLES: &[HostTrait] = &[
         std_path: "std.fs.File",
         methods: &[
             m(
+                "File.host_handle",
+                &[S(Scalar::I32)],
+                B("u64?"),
+                Wait::Never,
+                None,
+            ),
+            m(
                 "File.read",
                 &[S(Scalar::I32), S(Scalar::I32)],
                 B("Result[List[u8], IoError]"),
@@ -840,6 +847,13 @@ pub static HANDLES: &[HostTrait] = &[
         std_path: "std.process.ChildStdin",
         methods: &[
             m(
+                "ChildStdin.host_handle",
+                &[S(Scalar::I32)],
+                B("u64?"),
+                Wait::Never,
+                None,
+            ),
+            m(
                 "ChildStdin.write",
                 &[S(Scalar::I32), B("List[u8]")],
                 B("Result[void, IoError]"),
@@ -859,13 +873,22 @@ pub static HANDLES: &[HostTrait] = &[
     HostTrait {
         key: "Process",
         std_path: "std.process.ChildOutput",
-        methods: &[m(
-            "ChildOutput.read",
-            &[S(Scalar::I32), S(Scalar::I32)],
-            B("Result[List[u8], IoError]"),
-            Wait::May,
-            None,
-        )],
+        methods: &[
+            m(
+                "ChildOutput.host_handle",
+                &[S(Scalar::I32)],
+                B("u64?"),
+                Wait::Never,
+                None,
+            ),
+            m(
+                "ChildOutput.read",
+                &[S(Scalar::I32), S(Scalar::I32)],
+                B("Result[List[u8], IoError]"),
+                Wait::May,
+                None,
+            ),
+        ],
     },
     HostTrait {
         key: "ConsoleInput",

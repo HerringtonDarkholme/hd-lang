@@ -39,10 +39,10 @@ use crate::abi::{
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
-/// The program's end of a spawned child's input pipe.
-pub(crate) type Writer = Box<dyn tokio::io::AsyncWrite + Unpin + Send>;
 /// The program's end of a spawned child's output pipe.
-pub(crate) type Reader = Box<dyn AsyncRead + Unpin + Send>;
+pub(crate) use super::streams::Reader;
+/// The program's end of a spawned child's input pipe.
+pub(crate) use super::streams::Writer;
 
 /// The most bytes one read of an output pipe takes.
 const PIPE_CHUNK: usize = 8192;
@@ -58,8 +58,12 @@ pub enum Start {
 /// A child to run: the program, its arguments, its standard input, the
 /// pairs added to its environment, and the working directory it starts in
 /// (the process's own when `None`).
+#[derive(Default)]
 pub struct Request {
     pub inherit: bool,
+    pub merge_stderr: bool,
+    pub(super) sources: Option<super::routing::Sources>,
+    pub(super) routed: super::routing::Prepared,
     pub name: String,
     // Resolution retains native path bytes; `name` stays the caller's HD text.
     pub program: std::ffi::OsString,
@@ -108,7 +112,11 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         Ok(streams) => streams,
         Err(error) => return Ok(Start::Refused(failed(error))),
     };
+    let merge_stderr = matches!(call.stderr, Some(OutputDestination::Stdout));
     Ok(Start::Run(Box::new(Request {
+        merge_stderr,
+        sources: None,
+        routed: super::routing::Prepared::default(),
         stdout,
         stderr,
         inherit: false,
@@ -158,7 +166,9 @@ pub(crate) fn destinations(
             OutputDestination::Inherit => Some(Destination::Inherit),
             OutputDestination::Null => Some(Destination::Null),
             OutputDestination::Append { path } => Some(Destination::Append(base.join(&path.0))),
-            OutputDestination::Piped => None,
+            OutputDestination::Piped
+            | OutputDestination::Stdout
+            | OutputDestination::Handle { .. } => None,
         })
     };
     Ok((resolve(&call.stdout), resolve(&call.stderr)))
@@ -213,7 +223,10 @@ impl Request {
                 self.env_cleared,
             )
             .await?;
-            run_child(&self).await
+            if let Some(sources) = self.sources.take() {
+                self.routed = sources.prepare().await?;
+            }
+            run_child(&mut self).await
         }
         .await;
         Done::Process(Ran {
@@ -259,6 +272,11 @@ pub fn finish_bytes(ran: Ran) -> Enc {
 }
 
 fn run_error(program: String, error: &io::Error) -> ProcessError {
+    if error.to_string() == super::routing::STALE {
+        return ProcessError::Other {
+            message: super::routing::STALE.into(),
+        };
+    }
     match crate::runtime::native_io::error_kind(error) {
         io::ErrorKind::NotFound => ProcessError::NotFound { program },
         io::ErrorKind::PermissionDenied => ProcessError::PermissionDenied { program },
@@ -317,6 +335,9 @@ pub(crate) fn validate(call: &Call) -> Option<String> {
     {
         return Some("working directory contains a NUL byte".into());
     }
+    if matches!(call.stdout, Some(OutputDestination::Stdout)) {
+        return Some("Stdio.Stdout is valid only for stderr".into());
+    }
     for (name, stream) in [("stdout", &call.stdout), ("stderr", &call.stderr)] {
         if let Some(OutputDestination::Append { path }) = stream
             && path.0.contains('\0')
@@ -342,7 +363,13 @@ pub(crate) fn mode(stream: Option<&OutputDestination>) -> Mode {
     match stream {
         Some(OutputDestination::Null) => Mode::Null,
         Some(OutputDestination::Piped) => Mode::Piped,
-        Some(OutputDestination::Inherit | OutputDestination::Append { .. }) | None => Mode::Inherit,
+        Some(
+            OutputDestination::Inherit
+            | OutputDestination::Append { .. }
+            | OutputDestination::Stdout
+            | OutputDestination::Handle { .. },
+        )
+        | None => Mode::Inherit,
     }
 }
 
@@ -354,12 +381,66 @@ fn stdio(mode: Mode) -> Stdio {
     }
 }
 
+// Rust ChildStdout requires an asynchronous Windows HANDLE. std::io::pipe
+// returns a synchronous pipe there, so use Tokio's file blocking adapter;
+// Unix retains the ordinary nonblocking child-pipe adapter.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the Unix branch can fail; the Windows branch cannot"
+    )
+)]
+fn merged_reader(reader: std::fs::File) -> io::Result<Reader> {
+    #[cfg(windows)]
+    {
+        Ok(Box::new(tokio::fs::File::from_std(reader)))
+    }
+    #[cfg(not(windows))]
+    {
+        let reader = std::process::ChildStdout::from(std::os::fd::OwnedFd::from(reader));
+        Ok(Box::new(tokio::process::ChildStdout::from_std(reader)?))
+    }
+}
+
+// cost: one output setup per spawn. Merged output owns a single stream before
+// either descriptor is inherited, rather than merging independently read chunks.
+fn configure_outputs(
+    command: &mut Command,
+    request: &Request,
+    capture: bool,
+) -> io::Result<Option<Reader>> {
+    let routed_stdout = request.routed.slots[1]
+        .as_ref()
+        .map(|file| {
+            file.try_clone()
+                .map(|file| Destination::File(std::sync::Arc::new(file)))
+        })
+        .transpose()?;
+    let stdout = routed_stdout.as_ref().or(request.stdout.as_ref());
+    if request.merge_stderr {
+        let merged = hd_run::stdio::merged_output(stdout, capture)?;
+        command.stdout(merged.stdout).stderr(merged.stderr);
+        return merged.reader.map(merged_reader).transpose();
+    }
+    if let Some(output) = stdout {
+        command.stdout(output.process()?);
+    }
+    if let Some(output) = &request.stderr {
+        command.stderr(output.process()?);
+    }
+    if let Some(file) = &request.routed.slots[2] {
+        command.stderr(Stdio::from(file.try_clone()?));
+    }
+    Ok(None)
+}
+
 /// A started child and its piped streams.
 pub(crate) struct Started {
     pub(crate) group: Group,
     pub(crate) id: u32,
     pub(crate) stdin: Option<ChildStdin>,
-    pub(crate) stdout: Option<tokio::process::ChildStdout>,
+    pub(crate) stdout: Option<Reader>,
     pub(crate) stderr: Option<tokio::process::ChildStderr>,
 }
 
@@ -367,7 +448,7 @@ pub(crate) struct Started {
 /// Windows) of its own, each stream as `modes` gives it. Called on the
 /// `hd-io` runtime's context, which reaps it.
 // cost: one process per `spawn!`, its setup linear in the command.
-pub(crate) fn spawn(request: &Request, modes: [Mode; 3]) -> io::Result<Started> {
+pub(crate) fn spawn(request: &mut Request, modes: [Mode; 3]) -> io::Result<Started> {
     // cost: one process per `spawn!`; setup is linear in its arguments and
     // environment, and at most the two output descriptor opens.
     let mut command = command(request);
@@ -375,18 +456,21 @@ pub(crate) fn spawn(request: &Request, modes: [Mode; 3]) -> io::Result<Started> 
         .stdin(stdio(modes[0]))
         .stdout(stdio(modes[1]))
         .stderr(stdio(modes[2]));
-    if let Some(output) = &request.stdout {
-        command.stdout(output.process()?);
+    if let Some(file) = &request.routed.slots[0] {
+        command.stdin(Stdio::from(file.try_clone()?));
     }
-    if let Some(output) = &request.stderr {
-        command.stderr(output.process()?);
-    }
+    let merged = configure_outputs(&mut command, request, modes[1] == Mode::Piped)?;
     // cost: one process start, as `run!` makes.
     #[cfg(windows)]
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
     // cost: one process start, as `run!` makes.
     #[cfg(not(windows))]
     let mut child = command.spawn()?;
+    // Command retains explicitly configured writer descriptors for another
+    // spawn. Close the parent's copies before waiting for shared-pipe EOF.
+    #[cfg(not(windows))]
+    drop(command);
+    request.routed.slots = [None, None, None];
     #[cfg(windows)]
     let (stdin, stdout, stderr, id) = (
         child.stdin().take(),
@@ -401,8 +485,9 @@ pub(crate) fn spawn(request: &Request, modes: [Mode; 3]) -> io::Result<Started> 
         child.stderr.take(),
         child.id(),
     );
+    let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
     Ok(Started {
-        group: Group::new(child),
+        group: Group::new(child, std::mem::take(&mut request.routed.relays)),
         id: id.unwrap_or(0),
         stdin,
         stdout,
@@ -464,7 +549,7 @@ fn command(request: &Request) -> Command {
 
 /// Spawns the child, feeds its input while draining both outputs, and
 /// reaps it once both outputs close.
-async fn run_child(request: &Request) -> io::Result<Output> {
+async fn run_child(request: &mut Request) -> io::Result<Output> {
     // cost: one process per requested child; setup is linear in its input.
     let mut command = command(request);
     command
@@ -477,12 +562,7 @@ async fn run_child(request: &Request) -> io::Result<Output> {
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit());
     }
-    if let Some(output) = &request.stdout {
-        command.stdout(output.process()?);
-    }
-    if let Some(output) = &request.stderr {
-        command.stderr(output.process()?);
-    }
+    let merged = configure_outputs(&mut command, request, !request.inherit)?;
     // The wrapper creates the child suspended, assigns it to its Job, and
     // resumes it only after assignment. Even its first descendant belongs
     // to that Job. Group owns the wrapper until abort or normal completion.
@@ -490,6 +570,11 @@ async fn run_child(request: &Request) -> io::Result<Output> {
     let mut child = CommandWrap::from(command).wrap(JobObject).spawn()?;
     #[cfg(not(windows))]
     let mut child = command.spawn()?;
+    // Command retains explicitly configured writer descriptors for another
+    // spawn. Close the parent's copies before waiting for shared-pipe EOF.
+    #[cfg(not(windows))]
+    drop(command);
+    request.routed.slots = [None, None, None];
     #[cfg(windows)]
     let (stdin, stdout, stderr) = (
         child.stdin().take(),
@@ -498,7 +583,8 @@ async fn run_child(request: &Request) -> io::Result<Output> {
     );
     #[cfg(not(windows))]
     let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
-    let mut group = Group::new(child);
+    let stdout = merged.or_else(|| stdout.map(|pipe| Box::new(pipe) as Reader));
+    let mut group = Group::new(child, std::mem::take(&mut request.routed.relays));
     #[cfg(unix)]
     if request.inherit {
         group.foreground = group
@@ -602,10 +688,11 @@ pub(crate) struct Group {
     child: Option<ProcessChild>,
     completed: Option<(i32, Option<i32>)>,
     tree: Tree,
+    relays: super::streams::Relays,
 }
 
 impl Group {
-    fn new(child: ProcessChild) -> Group {
+    fn new(child: ProcessChild, relays: super::streams::Relays) -> Group {
         let tree = Tree::of(&child);
         Group {
             #[cfg(unix)]
@@ -613,6 +700,7 @@ impl Group {
             child: Some(child),
             completed: None,
             tree,
+            relays,
         }
     }
 
@@ -660,12 +748,14 @@ impl Group {
     /// Descendants still running are left running.
     async fn reap(&mut self) -> io::Result<(i32, Option<i32>)> {
         if let Some(status) = self.completed {
+            self.relays.finish().await?;
             return Ok(status);
         }
         let Some(child) = &mut self.child else {
             return Err(io::Error::other("the child was already reaped"));
         };
         let status = wait_child(child).await?;
+        self.relays.finish().await?;
         self.child = None;
         self.tree.release();
         let status = status_value(status);

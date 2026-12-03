@@ -143,7 +143,7 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
     Command::new(program).stdout(.Append(log)).stderr(.Append(log)).status!()
 ```
 
-1. r[std-process.stdio.decl] `std.process.Stdio` is an `Eq` and `Debug` enum with variants `Inherit`, `Null`, `Append(path: Path)`, and `Piped`.
+1. r[std-process.stdio.output-destinations] `std.process.Stdio` is an `Eq` and `Debug` enum with variants `Inherit`, `Null`, `Append(path: Path)`, `Piped`, `Stdout`, and `Handle(source: StdioSource)`.
 2. r[std-process.command.stdio-fields] `Command` has public fields `stdout: Stdio?` and `stderr: Stdio?`, each defaulting to `.None`.
 3. r[std-process.command.stdout-ref] `stdout(*mut self, to: Stdio) -> *mut Command` replaces `stdout` with `.Some(to)` and returns the command reference.
 4. r[std-process.command.stderr-ref] `stderr(*mut self, to: Stdio) -> *mut Command` replaces `stderr` with `.Some(to)` and returns the command reference.
@@ -162,8 +162,8 @@ fn logged!(program: string, log: Path) -> Result[i32, ProcessError] $ Process:
 16. r[std-process.scripted.stdio-recording] `ScriptedProcess` records each command's `stdout` and `stderr` destinations with its other fields.
 
 > **Why.** Rust's `Stdio::inherit`, `Stdio::null`, and file-backed streams
-> supply these destinations. hd takes an append path because it exposes no
-> shareable file handle. Separate append-mode descriptors preserve the existing
+> supply these destinations. Append paths complement existing-resource routing.
+> Separate append-mode descriptors preserve the existing
 > log and place each write at its current end; callers truncate a fresh log
 > explicitly with `write_text!` before starting the command.
 
@@ -385,3 +385,40 @@ tests:
 > **Why.** A termination request permits orderly shutdown on Unix without
 > weakening the existing kill and drop guarantees. Embedded test children
 > use the same signal broker with separate ownership, matching separate processes.
+
+## Merged Standard Error
+
+1. r[std-process.stdio.merge] `stderr(Stdio.Stdout)` sends the child's standard error to the same destination as its standard output.
+2. r[std-process.stdio.merge-operations] Merging applies to `run!`, `output_bytes!`, `status!`, and `spawn!`.
+3. r[std-process.stdio.merge-order] Both streams share one output endpoint before capture, preserving the order of writes to that endpoint.
+4. r[std-process.stdio.merge-capture] Captured merged bytes appear in `stdout`, and the corresponding `stderr` is empty; text decoding occurs after merging.
+5. r[std-process.stdio.merge-spawn] A merged child with piped stdout exposes only its stdout pipe; `take_stderr()` returns `.None`.
+6. r[std-process.stdio.merge-routing] When stdout is inherited, discarded, or appended, merged standard error follows that same destination.
+7. r[std-process.stdio.merge-scripted] Scripted providers merge queued stdout followed by stderr because they have no write timeline; real hosts preserve actual write order.
+8. r[std-process.stdio.merge-position] The host returns `ProcessError.Other` before starting a child with `Stdout` configured for stdout or spawned standard input.
+
+> **Why.** This follows Python's `subprocess.STDOUT`: both descriptors share
+> a destination before reading, so write order and bytes spanning the streams
+> are retained. Existing rules still make `run!` and `status!` ignore stored input.
+
+## Existing Standard Streams
+
+Existing host files and child pipes can supply child standard streams without reopening their paths.
+
+1. r[std-process.stdio.source] `StdioSource` is an opaque `Eq` and `Debug` value with private fields, created by the `Stdio` constructors.
+2. r[std-process.stdio.from] `Stdio::from(source: &dyn File) -> Result[Stdio, IoError]` returns `Handle` for an existing host file.
+3. r[std-process.stdio.from-stdin] `Stdio::from_stdin(source: &dyn ChildStdin) -> Result[Stdio, IoError]` returns `Handle` for an existing child input pipe.
+4. r[std-process.stdio.from-output] `Stdio::from_output(source: &dyn ChildOutput) -> Result[Stdio, IoError]` returns `Handle` for an existing child output pipe.
+5. r[std-process.pipe.host-handle] `ChildStdin` and `ChildOutput` provide `host_handle(&self) -> u64?`, defaulting to `.None`; generated host wrappers return their resource id.
+6. r[std-process.stdio.opaque-id] A host resource id identifies a resource in the current host instance and is not an operating-system descriptor.
+7. r[std-process.stdio.non-host] A constructor whose source returns `.None` fails immediately with `IoError.Other("stdio source has no host handle")`.
+8. r[std-process.stdio.constructor-borrow] A successful constructor records the source without closing or transferring it until the command starts.
+9. r[std-process.stdio.transfer] Starting a host command transfers each routed resource to that child; reads and writes through aliases of its former handle return `IoError.Closed`.
+10. r[std-process.stdio.stale] The host rejects a closed or previously transferred source with `ProcessError.Other("stdio source is closed or already moved")` before the child starts.
+11. r[std-process.stdio.cursor] A routed file retains its selected access mode and current cursor, including when its original path no longer names that file.
+12. r[std-process.stdio.remaining-pipe] A routed pipe transfers all remaining bytes, including bytes already buffered by the host, with streaming backpressure.
+13. r[std-process.stdio.same-child] Reusing one source in several slots of the same host command shares that resource rather than claiming it again.
+14. r[std-process.stdio.scripted-source] `ScriptedProcess` accepts routed destinations and records their source in the corresponding command fields.
+
+> **Why.** Rust transfers existing file and child-pipe resources directly.
+> Host buffers require streaming adapters that retain unread bytes rather than reopening paths or collecting the stream in memory.

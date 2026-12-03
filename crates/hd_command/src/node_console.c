@@ -1,9 +1,10 @@
 /* Narrow Node-API bindings for OS operations Node does not expose:
- * per-descriptor terminal dimensions and Windows GetFullPathNameW.
- * No Node private handles, streams, event listeners, chdir or descriptor mutations.
+ * per-descriptor terminal dimensions, routed-file position, and Windows paths.
+ * No Node private handles, streams, event listeners, chdir or retained state.
  * Node-API owns every returned value. Callbacks retain no native state.
  */
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <errno.h>
 #ifdef _WIN32
@@ -11,6 +12,7 @@
 #define EXPORT __declspec(dllexport)
 #else
 #include <sys/ioctl.h>
+#include <sys/types.h>
 #include <unistd.h>
 #define EXPORT __attribute__((visibility("default")))
 #endif
@@ -23,6 +25,7 @@ typedef napi_value (*napi_callback)(napi_env, napi_callback_info);
 #define API(V) \
  V(napi_get_cb_info, (napi_env, napi_callback_info, size_t *, napi_value *, napi_value *, void **)) \
  V(napi_get_value_int32, (napi_env, napi_value, int32_t *)) \
+ V(napi_get_value_bigint_int64, (napi_env, napi_value, int64_t *, bool *)) \
  V(napi_create_double, (napi_env, double, napi_value *)) \
  V(napi_create_function, (napi_env, const char *, size_t, napi_callback, void *, napi_value *)) \
  V(napi_set_named_property, (napi_env, napi_value, const char *, napi_value))
@@ -157,6 +160,37 @@ done:
 }
 #endif
 
+/* A routed file is no longer accessible through its guest handle. Set its
+ * shared OS cursor once before inheritance, preserving Node's logical cursor
+ * without reopening the path or copying any file contents. */
+static napi_value seek_file(napi_env env, napi_callback_info info) {
+    napi_value argv[2], value;
+    size_t argc = 2;
+    int32_t fd;
+    int64_t offset;
+    bool lossless = false;
+    int error = EINVAL;
+    if (napi_get_cb_info(env, info, &argc, argv, NULL, NULL) != 0 || argc != 2 ||
+        napi_get_value_int32(env, argv[0], &fd) != 0 || fd < 0 ||
+        napi_get_value_bigint_int64(env, argv[1], &offset, &lossless) != 0 ||
+        !lossless || offset < 0) goto done;
+#ifdef _WIN32
+    /* libuv's public conversion uses Node's own CRT descriptor table. */
+    typedef HANDLE (__cdecl *os_handle_fn)(int);
+    os_handle_fn os_handle = (os_handle_fn)GetProcAddress(GetModuleHandleW(NULL), "uv_get_osfhandle");
+    if (!os_handle) { error = ERROR_PROC_NOT_FOUND; goto done; }
+    HANDLE handle = os_handle(fd);
+    LARGE_INTEGER position;
+    position.QuadPart = offset;
+    error = SetFilePointerEx(handle, position, NULL, FILE_BEGIN) ? 0 : (int)GetLastError();
+#else
+    error = lseek(fd, (off_t)offset, SEEK_SET) == (off_t)-1 ? errno : 0;
+#endif
+done:
+    if (napi_create_double(env, -(double)error, &value) != 0) return NULL;
+    return value;
+}
+
 EXPORT napi_value napi_register_module_v1(napi_env env, napi_value exports) {
 #ifdef _WIN32
     HMODULE executable = GetModuleHandleW(NULL);
@@ -166,6 +200,8 @@ EXPORT napi_value napi_register_module_v1(napi_env env, napi_value exports) {
 #undef BIND
 #endif
     napi_value function;
+    if (napi_create_function(env, "seek_file", (size_t)-1, seek_file, NULL, &function) != 0 ||
+        napi_set_named_property(env, exports, "seek_file", function) != 0) return NULL;
     if (napi_create_function(env, "terminal_size", (size_t)-1, query, NULL, &function) != 0 ||
         napi_set_named_property(env, exports, "terminal_size", function) != 0) return NULL;
 #ifdef _WIN32

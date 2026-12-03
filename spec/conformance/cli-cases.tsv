@@ -446,3 +446,4 @@ runtime-skip	cli.json.test.result.fields,cli.test.report.ignored,cli.test.report
 fs-open-options	cli.file.run,cli.cap.flag.value
 process-terminate	cli.test.process,cli.host.default-profile.granted
 process-kill-timer	cli.test.process
+process-merge	cli.test.process,cli.host.default-profile.granted

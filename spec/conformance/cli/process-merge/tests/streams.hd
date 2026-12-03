@@ -1,0 +1,52 @@
+use std.fs.{FsRead, FsWrite, read_text, temp_dir}
+use std.io.Read
+use std.process.{Child, Command, Process, ProcessError}
+use std.testing.assert_equal
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+it("capture shares one ordered output endpoint"):
+    output := Command::new("text").stderr(.Stdout).run!().expect("capture")
+    assert_equal((output.stdout, output.stderr, output.status), ("out-1err-1out-2err-2", "", 0))
+
+it("merge happens before text decoding and byte capture"):
+    text := Command::new("bytes").stderr(.Stdout).run!().expect("text")
+    assert_equal((text.stdout, text.stderr), ("€", ""))
+    bytes := Command::new("bytes").stderr(.Stdout).output_bytes!().expect("bytes")
+    assert_equal(bytes.stdout, [226u8, 130u8, 172u8])
+    assert_equal(bytes.stderr, [])
+
+it("a merged spawned pipe remains bounded and has no stderr handle"):
+    let mut child = started!(Command::new("large").stdout(.Piped).stderr(.Stdout))
+    assert(child.take_stderr().is_none())
+    pipe := child.take_stdout().expect("merged stdout")
+    bytes := pipe.read_to_end!().expect("read merged pipe")
+    expected := ("o".repeat(1024) + "e".repeat(1024)).repeat(128)
+    assert_equal(string::from_utf8(bytes).expect("UTF-8"), expected)
+    output := child.wait!().expect("wait")
+    assert_equal((output.stdout, output.stderr, output.status), ("", "", 0))
+
+it("status and capture merge into the configured append destination"):
+    using! directory = temp_dir!("merge-").expect("temporary directory")
+    path := directory.path.join("log")
+    status := Command::new("text").stdout(.Append(path)).stderr(.Stdout).status!().expect("status")
+    assert_equal(status, 0)
+    output := Command::new("text").stdout(.Append(path)).stderr(.Stdout).run!().expect("run")
+    assert_equal((output.stdout, output.stderr), ("", ""))
+    assert_equal(read_text!(path).expect("log"), "out-1err-1out-2err-2out-1err-1out-2err-2")
+
+it("discarded stdout also discards merged stderr"):
+    output := Command::new("text").stdout(.Null).stderr(.Stdout).run!().expect("null")
+    assert_equal((output.stdout, output.stderr, output.status), ("", "", 0))
+
+it("invalid merge positions are typed errors and unused input is ignored"):
+    invalid := ProcessError.Other("Stdio.Stdout is valid only for stderr")
+    assert_equal(Command::new("text").stdout(.Stdout).run!(), .Err(invalid))
+    match Command::new("text").input(.Stdout).spawn!():
+        .Err(error) => assert_equal(error, invalid)
+        .Ok(_) => panic("invalid input spawned")
+    output := Command::new("text").input(.Stdout).run!().expect("input is ignored")
+    assert_equal((output.stdout, output.stderr), ("out-1out-2", "err-1err-2"))

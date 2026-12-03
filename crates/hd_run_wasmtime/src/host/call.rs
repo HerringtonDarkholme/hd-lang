@@ -75,6 +75,7 @@ fn host(
         | Id::FsReadReadLink
         | Id::FsReadCanonicalize
         | Id::FsReadOpen
+        | Id::FsReadFileHostHandle
         | Id::FsReadFileRead
         | Id::FsReadFileReadAt
         | Id::FsReadFileSize
@@ -124,6 +125,8 @@ fn host(
         | Id::ProcessChildProcessTakeStdout
         | Id::ProcessChildProcessTakeStderr
         | Id::ProcessChildProcessRelease
+        | Id::ProcessChildStdinHostHandle
+        | Id::ProcessChildOutputHostHandle
         | Id::ProcessChildStdinWrite
         | Id::ProcessChildStdinFlush
         | Id::ProcessChildStdinClose

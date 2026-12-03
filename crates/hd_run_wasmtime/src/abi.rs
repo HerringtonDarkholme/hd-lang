@@ -412,6 +412,16 @@ wire_enum! {
         1 => Null,
         2 => Append { path: Path },
         3 => Piped,
+        4 => Stdout,
+        5 => Handle { source: StdioSource },
+    }
+}
+
+wire_struct! {
+    /// `StdioSource` of `lib/std/process.hd`.
+    pub struct StdioSource {
+        pub kind: u32,
+        pub id: u64,
     }
 }
 
@@ -581,6 +591,7 @@ pub enum Id {
     TestEngineAnswer,
     ConsoleWriteWrite,
     ConsoleWriteFlush,
+    FsReadFileHostHandle,
     FsReadFileRead,
     FsReadFileReadAt,
     FsReadFileSize,
@@ -605,9 +616,11 @@ pub enum Id {
     ProcessChildProcessTakeStdout,
     ProcessChildProcessTakeStderr,
     ProcessChildProcessRelease,
+    ProcessChildStdinHostHandle,
     ProcessChildStdinWrite,
     ProcessChildStdinFlush,
     ProcessChildStdinClose,
+    ProcessChildOutputHostHandle,
     ProcessChildOutputRead,
     ConsoleInputStdinHandleRead,
     NetTcpStreamRead,
@@ -832,6 +845,8 @@ pub static METHODS: &[HostMethod] = &[
         &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::ConsoleWriteFlush, "hd:Console", "Write.flush", Wait::May, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[void, IoError]")),
+    HostMethod::new(Id::FsReadFileHostHandle, "hd:FsRead", "File.host_handle", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("u64?")),
     HostMethod::new(Id::FsReadFileRead, "hd:FsRead", "File.read", Wait::May, None,
         &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[List[u8], IoError]")),
     HostMethod::new(Id::FsReadFileReadAt, "hd:FsRead", "File.read_at", Wait::May, None,
@@ -880,12 +895,16 @@ pub static METHODS: &[HostMethod] = &[
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("ChildOutput?")),
     HostMethod::new(Id::ProcessChildProcessRelease, "hd:Process", "ChildProcess.release", Wait::Never, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Void),
+    HostMethod::new(Id::ProcessChildStdinHostHandle, "hd:Process", "ChildStdin.host_handle", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("u64?")),
     HostMethod::new(Id::ProcessChildStdinWrite, "hd:Process", "ChildStdin.write", Wait::May, None,
         &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::ProcessChildStdinFlush, "hd:Process", "ChildStdin.flush", Wait::May, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::ProcessChildStdinClose, "hd:Process", "ChildStdin.close", Wait::Never, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Void),
+    HostMethod::new(Id::ProcessChildOutputHostHandle, "hd:Process", "ChildOutput.host_handle", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("u64?")),
     HostMethod::new(Id::ProcessChildOutputRead, "hd:Process", "ChildOutput.read", Wait::May, None,
         &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[List[u8], IoError]")),
     HostMethod::new(Id::ConsoleInputStdinHandleRead, "hd:ConsoleInput", "StdinHandle.read", Wait::May, None,

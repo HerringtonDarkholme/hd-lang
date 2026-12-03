@@ -8,6 +8,7 @@
 
 // module.profile.panic-status).
 
+import { StdioSources } from "./stdio-sources.ts";
 import { ioError } from "./node-io.ts";
 import { childEnvironment as editedEnvironment } from "./process-env.ts";
 import { isatty } from "node:tty";
@@ -225,7 +226,7 @@ export const syncClient = (
       const { port, flag } = client;
       const id = nextCall++;
       Atomics.store(flag, 0, 0);
-      port.postMessage({ id, request });
+      port.postMessage({ id, request }, request.routePort ? [request.routePort] : []);
       const reply = receiveReply(port, flag, id, { left, ready: (key) => messages.push(key) });
       if (reply === null) {
         stop();
@@ -861,6 +862,9 @@ function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): D
   if (prepared.ok === false) {
     return prepared;
   }
+  if (stdout?.tag === "Stdout") {
+    return Err({ tag: "Other", message: "Stdio.Stdout is valid only for stderr" });
+  }
   const destinations = [
     ["stdout", stdout],
     ["stderr", stderr],
@@ -881,9 +885,15 @@ function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): D
   return Ok({ ...prepared, env: childEnvironment(pairs, command.env_cleared) });
 }
 
-function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {
+function processProvider({
+  grant,
+  env,
+  left,
+  processClient,
+  stdioSources,
+}: DynamicRecord): DynamicRecord {
   const run = (inherit: boolean, command: DynamicRecord, captureBytes = false): Dynamic => {
-    const { program: name, stdin: text, stdout, stderr } = command;
+    const { program: name, stdin: text } = command;
     if (!grant.coversName("Process", name)) {
       return Err({ tag: "NotGranted" });
     }
@@ -894,6 +904,12 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     const prepared = prepareCommand(grant, env, command);
     if (prepared.ok === false) {
       return prepared;
+    }
+    let sources;
+    try {
+      sources = stdioSources.claim(command, false);
+    } catch (error) {
+      return Err({ tag: "Other", message: (error as Error).message });
     }
     const { program, args, cwd, env: childEnv } = prepared.value;
     // `Piped` is the capture `run!` makes anyway (std-process.stdio.piped).
@@ -910,8 +926,8 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
         input: command.stdin_bytes ?? text,
         capture_bytes: captureBytes,
         inherit,
-        stdout: captured(stdout),
-        stderr: captured(stderr),
+        stdout: captured(sources.destinations[1]),
+        stderr: captured(sources.destinations[2]),
         timeout: ms,
       },
       (result: Dynamic) => {
@@ -934,6 +950,7 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
             : { ...result.ok, signal: result.ok.signal ?? null, program: name },
         );
       },
+      () => sources.dispose(),
     );
   };
   return {
@@ -978,6 +995,7 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     status: (command: Dynamic) => run(true, command),
     ...spawnProvider({
       processClient,
+      stdioSources,
       prepare: (command: DynamicRecord) => prepareCommand(grant, env, command),
     }),
   };
@@ -1113,6 +1131,20 @@ export const nodeLayer = {
       });
       const netClient = client(net);
       const httpClient = client(http);
+      const stdioSources = new StdioSources();
+      let fileRouteConnected = false;
+      stdioSources.special(
+        (file) => client(files).cancel({ op: "file_dispose", file }),
+        () => {
+          if (fileRouteConnected) {
+            return;
+          }
+          const { port1, port2 } = new MessageChannel();
+          client(files).call({ op: "file_route_connect", routePort: port1 });
+          client(child).call({ op: "file_route_connect", routePort: port2 });
+          fileRouteConnected = true;
+        },
+      );
       const grants = env.grants ?? {};
       const testRunner = testRunnerProvider({ env, st });
       return {
@@ -1141,8 +1173,9 @@ export const nodeLayer = {
           "hd:Http": httpProvider((request) => httpSend(httpClient, { ...request, grants })),
           "hd:Net": netProvider({ grant, netClient }),
           "hd:Env": envProvider({ grant, sink, st, flush }),
-          ...fsProviders({ grant, flush, fsClient: client(files), st }),
+          ...fsProviders({ grant, flush, fsClient: client(files), st, env, stdioSources }),
           "hd:Process": processProvider({
+            stdioSources,
             grant,
             env,
             left: waiting,

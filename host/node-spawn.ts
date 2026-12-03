@@ -16,9 +16,11 @@ interface ChildEntry {
   worker: number;
   pid: number;
   name: string;
+  stdin?: number;
 }
 
 interface PipeEntry {
+  worker: number;
   child: number;
   stream: "stdin" | "stdout" | "stderr";
   closed: boolean;
@@ -29,6 +31,7 @@ export function waitForProcess(
   processClient: Dynamic,
   request: DynamicRecord,
   deliver: (result: Dynamic) => Dynamic,
+  dispose?: (result: Dynamic) => void,
 ): Dynamic {
   const { ok: operation } = processClient.call(request);
   let result: Dynamic = null;
@@ -40,7 +43,13 @@ export function waitForProcess(
     result = outcome;
     return true;
   };
-  const finish = () => processClient.call({ op: "wait_finish", operation });
+  const finish = () => {
+    try {
+      return processClient.call({ op: "wait_finish", operation });
+    } finally {
+      dispose?.(result);
+    }
+  };
   if (poll()) {
     finish();
     return deliver(result);
@@ -48,7 +57,13 @@ export function waitForProcess(
   return pendingOperation(
     poll,
     () => deliver(result),
-    () => processClient.cancel({ op: "wait_abort", operation }),
+    () => {
+      try {
+        return processClient.cancel({ op: "wait_abort", operation });
+      } finally {
+        dispose?.(null);
+      }
+    },
     () => {
       finish();
     },
@@ -57,10 +72,30 @@ export function waitForProcess(
 }
 
 // The provider methods of `spawn` and of the three handle traits.
-export function spawnProvider({ processClient, prepare }: DynamicRecord): DynamicRecord {
+export function spawnProvider({
+  processClient,
+  prepare,
+  stdioSources,
+}: DynamicRecord): DynamicRecord {
   const children = new Map<number, ChildEntry>();
   const pipes = new Map<number, PipeEntry>();
   let next = 1;
+  for (const [kind, input] of [
+    [1, true],
+    [2, false],
+  ] as const) {
+    stdioSources?.register(kind, {
+      has: (id: number) => {
+        const pipe = pipes.get(id);
+        return pipe !== undefined && !pipe.closed && (pipe.stream === "stdin") === input;
+      },
+      take: (id: number) => {
+        const pipe = pipes.get(id)!;
+        pipes.delete(id);
+        return { tag: "ChildPipe", pipe: pipe.worker, stream: pipe.stream };
+      },
+    });
+  }
   // A worker operation the program waits for; `deliver` makes its result
   // the program's value.
   const wait = (request: DynamicRecord, deliver: (result: Dynamic) => Dynamic): Dynamic =>
@@ -68,11 +103,18 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
   const closed = () => Err({ tag: "Closed" });
   const take = (number: number, stream: PipeEntry["stream"]): number | null => {
     const child = children.get(number);
-    if (!child || !processClient.call({ op: "child_take", child: child.worker, stream }).ok) {
+    if (!child) {
+      return null;
+    }
+    const taken = processClient.call({ op: "child_take", child: child.worker, stream });
+    if (!taken.ok) {
       return null;
     }
     const pipe = next++;
-    pipes.set(pipe, { child: child.worker, stream, closed: false });
+    pipes.set(pipe, { worker: taken.pipe, child: child.worker, stream, closed: false });
+    if (stream === "stdin") {
+      child.stdin = pipe;
+    }
     return pipe;
   };
   return {
@@ -85,17 +127,27 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
       if (command.input?.tag === "Append") {
         return Err({ tag: "Other", message: "standard input cannot append to a path" });
       }
+      if (command.input?.tag === "Stdout") {
+        return Err({ tag: "Other", message: "Stdio.Stdout is valid only for stderr" });
+      }
+      let sources;
+      try {
+        sources = stdioSources.claim(command, true);
+      } catch (error) {
+        return Err({ tag: "Other", message: (error as Error).message });
+      }
       const { program, args, cwd, env } = prepared.value;
-      return wait(
+      return waitForProcess(
+        processClient,
         {
           op: "spawn_start",
           program,
           args,
           cwd,
           env,
-          input: command.input ?? null,
-          stdout: command.stdout ?? null,
-          stderr: command.stderr ?? null,
+          input: sources.destinations[0],
+          stdout: sources.destinations[1],
+          stderr: sources.destinations[2],
         },
         (started: Dynamic) => {
           if (started.error) {
@@ -108,13 +160,17 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
             }
             return Err({
               tag: "Other",
-              message: `cannot run ${JSON.stringify(command.program)}: ${message}`,
+              message:
+                message === "stdio source is closed or already moved"
+                  ? message
+                  : `cannot run ${JSON.stringify(command.program)}: ${message}`,
             });
           }
           const number = next++;
           children.set(number, { worker: started.ok, pid: started.pid, name: command.program });
           return Ok(number);
         },
+        (result: Dynamic) => sources.dispose(Boolean(result?.ok)),
       );
     },
     "ChildProcess.id": (number: number) => children.get(number)?.pid ?? 0,
@@ -147,6 +203,10 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
       }
       // `wait` ends the handle: `Child` releases nothing after it.
       children.delete(number);
+      const input = child.stdin === undefined ? undefined : pipes.get(child.stdin);
+      if (input) {
+        input.closed = true;
+      }
       return wait({ op: "child_wait_start", child: child.worker }, (result) =>
         result.ok ? Ok({ ...result.value, program: child.name }) : result,
       );
@@ -162,13 +222,16 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
         processClient.call({ op: "child_release", child: child.worker });
       }
     },
+    "ChildStdin.host_handle": (number: number) => BigInt(number),
+    "ChildOutput.host_handle": (number: number) => BigInt(number),
     "ChildStdin.write": (number: number, bytes: Uint8Array) => {
       const pipe = pipes.get(number);
       if (!pipe || pipe.closed) {
         return closed();
       }
-      return wait({ op: "child_write_start", child: pipe.child, bytes }, (result) =>
-        result.ok ? Ok(undefined) : result,
+      return wait(
+        { op: "child_write_start", child: pipe.child, pipe: pipe.worker, bytes },
+        (result) => (result.ok ? Ok(undefined) : result),
       );
     },
     "ChildStdin.flush": (number: number) => {
@@ -179,7 +242,7 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
       const pipe = pipes.get(number);
       if (pipe && !pipe.closed) {
         pipe.closed = true;
-        processClient.call({ op: "child_close_stdin", child: pipe.child });
+        processClient.call({ op: "child_close_stdin", child: pipe.child, pipe: pipe.worker });
       }
     },
     "ChildOutput.read": (number: number, max: number) => {
@@ -191,7 +254,7 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
         return Ok(new Uint8Array(0));
       }
       return wait(
-        { op: "child_read_start", child: pipe.child, stream: pipe.stream, max },
+        { op: "child_read_start", child: pipe.child, pipe: pipe.worker, stream: pipe.stream, max },
         (result) => result,
       );
     },
