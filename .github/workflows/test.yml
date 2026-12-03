@@ -116,8 +116,15 @@ jobs:
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
         # main's sccache objects: Windows hit 8 of 30 (#2437).
+        # The key names the pinned toolchain, not the runner image's own Rust
+        # versions: those differ between images, and 12 of 62 host jobs found
+        # no cache for that alone (2026-12-02, #2559). Without that hash the
+        # action leaves the lockfile out too, so the key names both: a new
+        # toolchain or dependency set starts a new entry.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          add-rust-environment-hash-key: false
+          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -249,8 +256,15 @@ jobs:
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
         # main's sccache objects: Windows hit 8 of 30 (#2437).
+        # The key names the pinned toolchain, not the runner image's own Rust
+        # versions: those differ between images, and 12 of 62 host jobs found
+        # no cache for that alone (2026-12-02, #2559). Without that hash the
+        # action leaves the lockfile out too, so the key names both: a new
+        # toolchain or dependency set starts a new entry.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          add-rust-environment-hash-key: false
+          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
@@ -806,8 +820,15 @@ jobs:
         # pushed the repository past its 10 GB cache limit (10.37 GB,
         # 4.8 GB of it branch and tag copies, 2026-11-28), which evicted
         # main's sccache objects: Windows hit 8 of 30 (#2437).
+        # The key names the pinned toolchain, not the runner image's own Rust
+        # versions: those differ between images, and 12 of 62 host jobs found
+        # no cache for that alone (2026-12-02, #2559). Without that hash the
+        # action leaves the lockfile out too, so the key names both: a new
+        # toolchain or dependency set starts a new entry.
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+          add-rust-environment-hash-key: false
+          key: ${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml') }}
 
       # sccache caches each workspace crate's compiled output, so a run
       # rebuilds only the crates a change touches (and those above them).
