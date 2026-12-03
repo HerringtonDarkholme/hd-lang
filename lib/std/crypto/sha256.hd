@@ -1,3 +1,5 @@
+## The SHA-256 hash of bytes, per FIPS 180-4.
+
 # std.crypto.sha256: the SHA-256 hash of bytes, per FIPS 180-4
 # (spec/std/crypto.md).
 use std.crypto.{Digest}

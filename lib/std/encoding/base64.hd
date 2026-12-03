@@ -1,3 +1,5 @@
+## Bytes as base64 text, and back.
+
 # std.encoding.base64: bytes as base64 text (spec/std/encoding.md#base64).
 #
 # Both directions run over `std.simd` once the input is a vector long,

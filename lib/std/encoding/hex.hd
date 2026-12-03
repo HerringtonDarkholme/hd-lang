@@ -1,3 +1,5 @@
+## Bytes as hex text, and back.
+
 # std.encoding.hex: bytes as hex text (spec/std/encoding.md#hex).
 #
 # From one vector of input, both directions run over `std.simd`. Encode

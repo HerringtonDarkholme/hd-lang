@@ -1,3 +1,5 @@
+## The `Map` methods beside the language-tier `len`, `get` and `remove`.
+
 use std.meta.inline
 use std.collections.list.{before, list_reserve}
 use std.ops.FnMut

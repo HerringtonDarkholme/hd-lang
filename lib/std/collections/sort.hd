@@ -1,3 +1,5 @@
+## The stable sort behind `List.sort`: Rust's driftsort.
+
 use std.meta.inline
 use std.rt.{Buffer, copy_bytes, size_of}
 

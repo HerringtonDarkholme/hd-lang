@@ -1,3 +1,5 @@
+## Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`.
+
 use std.num.{Integer, TryFromIntError}
 use std.meta.inline
 use std.rt.{char_from_scalar}

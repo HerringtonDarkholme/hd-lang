@@ -1,84 +1,98 @@
-# The Standard Library, One File Per Module
+# The Standard Library, One Page Per Module
 
-Each file lists one module's public items, one per line: full name,
-signature, and a one-line summary. Generated from the current-main SDK's
-`hd doc` output; don't edit by hand.
-
-Regenerate every module reference and this index from the repository root:
-
-```sh
-bash scripts/hd-tools.sh gen-std-api
-bash scripts/hd-tools.sh gen-std-api --check
-```
-
-The task runs on released stage0, but reads documentation with an existing
-current-main SDK: `target/tools/hd`, `target/release/hd`, or `target/debug/hd`.
-Use `--hd PATH` or `HD_DOC` to select another binary, and `HD_DOC_STD` to
-select its std tree. Relative overrides are based at the repository root.
-Its std sources must match `lib/std`; it never builds a compiler. The strict
-`gen-std-api --check` runs in Test / Build after the main SDK is packaged.
-Local `check-spec` skips this check with a notice if no matching SDK exists.
-The dependent Test / Checks job uses `check-spec --skip-std-api` to avoid
-repeating the strict check. Package a local native build with the existing `std-assets native BUILD_JSON DESTINATION`
-task when its adjacent `lib/std` tree is missing.
-
-Open the one module you need, or search them all:
+Each page is exactly what `hd doc std.MODULE` prints: every public item of
+the module, with its signature and its whole documentation. Generated from
+the std sources by `bash scripts/hd-tools.sh gen-std-api`; don't edit by
+hand. Search them all for a name or a job word:
 
 ```sh
-rg 'split' .agents/skills/hd-lang/reference/std/
-rg 'pub fn' .agents/skills/hd-lang/reference/std/time.txt
+grep -n 'fn trim' reference/std/*.md
+grep -il 'backoff' reference/std/*.md
 ```
 
-For what to use for a job, read [std.md](../../std.md) first. For one
-item's full text and examples, run `hd doc std.time.sleep` inside any package.
-The module set is the directory's `*.txt` references; add a module file to
-include another module in subsequent regenerations.
+A collection type's methods are on the page of the module that declares
+it: `UniqList` is in [collections.uniq_list.md](collections.uniq_list.md).
+For a body or an edge case, read the std source
+([explore](../explore.md), step 5).
 
-| Module | File | Items | First names |
-| --- | --- | ---: | --- |
-| `std.arena` | [arena.txt](arena.txt) | 4 | `Arena` |
-| `std.cli` | [cli.txt](cli.txt) | 28 | `ArgKind`, `Arg`, `ArgParser`, `Parsed`, `CliError`, `Cli`, `Short`, `short`, ... |
-| `std.cmp` | [cmp.txt](cmp.txt) | 15 | `Ordering`, `PartialOrd`, `Ord`, `min`, `max`, `clamp`, `Reverse`, `Id`, ... |
-| `std.collections.deque` | [collections.deque.txt](collections.deque.txt) | 13 | `Deque`, `DequeIter` |
-| `std.collections.heap` | [collections.heap.txt](collections.heap.txt) | 8 | `Heap` |
-| `std.collections.list` | [collections.list.txt](collections.list.txt) | 61 | `before`, `counts`, `ListDrain`, `list_reserve`, `List` |
-| `std.collections.map` | [collections.map.txt](collections.map.txt) | 16 | `MapKeys`, `MapValues`, `MapDrain`, `Map` |
-| `std.collections.set` | [collections.set.txt](collections.set.txt) | 12 | `Set`, `SetIter`, `Union`, `Intersection` |
-| `std.console` | [console.txt](console.txt) | 28 | `Console`, `ConsoleInput`, `read_line`, `read_all`, `MemoryConsole`, `println`, `print`, `eprintln`, ... |
-| `std.contract` | [contract.txt](contract.txt) | 4 | `EnsureGuard`, `ensure`, `require` |
-| `std.convert` | [convert.txt](convert.txt) | 3 | `From`, `TryFrom`, `CharTryFromError` |
-| `std.crypto` | [crypto.txt](crypto.txt) | 2 | `Digest` |
-| `std.crypto.aes` | [crypto.aes.txt](crypto.aes.txt) | 7 | `AesError`, `Aes` |
-| `std.crypto.cipher` | [crypto.cipher.txt](crypto.cipher.txt) | 13 | `Block`, `CipherError`, `Gcm`, `Ctr` |
-| `std.crypto.sha256` | [crypto.sha256.txt](crypto.sha256.txt) | 6 | `sha256`, `Sha256` |
-| `std.crypto.sha512` | [crypto.sha512.txt](crypto.sha512.txt) | 6 | `sha512`, `Sha512` |
-| `std.encoding.base64` | [encoding.base64.txt](encoding.base64.txt) | 3 | `Base64` |
-| `std.encoding.hex` | [encoding.hex.txt](encoding.hex.txt) | 2 | `hex_encode`, `hex_decode` |
-| `std.encoding.json` | [encoding.json.txt](encoding.json.txt) | 39 | `Json`, `JsonObject`, `JsonObjectIter`, `Number`, `JsonError`, `parse`, `to_json`, `from_json`, ... |
-| `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
-| `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
-| `std.fs` | [fs.txt](fs.txt) | 63 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `OpenOptions`, ... |
-| `std.hash` | [hash.txt](hash.txt) | 11 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32`, `Hash`, `Hasher` |
-| `std.host` | [host.txt](host.txt) | 24 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `vars`, `env_as`, `env_decode`, ... |
-| `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
-| `std.io` | [io.txt](io.txt) | 44 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `ReadAt`, `read_to_end`, `read_exact`, ... |
-| `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
-| `std.meta` | [meta.txt](meta.txt) | 72 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
-| `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
-| `std.num` | [num.txt](num.txt) | 138 | `Num`, `Integer`, `Float`, `ParseNumberError`, `TryFromIntError`, `N`, `i8`, `i16`, ... |
-| `std.ops` | [ops.txt](ops.txt) | 59 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
-| `std.path` | [path.txt](path.txt) | 25 | `Dialect`, `Path`, `absolute`, `main_separator`, `is_separator`, `Component`, `Components`, `Ancestors` |
-| `std.path.posix` | [path.posix.txt](path.posix.txt) | 19 | `MAIN_SEPARATOR`, `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, ... |
-| `std.path.windows` | [path.windows.txt](path.windows.txt) | 19 | `MAIN_SEPARATOR`, `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, ... |
-| `std.process` | [process.txt](process.txt) | 77 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessOutputBytes`, `ProcessError`, `Stdio`, `Command`, `Process`, ... |
-| `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
-| `std.regex` | [regex.txt](regex.txt) | 32 | `escape`, `Regex`, `Match`, `Captures`, `RegexError`, `Replacer`, `Matches`, `CaptureMatches`, ... |
-| `std.result` | [result.txt](result.txt) | 16 | `Result` |
-| `std.sync` | [sync.txt](sync.txt) | 61 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic`, ... |
-| `std.task` | [task.txt](task.txt) | 33 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
-| `std.testing` | [testing.txt](testing.txt) | 32 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
-| `std.text` | [text.txt](text.txt) | 74 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
-| `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
-| `std.time` | [time.txt](time.txt) | 58 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
-| `std.url` | [url.txt](url.txt) | 13 | `UrlError`, `encode_component`, `decode_component`, `Url`, `UrlComponent` |
-| `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |
+| Module | Summary |
+| --- | --- |
+| [`std.archive`](archive.md) | Archive formats: tar streams and zip archives. |
+| [`std.archive.names`](archive.names.md) | The destination checks that `tar` and `zip` share when they unpack entries under a directory. |
+| [`std.archive.tar`](archive.tar.md) | Tar streams, read and written in order. |
+| [`std.archive.zip`](archive.zip.md) | Zip archives, read through their central directory and written entry by entry. |
+| [`std.arena`](arena.md) | Arenas: values of any types that live and die together. |
+| [`std.cli`](cli.md) | The command line: the host capability `Args`, a declaration builder, and parsed options. |
+| [`std.cmp`](cmp.md) | Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`. |
+| [`std.collections`](collections.md) | Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, spans and views. |
+| [`std.collections.deque`](collections.deque.md) | `Deque`, a double-ended queue in a ring buffer. |
+| [`std.collections.heap`](collections.heap.md) | `Heap`, a binary max-heap, as Rust's `BinaryHeap`. |
+| [`std.collections.list`](collections.list.md) | The `List` methods written in hd: sums, sorting, searching, grouping and `counts`. |
+| [`std.collections.map`](collections.map.md) | The `Map` methods beside the language-tier `len`, `get` and `remove`. |
+| [`std.collections.set`](collections.set.md) | `Set`, a set of distinct elements in its map's deterministic order. |
+| [`std.collections.sort`](collections.sort.md) | The stable sort behind `List.sort`: Rust's driftsort. |
+| [`std.collections.span`](collections.span.md) | `Span` and `SpanMut`, live views of a list's elements. |
+| [`std.collections.uniq_list`](collections.uniq_list.md) | `UniqList`, a uniquely owned growable list that may hold non-copyable elements. |
+| [`std.collections.uniq_map`](collections.uniq_map.md) | `UniqMap`, a uniquely owned hash map whose values may be non-copyable. |
+| [`std.collections.view`](collections.view.md) | `ListView`, a read-only window on a run of a list's elements. |
+| [`std.compress`](compress.md) | DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed. |
+| [`std.compress.deflate`](compress.deflate.md) | The DEFLATE encoder (RFC 1951) behind `std.compress`. |
+| [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
+| [`std.console`](console.md) | The console: `println`, `eprintln`, standard input, and a recording provider for tests. |
+| [`std.contract`](contract.md) | Contracts: `require`, `ensure` and their guards. |
+| [`std.convert`](convert.md) | Conversion: the trait `From`, which postfix `?` uses, and `TryFrom`. |
+| [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
+| [`std.crypto`](crypto.md) | Cryptography: digests, AES, authenticated ciphers and secure random bytes. |
+| [`std.crypto.aes`](crypto.aes.md) | The AES block cipher, in constant time. |
+| [`std.crypto.cipher`](crypto.cipher.md) | Authenticated encryption over AES: AES-GCM. |
+| [`std.crypto.md5`](crypto.md5.md) | The MD5 digest of bytes, per RFC 1321. |
+| [`std.crypto.rand`](crypto.rand.md) | Secure random bytes from the host's `Random` provider. |
+| [`std.crypto.sha1`](crypto.sha1.md) | The SHA-1 digest of bytes, per FIPS 180-4. |
+| [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash of bytes, per FIPS 180-4. |
+| [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash of bytes, per FIPS 180-4. |
+| [`std.encoding`](encoding.md) | Data formats: JSON, hex and base64, and the format-neutral serialization opt-in. |
+| [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
+| [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |
+| [`std.encoding.hex`](encoding.hex.md) | Bytes as hex text, and back. |
+| [`std.encoding.json`](encoding.json.md) | JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`. |
+| [`std.encoding.serde`](encoding.serde.md) | The format-neutral serialization opt-in: the rename, skip and tagging facts. |
+| [`std.error`](error.md) | Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`. |
+| [`std.format`](format.md) | Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`. |
+| [`std.fs`](fs.md) | Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the test provider `MemoryFs`. |
+| [`std.hash`](hash.md) | Hashing: `Hash`, `Hasher`, `DefaultHasher`, and checksums. |
+| [`std.hash_crc32_internal`](hash_crc32_internal.md) | The slicing-by-8 tables of `std.hash.crc32`. |
+| [`std.host`](host.md) | The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers. |
+| [`std.http`](http.md) | HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`. |
+| [`std.io`](io.md) | Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`. |
+| [`std.iter`](iter.md) | Iterators: `Iterator`, user-defined cursors, and lazy, named adapters. |
+| [`std.meta`](meta.md) | What the compiler knows about code: domain markers, function facts, type identity and derivation. |
+| [`std.net`](net.md) | Networking: the host capability `Net`, socket traits, and scripted test providers. |
+| [`std.num`](num.md) | Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors. |
+| [`std.ops`](ops.md) | Operators: the operator and index traits, and the range types. |
+| [`std.option`](option.md) | The methods of optional values, `T?`. |
+| [`std.path`](path.md) | File system paths: `Path`, and the pure POSIX and Windows dialects. |
+| [`std.path.posix`](path.posix.md) | Pure POSIX paths, whatever the host's dialect. |
+| [`std.path.windows`](path.windows.md) | Pure Windows paths, whatever the host's dialect. |
+| [`std.path_parts_internal`](path_parts_internal.md) | The component cursor that the path APIs share. |
+| [`std.path_posix_internal`](path_posix_internal.md) | Pure POSIX path operations, independent of the host's path dialect. |
+| [`std.path_windows_internal`](path_windows_internal.md) | The Windows path prefix and component parser behind `std.path`. |
+| [`std.prelude`](prelude.md) | The prelude: the names every module has without a `use`. |
+| [`std.prelude.testing`](prelude.testing.md) | The prelude names of test code, such as `it`, `assert` and `assert_equal`. |
+| [`std.process`](process.md) | Processes: exit status, subprocesses through `Command`, and the test provider `ScriptedProcess`. |
+| [`std.random`](random.md) | Random numbers: the host capability `Random` and its deterministic provider. |
+| [`std.regex`](regex.md) | Regular expressions in the RE2 subset. |
+| [`std.regex.unicode`](regex.unicode.md) | The Unicode property and case-folding tables of regex classes. |
+| [`std.remote`](remote.md) | Execution boundaries: homes, served functions, workers, and the HTTP adapters. |
+| [`std.result`](result.md) | The methods of `Result[T, E]`. |
+| [`std.simd`](simd.md) | SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together. |
+| [`std.sync`](sync.md) | Shared ownership and shared state across threads. |
+| [`std.task`](task.md) | Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels. |
+| [`std.testing`](testing.md) | Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities. |
+| [`std.testing.arbitrary`](testing.arbitrary.md) | The fact that a derived `Arbitrary` reads. |
+| [`std.testing.engine`](testing.engine.md) | The property-test engine that `hd test` runs beside the test module. |
+| [`std.text`](text.md) | Text: the `string` methods, `join`, and `StringBuilder`. |
+| [`std.thread`](thread.md) | Scoped threads on one heap. |
+| [`std.time`](time.md) | Time: `Duration` and its suffixes, the capability `Clock`, `Timestamp`, `Instant`, and `Date`. |
+| [`std.url`](url.md) | URI references (RFC 3986): parsing, components, and percent-encoding. |
+| [`std.url_internal`](url_internal.md) | The URI and form implementation that `std.url` and `std.http` share. |
+| [`std.validate`](validate.md) | Validation of values after decoding or construction. |

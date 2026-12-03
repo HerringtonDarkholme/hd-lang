@@ -1,3 +1,5 @@
+## The destination checks that `tar` and `zip` share when they unpack entries under a directory.
+
 # std.archive.names: the destination checks `tar` and `zip` share when they
 # write entries under a directory (spec/std/archive.md, Unpacking). Private
 # to std.archive: its mod.hd does not re-export it.

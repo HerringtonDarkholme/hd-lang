@@ -173,7 +173,7 @@ fn stems_and_summaries() {
     assert_eq!(summary(""), "");
 }
 
-/// The case table `tools/src/std_api.hd` repeats for its own `summary`.
+/// A sentence never ends inside a code span.
 #[test]
 fn summaries_never_end_inside_a_code_span() {
     for (doc, first) in [

@@ -115,7 +115,7 @@ The same 40000 pieces took 2 ms with `+=`, with `StringBuilder`, and with
 `parts.join("")`. Use `std.text.StringBuilder` when several functions add
 to one text: `StringBuilder::new()` returns a shared `*mut`, `push` adds,
 and `build()` returns the text and empties the builder (see `out` in the
-example above). `hd doc std.text.StringBuilder` lists the other methods.
+example above). The [std.text page](../reference/std/text.md) lists the other methods.
 
 ## Release builds
 

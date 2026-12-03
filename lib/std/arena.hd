@@ -1,3 +1,5 @@
+## Arenas: values of any types that live and die together.
+
 # std.arena: values of any types that live and die together
 # (spec/std/arena.md), as Rust's bumpalo `Bump`. `alloc` moves a value
 # into the newest chunk at its type's alignment and lends it writable for

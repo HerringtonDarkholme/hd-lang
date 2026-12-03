@@ -1,3 +1,5 @@
+## Scoped threads on one heap.
+
 # std.thread: scoped threads on one heap (spec/std/thread.md). Each
 # thread runs a `Send` closure in another instance of the program on the
 # same heap (spec/lang/10-modules.md#thread-intrinsics); `scope` waits for

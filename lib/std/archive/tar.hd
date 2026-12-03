@@ -1,3 +1,5 @@
+## Tar streams, read and written in order.
+
 # std.archive.tar: tar streams read and written in order
 # (spec/std/archive.md), as Go's archive/tar reads and writes them. The
 # reader takes ustar, PAX (with global records), GNU long names and links,

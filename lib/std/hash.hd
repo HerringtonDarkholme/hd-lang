@@ -1,3 +1,5 @@
+## Hashing: `Hash`, `Hasher`, `DefaultHasher`, and checksums.
+
 # std.hash: `Hash` and `Hasher` (spec/lang/09-traits.md#hashing). Only
 # `Hash` is a prelude name. The standard implementations write the bytes that
 # spec/std/hash.md#bytes-written gives: an integer its little-endian bytes

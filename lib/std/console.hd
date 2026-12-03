@@ -1,3 +1,5 @@
+## The console: `println`, `eprintln`, standard input, and a recording provider for tests.
+
 # std.console: `println`, `eprintln`, console input, `stdin()`, and the recording
 # `MemoryConsole`. `Console`, `ConsoleError` and `println` are prelude names
 # (spec/lang/10-modules.md#console), declared here; the checker knows `ConsoleError`

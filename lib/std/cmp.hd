@@ -1,3 +1,5 @@
+## Comparison: `PartialOrd`, `Ord` and `Ordering`, with `Eq` from `std.core`.
+
 # std.cmp. `PartialOrd`, `Ord`, and `Ordering` are prelude names declared here;
 # `Eq` is re-exported from std.core
 # (spec/lang/09-traits.md#comparison-traits).

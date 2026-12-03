@@ -82,3 +82,31 @@ pub fn engine_file() -> &'static std::path::Path {
         path
     })
 }
+
+/// `text` with its module documentation (`lex.doc.module`: the leading
+/// `##` lines and the blank line after them) made plain `#` comments of
+/// the same length. The case goes before the module, where that block
+/// would document nothing (`doc-comment-without-target`). Every harness or
+/// test that puts code in front of a std module's text uses this.
+#[must_use]
+pub fn demote_module_doc(text: &str) -> String {
+    let block = text
+        .split_inclusive('\n')
+        .take_while(|line| line.starts_with("##"))
+        .map(str::len)
+        .sum::<usize>();
+    let blank = text[block..]
+        .split_inclusive('\n')
+        .next()
+        .is_some_and(|line| line.trim().is_empty());
+    if block == 0 || !blank {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text[..block].split_inclusive('\n') {
+        out.push_str("# ");
+        out.push_str(&line[2..]);
+    }
+    out.push_str(&text[block..]);
+    out
+}

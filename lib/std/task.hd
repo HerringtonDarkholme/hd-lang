@@ -1,3 +1,5 @@
+## Tasks: suspension, `join!`, `race!`, timeouts, retries, and channels.
+
 # std.task, the part written in hd (spec/std/task.md). The `Suspend`
 # protocol, `block_on`, `join!`, and `race!` are compiler intrinsics
 # (spec/lang/11-requirements-and-suspension.md#standard-combinators). The

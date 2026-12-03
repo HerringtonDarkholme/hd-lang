@@ -1,3 +1,5 @@
+## The SHA-1 digest of bytes, per FIPS 180-4.
+
 # std.crypto.sha1: the SHA-1 digest of bytes, per FIPS 180-4
 # (spec/std/crypto.md#md5-and-sha-1). SHA-1 is broken for collisions: it
 # serves checksums and names that other tools publish, as git's object

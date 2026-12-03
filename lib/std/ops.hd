@@ -1,3 +1,5 @@
+## Operators: the operator and index traits, and the range types.
+
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 # std.ops: the operator and index traits, the range types with their
 # slicing and iteration implementations, the stdlib `Default` trait

@@ -1,3 +1,5 @@
+## Numbers: the numeric traits, checked, wrapping and saturating arithmetic, and parse errors.
+
 # std.num: the numeric traits, integer arithmetic variants, and parsing errors.
 # Overflow is checked by default; the arithmetic methods make the other
 # behaviors explicit. They are declared for every integer width.

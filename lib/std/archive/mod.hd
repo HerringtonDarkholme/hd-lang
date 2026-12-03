@@ -1,3 +1,5 @@
+## Archive formats: tar streams and zip archives.
+
 # std.archive: archive formats (spec/std/archive.md): tar streams, read and
 # written in order, and zip archives read through their central directory.
 pub use std.archive.{tar, zip}

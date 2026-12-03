@@ -1,3 +1,5 @@
+## The component cursor that the path APIs share.
+
 # Shared lexical cursor for path APIs. Rust Components' two-ended state
 # machine, over hd's existing constant-time UTF-8 byte views.
 use std.path.Path

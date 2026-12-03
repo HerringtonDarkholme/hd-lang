@@ -1,3 +1,5 @@
+## URI references (RFC 3986): parsing, components, and percent-encoding.
+
 # Scheme-independent URI references (RFC 3986).
 use std.text.StringBuilder
 use std.encoding.{Deserialize, Serialize}

@@ -1,3 +1,5 @@
+## The AES block cipher, in constant time.
+
 # AES constant-time S-box: Boyar-Peralta's Boolean circuit, as used by
 # BearSSL br_aes_ct_bitslice_Sbox. Each u32 is a plane of independent bytes;
 # this module uses sixteen lanes for a block and four for a key word.

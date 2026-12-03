@@ -1,3 +1,5 @@
+## Execution boundaries: homes, served functions, workers, and the HTTP adapters.
+
 # std.remote: the language items of execution boundaries that the compiler's
 # generated stubs and dispatchers name (spec/lang/10-modules.md#remote-built-ins),
 # and the plain std over them (spec/std/remote.md): `per_request`, `home`,

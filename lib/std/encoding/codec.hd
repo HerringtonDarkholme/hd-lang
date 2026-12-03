@@ -1,3 +1,5 @@
+## The parts the hex and base64 codecs share, such as `DecodeError`.
+
 # The parts std.encoding's hex and base64 codecs share: `DecodeError`,
 # which std.encoding re-exports, and a zero-filled buffer. The module is
 # private to std.encoding (spec/std/encoding.md).

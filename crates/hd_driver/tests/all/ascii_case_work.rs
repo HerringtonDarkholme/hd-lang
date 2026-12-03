@@ -4,7 +4,7 @@ use hd_sched::SerialOrder;
 
 #[test]
 fn ascii_case_work_is_linear_and_unicode_keeps_its_host_fallback() -> Result<(), String> {
-    let text = include_str!("../../../../lib/std/text.hd");
+    let text = hd_testkit::demote_module_doc(include_str!("../../../../lib/std/text.hd"));
     let (before, helpers) = text
         .split_once("@inline(.Always)\nfn case_ascii_only")
         .ok_or("ASCII helper missing")?;

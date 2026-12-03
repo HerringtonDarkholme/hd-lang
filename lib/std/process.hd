@@ -1,3 +1,5 @@
+## Processes: exit status, subprocesses through `Command`, and the test provider `ScriptedProcess`.
+
 # std.process: exit status (spec/lang/10-modules.md#exit-status), subprocesses
 # (spec/lang/10-modules.md#processes), and the std side in spec/std/process.md.
 # The default profile binds a host `Process` behind its grant

@@ -1,3 +1,5 @@
+## Errors: the trait `Error`, its source chain, `ErrorReport`, and `Result.context`.
+
 # std.error: the error trait `Error` (spec/lang/09-traits.md#error-trait),
 # its source chain, the boundary-safe `ErrorReport`, and error context with
 # `Result.context` (spec/std/error.md).

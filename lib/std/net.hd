@@ -1,3 +1,5 @@
+## Networking: the host capability `Net`, socket traits, and scripted test providers.
+
 # std.net, the part written in hd (spec/std/net.md): the host capability
 # trait Net, its error, the socket handle traits, Datagram, and the
 # deterministic providers ScriptedNet, ScriptedStream, ScriptedListener,

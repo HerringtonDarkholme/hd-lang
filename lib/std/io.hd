@@ -1,3 +1,5 @@
+## Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered readers and writers, and `copy!`.
+
 use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
 

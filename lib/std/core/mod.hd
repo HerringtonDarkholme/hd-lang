@@ -1,3 +1,5 @@
+## The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name.
+
 use std.num.Num
 use std.ops.Tuple
 use std.meta.inline

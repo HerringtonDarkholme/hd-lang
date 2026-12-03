@@ -1,3 +1,5 @@
+## `Span` and `SpanMut`, live views of a list's elements.
+
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.ops.Index
 use std.ops.IndexMut

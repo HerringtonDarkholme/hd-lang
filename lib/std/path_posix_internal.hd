@@ -1,3 +1,5 @@
+## Pure POSIX path operations, independent of the host's path dialect.
+
 # Pure POSIX path operations, independent of the host's path dialect.
 use std.path.Path
 use std.path_parts_internal as path_parts

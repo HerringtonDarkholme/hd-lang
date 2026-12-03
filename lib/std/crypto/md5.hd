@@ -1,3 +1,5 @@
+## The MD5 digest of bytes, per RFC 1321.
+
 # std.crypto.md5: the MD5 digest of bytes, per RFC 1321
 # (spec/std/crypto.md#md5-and-sha-1). MD5 is broken for collisions: it
 # serves checksums that other tools publish, never security.

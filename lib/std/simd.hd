@@ -1,3 +1,5 @@
+## SIMD: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on together.
+
 # std.simd: `Simd[T, N]` and `Mask[T, N]`, `N` lanes of `T` operated on
 # together (spec/std/simd.md). Both are compiler-known value types whose
 # memory form the compiler lays out (spec/lang/04-type-system.md#simd-types),

@@ -1,3 +1,5 @@
+## The `List` methods written in hd: sums, sorting, searching, grouping and `counts`.
+
 use std.rt.{inline, TextBuilderValue}
 use std.text.StringBuilder
 use std.collections.uniq_list.{UniqList, finish_sorted_list}

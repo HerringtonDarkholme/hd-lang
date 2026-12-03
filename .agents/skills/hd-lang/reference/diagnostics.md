@@ -4,7 +4,7 @@ Look up the code that `hd check` reports, as in
 `error: cart.hd:4:13: trait-used-as-type: ...`. Each row is what
 was written, and what to write instead. When the code is not here, read the
 message and its `fix:` line first; then the page that owns the topic, or
-`hd doc` for a std name ([explore](explore.md)).
+the [std pages](std/README.md) for a std name ([explore](explore.md)).
 
 Fix the first error first: later ones are often follow-ons. `syntax-error`
 covers many causes, so match on the middle column.
