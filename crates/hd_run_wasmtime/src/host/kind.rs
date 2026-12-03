@@ -42,15 +42,11 @@ pub(crate) enum Rt {
     PathIsWindows,
 }
 
-/// An `hd:prim` import (`rt.rs`, over `prim.rs`).
+/// An `hd:prim` import (`rt.rs`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Prim {
-    FormatF64,
-    FormatF32,
-    FormatFixed,
     Lower,
     Upper,
-    ParseF64,
     SnapshotUpdate,
 }
 
@@ -100,9 +96,7 @@ impl Kind {
                 (scalars < method.params.len()).then_some(scalars)
             }
             Self::Rt(Rt::Stderr | Rt::Stdout)
-            | Self::Prim(Prim::Lower | Prim::Upper | Prim::ParseF64 | Prim::SnapshotUpdate) => {
-                Some(0)
-            }
+            | Self::Prim(Prim::Lower | Prim::Upper | Prim::SnapshotUpdate) => Some(0),
             _ => None,
         }
     }
@@ -129,7 +123,6 @@ impl Kind {
             Self::Rt(Rt::Abort | Rt::Stderr | Rt::Stdout | Rt::Panic | Rt::Fact) => {
                 results.is_empty()
             }
-            Self::Prim(Prim::ParseF64) => matches!(results, [ValType::F64]),
             Self::Rt(Rt::ThreadWatch { finish: false }) => pair(),
             Self::Fixture { method, finish } if !finish && method.is_waiting() => pair(),
             _ => matches!(results, [value] if integer(value)),
@@ -213,12 +206,8 @@ impl Kind {
             ("hd:rt", "thread_spawn") => Kind::Rt(Rt::ThreadSpawn),
             ("hd:rt", "thread_watch.start") => Kind::Rt(Rt::ThreadWatch { finish: false }),
             ("hd:rt", "thread_watch.finish") => Kind::Rt(Rt::ThreadWatch { finish: true }),
-            ("hd:prim", "format_f64") => Kind::Prim(Prim::FormatF64),
-            ("hd:prim", "format_f32") => Kind::Prim(Prim::FormatF32),
-            ("hd:prim", "format_f64_fixed") => Kind::Prim(Prim::FormatFixed),
             ("hd:prim", "string_lower") => Kind::Prim(Prim::Lower),
             ("hd:prim", "string_upper") => Kind::Prim(Prim::Upper),
-            ("hd:prim", "parse_f64") => Kind::Prim(Prim::ParseF64),
             ("hd:prim", "snapshot_update") => Kind::Prim(Prim::SnapshotUpdate),
             _ => return None,
         })

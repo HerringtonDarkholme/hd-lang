@@ -155,7 +155,7 @@ wasmtime, never enabled by the default host.
 | structured values, never waits | `(len: i32) -> i32`: arguments in the exchange buffer, result length back | `hd:Env` `get` |
 | may wait | `name.start(len) -> (i32 status, i32 value)`, then `name.finish(h) -> i32` | `hd:FsRead` `read_text.start`, `read_text.finish` |
 | runtime | `hd:rt` `block() -> i32`, `abort(h)`, `stderr(len)`, `stdout(len)`, `panic()`, `fact(len)`, `hash_seed() -> i64` | |
-| host primitive | `hd:prim` `name`, no receiver, never waits | `format_f64` |
+| host primitive | `hd:prim` `name`, no receiver, never waits | `string_lower` |
 
 `hash_seed()` returns the 64-bit run seed. The instance asks once and
 keeps the answer in runtime globals shared by a session's inputs.
@@ -206,41 +206,15 @@ handle is a `host-contract` panic.
 
 **Host primitives.** An intrinsic key in `PRIMITIVES`, `name`, is one
 import `hd:prim` `name`. `hd_wasm` lowers
-its call as `Helper::HostPrim`: scalar arguments are import parameters
-(an `f32` or `f64` is the raw value, a `usize` an `i32`), a string
-argument is written in the exchange buffer with its byte length as the
-parameter, a string result is decoded from the buffer like a provider's,
-and a scalar result (`parse_f64`) is the import's own result. A program
-that never calls one has no such import. Six exist: `format_f64`,
-`format_f32`, `format_f64_fixed`, `string_lower`, `string_upper` and
-`parse_f64`. Both hosts write the same text from the exact significand
-and exponent: `host/float.ts` with `BigInt`, `hd_run_wasmtime/src/prim.rs`
-with its own big integers. No result depends on
-`Number.prototype.toString` or `toFixed`:
-
-- *Shortest text* is Steele and White free-format printing in Burger and
-  Dybvig's form. The interval of values that read back as the float
-  reaches halfway to each neighbor at the float's own width (`f32` or
-  `f64`), narrower below a power of two, and includes its ends exactly
-  when the significand is even. Of the shortest digit strings in it, the
-  closest is chosen, and an exact tie goes to the even last digit (as
-  JavaScript, Python and Go do; Rust takes the larger, and the spec does
-  not say). The notation rules of `types.display.notation` follow.
-- *Fixed-point text* is the exact quotient of `significand * 10^digits` by
-  a power of two, rounded half to even, with the sign bit kept.
-- *Case mapping* is Unicode Default Case Conversion with full mappings,
-  as the spec asks (`ß` gives `SS`, a final sigma by context).
-- *Parsing* reads the exact rational `digits * 10^exponent` and rounds it
-  to the nearest `f64`, a tie to the even significand, with infinity past
-  the range and `0.0` below it. It does not use `Number`, which the
-  ECMAScript text lets round after the twentieth digit.
-- The import is the smallest lowering that matches the spec ("Host. The
-  host supplies these, for now."); a generated Wasm helper would need
-  Ryu or Grisu tables and a big-number fallback.
-
-`crates/hd_driver/tests/all/float_text.rs` checks the host text of
-about 13,000 `f64`, 5,600 `f32` and 14,000 fixed-point cases against
-Rust's own `{:e}` and `{:.N}` printing.
+its call as `Helper::HostPrim`: the one string argument is written in the
+exchange buffer with its byte length as the parameter, a string result is
+decoded from the buffer like a provider's, and a scalar result
+(`snapshot_update`) is the import's own result. A program that never
+calls one has no such import. Three exist: `string_lower` and
+`string_upper`, Unicode Default Case Conversion with full mappings as the
+spec asks (`ß` gives `SS`, a final sigma by context), and
+`snapshot_update`. Float text and parsing are std code
+(`lib/std/float_text_internal.hd`), not primitives.
 
 ### 17.3 The Exchange Buffer
 

@@ -1,0 +1,816 @@
+## Float text and float reading, private to std: `Display` for `f64` and `f32`, `f64.to_fixed`, and the rounding of `f64.parse`.
+
+# Float text (spec/lang/04-type-system.md#numeric-display), fixed-point
+# text (spec/std/num.md#fixed-point-text) and the correctly rounded
+# reading of an unsigned decimal number (spec/std/num.md#float-parsing),
+# in hd with no host call.
+#
+# - Display: Ryu (Ulf Adams, PLDI 2018) with its small table, which
+#   computes each 125-bit power of 5 from 26 exact powers and 28 split
+#   ones, about 0.8 KB; an `f32` runs the same steps on its own
+#   significand and interval.
+# - `to_fixed`: the exact value over 32-bit limbs, rounded half to even.
+# - Reading: Clinger's exact fast paths, then a 64-bit approximation of
+#   the decimal times a power of 5 computed by squaring (no table), with
+#   an error bound; a value the bound leaves within reach of a halfway
+#   point is settled exactly over 32-bit limbs (Clinger's AlgorithmR
+#   comparison of the decimal against the halfway point).
+# cost: Display about 30 wide multiplications; a reading of at most 19
+# significant digits a few multiplications, or one 64-bit power and a
+# division when the exponent is past 10^22; the limb path is linear in
+# the digits (at most 800 are read) times the limbs of 5^|exponent|.
+
+use std.meta.inline
+use std.rt.{free_room, load_u32, load_u8, new_string, room, store_u32, store_u8, string_bytes, string_prefix}
+
+# Ryu's small table (ryu d2s_small_table.h, Apache-2.0 or Boost-1.0):
+# 5^(26 * i) and 2^k / 5^(26 * i) to 125 bits as (low, high) pairs, the
+# exact powers 5^0 to 5^25, and two bits a power of the rounding error
+# the composition leaves, 16 powers a word.
+let pow5_split: List[u64] = [
+    0, 1152921504606846976,
+    0, 1490116119384765625,
+    1032610780636961552, 1925929944387235853,
+    7910200175544436838, 1244603055572228341,
+    16941905809032713930, 1608611746708759036,
+    13024893955298202172, 2079081953128979843,
+    6607496772837067824, 1343575221513417750,
+    17332926989895652603, 1736530273035216783,
+    13037379183483547984, 2244412773384604712,
+    1605989338741628675, 1450417759929778918,
+    9630225068416591280, 1874621017369538693,
+    665883850346957067, 1211445438634777304,
+    14931890668723713708, 1565756531257009982,
+]
+
+let pow5_inv_split: List[u64] = [
+    1, 2305843009213693952,
+    5955668970331000884, 1784059615882449851,
+    8982663654677661702, 1380349269358112757,
+    7286864317269821294, 2135987035920910082,
+    7005857020398200553, 1652639921975621497,
+    17965325103354776697, 1278668206209430417,
+    8928596168509315048, 1978643211784836272,
+    10075671573058298858, 1530901034580419511,
+    597001226353042382, 1184477304306571148,
+    1527430471115325346, 1832889850782397517,
+    12533209867169019542, 1418129833677084982,
+    5577825024675947042, 2194449627517475473,
+    11006974540203867551, 1697873161311732311,
+    10313493231639821582, 1313665730009899186,
+    12701016819766672773, 2032799256770390445,
+]
+
+let pow5_offsets: List[u32] = [
+    0x00000000, 0x00000000, 0x00000000, 0x00000000, 0x40000000, 0x59695995, 0x55545555,
+    0x56555515, 0x41150504, 0x40555410, 0x44555145, 0x44504540, 0x45555550, 0x40004000,
+    0x96440440, 0x55565565, 0x54454045, 0x40154151, 0x55559155, 0x51405555, 0x00000105,
+]
+
+let pow5_inv_offsets: List[u32] = [
+    0x54544554, 0x04055545, 0x10041000, 0x00400414, 0x40010000, 0x41155555, 0x00000454,
+    0x00010044, 0x40000000, 0x44000041, 0x50454450, 0x55550054, 0x51655554, 0x40004000,
+    0x01000001, 0x00010500, 0x51515411, 0x05555554, 0x00000000,
+]
+
+let pow5_small: List[u64] = [
+    1, 5, 25, 125, 625, 3125, 15625, 78125, 390625, 1953125, 9765625, 48828125, 244140625,
+    1220703125, 6103515625, 30517578125, 152587890625, 762939453125, 3814697265625,
+    19073486328125, 95367431640625, 476837158203125, 2384185791015625, 11920928955078125,
+    59604644775390625, 298023223876953125,
+]
+
+@intrinsic("f64_to_bits")
+fn f64_bits(value: f64) -> u64:
+    panic("intrinsic")
+
+@intrinsic("f64_from_bits")
+fn f64_from(bits: u64) -> f64:
+    panic("intrinsic")
+
+@intrinsic("f32_to_bits")
+fn f32_bits(value: f32) -> u32:
+    panic("intrinsic")
+
+# The 128-bit product of `a` and `b` as (high, low), from four 32-bit
+# products: Wasm has no wide multiply.
+fn mul_wide(a: u64, b: u64) -> (u64, u64):
+    a0 := a & 0xffffffff
+    a1 := a >> 32
+    b0 := b & 0xffffffff
+    b1 := b >> 32
+    p00 := a0 * b0
+    p01 := a0 * b1
+    p10 := a1 * b0
+    middle := (p00 >> 32) + (p01 & 0xffffffff) + (p10 & 0xffffffff)
+    high := a1 * b1 + (p01 >> 32) + (p10 >> 32) + (middle >> 32)
+    (high, (middle << 32) | (p00 & 0xffffffff))
+
+# ceil(log2(5^e)) for e above 0, and 1 for 0; e from 0 to 3528.
+fn pow5_bits(e: i32) -> i32:
+    i32(((u32(e) * 1217359) >> 19) + 1)
+
+# Ryu's 125-bit multiplier as (low, high): 5^i, i from 0 to 325, or with
+# `inverse` 2^k / 5^i, i from 0 to 341, from the small table.
+fn pow5(i: u32, inverse: bool) -> (u64, u64):
+    base := if inverse: (i + 25) / 26 else: i / 26
+    base2 := base * 26
+    slot := usize(base * 2)
+    low := if inverse: pow5_inv_split[slot] else: pow5_split[slot]
+    high := if inverse: pow5_inv_split[slot + 1] else: pow5_split[slot + 1]
+    if base2 == i:
+        return (low, high)
+    m := pow5_small[usize(if inverse: base2 - i else: i - base2)]
+    let (b0_high, b0_low) = mul_wide(m, if inverse: low - 1 else: low)
+    let (b2_high, b2_low) = mul_wide(m, high)
+    delta := u32(if inverse: pow5_bits(i32(base2)) - pow5_bits(i32(i)) else: pow5_bits(i32(i)) - pow5_bits(i32(base2)))
+    word := if inverse: pow5_inv_offsets[usize(i / 16)] else: pow5_offsets[usize(i / 16)]
+    error := u64((word >> ((i % 16) << 1)) & 3) + (if inverse: 1u64 else: 0u64)
+    sum_low := (b0_low >> delta) | (b0_high << (64 - delta))
+    total := sum_low.wrapping_add(b2_low << (64 - delta))
+    let sum_high = (b0_high >> delta) + ((b2_high << (64 - delta)) | (b2_low >> delta))
+    if total < sum_low:
+        sum_high += 1
+    with_error := total.wrapping_add(error)
+    (with_error, sum_high + (if with_error < total: 1u64 else: 0u64))
+
+# (m * multiplier) >> j for Ryu's 125-bit multiplier, j from 65 to 127.
+fn mul_shift(m: u64, low: u64, high: u64, j: u32) -> u64:
+    b0_high := mul_wide(m, low)._0
+    let (b2_high, b2_low) = mul_wide(m, high)
+    sum_low := b2_low.wrapping_add(b0_high)
+    sum_high := b2_high + (if sum_low < b2_low: 1u64 else: 0u64)
+    shift := j - 64
+    (sum_high << (64 - shift)) | (sum_low >> shift)
+
+# Whether 5^count divides `value`, which is not 0.
+fn pow5_divides(value: u64, count: u32) -> bool:
+    let rest = value
+    let found: u32 = 0
+    while found < count:
+        # The inverse of 5 modulo 2^64 maps a multiple of 5 to at most 2^64 / 5.
+        rest = rest.wrapping_mul(14757395258967641293)
+        if rest > 3689348814741910323:
+            return false
+        found += 1
+    true
+
+# The shortest digits and decimal exponent (Ryu d2d) of the value
+# `m2 * 2^(e2 + 2)`: a float's significand `m2` and exponent, with
+# `mm_shift` 0 when the gap below is half the gap above. Any width's
+# significand of at most 53 bits gets its own width's shortest digits.
+fn shortest(m2: u64, e2: i32, mm_shift: u64) -> (u64, i32):
+    accept_bounds := (m2 & 1) == 0
+    mv := 4 * m2
+    let vr: u64 = 0
+    let vp: u64 = 0
+    let vm: u64 = 0
+    let e10: i32 = 0
+    let vm_trailing = false
+    let vr_trailing = false
+    if e2 >= 0:
+        q := ((u32(e2) * 78913) >> 18) - (if e2 > 3: 1u32 else: 0u32)
+        e10 = i32(q)
+        j := u32(-e2 + i32(q) + 124 + pow5_bits(i32(q)))
+        let (low, high) = pow5(q, true)
+        vr = mul_shift(mv, low, high, j)
+        vp = mul_shift(mv + 2, low, high, j)
+        vm = mul_shift(mv - 1 - mm_shift, low, high, j)
+        if q <= 21:
+            if mv % 5 == 0:
+                vr_trailing = pow5_divides(mv, q)
+            else if accept_bounds:
+                vm_trailing = pow5_divides(mv - 1 - mm_shift, q)
+            else if pow5_divides(mv + 2, q):
+                vp -= 1
+    else:
+        q := ((u32(-e2) * 732923) >> 20) - (if -e2 > 1: 1u32 else: 0u32)
+        e10 = i32(q) + e2
+        i := -e2 - i32(q)
+        j := u32(i32(q) - pow5_bits(i) + 125)
+        let (low, high) = pow5(u32(i), false)
+        vr = mul_shift(mv, low, high, j)
+        vp = mul_shift(mv + 2, low, high, j)
+        vm = mul_shift(mv - 1 - mm_shift, low, high, j)
+        if q <= 1:
+            vr_trailing = true
+            if accept_bounds:
+                vm_trailing = mm_shift == 1
+            else:
+                vp -= 1
+        else if q < 63:
+            vr_trailing = (mv & ((1u64 << q) - 1)) == 0
+    let removed: i32 = 0
+    let last: u64 = 0
+    # Drop digits while the interval still holds two candidates; only the
+    # rare general case (exact trailing zeros) tracks them.
+    while vp / 10 > vm / 10:
+        vm_trailing = vm_trailing && vm % 10 == 0
+        vr_trailing = vr_trailing && last == 0
+        last = vr % 10
+        vr = vr / 10
+        vp = vp / 10
+        vm = vm / 10
+        removed += 1
+    if vm_trailing:
+        while vm % 10 == 0:
+            vr_trailing = vr_trailing && last == 0
+            last = vr % 10
+            vr = vr / 10
+            vp = vp / 10
+            vm = vm / 10
+            removed += 1
+    if vr_trailing && last == 5 && vr % 2 == 0:
+        # An exact tie goes to the even digit.
+        last = 4
+    up := (vr == vm && (!accept_bounds || !vm_trailing)) || last >= 5
+    (vr + (if up: 1u64 else: 0u64), e10 + removed)
+
+# The number of decimal digits of `value`, at least 1.
+fn digit_count(value: u64) -> usize:
+    let count: usize = 1
+    let rest = value
+    while rest >= 10:
+        rest = rest / 10
+        count += 1
+    count
+
+# Writes the decimal digits of `value` to end just before `end`.
+fn put_digits(end: usize, value: u64) -> void:
+    let at = end
+    let rest = value
+    while true:
+        at -= 1
+        store_u8(at, u8(48 + rest % 10))
+        rest = rest / 10
+        if rest == 0:
+            return
+
+# Writes `count` zero digits from `at`.
+fn put_zeros(at: usize, count: usize) -> void:
+    let index: usize = 0
+    while index < count:
+        store_u8(at + index, 48)
+        index += 1
+
+# The Display text of a float: NaN, an infinity, a zero, or
+# `digits * 10^exponent` in fixed notation for a normalized exponent in
+# [-6, 21), else in lowercase scientific notation (r-types.display.notation).
+fn display(negative: bool, nan: bool, digits: u64, exponent: i32) -> string:
+    if nan:
+        return "NaN"
+    let sign: usize = if negative: 1 else: 0
+    if exponent == 999:
+        return if negative: "-inf" else: "inf"
+    if digits == 0:
+        return if negative: "-0.0" else: "0.0"
+    length := digit_count(digits)
+    point := exponent + i32(length) - 1
+    # At most a sign, 21 digits and `.0`, or `0.`, 5 zeros and 17 digits.
+    text := new_string(26)
+    start := string_bytes(text).address
+    store_u8(start, 45)
+    let at = start + sign
+    if point < -6 || point >= 21:
+        put_digits(at + 1 + length, digits)
+        store_u8(at, load_u8(at + 1))
+        if length > 1:
+            store_u8(at + 1, 46)
+            at += 1
+        at += length
+        store_u8(at, 101)
+        store_u8(at + 1, if point < 0: 45 else: 43)
+        magnitude := u64(if point < 0: -point else: point)
+        size := digit_count(magnitude) + 2
+        put_digits(at + size, magnitude)
+        at += size
+    else if point < 0:
+        # `0.`, then zeros, then the digits.
+        zeros := usize(-point) + 1
+        put_zeros(at, zeros)
+        store_u8(at + 1, 46)
+        put_digits(at + zeros + length, digits)
+        at += zeros + length
+    else:
+        whole := usize(point) + 1
+        if length > whole:
+            # The digits one place right, then the whole part back left of
+            # the point.
+            put_digits(at + 1 + length, digits)
+            let index: usize = 0
+            while index < whole:
+                store_u8(at + index, load_u8(at + index + 1))
+                index += 1
+            store_u8(at + whole, 46)
+            at += length + 1
+        else:
+            put_digits(at + length, digits)
+            put_zeros(at + length, whole - length + 2)
+            store_u8(at + whole, 46)
+            at += whole + 2
+    string_prefix(text, 0, at - start)
+
+## The Display text of an `f64` (r-types.display.float).
+pub fn f64_text(value: f64) -> string:
+    bits := f64_bits(value)
+    biased := i32((bits >> 52) & 2047)
+    fraction := bits & 4503599627370495
+    negative := bits >> 63 != 0
+    if biased == 2047:
+        return display(negative, fraction != 0, 0, 999)
+    if biased == 0 && fraction == 0:
+        return display(negative, false, 0, 0)
+    let hidden: u64 = if biased == 0: 0 else: 4503599627370496
+    let mm_shift: u64 = if fraction != 0 || biased <= 1: 1 else: 0
+    let (digits, exponent) = shortest(fraction | hidden, (if biased == 0: 1 else: biased) - 1077, mm_shift)
+    display(negative, false, digits, exponent)
+
+## The Display text of an `f32`, with its own `f32` digits (r-types.display.width).
+pub fn f32_text(value: f32) -> string:
+    bits := f32_bits(value)
+    biased := i32((bits >> 23) & 255)
+    fraction := u64(bits & 8388607)
+    negative := bits >> 31 != 0
+    if biased == 255:
+        return display(negative, fraction != 0, 0, 999)
+    if biased == 0 && fraction == 0:
+        return display(negative, false, 0, 0)
+    let hidden: u64 = if biased == 0: 0 else: 8388608
+    let mm_shift: u64 = if fraction != 0 || biased <= 1: 1 else: 0
+    let (digits, exponent) = shortest(fraction | hidden, (if biased == 0: 1 else: biased) - 152, mm_shift)
+    display(negative, false, digits, exponent)
+
+# Natural numbers of any size in a room: 32-bit limbs from `at`, least
+# significant first, `len` of them with no high zero limb, so zero has
+# none. Each function gives the new length; the caller sizes the room.
+
+@inline(.Never)
+fn big_mul_small(at: usize, len: usize, factor: u32) -> usize:
+    let carry: u64 = 0
+    let index: usize = 0
+    while index < len:
+        product := u64(load_u32(at + 4 * index)) * u64(factor) + carry
+        store_u32(at + 4 * index, u32(product))
+        carry = product >> 32
+        index += 1
+    if carry == 0:
+        return len
+    store_u32(at + 4 * len, u32(carry))
+    len + 1
+
+@inline(.Never)
+fn big_add_small(at: usize, len: usize, value: u32) -> usize:
+    let carry = u64(value)
+    let index: usize = 0
+    while carry != 0:
+        if index == len:
+            store_u32(at + 4 * len, u32(carry))
+            return len + 1
+        sum := u64(load_u32(at + 4 * index)) + carry
+        store_u32(at + 4 * index, u32(sum))
+        carry = sum >> 32
+        index += 1
+    len
+
+# Sets the number to `value`.
+fn big_set(at: usize, value: u64) -> usize:
+    store_u32(at, u32(value))
+    store_u32(at + 4, u32(value >> 32))
+    if value >> 32 != 0: 2 else if value != 0: 1 else: 0
+
+# Multiplies by 5^count, or by 10^count with `ten`: 5^13 or 10^9 a pass.
+fn big_mul_pow(at: usize, len: usize, count: u64, ten: bool) -> usize:
+    let size = len
+    let rest = count
+    let step: u64 = if ten: 9 else: 13
+    while rest >= step:
+        size = big_mul_small(at, size, if ten: 1000000000 else: 1220703125)
+        rest -= step
+    let factor: u32 = 1
+    while rest > 0:
+        factor = factor * (if ten: 10 else: 5)
+        rest -= 1
+    big_mul_small(at, size, factor)
+
+# Writes the number times 2^bits at `to`, another room.
+fn big_shl(from: usize, len: usize, bits: u64, to: usize) -> usize:
+    if len == 0:
+        return 0
+    words := usize(bits / 32)
+    rest := u32(bits % 32)
+    let index: usize = 0
+    while index < words:
+        store_u32(to + 4 * index, 0)
+        index += 1
+    let carry: u32 = 0
+    index = 0
+    while index < len:
+        limb := load_u32(from + 4 * index)
+        store_u32(to + 4 * (words + index), (limb << rest) | carry)
+        carry = if rest == 0: 0 else: limb >> (32 - rest)
+        index += 1
+    if carry == 0:
+        return words + len
+    store_u32(to + 4 * (words + len), carry)
+    words + len + 1
+
+# -1, 0 or 1 as the first number is below, equal to, or above the second.
+fn big_cmp(a: usize, a_len: usize, b: usize, b_len: usize) -> i32:
+    if a_len != b_len:
+        return if a_len < b_len: -1 else: +1
+    let index = a_len
+    while index > 0:
+        index -= 1
+        x := load_u32(a + 4 * index)
+        y := load_u32(b + 4 * index)
+        if x != y:
+            return if x < y: -1 else: +1
+    +0
+
+# Bit `index` of the number.
+fn big_bit(at: usize, len: usize, index: u64) -> bool:
+    word := usize(index / 32)
+    word < len && (load_u32(at + 4 * word) >> u32(index % 32)) & 1 != 0
+
+## The `to_fixed` text of `value` (r-std-num.to-fixed.value): the multiple of 10^-places nearest its exact value, ties to even, the sign bit kept.
+pub fn fixed_text(value: f64, places: usize) -> string:
+    bits := f64_bits(value)
+    negative := bits >> 63 != 0
+    biased := (bits >> 52) & 2047
+    fraction := bits & 4503599627370495
+    if biased == 2047:
+        return display(negative, fraction != 0, 0, 999)
+    # The value is f * 2^e; the scaled value f * 2^e * 10^places has at
+    # most 53 + 971 + 333 bits, 43 limbs, and its 9-digit groups follow.
+    space := room(96, 4)
+    groups := space + 4 * 48
+    significand := if biased == 0: fraction else: fraction | 4503599627370496
+    e := (if biased == 0: 1 else: i64(biased)) - 1075
+    let len = big_set(space, significand)
+    if e >= 0:
+        len = big_shl(space, len, u64(e), groups)
+        len = big_mul_pow(groups, len, u64(places), true)
+        len = big_shl(groups, len, 0, space)
+    else:
+        len = big_mul_pow(space, len, u64(places), true)
+        # Round half to even at bit -e: the half bit, any bit below it,
+        # and the last kept bit.
+        shift := u64(-e)
+        let below = false
+        let index: u64 = 0
+        while index + 1 < shift && !below:
+            below = big_bit(space, len, index)
+            index += 1
+        up := big_bit(space, len, shift - 1) && (below || big_bit(space, len, shift))
+        # Shift right by moving whole limbs, then the bits.
+        words := usize(shift / 32)
+        rest := u32(shift % 32)
+        let kept: usize = 0
+        while words + kept < len:
+            limb := load_u32(space + 4 * (words + kept))
+            let high: u32 = if words + kept + 1 < len: load_u32(space + 4 * (words + kept + 1)) else: 0
+            store_u32(space + 4 * kept, if rest == 0: limb else: (limb >> rest) | (high << (32 - rest)))
+            kept += 1
+        len = kept
+        while len > 0 && load_u32(space + 4 * (len - 1)) == 0:
+            len -= 1
+        if up:
+            len = big_add_small(space, len, 1)
+    # Divide by 10^9 until zero, keeping each remainder.
+    let count: usize = 0
+    while len > 0:
+        let remainder: u64 = 0
+        let index = len
+        while index > 0:
+            index -= 1
+            part := (remainder << 32) | u64(load_u32(space + 4 * index))
+            store_u32(space + 4 * index, u32(part / 1000000000))
+            remainder = part % 1000000000
+        if load_u32(space + 4 * (len - 1)) == 0:
+            len -= 1
+        store_u32(groups + 4 * count, u32(remainder))
+        count += 1
+    length := if count == 0: 1 else: digit_count(u64(load_u32(groups + 4 * (count - 1)))) + 9 * (count - 1)
+    width := if length > places: length else: places + 1
+    let sign: usize = if negative: 1 else: 0
+    let point: usize = if places > 0: 1 else: 0
+    text := new_string(sign + width + point)
+    start := string_bytes(text).address
+    store_u8(start, 45)
+    # The digits right-aligned in `width` places from `digits`, zeros on
+    # the left, then the fraction moved one place right for the point.
+    digits := start + sign
+    put_zeros(digits, width)
+    let end = digits + width
+    let index: usize = 0
+    while index < count:
+        put_digits(end, u64(load_u32(groups + 4 * index)))
+        end -= 9
+        index += 1
+    free_room(space)
+    if places > 0:
+        let at = width
+        while at > width - places:
+            store_u8(digits + at, load_u8(digits + at - 1))
+            at -= 1
+        store_u8(digits + width - places, 46)
+    text
+
+# 10^count for count from 0 to 19.
+@inline(.Never)
+fn pow10(count: i64) -> u64:
+    let power: u64 = 1
+    let rest = count
+    while rest > 0:
+        power = power * 10
+        rest -= 1
+    power
+
+# The (high, low) 128-bit value divided by `divisor`, whose top bit is
+# set, with `high` below it (Hacker's Delight divlu, two 32-bit digits).
+fn div_wide(high: u64, low: u64, divisor: u64) -> u64:
+    d1 := divisor >> 32
+    d0 := divisor & 0xffffffff
+    let quotient: u64 = 0
+    let top = high
+    let step = 0
+    while step < 2:
+        next := if step == 0: low >> 32 else: low & 0xffffffff
+        let digit = top / d1
+        let rem = top - digit * d1
+        while digit > 0xffffffff || digit * d0 > ((rem << 32) | next):
+            digit -= 1
+            rem += d1
+            if rem > 0xffffffff:
+                break
+        top = ((top << 32) | next).wrapping_sub(digit.wrapping_mul(divisor))
+        quotient = (quotient << 32) | digit
+        step += 1
+    quotient
+
+# The product of two normalized 64-bit significands with their exponents
+# and error bounds (in units of 2^-63 of the value), truncated to a
+# normalized significand.
+fn fp_mul(a: u64, a_exp: i64, a_err: u64, b: u64, b_exp: i64, b_err: u64) -> (u64, i64, u64):
+    let (high, low) = mul_wide(a, b)
+    let err = a_err + b_err + (if a_err != 0 && b_err != 0: 1u64 else: 0u64) + (if low != 0: 1u64 else: 0u64)
+    if high >> 63 == 0:
+        return ((high << 1) | (low >> 63), a_exp + b_exp + 63, err)
+    (high, a_exp + b_exp + 64, err)
+
+# 5^count as a normalized 64-bit significand, its exponent, and an error
+# bound in units of 2^-63 of the value: (5^27)^(count / 27) by squaring,
+# times the exact 5^(count % 27). No table.
+fn pow5_approx(count: u64) -> (u64, i64, u64):
+    let small: u64 = 1
+    let rest = count % 27
+    while rest > 0:
+        small = small * 5
+        rest -= 1
+    let m = small << small.leading_zeros()
+    let m_exp = -i64(small.leading_zeros())
+    let m_err: u64 = 0
+    # 5^27 = 7450580596923828125, normalized.
+    let b: u64 = 14901161193847656250
+    let b_exp: i64 = -1
+    let b_err: u64 = 0
+    let times = count / 27
+    while times > 0:
+        if times & 1 != 0:
+            (m, m_exp, m_err) = fp_mul(m, m_exp, m_err, b, b_exp, b_err)
+        times = times >> 1
+        if times > 0:
+            (b, b_exp, b_err) = fp_mul(b, b_exp, b_err, b, b_exp, b_err)
+    (m, m_exp, m_err)
+
+# The digits of an unsigned decimal number: the first 19 significant
+# digits as an integer, how many significant digits there are, the power
+# of ten that scales the 19, whether a later digit is not 0, and the
+# exponent, capped far past any finite result.
+fn scan(text: string) -> (u64, i64, i64, bool, i64):
+    size := text.len()
+    bytes := string_bytes(text).address
+    let index: usize = 0
+    let w: u64 = 0
+    let count: i64 = 0
+    let scale: i64 = 0
+    let dropped = false
+    let fraction = false
+    while index < size:
+        byte := load_u8(bytes + index)
+        if byte == 46:
+            fraction = true
+        else if byte <= 57:
+            digit := u64(byte - 48)
+            if count < 19:
+                if count > 0 || digit != 0:
+                    w = w * 10 + digit
+                    count += 1
+                if fraction:
+                    scale -= 1
+            else:
+                count += 1
+                dropped = dropped || digit != 0
+                if !fraction:
+                    scale += 1
+        else:
+            break
+        index += 1
+    let exponent: i64 = 0
+    if index < size:
+        sign := load_u8(bytes + index + 1)
+        index += if sign == 45 || sign == 43: 2 else: 1
+        while index < size:
+            if exponent < 1000000000000000:
+                exponent = exponent * 10 + i64(load_u8(bytes + index) - 48)
+            index += 1
+        if sign == 45:
+            exponent = -exponent
+    (w, count, scale, dropped, exponent)
+
+## The `f64` nearest the unsigned decimal number `text` (r-std-num.parse-f64.decimal), a tie to the even significand: positive infinity past the range and `0.0` below it. `text` is in the grammar.
+pub fn parse_decimal(text: string) -> f64:
+    let (w, count, scale, dropped, exponent) = scan(text)
+    if w == 0:
+        return 0.0
+    exp10 := scale + exponent
+    digits := if count < 19: count else: 19
+    if digits - 1 + exp10 >= 309:
+        return f64_from(9218868437227405312)
+    if digits + exp10 <= -324:
+        return 0.0
+    if !dropped && exp10 >= -19 && exp10 <= 19:
+        # Clinger's fast paths: exact operands, one rounding.
+        power := pow10(if exp10 < 0: -exp10 else: exp10)
+        if exp10 >= 0 && w <= 18446744073709551615 / power:
+            return f64(w * power)
+        if w <= 9007199254740992:
+            return if exp10 < 0: f64(w) / f64(power) else: f64(w) * f64(power)
+    let (bits, sure) = approximate(w, exp10, dropped)
+    if sure:
+        return f64_from(bits)
+    exact_decimal(text, bits, exponent)
+
+# The `f64` bits nearest `w * 10^exp10` from a 64-bit approximation, and
+# whether its error bound keeps the value off every halfway point.
+fn approximate(w: u64, exp10: i64, dropped: bool) -> (u64, bool):
+    shift := w.leading_zeros()
+    a := w << shift
+    let (power, power_exp, power_err) = pow5_approx(u64(if exp10 < 0: -exp10 else: exp10))
+    # The value is x * 2^x_exp, x normalized.
+    let x: u64 = 0
+    let x_exp = exp10 - i64(shift)
+    if exp10 >= 0:
+        let (high, low) = mul_wide(a, power)
+        x = high
+        x_exp += power_exp + 64
+        if high >> 63 == 0:
+            x = (high << 1) | (low >> 63)
+            x_exp -= 1
+    else if a >= power:
+        x = div_wide(a >> 1, a << 63, power)
+        x_exp -= 63 + power_exp
+    else:
+        x = div_wide(a, 0, power)
+        x_exp -= 64 + power_exp
+    # In units of the last bit of `x`: twice the relative bound, with the
+    # last truncation, and the dropped digits' 2^-59.
+    margin := 2 * (power_err + 2) + (if dropped: 32u64 else: 0u64)
+    top := 63 + x_exp
+    if top > 1023:
+        return (9218868437227405312, true)
+    let drop: i64 = if top < -1022: -1011 - top else: 11
+    if drop >= 64:
+        return (0, false)
+    cut := u32(drop)
+    let m = x >> cut
+    low := x & ((1u64 << cut) - 1)
+    half := 1u64 << (cut - 1)
+    sure := low > half + margin || low + margin < half
+    if low > half:
+        m += 1
+    if top < -1022:
+        # A subnormal; 2^52 is the least normal value, which the same bits name.
+        return (m, sure)
+    # A carry into 2^53 moves to the next exponent through the field.
+    ((u64(top + 1022) << 52) + m, sure)
+
+# The `f64` nearest the decimal `text`, from the bits `guess` an ulp or
+# two from it: each step compares the exact decimal with the halfway
+# point above or below the candidate over 32-bit limbs (AlgorithmR).
+fn exact_decimal(text: string, guess: u64, exponent: i64) -> f64:
+    # Three rooms of 256 limbs: the digits times any positive power of 5,
+    # the halfway point times any other power of 5, and a shifted copy.
+    # The largest is 5^1125 and 2^2095 or so beyond a 54-bit odd number.
+    space := room(768, 4)
+    halfway := space + 1024
+    shifted := space + 2048
+    # All significant digits up to 800, then a 1 for any nonzero rest: a
+    # halfway point has at most 767, so the 1 keeps the comparison.
+    let len: usize = 0
+    let dexp = exponent
+    let count = 0
+    let group: u32 = 0
+    let factor: u32 = 1
+    let fraction = false
+    let sticky = false
+    let index: usize = 0
+    size := text.len()
+    bytes := string_bytes(text).address
+    while index < size:
+        byte := load_u8(bytes + index)
+        if byte > 57:
+            break
+        index += 1
+        if byte == 46:
+            fraction = true
+            continue
+        digit := u32(byte - 48)
+        if count < 800:
+            if count > 0 || digit != 0:
+                group = group * 10 + digit
+                factor = factor * 10
+                count += 1
+                if factor == 1000000000:
+                    len = big_add_small(space, big_mul_small(space, len, factor), group)
+                    group = 0
+                    factor = 1
+            if fraction:
+                dexp -= 1
+        else:
+            sticky = sticky || digit != 0
+            if !fraction:
+                dexp += 1
+    if sticky:
+        group = group * 10 + 1
+        factor = factor * 10
+        dexp -= 1
+    len = big_add_small(space, big_mul_small(space, len, factor), group)
+    if dexp > 0:
+        len = big_mul_pow(space, len, u64(dexp), false)
+    let start = guess
+    if start >= 9218868437227405312:
+        start = 9218868437227405311
+    let m = start & 4503599627370495
+    let k: i64 = -1074
+    if start >> 52 != 0:
+        m = m | 4503599627370496
+        k = i64(start >> 52) - 1075
+    while true:
+        # The sign of digits * 10^dexp minus the halfway point above.
+        let side = compare(space, len, dexp, 2 * m + 1, k - 1, halfway, shifted)
+        if side < 0 && m > 0:
+            # Below 2^52 the gap halves, so the halfway point is nearer.
+            narrow := m == 4503599627370496 && k > -1074
+            odd := if narrow: 4 * m - 1 else: 2 * m - 1
+            below := compare(space, len, dexp, odd, k - (if narrow: 2 else: 1), halfway, shifted)
+            if below < 0 || (below == 0 && m & 1 != 0):
+                m -= 1
+                if narrow:
+                    m = 9007199254740991
+                    k -= 1
+                if below < 0:
+                    continue
+            break
+        if side > 0 || (side == 0 && m & 1 != 0):
+            m += 1
+            if m == 9007199254740992:
+                m = 4503599627370496
+                k += 1
+            if k > 971:
+                break
+            if side > 0:
+                continue
+        break
+    free_room(space)
+    if k > 971:
+        return f64_from(9218868437227405312)
+    if m < 4503599627370496:
+        return f64_from(m)
+    f64_from((u64(k + 1075) << 52) | (m - 4503599627370496))
+
+# The sign of `digits * 5^dexp * 2^dexp - odd * 2^two` with the digits
+# (already times 5^dexp when dexp is positive) at `at`.
+fn compare(at: usize, len: usize, dexp: i64, odd: u64, two: i64, halfway: usize, shifted: usize) -> i32:
+    let size = big_set(halfway, odd)
+    if dexp < 0:
+        size = big_mul_pow(halfway, size, u64(-dexp), false)
+    if dexp >= two:
+        moved := big_shl(at, len, u64(dexp - two), shifted)
+        return big_cmp(shifted, moved, halfway, size)
+    moved := big_shl(halfway, size, u64(two - dexp), shifted)
+    big_cmp(at, len, shifted, moved)
+
+tests:
+    use std.testing.{assert_equal, it_prop}
+
+    # r-std-num.parse.float64-round-trip, below the sign: every finite
+    # value's Display text reads back as the same bits.
+    it_prop("an f64 reads back from its Display text", cases=1000, prop=fn!(bits: u64):
+        value := f64_from(bits)
+        if value - value == 0.0:
+            text := f64_text(value)
+            negative := bits >> 63 != 0
+            magnitude := parse_decimal(if negative: text.slice(1, text.len()) else: text)
+            assert_equal(f64_bits(if negative: -magnitude else: magnitude), bits)
+    )

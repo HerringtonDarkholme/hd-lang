@@ -13,6 +13,7 @@ use std.meta.{Structure, UnionType, Walker, Variant, Field}
 use std.rt.{string_from_bytes, string_prefix, char_scalar, TextSink, bytes_index_set, bytes_at}
 use std.rt.{Ptr, new_string, string_bytes}
 use std.text.StringBuilder
+use std.float_text_internal.{f32_text, f64_text}
 
 # A value's text in string interpolation
 # (spec/lang/05-expressions.md#string-interpolation).
@@ -568,9 +569,8 @@ fn scalar_text(point: i32) -> string:
         encoded.push(u8(128 + point % 64))
     string_from_bytes(encoded)
 
-# Primitives (spec/std/README.md#standard-library-primitives): the host
-# writes a float's text. `@intrinsic` is prototype-internal and accepted
-# only in lib/std.
+# Primitives (spec/std/README.md#standard-library-primitives).
+# `@intrinsic` is prototype-internal and accepted only in lib/std.
 
 # An integer's decimal digits, with `-` when negative: the runtime writes
 # them into one buffer.
@@ -581,14 +581,6 @@ fn format_int[N < Integer](value: N) -> string:
 
 @intrinsic("format_int")
 fn format_int_into[N < Integer](value: N, destination: Ptr[u8]) -> (usize, usize):
-    panic("intrinsic")
-
-@intrinsic("format_f64")
-fn f64_text(value: f64) -> string:
-    panic("intrinsic")
-
-@intrinsic("format_f32")
-fn f32_text(value: f32) -> string:
     panic("intrinsic")
 
 # The standard `Debug` implementations (spec/lang/09-traits.md#r-trait.debug.std-impls).

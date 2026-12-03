@@ -158,9 +158,6 @@ impl Ret {
     pub(crate) fn int(value: i64) -> Self {
         Self::scalar(Value::Int(value))
     }
-    pub(crate) fn float(value: f64) -> Self {
-        Self::scalar(Value::F64(value))
-    }
     pub(crate) fn pair(status: i32, value: i32) -> Self {
         Self::scalar(Value::Pair(status, value))
     }
@@ -209,14 +206,6 @@ pub(crate) fn count_arg(params: &[Val], i: usize) -> wasmtime::Result<usize> {
         Some(Val::I32(v)) => usize::try_from(v.cast_unsigned())
             .map_err(|_| Stop::Contract(format!("argument {i} does not fit a usize")).into()),
         _ => Err(Stop::Contract(format!("argument {i} is not a usize")).into()),
-    }
-}
-
-pub(crate) fn float_arg(params: &[Val], i: usize) -> wasmtime::Result<f64> {
-    match params.get(i) {
-        Some(Val::F64(bits)) => Ok(f64::from_bits(*bits)),
-        Some(Val::F32(bits)) => Ok(f64::from(f32::from_bits(*bits))),
-        _ => Err(Stop::Contract(format!("argument {i} is not a float")).into()),
     }
 }
 

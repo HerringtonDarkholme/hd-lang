@@ -76,8 +76,8 @@ fn every_row_kind() -> Recorder {
     put_float_arg(&mut half, 2.5f64.to_bits());
     r.call(
         1,
-        "hd:prim",
-        "format_f64",
+        "hd:Probe",
+        "scale",
         &half,
         Value::F64(0.5f64.to_bits()),
         Some(b"0.5"),
@@ -158,8 +158,8 @@ fn recorded_rows_decode_in_order() {
                 module
             },
             call(
-                "hd:prim",
-                "format_f64",
+                "hd:Probe",
+                "scale",
                 Request::Args(2.5f64.to_bits().to_le_bytes().to_vec()),
                 Value::F64(0.5f64.to_bits()),
                 Some(b"0.5".to_vec())

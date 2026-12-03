@@ -191,8 +191,8 @@ pub mod opt {
 }
 pub mod rt {
     pub use crate::rt::{
-        Counted, Elem, Helper, HostCounts, LIST_ELEMS, LIST_LEN, PrimArg, RefLayout, RefRead,
-        ShimSyms, arity, helper,
+        Counted, Elem, Helper, HostCounts, LIST_ELEMS, LIST_LEN, RefLayout, RefRead, ShimSyms,
+        arity, helper,
     };
     pub mod row {
         pub use crate::rt::row::{RowAdapter, RowEntry, build};

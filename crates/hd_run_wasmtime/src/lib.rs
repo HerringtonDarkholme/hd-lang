@@ -50,7 +50,6 @@ pub mod native;
 mod net;
 #[allow(unsafe_code)]
 mod precompiled;
-pub mod prim;
 mod process;
 mod profiles;
 mod run;

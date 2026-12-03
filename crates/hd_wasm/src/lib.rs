@@ -78,8 +78,7 @@ pub enum IntrinsicBoundary {
 #[must_use]
 pub fn intrinsic_boundary(key: &str) -> Option<IntrinsicBoundary> {
     match key {
-        "format_f64" | "format_f32" | "format_f64_fixed" | "string_lower" | "string_upper"
-        | "parse_f64" | "snapshot_update" => Some(IntrinsicBoundary::Host),
+        "string_lower" | "string_upper" | "snapshot_update" => Some(IntrinsicBoundary::Host),
         "mem_grow" => Some(IntrinsicBoundary::Vm),
         _ => None,
     }

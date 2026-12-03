@@ -115,8 +115,8 @@ function everyRowKind(): Recorder {
   const half = callArgs([2.5], ["f64"], null);
   const bits = new DataView(new Float64Array([0.5]).buffer).getBigUint64(0, true);
   recorder.call({
-    module: "hd:prim",
-    name: "format_f64",
+    module: "hd:Probe",
+    name: "scale",
     request: half,
     value: { tag: 2, v: bits },
     result: text("0.5"),
@@ -130,8 +130,8 @@ test("archived chunks join without losing method identities or recorded results"
   const second = new Recorder(1 << 20, seven());
   second.input(3, "later()", text("later module"));
   second.call({
-    module: "hd:prim",
-    name: "format_f64",
+    module: "hd:Probe",
+    name: "scale",
     request: new Uint8Array(),
     value: int(17),
     result: text("retained reply"),

@@ -12,7 +12,7 @@ use wasm_encoder::BlockType;
 
 use super::{CountPart, Em};
 use crate::module::{EMPTY, HEAP, Val, mem};
-use crate::rt::{Helper, PrimArg};
+use crate::rt::Helper;
 
 impl Em<'_, '_, '_> {
     /// Whether `t` is `string`, through newtypes and `mut`.
@@ -434,24 +434,12 @@ impl Em<'_, '_, '_> {
     }
 
     /// A host primitive (spec/std/README.md, "Standard library
-    /// primitives"): the `hd:prim` import `name`. A scalar argument goes in
-    /// as itself and a string in the exchange buffer, its length the
+    /// primitives"): the `hd:prim` import `name`. std declares each one
+    /// (`string_lower`, `string_upper`, `snapshot_update`) with one string
+    /// argument, which goes in the exchange buffer, its length the
     /// parameter; a string result comes back in the exchange buffer and is
     /// copied into a new buffer, and a scalar result is the import's own.
-    /// std declares each one (`format_f64`, `format_f32`,
-    /// `format_f64_fixed`, `string_lower`, `string_upper`, `parse_f64`,
-    /// `snapshot_update`) with scalar arguments and at most one string,
-    /// which the one exchange buffer holds, and a scalar or string result.
     pub(super) fn host_prim(&mut self, i: u32, name: &str, args: &[u32]) -> StageResult<()> {
-        let mut kinds = Vec::new();
-        for a in args {
-            let t = self.ty_of(*a);
-            kinds.push(if self.is_string(t) {
-                PrimArg::Str
-            } else {
-                PrimArg::Scalar(self.vals(t)?[0])
-            });
-        }
         let t = self.ty(i);
         let result = if self.is_string(t) {
             None
@@ -463,7 +451,6 @@ impl Em<'_, '_, '_> {
         }
         self.f.helper(Helper::HostPrim {
             name: name.to_owned(),
-            args: kinds,
             result,
         });
         self.store(i)

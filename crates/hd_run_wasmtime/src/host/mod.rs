@@ -18,8 +18,8 @@
 //!   reads the category and message of; `fact(len)` marks that a facts
 //!   body starts, its label in the buffer, or ends (`-1`), and every
 //!   panic report while one runs, the stub's or the host's own, is
-//!   `fact-evaluation-failed` naming it. `hd:prim`: the float text, parsing
-//!   and case mapping of `prim.rs`.
+//!   `fact-evaluation-failed` naming it. `hd:prim`: case mapping and the
+//!   snapshot update hook.
 //! - `reply.rs` reads arguments from and writes results to the exchange
 //!   buffer; `offload.rs` is the `.start` and `.finish` every provider
 //!   that waits on the `hd-io` runtime shares.

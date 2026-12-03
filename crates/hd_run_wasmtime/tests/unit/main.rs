@@ -16,7 +16,6 @@ pub(crate) mod http;
 pub(crate) mod limits;
 pub(crate) mod native;
 pub(crate) mod net;
-pub(crate) mod prim;
 pub(crate) mod process;
 #[path = "../support/process_wire.rs"]
 pub(crate) mod process_wire;

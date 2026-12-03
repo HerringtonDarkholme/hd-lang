@@ -2252,6 +2252,10 @@ const STD_RT_TESTS: &[(&str, &str)] = &[
     ("regex.hd", include_str!("../../../lib/std/regex.hd")),
     ("remote.hd", include_str!("../../../lib/std/remote.hd")),
     ("hash.hd", include_str!("../../../lib/std/hash.hd")),
+    (
+        "float_text_internal.hd",
+        include_str!("../../../lib/std/float_text_internal.hd"),
+    ),
     ("testing.hd", include_str!("../../../lib/std/testing.hd")),
     (
         "testing/engine.hd",
@@ -2412,6 +2416,8 @@ fn std_runtime_modules_pass_their_hd_tests_on_the_linear_backend() {
                 "lang/10-modules.md#r-module.remote.codec"
             } else if *path == "hash.hd" {
                 "std/hash.md#r-std-hash.adler32.value"
+            } else if *path == "float_text_internal.hd" {
+                "std/num.md#r-std-num.parse.float64-round-trip"
             } else if *path == "testing.hd" {
                 "std/testing.md#r-std-testing.choices.node-key"
             } else if *path == "testing/engine.hd" {

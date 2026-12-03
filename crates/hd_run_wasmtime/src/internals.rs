@@ -7,7 +7,7 @@
 //!
 //! One module per source module the tests reach, at the same path. A
 //! private module's items the tests call are `pub` there and re-exported
-//! here. An item of a public module (`native`, `prim`) or of a type the
+//! here. An item of a public module (`native`) or of a type the
 //! crate root exports stays `pub(crate)` and is reached through a wrapper
 //! here, so the crate's public API is the same with or without the
 //! feature, except for this module. The extension traits keep the
@@ -423,92 +423,6 @@ pub mod net {
     }
 }
 
-/// The float printing's exact-integer parts, which `prim` keeps
-/// `pub(crate)`: the tests hold the native printing to a reference built
-/// from them.
-pub mod prim {
-    use std::cmp::Ordering;
-
-    use crate::prim as p;
-    pub use crate::prim::*;
-
-    /// A non-negative integer of any size.
-    #[derive(Clone, Debug, PartialEq, Eq)]
-    pub struct Big(p::Big);
-
-    impl Big {
-        #[must_use]
-        pub fn from_u64(v: u64) -> Self {
-            Self(p::Big::from_u64(v))
-        }
-        pub fn mul_small(&mut self, m: u32) {
-            self.0.mul_small(m);
-        }
-        pub fn mul_pow10(&mut self, k: u32) {
-            self.0.mul_pow10(k);
-        }
-        #[must_use]
-        pub fn shl(&self, bits: u32) -> Self {
-            Self(self.0.shl(bits))
-        }
-        #[must_use]
-        pub fn shr(&self, bits: u32) -> Self {
-            Self(self.0.shr(bits))
-        }
-        #[must_use]
-        pub fn low_bits(&self, bits: u32) -> Self {
-            Self(self.0.low_bits(bits))
-        }
-        #[must_use]
-        pub fn add(&self, other: &Self) -> Self {
-            Self(self.0.add(&other.0))
-        }
-        /// `self - other`, with `self >= other`.
-        pub fn sub_assign(&mut self, other: &Self) {
-            self.0.sub_assign(&other.0);
-        }
-        #[must_use]
-        #[expect(
-            clippy::should_implement_trait,
-            reason = "the engine's own method name, by reference"
-        )]
-        pub fn cmp(&self, other: &Self) -> Ordering {
-            self.0.cmp(&other.0)
-        }
-        #[must_use]
-        pub fn to_decimal(&self) -> String {
-            self.0.to_decimal()
-        }
-    }
-
-    /// A finite float's parts: the value is `f * 2^e`.
-    #[derive(Clone, Copy, Debug)]
-    pub struct Parts {
-        pub negative: bool,
-        pub f: u64,
-        pub e: i32,
-    }
-
-    /// The parts of the float whose bits are `raw`.
-    #[must_use]
-    pub fn split(raw: u64, mantissa: u32, exp_bits: u32, bias: i32) -> Parts {
-        let p::Parts { negative, f, e } = p::split(raw, mantissa, exp_bits, bias);
-        Parts { negative, f, e }
-    }
-
-    /// The text of a NaN or an infinity.
-    #[must_use]
-    pub fn special(value: f64) -> Option<String> {
-        p::special(value)
-    }
-
-    /// The Display text of the digits `ds` whose first digit has the
-    /// decimal exponent `k - 1`.
-    #[must_use]
-    pub fn layout(sign: &str, ds: &str, k: i32) -> String {
-        p::layout(sign, ds, k)
-    }
-}
 pub mod process {
     pub use crate::process::environment::Environment;
     pub mod native {

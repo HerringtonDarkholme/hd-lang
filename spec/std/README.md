@@ -125,44 +125,9 @@ program calls them.
 
 | Primitive | Signature | Why it is a primitive |
 | --- | --- | --- |
-| `format_f64`, `format_f32` | `(value: f64) -> string`, `(value: f32) -> string` | the shortest round-trip decimal text of a float ([Numeric Display](../lang/04-type-system.md#numeric-display)) |
 | `string_lower`, `string_upper` | `(text: string) -> string` | Unicode case mapping, which needs the Unicode tables |
-| `parse_f64` | `(text: string) -> f64` | the correctly rounded `f64` of an unsigned decimal number text, which needs arbitrary-precision arithmetic |
-| `format_f64_fixed` | `(value: f64, digits: usize) -> string` | the correctly rounded fixed-point text of a float, which needs arbitrary-precision arithmetic |
 | `map_hash_seed` in `std.rt` | `() -> u64` | a fresh map seed mixed from the run seed and a per-run counter ([`std-hash.map.seed-new`](hash.md#r-std-hash.map.seed-new)) |
 | `snapshot_update` | `(text: string) -> bool` | the update run's side of [`snapshot`](testing.md#r-std-testing.snapshot.update): in an update run of an `it` test case it records `text` and the call's place and returns true, else it returns false; only `std.testing` calls it |
-
-A host primitive takes and returns each `f32` and `f64` as a raw IEEE
-754 value, as a host capability call does by
-[`module.profile.host-float.raw`](../lang/10-modules.md#r-module.profile.host-float.raw).
-So a NaN, both infinities, and `-0.0` reach a hook unchanged.
-
-`format_f64` and `format_f32` write the whole `Display` text of a float,
-by [Numeric Display](../lang/04-type-system.md#numeric-display). The hook,
-not `lib/std`, writes the text of
-[`types.display.special`](../lang/04-type-system.md#r-types.display.special):
-`NaN`, `inf`, `-inf`, and the `-` of `-0.0`.
-
-`parse_f64` takes only an unsigned
-[decimal number](num.md#r-std-num.parse-f64.decimal), with no sign and no
-special word. `lib/std` checks the grammar and reads the sign before the
-call ([`std-num.parse-f64.hook`](num.md#r-std-num.parse-f64.hook)). The
-hook returns the `f64` nearest the text's decimal value, rounding a tie to
-the one with an even significand, as IEEE 754 rounds to nearest. So a
-value past the finite `f64` range is positive infinity, and a value too
-small for the smallest subnormal is `0.0`.
-
-`parse_f64` has no error or refusal signal. A call with text outside the
-grammar is a bug in `lib/std`, not a case the host handles.
-
-`format_f64_fixed` writes the text that
-[`to_fixed`](num.md#fixed-point-text) returns, with every rule of that
-section but the check of `digits`. Its caller passes a `digits` from 0 to
-100. For a finite value, it writes the multiple of 10 to the power
-`-digits` nearest the value's exact binary value, and a tie goes to the
-multiple whose last digit is even. A NaN gives `NaN`, and the infinities
-give `inf` and `-inf`. The hook, not `lib/std`, writes that text, and the
-`-` of a negative value or of `-0.0`.
 
 **Test-runner hooks.** `std.testing` reaches the test runner through the
 host capabilities `TestRunner` and `TestExecution`
@@ -238,7 +203,7 @@ file of its own.
 | [`random.md`](random.md) | `std.random` | `std-random` | the host trait `Random`, the provider `SeededRandom`, and the seeded generator `Rng` with `rng` |
 | [`option.md`](option.md) | `std.option` | `std-option` | the methods `and_then`, `unwrap_or`, `ok_or`, `is_some`, `is_none`, and `expect` of `T?` |
 | [`result.md`](result.md) | `std.result` | `std-result` | the methods `and_then`, `map_err`, `unwrap_or`, `map`, `ok`, `err`, `is_ok`, `is_err`, and `expect` of `Result[T, E]` |
-| [`num.md`](num.md) | `std.num` | `std-num` | checked, wrapping, and saturating integer methods, `abs_diff`, and the bit counts on every integer type; `is_nan` and `is_finite`; integer parsing with `ParseNumberError`; `parse_f64`; `to_fixed` |
+| [`num.md`](num.md) | `std.num` | `std-num` | checked, wrapping, and saturating integer methods, `abs_diff`, and the bit counts on every integer type; `is_nan` and `is_finite`; integer parsing with `ParseNumberError`; float parsing; `to_fixed` |
 | [`error.md`](error.md) | `std.error` | `std-error` | the cause chain `chain`, what `root_cause` and `find` return, the boundary-safe `ErrorReport`, `report_of`, and `Result.context` with private error wrappers |
 | [`encoding.md`](encoding.md) | `std.encoding`, `std.encoding.hex`, `std.encoding.base64` | `std-encoding` | hex and base64 text for bytes: `hex_encode`, `hex_decode`, the enum `Base64` with `encode` and `decode`, and `DecodeError` |
 | [`crypto-rand.md`](crypto-rand.md) | `std.crypto.rand` | `std-crypto-rand` | Secure bytes from the default random provider |

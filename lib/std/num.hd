@@ -5,6 +5,7 @@
 # behaviors explicit. They are declared for every integer width.
 use std.ops.{Add, BitAnd, BitOr, BitXor, Div, Mul, Neg, Not, Rem, Shl, Shr, Sub}
 use std.meta.inline
+use std.float_text_internal.fixed_text
 use std.cmp.Ordering
 use std.rt.{string_from_bytes, panic_with, bytes_at}
 use std.rt.{address_of, load_u64, store_u64, string_bytes}
@@ -633,14 +634,14 @@ impl f64:
         self.abs() == f64_from(0x7ff0000000000000)
 
     # Fixed-point text with `digits` fractional digits, correctly rounded
-    # with ties to even (spec/std/num.md#fixed-point-text). The host hook
-    # does the rounding, which needs big-number arithmetic.
+    # with ties to even (spec/std/num.md#fixed-point-text), over big
+    # numbers (std.float_text_internal).
     ## The value in fixed-point text with `digits` digits after the point.
     ## See [std-num.to-fixed.decl](../../spec/std/num.md#r-std-num.to-fixed.decl).
     pub fn to_fixed(self, digits: usize) -> string:
         if digits > 100:
             panic("to_fixed: digits must be from 0 to 100")
-        host_format_f64_fixed(self, digits)
+        fixed_text(self, digits)
 
 impl f64:
     ## The absolute value; `-0.0` gives `0.0` and NaN stays NaN.
@@ -804,13 +805,6 @@ fn f32_bits(value: f32) -> u32:
 
 @intrinsic("f32_from_bits")
 fn f32_from(bits: u32) -> f32:
-    panic("intrinsic")
-
-# The fixed-point text of `value` with `digits` fractional digits, from 0
-# to 100: correctly rounded, ties to even. The hook writes `NaN`, `inf`,
-# `-inf`, and the sign of `-0.0` (spec/std/README.md#standard-library-primitives).
-@intrinsic("format_f64_fixed")
-fn host_format_f64_fixed(value: f64, digits: usize) -> string:
     panic("intrinsic")
 
 # The compiler supplies each integer type's bounds as constants.

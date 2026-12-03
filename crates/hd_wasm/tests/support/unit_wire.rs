@@ -4,9 +4,9 @@ use super::{
     BTreeMap, BTreeSet, BlockType, CallRes, CountAction, CountOrigin, Counted, Disc, Discr, Edit,
     Elem, Emitted, Enc, Flat, FrameSpill, Global, GlobalId, Hash128, Helper, HostArg, HostCounts,
     HostRes, Ieee32, Ieee64, Import, In, Ins, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject,
-    LTy, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion, PrimArg, Reader, Reason,
-    RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId, Symbols,
-    TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
+    LTy, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion, Reader, Reason, RefLayout,
+    RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId, Symbols, TestGraph, Ty,
+    TypeIdParts, Unit, ValType, Wire, decode, encode,
 };
 use crate::op::Op;
 use std::fmt::Debug;
@@ -482,11 +482,6 @@ impl Sample for Counted {
         Counted::None
     }
 }
-impl Sample for PrimArg {
-    fn sample(_seed: u32) -> Self {
-        PrimArg::Str
-    }
-}
 impl Sample for crate::map::KeyOps {
     fn sample(_seed: u32) -> Self {
         crate::map::KeyOps::I32(s(11))
@@ -924,8 +919,7 @@ pub fn round_trip_records() {
     check(&Helper::BytesMismatch);
     check(&Helper::HostPrim {
         name: s(11),
-        args: s(12),
-        result: s(13),
+        result: s(12),
     });
     check(&Helper::ForbidCheck);
     check(&Helper::HostCold {
@@ -1101,8 +1095,6 @@ pub fn round_trip_records() {
         known: s(12),
     });
     check(&Counted::Shims(s(11)));
-    check(&PrimArg::Str);
-    check(&PrimArg::Scalar(s(11)));
     check(&crate::map::KeyOps::I32(s(11)));
     check(&crate::map::KeyOps::I64(s(11)));
     check(&crate::map::KeyOps::Str(s(11), s(12)));
