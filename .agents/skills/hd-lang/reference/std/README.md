@@ -44,6 +44,7 @@ For a body or an edge case, read the std source
 | [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
 | [`std.crypto`](crypto.md) | Cryptography: digests, AES, authenticated ciphers and secure random bytes. |
 | [`std.crypto.aes`](crypto.aes.md) | The AES block cipher, in constant time. |
+| [`std.crypto.block_internal`](crypto.block_internal.md) | The block-hash framing that `std.crypto`'s digests share. |
 | [`std.crypto.cipher`](crypto.cipher.md) | Authenticated encryption over AES: AES-GCM. |
 | [`std.crypto.md5`](crypto.md5.md) | The MD5 digest of bytes, per RFC 1321. |
 | [`std.crypto.rand`](crypto.rand.md) | Secure random bytes from the host's `Random` provider. |
