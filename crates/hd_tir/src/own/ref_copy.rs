@@ -49,44 +49,33 @@ pub(super) fn results(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<bool> {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, CaptureMode, Place, PlaceRoot, Proj, TirBuilder, TirSink, local_flags,
+        BodyKind, CaptureMode, Place, PlaceRoot, Proj, TirBuilder, TirSink, local_flags,
         verify_owned,
     };
-    use crate::own::{Pass, retains, splice};
+    use crate::own::{retains, splice};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
     struct Facts(bool);
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn suspending(&self, _: DefId) -> bool {
-            self.0
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn suspending(&self, _: DefId) -> bool {
+                self.0
+            }
+            fn function_suspends(&self, ty: Ty) -> bool {
+                ty == Ty(45)
+            }
+            fn thin_counted_reference(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
         }
-        fn function_suspends(&self, ty: Ty) -> bool {
-            ty == Ty(45)
-        }
-        fn thin_counted_reference(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(flags: u32, ty: Ty, proj: Vec<Proj>) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -202,7 +191,6 @@ mod tests {
         }
         let i = b.tags.iter().position(|&t| t == Tag::Retain).unwrap();
         assert_eq!(b.anchors[i], 17);
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
     }
 }

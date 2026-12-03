@@ -274,33 +274,23 @@ mod tests {
     }
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn holds_drop(&self, _: Ty) -> super::super::Tri {
-            super::super::Tri::No
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn holds_drop(&self, _: Ty) -> super::super::Tri {
+                super::super::Tri::No
+            }
 
-        fn received(&self, _: DefId, _: usize, _: usize) -> super::super::Pass {
-            super::super::Pass::Lent
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
         }
-        fn suspending(&self, _: DefId) -> bool {
-            false
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     #[test]
     fn a_borrowed_root_tail_and_explicit_return_keep_no_owned_count() -> Result<(), String> {

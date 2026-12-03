@@ -2,7 +2,6 @@ use std::cell::Cell;
 
 use super::*;
 use crate::ir::{BodyKind, Place, Providers, TirBuilder, TirSink, ref_word};
-use crate::own::Pass;
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{Ty, TyList};
 
@@ -16,38 +15,31 @@ struct Cx {
     transfers: Cell<usize>,
 }
 
-crate::own::test_cx::own_cx!(Cx, [temporary_owner_name, parts, received], {
-    fn counted(&self, ty: Ty) -> bool {
-        ty == Ty::STRING || ty == COUNTED || ty == MIXED
-    }
-    fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn may_write(&self, _: &Callee) -> bool {
-        false
-    }
-    fn keeps(&self, _: &Callee, _: usize, _: usize) -> bool {
-        false
-    }
-    fn suspending(&self, _: DefId) -> bool {
-        false
-    }
+crate::own::test_cx::own_cx!(
+    Cx,
+    [temporary_owner_name, parts, received],
+    lent = [pass, pass_value, may_write, holds_coll],
+    {
+        fn counted(&self, ty: Ty) -> bool {
+            ty == Ty::STRING || ty == COUNTED || ty == MIXED
+        }
+        fn keeps(&self, _: &Callee, _: usize, _: usize) -> bool {
+            false
+        }
+        fn suspending(&self, _: DefId) -> bool {
+            false
+        }
 
-    fn holds_coll(&self, _: Ty) -> bool {
-        false
+        fn holds_ref(&self, ty: Ty) -> bool {
+            self.transfers.set(self.transfers.get() + 1);
+            [COUNTED, LOCAL, MIXED].contains(&ty)
+        }
+        fn counted_refs_only(&self, ty: Ty) -> bool {
+            self.classifications.set(self.classifications.get() + 1);
+            ty == COUNTED
+        }
     }
-    fn holds_ref(&self, ty: Ty) -> bool {
-        self.transfers.set(self.transfers.get() + 1);
-        [COUNTED, LOCAL, MIXED].contains(&ty)
-    }
-    fn counted_refs_only(&self, ty: Ty) -> bool {
-        self.classifications.set(self.classifications.get() + 1);
-        ty == COUNTED
-    }
-});
+);
 
 fn call(b: &mut TirBuilder, args: &[Ref], ty: Ty) -> Ref {
     b.call(

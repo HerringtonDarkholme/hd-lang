@@ -11,7 +11,6 @@ use crate::ir::{
     Body, BodyKind, Callee, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag, TirBuilder,
     TirSink as _, local_flags,
 };
-use crate::own::Pass;
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{InternPool, Ty, TyData};
 
@@ -19,26 +18,19 @@ use hd_types::{InternPool, Ty, TyData};
 /// is lent, and nothing is counted.
 struct Frozen<'a>(&'a InternPool);
 
-crate::own::test_cx::own_cx!(Frozen<'_>, [temporary_owner_name, may_write, parts], {
-    fn counted(&self, _: Ty) -> bool {
-        false
+crate::own::test_cx::own_cx!(
+    Frozen<'_>,
+    [temporary_owner_name, may_write, parts],
+    lent = [pass, pass_value, received, holds_coll],
+    {
+        fn counted(&self, _: Ty) -> bool {
+            false
+        }
+        fn pool(&self) -> Option<&InternPool> {
+            Some(self.0)
+        }
     }
-    fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn holds_coll(&self, _: Ty) -> bool {
-        false
-    }
-    fn pool(&self) -> Option<&InternPool> {
-        Some(self.0)
-    }
-});
+);
 
 /// What runs between the borrow and its last use.
 #[derive(Clone, Copy, Debug)]

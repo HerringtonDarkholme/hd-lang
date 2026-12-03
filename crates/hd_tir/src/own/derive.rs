@@ -3145,6 +3145,7 @@ mod lending_tests {
     crate::own::test_cx::own_cx!(
         CopyFacts,
         [temporary_owner_name, pass_value, parts, received],
+        lent = [may_write, holds_coll],
         {
             fn counted(&self, ty: Ty) -> bool {
                 ty == Ty::STRING
@@ -3163,16 +3164,10 @@ mod lending_tests {
                 }
             }
 
-            fn may_write(&self, _: &Callee) -> bool {
-                false
-            }
             fn call_reads_storage_only(&self, c: &Callee) -> bool {
                 matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
             }
 
-            fn holds_coll(&self, _: Ty) -> bool {
-                false
-            }
             fn suspending(&self, _: DefId) -> bool {
                 false
             }
@@ -3355,21 +3350,16 @@ mod lending_tests {
     crate::own::test_cx::own_cx!(
         ReadOnly,
         [temporary_owner_name, pass_value, parts, received],
+        lent = [pass, holds_coll],
         {
             fn counted(&self, ty: Ty) -> bool {
                 ty == Ty::STRING
-            }
-            fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-                Pass::Lent
             }
 
             fn may_write(&self, c: &Callee) -> bool {
                 matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(9))
             }
 
-            fn holds_coll(&self, _: Ty) -> bool {
-                false
-            }
             fn holds_ref(&self, ty: Ty) -> bool {
                 ty == LOCAL_REF
             }
@@ -3756,62 +3746,55 @@ mod aggregate_identity_tests {
         queries: Cell<usize>,
         reject: u8,
     }
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, may_write], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING || ty.0 >= BASE
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-        fn holds_ref(&self, _: Ty) -> bool {
-            self.reject == 2
-        }
-        fn holds_drop(&self, _: Ty) -> Tri {
-            if self.reject == 1 { Tri::Yes } else { Tri::No }
-        }
-        fn copies(&self, _: Ty) -> Tri {
-            if self.reject == 3 { Tri::No } else { Tri::Yes }
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, may_write],
+        lent = [pass, pass_value, received, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING || ty.0 >= BASE
+            }
+            fn holds_ref(&self, _: Ty) -> bool {
+                self.reject == 2
+            }
+            fn holds_drop(&self, _: Ty) -> Tri {
+                if self.reject == 1 { Tri::Yes } else { Tri::No }
+            }
+            fn copies(&self, _: Ty) -> Tri {
+                if self.reject == 3 { Tri::No } else { Tri::Yes }
+            }
 
-        fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
-            self.queries.set(self.queries.get() + 1);
-            out.clear();
-            if self.reject == 5 {
-                return false;
-            }
-            if ty == TAIL {
-                out.extend([Ty::I32, Ty::STRING]);
-                return true;
-            }
-            if ty == NEWTYPE || variant == Some(1) {
-                out.push(Ty::STRING);
-                return true;
-            }
-            let source = if ty.0 == BASE {
-                Ty::STRING
-            } else {
-                Ty(ty.0 - 1)
-            };
-            out.extend([
-                source,
-                if self.reject == 4 {
+            fn parts(&self, ty: Ty, variant: Option<u32>, out: &mut Vec<Ty>) -> bool {
+                self.queries.set(self.queries.get() + 1);
+                out.clear();
+                if self.reject == 5 {
+                    return false;
+                }
+                if ty == TAIL {
+                    out.extend([Ty::I32, Ty::STRING]);
+                    return true;
+                }
+                if ty == NEWTYPE || variant == Some(1) {
+                    out.push(Ty::STRING);
+                    return true;
+                }
+                let source = if ty.0 == BASE {
                     Ty::STRING
                 } else {
-                    Ty::I32
-                },
-            ]);
-            true
+                    Ty(ty.0 - 1)
+                };
+                out.extend([
+                    source,
+                    if self.reject == 4 {
+                        Ty::STRING
+                    } else {
+                        Ty::I32
+                    },
+                ]);
+                true
+            }
         }
-    });
+    );
 
     fn generated(width: usize, depth: usize, second_string: bool) -> (Body, Vec<(u32, u32)>) {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);

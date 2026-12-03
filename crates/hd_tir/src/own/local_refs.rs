@@ -292,7 +292,7 @@ fn forward(
 mod tests {
     use super::*;
     use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, TirSink, verify_checked};
-    use crate::own::{Pass, Tri};
+    use crate::own::Tri;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -300,41 +300,34 @@ mod tests {
     const LOCAL_REF: Ty = Ty(1_000_001);
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, may_write, parts], {
-        fn summarizes(&self) -> bool {
-            true
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, may_write, parts],
+        lent = [pass, pass_value, received, holds_coll],
+        {
+            fn summarizes(&self) -> bool {
+                true
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
+            fn function_suspends(&self, _: Ty) -> bool {
+                false
+            }
+            fn counted(&self, _: Ty) -> bool {
+                false
+            }
+            fn holds_ref(&self, ty: Ty) -> bool {
+                ty == LOCAL_REF
+            }
+            fn holds_drop(&self, _: Ty) -> Tri {
+                Tri::No
+            }
+            fn plain_reference(&self, ty: Ty) -> bool {
+                ty == LOCAL_REF
+            }
         }
-        fn suspending(&self, _: DefId) -> bool {
-            false
-        }
-        fn function_suspends(&self, _: Ty) -> bool {
-            false
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-        fn counted(&self, _: Ty) -> bool {
-            false
-        }
-        fn holds_ref(&self, ty: Ty) -> bool {
-            ty == LOCAL_REF
-        }
-        fn holds_drop(&self, _: Ty) -> Tri {
-            Tri::No
-        }
-        fn plain_reference(&self, ty: Ty) -> bool {
-            ty == LOCAL_REF
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-    });
+    );
 
     fn generated(width: usize, aliases: usize, fields: usize, observed: bool) -> Body {
         let n = NodeIdx::NONE;

@@ -3750,6 +3750,13 @@ fn kind_of(s: &str) -> Result<BodyKind, String> {
     })
 }
 
+/// Asserts that `b`'s text parses back into a body that prints the same.
+#[cfg(test)]
+pub(crate) fn assert_round_trips(b: &Body) {
+    let text = print(b);
+    assert_eq!(print(&parse(&text).unwrap()), text);
+}
+
 /// Parses `print`'s text back into a body.
 pub fn parse(text: &str) -> Result<Body, ParseError> {
     let mut body: Option<Body> = None;
@@ -4757,31 +4764,33 @@ mod tests {
     /// is, and every parameter is a value parameter.
     pub(crate) struct Counts;
 
-    crate::own::test_cx::own_cx!(Counts, [temporary_owner_name, may_write], {
-        fn suspending(&self, _: DefId) -> bool {
-            false
-        }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Owned
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Owned
-        }
+    crate::own::test_cx::own_cx!(
+        Counts,
+        [temporary_owner_name, may_write],
+        lent = [holds_coll],
+        {
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn pass(&self, _: &Callee, _: usize, _: usize) -> crate::own::Pass {
+                crate::own::Pass::Owned
+            }
+            fn pass_value(&self, _: Ty, _: usize, _: usize) -> crate::own::Pass {
+                crate::own::Pass::Owned
+            }
 
-        fn parts(&self, _: Ty, _: Option<u32>, out: &mut Vec<Ty>) -> bool {
-            out.clear();
-            false
+            fn parts(&self, _: Ty, _: Option<u32>, out: &mut Vec<Ty>) -> bool {
+                out.clear();
+                false
+            }
+            fn received(&self, _: hd_base::DefId, _: usize, _: usize) -> crate::own::Pass {
+                crate::own::Pass::Owned
+            }
         }
-        fn received(&self, _: hd_base::DefId, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Owned
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     /// Invariant 22: the checker's TIR has no ownership: no decided read
     /// mode, no ownership statement, no exit set, cancel block or region row.

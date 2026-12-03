@@ -108,43 +108,36 @@ mod tests {
     use crate::ir::{
         BodyKind, Coercion, Place, PlaceRoot, Proj, Providers, TirBuilder, TirSink, local_flags,
     };
-    use crate::own::{Pass, WriteEffects};
+    use crate::own::WriteEffects;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
     use std::cell::Cell;
 
     const LOCAL_REF: Ty = Ty(1_000_004);
     struct Cx(Cell<bool>);
-    crate::own::test_cx::own_cx!(Cx, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn holds_drop(&self, ty: Ty) -> Tri {
-            if ty == Ty::I32 { Tri::No } else { Tri::Maybe }
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, c: &Callee) -> bool {
-            self.0.get() || matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(9))
-        }
+    crate::own::test_cx::own_cx!(
+        Cx,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
+            fn holds_drop(&self, ty: Ty) -> Tri {
+                if ty == Ty::I32 { Tri::No } else { Tri::Maybe }
+            }
+            fn may_write(&self, c: &Callee) -> bool {
+                self.0.get() || matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(9))
+            }
 
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
+            fn holds_ref(&self, ty: Ty) -> bool {
+                ty == LOCAL_REF
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                false
+            }
         }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-        fn holds_ref(&self, ty: Ty) -> bool {
-            ty == LOCAL_REF
-        }
-        fn suspending(&self, _: DefId) -> bool {
-            false
-        }
-    });
+    );
     fn call(b: &mut TirBuilder, def: u32, arg: &[crate::ir::Ref], ty: Ty) {
         b.call(
             &Callee::Item {

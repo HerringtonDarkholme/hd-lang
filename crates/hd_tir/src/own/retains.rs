@@ -708,50 +708,40 @@ mod tests {
 
     struct Facts;
 
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING || ty == Ty(43)
-        }
-        fn single_counted_address(&self, ty: Ty) -> bool {
-            matches!(ty, Ty(42 | 47))
-        }
-        fn reference_target(&self, ty: Ty) -> Option<Ty> {
-            match ty {
-                Ty(44 | 46) => Some(Ty(43)),
-                Ty(45) => Some(Ty(46)),
-                Ty(47) => Some(Ty(44)),
-                _ => None,
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING || ty == Ty(43)
+            }
+            fn single_counted_address(&self, ty: Ty) -> bool {
+                matches!(ty, Ty(42 | 47))
+            }
+            fn reference_target(&self, ty: Ty) -> Option<Ty> {
+                match ty {
+                    Ty(44 | 46) => Some(Ty(43)),
+                    Ty(45) => Some(Ty(46)),
+                    Ty(47) => Some(Ty(44)),
+                    _ => None,
+                }
+            }
+            fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
+                matches!(from, Ty(45 | 46)) && to == Ty(43)
+            }
+            fn trait_value(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
+
+            fn retains_result(&self, c: &Callee) -> bool {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+            }
+            fn returned_loan(&self, c: &Callee) -> Option<u8> {
+                matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(8)).then_some(0)
             }
         }
-        fn trait_value_widens(&self, from: Ty, to: Ty) -> bool {
-            matches!(from, Ty(45 | 46)) && to == Ty(43)
-        }
-        fn trait_value(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-        fn retains_result(&self, c: &Callee) -> bool {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(7))
-        }
-        fn returned_loan(&self, c: &Callee) -> Option<u8> {
-            matches!(c, Callee::Item { def, .. } if *def == DefId::from_raw(8)).then_some(0)
-        }
-    });
+    );
 
     #[test]
     fn returned_loan_cancellation_requires_a_stable_whole_parameter() -> Result<(), String> {
@@ -1004,7 +994,6 @@ mod tests {
         run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
         assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), 1);
         assert!(verify_owned(&b, &Facts).is_empty());
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
     }
 }

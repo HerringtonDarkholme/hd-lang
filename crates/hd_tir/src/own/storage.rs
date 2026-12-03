@@ -711,31 +711,24 @@ mod tests {
 
     /// Counts its reference-type queries: one per unpromoted `Ref`.
     struct Counting(std::cell::Cell<usize>);
-    crate::own::test_cx::own_cx!(Counting, [temporary_owner_name, parts], {
-        fn reference_target(&self, _: Ty) -> Option<Ty> {
-            self.0.set(self.0.get() + 1);
-            None
-        }
-        fn counted(&self, _: Ty) -> bool {
-            false
-        }
-        fn pass(&self, _: &crate::ir::Callee, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Lent
-        }
-        fn may_write(&self, _: &crate::ir::Callee) -> bool {
-            false
-        }
+    crate::own::test_cx::own_cx!(
+        Counting,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn reference_target(&self, _: Ty) -> Option<Ty> {
+                self.0.set(self.0.get() + 1);
+                None
+            }
+            fn counted(&self, _: Ty) -> bool {
+                false
+            }
 
-        fn received(&self, _: DefId, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Owned
+            fn received(&self, _: DefId, _: usize, _: usize) -> crate::own::Pass {
+                crate::own::Pass::Owned
+            }
         }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     /// `n` cell locals, each referenced once by a call's argument.
     fn referenced_calls(n: u32) -> Body {

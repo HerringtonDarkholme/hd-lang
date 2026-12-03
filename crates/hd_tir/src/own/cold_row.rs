@@ -22,7 +22,7 @@ pub(crate) fn roots(b: &Body, cx: &dyn OwnCx) -> Vec<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Pass;
+
     use super::super::{counts::run, splice};
     use super::*;
     use crate::ir::{BodyKind, Callee, TirBuilder, TirSink, verify_owned};
@@ -35,36 +35,28 @@ mod tests {
         suspends: bool,
         declared: bool,
     }
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts, received], {
-        fn parameter_count(&self, _: DefId) -> Option<usize> {
-            self.declared.then_some(0)
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts, received],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn parameter_count(&self, _: DefId) -> Option<usize> {
+                self.declared.then_some(0)
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                self.suspends
+            }
+            fn function_suspends(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
+            fn has_requirement_row(&self, _: DefId) -> bool {
+                self.row
+            }
+            fn counted(&self, _: Ty) -> bool {
+                false
+            }
         }
-        fn suspending(&self, _: DefId) -> bool {
-            self.suspends
-        }
-        fn function_suspends(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn has_requirement_row(&self, _: DefId) -> bool {
-            self.row
-        }
-        fn counted(&self, _: Ty) -> bool {
-            false
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(kind: BodyKind) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), kind);
@@ -111,8 +103,7 @@ mod tests {
             let errors = verify_owned(&b, &facts);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
     }
 
     #[test]
@@ -214,8 +205,7 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -270,8 +260,7 @@ mod tests {
             );
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
         let release = b.tags.iter().position(|&t| t == Tag::Release).unwrap();
         for info in [
             Info::new(At::Exit, Part::Row, 2),

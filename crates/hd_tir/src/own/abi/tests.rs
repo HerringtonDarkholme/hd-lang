@@ -8,30 +8,22 @@ use hd_types::Ty;
 use hd_types::TyList;
 
 struct Facts;
-crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts, received], {
-    fn parameter_count(&self, _: DefId) -> Option<usize> {
-        Some(1)
+crate::own::test_cx::own_cx!(
+    Facts,
+    [temporary_owner_name, parts, received],
+    lent = [pass, pass_value, may_write, holds_coll],
+    {
+        fn parameter_count(&self, _: DefId) -> Option<usize> {
+            Some(1)
+        }
+        fn suspending(&self, _: DefId) -> bool {
+            false
+        }
+        fn counted(&self, ty: Ty) -> bool {
+            ty == Ty::STRING
+        }
     }
-    fn suspending(&self, _: DefId) -> bool {
-        false
-    }
-    fn counted(&self, ty: Ty) -> bool {
-        ty == Ty::STRING
-    }
-    fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn may_write(&self, _: &Callee) -> bool {
-        false
-    }
-
-    fn holds_coll(&self, _: Ty) -> bool {
-        false
-    }
-});
+);
 
 fn body() -> Body {
     let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -155,8 +147,7 @@ fn the_abi_cleanup_is_stated_once_without_reowning_the_body_parameter() {
     let topo = Topology::new(&b);
     run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
     assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Release).count(), 1);
-    let text = crate::ir::print(&b);
-    assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+    crate::ir::assert_round_trips(&b);
 }
 
 #[test]

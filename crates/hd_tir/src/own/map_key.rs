@@ -37,35 +37,24 @@ mod tests {
         count::{At, Info, Part},
         local_flags, u32_of, verify_owned,
     };
-    use crate::own::{Pass, counts, hoist, splice};
+    use crate::own::{counts, hoist, splice};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn is_map_probe(&self, callee: &Callee) -> bool {
-            matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn is_map_probe(&self, callee: &Callee) -> bool {
+                matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
         }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(key: Ty, through: bool) -> (Body, u32) {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -123,8 +112,7 @@ mod tests {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);
                 }
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -262,8 +250,7 @@ mod tests {
                 let errors = verify_owned(&b, &Facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+            crate::ir::assert_round_trips(&b);
         }
     }
 

@@ -55,10 +55,10 @@ pub(crate) fn parameters(b: &Body, cx: &dyn OwnCx) -> Vec<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::Pass;
+
     use super::super::{counts::run, splice};
     use super::*;
-    use crate::ir::{BodyKind, Callee, TirBuilder, TirSink, local_flags, verify_owned};
+    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags, verify_owned};
     use crate::ir::{Tag, Topology};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
@@ -68,36 +68,28 @@ mod tests {
         drop: Tri,
         declared: bool,
     }
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts, received], {
-        fn parameter_count(&self, _: DefId) -> Option<usize> {
-            self.declared.then_some(1)
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts, received],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn parameter_count(&self, _: DefId) -> Option<usize> {
+                self.declared.then_some(1)
+            }
+            fn suspending(&self, _: DefId) -> bool {
+                self.suspends
+            }
+            fn function_suspends(&self, ty: Ty) -> bool {
+                ty == Ty(43)
+            }
+            fn holds_drop(&self, _: Ty) -> Tri {
+                self.drop
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
         }
-        fn suspending(&self, _: DefId) -> bool {
-            self.suspends
-        }
-        fn function_suspends(&self, ty: Ty) -> bool {
-            ty == Ty(43)
-        }
-        fn holds_drop(&self, _: Ty) -> Tri {
-            self.drop
-        }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(ty: Ty) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -144,8 +136,7 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -220,8 +211,7 @@ mod tests {
             }
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
+        crate::ir::assert_round_trips(&b);
         for target in [0, 2, 3] {
             let mut wrong = b.clone();
             let copy = (0..wrong.len())
