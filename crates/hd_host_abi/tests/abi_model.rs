@@ -639,20 +639,25 @@ fn glue() -> String {
             } else {
                 m.name.to_owned()
             };
-            let _ = writeln!(body, "    {name}: {{");
-            let _ = writeln!(body, "      wait: {},", js(wait(m.wait)));
-            let _ = writeln!(
-                body,
-                "      resource: {},",
-                m.resource.map_or("null".to_owned(), |r| js(resource(r)))
-            );
-            let _ = writeln!(body, "      params: [{}],", params.join(", "));
-            let _ = writeln!(
-                body,
-                "      result: {},",
-                js_value(&m.result, &types, &mut used)
-            );
-            body.push_str("    },\n");
+            used.insert("method");
+            let args = [
+                js(wait(m.wait)),
+                m.resource.map_or("null".to_owned(), |r| js(resource(r))),
+                format!("[{}]", params.join(", ")),
+                js_value(&m.result, &types, &mut used),
+            ];
+            // oxfmt's layout: one line within 100 columns, else one
+            // argument per line.
+            let line = format!("    {name}: method({}),", args.join(", "));
+            if line.len() <= 100 {
+                let _ = writeln!(body, "{line}");
+            } else {
+                let _ = writeln!(body, "    {name}: method(");
+                for a in args {
+                    let _ = writeln!(body, "      {a},");
+                }
+                body.push_str("    ),\n");
+            }
         }
         body.push_str("  },\n");
     }
@@ -780,19 +785,17 @@ fn rs_codec(c: &Codec) -> String {
 }
 
 /// The generic parameters of a declaration, as Rust writes them after its
-/// name, and as an impl's bounds.
-fn rs_generics(generics: &[String]) -> (String, String) {
+/// name.
+fn rs_generics(generics: &[String]) -> String {
     if generics.is_empty() {
-        return (String::new(), String::new());
+        String::new()
+    } else {
+        format!("<{}>", generics.join(", "))
     }
-    let bounds: Vec<String> = generics.iter().map(|g| format!("{g}: Wire")).collect();
-    (
-        format!("<{}>", generics.join(", ")),
-        format!("<{}>", bounds.join(", ")),
-    )
 }
 
-/// The Rust declaration and `Wire` impl of the std type `n`.
+/// The Rust declaration of the std type `n`: a `wire_struct!` or
+/// `wire_enum!` (`codec.rs`) that also derives its `Wire` codec.
 fn rs_decl(n: &str, r: &Reached<'_>, types: &BTreeMap<String, Reached<'_>>) -> String {
     let mut s = String::new();
     let (module, decl) = match r {
@@ -803,133 +806,43 @@ fn rs_decl(n: &str, r: &Reached<'_>, types: &BTreeMap<String, Reached<'_>>) -> S
         }
         Reached::Std(module, decl) => (module, decl),
     };
-    let _ = writeln!(s, "/// `{n}` of `{module}`.");
+    let doc = format!("    /// `{n}` of `{module}`.");
     match decl {
         Decl::Newtype(of) => {
             let of = rs_type(&parse_ty(of), &[], types);
-            let _ = writeln!(s, "#[derive(Clone, Debug, PartialEq, Eq)]");
-            let _ = writeln!(s, "pub struct {n}(pub {of});\n");
-            let _ = writeln!(s, "impl Wire for {n} {{");
-            let _ = writeln!(s, "    fn enc(&self, e: &mut Enc) {{");
-            let _ = writeln!(s, "        self.0.enc(e);");
-            let _ = writeln!(s, "    }}");
             let _ = writeln!(
                 s,
-                "    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {{"
+                "wire_struct! {{\n{doc}\n    pub struct {n}(pub {of});\n}}"
             );
-            let _ = writeln!(s, "        Ok(Self(Wire::dec(d)?))");
-            let _ = writeln!(s, "    }}");
-            let _ = writeln!(s, "}}");
         }
         Decl::Struct { generics, fields } => {
-            let (params, bounds) = rs_generics(generics);
-            let _ = writeln!(s, "#[derive(Clone, Debug, PartialEq, Eq)]");
-            let _ = writeln!(s, "pub struct {n}{params} {{");
+            assert!(!fields.is_empty(), "`{n}` has no fields to cross");
+            let _ = writeln!(s, "wire_struct! {{\n{doc}");
+            let _ = writeln!(s, "    pub struct {n}{} {{", rs_generics(generics));
             for (f, t) in fields {
                 let _ = writeln!(
                     s,
-                    "    pub {f}: {},",
+                    "        pub {f}: {},",
                     rs_type(&parse_ty(t), generics, types)
                 );
             }
-            let _ = writeln!(s, "}}\n");
-            let _ = writeln!(s, "impl{bounds} Wire for {n}{params} {{");
-            let _ = writeln!(s, "    fn enc(&self, e: &mut Enc) {{");
-            for (f, _) in fields {
-                let _ = writeln!(s, "        self.{f}.enc(e);");
-            }
-            let _ = writeln!(s, "    }}");
-            let _ = writeln!(
-                s,
-                "    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {{"
-            );
-            let _ = writeln!(s, "        Ok(Self {{");
-            for (f, _) in fields {
-                let _ = writeln!(s, "            {f}: Wire::dec(d)?,");
-            }
-            let _ = writeln!(s, "        }})");
-            let _ = writeln!(s, "    }}");
-            let _ = writeln!(s, "}}");
+            let _ = writeln!(s, "    }}\n}}");
         }
         Decl::Enum { generics, variants } => {
-            let (params, bounds) = rs_generics(generics);
-            let _ = writeln!(s, "#[derive(Clone, Debug, PartialEq, Eq)]");
-            let _ = writeln!(s, "pub enum {n}{params} {{");
-            for (v, fs) in variants {
+            let _ = writeln!(s, "wire_enum! {{\n{doc}");
+            let _ = writeln!(s, "    pub enum {n}{} {{", rs_generics(generics));
+            for (i, (v, fs)) in variants.iter().enumerate() {
                 if fs.is_empty() {
-                    let _ = writeln!(s, "    {v},");
+                    let _ = writeln!(s, "        {i} => {v},");
                 } else {
                     let fs: Vec<String> = fs
                         .iter()
                         .map(|(f, t)| format!("{f}: {}", rs_type(&parse_ty(t), generics, types)))
                         .collect();
-                    // rustfmt's `struct_variant_width`.
-                    assert!(
-                        fs.join(", ").len() <= 35,
-                        "`{n}.{v}`'s fields need rustfmt's vertical layout"
-                    );
-                    let _ = writeln!(s, "    {v} {{ {} }},", fs.join(", "));
+                    let _ = writeln!(s, "        {i} => {v} {{ {} }},", fs.join(", "));
                 }
             }
-            let _ = writeln!(s, "}}\n");
-            let _ = writeln!(s, "impl{bounds} Wire for {n}{params} {{");
-            let _ = writeln!(s, "    fn enc(&self, e: &mut Enc) {{");
-            let _ = writeln!(s, "        match self {{");
-            for (i, (v, fs)) in variants.iter().enumerate() {
-                let names: Vec<&str> = fs.iter().map(|f| f.0.as_str()).collect();
-                if names.is_empty() {
-                    let _ = writeln!(s, "            Self::{v} => {{");
-                } else {
-                    let _ = writeln!(s, "            Self::{v} {{ {} }} => {{", names.join(", "));
-                }
-                let _ = writeln!(s, "                e.leb({i});");
-                for f in names {
-                    let _ = writeln!(s, "                {f}.enc(e);");
-                }
-                let _ = writeln!(s, "            }}");
-            }
-            let _ = writeln!(s, "        }}");
-            let _ = writeln!(s, "    }}");
-            let _ = writeln!(
-                s,
-                "    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {{"
-            );
-            let value = |v: &str, fs: &[(String, String)], at: &str| {
-                if fs.is_empty() {
-                    return format!("Self::{v}");
-                }
-                let inits: Vec<String> = fs
-                    .iter()
-                    .map(|f| format!("{}: Wire::dec(d)?", f.0))
-                    .collect();
-                // rustfmt's `struct_lit_width`.
-                if inits.join(", ").len() <= 18 {
-                    return format!("Self::{v} {{ {} }}", inits.join(", "));
-                }
-                let mut out = format!("Self::{v} {{\n");
-                for i in inits {
-                    let _ = writeln!(out, "{at}    {i},");
-                }
-                let _ = write!(out, "{at}}}");
-                out
-            };
-            if let [(v, fs)] = variants.as_slice() {
-                let _ = writeln!(s, "        d.tag(1)?;");
-                let _ = writeln!(s, "        Ok({})", value(v, fs, "        "));
-            } else {
-                let _ = writeln!(s, "        Ok(match d.tag({})? {{", variants.len());
-                for (i, (v, fs)) in variants.iter().enumerate() {
-                    let pat = if i + 1 == variants.len() {
-                        "_".to_owned()
-                    } else {
-                        i.to_string()
-                    };
-                    let _ = writeln!(s, "            {pat} => {},", value(v, fs, "            "));
-                }
-                let _ = writeln!(s, "        }})");
-            }
-            let _ = writeln!(s, "    }}");
-            let _ = writeln!(s, "}}");
+            let _ = writeln!(s, "    }}\n}}");
         }
     }
     s
@@ -943,8 +856,6 @@ fn wasmtime_glue() -> String {
     let types = reached(&decls);
     for own in [
         "Codec",
-        "Dec",
-        "Enc",
         "Handle",
         "HostMethod",
         "Id",
@@ -952,7 +863,8 @@ fn wasmtime_glue() -> String {
         "ResourceArg",
         "Scalar",
         "Wait",
-        "Wire",
+        "wire_enum",
+        "wire_struct",
     ] {
         assert!(
             !types.contains_key(own),
@@ -970,9 +882,19 @@ fn wasmtime_glue() -> String {
          //! and shape: a data type a struct, an enum an enum, a newtype a tuple\n\
          //! struct, a host handle a `Handle`; `T?` is `Option`, `List[T]` a\n\
          //! `Vec` and `string` a `String`.\n\n\
-         use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};\n\n\
-         use crate::codec::{Dec, Enc, Handle, Wire};\n",
+         use hd_host_abi::{Codec, ResourceArg, Scalar, Wait};\n\n",
     );
+    // The `codec.rs` items the declarations name, in rustfmt's order.
+    let mut codec = BTreeSet::new();
+    for r in types.values() {
+        codec.insert(match r {
+            Reached::Handle => "Handle",
+            Reached::Std(_, Decl::Enum { .. }) => "wire_enum",
+            Reached::Std(..) => "wire_struct",
+        });
+    }
+    let codec: Vec<&str> = codec.into_iter().collect();
+    let _ = writeln!(out, "use crate::codec::{{{}}};", codec.join(", "));
     for (n, r) in &types {
         out.push('\n');
         out.push_str(&rs_decl(n, r, &types));
@@ -1009,7 +931,30 @@ fn wasmtime_glue() -> String {
              pub params: &'static [Codec],\n    \
              pub result: Codec,\n\
          }\n\n\
-         /// Each host method by import module and name.\n\
+         impl HostMethod {\n    \
+             const fn new(\n        \
+                 id: Id,\n        \
+                 module: &'static str,\n        \
+                 name: &'static str,\n        \
+                 wait: Wait,\n        \
+                 resource: Option<ResourceArg>,\n        \
+                 params: &'static [Codec],\n        \
+                 result: Codec,\n    \
+             ) -> Self {\n        \
+                 Self {\n            \
+                     id,\n            \
+                     module,\n            \
+                     name,\n            \
+                     wait,\n            \
+                     resource,\n            \
+                     params,\n            \
+                     result,\n        \
+                 }\n    \
+             }\n\
+         }\n\n\
+         /// Each host method by import module and name: its id, module, name,\n\
+         /// wait, resource, parameters and result.\n\
+         #[rustfmt::skip]\n\
          pub static METHODS: &[HostMethod] = &[\n",
     );
     for (id, key, m) in rows {
@@ -1017,24 +962,19 @@ fn wasmtime_glue() -> String {
             .resource
             .map_or("None".to_owned(), |r| format!("Some(ResourceArg::{r:?})"));
         let params: Vec<String> = m.params.iter().map(rs_codec).collect();
-        let _ = writeln!(out, "    HostMethod {{");
-        let _ = writeln!(out, "        id: Id::{id},");
-        let _ = writeln!(out, "        module: {},", js(&format!("hd:{key}")));
-        let _ = writeln!(out, "        name: {},", js(m.name));
-        let _ = writeln!(out, "        wait: Wait::{:?},", m.wait);
-        let _ = writeln!(out, "        resource: {resource},");
-        // rustfmt's `array_width`.
-        if params.join(", ").len() <= 60 {
-            let _ = writeln!(out, "        params: &[{}],", params.join(", "));
+        let head = format!(
+            "    HostMethod::new(Id::{id}, {}, {}, Wait::{:?}, {resource},",
+            js(&format!("hd:{key}")),
+            js(m.name),
+            m.wait
+        );
+        let tail = format!("&[{}], {}),", params.join(", "), rs_codec(&m.result));
+        // One line, or the codecs on a second when it would pass 100 columns.
+        if head.len() + 1 + tail.len() <= 100 {
+            let _ = writeln!(out, "{head} {tail}");
         } else {
-            let _ = writeln!(out, "        params: &[");
-            for p in params {
-                let _ = writeln!(out, "            {p},");
-            }
-            let _ = writeln!(out, "        ],");
+            let _ = writeln!(out, "{head}\n        {tail}");
         }
-        let _ = writeln!(out, "        result: {},", rs_codec(&m.result));
-        let _ = writeln!(out, "    }},");
     }
     out.push_str("];\n");
     out
