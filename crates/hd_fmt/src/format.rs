@@ -36,6 +36,10 @@ struct Analysis<'s, 'p> {
     gaps: Vec<Gap>,
     indent_starts: Vec<usize>,
     indent_ends: Vec<usize>,
+    /// A suite body (a block, or a match's arms) starts at this boundary.
+    suite_starts: Vec<bool>,
+    /// Match arm suites that end at this boundary, before its line break.
+    arm_suite_ends: Vec<usize>,
     suite_indent_end_heads: Vec<Option<NodeIdx>>,
     suite_indent_end_next: Vec<Option<NodeIdx>>,
     comment_first: Vec<u32>,
@@ -63,17 +67,22 @@ impl<'s, 'p> Analysis<'s, 'p> {
             // A child cannot straddle its parent's direct suite delimiter.
             // Propagate header context once, rather than walking ancestors
             // for every binary expression and chain in a header.
-            let delimiter = match node.kind() {
-                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr => {
-                    Some(T::Colon)
-                }
-                S::MatchArm => Some(T::FatArrow),
-                _ => None,
-            };
-            let end = delimiter.and_then(|kind| {
+            let direct = |kind| {
                 node.direct_tokens()
                     .find(|&token| parsed.tokens.kind(token) == kind)
-            });
+            };
+            let end = match node.kind() {
+                S::IfExpr | S::ElseIfClause | S::ForExpr | S::WhileExpr | S::MatchExpr => {
+                    direct(T::Colon)
+                }
+                S::MatchArm => direct(T::FatArrow),
+                // A let-else's head ends at its `else:` (`lex.block.header`).
+                S::LetStmt => node
+                    .children()
+                    .find(|child| child.kind() == S::ElseClause)
+                    .and_then(|clause| clause.first_token().get()),
+                _ => None,
+            };
             let inherited_header = node_flags[index] & IN_SUITE_HEADER != 0;
             if inherited_header || end.is_some() {
                 for child in node.children() {
@@ -135,6 +144,8 @@ impl<'s, 'p> Analysis<'s, 'p> {
             gaps: vec![Gap::Auto; token_count + 1],
             indent_starts: vec![0; token_count + 1],
             indent_ends: vec![0; token_count + 1],
+            suite_starts: vec![false; token_count + 1],
+            arm_suite_ends: vec![0; token_count + 1],
             suite_indent_end_heads: vec![None; token_count + 1],
             suite_indent_end_next: vec![None; parsed.tree.len()],
             comment_first: vec![u32::MAX; token_count + 1],
@@ -386,8 +397,7 @@ impl<'s, 'p> Analysis<'s, 'p> {
         let Some((first, last)) = token_bounds(node) else {
             return;
         };
-        self.indent_starts[first] += 1;
-        self.indent_ends[last + 1] += 1;
+        self.suite_starts[first] = true;
         self.suite_indent_end_next[node.index().idx()] = self.suite_indent_end_heads[last + 1];
         self.suite_indent_end_heads[last + 1] = Some(node.index());
         let inline_pass = self.block_is_inline_pass(node);
@@ -989,8 +999,8 @@ impl<'s, 'p> Analysis<'s, 'p> {
         };
         let first = first.first_token().idx();
         let last = arms.last().expect("nonempty arms").last_token().idx();
-        self.indent_starts[first] += 1;
-        self.indent_ends[last + 1] += 1;
+        self.suite_starts[first] = true;
+        self.arm_suite_ends[last + 1] += 1;
         self.set_gap(first, Gap::Hard);
     }
 
@@ -1092,7 +1102,8 @@ impl<'s, 'p> Analysis<'s, 'p> {
                 | S::ForExpr
                 | S::WhileExpr
                 | S::MatchExpr
-                | S::MatchArm => {
+                | S::MatchArm
+                | S::LetStmt => {
                     return true;
                 }
                 S::ParenExpr if self.removable_paren(ancestor).is_none() => return false,
@@ -1438,10 +1449,13 @@ impl<'s, 'p> Builder<'s, 'p> {
             suite = self.analysis.suite_indent_end_next[block.idx()];
         }
         suite_ends.reverse();
-        let immediate_ends = self.analysis.indent_ends[boundary] - suite_ends.len();
-        self.emit_indent_ends(immediate_ends);
+        self.emit_ends(&C::EndIndent, self.analysis.indent_ends[boundary]);
+        self.emit_ends(&C::EndSuite, self.analysis.arm_suite_ends[boundary]);
         for _ in 0..self.analysis.indent_starts[boundary] {
             self.document.commands.push(C::StartIndent);
+        }
+        if self.analysis.suite_starts[boundary] {
+            self.document.commands.push(C::StartSuite);
         }
 
         let delayed_suite_ends = if comments.is_empty() {
@@ -1450,12 +1464,12 @@ impl<'s, 'p> Builder<'s, 'p> {
         } else {
             self.emit_comments(boundary, comments, &suite_ends)
         };
-        self.emit_indent_ends(delayed_suite_ends);
+        self.emit_ends(&C::EndSuite, delayed_suite_ends);
     }
 
-    fn emit_indent_ends(&mut self, count: usize) {
+    fn emit_ends(&mut self, end: &C, count: usize) {
         for _ in 0..count {
-            self.document.commands.push(C::EndIndent);
+            self.document.commands.push(end.clone());
         }
     }
 
@@ -1505,7 +1519,7 @@ impl<'s, 'p> Builder<'s, 'p> {
                         .analysis
                         .contains_node(suite_ends[remaining_suite_ends - 1], owner)
                 {
-                    self.document.commands.push(C::EndIndent);
+                    self.document.commands.push(C::EndSuite);
                     remaining_suite_ends -= 1;
                 }
                 let blank = self.source[cursor..start].matches('\n').count() > 1;
