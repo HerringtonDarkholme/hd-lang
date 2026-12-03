@@ -96,11 +96,7 @@ pub(super) struct ReadThroughUses {
 
 impl ReadThroughUses {
     pub(super) fn permits(&mut self, b: &Body, at: usize, value: u32) -> bool {
-        self.permits_with(b, at, value, &mut || {})
-    }
-
-    fn permits_with(&mut self, b: &Body, at: usize, value: u32, visit: &mut impl FnMut()) -> bool {
-        visit();
+        super::flow::charge(1);
         let tag = b.tags[at];
         if matches!(
             tag,
@@ -111,7 +107,7 @@ impl ReadThroughUses {
             if place.root == Root::Value(value) {
                 return match tag {
                     Tag::Read => *self.places.entry(word).or_insert_with(|| {
-                        let mut steps = place.steps(b).inspect(|_| visit());
+                        let mut steps = place.steps(b).inspect(|_| super::flow::charge(1));
                         steps.next() == Some(Proj::Deref)
                             && steps.all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
                     }),
@@ -528,10 +524,11 @@ mod projection_work_tests {
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
             let mut index = ReadThroughUses::default();
-            let mut visits = 0;
-            for r in reads {
-                assert!(index.permits_with(&body, r.0 as usize, reference.0, &mut || visits += 1));
-            }
+            let ((), visits) = super::super::flow::work::measure(|| {
+                for r in reads {
+                    assert!(index.permits(&body, r.0 as usize, reference.0));
+                }
+            });
             assert_eq!(visits, width + depth + 1);
         }
         Ok(())

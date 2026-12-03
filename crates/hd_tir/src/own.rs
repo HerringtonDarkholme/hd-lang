@@ -1845,22 +1845,9 @@ pub struct EffectIndex {
 impl EffectIndex {
     #[must_use]
     pub fn new(body: &Body) -> Self {
-        Self::new_with(body, |_| {})
-    }
-
-    /// The same body's cached transparent value identities, in SSA order.
-    pub fn value_sources(&self, body: &Body) -> &[memory_effects::ValueSource] {
-        self.aliases.get_or_init(|| {
-            (0..body.len())
-                .map(|i| self.places.value_source(body, i))
-                .collect()
-        })
-    }
-
-    fn new_with(body: &Body, mut measure: impl FnMut(usize)) -> Self {
-        let places = effect_places::Places::new_with(body, &mut measure);
+        let places = effect_places::Places::new(body);
         let suspends = body.tags.iter().any(|&tag| {
-            measure(1);
+            flow::charge(1);
             #[cfg(test)]
             effect_places::work(1);
             crate::ir::is_suspension(tag)
@@ -1872,6 +1859,15 @@ impl EffectIndex {
             aliases: std::sync::OnceLock::new(),
             pinned: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The same body's cached transparent value identities, in SSA order.
+    pub fn value_sources(&self, body: &Body) -> &[memory_effects::ValueSource] {
+        self.aliases.get_or_init(|| {
+            (0..body.len())
+                .map(|i| self.places.value_source(body, i))
+                .collect()
+        })
     }
 }
 
@@ -1899,13 +1895,9 @@ impl std::ops::Deref for WriteEffects<'_> {
 impl<'a> WriteEffects<'a> {
     #[must_use]
     pub fn new(body: &'a Body) -> Self {
-        Self::new_with(body, |_| {})
-    }
-
-    fn new_with(body: &'a Body, measure: impl FnMut(usize)) -> Self {
         Self {
             body,
-            index: EffectIndexRef::Owned(Box::new(EffectIndex::new_with(body, measure))),
+            index: EffectIndexRef::Owned(Box::new(EffectIndex::new(body))),
             promotion: std::cell::OnceCell::new(),
         }
     }
@@ -2092,10 +2084,15 @@ impl<'a> WriteEffects<'a> {
     #[must_use]
     pub fn in_range(
         &self,
-        range: std::ops::Range<usize>,
+        mut range: std::ops::Range<usize>,
         may_write: &dyn Fn(&Callee) -> bool,
     ) -> bool {
-        writes_with(self, range, may_write, || {})
+        range.any(|i| {
+            flow::charge(1);
+            #[cfg(test)]
+            effect_places::work(1);
+            write_at(self, i, may_write, None)
+        })
     }
 }
 
@@ -2108,20 +2105,6 @@ pub fn writes_in(
     may_write: &dyn Fn(&Callee) -> bool,
 ) -> bool {
     WriteEffects::new(b).in_range(range, may_write)
-}
-
-fn writes_with(
-    effects: &WriteEffects<'_>,
-    mut range: std::ops::Range<usize>,
-    may_write: &dyn Fn(&Callee) -> bool,
-    mut visit: impl FnMut(),
-) -> bool {
-    range.any(|i| {
-        visit();
-        #[cfg(test)]
-        effect_places::work(1);
-        write_at(effects, i, may_write, None)
-    })
 }
 
 fn write_at(

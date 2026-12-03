@@ -140,16 +140,6 @@ pub(crate) fn returned_ends(
     topo: &Topology,
     end: Tag,
 ) -> Vec<Option<u32>> {
-    returned_ends_with(b, cx, topo, end, || {})
-}
-
-fn returned_ends_with(
-    b: &Body,
-    cx: &dyn OwnCx,
-    topo: &Topology,
-    end: Tag,
-    mut visit: impl FnMut(),
-) -> Vec<Option<u32>> {
     #[derive(Default)]
     struct Local {
         invalid: bool,
@@ -161,7 +151,7 @@ fn returned_ends_with(
     }
     let mut candidates = Vec::new();
     for (i, &tag) in b.tags.iter().enumerate() {
-        visit();
+        super::flow::charge(1);
         if tag == Tag::Call
             && let Some(callee) = Callee::from_words(b.record(b.data[i][0]))
             && let Some(k) = cx.returned_loan(&callee)
@@ -185,7 +175,7 @@ fn returned_ends_with(
     let mut heap_changed = false;
     let mut breaks = vec![0usize; b.label_inst.len()];
     for i in 0..b.len() {
-        visit();
+        super::flow::charge(1);
         let tag = b.tags[i];
         if tag == Tag::Break {
             breaks[b.data[i][0] as usize] += 1;
@@ -245,7 +235,7 @@ fn returned_ends_with(
         }
         super::operands(b, i, &mut ops);
         for op in &ops {
-            visit();
+            super::flow::charge(1);
             let v = op.value as usize;
             if tag == end && whole_value(b, u32_of(i), op.value) {
                 if ends[v].replace(u32_of(i)).is_some() {
@@ -267,7 +257,7 @@ fn returned_ends_with(
         }
     }
     for &(i, k) in &candidates {
-        visit();
+        super::flow::charge(1);
         let Some(&arg) = b.call_args(i).get(k) else {
             continue;
         };
@@ -314,7 +304,7 @@ fn returned_ends_with(
         .map(|&t| t == Tag::Call || t == Tag::CallValue)
         .collect();
     for (i, k) in candidates {
-        visit();
+        super::flow::charge(1);
         if answer[i].is_some() {
             owned[i] = false;
             continue;
@@ -354,7 +344,7 @@ fn returned_ends_with(
             continue;
         }
         for _ in 0..16 {
-            visit();
+            super::flow::charge(1);
             let Some(r) = Ref(source).as_inst() else {
                 break;
             };
@@ -847,9 +837,10 @@ mod tests {
                     b.tags[drop as usize] = Tag::Drop;
                     b.data[drop as usize] = [place, NONE];
                 }
-                let mut work = 0;
-                let answer =
-                    returned_ends_with(&b, &Facts, &Topology::new(&b), Tag::Drop, || work += 1);
+                let topo = Topology::new(&b);
+                let (answer, work) = super::super::flow::work::measure(|| {
+                    returned_ends(&b, &Facts, &topo, Tag::Drop)
+                });
                 for (call, drop, _) in cases {
                     assert_eq!(answer[call as usize], (depth < 16).then_some(drop));
                 }

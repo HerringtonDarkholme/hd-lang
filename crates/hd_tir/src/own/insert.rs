@@ -870,10 +870,7 @@ fn uniqueness(
 /// list copies the buffer rather than changing it, and the loop needs no
 /// `IsUnique` per round. A store through the loop's own place keeps the
 /// per-round check, so the loop sees what it stores.
-pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
-    pinned_elements_with(b, topo, out, || {});
-}
-
+///
 /// Batches the stable-reference proof without scanning each loop per reference.
 /// Loop enter/exit events give exact ancestry intervals. A second event
 /// walk compares each candidate's root-write counter at entry and exit:
@@ -881,13 +878,13 @@ pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
 /// Each instruction, loop edge, write and candidate is visited a constant
 /// number of times; each shared projection record is walked once. Both
 /// event walks use explicit storage, never native recursion.
-fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work: impl FnMut()) {
+pub(super) fn pinned_elements(b: &Body, topo: &Topology, out: &mut Vec<bool>) {
     use crate::ir::ref_word;
     let n = b.len();
     fill(out, n, false);
     let mut loops = Vec::new();
     for i in 0..n {
-        work();
+        super::flow::charge(1);
         if b.tags[i] == Tag::Loop {
             loops.push(u32_of(i));
         }
@@ -898,7 +895,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
     let (mut child, mut next) = (vec![NONE; n], vec![NONE; n]);
     let mut stack = Vec::new();
     for &l in &loops {
-        work();
+        super::flow::charge(1);
         let parent = topo.loop_of[l as usize];
         if parent == NONE {
             stack.push((l, true));
@@ -910,7 +907,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
     let (mut enter, mut exit) = (vec![0; n], vec![0; n]);
     let (mut events, mut clock) = (Vec::new(), 0u32);
     while let Some((l, entering)) = stack.pop() {
-        work();
+        super::flow::charge(1);
         events.push((l, entering));
         if entering {
             enter[l as usize] = clock;
@@ -918,7 +915,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
             stack.push((l, false));
             let mut c = child[l as usize];
             while c != NONE {
-                work();
+                super::flow::charge(1);
                 stack.push((c, true));
                 c = next[c as usize];
             }
@@ -939,7 +936,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
     let mut queries = Vec::new();
     let mut writes = Vec::new();
     for i in 0..n {
-        work();
+        super::flow::charge(1);
         let l = topo.loop_of[i];
         if l == NONE {
             continue;
@@ -962,7 +959,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
             continue;
         }
         if paths[a as usize] == 0 {
-            work();
+            super::flow::charge(1);
             paths[a as usize] = if has_elem(b, a) && b.view(a).kinds(b).0 == 0 {
                 2
             } else {
@@ -985,10 +982,10 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
     }
     let mut counts = vec![0u32; b.local_ty.len()];
     for (l, entering) in events {
-        work();
+        super::flow::charge(1);
         let mut q = first_query[l as usize];
         while q != NONE {
-            work();
+            super::flow::charge(1);
             let (i, root, before, next) = &mut queries[q as usize];
             if entering {
                 *before = counts[*root as usize];
@@ -1000,7 +997,7 @@ fn pinned_elements_with(b: &Body, topo: &Topology, out: &mut Vec<bool>, mut work
         if entering {
             let mut w = first_write[l as usize];
             while w != NONE {
-                work();
+                super::flow::charge(1);
                 let (root, next) = writes[w as usize];
                 counts[root as usize] += 1;
                 w = next;
@@ -1539,8 +1536,9 @@ mod pin_tests {
             )?;
             let topo = Topology::new(&b);
             let mut actual = Vec::new();
-            let mut work = 0;
-            pinned_elements_with(&b, &topo, &mut actual, || work += 1);
+            let ((), work) = super::super::flow::work::measure(|| {
+                pinned_elements(&b, &topo, &mut actual);
+            });
             assert_eq!(actual.iter().filter(|&&x| x).count(), width * depth);
             assert!(
                 work <= 8 * b.len(),

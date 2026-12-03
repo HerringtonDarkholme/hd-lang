@@ -636,15 +636,6 @@ const MANY: u32 = NONE - 1;
 /// call lends the local (`borrow`, rule 3); read where the call takes it,
 /// it would copy.
 fn local_read(b: &Body, v: usize, places: &mut hd_base::HashMap<u32, bool>) -> bool {
-    local_read_with(b, v, places, || {})
-}
-
-fn local_read_with(
-    b: &Body,
-    v: usize,
-    places: &mut hd_base::HashMap<u32, bool>,
-    mut visit: impl FnMut(),
-) -> bool {
     if b.tags[v] != Tag::Read {
         return true;
     }
@@ -652,7 +643,7 @@ fn local_read_with(
         let p = b.view(b.data[v][0]);
         matches!(p.root, Root::Local(_))
             && p.steps(b)
-                .inspect(|_| visit())
+                .inspect(|_| super::flow::charge(1))
                 .all(|s| matches!(s, Proj::Field(_) | Proj::Variant(_)))
     })
 }
@@ -1391,17 +1382,16 @@ mod forwarding_cost_tests {
                 reads.extra.push(u32_of(words.len()));
                 reads.extra.extend(words);
                 let mut places = hd_base::HashMap::default();
-                let mut steps = 0;
-                for _ in 0..width {
-                    let r = node(
-                        &mut reads,
-                        Tag::Read,
-                        [record, crate::ir::ReadMode::Copy as u32],
-                    );
-                    assert!(local_read_with(&reads, r as usize, &mut places, || {
-                        steps += 1;
-                    }));
-                }
+                let ((), steps) = super::super::flow::work::measure(|| {
+                    for _ in 0..width {
+                        let r = node(
+                            &mut reads,
+                            Tag::Read,
+                            [record, crate::ir::ReadMode::Copy as u32],
+                        );
+                        assert!(local_read(&reads, r as usize, &mut places));
+                    }
+                });
                 assert_eq!(steps, depth, "a shared place is scanned once");
             }
         }

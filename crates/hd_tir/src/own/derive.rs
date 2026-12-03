@@ -928,21 +928,17 @@ fn collapse_aliases(values: &mut [Value], mut visit: impl FnMut()) {
 /// RC source index proves its result even when loan cleanup follows the
 /// producing `Break`. A read there is used where the `Scope` is.
 fn wrappers(b: &Body, t: &mut Tables, sources: &[u32]) {
-    wrappers_with(b, t, sources, || {});
-}
-
-fn wrappers_with(b: &Body, t: &mut Tables, sources: &[u32], mut visit: impl FnMut()) {
     let labels = b.label_inst.len();
     fill(&mut t.wrapper, labels, NONE);
     fill(&mut t.scope_of, b.len(), NONE);
     for (i, &source) in sources.iter().enumerate() {
-        visit();
+        super::flow::charge(1);
         if b.tags[i] == Tag::Scope && source != NONE {
             t.scope_of[b.data[i][0] as usize] = u32_of(i);
         }
     }
     for l in 0..labels {
-        visit();
+        super::flow::charge(1);
         let blk = b.label_inst[l] as usize;
         t.wrapper[l] = t.scope_of.get(blk).copied().unwrap_or(NONE);
     }
@@ -1791,24 +1787,13 @@ pub(super) fn lend_copied_parameters(
     t: &mut Tables,
     edits: &mut splice::Tables,
 ) -> bool {
-    lend_copied_parameters_with(b, cx, topo, t, edits, || {})
-}
-
-fn lend_copied_parameters_with(
-    b: &mut Body,
-    cx: &dyn OwnCx,
-    topo: &Topology,
-    t: &mut Tables,
-    edits: &mut splice::Tables,
-    mut visit: impl FnMut(),
-) -> bool {
     if !matches!(b.kind, BodyKind::Fn | BodyKind::DeriveInstance) || cx.suspending(b.item) {
         return false;
     }
     let params = super::params(b);
     let mut eligible = vec![false; b.local_ty.len()];
     for &p in params.iter().take(64) {
-        visit();
+        super::flow::charge(1);
         let local = t.l[p as usize];
         let ty = b.local_ty[p as usize];
         eligible[p as usize] = !local.unowned
@@ -1824,7 +1809,7 @@ fn lend_copied_parameters_with(
         return false;
     }
     if b.tags.iter().any(|&tag| {
-        visit();
+        super::flow::charge(1);
         is_suspension(tag)
     }) {
         return false;
@@ -1847,7 +1832,7 @@ fn lend_copied_parameters_with(
     let mut last_mutation = None;
     let mut ops = Vec::new();
     for i in 0..b.len() {
-        visit();
+        super::flow::charge(1);
         let tag = b.tags[i];
         let mut mutation = matches!(
             tag,
@@ -1878,7 +1863,7 @@ fn lend_copied_parameters_with(
                     .is_none_or(|c| !cx.call_reads_storage_only(&c));
         operands(b, i, &mut ops);
         for op in &ops {
-            visit();
+            super::flow::charge(1);
             let consumes = match op.role {
                 Role::Consume | Role::Tail => true,
                 // A place read, reference or match may move a field through
@@ -1904,7 +1889,7 @@ fn lend_copied_parameters_with(
     let mut copied = vec![false; b.local_ty.len()];
     let mut moved_from = vec![NONE; b.len()];
     for i in 0..b.len() {
-        visit();
+        super::flow::charge(1);
         if b.tags[i] == Tag::Read
             && b.data[i][1] == ReadMode::Copy as u32
             && needed[i]
@@ -1946,7 +1931,7 @@ fn lend_copied_parameters_with(
     // Borrowed-result calls may instead take over the input's count in
     // the later retains pass, so the operand census preserves that donor.
     for (yes, copied) in eligible.iter_mut().zip(copied) {
-        visit();
+        super::flow::charge(1);
         *yes &= copied;
     }
     if !eligible.iter().any(|&yes| yes) {
@@ -1955,7 +1940,7 @@ fn lend_copied_parameters_with(
     // Clear only the original parameter's owner. Each Read copy remains
     // a copy and each owned local keeps its existing drop and COW check.
     for i in 0..b.len() {
-        visit();
+        super::flow::charge(1);
         if moved_from[i] != NONE && eligible[moved_from[i] as usize] {
             b.data[i][1] = ReadMode::Borrow as u32;
         }
@@ -2006,6 +1991,7 @@ pub(crate) fn rc_sources(b: &Body, cx: &dyn OwnCx) -> Vec<u32> {
     rc_sources_with(b, cx, |_| {})
 }
 
+/// [`rc_sources`], counting its work in `visit`: a test bounds each loop.
 fn rc_sources_with(b: &Body, cx: &dyn OwnCx, mut visit: impl FnMut(usize)) -> Vec<u32> {
     let mut sources = b.scope_forwarders(|| visit(1));
     let mut shapes = hd_base::HashMap::default();
@@ -2211,29 +2197,22 @@ pub(crate) fn kept(b: &Body, cx: &dyn OwnCx, t: &Tables) -> Option<(u64, u64)> {
 /// same-value coercions, or NONE. Its result holds no local reference,
 /// so the address dies with the call; every other use is a Drop.
 /// Counted-reference results own their referents independently.
+///
+/// One shared def-use proof, not one bounded alias walk per reference.
+/// Seed values used by one call, then propagate backwards through same-value
+/// coercions. Each value enters the worklist at most once, so width and
+/// coercion depth cost O(instructions + operands), without native recursion.
 pub(crate) fn local_lending_calls(
     b: &Body,
     cx: &dyn OwnCx,
     counts: &[u32],
     last: &[u32],
 ) -> Vec<u32> {
-    local_lending_calls_with(b, cx, counts, last, || {
+    let visit = || {
+        super::flow::charge(1);
         #[cfg(test)]
         super::effect_places::work(1);
-    })
-}
-
-/// One shared def-use proof, not one bounded alias walk per reference.
-/// Seed values used by one call, then propagate backwards through same-value
-/// coercions. Each value enters the worklist at most once, so width and
-/// coercion depth cost O(instructions + operands), without native recursion.
-fn local_lending_calls_with(
-    b: &Body,
-    cx: &dyn OwnCx,
-    counts: &[u32],
-    last: &[u32],
-    mut visit: impl FnMut(),
-) -> Vec<u32> {
+    };
     let mut calls = vec![NONE; b.len()];
     let mut work = Vec::new();
     for v in 0..b.len() {
@@ -2526,16 +2505,6 @@ pub(crate) fn frame_lending_roots(
     roots: &[u32],
     neutral: &[bool],
 ) -> Vec<bool> {
-    frame_lending_roots_with(b, cx, roots, neutral, || {})
-}
-
-fn frame_lending_roots_with(
-    b: &Body,
-    cx: &dyn OwnCx,
-    roots: &[u32],
-    neutral: &[bool],
-    mut queried: impl FnMut(),
-) -> Vec<bool> {
     let mut lends = vec![true; b.local_ty.len()];
     let mut mutable = vec![false; b.local_ty.len()];
     for i in 0..b.len() {
@@ -2556,7 +2525,7 @@ fn frame_lending_roots_with(
     };
     let mut references = |ty| {
         *types.entry(ty).or_insert_with(|| {
-            queried();
+            super::flow::charge(1);
             let holds = cx.holds_ref(ty);
             (holds, !holds || cx.counted_refs_only(ty))
         })
@@ -3015,7 +2984,7 @@ mod lending_tests {
             let mut visits = 0;
             let sources = b.scope_forwarders(|| visits += 1);
             assert_eq!(visits, 2 * b.len());
-            wrappers_with(&b, &mut t, &sources, || visits += 1);
+            visits += super::super::flow::work::measure(|| wrappers(&b, &mut t, &sources)).1;
             assert_eq!(t.wrapper, expected);
             assert_eq!(visits, 3 * b.len() + b.label_inst.len());
             let mut source_visits = 0;
@@ -3325,16 +3294,12 @@ mod lending_tests {
                     copies: Tri::Yes,
                     drop: Tri::No,
                 };
-                let mut work = 0;
                 let topo = Topology::new(&b);
-                assert!(lend_copied_parameters_with(
-                    &mut b,
-                    &facts,
-                    &topo,
-                    &mut t,
-                    &mut splice::Tables::default(),
-                    || work += 1
-                ));
+                let (lent, work) = super::super::flow::work::measure(|| {
+                    let edits = &mut splice::Tables::default();
+                    lend_copied_parameters(&mut b, &facts, &topo, &mut t, edits)
+                });
+                assert!(lent);
                 // Four instruction visits, one parameter and each operand
                 // edge once. No body or coercion-chain retry.
                 assert_eq!(
@@ -3532,8 +3497,9 @@ mod lending_tests {
                     }
                 }
             }
-            let mut visits = 0;
-            let calls = local_lending_calls_with(&body, &ReadOnly, &counts, &last, || visits += 1);
+            let (calls, visits) = super::super::flow::work::measure(|| {
+                local_lending_calls(&body, &ReadOnly, &counts, &last)
+            });
             assert!(references.iter().all(|&r| calls[r] != NONE));
             assert!(visits <= 3 * body.len(), "{width}x{depth}: {visits} visits");
             // The same immutable address, after frame planning, keeps its
@@ -3596,16 +3562,11 @@ mod lending_tests {
                     frame_reference_roots(&body, &body.scope_forwarders(|| {}), || work += 1);
                 assert!(work <= 5 * body.len() + 4 * body.local_ty.len());
                 assert!(expected.iter().all(|&value| roots[value] == source.raw()));
-                let mut queries = 0;
-                assert!(
-                    frame_lending_roots_with(
-                        &body,
-                        &ReadOnly,
-                        &roots,
-                        &count_neutral_stores(&body, &ReadOnly),
-                        || queries += 1
-                    )[source.idx()]
-                );
+                let neutral = count_neutral_stores(&body, &ReadOnly);
+                let (lends, queries) = super::super::flow::work::measure(|| {
+                    frame_lending_roots(&body, &ReadOnly, &roots, &neutral)
+                });
+                assert!(lends[source.idx()]);
                 assert_eq!(
                     queries, 2,
                     "one query each for the reference and void types"
