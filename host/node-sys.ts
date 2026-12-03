@@ -25,7 +25,6 @@ export function sysProvider({ grant, env, cpuCount }: DynamicRecord): DynamicRec
       return Err({ tag: "Unsupported", name });
     }
   };
-  let nativeAbsolute: ((path: string) => string | number) | undefined;
   const absolute = (path: string): Dynamic => {
     if (!grant.coversName("Sys", "absolute")) {
       return Err({ tag: "NotGranted", subject: "absolute" });
@@ -35,15 +34,18 @@ export function sysProvider({ grant, env, cpuCount }: DynamicRecord): DynamicRec
     }
     try {
       if (platform() === "win32") {
-        if (!nativeAbsolute) {
-          const require = process.getBuiltinModule("node:module").createRequire(import.meta.url);
-          nativeAbsolute = require(env.consoleAddonPath ?? "./console-size.node").absolute;
+        // Rust's std::path::absolute on Windows: verbatim and device paths
+        // stay as written; others resolve as GetFullPathNameW does, which
+        // path.win32.resolve follows, including a drive's own cwd for
+        // `C:foo`. A trailing separator is kept, as GetFullPathNameW keeps it.
+        // cost: one linear scan of the path; no filesystem lookup.
+        if (path.startsWith("\\\\?\\") || path.startsWith("\\\\.\\")) {
+          return Ok(path);
         }
-        const result = nativeAbsolute!(path);
-        if (typeof result === "number") {
-          return Err({ tag: "Other", message: `GetFullPathNameW failed (${-result})` });
-        }
-        return Ok(result);
+        const { win32 } = process.getBuiltinModule("node:path");
+        const resolved = win32.resolve(path);
+        const trailing = /[\\/]$/.test(path) && !/[\\/]$/.test(resolved);
+        return Ok(trailing ? resolved + "\\" : resolved);
       }
       // Rust std::path::absolute normalizes dots/separators, keeps parents,
       // and preserves the leading-double-slash and trailing separator facts.

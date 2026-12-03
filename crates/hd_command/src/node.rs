@@ -402,7 +402,6 @@ impl Scratch {
             }
             std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
         }
-        s.prepare_native(wasm)?;
         std::fs::write(s.0.join("main.wasm"), wasm)
             .map_err(|e| format!("{}: {e}", s.0.display()))?;
         if !wasm.is_empty()
@@ -413,49 +412,6 @@ impl Scratch {
         }
         Ok(s)
     }
-
-    /// REPL modules arrive after the session starts. Materialize this shared
-    /// native binding on the first importing module, not on every session.
-    pub(crate) fn prepare_native(&self, wasm: &[u8]) -> Result<(), String> {
-        if needs_native_addon(wasm) {
-            let path = self.0.join("console-size.node");
-            if !path.try_exists().map_err(|error| error.to_string())? {
-                // cost: one write on first use, independent of prior REPL inputs.
-                std::fs::write(path, NODE_CONSOLE_ADDON)
-                    .map_err(|error| format!("{}: {error}", self.0.display()))?;
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Read only the module's import metadata; no function bodies or filesystem
-/// probes. Programs importing no native operation materialize no addon.
-fn needs_native_addon(wasm: &[u8]) -> bool {
-    if wasm.is_empty() {
-        return false;
-    }
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        // Discovery must not replace the engine's malformed-module diagnostic.
-        let Ok(payload) = payload else { return false };
-        match payload {
-            wasmparser::Payload::ImportSection(imports) => {
-                for import in imports.into_imports() {
-                    let Ok(import) = import else { return false };
-                    if (import.module == "hd:Console" && import.name == "terminal_size")
-                        || (import.module == "hd:FsRead" && import.name == "File.host_handle")
-                        || (cfg!(windows) && import.module == "hd:Sys" && import.name == "absolute")
-                    {
-                        return true;
-                    }
-                }
-                return false;
-            }
-            wasmparser::Payload::CodeSectionStart { .. } | wasmparser::Payload::End(_) => break,
-            _ => {}
-        }
-    }
-    false
 }
 
 impl Drop for Scratch {
@@ -1202,7 +1158,6 @@ pub(crate) fn run_batch(
         None => None,
     };
     for (index, program) in programs.iter().enumerate() {
-        dir.prepare_native(program.wasm)?;
         let wasm = dir.0.join(format!("program-{index}.wasm"));
         let config = dir.0.join(format!("program-{index}.json"));
         std::fs::write(&wasm, program.wasm)
@@ -1555,40 +1510,6 @@ pub(crate) fn json_str(s: &str) -> Option<(String, &str)> {
 
 #[cfg(test)]
 mod tests {
-
-    #[cfg(any(unix, windows))]
-    #[test]
-    fn native_bindings_materialize_only_for_imports_and_only_once()
-    -> Result<(), Box<dyn std::error::Error>> {
-        // A valid module containing one imported function, with no bodies.
-        let importing = |module: &str, name: &str| -> Result<Vec<u8>, std::num::TryFromIntError> {
-            let mut payload = vec![1];
-            for field in [module, name] {
-                hd_base::leb::put(&mut payload, u64::try_from(field.len())?);
-                payload.extend_from_slice(field.as_bytes());
-            }
-            payload.extend_from_slice(&[0, 0]);
-            let mut wasm = vec![0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 2];
-            hd_base::leb::put(&mut wasm, u64::try_from(payload.len())?);
-            wasm.extend(payload);
-            Ok(wasm)
-        };
-        let scratch = super::Scratch::new(&[])?;
-        let binding = scratch.0.join("console-size.node");
-        assert!(!binding.try_exists()?);
-        scratch.prepare_native(&importing("hd:Sys", "os")?)?;
-        assert!(!binding.try_exists()?);
-        scratch.prepare_native(&importing("hd:Sys", "absolute")?)?;
-        assert_eq!(binding.try_exists()?, cfg!(windows));
-        scratch.prepare_native(&importing("hd:FsRead", "File.host_handle")?)?;
-        assert_eq!(std::fs::read(&binding)?, super::NODE_CONSOLE_ADDON);
-        scratch.prepare_native(&importing("hd:Console", "terminal_size")?)?;
-        assert_eq!(std::fs::read(&binding)?, super::NODE_CONSOLE_ADDON);
-        std::fs::write(&binding, b"already materialized")?;
-        scratch.prepare_native(&importing("hd:Console", "terminal_size")?)?;
-        assert_eq!(std::fs::read(&binding)?, b"already materialized");
-        Ok(())
-    }
 
     #[cfg(unix)]
     #[test]

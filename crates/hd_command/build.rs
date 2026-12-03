@@ -60,22 +60,13 @@ fn main() {
         }
     }
     code.push_str("];\n");
-    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
-    if let Some(addon) = console_addon(&manifest, Path::new(&out_dir)) {
-        let _ = writeln!(
-            code,
-            "pub(crate) const NODE_CONSOLE_ADDON: &[u8] = include_bytes!({:?});",
-            addon.display().to_string()
-        );
-    } else {
-        code.push_str("pub(crate) const NODE_CONSOLE_ADDON: &[u8] = &[];\n");
-    }
     let engine = engine.expect("ship-host.ts prints the `node` engine line");
     let _ = writeln!(
         code,
         "/// The oldest Node `hd test` runs on: package.json's `engines.node`.\n\
          pub(crate) const NODE_ENGINE: &str = {engine:?};"
     );
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
     std::fs::write(Path::new(&out_dir).join("host.rs"), code).expect("write host.rs");
 }
 
@@ -104,88 +95,4 @@ fn strip_host(manifest: &str) -> (PathBuf, String) {
     );
     let listing = String::from_utf8(output.stdout).expect("ship-host.ts prints UTF-8");
     (host, listing)
-}
-
-/// One Node-API function, built with the target's C compiler. The declarations
-/// live in the source, so building the addon needs no Node headers.
-fn console_addon(manifest: &str, out: &Path) -> Option<PathBuf> {
-    if std::env::var("CARGO_CFG_TARGET_FAMILY").is_ok_and(|f| f.split(',').any(|f| f == "wasm")) {
-        return None;
-    }
-    let source = Path::new(manifest).join("src/node_console.c");
-    println!("cargo::rerun-if-changed={}", source.display());
-    let addon = out.join("console-size.node");
-    if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
-        // Node may run natively while an x86 hd runs under Rosetta, or vice
-        // versa. Both supported macOS slices keep that existing engine choice.
-        let mut slices = Vec::new();
-        for (target, name) in [
-            ("x86_64-apple-darwin", "x64"),
-            ("aarch64-apple-darwin", "arm64"),
-        ] {
-            let slice = out.join(format!("console-size-{name}.node"));
-            compile_console_addon(&source, out, &slice, Some(target));
-            slices.push(slice);
-        }
-        let output = Command::new("lipo")
-            .arg("-create")
-            .args(slices)
-            .arg("-output")
-            .arg(&addon)
-            .output()
-            .unwrap_or_else(|error| {
-                panic!("cannot invoke lipo for the Node console binding: {error}")
-            });
-        assert!(
-            output.status.success(),
-            "Node console binding lipo: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    } else {
-        compile_console_addon(&source, out, &addon, None);
-    }
-    Some(addon)
-}
-
-fn compile_console_addon(source: &Path, out: &Path, addon: &Path, target: Option<&str>) {
-    let mut build = cc::Build::new();
-    build.std("c11").debug(false).opt_level(2).pic(true);
-    if let Some(target) = target {
-        build.target(target);
-    }
-    let tool = build.get_compiler();
-    let mut command = tool.to_command();
-    if tool.is_like_msvc() {
-        command
-            .arg("/LD")
-            .arg(source)
-            .arg(format!("/Fo{}", out.join("console-size.obj").display()))
-            .arg(format!("/Fe{}", addon.display()))
-            .arg("/link")
-            .arg("/INCREMENTAL:NO")
-            .arg("/Brepro")
-            .arg("kernel32.lib")
-            .arg(format!(
-                "/IMPLIB:{}",
-                out.join("console-size.lib").display()
-            ))
-            .arg(format!("/PDB:{}", out.join("console-size.pdb").display()));
-    } else {
-        if std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
-            command.args(["-bundle", "-Wl,-undefined,dynamic_lookup"]);
-        } else {
-            // Resolve libc and Node-API in Node, including when hd uses musl.
-            // Darwin bundles instead need their normal libSystem linkage.
-            command.args(["-nostdlib", "-shared"]);
-        }
-        command.arg(source).arg("-o").arg(addon);
-    }
-    let output = command
-        .output()
-        .unwrap_or_else(|error| panic!("cannot invoke the Node console binding compiler: {error}"));
-    assert!(
-        output.status.success(),
-        "Node console binding: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
 }

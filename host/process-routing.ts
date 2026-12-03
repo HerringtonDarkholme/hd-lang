@@ -1,6 +1,8 @@
 // cost: O(1) setup per standard stream; adapters copy each remaining byte once with backpressure.
 // OS descriptors are inherited directly. A host stream that already holds
 // bytes uses one bounded endpoint and a backpressured streaming adapter.
+import { read, write } from "node:fs";
+import { promisify } from "node:util";
 import { pipeline } from "node:stream/promises";
 import { Readable, Writable } from "node:stream";
 import { processPipe } from "./process-pipe.ts";
@@ -8,6 +10,9 @@ import { FileRouteClient, STALE_STDIO } from "./stdio-sources.ts";
 import type { StdioResource } from "./stdio-sources.ts";
 import type { MessagePort } from "node:worker_threads";
 import type { Destination } from "./process-stdio.ts";
+
+const readAt = promisify(read);
+const writeAt = promisify(write);
 
 export type ChildStream = number | Readable | Writable | "pipe" | "inherit" | "ignore";
 export interface PipeSource {
@@ -72,7 +77,44 @@ export class RoutedStdio {
     }
     let stream: Readable | Writable;
     let dispose = () => {};
-    if (source.tag === "ChildPipe") {
+    if (source.tag === "Positioned") {
+      // cost: one relay per routed positioned file; each byte is copied once.
+      // The claim owns the descriptor and closes it; these only read or write.
+      const fd = source.fd;
+      let at = source.at;
+      stream =
+        index === 0
+          ? Readable.from(
+              (async function* () {
+                for (;;) {
+                  const buffer = Buffer.allocUnsafe(65536);
+                  const { bytesRead } = await readAt(fd, buffer, 0, buffer.length, at);
+                  if (bytesRead === 0) {
+                    return;
+                  }
+                  at += bytesRead;
+                  yield buffer.subarray(0, bytesRead);
+                }
+              })(),
+            )
+          : new Writable({
+              write(bytes: Buffer, _encoding, callback) {
+                void (async () => {
+                  for (let done = 0; done < bytes.length;) {
+                    const { bytesWritten } = await writeAt(
+                      fd,
+                      bytes,
+                      done,
+                      bytes.length - done,
+                      at,
+                    );
+                    done += bytesWritten;
+                    at += bytesWritten;
+                  }
+                })().then(callback.bind(null, null), callback);
+              },
+            });
+    } else if (source.tag === "ChildPipe") {
       if (!takePipe) {
         throw new Error(STALE_STDIO);
       }
@@ -162,6 +204,7 @@ export async function routedStdio(
     for (const [index, destination] of destinations.entries()) {
       if (
         destination?.tag === "Descriptor" ||
+        destination?.tag === "Positioned" ||
         destination?.tag === "ChildPipe" ||
         destination?.tag === "SpecialFile"
       ) {

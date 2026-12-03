@@ -154,7 +154,6 @@ export function fsProviders({
   flush,
   fsClient,
   st,
-  env,
   stdioSources,
 }: DynamicRecord): DynamicRecord {
   // An open file's handle is a number never issued twice, not its
@@ -163,7 +162,6 @@ export function fsProviders({
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
   const files = new Map<number, OpenFile>();
-  let nativeSeek: ((fd: number, offset: bigint) => number) | undefined;
   stdioSources?.register(0, {
     has: (id: number) => files.has(id),
     take: (id: number) => {
@@ -172,16 +170,16 @@ export function fsProviders({
         files.delete(id);
         return { tag: "SpecialFile", file: file.special };
       }
-      if (file.kind === "File") {
-        nativeSeek ??= process.getBuiltinModule("node:module").createRequire(import.meta.url)(
-          env.consoleAddonPath ?? "./console-size.node",
-        ).seek_file;
-        const error = nativeSeek!(file.fd, file.at);
-        if (error !== 0) {
-          throw new Error(`cannot position routed file: ${error}`);
-        }
-      }
       files.delete(id);
+      // Reads and writes here are positioned, so the descriptor's OS cursor
+      // never moved: a child can inherit it directly only from offset 0 or
+      // in append mode. Otherwise the router relays from the logical cursor.
+      if (file.kind === "File" && file.at !== 0n && !file.append) {
+        if (file.at > BigInt(Number.MAX_SAFE_INTEGER)) {
+          throw new Error("cannot route a file positioned past 2^53 bytes");
+        }
+        return { tag: "Positioned", fd: file.fd, at: Number(file.at) };
+      }
       return { tag: "Descriptor", fd: file.fd };
     },
   });

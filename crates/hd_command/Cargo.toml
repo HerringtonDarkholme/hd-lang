@@ -79,6 +79,3 @@ object = { version = "=0.40.0", default-features = false, features = ["read_core
 
 hd_testkit = { path = "../hd_testkit" }
 
-[build-dependencies]
-# Build the small Node-API terminal query without Node headers or node-gyp.
-cc = "=1.11.3"
