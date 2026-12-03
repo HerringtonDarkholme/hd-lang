@@ -1,3 +1,5 @@
+## `UniqMap`, a uniquely owned hash map whose values may be non-copyable.
+
 use std.collections.uniq_list.collection_capacity_sum
 use std.ops.FnMut
 use std.iter.FromIterator

@@ -1,3 +1,5 @@
+## The Windows path prefix and component parser behind `std.path`.
+
 use std.path.Path
 
 # Shared Windows prefix/component parser; private to the std root facade.

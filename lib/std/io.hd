@@ -1,3 +1,5 @@
+## Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, `read_to_end!` and `copy!`.
+
 # std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
 # trait of every byte sink, their error `IoError`, `Cursor`, the in-memory
 # source and sink, and `read_to_end!` and `copy!` over them (spec/std/io.md).

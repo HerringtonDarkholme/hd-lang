@@ -1,3 +1,5 @@
+## Text: the `string` methods, `join`, and `StringBuilder`.
+
 use std.rt.TextBuilderValue
 use std.core.string_to_bytes
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}

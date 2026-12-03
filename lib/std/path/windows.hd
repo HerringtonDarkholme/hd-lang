@@ -1,3 +1,5 @@
+## Pure Windows paths, whatever the host's dialect.
+
 # Pure WINDOWS paths: re-export the one private implementation.
 pub use std.path_windows_internal.{
     is_absolute,

@@ -1,3 +1,5 @@
+## The prelude names of test code, such as `it`, `assert` and `assert_equal`.
+
 # std.prelude.testing: the prelude names of test code, the `std.testing`
 # row of the spec's prelude table (spec/lang/10-modules.md#prelude,
 # module.prelude.test-assertions). A module has them only in its test code: a

@@ -1,3 +1,5 @@
+## The prelude: the names every module has without a `use`.
+
 # std.prelude: the prelude as fixed `use` declarations
 # (spec/lang/10-modules.md#prelude, module.prelude.fixed-uses).
 #

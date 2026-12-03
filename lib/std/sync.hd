@@ -1,3 +1,5 @@
+## Shared ownership and shared state across threads.
+
 # std.sync: shared ownership and shared state across threads
 # (spec/std/sync.md). The compiler's own counts are never atomic
 # (`module.marker.send.counts`), so a value that several threads own at

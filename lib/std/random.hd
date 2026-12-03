@@ -1,3 +1,5 @@
+## Random numbers: the host capability `Random` and its deterministic provider.
+
 # std.random: the host capability trait `Random`, its deterministic
 # provider `SeededRandom`, and the `Rng` helpers (spec/std/random.md). The
 # default profile binds a host `Random` (src/commands/default-profile.ts);

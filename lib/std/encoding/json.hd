@@ -1,3 +1,5 @@
+## JSON: the untyped `Json` value, its parser and writers, and typed `encode` and `decode`.
+
 # std.encoding.json: the untyped JSON value, its parser, and its writers, and
 # typed JSON over the `std.encoding` opt-in: `to_json`, `from_json`,
 # `encode`, `encode_pretty`, and `decode` (spec/std/json.md).

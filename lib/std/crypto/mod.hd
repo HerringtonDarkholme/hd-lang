@@ -1,3 +1,5 @@
+## Cryptography: digests, AES, authenticated ciphers and secure random bytes.
+
 # std.crypto: cryptographic primitives (spec/std/crypto.md).
 # `Digest` is the shared hash result; child modules implement the primitives.
 use std.encoding.hex.hex_encode

@@ -1,3 +1,5 @@
+## The command line: the host capability `Args`, a declaration builder, and parsed options.
+
 # std.cli: the command line: the host capability `Args` with its helper and
 # deterministic provider (spec/std/cli.md#program-arguments), and a mutable
 # declaration builder with private parsed results.

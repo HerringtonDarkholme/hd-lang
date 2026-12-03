@@ -1,3 +1,5 @@
+## `ListView`, a read-only window on a run of a list's elements.
+
 use std.collections.list.list_reserve
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.ops.Index

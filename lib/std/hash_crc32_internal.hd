@@ -1,3 +1,5 @@
+## The slicing-by-8 tables of `std.hash.crc32`.
+
 # The slicing-by-8 tables of `std.hash.crc32` (spec/std/hash.md#checksums),
 # private to std. Table k, entries 256 * k to 256 * k + 255, maps a byte to
 # the CRC-32 (reflected IEEE polynomial 0xedb88320) of that byte followed by

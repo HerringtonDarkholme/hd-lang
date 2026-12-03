@@ -1,3 +1,5 @@
+## The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test providers.
+
 # std.host: the host capability traits `Env`, `Sys`, and `Signals`, their helpers,
 # the deterministic providers `ScriptedEnv`, `ScriptedSys`, and `ScriptedSignals`, and the
 # host wire format of private-field boundary types

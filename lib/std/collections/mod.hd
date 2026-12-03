@@ -1,3 +1,5 @@
+## Collections: the `List` helpers, `UniqList`, `UniqMap`, `Set`, `Deque`, `Heap`, spans and views.
+
 # std.collections: inherent `List` methods, `UniqList`, `UniqMap`,
 # `ListView`, `Deque`, and `Heap` (spec/std/collections.md).
 # `map` is the std method of spec/std/iter.md#list-and-optional-map.

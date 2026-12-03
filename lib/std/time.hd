@@ -1,3 +1,5 @@
+## Time: `Duration` and its suffixes, the capability `Clock`, `Timestamp`, `Instant`, and `Date`.
+
 # std.time: `Duration` and its literal suffixes, the host capability
 # `Clock` with `Timestamp` and `Instant`, and the
 # deterministic `ManualClock`, and the UTC `Date` with RFC 3339 text

@@ -1,3 +1,5 @@
+## Zip archives, read through their central directory and written entry by entry.
+
 # std.archive.zip: zip archives read through their central directory
 # (spec/std/archive.md, Zip), as Go's archive/zip reads them: the end
 # record, Zip64, a prefix before the archive, stored and DEFLATE entries

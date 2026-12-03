@@ -1,3 +1,5 @@
+## Contracts: `require`, `ensure` and their guards.
+
 # std.contract.
 use std.ops.Fn
 use std.ops.{AutoClosing, Disposable}

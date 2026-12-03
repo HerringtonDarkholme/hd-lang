@@ -1,3 +1,5 @@
+## Secure random bytes from the host's `Random` provider.
+
 # Secure bytes from the default host Random provider, without another host ABI.
 # Explicit provider overrides retain their own semantics, including test fakes.
 ## Random bytes from the covering provider; the default host source is cryptographically secure.

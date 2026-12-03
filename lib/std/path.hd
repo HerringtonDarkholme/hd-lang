@@ -1,3 +1,5 @@
+## File system paths: `Path`, and the pure POSIX and Windows dialects.
+
 # std.path: `Path`, a newtype over the text of a file system path
 # (spec/std/path.md).
 pub use std.path.{posix, windows}

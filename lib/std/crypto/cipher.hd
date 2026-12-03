@@ -1,3 +1,5 @@
+## Authenticated encryption over AES: AES-GCM.
+
 # GHASH field arithmetic from BearSSL's ghash_ctmul: fixed carryless
 # products with holes for carries, then Karatsuba and polynomial reduction.
 # https://www.bearssl.org/gitweb/?p=BearSSL;a=blob;f=src/hash/ghash_ctmul.c

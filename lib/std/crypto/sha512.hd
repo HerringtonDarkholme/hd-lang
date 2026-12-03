@@ -1,3 +1,5 @@
+## The SHA-512 hash of bytes, per FIPS 180-4.
+
 # SHA-512, FIPS 180-4 sections 5.1.2, 5.3.5 and 6.4.
 # The streaming/block structure follows Go's crypto/internal/fips140/sha512.
 use std.crypto.Digest
