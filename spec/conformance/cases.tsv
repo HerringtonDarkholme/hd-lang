@@ -7865,6 +7865,9 @@ std/time/checked-arithmetic-and-order/duration-div-zero.hd	runtime	panic:integer
 std/time/checked-arithmetic-and-order/instant-add-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
 std/time/checked-arithmetic-and-order/instant-sub-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
 std/path/components-and-ancestors/iterators-and-values.hd	runtime	accept	std/path.md#r-std-path.components.types
+std/text/checked-ascii-and-replacement/helpers.hd	runtime	accept	std/text.md#r-std-text.get.decl
+std/text/checked-ascii-and-replacement/split-at-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
+std/text/checked-ascii-and-replacement/split-at-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
