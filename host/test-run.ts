@@ -2,10 +2,14 @@
 // driver conformance worker (`conformance-worker.ts`): the cases run in
 // a worker thread that the caller's thread supervises, so a body that
 // overruns its timeout or `--time-limit` is stopped (see `test.ts`).
+// The supervising thread owns the process's signal source and serves it
+// to each worker, as `run.ts` does for a supervised program, so a granted
+// `Signals` waits on the same source (signals.ts).
 import { readFileSync } from "node:fs";
-import { parentPort, Worker, workerData } from "node:worker_threads";
+import { MessageChannel, parentPort, Worker, workerData } from "node:worker_threads";
 import { runCases } from "./cases.ts";
 import { PROGRAM_STACK } from "./run-support.ts";
+import { connectSignals, serveSignals } from "./signals.ts";
 import type { Worker as WorkerType } from "node:worker_threads";
 import {
   createHost,
@@ -84,13 +88,19 @@ export function prestart(): void {
   }
 }
 
-// The waiting worker, or a new one, given its run.
-function takeWorker(run: DynamicRecord): WorkerType {
+// The waiting worker, or a new one, given its run and its own port to
+// this thread's signal source. Returns the worker and the release of the
+// signal waits it holds, which the caller calls once the worker has ended.
+// cost: one channel and a 4-byte flag per worker start, never per case.
+function takeWorker(run: DynamicRecord): { worker: WorkerType; releaseSignals: () => void } {
   const taken = spare !== null && !spare.exited ? spare : startWorker();
   spare = null;
   taken.worker.ref();
-  taken.worker.postMessage(run);
-  return taken.worker;
+  const { port1, port2 } = new MessageChannel();
+  const signalFlag = new Int32Array(new SharedArrayBuffer(4));
+  const releaseSignals = serveSignals(port1, signalFlag);
+  taken.worker.postMessage({ ...run, signals: port2, signalFlag }, [port2]);
+  return { worker: taken.worker, releaseSignals };
 }
 
 // Runs the cases in a worker from `start` (a case index, and for a table
@@ -106,7 +116,7 @@ export async function supervise(
   const stoppedWorkers: WorkerType[] = [];
   while (start.case < config.cases.length) {
     start = await new Promise((next, fail) => {
-      const worker = takeWorker({ module, config, start });
+      const { worker, releaseSignals } = takeWorker({ module, config, start });
       // What the worker runs: its case, the row of a table and its count,
       // and the current run's timeout.
       let at = { ci: start.case, row: start.row > 0 ? start.row : null, rows: start.rows || null };
@@ -227,6 +237,7 @@ export async function supervise(
       worker.on("error", fail);
       worker.on("exit", () => {
         clear();
+        releaseSignals();
         if (!stopped) {
           next({ case: config.cases.length, row: 0, rows: 0 });
         }
@@ -239,6 +250,7 @@ export async function supervise(
 if (workerData?.hdTestRun === true) {
   // The run arrives once the supervisor takes this worker (`takeWorker`).
   const run: Dynamic = await new Promise((resolve) => parentPort!.once("message", resolve));
+  const releaseSignals = connectSignals(run.signals, run.signalFlag);
   await runCases(
     {
       module: run.module,
@@ -257,4 +269,5 @@ if (workerData?.hdTestRun === true) {
     },
     run.start,
   );
+  releaseSignals();
 }

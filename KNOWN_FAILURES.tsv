@@ -1,2 +1,1 @@
 path	issue	engine	reason
-cli/test-signals-wait	#2611	node	the Node test worker has no signal source, so a granted Signals wait reaches the refusing placeholder

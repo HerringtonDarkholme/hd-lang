@@ -129,3 +129,77 @@ fn node_supervised_handles_all_signal_kinds_and_runs_cleanup() {
 fn wasmtime_handles_all_signal_kinds_and_runs_cleanup() {
     handles("wasmtime", false);
 }
+
+/// `hd test` binds a granted `Signals` on every engine (#2611). A real signal
+/// that a test's `signal` task sends to its own host completes only the live
+/// waits of its kind. Once a test's only wait is cancelled, the same signal
+/// takes its default action and ends the test host.
+fn test_waits(engine: &str) {
+    let dir = hd_testkit::Scratch::new(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("signals-test-{engine}"),
+    );
+    for (path, text) in [
+        (
+            "hd.toml",
+            "[package]\nname = \"waits\"\n\n[capabilities]\nArgs = true\nProcess = true\n\n\
+             [dev-capabilities]\nClock = true\nSignals = true\n",
+        ),
+        (
+            "tasks/signal.hd",
+            include_str!("programs/signals/signal_task.hd"),
+        ),
+        (
+            "tests/live.hd",
+            include_str!("programs/signals/live_waits.hd"),
+        ),
+        (
+            "tests/released.hd",
+            include_str!("programs/signals/released_wait.hd"),
+        ),
+    ] {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let run = |file: &str| {
+        crate::hd_cmd(&dir, &dir.cache())
+            .args(["test", file, "--engine", engine, "--format", "json"])
+            .args(["--time-limit", "30s"])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let live = run("tests/live.hd");
+    assert!(
+        live.status.success(),
+        "{engine}: {}{}",
+        String::from_utf8_lossy(&live.stdout),
+        String::from_utf8_lossy(&live.stderr)
+    );
+    let released = run("tests/released.hd");
+    let stdout = String::from_utf8_lossy(&released.stdout);
+    if engine == "node" {
+        // Node's test host ends; `hd` reports the cases it never finished.
+        assert_eq!(released.status.code(), Some(101), "{stdout}");
+        assert!(
+            stdout.contains("the test host stopped after 0 of 1 cases"),
+            "{stdout}"
+        );
+    } else {
+        assert_eq!(
+            released.status.signal(),
+            Some(Signal::SIGTERM as i32),
+            "{stdout}"
+        );
+    }
+}
+#[test]
+fn node_test_waits_complete_on_their_kind_and_release_on_cancel() {
+    test_waits("node");
+}
+#[cfg(feature = "wasmtime")]
+#[test]
+fn wasmtime_test_waits_complete_on_their_kind_and_release_on_cancel() {
+    test_waits("wasmtime");
+}

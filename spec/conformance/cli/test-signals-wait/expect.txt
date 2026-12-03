@@ -1,4 +1,9 @@
 # An integration test case binds the granted Signals of the default profile
-# on every engine, and a timer can cancel its pending wait (#2611).
+# on every engine (#2611). A timer can cancel a pending wait, several waits
+# of each kind at once, and new waits after cancelled ones.
 run: hd test --format json --time-limit 2s
-stdout-json: [{"kind":"test","name":"a timer can cancel a granted signal wait","outcome":"passed"},{"kind":"summary","passed":1,"failed":0,"status":0}]
+stdout-json: [{"kind":"test","name":"a timer cancels several granted waits, and new waits start after them","outcome":"passed"},{"kind":"test","name":"a timer can cancel a granted signal wait","outcome":"passed"},{"kind":"summary","passed":2,"failed":0,"status":0}]
+# A denied Signals still refuses the test program before it starts.
+run: hd test --format json --cap Signals=false
+exit: 101
+stdout-json: [{"kind":"diagnostic","code":"denied-capability","file":null},{"kind":"summary","errors":1,"status":101}]

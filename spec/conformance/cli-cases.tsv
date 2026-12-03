@@ -85,7 +85,7 @@ member-unlisted	cli.mode.member.unlisted,cli.mode.member.excluded,cli.exit.hd-fa
 ambiguous-import	cli.package.whole,cli.check.default,cli.json.lines.build,cli.json.kind,cli.json.diagnostic,cli.json.diagnostic.fields,cli.diagnostic.file,cli.json.summary.command-result,cli.json.summary.common-fields,cli.exit.hd-failure
 test-unit-fakes	cli.test.env.unit,cli.test.tasks.file,cli.exit.hd-failure
 test-integration-env	cli.test.env.integration,cli.test.env.cwd,cli.test.env.args,cli.test.env.args.program,cli.test.env.stdin,cli.test.env.temp-dir,cli.test.runner,cli.test.program,cli.test.seed,cli.test.seed.flag,cli.test.env.temp-dir.removed,cli.test.env.grant.combined,cli.cap.dev.entries,cli.test.env.grant.fs-read,cli.test.env.grant.fs-write,cli.test.env.grant.fs-added
-test-signals-wait	cli.test.env.integration,cli.test.env.grant.combined,cli.engine.same-behavior
+test-signals-wait	cli.test.env.integration,cli.test.env.grant.combined,cli.engine.same-behavior,cli.cap.total.test
 test-tasks	cli.test.tasks,cli.test.tasks.file,cli.test.tasks.no-tests,cli.test.tasks.run,cli.test.process.tasks,cli.task.file,cli.task.program,cli.run.name,cli.run.cwd.task,cli.task.root-file,cli.run.file,cli.file.run,cli.command.positional.package-directory
 dbg-release	cli.dbg.run,cli.dbg.release,cli.dbg.release.file,cli.dbg.test-release
 test-snapshot-file	cli.exit.test-failure,cli.exit.success

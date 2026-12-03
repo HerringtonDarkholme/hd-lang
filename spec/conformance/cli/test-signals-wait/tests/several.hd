@@ -1,0 +1,14 @@
+use std.host.{Signal, Signals}
+use std.task.{join, race}
+use std.time.{Clock, sleep}
+
+fn waiting!(kind: Signal) -> void $ Signals:
+    $.use(Signals).wait!(kind)
+
+fn every_kind!() -> void $ Signals:
+    _ := join!(waiting(.Terminate), waiting(.Terminate), waiting(.Interrupt), waiting(.Hangup))
+
+it("a timer cancels several granted waits, and new waits start after them"):
+    race!(every_kind(), sleep(1ms))
+    race!(waiting(.Terminate), sleep(1ms))
+    race!(every_kind(), sleep(1ms))
