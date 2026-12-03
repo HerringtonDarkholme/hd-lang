@@ -148,7 +148,6 @@ mod tests {
                 let errors = verify_owned(&b, &Cx);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -267,7 +266,6 @@ mod tests {
                     assert_eq!(Topology::new(&b).blk[i], b.sub_root[1]);
                 }
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 

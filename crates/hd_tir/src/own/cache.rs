@@ -67,7 +67,6 @@ mod tests {
                 let errors = verify_owned(&b, &Facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 

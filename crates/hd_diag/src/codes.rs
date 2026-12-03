@@ -152,7 +152,6 @@ pub enum Code {
     MoveOutOfPlace,
     MultiLinePipeStep,
     MutOnPrimitive,
-    MutableFieldModifier,
     MutableUpgrade,
     NativeProviderMissing,
     NestingTooDeep,
@@ -273,7 +272,6 @@ pub enum Code {
     VarianceRepresentationChange,
     VariantBindingNameMismatch,
     VariantResultOwner,
-    VariantResultTypeRemoved,
     /// Internal: a stage this build needs answered "not implemented".
     Unsupported,
 }
@@ -431,7 +429,6 @@ impl Code {
             Self::MoveOutOfPlace => "move-out-of-place",
             Self::MultiLinePipeStep => "multi-line-pipe-step",
             Self::MutOnPrimitive => "mut-on-primitive",
-            Self::MutableFieldModifier => "mutable-field-modifier",
             Self::MutableUpgrade => "mutable-upgrade",
             Self::NativeProviderMissing => "native-provider-missing",
             Self::NestingTooDeep => "nesting-too-deep",
@@ -552,7 +549,6 @@ impl Code {
             Self::VarianceRepresentationChange => "variance-representation-change",
             Self::VariantBindingNameMismatch => "variant-binding-name-mismatch",
             Self::VariantResultOwner => "variant-result-owner",
-            Self::VariantResultTypeRemoved => "variant-result-type-removed",
             Self::Unsupported => "unsupported",
         }
     }
@@ -709,7 +705,6 @@ impl Code {
             "move-out-of-place" => Self::MoveOutOfPlace,
             "multi-line-pipe-step" => Self::MultiLinePipeStep,
             "mut-on-primitive" => Self::MutOnPrimitive,
-            "mutable-field-modifier" => Self::MutableFieldModifier,
             "mutable-upgrade" => Self::MutableUpgrade,
             "native-provider-missing" => Self::NativeProviderMissing,
             "nesting-too-deep" => Self::NestingTooDeep,
@@ -830,7 +825,6 @@ impl Code {
             "variance-representation-change" => Self::VarianceRepresentationChange,
             "variant-binding-name-mismatch" => Self::VariantBindingNameMismatch,
             "variant-result-owner" => Self::VariantResultOwner,
-            "variant-result-type-removed" => Self::VariantResultTypeRemoved,
             "unsupported" => Self::Unsupported,
             _ => return None,
         })

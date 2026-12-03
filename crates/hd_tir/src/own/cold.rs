@@ -136,7 +136,6 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -211,7 +210,6 @@ mod tests {
             }
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        crate::ir::assert_round_trips(&b);
         for target in [0, 2, 3] {
             let mut wrong = b.clone();
             let copy = (0..wrong.len())

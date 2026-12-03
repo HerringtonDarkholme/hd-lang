@@ -32,6 +32,9 @@ pub(crate) enum Command {
     StartFlat,
     EndFlat,
     SoftLine(&'static str),
+    /// A [`Self::SoftLine`] that a broken group breaks only when the next
+    /// element, up to the next line command, does not fit the line.
+    FillLine(&'static str),
     HardLine,
     BlankLine,
     LineSuffix {
@@ -106,7 +109,9 @@ impl<'s> Printer<'s> {
             for command in &commands {
                 let present = match command {
                     Command::Text(span) => !span.is_empty(),
-                    Command::Atom(text) | Command::SoftLine(text) => !text.is_empty(),
+                    Command::Atom(text) | Command::SoftLine(text) | Command::FillLine(text) => {
+                        !text.is_empty()
+                    }
                     Command::HardLine | Command::BlankLine | Command::LineSuffix { .. } => true,
                     Command::ModeText { flat, broken } => !flat.is_empty() || !broken.is_empty(),
                     _ => false,
@@ -138,7 +143,9 @@ impl<'s> Printer<'s> {
                     let measured = capped_width(text);
                     (measured, measured)
                 }
-                Command::SoftLine(text) => (capped_width(text), (0, true)),
+                Command::SoftLine(text) | Command::FillLine(text) => {
+                    (capped_width(text), (0, true))
+                }
                 Command::ModeText { flat, broken } => (capped_width(flat), capped_width(broken)),
                 Command::HardLine | Command::BlankLine => ((0, true), (0, true)),
                 _ => ((0, false), (0, false)),
@@ -224,6 +231,13 @@ impl<'s> Printer<'s> {
                 }
                 Command::SoftLine(flat) => {
                     if self.modes.last().copied().unwrap_or(false) {
+                        self.write(flat);
+                    } else {
+                        self.newline(false);
+                    }
+                }
+                Command::FillLine(flat) => {
+                    if self.modes.last().copied().unwrap_or(false) || self.next_fits(index, flat) {
                         self.write(flat);
                     } else {
                         self.newline(false);
@@ -316,8 +330,8 @@ impl<'s> Printer<'s> {
                     }
                     remaining -= width;
                 }
-                Command::SoftLine(_) if continuation => return true,
-                Command::Atom(_) | Command::SoftLine(_) => {
+                Command::SoftLine(_) | Command::FillLine(_) if continuation => return true,
+                Command::Atom(_) | Command::SoftLine(_) | Command::FillLine(_) => {
                     let width = usize::from(self.flat_measure[index] & 0x7f);
                     if width > 0 {
                         positive += 1;
@@ -386,8 +400,10 @@ impl<'s> Printer<'s> {
                     usize::from(self.flat_measure[index] & 0x7f)
                 }
                 Command::Atom(_) => usize::from(self.flat_measure[index] & 0x7f),
-                Command::SoftLine(_) if continuation => return true,
-                Command::SoftLine(_) => usize::from(self.flat_measure[index] & 0x7f),
+                Command::SoftLine(_) | Command::FillLine(_) if continuation => return true,
+                Command::SoftLine(_) | Command::FillLine(_) => {
+                    usize::from(self.flat_measure[index] & 0x7f)
+                }
                 Command::ModeText { broken, .. } if continuation => capped_width(broken).0,
                 Command::ModeText { .. } => usize::from(self.flat_measure[index] & 0x7f),
                 Command::HardLine | Command::BlankLine => return continuation,
@@ -413,6 +429,22 @@ impl<'s> Printer<'s> {
             index += 1;
         }
         true
+    }
+
+    /// Whether `flat` and the element after the fill line `fill` fit the
+    /// current line: the text up to the next line or group command, in
+    /// broken mode. Its elements are short literals, so a few commands.
+    fn next_fits(&mut self, fill: usize, flat: &str) -> bool {
+        let mut width = self.column + scalar_width(flat);
+        for command in &self.commands[fill + 1..] {
+            self.stats.fits_events += 1;
+            width += match command {
+                Command::Text(span) => scalar_width(&self.source[span.clone()]),
+                Command::Atom(text) | Command::ModeText { broken: text, .. } => scalar_width(text),
+                _ => break,
+            };
+        }
+        width <= MAX_COLUMNS
     }
 
     /// [`Self::write`] for command `index`, whose width `new` measured:

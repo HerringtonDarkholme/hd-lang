@@ -66,7 +66,9 @@ impl Ref {
 }
 
 macro_rules! tags {
-    ($( $tag:ident = $code:literal : $a:ident, $b:ident ;)*) => {
+    (@inert inert) => { true };
+    (@inert flows) => { false };
+    ($( $tag:ident = $code:literal : $a:ident, $b:ident, $walk:ident ;)*) => {
         /// The instruction catalog (§4.13.11, "Instruction Catalog").
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
@@ -96,9 +98,14 @@ macro_rules! tags {
             pub const fn operands(self) -> (Op, Op) {
                 match self { $(Tag::$tag => (Op::$a, Op::$b),)* }
             }
+            /// Whether the checker's binding walks (moves, result
+            /// dependencies and their constraints) pass over this tag. A
+            /// `flows` tag names a place, or builds an aggregate, a context
+            /// or an intrinsic's value from its operands; a walk handles
+            /// each one or skips it by name.
             #[must_use]
-            pub fn from_name(s: &str) -> Option<Tag> {
-                Tag::ALL.iter().copied().find(|t| t.name() == s)
+            pub const fn is_inert(self) -> bool {
+                match self { $(Tag::$tag => tags!(@inert $walk),)* }
             }
         }
     };
@@ -142,82 +149,82 @@ pub enum Op {
 
 tags! {
     // values: a local or a top-level binding is read with `Read`
-    ItemRef = 0: Meta, Record;
-    ProviderGet = 1: Meta, None;
-    Hole = 2: Meta, None;
-    Poison = 3: None, None;
+    ItemRef = 0: Meta, Record, inert;
+    ProviderGet = 1: Meta, None, inert;
+    Hole = 2: Meta, None, inert;
+    Poison = 3: None, None, inert;
     // operators and calls
-    Prim = 4: Meta, Values;
-    And = 5: Value, Block;
-    Or = 6: Value, Block;
-    Call = 7: Record, Values;
-    CallValue = 8: Value, Values;
-    Is = 10: Value, Value;
-    Intrinsic = 12: Meta, Record;
-    DefaultCall = 13: Record, Values;
-    Coerce = 14: Value, Record;
+    Prim = 4: Meta, Values, inert;
+    And = 5: Value, Block, inert;
+    Or = 6: Value, Block, inert;
+    Call = 7: Record, Values, inert;
+    CallValue = 8: Value, Values, inert;
+    Is = 10: Value, Value, inert;
+    Intrinsic = 12: Meta, Record, flows;
+    DefaultCall = 13: Record, Values, inert;
+    Coerce = 14: Value, Record, inert;
     // suspension and hooks
-    Await = 15: Record, Values;
-    AwaitValue = 16: Value, Values;
-    AwaitAll = 17: None, Values;
-    AwaitRace = 18: Value, None;
-    Hook = 19: Meta, Meta;
+    Await = 15: Record, Values, inert;
+    AwaitValue = 16: Value, Values, inert;
+    AwaitAll = 17: None, Values, inert;
+    AwaitRace = 18: Value, None, inert;
+    Hook = 19: Meta, Meta, inert;
     // data and closures
-    NewStruct = 20: None, Values;
-    CopyStruct = 21: Value, Record;
-    NewVariant = 22: Meta, Values;
-    NewTuple = 23: Value, Values;
-    NewList = 24: Record, Record;
-    NewMap = 25: None, Values;
-    Closure = 26: Meta, Record;
+    NewStruct = 20: None, Values, flows;
+    CopyStruct = 21: Value, Record, flows;
+    NewVariant = 22: Meta, Values, flows;
+    NewTuple = 23: Value, Values, flows;
+    NewList = 24: Record, Record, flows;
+    NewMap = 25: None, Values, flows;
+    Closure = 26: Meta, Record, inert;
     // references (`crates/hd_tir/DESIGN.md` §4.13.11, "References"): a
     // reference converted to a trait value reference, which its block
     // builds, and a reference's identity
-    RefDyn = 27: Block, None;
-    RefIdentity = 28: Value, None;
+    RefDyn = 27: Block, None, inert;
+    RefIdentity = 28: Value, None, inert;
     // places (`crates/hd_tir/DESIGN.md` §4.13.11, "Places"): a is a place
     // word
-    Read = 29: Place, Meta;
-    Store = 30: Place, Value;
-    Ref = 31: Place, Meta;
+    Read = 29: Place, Meta, flows;
+    Store = 30: Place, Value, flows;
+    Ref = 31: Place, Meta, flows;
     // ownership (`docs/compiler/tir-v2.md`, "Ownership statements"): the
     // ownership passes write these after decoding, never the checker; a
     // is a place word. `FlagSet` and `FlagClear` set and clear the drop
     // flag local in b of the move path in a (`own::drop_flags`). `Box`
     // makes local a's cell where its scope starts, b a [`box_word`].
-    Drop = 32: Place, None;
-    IsUnique = 33: Place, Meta;
-    FlagSet = 34: Place, Meta;
-    FlagClear = 35: Place, Meta;
-    Box = 36: Meta, Meta;
+    Drop = 32: Place, None, inert;
+    IsUnique = 33: Place, Meta, inert;
+    FlagSet = 34: Place, Meta, inert;
+    FlagClear = 35: Place, Meta, inert;
+    Box = 36: Meta, Meta, inert;
     // providers
-    With = 37: Record, Block;
-    ContextNew = 38: Record, None;
+    With = 37: Record, Block, flows;
+    ContextNew = 38: Record, None, flows;
     // control flow and cleanup
-    Block = 40: Record, Value;
-    Scope = 41: Block, Blocks;
-    Defer = 42: Meta, None;
-    If = 43: Value, Blocks;
-    Loop = 44: Block, Block;
-    Break = 45: Label, Value;
-    Continue = 46: Label, None;
-    Return = 47: Value, Meta;
-    Unreachable = 48: None, None;
+    Block = 40: Record, Value, inert;
+    Scope = 41: Block, Blocks, inert;
+    Defer = 42: Meta, None, inert;
+    If = 43: Value, Blocks, inert;
+    Loop = 44: Block, Block, inert;
+    Break = 45: Label, Value, inert;
+    Continue = 46: Label, None, inert;
+    Return = 47: Value, Meta, inert;
+    Unreachable = 48: None, None, inert;
     // matching
-    Match = 49: Value, Blocks;
-    SwitchTag = 50: Value, Record;
-    SwitchInt = 51: Value, Record;
-    Guard = 54: Block, Blocks;
-    ToArm = 55: Meta, None;
+    Match = 49: Value, Blocks, inert;
+    SwitchTag = 50: Value, Record, inert;
+    SwitchInt = 51: Value, Record, inert;
+    Guard = 54: Block, Blocks, inert;
+    ToArm = 55: Meta, None, inert;
     // ownership: a pointer loan's end, at the last use of a reference that
     // counts nothing; a is the holder's place word. The compiler build key
     // keeps the cached encoding paired with its instruction catalog.
-    LoanEnd = 56: Place, None;
+    LoanEnd = 56: Place, None, inert;
     // Counts: target instruction identity plus one shared descriptor.
-    Retain = 57: Inst, Record;
-    Release = 58: Inst, Record;
+    Retain = 57: Inst, Record, inert;
+    Release = 58: Inst, Record, inert;
     // A deferred operation's uniqueness action, with the same descriptor.
-    MakeUnique = 59: Inst, Record;
+    MakeUnique = 59: Inst, Record, inert;
     // Run-time pointer loans (`docs/compiler/ownership.md`, "Pointer
     // Loans"), which the checker places from its lifetime regions:
     // `LoanBegin` takes the loans of site a (a `Ref` or a lent argument),
@@ -225,17 +232,17 @@ tags! {
     // as a use; b a [`loan_word`];
     // `LoanClose` ends the loans of the `LoanBegin` a names, after the
     // last use of every value and local whose region holds them.
-    LoanBegin = 60: Inst, Meta;
-    LoanClose = 61: Inst, None;
+    LoanBegin = 60: Inst, Meta, inert;
+    LoanClose = 61: Inst, None, inert;
     // `OwnLoans` uses the own-loan counter local its place a names
     // ([`loan_word::COUNTER_SHIFT`]) where a loan through its pointer
     // begins or closes or an access through it is checked, so the passes
     // keep the counter, and a suspending body's frame, until then.
-    OwnLoans = 62: Place, None;
+    OwnLoans = 62: Place, None, inert;
     // A `std.simd` vector operation (docs/compiler/lowering-catalog.md, SIMD
     // "TIR"): a is its [`VecOp`], b its operands. A
     // lane-wise operation is a `Prim` on vector operands instead.
-    Vector = 63: Meta, Values;
+    Vector = 63: Meta, Values, inert;
 }
 
 /// The operations of the `Vector` tag (the `Meta` word of a `Vector`
@@ -799,17 +806,6 @@ impl Storage {
             Self::Slot => "slot",
             Self::Cell => "cell",
             Self::Static => "static",
-        }
-    }
-
-    /// The storage named `s`.
-    #[must_use]
-    pub fn from_name(s: &str) -> Option<Self> {
-        match s {
-            "slot" => Some(Self::Slot),
-            "cell" => Some(Self::Cell),
-            "static" => Some(Self::Static),
-            _ => None,
         }
     }
 }
@@ -2845,7 +2841,7 @@ impl VerifyError {
 }
 
 /// Invariants this verifier checks, some in part (`crates/hd_tir/DESIGN.md`
-/// §4.13.11, "Implementation differs"). The raw corpus supplies independent
+/// §4.13.11, "Implementation differs"). Unit tests supply independent
 /// facts for 8, 11 and 13; the checker constructs those relationships.
 /// 3's `Hole` and `Poison` half needs the module's errors ([`poison_sites`]),
 /// and 23 holds after ownership ([`verify_owned`]) where 22 holds before;
@@ -2856,7 +2852,7 @@ pub const CHECKED_INVARIANTS: &[u8] = &[
 
 /// Verifies a checked body, including record rules that need no external facts.
 /// The checker constructs switch defaults, provider contexts and selected trait
-/// evidence; raw contextual corruption checks live with the test corpus.
+/// evidence; raw contextual corruption checks live in the unit tests.
 #[must_use]
 pub fn verify_checked(b: &Body) -> Vec<VerifyError> {
     let mut errs = verify(b);
@@ -3706,234 +3702,11 @@ pub fn print(b: &Body) -> String {
     o
 }
 
-/// A parse error in TIR text: line number and message.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ParseError {
-    pub line: usize,
-    pub what: String,
-}
-
-fn word(s: &str) -> Result<u32, String> {
-    if s == "-" {
-        Ok(NONE)
-    } else {
-        s.parse().map_err(|_| format!("bad number `{s}`"))
-    }
-}
-
-fn kind_of(s: &str) -> Result<BodyKind, String> {
-    Ok(match s {
-        "Fn" => BodyKind::Fn,
-        "Init" => BodyKind::Init,
-        "TestCase" => BodyKind::TestCase,
-        "Fact" => BodyKind::Fact,
-        "Default" => BodyKind::Default,
-        "DeriveInstance" => BodyKind::DeriveInstance,
-        "Handle" => BodyKind::Handle,
-        _ => return Err(format!("bad body kind `{s}`")),
-    })
-}
-
-/// Asserts that `b`'s text parses back into a body that prints the same.
-#[cfg(test)]
-pub(crate) fn assert_round_trips(b: &Body) {
-    let text = print(b);
-    assert_eq!(print(&parse(&text).unwrap()), text);
-}
-
-/// Parses `print`'s text back into a body.
-pub fn parse(text: &str) -> Result<Body, ParseError> {
-    let mut body: Option<Body> = None;
-    for (ln, line) in text.lines().enumerate() {
-        let e = |what: String| ParseError { line: ln + 1, what };
-        let f: Vec<&str> = line.split_whitespace().collect();
-        if f.is_empty() {
-            continue;
-        }
-        if f[0] == "body" {
-            let item = DefId::from_raw(
-                word(f.get(1).ok_or_else(|| e("missing item".into()))?).map_err(e)?,
-            );
-            let mut b = Body::new(item, kind_of(f.get(2).copied().unwrap_or("")).map_err(e)?);
-            b.phase = match f.get(3).copied() {
-                None => Phase::Checked,
-                Some("Instance") => Phase::Instance,
-                Some("Lowered") => Phase::Lowered,
-                Some("Elaborated") => Phase::Elaborated,
-                Some(other) => return Err(e(format!("unknown phase `{other}`"))),
-            };
-            body = Some(b);
-            continue;
-        }
-        let b = body
-            .as_mut()
-            .ok_or_else(|| e("missing `body` line".into()))?;
-        let nums = |from: usize| -> Result<Vec<u32>, ParseError> {
-            f[from..].iter().map(|s| word(s).map_err(e)).collect()
-        };
-        match f[0] {
-            "local" => {
-                let v = nums(1)?;
-                if v.len() != 4 {
-                    return Err(e("local needs 4 fields".into()));
-                }
-                b.local_ty.push(Ty(v[0]));
-                b.local_name.push(Symbol::from_raw(v[1]));
-                b.local_syn.push(NodeIdx::from_raw(v[2]));
-                b.local_flags
-                    .push(u16::try_from(v[3]).map_err(|_| e("flags".into()))?);
-            }
-            "sub" => {
-                let v = nums(1)?;
-                if v.len() != 5 {
-                    return Err(e("sub needs 5 fields".into()));
-                }
-                b.sub_root.push(v[0]);
-                b.sub_params.push(Range32::new(v[1], v[2]));
-                b.sub_parent.push(SubId::from_raw(v[3]));
-                b.sub_flags
-                    .push(u8::try_from(v[4]).map_err(|_| e("flags".into()))?);
-            }
-            "labels" => b.label_inst = nums(1)?,
-            "caps" => b.cap_local = nums(1)?.into_iter().map(LocalId::from_raw).collect(),
-            "modes" => {
-                b.cap_mode = nums(1)?
-                    .into_iter()
-                    .map(|m| match m {
-                        0 => Ok(CaptureMode::Copy),
-                        1 => Ok(CaptureMode::Move),
-                        2 => Ok(CaptureMode::Shared),
-                        3 => Ok(CaptureMode::Frame),
-                        _ => Err(e("bad capture mode".into())),
-                    })
-                    .collect::<Result<_, _>>()?;
-            }
-            "str" | "label" => {
-                let hex = f.get(1).copied().unwrap_or(".").trim_end_matches('.');
-                let bytes: Option<Vec<u8>> = (0..hex.len() / 2)
-                    .map(|i| u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok())
-                    .collect();
-                let text = bytes
-                    .and_then(|v| String::from_utf8(v).ok())
-                    .ok_or_else(|| e("bad string".into()))?;
-                if f[0] == "label" {
-                    b.label = text.into();
-                } else {
-                    b.strings.push(text.into());
-                }
-            }
-            "extra" => b.extra = nums(1)?,
-            "fallback" => {
-                let v = nums(1)?;
-                if v.len() != 2 {
-                    return Err(e("fallback needs 2 fields".into()));
-                }
-                b.fallback.push([v[0], v[1]]);
-            }
-            "forwardread" => match nums(1)?[..] {
-                [value, read] => b.forwarded_reads.push((value, read)),
-                _ => return Err(e("forwardread needs 2 fields".into())),
-            },
-            "heldarg" => match nums(1)?[..] {
-                [c, a] => b.held_args.push((c, a)),
-                _ => return Err(e("heldarg needs 2 fields".into())),
-            },
-            "loanslot" => {
-                let v = nums(1)?;
-                let [call, value, origin, expand, path @ ..] = v.as_slice() else {
-                    return Err(e("loanslot needs at least 4 fields".into()));
-                };
-                if *expand > 1 || path.len() % 2 != 0 {
-                    return Err(e("bad loanslot path or expansion".into()));
-                }
-                let path = path
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|p| match p {
-                        [0, index] => Ok(LoanField::Field(*index)),
-                        [1, index] => Ok(LoanField::Variant(*index)),
-                        _ => Err(e("bad loanslot path step".into())),
-                    })
-                    .collect::<Result<_, _>>()?;
-                b.loan_slots.push(LoanSlot {
-                    call: *call,
-                    value: *value,
-                    origin: *origin,
-                    expand: *expand != 0,
-                    path,
-                });
-            }
-            "exitdrop" => {
-                let v = nums(1)?;
-                if v.len() != 2 {
-                    return Err(e("exitdrop needs 2 fields".into()));
-                }
-                b.exit_drops
-                    .push((SubId::from_raw(v[0]), LocalId::from_raw(v[1])));
-            }
-            "storage" => {
-                let [_, s, l, k] = f[..] else {
-                    return Err(e("storage needs 3 fields".into()));
-                };
-                let (Ok(s), Ok(l)) = (s.parse(), l.parse()) else {
-                    return Err(e("storage needs a sub-body and a local".into()));
-                };
-                let Some(k) = Storage::from_name(k) else {
-                    return Err(e(format!("unknown storage {k}")));
-                };
-                b.storage
-                    .push((SubId::from_raw(s), LocalId::from_raw(l), k));
-            }
-            "cancel" => {
-                let v = nums(1)?;
-                if v.len() != 2 {
-                    return Err(e("cancel needs 2 fields".into()));
-                }
-                b.cancel.push((v[0], v[1]));
-            }
-            "stablelist" => {
-                let v = nums(1)?;
-                let Ok(row) = v.try_into() else {
-                    return Err(e("stablelist needs 5 fields".into()));
-                };
-                b.stable_lists.push(row);
-            }
-            "const" => {
-                let t = word(f.get(1).copied().unwrap_or("")).map_err(e)?;
-                let bits: u64 = f
-                    .get(2)
-                    .and_then(|s| s.parse().ok())
-                    .ok_or_else(|| e("const bits".into()))?;
-                b.consts.push((Ty(t), bits));
-            }
-            s if s.starts_with('%') => {
-                // %i = Tag a b : ty @syn
-                if f.len() != 8 || f[1] != "=" || f[5] != ":" || !f[7].starts_with('@') {
-                    return Err(e("instruction line shape".into()));
-                }
-                let tag =
-                    Tag::from_name(f[2]).ok_or_else(|| e(format!("unknown tag `{}`", f[2])))?;
-                b.tags.push(tag);
-                b.data
-                    .push([word(f[3]).map_err(e)?, word(f[4]).map_err(e)?]);
-                b.ty.push(Ty(word(f[6]).map_err(e)?));
-                b.syn.push(NodeIdx::from_raw(word(&f[7][1..]).map_err(e)?));
-            }
-            other => return Err(e(format!("unknown line `{other}`"))),
-        }
-    }
-    body.ok_or(ParseError {
-        line: 0,
-        what: "empty text".into(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
         BodyKind, Callee, CaptureMode, ChoiceKind, Coercion, NONE, Providers, Tag, TirBuilder,
-        VerifyCx, parse, print, verify, verify_in,
+        VerifyCx, verify, verify_in,
     };
     use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
     use hd_types::{Ty, TyList};
@@ -3966,22 +3739,6 @@ mod tests {
         b.emit(Tag::Return, w.0, super::NONE, Ty::NEVER, n);
         let root = b.close_block(blk, None, Ty::NEVER, n);
         b.finish(root, &[CaptureMode::Copy]).expect("verifies")
-    }
-
-    #[test]
-    fn printer_and_parser_round_trip() {
-        let mut b = sample();
-        b.loan_slots.push(super::LoanSlot {
-            call: 1,
-            value: 0,
-            path: vec![super::LoanField::Variant(1), super::LoanField::Field(2)],
-            origin: 5,
-            expand: true,
-        });
-        let text = print(&b);
-        let back = parse(&text).expect("parses");
-        assert_eq!(back, b);
-        assert_eq!(print(&back), text);
     }
 
     #[test]
@@ -4218,12 +3975,10 @@ mod tests {
     }
 
     #[test]
-    fn vector_operations_verify_their_operation_and_operands_and_round_trip() {
+    fn vector_operations_verify_their_operation_and_operands() {
         use super::VecOp;
         let good = vectors(&[]);
         assert_eq!(invariants(&good), [] as [u8; 0]);
-        let back = parse(&print(&good)).expect("parses");
-        assert_eq!(back, good);
         // A `lane` of one operand, an operation word past the table, and a
         // constant vector with a lane that is no constant: `[1]` is the
         // parameter's read, `[0]` the constant.
@@ -4560,7 +4315,6 @@ mod tests {
                 .to_string(),
             format!("[@9:{}]", Ty::I32.0)
         );
-        assert_eq!(parse(&print(&body)).expect("parses"), body);
         super::map_body_types(
             &mut body,
             &|t| if t == Ty::I32 { Ty(77) } else { t },
@@ -4592,7 +4346,6 @@ mod tests {
         let r = b.emit(Tag::Read, whole, 0, Ty::I32, n);
         let root = b.close_block(blk, Some(r), Ty::I32, n);
         let body = b.finish(root, &[]).expect("verifies");
-        assert_eq!(parse(&print(&body)).expect("parses"), body);
         let shown = |r: super::Ref| {
             let i = r.0 as usize;
             body.decode_place(body.data[i][0])
@@ -4622,7 +4375,6 @@ mod tests {
         let f = b.field(e, 0, Ty::I32, n);
         let root = b.close_block(blk, Some(f), Ty::I32, n);
         let body = b.finish(root, &[]).expect("verifies");
-        assert_eq!(parse(&print(&body)).expect("parses"), body);
         let place = body.decode_place(body.data[0][0]).expect("place");
         assert_eq!(place.to_string(), "[%c0 [%c1]]");
         assert_eq!(body.element_read(0), Some((xs.0, k.0)));
@@ -4632,10 +4384,8 @@ mod tests {
     }
 
     #[test]
-    fn place_tags_verify_print_and_name_their_values() {
+    fn place_tags_verify_and_name_their_values() {
         let b = place_sample();
-        let text = print(&b);
-        assert_eq!(parse(&text).expect("parses"), b);
         let shown: Vec<String> = (0..b.len())
             .filter(|&i| matches!(b.tags[i], Tag::Read | Tag::Store | Tag::Ref))
             .map(|i| {
@@ -4824,7 +4574,6 @@ mod tests {
             super::Storage::Static,
         ));
         body.cancel.push((2, 0));
-        assert_eq!(parse(&print(&body)).expect("parses"), body);
     }
 
     /// Invariant 23: no read of a place after its move or drop on any
@@ -5033,8 +4782,7 @@ mod tests {
         assert!(
             Tag::ALL
                 .iter()
-                .all(|t| Tag::from_name(t.name()) == Some(*t)
-                    && Tag::from_u32(*t as u32) == Some(*t))
+                .all(|t| Tag::from_u32(*t as u32) == Some(*t))
         );
     }
 }

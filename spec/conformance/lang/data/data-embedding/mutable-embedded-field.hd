@@ -1,7 +1,0 @@
-# Spec 02 Data Types: grammar.data.no-mut-modifier, grammar.data.embedded.
-# Spec 08 Fields: data.field.embedded-no-mut.
-struct Base:
-    id: string
-
-struct User:
-    mut Base  # diagnostic: mutable-field-modifier

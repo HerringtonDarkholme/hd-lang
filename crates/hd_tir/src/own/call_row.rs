@@ -449,7 +449,6 @@ mod tests {
                             }
                         }
                     }
-                    crate::ir::assert_round_trips(&b);
                 }
             }
         }
@@ -479,7 +478,6 @@ mod tests {
                         assert_eq!(b.anchors[i], b.anchors[point as usize]);
                     }
                 }
-                crate::ir::assert_round_trips(&b);
             }
         }
     }

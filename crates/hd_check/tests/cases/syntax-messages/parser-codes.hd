@@ -23,12 +23,6 @@ fn f():
 fn f():
     (a, b) := pair
 
-struct P:
-    mut x: i32
-
-struct P:
-    mut Base
-
 fn f():
     Pair.Values(left=l, r)
 
@@ -55,12 +49,3 @@ trait T:
 impl A for B:
     pub fn f():
         pass
-
-enum E:
-    IntLit(v: i64) -> Expr[i64]
-
-enum E:
-    Pair[U](a: i32)
-
-enum E:
-    Bad -> Other

@@ -354,19 +354,7 @@ tests:
         # 5552 is NMAX and 5536 one vector block of 173 steps; 0xff bytes
         # from sums of 65520 make the largest `b`.
         for count in [
-            5535,
-            5536,
-            5537,
-            5551,
-            5552,
-            5553,
-            5568,
-            11071,
-            11072,
-            11073,
-            11104,
-            11105,
-            16608,
+            5535, 5536, 5537, 5551, 5552, 5553, 5568, 11071, 11072, 11073, 11104, 11105, 16608,
         ]:
             ones := UniqList::[u8]::filled(count, 255).into_list()
             for start in [1u32, 0xfff0fff0, 0xffffffff]:

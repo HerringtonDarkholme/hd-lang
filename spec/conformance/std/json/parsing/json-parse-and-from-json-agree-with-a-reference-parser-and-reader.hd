@@ -780,30 +780,8 @@ KEYS := ["a", "b", "x", "y", "k0", "k1", "D", "name", "", "\u{e9}", "a\\\"b", "\
 
 # Single characters that break a text when inserted, replaced, or removed.
 INSERTS := [
-    "\"",
-    "\\",
-    "{",
-    "}",
-    "[",
-    "]",
-    ",",
-    ":",
-    " ",
-    "0",
-    "-",
-    "+",
-    ".",
-    "e",
-    "u",
-    "x",
-    "\u{1}",
-    "\u{1f}",
-    "\u{7f}",
-    "\n",
-    "\u{e9}",
-    "n",
-    "t",
-    "f",
+    "\"", "\\", "{", "}", "[", "]", ",", ":", " ", "0", "-", "+", ".", "e", "u", "x", "\u{1}",
+    "\u{1f}", "\u{7f}", "\n", "\u{e9}", "n", "t", "f",
 ]
 
 fn space(c: &mut Choices, parts: &mut List[string]) -> void:
@@ -1494,24 +1472,8 @@ fn probe_gen(c: &mut Choices) -> Json:
 # goes last, and an existing key keeps its place with the new value.
 
 OBJECT_KEYS := [
-    "k0",
-    "k1",
-    "k2",
-    "k3",
-    "k4",
-    "k5",
-    "k6",
-    "k7",
-    "k8",
-    "k9",
-    "k10",
-    "k11",
-    "k12",
-    "k13",
-    "k14",
-    "",
-    "\u{e9}",
-    "k1 ",
+    "k0", "k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8", "k9", "k10", "k11", "k12", "k13", "k14",
+    "", "\u{e9}", "k1 ",
 ]
 
 @derive(Debug)

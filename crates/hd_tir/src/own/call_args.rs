@@ -162,7 +162,6 @@ mod tests {
             crate::own::consumers(&b, &topo, &Facts, &mut consumers);
             assert!(consumers.iter().all(|&c| c == crate::ir::NONE));
         }
-        crate::ir::assert_round_trips(&b);
     }
 
     #[test]

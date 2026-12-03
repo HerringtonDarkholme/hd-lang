@@ -103,7 +103,6 @@ mod tests {
             let errors = verify_owned(&b, &facts);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        crate::ir::assert_round_trips(&b);
     }
 
     #[test]
@@ -205,7 +204,6 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -260,7 +258,6 @@ mod tests {
             );
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        crate::ir::assert_round_trips(&b);
         let release = b.tags.iter().position(|&t| t == Tag::Release).unwrap();
         for info in [
             Info::new(At::Exit, Part::Row, 2),

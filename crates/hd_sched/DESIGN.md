@@ -37,7 +37,7 @@ owns what each task does.
   `InitOrder` per unit, then `Collect` after them. `Collect` looks up
   the program's `link` entry; on a miss it collects the instances and
   adds one `ExtTask::Link`, which emits and links the whole module on one
-  thread. `Precompile` and `RunCase` are scheduled but do nothing.
+  thread.
   Planned, not built: one `Emit` task per unit group with a code-entry
   miss, the `codepack` cache unit (crates/hd_cache/DESIGN.md §5.4, #49
   point 4). An edge from a task that is already done counts as satisfied

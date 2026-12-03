@@ -980,6 +980,5 @@ mod tests {
         run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
         assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), 1);
         assert!(verify_owned(&b, &Facts).is_empty());
-        crate::ir::assert_round_trips(&b);
     }
 }

@@ -607,8 +607,8 @@ changes only its private names, which `names_hash` covers and no check
 key holds. Or the manifest changes the unit's use roots, say a new
 dependency no module uses yet. Both are rare edits.
 
-A header-only build would add a pass: on the 200-function file of
-bench/profile-signature, the header pass takes 0.52 ms and the full
+A header-only build would add a pass: on a 200-function synthetic
+file, the header pass takes 0.52 ms and the full
 parse 0.92 ms (release, best of 30). It pays only once a check key
 often hits while its unit's interface misses.
 

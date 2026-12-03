@@ -1138,9 +1138,9 @@ context-free record checks (host calls, intrinsic IDs, switch defaults and
 pending providers). Its switches
 always have defaults, call provider contexts are constructed from their rows,
 and trait evidence comes from the solver.
-The raw corruption corpus additionally checks contextual relationships with
-independent synthetic facts (`tests/support/context.rs`), including malformed
-switches, provider pairs and builtin evidence.
+Unit tests additionally check contextual relationships with independent
+synthetic facts (`tests/support/context.rs`): malformed switches, provider
+pairs and builtin evidence.
 Those test-only queries do not require a second checker-facing fact API.
 - **Partial checks.**
   - 1 and 20: only def-before-use.

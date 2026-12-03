@@ -67,6 +67,14 @@ fn f[T U]():
 fn f() -> $.Foo[i32]:
     pass
 
+struct P:
+    mut x: i32
+
+enum E:
+    Pair[U](a: i32)
+    IntLit(v: i64) -> Expr[i64]
+    Bad -> Other
+
 use dep.
 
 fn f():

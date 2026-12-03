@@ -755,20 +755,6 @@ impl Parser<'_> {
     }
 
     fn data_field_or_embedded(&mut self, marker: Marker) {
-        if self.at(TokenKind::KwMut) {
-            // grammar.data.no-mut-modifier
-            let at = self.pos();
-            let name = 1 + usize::from(self.nth(1) == Some(TokenKind::KwPub));
-            let field = matches!(self.nth(name), Some(TokenKind::Ident | TokenKind::RawIdent))
-                && self.nth(name + 1) == Some(TokenKind::Colon);
-            let message = if field {
-                "struct fields express mutable access in their type rather than with a field modifier"
-            } else {
-                "an embedded field takes no 'mut': access to an embedded part follows its container"
-            };
-            self.error_at(Code::MutableFieldModifier, at, message);
-            self.bump();
-        }
         let public = self.eat(TokenKind::KwPub);
         if matches!(self.current(), Some(TokenKind::Ident | TokenKind::RawIdent))
             && self.nth(1) == Some(TokenKind::Colon)
@@ -818,40 +804,16 @@ impl Parser<'_> {
         self.decorators(false);
         self.attach_docs();
         self.expect_name("an enum variant name");
-        if self.at(TokenKind::LBracket) {
-            // grammar.enum.no-type-params
-            let at = self.pos();
-            self.error_at(
-                Code::VariantResultTypeRemoved,
-                at,
-                "enum variants take no type parameters",
-            );
-            self.generic_params(Generics::Function);
-        }
         if self.at(TokenKind::LParen) {
             self.param_list(Params::Variant);
         }
         if self.eat(TokenKind::Arrow) {
             let shared = self.start();
-            let at = self.pos();
             self.expect_name("the enum name after '->'");
-            if self.at(TokenKind::LBracket) {
-                // grammar.enum.no-result-type
-                self.error_at(
-                    Code::VariantResultTypeRemoved,
-                    at,
-                    "a variant result names its enum and gives arguments, not a result type",
-                );
-                self.ty_arguments(true);
-            }
             if self.at(TokenKind::LParen) {
                 self.arguments();
             } else {
-                self.error_at(
-                    Code::VariantResultTypeRemoved,
-                    at,
-                    "a variant result names its enum and gives an argument clause",
-                );
+                self.expected("an argument clause after the enum name");
             }
             self.complete(shared, SyntaxKind::VariantSharedData);
         }

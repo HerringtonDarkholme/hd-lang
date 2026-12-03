@@ -182,7 +182,6 @@ mod tests {
             assert_eq!(b.anchors[i], b.anchors[target as usize]);
             assert!(count::adjacent(&b, &topo, target, u32_of(i)));
         }
-        crate::ir::assert_round_trips(&b);
     }
 
     #[test]

@@ -50,9 +50,8 @@ interfaces and does not reach around them:
 
 `═══►` marks a cache boundary. Every boundary goes through `CacheStore`,
 and every key follows crates/hd_cache/DESIGN.md §5.3's hygiene: no paths,
-no IDs, no thread counts. Fold at link is not built (§13.7), and
-`Precompile` and `RunCase` are scheduled but empty: `hd_run_wasmtime`
-compiles and runs outside the task graph.
+no IDs, no thread counts. Fold at link is not built (§13.7).
+`hd_run_wasmtime` compiles and runs outside the task graph.
 
 Implementation differs: there is no `Emit` task and no `code` entry.
 `Link` emits every instance of the program in one task, on one thread

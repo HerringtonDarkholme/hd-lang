@@ -108,7 +108,6 @@ mod tests {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);
                 }
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 
@@ -246,7 +245,6 @@ mod tests {
                 let errors = verify_owned(&b, &Facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            crate::ir::assert_round_trips(&b);
         }
     }
 

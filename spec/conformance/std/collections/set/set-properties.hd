@@ -223,26 +223,7 @@ tests:
     )
 
     it_each("Set constant-hash growth removal and reinsertion", rows=[
-        0,
-        1,
-        7,
-        8,
-        9,
-        15,
-        16,
-        17,
-        31,
-        32,
-        33,
-        63,
-        64,
-        65,
-        127,
-        128,
-        129,
-        255,
-        256,
-        257,
+        0, 1, 7, 8, 9, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 255, 256, 257,
     ], body=fn!(count: usize):
         let mut set: Set[CollisionKey] = Set::new()
         let mut replay: Set[CollisionKey] = Set::new()

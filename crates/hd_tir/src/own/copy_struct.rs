@@ -355,7 +355,6 @@ mod tests {
                         );
                     }
                 }
-                crate::ir::assert_round_trips(&b);
             }
         }
     }

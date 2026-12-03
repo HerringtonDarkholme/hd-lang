@@ -1,4 +1,4 @@
-// The raw corruption corpus supplies independent facts for malformed records.
+// Unit tests supply independent facts for malformed records.
 // Checked bodies obtain these relationships when their records are constructed.
 use hd_base::DefId;
 use hd_base::SliceSort as _;
@@ -19,7 +19,7 @@ pub trait VerifyCx {
     fn row_keys(&self, callee: &Callee) -> Option<u32>;
 }
 
-/// [`verify_checked`], then relationships against independent raw-corpus facts:
+/// [`verify_checked`], then relationships against independent synthetic facts:
 /// - 8: no more projected provider pairs than keys in a closed callee row,
 ///   and no invalid provider kinds after `finish`;
 /// - 11: a `SwitchTag` with no default has a case for every variant, and

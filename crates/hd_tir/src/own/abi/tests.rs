@@ -147,7 +147,6 @@ fn the_abi_cleanup_is_stated_once_without_reowning_the_body_parameter() {
     let topo = Topology::new(&b);
     run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
     assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Release).count(), 1);
-    crate::ir::assert_round_trips(&b);
 }
 
 #[test]

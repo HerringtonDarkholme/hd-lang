@@ -1,2 +1,12 @@
 fn f():
     [the_first_descriptive_parameter_name, the_second_descriptive_parameter_name, the_third_descriptive_parameter_name]
+
+fn packed():
+    crc := [0x00000000, 0x77073096, 0xee0e612c, 0x990951ba, 0x076dc419, 0x706af48f, 0xe963a535, 0x9e6495a3, 0x0edb8832, 0x79dcb8a4, 0xe0d5e91e, 0x97d2d988, 0x09b64c2b, 0x7eb17cbd, 0xe7b82d07, 0x90bf1d91, 0x1db71064, 0x6ab020f2]
+    signed := [-1, 2, -3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    mixed := ["Adlam", "Ahom", 'c', true, false, 1.5, "Arabic", "Armen", "Avestan", "Balin", "Bamum", "Bassa", "Batak"]
+    flat := [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+
+fn vertical():
+    wide := [0x6a09e667f3bcc908, 0xbb67ae8584caa73b, 0x3c6ef372fe94f82b, 0xa54ff53a5f1d36f1, 0x510e527fade682d1]
+    named := [1, 2, 3, 4, 5, the_first_descriptive_parameter_name, the_second_descriptive_parameter_name]

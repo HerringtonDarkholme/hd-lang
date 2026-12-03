@@ -190,6 +190,5 @@ mod tests {
         }
         let i = b.tags.iter().position(|&t| t == Tag::Retain).unwrap();
         assert_eq!(b.anchors[i], 17);
-        crate::ir::assert_round_trips(&b);
     }
 }

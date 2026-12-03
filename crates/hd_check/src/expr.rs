@@ -2252,21 +2252,8 @@ impl Ck<'_, '_> {
             }
             // A tuple literal's open literals are its elements; no other
             // type is a tuple literal's.
-            TyData::Prim(_)
-            | TyData::Never
-            | TyData::Poison
-            | TyData::Adt(..)
-            | TyData::Fn { .. }
-            | TyData::Closure { .. }
-            | TyData::TraitValue { .. }
-            | TyData::Opaque { .. }
-            | TyData::Param(_)
-            | TyData::Const(_)
-            | TyData::Assoc { .. }
-            | TyData::Ref { .. }
-            | TyData::Canon(_)
-            | TyData::Row(_)
-            | TyData::Context(_) => {}
+            TyData::Prim(_) | TyData::Adt(..) | TyData::Ref { .. } => {}
+            t => debug_assert!(t.is_inert(), "{t:?}"),
         }
     }
 
