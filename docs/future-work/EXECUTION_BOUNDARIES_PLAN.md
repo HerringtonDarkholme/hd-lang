@@ -2,8 +2,8 @@
 
 Status: in progress, tracked in #2288. It stages the compiler work for the
 accepted record [EXECUTION_BOUNDARIES.md](EXECUTION_BOUNDARIES.md) (owner
-2026-11-21). Stages 0 to 5 are built, and stage 6 is part built (see its
-section). The language rules are in the specification:
+2026-11-21). Stages 0 to 5 are built, and stage 6 is built except the jobs store,
+which the owner deferred (see its section). The language rules are in the specification:
 [Execution Domains](../../spec/lang/10-modules.md#execution-domains),
 [Crossing Closures](../../spec/lang/07-functions.md#crossing-closures) and
 [Frozen Loans](../../spec/lang/13-values-and-references.md#frozen-loans).
@@ -504,7 +504,7 @@ changed, the walk is cached by the file hashes it read.
 
 ## 8. Stage 6: Runtime
 
-Part built (2026-11-24):
+Built except the jobs store (2026-12-02):
 - Built:
   - workers: lifted crossing literals, `std.remote.Workers`, and the
     worker instance on Node and Wasmtime;
@@ -517,11 +517,12 @@ Part built (2026-11-24):
     and `background!` (ff04ebec0): +424 against +350;
   - workers follow-ups: overlapping sends on Node (a pending
     operation) and abort on cancel on both engines (4b1f29a42), and the
-    browser's `Worker` host (lane 259).
+    browser's `Worker` host (lane 259);
+  - `std.sync.Mutex[T]` for `Send` and `Sync` payloads only, option M1,
+    as Rust's `Mutex<T>: Sync` needs `T: Send` (22a582436); shared lists
+    go in as `UniqList` or `UniqMap`.
 - Left:
-  - `Mutex[T]`, the std part of S1 (below), about +120 of S1's +150:
-    waits on an owner question, how a copy out of a guard stays unique;
-  - the jobs store: unpriced; needs the owner's API and store backend.
+  - the jobs store: deferred by the owner (2026-11-24), unpriced.
 
 Re-priced on 2026-11-22 after the owner's decision on counts,
 which this section follows: "ARC should be something a stdlib to ship,
