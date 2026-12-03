@@ -67,8 +67,16 @@ fn is_markdown(file: Path) -> bool:
 | r[std-path.normalize] `normalize` | `pub fn normalize(&self) -> Path` | lexical cleanup without filesystem access |
 | r[std-path.strip-prefix] `strip_prefix` | `pub fn strip_prefix(&self, base: Path) -> Path?` | a suffix after a matching component prefix |
 | r[std-path.relative-to] `relative_to` | `pub fn relative_to(&self, base: Path) -> Path?` | a lexical path from a compatible base |
+| r[std-path.components.method] `components` | `pub fn components(&self) -> Components` | a lazy component cursor |
+| r[std-path.ancestors.method] `ancestors` | `pub fn ancestors(&self) -> Ancestors` | the path and its successive parents |
+| r[std-path.starts-with] `starts_with` | `pub fn starts_with(&self, base: Path) -> bool` | whether base is a complete component prefix |
+| r[std-path.ends-with] `ends_with` | `pub fn ends_with(&self, suffix: Path) -> bool` | whether suffix is a complete component suffix |
+| r[std-path.file-prefix] `file_prefix` | `pub fn file_prefix(&self) -> string?` | the file name before its first non-leading dot |
+| r[std-path.with-file-name] `with_file_name` | `pub fn with_file_name(&self, name: string) -> Path` | the path with its file name replaced |
+| r[std-path.add-extension] `add_extension` | `pub fn add_extension(&self, extension: string) -> Path` | the path with an additional extension |
 
-1. r[std-path.ops.host-methods] `std.path` gives `Path` the ten methods above, available with the `Path` import.
+
+1. r[std-path.ops.extended-methods] `std.path` gives `Path` the methods above, including the cursor and file-name additions, available with the `Path` import.
 2. r[std-path.ops.host-dialect] Default methods use the Windows dialect for Windows hosts and POSIX otherwise, with platform-neutral hosts using POSIX.
 3. r[std-path.ops.explicit-equivalence] Each default method returns the corresponding explicit dialect function’s result with the receiver as its first argument.
 4. r[std-path.ops.lexical-only] Default methods read text only, with `normalize` and `relative_to` performing the lexical cleanup defined below.
@@ -245,3 +253,77 @@ Each module declares the following functions:
 > cleanup follows Go's component-stack algorithm and relative-path protection.
 > Normalization describes text, and can change what a symlink-containing
 > path names.
+
+## Component Cursors And Ancestors
+
+The two explicit dialects return the same cursor types as the default methods.
+
+```text
+use std.path.{Path, Component}
+use std.path.posix
+use std.iter.Iterator
+
+fn pieces(path: Path) -> List[Component]:
+    posix.components(path).collect()
+
+fn parents(path: Path) -> List[Path]:
+    posix.ancestors(path).collect()
+```
+
+1. r[std-path.components.types] `std.path` exports `Component`, `Components`, and `Ancestors`.
+2. r[std-path.components.variants] `Component` declares `Prefix(text: string)`, `RootDir`, `CurDir`, `ParentDir`, and `Normal(text: string)`, implementing `Eq` and `Debug`.
+3. r[std-path.components.iterator] `Components` implements `Iterator[Component]` and `DoubleEndedIterator[Component]`, sharing one remaining sequence between both ends.
+4. r[std-path.components.prefix] A Windows prefix yields `Prefix` with its written text; POSIX paths yield no prefix component.
+5. r[std-path.components.root] A recognized root yields `RootDir`, including an implicit root of a Windows prefix.
+6. r[std-path.components.dots] A leading dot in a relative path yields `CurDir`; other dots are skipped except in Windows verbatim paths.
+7. r[std-path.components.parents] Each parent component yields `ParentDir`, without resolving it against earlier components.
+8. r[std-path.components.normal] Each remaining nonempty component yields `Normal` with its written UTF-8 text.
+9. r[std-path.components.separators] Repeated and trailing separators yield no component; an empty path yields none.
+10. r[std-path.components.lazy] Component iteration scans incrementally, without collecting the path's components before yielding one.
+11. r[std-path.ancestors.iterator] `Ancestors` implements `Iterator[Path]`, yielding the original path first, then successive results of that dialect's `parent`.
+12. r[std-path.ancestors.relative-empty] A relative path's ancestor sequence includes its empty parent when `parent` returns one; the empty path itself is yielded once.
+13. r[std-path.ancestors.root] A root or prefix without a parent ends the sequence after itself.
+14. r[std-path.cursors.exhausted] Exhausted component and ancestor cursors keep returning `.None`.
+15. r[std-path.cursors.value] Copying either cursor copies its position; advancing a copy does not advance the original.
+16. r[std-path.cursors.explicit] `posix.components`, `windows.components`, `posix.ancestors`, and `windows.ancestors` take a `Path` and use their explicit dialect.
+
+> **Why.** Rust's component cursor supplies the categories and two-ended scan.
+> hd's ancestors must agree with its existing `parent`, which reconstructs canonical separators.
+> After the original value, one canonical copy supports constant-time prefix views and one backward scan.
+> No parent is repeatedly reparsed, and no list of components is needed.
+
+## Component Comparisons And File-name Helpers
+
+1. r[std-path.prefix-suffix.components] Prefix and suffix comparisons match complete components, never partial names such as `b` within `bc`.
+2. r[std-path.prefix-suffix.windows] Windows prefix identities retain the existing verbatim and prefix-key rules; ordinary component text remains case-sensitive.
+3. r[std-path.prefix-suffix.empty] An empty prefix or suffix matches every path.
+4. r[std-path.file-prefix.value] `file_prefix` returns `.None` without a file name; otherwise it returns the name before its first dot after byte zero.
+5. r[std-path.file-prefix.leading] A leading dot remains part of the prefix; a name with no later dot is returned whole.
+6. r[std-path.with-file-name.value] With a file name, replacement joins `name` onto the written prefix before that name; without one, it joins onto the original path.
+7. r[std-path.add-extension.empty] An empty extension or a path without a file name returns the original path unchanged.
+8. r[std-path.add-extension.value] Otherwise, `add_extension` appends a dot and the extension after the complete file name, retaining any previous extension.
+9. r[std-path.add-extension.trailing] Nonempty extension addition removes separators and ignored dots after the file name, so `posix.add_extension(Path("dir/"), "gz")` is `Path("dir.gz")`.
+10. r[std-path.add-extension.verbatim] Added extension text is accepted verbatim, including leading dots and separators, matching the existing `with_extension` family.
+11. r[std-path.file-helpers.explicit] Both dialect modules expose `file_prefix`, `with_file_name`, `add_extension`, `starts_with`, and `ends_with` with the path as their first argument.
+12. r[std-path.hash-ord] `Path` implements `Hash`, `PartialOrd`, and `Ord` consistently with its exact written-text equality; ordering is lexicographic UTF-8 ordering.
+
+## Separators
+
+```text
+use std.path.{main_separator, is_separator}
+
+fn separator() -> char:
+    main_separator()
+
+fn accepts(value: char) -> bool:
+    is_separator(value)
+```
+
+1. r[std-path.separator.runtime] `std.path.main_separator() -> char` returns the preferred separator of the runtime host dialect.
+2. r[std-path.separator.constants] `posix.MAIN_SEPARATOR` is `/`; `windows.MAIN_SEPARATOR` is the backslash character, both public `char` constants.
+3. r[std-path.separator.test] `is_separator(value: char) -> bool` recognizes `/` on POSIX and both slash characters on Windows.
+4. r[std-path.separator.explicit] Each explicit dialect module exposes `is_separator` without consulting the host dialect.
+
+> **Why.** Rust's target is fixed when compiling its separator constant.
+> A portable hd module selects its host dialect at runtime, so the default facade uses a function.
+> All these operations remain pure and use the existing lazy dialect fact.

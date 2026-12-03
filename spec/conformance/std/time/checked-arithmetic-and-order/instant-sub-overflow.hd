@@ -1,0 +1,10 @@
+# test: instant sub overflow panics in every compilation mode
+# Spec std/time: std-time.instant.operator-overflow.
+use std.time.{Duration, Instant}
+
+fn invalid(value: Instant) -> Instant:
+    value - Duration::milliseconds(1) # panic: integer-overflow
+
+tests:
+    it("instant sub overflow"):
+        _ := invalid(Instant::from_milliseconds(-9223372036854775808))

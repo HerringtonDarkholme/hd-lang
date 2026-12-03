@@ -1,0 +1,257 @@
+# Shared lexical cursor for path APIs. Rust Components' two-ended state
+# machine, over hd's existing constant-time UTF-8 byte views.
+use std.path.Path
+use std.path_windows_internal as win
+use std.iter.{Iterator, DoubleEndedIterator}
+use std.rt.{bytes_at}
+use std.text.StringBuilder
+
+## One lexical path component, with UTF-8 text for prefixes and names.
+## See [std-path.components.variants](../../spec/std/path.md#r-std-path.components.variants).
+@derive(Debug, Eq)
+pub enum Component:
+    Prefix(text: string)
+    RootDir
+    CurDir
+    ParentDir
+    Normal(text: string)
+
+struct Cursor:
+    text: string
+    front: usize
+    back: usize
+    initial: usize
+    windows: bool
+    verbatim: bool
+    leading_dot: bool
+
+fn cursor(text: string, start: usize, windows: bool, verbatim: bool, leading_dot: bool) -> Cursor:
+    Cursor { text, front: start, back: text.len(), initial: start, windows, verbatim, leading_dot }
+
+impl Cursor:
+    fn separator(&self, index: usize) -> bool:
+        byte := bytes_at(self.text, index)
+        byte == 92 && self.windows || (byte == 47 && !self.verbatim)
+
+    fn ignored_dot(&self, start: usize, end: usize) -> bool:
+        (
+            end - start == 1
+            && bytes_at(self.text, start) == 46
+            && !self.verbatim
+            && !(self.leading_dot && start == self.initial)
+        )
+
+    # cost: front only increases; each byte is scanned at most once from
+    # this end, and front/back share one remaining interval.
+    fn next_span(&mut self) -> (usize, usize)?:
+        while self.front < self.back:
+            if self.separator(self.front):
+                self.front += 1
+                continue
+            start := self.front
+            while self.front < self.back && !self.separator(self.front):
+                self.front += 1
+            if !self.ignored_dot(start, self.front):
+                return .Some((start, self.front))
+        .None
+
+    fn trim_back(&mut self) -> void:
+        while self.back > self.front:
+            if self.separator(self.back - 1):
+                self.back -= 1
+                continue
+            start := self.back - 1
+            single := start == self.front || self.separator(start - 1)
+            if single && self.ignored_dot(start, self.back):
+                self.back = start
+                continue
+            break
+
+    # cost: back only decreases; ignored trailing separators/dots are
+    # consumed once, including when callers alternate both directions.
+    fn next_back_span(&mut self) -> (usize, usize)?:
+        self.trim_back()
+        if self.back <= self.front:
+            return .None
+        end := self.back
+        while self.back > self.front && !self.separator(self.back - 1):
+            self.back -= 1
+        start := self.back
+        self.trim_back()
+        .Some((start, end))
+
+    fn component(&self, span: (usize, usize)) -> Component:
+        value := self.text.slice(span._0, span._1)
+        match value:
+            "." => .CurDir
+            ".." => .ParentDir
+            _ => .Normal(value)
+
+# Existing eager range consumers share the cursor rather than another parser.
+pub fn ranges(
+    text: string,
+    start: usize,
+    windows: bool,
+    verbatim: bool,
+    leading_dot: bool,
+) -> List[(usize, usize)]:
+    let mut scan = cursor(text, start, windows, verbatim, leading_dot)
+    let mut result: List[(usize, usize)] = []
+    while true:
+        match scan.next_span():
+            .Some(span) => result.push(span)
+            .None => return result
+
+## A lazy double-ended iterator over one path's lexical components.
+## See [std-path.components.iterator](../../spec/std/path.md#r-std-path.components.iterator).
+pub struct Components:
+    body: Cursor
+    prefix: string?
+    root: bool
+
+pub fn components(path: Path, windows: bool) -> Components:
+    text := string(path)
+    head := if windows: win.prefix(text) else: win.Prefix { rooted: text.starts_with("/") }
+    Components {
+        body: cursor(text, head.end, windows, head.verbatim, !head.rooted),
+        prefix: if head.end > 0: .Some(text.slice(0, head.end)) else: .None,
+        root: head.rooted,
+    }
+
+impl Iterator[Component] for Components:
+    fn next(&mut self) -> Component?:
+        match self.prefix:
+            .Some(text) =>
+                self.prefix = .None
+                return .Some(.Prefix(text))
+            .None => pass
+        if self.root:
+            self.root = false
+            return .Some(.RootDir)
+        span := self.body.next_span()?
+        .Some(self.body.component(span))
+
+impl DoubleEndedIterator[Component] for Components:
+    fn next_back(&mut self) -> Component?:
+        match self.body.next_back_span():
+            .Some(span) => return .Some(self.body.component(span))
+            .None => pass
+        if self.root:
+            self.root = false
+            return .Some(.RootDir)
+        match self.prefix:
+            .Some(text) =>
+                self.prefix = .None
+                .Some(.Prefix(text))
+            .None => .None
+
+fn same_part(left: Component, right: Component, windows: bool) -> bool:
+    match left:
+        .Prefix(a) =>
+            match right:
+                .Prefix(b) =>
+                    if !windows:
+                        return a == b
+                    x := win.prefix(a)
+                    y := win.prefix(b)
+                    x.verbatim == y.verbatim && win.prefix_key(a, x) == win.prefix_key(b, y)
+                _ => false
+        _ => left == right
+
+# cost: one shared scan, stopping at the first mismatch or exhausted base.
+fn has_parts(path: Path, base: Path, windows: bool, reverse: bool) -> bool:
+    let mut left = components(path, windows)
+    let mut right = components(base, windows)
+    while true:
+        next := if reverse: right.next_back() else: right.next()
+        let .Some(expected) = next else:
+            return true
+        actual := if reverse: left.next_back() else: left.next()
+        let .Some(found) = actual else:
+            return false
+        if !same_part(found, expected, windows):
+            return false
+
+pub fn starts_with(path: Path, base: Path, windows: bool) -> bool:
+    has_parts(path, base, windows, false)
+
+pub fn ends_with(path: Path, base: Path, windows: bool) -> bool:
+    has_parts(path, base, windows, true)
+
+fn file_span(path: Path, windows: bool) -> (usize, usize)?:
+    let mut scan = components(path, windows)
+    span := scan.body.next_back_span()?
+    name := scan.body.text.slice(span._0, span._1)
+    if name == "." || name == "..": .None else: .Some(span)
+
+pub fn file_prefix(path: Path, windows: bool) -> string?:
+    span := file_span(path, windows)?
+    name := string(path).slice(span._0, span._1)
+    skip := if name.starts_with("."): 1 else: 0
+    dot := name.slice(skip, name.len()).find(".")
+    .Some(name.slice(0, dot.map(fn(index): index + skip).unwrap_or(name.len())))
+
+pub fn filename_parent(path: Path, windows: bool) -> Path?:
+    span := file_span(path, windows)?
+    .Some(Path(string(path).slice(0, span._0)))
+
+pub fn add_extension(path: Path, extension: string, windows: bool) -> Path:
+    if extension == "":
+        return path
+    let .Some(span) = file_span(path, windows) else:
+        return path
+    Path(string(path).slice(0, span._1) + "." + extension)
+
+## A lazy path/parent sequence sharing one canonical text after the first value.
+## See [std-path.ancestors.iterator](../../spec/std/path.md#r-std-path.ancestors.iterator).
+pub struct Ancestors:
+    original: Path
+    windows: bool
+    first: bool = true
+    ready: bool = false
+    body: Cursor
+    root_end: usize = 0
+
+pub fn ancestors(path: Path, windows: bool) -> Ancestors:
+    Ancestors { original: path, windows, body: cursor("", 0, windows, false, false) }
+
+impl Ancestors:
+    # cost: one O(input bytes) canonical copy when a parent is requested.
+    # Later parents share prefix views and one backward scan, never rebuilding
+    # or reparsing each earlier path. No eager component list or recursion.
+    fn prepare(&mut self) -> void:
+        let mut scan = components(self.original, self.windows)
+        out := StringBuilder::new()
+        let prefix_len: usize = 0
+        match scan.prefix:
+            .Some(text) =>
+                prefix_len = text.len()
+                out.push(text)
+            .None => pass
+        separator := if self.windows: "\\" else: "/"
+        if scan.root:
+            out.push(separator)
+        let first = true
+        while true:
+            match scan.body.next_span():
+                .Some(span) =>
+                    if !first:
+                        out.push(separator)
+                    first = false
+                    out.push(scan.body.text.slice(span._0, span._1))
+                .None => break
+        self.root_end = prefix_len + (if scan.root: 1 else: 0)
+        self.body = cursor(out.build(), prefix_len, self.windows, scan.body.verbatim, !scan.root)
+        self.original = Path("")
+        self.ready = true
+
+impl Iterator[Path] for Ancestors:
+    fn next(&mut self) -> Path?:
+        if self.first:
+            self.first = false
+            return .Some(self.original)
+        if !self.ready:
+            self.prepare()
+        _ := self.body.next_back_span()?
+        end := if self.body.back < self.root_end: self.root_end else: self.body.back
+        .Some(Path(self.body.text.slice(0, end)))

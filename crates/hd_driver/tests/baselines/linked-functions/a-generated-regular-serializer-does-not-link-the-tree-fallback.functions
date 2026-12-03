@@ -21,6 +21,7 @@ std/encoding.json/impl TextWriter.spaced_key#0
 app/main/Row.structure handle 0 1#1
 app/main/Row.structure handle 0#1
 std/encoding.json/impl Serializer for TextWriter.text#0
+std/text/replace_text#0
 app/main/Row.structure handle 0 0#2
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
@@ -34,6 +35,7 @@ std/encoding.serde/impl[T < Serialize] Serialize for List[T].serialize#0 [app.ma
 std/rt.bytes/impl TextRoom.take_text#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
 std/encoding.serde/impl Serialize for string.serialize#0 [std.encoding.json.TextWriter]
+std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.json/impl TextWriter.name_next#0
 std/encoding.json/impl TextWriter.close#0
 std/text/impl string.repeat#0
@@ -76,7 +78,6 @@ std/rt.cycle/mark#0
 std/encoding.json/impl Serializer for TextWriter.member#0
 std/encoding.json/impl TextWriter.add_key#0
 std/encoding.json/key_print#0
-std/text/impl string.replace#0
 std/encoding.json/impl TextWriter.give_up#0
 std/meta/impl Facts.find#0 [std.encoding.serde.RenameAll]
 std/rt.cycle/visit#0

@@ -427,3 +427,51 @@ fn cooked(t: Template[i32]) -> string:
 
 > **Why.** The field is `position`, as in every other std error. Its
 > byte unit is the one `slice` takes.
+
+## Checked String Views
+
+```text
+fn middle(text: string, start: usize, end: usize) -> string?:
+    text.get(start, end)
+
+fn halves(text: string, index: usize) -> (string, string):
+    text.split_at(index)
+```
+
+1. r[std-text.boundary.public] `string.is_char_boundary(&self, index: usize) -> bool` recognizes UTF-8 scalar boundaries, including zero and the byte length.
+2. r[std-text.boundary.outside] An index beyond the byte length is not a character boundary.
+3. r[std-text.get.decl] `string.get(self, start: usize, end: usize) -> string?` returns the byte range as a shared string view.
+4. r[std-text.get.invalid] A reversed range, out-of-range offset, or offset inside a scalar returns `.None` without panicking.
+5. r[std-text.get.empty] An empty range at any scalar boundary returns `.Some("")`.
+6. r[std-text.split-at.decl] `string.split_at(self, index: usize) -> (string, string)` returns shared views before and after that byte offset.
+7. r[std-text.split-at.invalid] A split offset outside the string or inside a scalar panics. Panic: `index-out-of-bounds`.
+
+> **Why.** These are Rust's checked byte-range and split operations with hd's owned string views.
+> They reuse the same boundary rules as `slice`.
+
+## ASCII-only Operations
+
+1. r[std-text.ascii.test] `string.is_ascii(&self) -> bool` is true when every byte is below 128, including for the empty string.
+2. r[std-text.ascii.lower] `string.to_ascii_lowercase(self) -> string` maps ASCII `A`–`Z` to `a`–`z`, leaving every other byte unchanged.
+3. r[std-text.ascii.upper] `string.to_ascii_uppercase(self) -> string` maps ASCII `a`–`z` to `A`–`Z`, leaving every other byte unchanged.
+4. r[std-text.ascii.eq] `string.eq_ignore_ascii_case(&self, other: string) -> bool` compares the bytes after ASCII case folding, without allocating transformed strings.
+5. r[std-text.ascii.non-ascii] ASCII-only operations preserve non-ASCII UTF-8 bytes; they perform no Unicode case conversion or locale lookup.
+
+> **Why.** Protocols and identifiers often require ASCII case rules.
+> Unicode `lower` and `upper` retain their existing whole-string mappings.
+
+## Bounded Literal Replacement
+
+```text
+fn first_name(text: string) -> string:
+    text.replacen("old", "new", 1)
+```
+
+1. r[std-text.replacen.decl] `string.replacen(self, old: string, replacement: string, count: usize) -> string` replaces at most `count` literal matches.
+2. r[std-text.replacen.order] Matches are non-overlapping and consumed from left to right, as for `replace`.
+3. r[std-text.replacen.zero] A zero count returns the original text unchanged.
+4. r[std-text.replacen.empty] An empty `old` matches scalar boundaries, including both ends, and only the first `count` boundaries are replaced.
+5. r[std-text.replacen.remainder] After the last replacement, all remaining input is retained unchanged; counts exceeding the available matches behave like `replace`.
+
+> **Why.** Rust's bounded match-and-append algorithm limits edits without changing the literal pattern model.
+> Both replacement operations share one searcher and one assembly implementation.

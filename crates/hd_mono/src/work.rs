@@ -20,6 +20,9 @@ pub struct DynWork {
     /// Tables, traits and records the slot facts fold visits
     /// (`Cx::fold_slot_facts`).
     pub folded: u64,
+    /// Methods scanned while collecting each returned host handle's
+    /// inherited default bodies (`Cx::note_host_defaults`).
+    pub host_defaults: u64,
 }
 
 thread_local! {
@@ -66,6 +69,9 @@ pub fn dyn_slot(n: usize) {
 }
 pub fn dyn_fold(n: usize) {
     dyn_add(n, |w| &mut w.folded);
+}
+pub fn dyn_host_defaults(n: usize) {
+    dyn_add(n, |w| &mut w.host_defaults);
 }
 
 thread_local! {

@@ -1,5 +1,5 @@
 # test: Duration is whole milliseconds, built with milliseconds or seconds and read with as_milliseconds
-# Spec std/time Duration: std-time.suffix.std.duration-api (Literal Suffixes L17, L18).
+# Spec std/time Duration: std-time.duration.api-checked (Literal Suffixes L17, L18).
 use std.cmp.min
 use std.time.{Duration, ms, s, minutes}
 

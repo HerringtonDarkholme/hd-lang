@@ -99,8 +99,6 @@ rt:panic#5
 rt:panic#6
 rt:panic#7
 rt:panic#8
-rt:panic#9
-rt:panic#10
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -112,7 +110,6 @@ rt:retain_known
 rt:release_ref#1
 rt:retain_coll
 rt:drop
-rt:list_buf
 rt:map_seed
 rt:map_table
 rt:drop_entries
@@ -123,7 +120,6 @@ rt:map_put
 rt:map_grow
 rt:dyn_read#0
 rt:dyn_read#1
-rt:str_to_bytes
 rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get
@@ -223,8 +219,6 @@ rt:panic#4
 rt:panic#5
 rt:panic#6
 rt:panic#7
-rt:panic#8
-rt:panic#9
 rt:panic_str
 rt:panic_with
 rt:to_buf
@@ -236,7 +230,6 @@ rt:release_ref#1
 rt:retain_coll
 rt:release_spilled
 rt:drop
-rt:list_buf
 rt:map_seed
 rt:map_table
 rt:drop_entries
@@ -247,7 +240,6 @@ rt:map_put
 rt:map_grow
 rt:dyn_read#0
 rt:dyn_read#1
-rt:str_to_bytes
 rt:str_eq
 rt:hd:Console/write_sync
 rt:leb_get

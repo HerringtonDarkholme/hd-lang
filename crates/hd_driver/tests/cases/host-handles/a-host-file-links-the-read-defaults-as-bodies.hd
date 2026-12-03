@@ -1,0 +1,14 @@
+# @dump: functions
+# @build: dev | checked | release
+# A host `File` gets `read_exact!`, `read_to_end!` and `read_to_string!`
+# from `Read`'s default bodies: each links as an hd function at
+# `dyn File` over the host's `read!`, and imports no host method (#2573).
+use std.fs.FsRead
+use std.io.Read
+use std.path.Path
+
+pub fn main!() -> void $ FsRead + Console:
+    file := $.use(FsRead).open!(Path("input")).expect("open")
+    println(file.read_exact!(2).expect("exact").len())
+    println(file.read_to_end!().expect("end").len())
+    println(file.read_to_string!().expect("text"))

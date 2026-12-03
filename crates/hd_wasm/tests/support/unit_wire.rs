@@ -881,6 +881,7 @@ pub fn round_trip_records() {
         body: true,
         retained_result: s(12),
         leaves: s(13),
+        table: None,
         params: s(14),
         results: s(15),
         own: s(16),

@@ -26,6 +26,13 @@ the whole input, and can stop early:
 ```text
 pub trait Read:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]
+    fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]
+    fn read_to_end!(&mut self) -> Result[List[u8], IoError]
+    fn read_to_string!(&mut self) -> Result[string, IoError]
+    fn by_ref(*mut self) -> ByRef[Self]
+    fn take(self, limit: u64) -> Take[Self]
+    fn chain[R < Read](self, next: R) -> Chain[Self, R]
+    fn bytes(self) -> Bytes[Self]
 ```
 
 ```text
@@ -41,7 +48,7 @@ fn count_bytes![R < Read](source: &mut R) -> Result[usize, IoError]:
     .Ok(total)
 ```
 
-1. r[std-io.read.decl] `std.io` declares the trait `Read` with the method above. Code imports it, as in `use std.io.Read`.
+1. r[std-io.read.adapters-decl] `std.io` declares the trait `Read` with the method above. Code imports it, as in `use std.io.Read`.
 2. r[std-io.read.at-most] `read!(max)` returns the next bytes of the source, at most `max` of them. It may return fewer than `max` before the end.
 3. r[std-io.read.end] An empty list means the end of input. Before the end, a `read!` with `max` above 0 returns at least one byte, waiting until the source has one.
 4. r[std-io.read.zero] `read!(0)` returns an empty list at once and reads nothing.
@@ -86,13 +93,50 @@ tests:
 2. r[std-io.write.all] `write!(bytes)` writes every byte of `bytes`, in order, or returns an error. It suspends while the sink cannot take more.
 3. r[std-io.write.flush] `flush!` returns once every byte written so far has reached the sink. Its default body returns `.Ok(())` at once, for a sink that keeps no buffer.
 4. r[std-io.write.one-call] A host sink makes one host call per `write!`, and holds no more of its output in the program than the chunk it is given.
-5. r[std-io.read-to-end] `read_to_end!(source)` reads `source` until a `read!` returns an empty list, and returns every byte read, in order. A failed `read!` returns its error.
+5. r[std-io.read-to-end.retry-interrupted] `read_to_end!(source)` reads `source` until a `read!` returns an empty list, and returns every byte read, in order. An `Interrupted` read is retried; another failure returns its error.
 6. r[std-io.copy] `copy!(source, sink)` writes each chunk that `source.read!` returns to `sink`, then calls `sink.flush!()` once, and returns the number of bytes copied. It returns the first error of a `read!`, `write!` or `flush!`, and makes no call after it.
 7. r[std-io.copy.cost] `read_to_end!` and `copy!` read 64 KiB at a time. `copy!` holds one chunk at a time.
 
 > **Why.** `Write` is Rust's `Write` with `write_all`'s contract, since
 > hd has no borrowed buffers and a partial write would only make each
 > caller loop. `copy!` is Go's `io.Copy`.
+
+
+## Exact Reads And Reader Adapters
+
+Reader helpers return owned bytes or text; adapters retain an owned reader.
+
+```text
+use std.io.{Cursor, IoError, Read}
+
+fn header!() -> Result[List[u8], IoError]:
+    let mut source = Cursor::new([1, 2, 3, 4]).take(3)
+    source.read_exact!(3)
+```
+
+1. r[std-io.exact.decl] `read_exact!(source: &mut R, count: usize) -> Result[List[u8], IoError]` reads exactly `count` bytes for `R < Read`.
+2. r[std-io.exact.short] An end before `count` bytes returns `UnexpectedEof`, after consuming the available prefix.
+3. r[std-io.exact.bound] Exact reads never request more than the remaining count; a zero count makes no source call.
+4. r[std-io.read.helpers] Default `Read` methods delegate to the corresponding free exact, whole-byte, and whole-text helpers.
+5. r[std-io.read.helpers.interrupted] Exact and whole reads retry `Interrupted` and propagate another error without further source calls.
+6. r[std-io.read.text] `read_to_string!(source: &mut R) -> Result[string, IoError]` reads to the end and validates UTF-8, returning `InvalidUtf8` on invalid bytes.
+7. r[std-io.take.decl] `Read.take(limit: u64) -> Take[Self]` creates a reader permitting at most `limit` more bytes.
+8. r[std-io.take.bound] Each nonzero take read requests at most its remaining limit, decreasing the limit only by successfully returned bytes.
+9. r[std-io.take.empty] A zero remaining limit or zero requested size returns an empty list without calling the inner reader.
+10. r[std-io.take.limit] `Take.limit(&self) -> u64` returns its remaining limit; `set_limit(&mut self, limit: u64)` replaces it.
+11. r[std-io.take.into-inner] `Take.into_inner(self) -> R` returns its reader at the position already reached.
+12. r[std-io.chain.decl] `Read.chain(next: R) -> Chain[Self, R]` reads the first source until its first end, then only the second source.
+13. r[std-io.chain.errors] A first-source error leaves that source active; a zero-size read calls neither source and does not switch sources.
+14. r[std-io.chain.into-inner] `Chain.into_inner(self) -> (A, B)` returns both readers at their reached positions.
+15. r[std-io.bytes.decl] `Read.bytes() -> Bytes[Self]` returns a byte cursor whose `next!() -> Result[u8, IoError]?` reads at most one byte.
+16. r[std-io.bytes.interrupted] A byte cursor retries `Interrupted`, yields another error as `.Some(.Err(error))`, and yields `.None` at an end.
+17. r[std-io.read.adapters.owned] Value-receiver adapters copy concrete readers by ordinary value semantics; `by_ref()` retains a counted cursor for subsequent adapters.
+18. r[std-io.read.by-ref] `Read.by_ref(*mut self) -> ByRef[Self]` creates a forwarding reader that shares its source's cursor.
+19. r[std-io.read.adapters.erased] `DynRead` forwards to a counted `dyn Read`; inherent erased-reader adapters retain that reference in their concrete result.
+
+> **Why.** These are Rust's read adapters with hd's owned-byte result convention.
+> A `Bytes` cursor reads one byte per call; wrapping its source in `BufReader`
+> amortizes host calls without reading beyond the caller's chosen abstraction.
 
 ## Io Errors
 
@@ -103,14 +147,24 @@ pub enum IoError:
     InvalidUtf8
     Other(message: string)
     InvalidData(message: string)
+    UnexpectedEof
+    NotFound(message: string)
+    PermissionDenied(message: string)
+    Interrupted(message: string)
+    WouldBlock(message: string)
+    TimedOut(message: string)
 ```
 
-1. r[std-io.error.decl] `std.io` declares `IoError` as above. It implements `Debug`, `Eq`, and `Display`. Code imports it, as in `use std.io.IoError`.
+1. r[std-io.error.categories] `std.io` declares `IoError` as above. It implements `Debug`, `Eq`, and `Display`. Code imports it, as in `use std.io.IoError`.
 2. r[std-io.error.other] `Other` holds a host read or write failure with the host's message.
 3. r[std-io.error.invalid-utf8] `InvalidUtf8` reports bytes that a read of text, such as [`BufReader.read_line!`](#buffered-reading), cannot decode as UTF-8.
 4. r[std-io.error.closed] `Closed` reports a read of a source, or a write to a sink, that was disposed, such as a [`File`](fs.md#reading-files-in-chunks).
 5. r[std-io.error.not-granted] `NotGranted(subject)` reports a source that the run's grants do not cover. Its `Display` text is `access to SUBJECT is not granted`.
 6. r[std-io.error.invalid-data] `InvalidData(message)` reports bytes that do not hold what the reader decodes, such as corrupt compressed data that a [`std.compress.Decoder`](compress.md#streams) reads. Its `Display` text is `invalid data: MESSAGE`. No host read or write returns it.
+
+7. r[std-io.error.unexpected-eof] `UnexpectedEof` reports an unexpectedly short exact read, with display text `unexpected end of input`.
+8. r[std-io.error.message] `NotFound`, `PermissionDenied`, `Interrupted`, `WouldBlock`, and `TimedOut` preserve and display their contextual message unchanged.
+
 
 ## Cursor
 
@@ -199,3 +253,53 @@ pub struct Lines[R < Read]
 
 See also: [Reading Files In Chunks](fs.md#reading-files-in-chunks),
 [Standard Input Bytes](console.md#standard-input-bytes).
+
+## Buffered Writing
+
+`BufWriter` shares one output buffer behind a counted handle.
+
+```text
+use std.fs.{FsError, FsWrite, create}
+use std.io.{BufWriter, Write}
+use std.path.Path
+
+fn save!(path: Path) -> Result[void, FsError] $ FsWrite:
+    using! file = create!(path)?
+    using! writer = BufWriter::new(file)
+    writer.write!("first line\n".to_utf8()).expect("buffer")
+    .Ok(())
+```
+
+Without `using!`, call `flush!` explicitly: dropping a buffered writer does
+not flush, and any remaining buffered bytes are lost.
+
+```text
+use std.io.{BufWriter, IoError, Write, write_fmt}
+
+fn write_message![W < Write](sink: W) -> Result[void, IoError]:
+    writer := BufWriter::new(sink)
+    write_fmt!(&mut *writer, "ready").expect("buffer")
+    writer.flush!()
+```
+
+1. r[std-io.buf-writer.decl] `BufWriter::new(inner: W) -> *mut BufWriter[W]`, for `W < Write`, creates a shared writer with an 8 KiB buffer.
+2. r[std-io.buf-writer.capacity] `BufWriter::with_capacity(capacity: usize, inner: W) -> *mut BufWriter[W]` selects its buffer capacity; zero capacity forwards writes directly.
+3. r[std-io.buf-writer.aliases] Handle aliases and copied facade values retain the same buffer and close state.
+4. r[std-io.buf-writer.serial] A buffered writer serializes its operations across suspension points through the existing `AsyncMutex`.
+5. r[std-io.buf-writer.write] A write fitting the remaining buffer space appends its bytes; otherwise the writer first drains its buffer.
+6. r[std-io.buf-writer.bypass] A chunk at least as large as capacity forwards directly after draining earlier bytes.
+7. r[std-io.buf-writer.empty] An enabled empty write neither drains the buffer nor calls the inner writer.
+8. r[std-io.buf-writer.flush] `flush!` drains buffered bytes, then flushes the inner writer, returning the first error.
+9. r[std-io.buf-writer.partial-error] After a failed underlying write, later writes and flushes return the stored error without replaying an uncertain prefix.
+10. r[std-io.buf-writer.cancelled-write] Cancellation during an underlying write releases the lock; later operations fail without replaying its uncertain prefix.
+11. r[std-io.buf-writer.dispose] `AsyncDisposable.dispose!` closes the buffered handle, drains its buffer, and flushes its inner writer, ignoring cleanup errors.
+12. r[std-io.buf-writer.inner] Disposal does not close the inner writer.
+13. r[std-io.buf-writer.closed] Disposal is idempotent; later writes and flushes return `Closed` through every alias.
+14. r[std-io.buf-writer.explicit] A writer not registered with `using!` must be flushed explicitly, or its remaining buffered bytes are lost.
+15. r[std-io.write-fmt.decl] `write_fmt!(sink: &mut W, value: T) -> Result[void, IoError]`, for `W < Write` and `T < Display`, writes its display text.
+16. r[std-io.write-fmt.error] Formatted writing returns the sink's write error unchanged, without an implicit flush.
+
+> **Why.** Rust's buffer-or-bypass algorithm batches small writes without copying
+> large chunks. hd's all-or-error `Write` gives no partial count, so retrying a
+> failed chunk could duplicate output. `using!` permits asynchronous cleanup;
+> an explicit flush is how a caller observes its error.
