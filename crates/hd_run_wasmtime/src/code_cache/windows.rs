@@ -112,8 +112,10 @@ fn restrict(object: &File, user: &[u8], inherit: bool) -> io::Result<()> {
     let dacl = acl::dacl(user, inherit).ok_or(io::ErrorKind::InvalidInput)?;
     // Win32 reads both 4-byte aligned; a SID and an ACL are whole words.
     let words = |b: &[u8]| -> Vec<u32> {
-        b.chunks_exact(4)
-            .map(|c| u32::from_ne_bytes([c[0], c[1], c[2], c[3]]))
+        b.as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_ne_bytes(*c))
             .collect()
     };
     let (owner, dacl) = (words(user), words(&dacl));
