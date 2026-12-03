@@ -130,6 +130,42 @@ pub trait Write:
     fn flush!(&mut self) -> Result[void, IoError]:
         .Ok(())
 
+# Rust std::io::empty/sink: state-free values; no host, allocation or
+# inspection of the requested count or written bytes. cost: O(1) per call.
+## An always-exhausted reader that also discards every byte written.
+## See [std-io.empty.decl](../../spec/std/io.md#r-std-io.empty.decl).
+@derive(Debug)
+pub struct Empty:
+    pass
+
+## Returns a state-free reader that is always at EOF.
+## See [std-io.empty.decl](../../spec/std/io.md#r-std-io.empty.decl).
+pub fn empty() -> Empty:
+    Empty {}
+
+impl Read for Empty:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        .Ok([])
+
+impl Write for Empty:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        .Ok(())
+
+## A state-free writer that discards every byte written.
+## See [std-io.sink.decl](../../spec/std/io.md#r-std-io.sink.decl).
+@derive(Debug)
+pub struct Sink:
+    pass
+
+## Returns a writer that accepts bytes without retaining them.
+## See [std-io.sink.decl](../../spec/std/io.md#r-std-io.sink.decl).
+pub fn sink() -> Sink:
+    Sink {}
+
+impl Write for Sink:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        .Ok(())
+
 # A positional read keeps no position, so readers that share one source
 # never wait on each other: Go's io.ReaderAt, Rust's FileExt::read_at.
 ## A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.

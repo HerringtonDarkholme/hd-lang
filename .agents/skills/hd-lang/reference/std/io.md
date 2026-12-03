@@ -7,6 +7,10 @@ Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered reade
 - [`ByRef`](#ByRef): A forwarding reader retaining a concrete counted cursor.
 - [`DynRead`](#DynRead): A forwarding reader retaining an erased counted cursor.
 - [`Write`](#Write): A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
+- [`Empty`](#Empty): An always-exhausted reader that also discards every byte written.
+- [`empty`](#empty): Returns a state-free reader that is always at EOF.
+- [`Sink`](#Sink): A state-free writer that discards every byte written.
+- [`sink`](#sink): Returns a writer that accepts bytes without retaining them.
 - [`ReadAt`](#ReadAt): A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
 - [`read_to_end`](#read_to_end): Reads `source` to its end and returns every byte it read.
 - [`read_exact`](#read_exact): Reads exactly `count` bytes without reading past them, retrying interruptions.
@@ -175,6 +179,46 @@ fn flush!(&mut self) -> Result[void, IoError]
 
 Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
 See [std-io.write.flush](spec/std/io.md#r-std-io.write.flush).
+
+<a id="Empty"></a>
+## `Empty`
+
+```hd
+pub struct Empty
+```
+
+An always-exhausted reader that also discards every byte written.
+See [std-io.empty.decl](spec/std/io.md#r-std-io.empty.decl).
+
+<a id="empty"></a>
+## `empty`
+
+```hd
+pub fn empty() -> Empty
+```
+
+Returns a state-free reader that is always at EOF.
+See [std-io.empty.decl](spec/std/io.md#r-std-io.empty.decl).
+
+<a id="Sink"></a>
+## `Sink`
+
+```hd
+pub struct Sink
+```
+
+A state-free writer that discards every byte written.
+See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
+
+<a id="sink"></a>
+## `sink`
+
+```hd
+pub fn sink() -> Sink
+```
+
+Returns a writer that accepts bytes without retaining them.
+See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
 
 <a id="ReadAt"></a>
 ## `ReadAt`
