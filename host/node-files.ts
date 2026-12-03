@@ -2,6 +2,7 @@
 // deliberately below `node.ts`: capability workers import it without
 // evaluating the host that starts those workers.
 import { FsError, METHODS, Path } from "./gen/abi.ts";
+import { ioError } from "./node-io.ts";
 import { Err, Ok, variant } from "./wire.ts";
 import type { Result, TaggedValue } from "./wire.ts";
 import type { BigIntStats } from "node:fs";
@@ -465,11 +466,9 @@ export const readSpecial = (fd: number, max: number): Result<Uint8Array, TaggedV
     const count = readSync(fd, chunk, 0, chunk.length, null);
     return Ok(count === chunk.length ? chunk : chunk.slice(0, count));
   } catch (error) {
-    // ConsoleInput's inherited-descriptor helper also reports its OS code;
-    // the filesystem ABI continues to encode only Other.message.
+    // ConsoleInput's inherited-descriptor helper also retains its OS code.
     return Err({
-      tag: "Other",
-      message: `read: ${(error as Error).message}`,
+      ...ioError(error, `read: ${(error as Error).message}`),
       errno: (error as NodeJS.ErrnoException).errno,
     });
   }

@@ -1,9 +1,16 @@
 # test: a test body runs under a driver, and println called from it writes through the covering provider
 # Spec 10 Console: module.console.println-non-suspending (batch 44).
+use std.io as console_io
 struct MemoryConsole:
     lines: List[string]
 
 impl Console for MemoryConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.lines.push(text)
         .Ok(())

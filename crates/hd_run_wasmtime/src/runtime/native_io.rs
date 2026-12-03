@@ -23,3 +23,19 @@ pub fn error_kind(error: &io::Error) -> ErrorKind {
     }
     error.kind()
 }
+
+/// Preserve a native byte-stream error's category and contextual message.
+/// Cost: one kind dispatch and the caller's already-formatted message.
+#[must_use]
+pub fn io_error(error: &io::Error, message: String) -> crate::abi::IoError {
+    use crate::abi::IoError;
+    match error_kind(error) {
+        ErrorKind::UnexpectedEof => IoError::UnexpectedEof,
+        ErrorKind::NotFound => IoError::NotFound { message },
+        ErrorKind::PermissionDenied => IoError::PermissionDenied { message },
+        ErrorKind::Interrupted => IoError::Interrupted { message },
+        ErrorKind::WouldBlock => IoError::WouldBlock { message },
+        ErrorKind::TimedOut => IoError::TimedOut { message },
+        _ => IoError::Other { message },
+    }
+}

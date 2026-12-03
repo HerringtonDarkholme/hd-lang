@@ -30,3 +30,17 @@ pub(super) fn names(caller: &mut Caller<'_, Host>) -> Ret {
         .collect();
     Ret::value(&names)
 }
+
+/// `Env.vars`: take one environment snapshot and send only granted pairs.
+pub(super) fn vars(caller: &mut Caller<'_, Host>) -> Ret {
+    // cost: one environment/overlay pass, then one grant check per pair;
+    // no per-name OS getenv calls or repeated traversal of inherited state.
+    let host = caller.data();
+    let vars: Vec<(String, String)> = host
+        .env_overlay
+        .vars()
+        .into_iter()
+        .filter(|(name, _)| host.grants.covers_name("Env", name))
+        .collect();
+    Ret::value(&vars)
+}

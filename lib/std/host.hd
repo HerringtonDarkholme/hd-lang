@@ -7,8 +7,9 @@
 use std.error.Error
 use std.encoding.{Deserialize, Deserializer, ValueKind}
 use std.meta.{Facts, Member, VariantInfo}
-use std.rt.{WaitCell, wait_cell}
-use std.text.Parse
+use std.rt.{WaitCell, wait_cell, bytes_at, path_is_windows}
+use std.text.{Parse, StringBuilder}
+use std.iter.{Iterator, Iterable}
 use std.path.Path
 use std.path_posix_internal as posix
 use std.path_windows_internal as windows
@@ -79,10 +80,26 @@ pub trait Env:
     fn get(self, name: string) -> string?
     fn names(self) -> List[string]
 
+    ## Returns the current name/value pairs; the compatibility default reads names then get.
+    ## See [std-host.env.vars-default](../../spec/std/host.md#r-std-host.env.vars-default).
+    fn vars(self) -> List[(string, string)]:
+        # cost: one names call and one get per listed name; no repeated name scan.
+        let mut values: List[(string, string)] = []
+        for name in self.names():
+            match self.get(name):
+                .Some(value) => values.push((name, value))
+                .None => pass
+        values
+
 ## The value of the environment variable `name`, in `.Some`, or `.None` when it is not set.
 ## See [std-host.env.helper](../../spec/std/host.md#r-std-host.env.helper).
 pub fn env(name: string) -> string? $ Env:
     $.use(Env).get(name)
+
+## Returns the covering provider's current environment pairs as an owned list.
+## See [std-host.env.vars-helper](../../spec/std/host.md#r-std-host.env.vars-helper).
+pub fn vars() -> List[(string, string)] $ Env:
+    $.use(Env).vars()
 
 # `env` read as a `T` (r-std-host.env-as.shared-error-signature): an unset variable is
 # `.Ok(.None)`, and one that `T::parse` refuses is a `HostError` that names
@@ -263,6 +280,10 @@ impl ScriptedEnv:
         ScriptedEnv { values: values }
 
 impl Env for ScriptedEnv:
+    fn vars(self) -> List[(string, string)]:
+        # cost: visit each scripted entry once, without a key lookup per value.
+        [for (name, value) in self.values => (*name, *value)]
+
     fn get(self, name: string) -> string?:
         self.values.get(name)
 
@@ -578,3 +599,71 @@ fn package_read[T < Deserialize](text: string) -> Result[T, JsonError]:
     if values.len() != 1:
         return .Err(package_error())
     from_json::[T](values.pop().ok_or(package_error())?)
+
+## The lazy cursor over a PATH string, retaining empty entries.
+## See [std-host.paths.split](../../spec/std/host.md#r-std-host.paths.split).
+pub struct SplitPaths:
+    text: string
+    at: usize = 0
+    done: bool = false
+    windows: bool
+
+impl Iterator[Path] for SplitPaths:
+    fn next(&mut self) -> Path?:
+        if self.done:
+            return .None
+        start := self.at
+        let quoted = false
+        # cost: at only increases; each input byte is examined once by the cursor.
+        while self.at < self.text.len():
+            byte := bytes_at(self.text, self.at)
+            if self.windows && byte == 34:
+                quoted = !quoted
+            else if (self.windows && byte == 59 && !quoted) || (!self.windows && byte == 58):
+                end := self.at
+                self.at += 1
+                part := self.text.slice(start, end)
+                return .Some(Path(if self.windows: part.replace("\"", "") else: part))
+            self.at += 1
+        self.done = true
+        part := self.text.slice(start, self.at)
+        .Some(Path(if self.windows: part.replace("\"", "") else: part))
+
+# The ordinary Iterable bridge is explicit: Iterator does not imply Iterable.
+# This cursor owns its string and position, so iterating copies the remaining cursor.
+impl Iterable[Path] for SplitPaths:
+    type IntoIter = SplitPaths
+
+    fn iter(self) -> SplitPaths:
+        self
+
+## Splits PATH using the runtime platform's delimiter and quoting rules.
+## See [std-host.paths.split](../../spec/std/host.md#r-std-host.paths.split).
+pub fn split_paths(text: string) -> SplitPaths:
+    SplitPaths { text, windows: path_is_windows() }
+
+## Joins PATH entries, reporting components that cannot be represented.
+## See [std-host.paths.join](../../spec/std/host.md#r-std-host.paths.join).
+pub fn join_paths[I < Iterable[Path]](paths: I) -> Result[string, HostError]:
+    windows_os := path_is_windows()
+    output := StringBuilder::new()
+    let first = true
+    # cost: one iterable traversal and linear scans/copies of each component;
+    # StringBuilder joins once, so prefixes are never repeatedly copied.
+    for path in paths:
+        text := string(path)
+        if windows_os:
+            if text.contains("\""):
+                return .Err(.InvalidValue("PATH", "path contains a quote"))
+        else if text.contains(":"):
+            return .Err(.InvalidValue("PATH", "path contains a colon"))
+        if !first:
+            output.push(if windows_os: ";" else: ":")
+        first = false
+        if windows_os && text.contains(";"):
+            output.push("\"")
+            output.push(text)
+            output.push("\"")
+        else:
+            output.push(text)
+    .Ok(output.build())

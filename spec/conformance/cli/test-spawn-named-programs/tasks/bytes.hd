@@ -1,0 +1,19 @@
+# Also exercises spec/std/console.md#r-std-console.output.raw and
+# spec/std/process.md#r-std-process.output-bytes.preserve through the real host.
+use std.console.{ConsoleInput, stdin, eprintln}
+use std.io.{read_to_end, stdout, stderr}
+use std.process.ExitCode
+
+pub fn main!() -> ExitCode $ ConsoleInput + Console:
+    let mut input = stdin()
+    bytes := read_to_end!(&mut input).expect("raw child input")
+    let expected: List[u8] = [0, 255, 128, 195, 169, 13, 10]
+    if bytes != expected:
+        panic("raw child input changed")
+    println("é\0bytes")
+    eprintln("error\0text")
+    stdout().write!([255, 0, 128]).expect("raw stdout")
+    stderr().write!([128, 0, 255]).expect("raw stderr")
+    stdout().flush!().expect("flush stdout")
+    stderr().flush!().expect("flush stderr")
+    ExitCode(7)

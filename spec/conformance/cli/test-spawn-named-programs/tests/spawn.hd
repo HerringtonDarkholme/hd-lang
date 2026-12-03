@@ -5,6 +5,13 @@ use std.process.{Child, Command, ProcessError}
 use std.testing.assert_equal
 use std.time.{Clock, sleep}
 
+fn polled_status!(child: &mut Child) -> i32 $ Clock:
+    for _ in 0..2000:
+        match child.try_wait!().expect("poll exit status"):
+            .Some(status) => return status
+            .None => sleep!(1ms)
+    panic("the child did not exit within the fixture deadline")
+
 fn kid() -> *mut Command:
     Command::new("kid").arg("argument").env("KID_TAG", "tag").current_dir(Path("work"))
 
@@ -15,7 +22,12 @@ fn report(started: Result[Child, ProcessError]) -> string:
 
 it("runs the named executable and task"):
     match kid().stdin("input\n").run!():
-        .Ok(out) => assert_equal("${out.stdout}|${out.stderr}|${out.status}", "argument tag input from work\n|kid done\n|0", reason="run")
+        .Ok(out) =>
+            assert_equal(
+                "${out.stdout}|${out.stderr}|${out.status}",
+                "argument tag input from work\n|kid done\n|0",
+                reason="run",
+            )
         .Err(error) => assert_equal("${error}", "", reason="run starts")
     assert_equal(Command::new("seed").stdout(.Null).status!(), .Ok(0), reason="status")
 
@@ -23,6 +35,8 @@ it("spawns the named executable with piped streams"):
     let mut child = match kid().input(.Piped).stdout(.Piped).stderr(.Piped).spawn!():
         .Ok(child) => child
         .Err(error) => panic("spawn: ${error}")
+    assert_equal(child.try_wait!(), .Ok(.None), reason="poll leaves input open")
+    assert_equal(child.try_wait!(), .Ok(.None), reason="repeated running poll")
     let .Some(input) = child.take_stdin() else:
         panic("no stdin")
     let mut sink = input
@@ -35,7 +49,12 @@ it("spawns the named executable with piped streams"):
         .Ok(bytes) => string::from_utf8_lossy(bytes)
         .Err(error) => "${error}"
     match child.wait!():
-        .Ok(output) => assert_equal("${echoed}|${output.stdout}|${output.stderr}|${output.status}", "argument tag input from work\n||kid done\n|0", reason="wait")
+        .Ok(output) =>
+            assert_equal(
+                "${echoed}|${output.stdout}|${output.stderr}|${output.status}",
+                "argument tag input from work\n||kid done\n|0",
+                reason="wait",
+            )
         .Err(error) => assert_equal("${error}", "", reason="wait")
 
 it("spawns the named task"):
@@ -48,9 +67,17 @@ it("a killed task reports status 137 and signal 9"):
     let mut child = match Command::new("linger").arg("long").spawn!():
         .Ok(child) => child
         .Err(error) => panic("spawn: ${error}")
+    assert_equal(child.try_wait!(), .Ok(.None), reason="the long task is running")
     child.kill()
+    assert_equal(polled_status!(&mut child), 137i32, reason="poll observes the kill")
+    assert_equal(child.try_wait!(), .Ok(.Some(137)), reason="remembered signal status")
     match child.wait!():
-        .Ok(output) => assert_equal("${output.status} ${output.signal.unwrap_or(0)}", "137 9", reason="the kill")
+        .Ok(output) =>
+            assert_equal(
+                "${output.status} ${output.signal.unwrap_or(0)}",
+                "137 9",
+                reason="the kill",
+            )
         .Err(error) => assert_equal("${error}", "", reason="wait")
 
 it("a dropped task is killed"):
@@ -60,8 +87,33 @@ it("a dropped task is killed"):
 
 it("an unknown name is not found, not searched on the host PATH"):
     assert_equal(report(Command::new("node").spawn!()), "program not found: node", reason="spawn")
-    assert_equal(report(Command::new("nothing").spawn!()), "program not found: nothing", reason="spawn")
+    assert_equal(
+        report(Command::new("nothing").spawn!()),
+        "program not found: nothing",
+        reason="spawn",
+    )
     match Command::new("node").run!():
         .Ok(_) => assert_equal("ran", "", reason="run")
         .Err(error) => assert_equal("${error}", "program not found: node", reason="run")
     assert_equal(Command::new("node").status!().is_err(), true, reason="status")
+
+it("polls zero and nonzero task exits without consuming output"):
+    for code in [0i32, 7]:
+        command := Command::new("seed").stdout(.Piped).stderr(.Piped)
+        if code != 0:
+            command.arg("nonzero")
+        let mut child = match command.spawn!():
+            .Ok(child) => child
+            .Err(error) => panic("spawn: $error")
+        assert_equal(polled_status!(&mut child), code, reason="observed exit")
+        child.kill()
+        assert_equal(child.try_wait!(), .Ok(.Some(code)), reason="late kill preserves exit")
+        output := child.wait!().expect("wait after status polls")
+        assert_equal((output.status, output.stdout), (code, "seeded\n"), reason="output retained")
+
+it("captures a named task's bytes and passes raw stdin"):
+    let payload: List[u8] = [0, 255, 128, 195, 169, 13, 10]
+    output := Command::new("bytes").stdin_bytes(payload).output_bytes!().expect("byte capture")
+    assert_equal(output.stdout, ["é\0bytes\n".to_utf8()..., 255, 0, 128], reason="stdout bytes")
+    assert_equal(output.stderr, ["error\0text\n".to_utf8()..., 128, 0, 255], reason="stderr bytes")
+    assert_equal((output.status, output.signal, output.program), (7i32, .None, "bytes"))

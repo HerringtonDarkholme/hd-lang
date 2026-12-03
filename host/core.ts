@@ -103,6 +103,9 @@ export interface Sink {
   programTimeLimit?(text: string): void;
   fact?(label: string | null): void;
   write?(fd: number, text: string): Dynamic;
+  // Byte-oriented embeddings preserve octets; text-only displays decode chunks.
+  // This callback returns Result<void, IoError>, unlike the text ConsoleError.
+  write_bytes?(fd: number, bytes: Uint8Array): Dynamic;
 }
 
 export interface ProviderHttpPolicy {
@@ -776,7 +779,45 @@ function consoleProvider({
   grant,
 }: DynamicRecord): Record<string, ProviderFunction> {
   const denied = (stream: string): Dynamic => Err({ tag: "NotGranted", stream: { tag: stream } });
+  const raw = (number: number, bytes: Uint8Array): Dynamic => {
+    if (number !== 1 && number !== 2) {
+      throw new Error("invalid console writer handle");
+    }
+    const subject = number === 1 ? "stdout" : "stderr";
+    if (!grant.allows("Console")) {
+      return Err({ tag: "NotGranted", subject });
+    }
+    flush();
+    if (sink.write_bytes) {
+      return sink.write_bytes(number, bytes);
+    }
+    // A text-only embedding chooses a rendered text boundary, like a browser
+    // console. Default Node/native streams use their byte callback instead.
+    const text = new TextDecoder().decode(bytes);
+    if (sink.write) {
+      const result = sink.write(number, text);
+      if (result.ok) {
+        return result;
+      }
+      const error = result.error;
+      if (error.tag === "Closed") {
+        return Err({ tag: "Closed" });
+      }
+      if (error.tag === "NotGranted") {
+        return Err({ tag: "NotGranted", subject });
+      }
+      return Err({ tag: "Other", message: `console error ${error.code ?? 0}` });
+    }
+    if (bytes.length) {
+      (number === 1 ? sink.out : sink.err)(text);
+    }
+    return Ok(undefined);
+  };
   return {
+    stdout: () => 1,
+    stderr: () => 2,
+    "Write.write": raw,
+    "Write.flush": (number: number) => raw(number, new Uint8Array(0)),
     is_terminal: () => false,
     terminal_size: (stream: { tag: string }) =>
       grant.allows("Console") ? Ok(null) : denied(stream.tag),

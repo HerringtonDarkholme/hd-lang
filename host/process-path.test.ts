@@ -198,6 +198,7 @@ test(
       env_cleared: false,
       current_dir: root,
       stdin: "",
+      stdin_bytes: null,
       stdout: { tag: "Null" },
       stderr: { tag: "Null" },
       input: null,

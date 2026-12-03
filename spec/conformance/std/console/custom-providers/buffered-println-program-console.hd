@@ -3,10 +3,17 @@
 # expect-stdout:
 # test: println writes through a program-defined Console provider
 # Spec 10 Modules: println calls write_sync on the Console covering the call.
+use std.io as console_io
 struct Buffer:
     lines: List[string]
 
 impl Console for Buffer:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.lines.push(text)
         .Ok(())

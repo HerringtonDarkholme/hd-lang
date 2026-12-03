@@ -221,6 +221,7 @@ std/process/Command.args#0
 std/process/ProcessError.structure handle 0 0#2
 std/format/impl[S < ?Copy] Walker[S] for DebugShape[S].member#0 [std.process.ProcessOutput, i32?]
 std/process/ProcessOutput.structure handle 0 3#2
+std/process/Command.stdin_bytes#0
 std/meta/impl[HdS < ?Copy] VariantRecord[HdS].holds#0 [std.process.ProcessOutput]
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
@@ -462,6 +463,8 @@ rt:enc#5
 rt:enc#6
 rt:enc#7
 rt:enc#8
+rt:enc#9
+rt:enc#10
 rt:dec#0
 rt:dec#1
 rt:dec#2
@@ -696,6 +699,7 @@ std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/process/Command.args#0
 std/process/ProcessError.structure handle 0 0#2
 std/process/ProcessOutput.structure handle 0 3#2
+std/process/Command.stdin_bytes#0
 std/text/maximal_suffix#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
@@ -923,6 +927,8 @@ rt:enc#5
 rt:enc#6
 rt:enc#7
 rt:enc#8
+rt:enc#9
+rt:enc#10
 rt:dec#0
 rt:dec#1
 rt:dec#2

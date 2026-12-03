@@ -142,6 +142,8 @@ pub static TABLE: &[HostTrait] = &[
                 Wait::Never,
                 None,
             ),
+            m("stdout", &[], B("Write"), Wait::Never, None),
+            m("stderr", &[], B("Write"), Wait::Never, None),
             m(
                 "is_terminal",
                 &[B("ConsoleStream")],
@@ -458,6 +460,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Program),
             ),
             m(
+                "output_bytes",
+                &[B("Command")],
+                B("Result[ProcessOutputBytes, ProcessError]"),
+                Wait::May,
+                Some(ResourceArg::Program),
+            ),
+            m(
                 "status",
                 &[B("Command")],
                 B("Result[i32, ProcessError]"),
@@ -478,6 +487,7 @@ pub static TABLE: &[HostTrait] = &[
                 Wait::May,
                 Some(ResourceArg::Program),
             ),
+            m("id", &[], S(Scalar::I32), Wait::Never, None),
         ],
     },
     HostTrait {
@@ -552,6 +562,7 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::EnvName),
             ),
             m("names", &[], B("List[string]"), Wait::Never, None),
+            m("vars", &[], B("List[(string, string)]"), Wait::Never, None),
         ],
     },
     HostTrait {
@@ -629,6 +640,26 @@ pub static RUNNERS: &[HostTrait] = &[
 /// supertrait's methods are the handle trait's too, as `TcpStream.dispose`
 /// for `std.ops.AsyncDisposable`.
 pub static HANDLES: &[HostTrait] = &[
+    HostTrait {
+        key: "Console",
+        std_path: "std.io.Write",
+        methods: &[
+            m(
+                "Write.write",
+                &[S(Scalar::I32), B("List[u8]")],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "Write.flush",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+        ],
+    },
     HostTrait {
         key: "FsRead",
         std_path: "std.fs.File",
@@ -708,6 +739,13 @@ pub static HANDLES: &[HostTrait] = &[
                 "ChildProcess.wait",
                 &[S(Scalar::I32)],
                 B("Result[ProcessOutput, ProcessError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "ChildProcess.try_wait",
+                &[S(Scalar::I32)],
+                B("Result[i32?, ProcessError]"),
                 Wait::May,
                 None,
             ),

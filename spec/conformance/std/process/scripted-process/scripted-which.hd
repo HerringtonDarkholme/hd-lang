@@ -14,6 +14,9 @@ use std.path.Path
 struct ExistingProcess: pass
 
 impl Process for ExistingProcess:
+    fn id(&self) -> u32:
+        0
+
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]:
         .Err(.NotGranted)
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]:

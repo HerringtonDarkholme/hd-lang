@@ -303,3 +303,11 @@ fn write_message![W < Write](sink: W) -> Result[void, IoError]:
 > large chunks. hd's all-or-error `Write` gives no partial count, so retrying a
 > failed chunk could duplicate output. `using!` permits asynchronous cleanup;
 > an explicit flush is how a caller observes its error.
+
+## Standard Output Writers
+
+1. r[std-io.stdout.decl] `std.io` declares `pub fn stdout() -> *mut dyn Write $ Console`, returning the covering provider's `stdout()`.
+2. r[std-io.stderr.decl] `std.io` declares `pub fn stderr() -> *mut dyn Write $ Console`, returning the covering provider's `stderr()`.
+3. r[std-io.output.requirement] Obtaining either writer requires a covering `Console` provider. Error: `missing-requirement`.
+
+See also: [Standard Output Bytes](console.md#standard-output-bytes).

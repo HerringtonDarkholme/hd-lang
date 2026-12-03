@@ -1201,6 +1201,7 @@ function processHost(testContext: TestContext, env: Dynamic = {}): Dynamic {
       env_cleared: false,
       current_dir: null,
       stdin: "",
+      stdin_bytes: null,
       stdout: null,
       stderr: null,
       input: null,

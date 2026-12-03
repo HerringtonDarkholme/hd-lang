@@ -1,4 +1,4 @@
-use std.host.{Env, env}
+use std.host.{Env, env, vars}
 
 fn seen(name: string) -> string $ Env:
     match env(name):
@@ -8,5 +8,12 @@ fn seen(name: string) -> string $ Env:
 pub fn main() -> void $ Console + Env:
     first := seen("PATH")
     second := seen("PATH")
+    snapshot := vars()
+    has_path := snapshot.any(fn(pair): pair._0 == "PATH")
+    if has_path != (first == "visible"):
+        panic("environment snapshot must obey the same grant as get")
+    for (name, value) in snapshot:
+        if env(name) != .Some(value):
+            panic("snapshot contains a variable the provider cannot read")
     println("PATH: ${first}")
     println("PATH again: ${second}")

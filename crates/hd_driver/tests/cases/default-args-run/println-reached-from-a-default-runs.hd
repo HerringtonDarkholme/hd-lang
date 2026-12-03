@@ -1,7 +1,14 @@
 # @dump: stdout
+use std.io as console_io
 struct QuietConsole: pass
 
 impl Console for QuietConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         .Ok(())
 
@@ -11,11 +18,14 @@ fn announce() -> i32:
         println("default")
     1
 
-fn count(start: i32 = announce()) -> i32: start
+fn count(start: i32 = announce()) -> i32:
+    start
 
-fn seven() -> i32: 7
+fn seven() -> i32:
+    7
 
-fn level(value: i32 = seven()) -> i32: value
+fn level(value: i32 = seven()) -> i32:
+    value
 
 pub fn main() -> void $ Console:
     println(level())

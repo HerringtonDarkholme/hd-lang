@@ -1,0 +1,20 @@
+# test: current process identity is stable on hosts and supplied by the covering fake
+# Spec std/process: std-process.current-id.method, std-process.current-id.helper, std-process.current-id.host, std-process.current-id.scripted.
+use std.process.{Process, ScriptedProcess, id}
+
+pub fn main() -> void $ Process:
+    first := id()
+    if first == 0 || id() != first:
+        panic("the host identity must be positive and stable")
+
+tests:
+    it("the scripted identity is scoped and configurable"):
+        provider := ScriptedProcess::new()
+        $.with(Process=provider):
+            assert_equal(id(), 0u32)
+            provider.process_id = 73
+            assert_equal(id(), 73u32)
+            provider.process_id = 4294967295
+            assert_equal(id(), 4294967295u32)
+        assert_equal(provider.received(), [])
+        assert_equal(provider.spawned(), [])

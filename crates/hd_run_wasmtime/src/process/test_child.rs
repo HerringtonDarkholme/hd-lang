@@ -27,9 +27,9 @@ use super::native::{
     self, Mode, Reader, Request, Writer, destinations, failed, resolve_dir, validate,
 };
 use crate::Shared;
-use crate::abi::{Command, ProcessError, ProcessOutput};
+use crate::abi::{Command, ProcessError, ProcessOutput, ProcessOutputBytes};
 use crate::codec::{Dec, Enc, Wire, encode};
-use crate::host::{Host, HostIo};
+use crate::host::{Host, HostIo, Stop};
 use crate::runtime::reactor::Done;
 use crate::test_engine::TestEnvironment;
 use crate::test_engine::engine::NamedCode;
@@ -97,6 +97,7 @@ pub(crate) struct Running {
     stop: Arc<AtomicBool>,
     pipes: Arc<Pipes>,
     result: oneshot::Receiver<Ended>,
+    completed: Option<Ended>,
 }
 
 /// A `run!` child instance: its thread, and the output it captures.
@@ -109,9 +110,23 @@ pub struct ChildRun {
 
 impl ChildRun {
     /// The task: waits for the child's result.
-    pub async fn wait(mut self) -> Done {
-        let ended = (&mut self.running.result).await;
-        output(ended, self.name, &self.out.take(), &self.err.take())
+    pub async fn wait(self) -> Done {
+        self.wait_as(false).await
+    }
+
+    pub async fn wait_bytes(self) -> Done {
+        self.wait_as(true).await
+    }
+
+    async fn wait_as(mut self, capture_bytes: bool) -> Done {
+        let ended = self.running.completion().await;
+        output_as(
+            ended,
+            self.name,
+            &self.out.take(),
+            &self.err.take(),
+            capture_bytes,
+        )
     }
 
     #[cfg(feature = "testing")]
@@ -161,7 +176,8 @@ pub(crate) fn find(
         Err(error) => return Ok(Found::Ready(failed(error))),
     };
     let env = env_overlay.child(&call.env, call.env_cleared);
-    let (name, args, input) = (call.program, call.args, call.stdin.into_bytes());
+    let input = call.stdin_bytes.unwrap_or_else(|| call.stdin.into_bytes());
+    let (name, args) = (call.program, call.args);
     Ok(match &child.code {
         NamedCode::Native {
             engine,
@@ -312,6 +328,39 @@ impl Running {
         self.pipes.close();
     }
 
+    /// Polls the thread result without touching its pipes; cache the terminal
+    /// value for repeated polls and the subsequent consuming wait.
+    /// cost: O(1) per poll, with one error-message copy only on an error.
+    pub(crate) fn try_wait(&mut self) -> wasmtime::Result<Result<Option<i32>, ProcessError>> {
+        if self.completed.is_none() {
+            match self.result.try_recv() {
+                Ok(ended) => self.completed = Some(ended),
+                Err(oneshot::error::TryRecvError::Empty) => return Ok(Ok(None)),
+                Err(oneshot::error::TryRecvError::Closed) => {
+                    self.completed = Some(Some(Err("the test child thread panicked".into())));
+                }
+            }
+        }
+        match &self.completed {
+            Some(None) => Err(Stop::TimeLimit.into()),
+            Some(Some(Ok((status, _)))) => Ok(Ok(Some(*status))),
+            Some(Some(Err(message))) => Ok(Err(ProcessError::Other {
+                message: message.clone(),
+            })),
+            None => Ok(Ok(None)),
+        }
+    }
+
+    async fn completion(&mut self) -> Ended {
+        if let Some(ended) = self.completed.take() {
+            return ended;
+        }
+        match (&mut self.result).await {
+            Ok(ended) => ended,
+            Err(_) => Some(Err("the test child thread panicked".into())),
+        }
+    }
+
     /// `Child.wait!`'s task: reads each pipe still attached to its end,
     /// which comes when the instance's host drops, then takes its result.
     pub(crate) async fn wait(
@@ -334,7 +383,7 @@ impl Running {
                 })));
             }
         };
-        let ended = (&mut self.result).await;
+        let ended = self.completion().await;
         output(ended, name, &out, &err)
     }
 }
@@ -450,30 +499,47 @@ fn launch(
             stop,
             pipes,
             result,
+            completed: None,
         })
         .map_err(|error| not_run(&error.to_string()))
 }
 
 /// The encoded `ProcessOutput` of a child that ended, with its output.
-fn output(
-    ended: Result<Ended, oneshot::error::RecvError>,
+fn output(ended: Ended, program: String, stdout: &[u8], stderr: &[u8]) -> Done {
+    output_as(ended, program, stdout, stderr, false)
+}
+
+fn output_as(
+    ended: Ended,
     program: String,
     stdout: &[u8],
     stderr: &[u8],
+    capture_bytes: bool,
 ) -> Done {
+    if capture_bytes {
+        let result = match ended {
+            None => return Done::Child(None),
+            Some(Ok((status, signal))) => Ok(ProcessOutputBytes {
+                stdout: stdout.to_vec(),
+                stderr: stderr.to_vec(),
+                status,
+                signal,
+                program,
+            }),
+            Some(Err(message)) => Err(ProcessError::Other { message }),
+        };
+        return Done::Child(Some(encode(&result)));
+    }
     let output = match ended {
-        Ok(None) => return Done::Child(None),
-        Ok(Some(Ok((status, signal)))) => Ok(ProcessOutput {
+        None => return Done::Child(None),
+        Some(Ok((status, signal))) => Ok(ProcessOutput {
             stdout: String::from_utf8_lossy(stdout).into_owned(),
             stderr: String::from_utf8_lossy(stderr).into_owned(),
             status,
             signal,
             program,
         }),
-        Ok(Some(Err(message))) => Err(ProcessError::Other { message }),
-        Err(_) => Err(ProcessError::Other {
-            message: "the test child thread panicked".into(),
-        }),
+        Some(Err(message)) => Err(ProcessError::Other { message }),
     };
     Done::Child(Some(encode(&output)))
 }

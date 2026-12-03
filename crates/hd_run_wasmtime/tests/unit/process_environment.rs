@@ -37,3 +37,31 @@ fn effective_environment_uses_the_host_name_comparison() {
     assert_eq!(restored.get("Hd_Case_Edit").as_deref(), Some("last"));
     assert_eq!(restored.names().len(), if cfg!(windows) { 1 } else { 2 });
 }
+
+#[test]
+fn snapshots_merge_only_effective_edits_and_keep_owned_values() {
+    for width in [1000, 10000] {
+        let edits: Vec<_> = (0..width)
+            .map(|i| (format!("K{i}"), Some(format!("value{i}"))))
+            .collect();
+        let initial = Environment::default().child(&edits, true);
+        let snapshot: std::collections::BTreeMap<_, _> = initial.vars().into_iter().collect();
+        assert_eq!(snapshot.len(), width);
+        assert_eq!(snapshot.get("K0").map(String::as_str), Some("value0"));
+        let changed = initial.child(
+            &[
+                ("K0".into(), None),
+                ("K1".into(), Some("replaced".into())),
+                ("ADDED".into(), Some("new".into())),
+            ],
+            false,
+        );
+        let current: std::collections::BTreeMap<_, _> = changed.vars().into_iter().collect();
+        assert_eq!(current.len(), width);
+        assert!(!current.contains_key("K0"));
+        assert_eq!(current.get("K1").map(String::as_str), Some("replaced"));
+        assert_eq!(current.get("ADDED").map(String::as_str), Some("new"));
+        assert_eq!(snapshot.get("K0").map(String::as_str), Some("value0"));
+        assert_eq!(initial.get("K1").as_deref(), Some("value1"));
+    }
+}

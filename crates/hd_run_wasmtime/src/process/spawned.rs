@@ -35,6 +35,7 @@ use crate::abi::{Command as Call, Id, IoError, ProcessError, Stdio as OutputDest
 use crate::codec::{Dec, Enc, Handle, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
+use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
 use super::native::{self, Group, Reader, Started, Writer};
@@ -322,6 +323,21 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
                 &issue(host, OUTPUT, pipe).map(|n| Handle(u64::from(n))),
             ))
         }
+        Id::ProcessChildProcessTryWait => {
+            let result = match &mut child.run {
+                Some(Run::Process(group)) => group
+                    .try_wait()
+                    .map(|status| status.map(|(code, _)| code))
+                    .map_err(|error| ProcessError::Other {
+                        message: format!("try_wait: {error}"),
+                    }),
+                Some(Run::Instance(running)) => running.try_wait()?,
+                None => Err(ProcessError::Other {
+                    message: "the child was already waited for".into(),
+                }),
+            };
+            Ret::ready(encode(&result))
+        }
         Id::ProcessChildProcessWait => {
             let Some(run) = child.run.take() else {
                 return Ret::ready(native::failed(ProcessError::Other {
@@ -390,9 +406,9 @@ fn write(host: &mut Host, number: u32, chunk: Vec<u8>) -> wasmtime::Result<Ret> 
             Some(stdin) => stdin.write_all(&chunk).await,
             None => return Done::Fs(closed()),
         };
-        Done::Fs(encode(&written.map_err(|error| IoError::Other {
-            message: format!("write: {error}"),
-        })))
+        Done::Fs(encode(
+            &written.map_err(|error| io_error(&error, format!("write: {error}"))),
+        ))
     };
     pending(
         host.reactor
@@ -444,7 +460,5 @@ fn closed() -> Enc {
 
 /// `Result[List[u8], IoError]` of a pipe read.
 fn chunk(read: std::io::Result<Vec<u8>>) -> Enc {
-    encode(&read.map_err(|error| IoError::Other {
-        message: format!("read: {error}"),
-    }))
+    encode(&read.map_err(|error| io_error(&error, format!("read: {error}"))))
 }

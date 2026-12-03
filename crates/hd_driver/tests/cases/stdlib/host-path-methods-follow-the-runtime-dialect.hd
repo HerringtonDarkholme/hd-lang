@@ -1,6 +1,7 @@
 # @dump: stdout
 # @build: checked program | release checked program
 use std.path.Path
+use std.host.{split_paths, join_paths}
 use std.path.posix
 use std.path.windows
 use std.meta.inline
@@ -64,4 +65,32 @@ pub fn main() -> ExitCode:
                 path.relative_to(base),
                 if win: windows.relative_to(path, base) else: posix.relative_to(path, base)
             )
+    check_path_lists(win)
     ExitCode(if win: 1 else: 0)
+
+fn check_path_lists(windows_os: bool) -> void:
+    text := if windows_os: "a;\"b;c\";;" else: "a:b::"
+    expected := if windows_os:
+        [Path("a"), Path("b;c"), Path(""), Path("")]
+    else:
+        [Path("a"), Path("b"), Path(""), Path("")]
+    assert_equal(split_paths(text).collect::[List[Path]](), expected)
+    assert_equal(join_paths(split_paths(text)), .Ok(text))
+    assert_equal(split_paths("").collect::[List[Path]](), [Path("")])
+    assert_equal(join_paths::[List[Path]]([]), .Ok(""))
+    assert_equal(join_paths([Path("λ"), Path("\0")]), .Ok(if windows_os: "λ;\0" else: "λ:\0"))
+    let mut cursor = split_paths(text)
+    assert_equal(cursor.next(), .Some(Path("a")))
+    assert_equal(join_paths(cursor), .Ok(if windows_os: "\"b;c\";;" else: "b::"))
+    if windows_os:
+        assert_equal(
+            split_paths("a;b\"c;d\"e;f").collect::[List[Path]](),
+            [Path("a"), Path("bc;de"), Path("f")],
+        )
+        assert_equal(split_paths("a;\"b;c").collect::[List[Path]](), [Path("a"), Path("b;c")])
+        assert_equal(join_paths([Path("a\"b")]).is_err(), true)
+        assert_equal(join_paths([Path("a:b")]), .Ok("a:b"))
+    else:
+        assert_equal(split_paths("a:\"b\"").collect::[List[Path]](), [Path("a"), Path("\"b\"")])
+        assert_equal(join_paths([Path("a:b")]).is_err(), true)
+        assert_equal(join_paths([Path("a;b")]), .Ok("a;b"))

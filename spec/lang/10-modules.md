@@ -1120,29 +1120,8 @@ fn greet() -> void $ Console:
     println("hello")
 ```
 
-A recording provider receives the text and newline as separate writes:
-
-```text
-struct MemoryConsole:
-    lines: List[string]
-
-impl Console for MemoryConsole:
-    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
-        self.lines.push(text)
-        .Ok(())
-
-    fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
-        self.write_sync(text)
-
-fn greet(name: string) -> void $ Console:
-    println("hello, ${name}")
-
-pub fn main() -> void $ Console:
-    console := box(MemoryConsole { lines: [] })
-    $.with(Console=console):
-        greet("Ada")
-    println("recorded: ${console.lines[0]}${console.lines[1]}")  # recorded: hello, Ada
-```
+> **Note.** Custom console providers implement the library byte-writer methods too;
+> see [Custom Providers](../std/console.md#custom-providers).
 
 Code that must handle a console error calls `write_sync` directly:
 
@@ -1239,6 +1218,9 @@ struct ScriptedProcess:
     outputs: Map[string, ProcessOutput]
 
 impl Process for ScriptedProcess:
+    fn id(&self) -> u32:
+        0
+
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         .Err(.Other("this provider starts no children"))
 

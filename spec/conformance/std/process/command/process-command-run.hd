@@ -24,6 +24,7 @@ tests:
         assert_equal(command.env, [], reason="no environment pairs")
         assert_equal(command.current_dir, .None, reason="no directory")
         assert_equal(command.stdin, "", reason="stdin defaults to the empty string")
+        assert_equal(command.stdin_bytes, .None, reason="no raw input by default")
 
     it("setters append and replace, and calls chain"):
         command := Command::new("make")
@@ -59,7 +60,7 @@ tests:
         assert_equal(*left == *Command::new("git").arg("log"), false, reason="another environment")
         assert_equal(
             debug(Command::new("git").arg("log")),
-            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None, input: Option.None, env_cleared: false }",
+            "Command { program: \"git\", args: [\"log\"], env: [], current_dir: Option.None, stdin: \"\", stdout: Option.None, stderr: Option.None, input: Option.None, env_cleared: false, stdin_bytes: Option.None }",
             reason="Debug",
         )
 

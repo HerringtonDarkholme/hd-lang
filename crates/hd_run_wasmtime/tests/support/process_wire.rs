@@ -15,6 +15,7 @@ pub fn command(program: &str) -> Command {
         env_cleared: false,
         current_dir: None,
         stdin: String::new(),
+        stdin_bytes: None,
         input: None,
         stdout: None,
         stderr: None,

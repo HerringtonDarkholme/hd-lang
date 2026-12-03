@@ -37,7 +37,11 @@ fn host(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     match method.id {
-        Id::ConsoleIsTerminal
+        Id::ConsoleStdout
+        | Id::ConsoleStderr
+        | Id::ConsoleWriteWrite
+        | Id::ConsoleWriteFlush
+        | Id::ConsoleIsTerminal
         | Id::ConsoleTerminalSize
         | Id::ConsoleWriteSync
         | Id::ConsoleWriteErrorSync
@@ -61,7 +65,8 @@ fn host(
         | Id::ArgsProgram
         | Id::ArgsList
         | Id::EnvGet
-        | Id::EnvNames => sys::call(method, finish, caller, params),
+        | Id::EnvNames
+        | Id::EnvVars => sys::call(method, finish, caller, params),
         Id::FsReadReadBytes
         | Id::FsReadReadText
         | Id::FsReadListDir
@@ -97,13 +102,16 @@ fn host(
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush
         | Id::FsWriteFileWriterDispose => fs::call(method, finish, caller, params),
-        Id::ProcessRun
+        Id::ProcessId
+        | Id::ProcessRun
+        | Id::ProcessOutputBytes
         | Id::ProcessStatus
         | Id::ProcessSpawn
         | Id::ProcessWhich
         | Id::ProcessChildProcessId
         | Id::ProcessChildProcessKill
         | Id::ProcessChildProcessWait
+        | Id::ProcessChildProcessTryWait
         | Id::ProcessChildProcessTakeStdin
         | Id::ProcessChildProcessTakeStdout
         | Id::ProcessChildProcessTakeStderr

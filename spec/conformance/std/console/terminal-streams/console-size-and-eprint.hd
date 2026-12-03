@@ -1,5 +1,6 @@
 # test: Console sizes and exact stderr chunks use the covering provider without suspension.
 # Spec: std-console.terminal.size, std-console.eprint.decl.
+use std.io as console_io
 use std.console.{MemoryConsole, ConsoleStream, TerminalSize, terminal_size, eprint}
 
 struct RenderState:
@@ -16,12 +17,24 @@ impl Display for Message:
 struct BasicConsole: pass
 
 impl Console for BasicConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         .Ok(())
 
 struct FailedConsole: pass
 
 impl Console for FailedConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         .Ok(())
 

@@ -1,11 +1,18 @@
 # test: eprintln writes through write_error_sync of the covering Console provider
 # Spec std/console Standard Error: std-console.eprintln.one-write-sync (batch 64, STD-4).
+use std.io as console_io
 use std.console.eprintln
 struct SplitConsole:
     out: List[string]
     err: List[string]
 
 impl Console for SplitConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.out.push(text)
         .Ok(())
