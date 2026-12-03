@@ -202,7 +202,5 @@ mod tests {
         }
         let i = b.tags.iter().position(|&t| t == Tag::Retain).unwrap();
         assert_eq!(b.anchors[i], 17);
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 }

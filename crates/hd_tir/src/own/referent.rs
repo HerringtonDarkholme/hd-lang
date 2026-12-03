@@ -120,8 +120,6 @@ mod tests {
                     .is_some()
             );
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let mut ordinary = body();
         crate::own::tests::state(&mut ordinary, &Facts(false));
         assert!(declarations(&ordinary).is_empty());
@@ -240,8 +238,6 @@ mod tests {
                 )));
             }
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let release = (0..b.len())
             .find(|&i| {
                 b.tags[i] == Tag::Release

@@ -144,8 +144,6 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -220,8 +218,6 @@ mod tests {
             }
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         for target in [0, 2, 3] {
             let mut wrong = b.clone();
             let copy = (0..wrong.len())

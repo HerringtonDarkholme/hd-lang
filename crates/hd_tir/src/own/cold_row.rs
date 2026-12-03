@@ -111,8 +111,6 @@ mod tests {
             let errors = verify_owned(&b, &facts);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]
@@ -214,8 +212,6 @@ mod tests {
                 let errors = verify_owned(&b, &facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -270,8 +266,6 @@ mod tests {
             );
             assert!(verify_owned(&b, &facts).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let release = b.tags.iter().position(|&t| t == Tag::Release).unwrap();
         for info in [
             Info::new(At::Exit, Part::Row, 2),

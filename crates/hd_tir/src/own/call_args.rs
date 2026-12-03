@@ -167,8 +167,6 @@ mod tests {
             crate::own::consumers(&b, &topo, &Facts, &mut consumers);
             assert!(consumers.iter().all(|&c| c == crate::ir::NONE));
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]

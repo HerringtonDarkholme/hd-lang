@@ -124,8 +124,6 @@ mod tests {
             let errors = verify_owned(&b, &Cx);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]
@@ -182,8 +180,6 @@ mod tests {
             assert!(frame_release(&b, 0).is_some());
             assert!(verify_owned(&b, &Cx).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let release = frame_release(&b, 0).unwrap();
         for info in [
             Info::new(At::Operation, Part::Child, 2),

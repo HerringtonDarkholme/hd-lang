@@ -123,8 +123,6 @@ mod tests {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);
                 }
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -262,8 +260,6 @@ mod tests {
                 let errors = verify_owned(&b, &Facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 

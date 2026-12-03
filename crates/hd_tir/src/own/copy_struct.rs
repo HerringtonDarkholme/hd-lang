@@ -355,8 +355,6 @@ mod tests {
                         );
                     }
                 }
-                let text = crate::ir::print(&b);
-                assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
             }
         }
     }

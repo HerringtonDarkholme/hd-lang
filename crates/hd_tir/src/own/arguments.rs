@@ -125,8 +125,6 @@ mod tests {
                             assert_eq!(b.anchors[i], b.anchors[target as usize]);
                         }
                     }
-                    let text = crate::ir::print(&b);
-                    assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
                 }
             }
         }

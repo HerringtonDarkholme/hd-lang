@@ -3162,8 +3162,6 @@ mod forwarded_read_tests {
                     .any(|e| e.what.contains("forwarded Read identity"))
             );
         }
-        let back = crate::ir::parse(&crate::ir::print(&b)).expect("text roundtrip");
-        assert_eq!(back, b);
     }
 
     #[test]

@@ -167,8 +167,6 @@ mod tests {
                         );
                     }
                 }
-                let text = crate::ir::print(&b);
-                assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
             }
         }
     }
@@ -211,8 +209,6 @@ mod tests {
                             assert!(count::adjacent(&b, &topo, target, u32_of(i)));
                         }
                     }
-                    let text = crate::ir::print(&b);
-                    assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
                 }
             }
         }

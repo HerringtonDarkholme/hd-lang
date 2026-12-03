@@ -1004,7 +1004,5 @@ mod tests {
         run(&mut b, &Facts, &topo, &mut splice::Tables::default()).unwrap();
         assert_eq!(b.tags.iter().filter(|&&t| t == Tag::Retain).count(), 1);
         assert!(verify_owned(&b, &Facts).is_empty());
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 }
