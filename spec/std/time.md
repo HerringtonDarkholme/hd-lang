@@ -16,6 +16,7 @@ ordinary hd over the language tier:
   and ISO 8601 text, strftime layouts, and time parse errors;
 - the conversion of a `DateTime` to another fixed offset, and its calendar
   arithmetic;
+- the ordinal, weekday, and ISO week of a `Date`;
 - the serialization opt-in of `Duration`, `Timestamp`, and `Instant`.
 
 The language tier keeps the suffix mechanism
@@ -410,8 +411,8 @@ pub struct Date:
 | `-62167219200000` | 0000-01-01 |
 
 > **Note.** The fields are public, so a literal may hold a day that does
-> not exist, such as month 13. Only `date()` promises a real day, and no
-> `std` function takes a `Date`.
+> not exist, such as month 13. Only `date()` and `Date::from_ordinal` promise
+> a real day, and the [Date Helpers](#date-helpers) panic on one that does not exist.
 
 > **Why.** The proleptic Gregorian calendar with a year 0 is the one ISO
 > 8601 and RFC 3339 use. So a date needs no table of calendar reforms.
@@ -846,3 +847,32 @@ fn next_billing(last: DateTime) -> Result[DateTime, TimeError]:
 
 > **Why.** Clamping is what chrono's `checked_add_months` and jiff's `Date::checked_add` do, so a monthly date never skips a short month.
 > `days_until` reads as jiff's `until`: `a.days_until(b)` is `b` minus `a`, as Python's `(b - a).days` is.
+
+## Date Helpers
+
+`Date::from_ordinal` makes a date from a day of the year, and `weekday` and `iso_week` describe a date.
+
+```text
+use std.time.Date
+
+fn week_label(date: Date) -> string:
+    let (year, week) = date.iso_week()
+    "$year-W$week"  # "2020-W53" for 2021-01-03
+```
+
+1. r[std-time.date.from-ordinal] `Date::from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]` returns day `ordinal` of `year`, where January 1 is day 1.
+2. r[std-time.date.from-ordinal.invalid] An `ordinal` of 0, or past the year's 365 or 366 days, returns `InvalidField("ordinal")`.
+3. r[std-time.date.weekday] `Date.weekday() -> Weekday` returns the weekday of the date.
+4. r[std-time.date.iso-week] `Date.iso_week() -> (i64, u8)` returns the ISO 8601 week-numbering year and week, 1 through 53. Week 1 is the Monday-first week that holds the year's first Thursday.
+5. r[std-time.date.iso-week.year] The ISO year is an `i64` because it can be one more or one less than `year` near January 1, past either end of `i32`.
+6. r[std-time.date.helpers.invalid] `weekday` and `iso_week` panic when the date does not exist. Panic: `explicit-panic`.
+
+| Date | `weekday()` | `iso_week()` |
+| --- | --- | --- |
+| 2019-12-30 | `Monday` | `(2020, 1)` |
+| 2021-01-03 | `Sunday` | `(2020, 53)` |
+| 2026-12-31 | `Thursday` | `(2026, 53)` |
+| 2147483647-12-31 | `Tuesday` | `(2147483648, 1)` |
+
+> **Why.** `DateTime` already had a weekday and the ISO week of `%G` and `%V`, and a `Date` alone has the same calendar facts.
+> Rust's chrono offers `NaiveDate::from_yo_opt`, `weekday`, and `iso_week` on a date with no clock.

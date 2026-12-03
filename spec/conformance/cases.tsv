@@ -7884,6 +7884,9 @@ std/console/standard-output-bytes/recording-byte-writers.hd	runtime	accept	std/c
 std/host/environment/path-strings.hd	runtime	accept	std/host.md#path-strings
 std/time/offset-conversion/to-offset.hd	runtime	accept	std/time.md#r-std-time.datetime.to-offset
 std/time/calendar-arithmetic/add-and-until.hd	runtime	accept	std/time.md#r-std-time.datetime.add-months.clamp
+std/time/date-helpers/ordinal-weekday-iso-week.hd	runtime	accept	std/time.md#r-std-time.date.iso-week
+std/time/date-helpers/weekday-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
+std/time/date-helpers/iso-week-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

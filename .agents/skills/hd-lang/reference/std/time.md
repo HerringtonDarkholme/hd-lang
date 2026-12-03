@@ -400,6 +400,62 @@ pub fn to_iso8601(self) -> string
 The date as ISO 8601 text, as `2026-10-17`.
 See [std-time.date.iso8601](spec/std/time.md#r-std-time.date.iso8601).
 
+<a id="Date.from_ordinal"></a>
+### `Date.from_ordinal`
+
+```hd
+pub fn from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]
+```
+
+The date of day `ordinal` of `year`, where January 1 is day 1.
+
+Example `doc std.time.Date.from_ordinal[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{Date, TimeError}
+
+assert_equal(Date::from_ordinal(2024, 60), .Ok(Date { year: 2024, month: 2, day: 29 }))
+assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal")))
+```
+See [std-time.date.from-ordinal](spec/std/time.md#r-std-time.date.from-ordinal).
+
+<a id="Date.weekday"></a>
+### `Date.weekday`
+
+```hd
+pub fn weekday(self) -> Weekday
+```
+
+The weekday of this date, with Monday first; panics when the date does not exist.
+
+Example `doc std.time.Date.weekday[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{Date, Weekday}
+
+assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
+```
+See [std-time.date.weekday](spec/std/time.md#r-std-time.date.weekday).
+
+<a id="Date.iso_week"></a>
+### `Date.iso_week`
+
+```hd
+pub fn iso_week(self) -> (i64, u8)
+```
+
+The ISO 8601 week-numbering year and week, from 1 to 53; panics when the date does not exist.
+
+Example `doc std.time.Date.iso_week[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.Date
+
+assert_equal(Date { year: 2021, month: 1, day: 3 }.iso_week(), (2020, 53))
+assert_equal(Date { year: 2019, month: 12, day: 30 }.iso_week(), (2020, 1))
+```
+See [std-time.date.iso-week](spec/std/time.md#r-std-time.date.iso-week).
+
 <a id="UtcOffset"></a>
 ## `UtcOffset`
 
