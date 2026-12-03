@@ -45,7 +45,6 @@ use hd_types::solver::{Impls, PlanStep, RegionObligations, TraitRef};
 use hd_types::{ParamRef, Ty, TyData, Types};
 
 use crate::body::{BodyCx, Ck, RegionSource};
-use crate::call::subst_owner;
 use crate::local_refs::{holds_local_ref, outlives_field, scoped_param, static_bounded};
 use crate::regions::Category;
 
@@ -1400,7 +1399,7 @@ impl<'a> Layouts<'a> {
                 let field = fields.get(j as usize)?;
                 let f = field.ty;
                 let type_items = pool.list_items(args);
-                let ty = subst_owner(pool, def, type_items, f);
+                let ty = pool.subst_owner(f, def, type_items);
                 let start = |a: usize| type_items[..a].iter().map(|&x| len(x)).sum::<usize>();
                 let lifetime = |l: u16| self.lifetime_slot(&item.generics, type_items, l);
                 let at = match pool.get(f) {
@@ -1747,25 +1746,9 @@ struct CallSig {
 fn canonical_impl_head(pool: Types<'_>, t: Ty, declaration: &hd_resolve::Item) -> Ty {
     pool.subst(t, &|p: ParamRef| {
         (p.owner == declaration.def).then(|| {
-            if declaration
-                .generics
-                .get(usize::from(p.index))
-                .is_some_and(|g| g.row)
-            {
-                let row = pool.row(&hd_types::RowData {
-                    keys: Vec::new(),
-                    params: vec![hd_types::RowParamRef {
-                        owner: DefId::NONE,
-                        index: p.index,
-                    }],
-                });
-                pool.intern_ty(&TyData::Row(row))
-            } else {
-                pool.intern_ty(&TyData::Param(ParamRef {
-                    owner: DefId::NONE,
-                    ..p
-                }))
-            }
+            let generics = &declaration.generics;
+            let row = generics.get(usize::from(p.index)).is_some_and(|g| g.row);
+            pool.generic_param(DefId::NONE, p.index, row)
         })
     })
 }
@@ -5381,7 +5364,7 @@ impl Ck<'_, '_> {
             TyData::Adt(_, args) => pool.list_items(args).to_vec(),
             _ => Vec::new(),
         };
-        Ok((w(j), subst_owner(pool, def, &args, fs[j].ty)))
+        Ok((w(j), pool.subst_owner(fs[j].ty, def, &args)))
     }
 
     /// The diagnostics of `v`, one per node, in today's order: stores into

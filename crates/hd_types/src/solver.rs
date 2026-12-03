@@ -84,13 +84,7 @@ impl RegionObligations {
             let values: Vec<_> = pool
                 .list_items(list)
                 .iter()
-                .map(|&t| {
-                    pool.subst(t, &|p: ParamRef| {
-                        (p.owner == owner)
-                            .then(|| args.get(usize::from(p.index)).copied())
-                            .flatten()
-                    })
-                })
+                .map(|&t| pool.subst_owner(t, owner, args))
                 .collect();
             Ok::<_, std::convert::Infallible>(pool.list(&values))
         });
@@ -852,13 +846,7 @@ fn apply_binds_in(
                     .list_items(*targs)
                     .iter()
                     .copied()
-                    .map(|x| {
-                        pool.subst(x, &|p: ParamRef| {
-                            (p.owner == owner)
-                                .then(|| known.get(p.index as usize).copied())
-                                .flatten()
-                        })
-                    })
+                    .map(|x| pool.subst_owner(x, owner, &known))
                     .collect::<Vec<_>>(),
             );
             // A binding chain past the limit fixes nothing: the target
@@ -2601,13 +2589,7 @@ pub struct TableSolver;
 #[must_use]
 pub fn plan_goals(pool: Types<'_>, t: &ImplTable, row: usize, args: &[Ty]) -> Vec<(u16, TraitRef)> {
     let owner = t.def[row];
-    let s = |x: Ty| {
-        pool.subst(x, &|p: ParamRef| {
-            (p.owner == owner)
-                .then(|| args.get(p.index as usize).copied())
-                .flatten()
-        })
-    };
+    let s = |x: Ty| pool.subst_owner(x, owner, args);
     (0u16..)
         .zip(&t.plan[row])
         .filter_map(|(i, step)| match step {
@@ -3543,11 +3525,7 @@ impl<'s, 'a> Search<'s, 'a> {
         let learned = learned_from(pool, t.head_args[r], tref.args)
             .into_iter()
             .map(|(v, x)| {
-                let x = pool.subst(x, &|p: ParamRef| {
-                    (p.owner == owner)
-                        .then(|| args.get(p.index as usize).copied())
-                        .flatten()
-                });
+                let x = pool.subst_owner(x, owner, &args);
                 (v, x)
             })
             .collect();
@@ -3949,13 +3927,7 @@ impl Search<'_, '_> {
             let args: Vec<Ty> = pool
                 .list_items(t.head_args[r])
                 .iter()
-                .map(|a| {
-                    pool.subst(*a, &|p: ParamRef| {
-                        (p.owner == owner)
-                            .then(|| impl_args.get(p.index as usize).copied())
-                            .flatten()
-                    })
-                })
+                .map(|a| pool.subst_owner(*a, owner, &impl_args))
                 .collect();
             out.push(Candidate {
                 obligations: if requirements.is_empty()
@@ -4956,10 +4928,7 @@ mod tests {
         let gp = InternPool::new();
         let p = gp.types();
         let owner = DefId::from_raw(1);
-        let pattern = p.intern_ty(&TyData::Row(p.row(&RowData {
-            keys: Vec::new(),
-            params: vec![RowParamRef { owner, index: 0 }],
-        })));
+        let pattern = p.generic_param(owner, 0, true);
         let concrete = p.intern_ty(&TyData::Row(p.row(&RowData {
             keys: vec![Ty::I32],
             params: Vec::new(),

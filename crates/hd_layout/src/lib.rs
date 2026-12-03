@@ -2005,11 +2005,7 @@ pub fn newtype_layers(pool: &InternPool, env: &dyn ProgramEnv, t: Ty, visit: &mu
         crate::work::member_layouts(1);
         visit(layer);
         let substitutions = pool.list_items(args);
-        layer = pool.subst(inner, &|p: hd_types::ParamRef| {
-            (p.owner == def)
-                .then(|| substitutions.get(usize::from(p.index)).copied())
-                .flatten()
-        });
+        layer = pool.subst_owner(inner, def, substitutions);
     }
 }
 

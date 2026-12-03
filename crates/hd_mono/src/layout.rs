@@ -7,7 +7,7 @@ use hd_base::{DefId, Hash128, InstId, StableHasher};
 use hd_base::{HashMap, HashSet};
 use hd_types::AdtId;
 
-use hd_types::{InternPool, ParamRef, Prim, Ty, TyData, TyList};
+use hd_types::{InternPool, Prim, Ty, TyData, TyList};
 
 mod enum_boxing;
 pub use enum_boxing::EnumBoxingCache;
@@ -63,11 +63,7 @@ pub fn strip_newtype(pool: &InternPool, env: &dyn LayoutEnv, t: Ty) -> Ty {
     };
     loop {
         let substitutions = pool.list_items(args);
-        let t = pool.subst(base, &|p: ParamRef| {
-            (p.owner == def)
-                .then(|| substitutions.get(usize::from(p.index)).copied())
-                .flatten()
-        });
+        let t = pool.subst_owner(base, def, substitutions);
         let Some((next_def, next_args)) = pool.adt(t) else {
             return t;
         };

@@ -410,17 +410,7 @@ fn trait_identity(pool: Types<'_>, owner: DefId, generics: &[Generic]) -> (Ty, T
     let args: Vec<Ty> = generics
         .iter()
         .enumerate()
-        .map(|(i, g)| {
-            let index = u16::try_from(i + 1).unwrap_or(u16::MAX);
-            if g.row {
-                pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-                    keys: Vec::new(),
-                    params: vec![hd_types::RowParamRef { owner, index }],
-                })))
-            } else {
-                pool.intern_ty(&TyData::Param(ParamRef { owner, index }))
-            }
-        })
+        .map(|(i, g)| pool.generic_param(owner, u16::try_from(i + 1).unwrap_or(u16::MAX), g.row))
         .collect();
     let tv = pool.intern_ty(&TyData::TraitValue {
         def: owner,
@@ -869,17 +859,7 @@ impl<'a> ItemCheck<'_, 'a> {
             return;
         };
         let args: Vec<Ty> = (decl.generics.iter().enumerate())
-            .map(|(i, g)| {
-                let index = u16::try_from(i).unwrap_or(u16::MAX);
-                if g.row {
-                    pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-                        keys: Vec::new(),
-                        params: vec![hd_types::RowParamRef { owner: def, index }],
-                    })))
-                } else {
-                    pool.intern_ty(&TyData::Param(ParamRef { owner: def, index }))
-                }
-            })
+            .map(|(i, g)| pool.generic_param(def, u16::try_from(i).unwrap_or(u16::MAX), g.row))
             .collect();
         let identity = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&args)));
         let decls = self.cx.decls(&mut self.values.local);
@@ -1521,12 +1501,7 @@ impl<'a> ItemCheck<'_, 'a> {
                     .iter()
                     .find(|(d, _)| *d == assoc)
             {
-                let x = crate::call::subst_owner(
-                    pool,
-                    table.def[row.row as usize],
-                    pool.list_items(ia),
-                    *b,
-                );
+                let x = pool.subst_owner(*b, table.def[row.row as usize], pool.list_items(ia));
                 return self.normalize_here(x, stack, memo);
             }
         }
@@ -1594,9 +1569,7 @@ impl<'a> ItemCheck<'_, 'a> {
             return Ok(());
         };
         let args = pool.list_items(args);
-        let base = pool.subst(*inner, &|p: ParamRef| {
-            (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-        });
+        let base = pool.subst_owner(*inner, def, args);
         if !self.fails(base, tv, 1)? {
             return Ok(());
         }
@@ -2278,9 +2251,7 @@ impl<'a> ItemCheck<'_, 'a> {
             self.report(0, Code::InvalidDelegation, message);
             return Ok(());
         };
-        let ft = pool.subst(f.ty, &|p: ParamRef| {
-            (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-        });
+        let ft = pool.subst_owner(f.ty, def, args);
         if self.fails(ft, tv, 0)? {
             let message = format!(
                 "the field `{}` does not implement {}",
@@ -3055,12 +3026,7 @@ impl ItemCheck<'_, '_> {
                 }
                 TyData::Adt(AdtId::Declared(def), args) => {
                     let type_items = pool.list_items(args);
-                    let sub = |x: Ty| {
-                        pool.subst(x, &|p: ParamRef| {
-                            (p.owner == def)
-                                .then(|| type_items.get(usize::from(p.index)).copied())?
-                        })
-                    };
+                    let sub = |x: Ty| pool.subst_owner(x, def, type_items);
                     if def == known.suspend {
                         return not_safe(
                             "a suspension is a live runtime handle, which is not boundary-safe",

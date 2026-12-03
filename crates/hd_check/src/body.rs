@@ -1090,20 +1090,7 @@ pub(crate) fn new_ck<'a, 'c>(
                     .enumerate()
                     .map(|(i, g)| {
                         let index = u16::try_from(i + 1).unwrap_or(u16::MAX);
-                        if g.row {
-                            pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-                                keys: Vec::new(),
-                                params: vec![hd_types::RowParamRef {
-                                    owner: *owner,
-                                    index,
-                                }],
-                            })))
-                        } else {
-                            pool.intern_ty(&TyData::Param(ParamRef {
-                                owner: *owner,
-                                index,
-                            }))
-                        }
+                        pool.generic_param(*owner, index, g.row)
                     })
                     .collect();
                 let tv = pool.intern_ty(&TyData::TraitValue {
@@ -2923,14 +2910,12 @@ impl Ck<'_, '_> {
             AdtId::Declared(self.cx.names.known.suspend),
             pool.list(&[result]),
         ));
-        Some(pool.intern_ty(&TyData::Fn {
-            params,
-            result: suspend,
-            row,
-            suspends: false,
-            inputs,
-            deps,
-        }))
+        Some(
+            pool.fn_ty(params, suspend, row)
+                .inputs(inputs)
+                .deps(deps)
+                .intern(),
+        )
     }
 
     /// The one `Fn[I, O, $R]` instantiation supplied for a concrete
@@ -3688,11 +3673,7 @@ impl Ck<'_, '_> {
                 .iter()
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect();
-            let pattern = pool.subst(self_ty, &|p: ParamRef| {
-                (p.owner == item.def)
-                    .then(|| args.get(p.index as usize).copied())
-                    .flatten()
-            });
+            let pattern = pool.subst_owner(self_ty, item.def, &args);
             let found = self.infer.unify(pool, pattern, target).is_ok();
             self.infer.rollback_trial(mark);
             if found {

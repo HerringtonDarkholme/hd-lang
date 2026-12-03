@@ -1165,6 +1165,14 @@ impl InternPool {
     pub fn subst(&self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
         self.types().subst(t, f)
     }
+    #[must_use]
+    pub fn subst_owner(&self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
+        self.types().subst_owner(t, owner, args)
+    }
+    #[must_use]
+    pub fn generic_param(&self, owner: DefId, index: u16, row: bool) -> Ty {
+        self.types().generic_param(owner, index, row)
+    }
     pub fn subst_row(&self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
         self.types().subst_row(r, f)
     }
@@ -2491,11 +2499,88 @@ impl<'a> Types<'a> {
         Subst::new(self, f).ty(t)
     }
 
+    /// [`Self::subst`] of `owner`'s parameters by `args`, by index; a
+    /// parameter of another owner, or past `args`, stays.
+    #[must_use]
+    pub fn subst_owner(self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
+        self.subst(t, &|p| {
+            (p.owner == owner)
+                .then(|| args.get(usize::from(p.index)).copied())
+                .flatten()
+        })
+    }
+
+    /// The function type from `params` to `result` with effect row `row`,
+    /// to finish and intern ([`FnTy`]).
+    pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {
+        FnTy {
+            pool: self,
+            params,
+            result,
+            row,
+            suspends: false,
+            inputs: Inputs::Fixed,
+            deps: FnDeps::NONE,
+        }
+    }
+
+    /// Generic parameter `index` of `owner`: a row parameter, as a row,
+    /// when `row`, else a type parameter.
+    #[must_use]
+    pub fn generic_param(self, owner: DefId, index: u16, row: bool) -> Ty {
+        self.intern_ty(&if row {
+            TyData::Row(self.row(&RowData {
+                keys: Vec::new(),
+                params: vec![RowParamRef { owner, index }],
+            }))
+        } else {
+            TyData::Param(ParamRef { owner, index })
+        })
+    }
+
     /// Replaces declared parameters in a row: a row parameter maps through
     /// `f` like a type parameter of the same owner and index, and its
     /// argument (a `TyData::Row`, or a row variable) joins the keys.
     pub fn subst_row(self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
         Subst::new(self, f).row(r)
+    }
+}
+
+/// A function type for [`Types::fn_ty`] to intern. Unless set, it does
+/// not suspend, takes one parameter per element ([`Inputs::Fixed`]) and
+/// has no dependency map.
+#[derive(Clone, Copy)]
+#[must_use]
+pub struct FnTy<'a> {
+    pool: Types<'a>,
+    params: TyList,
+    result: Ty,
+    row: RowId,
+    suspends: bool,
+    inputs: Inputs,
+    deps: FnDeps,
+}
+
+impl FnTy<'_> {
+    pub fn suspends(self, suspends: bool) -> Self {
+        Self { suspends, ..self }
+    }
+    pub fn inputs(self, inputs: Inputs) -> Self {
+        Self { inputs, ..self }
+    }
+    pub fn deps(self, deps: FnDeps) -> Self {
+        Self { deps, ..self }
+    }
+    #[must_use]
+    pub fn intern(self) -> Ty {
+        self.pool.intern_ty(&TyData::Fn {
+            params: self.params,
+            result: self.result,
+            row: self.row,
+            suspends: self.suspends,
+            inputs: self.inputs,
+            deps: self.deps,
+        })
     }
 }
 

@@ -24,7 +24,7 @@ use hd_types::solver::TraitRef;
 use hd_types::{Inputs, ParamRef, Prim, RowId, Ty, TyData, TyList, VarKind, with_assoc_args};
 
 use crate::body::{Ck, supertrait_args};
-use crate::call::{Hit, subst_owner};
+use crate::call::Hit;
 use crate::ty::Named;
 
 /// Whom a referenced function's other type parameters belong to.
@@ -97,10 +97,10 @@ enum Found {
 
 /// `t` under the member's instantiation.
 fn inst(pool: hd_types::Types<'_>, m: &Member, t: Ty) -> Ty {
-    let t = subst_owner(pool, m.def, &m.vars, t);
+    let t = pool.subst_owner(t, m.def, &m.vars);
     match &m.owner {
         Owner::Item => t,
-        Owner::Impl { def, args } => subst_owner(pool, *def, args, t),
+        Owner::Impl { def, args } => pool.subst_owner(t, *def, args),
         Owner::Trait {
             def, self_ty, args, ..
         } => {
@@ -693,14 +693,12 @@ impl Ck<'_, '_> {
         let row = inst_row(pool, m, row);
         let suspends = m.sig.suspends;
         let inputs = if rest { Inputs::Rest } else { Inputs::Fixed };
-        let ty = pool.intern_ty(&TyData::Fn {
-            params,
-            result,
-            row,
-            suspends,
-            inputs,
-            deps: self.sig_fn_deps(&m.sig, skip),
-        });
+        let ty = pool
+            .fn_ty(params, result, row)
+            .suspends(suspends)
+            .inputs(inputs)
+            .deps(self.sig_fn_deps(&m.sig, skip))
+            .intern();
         Ok(MemberFnType {
             ty,
             params,
@@ -1134,14 +1132,7 @@ impl Ck<'_, '_> {
         }
         ptys.extend(params);
         let result = ret;
-        let ft = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&ptys),
-            result,
-            row: RowId::EMPTY,
-            suspends: false,
-            inputs: Inputs::Fixed,
-            deps: hd_types::FnDeps::NONE,
-        });
+        let ft = pool.fn_ty(pool.list(&ptys), result, RowId::EMPTY).intern();
         self.fit_expected(ft, want);
         let locals: Vec<_> = ptys
             .iter()
@@ -1263,14 +1254,12 @@ impl Ck<'_, '_> {
             ptys.push(receiver);
         }
         ptys.extend(pool.list_items(params));
-        let ft = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&ptys),
-            result,
-            row,
-            suspends,
-            inputs,
-            deps: self.sig_fn_deps(&m.sig, usize::from(bound.is_some())),
-        });
+        let ft = pool
+            .fn_ty(pool.list(&ptys), result, row)
+            .suspends(suspends)
+            .inputs(inputs)
+            .deps(self.sig_fn_deps(&m.sig, usize::from(bound.is_some())))
+            .intern();
         self.fit_expected(ft, want);
         self.member_bounds(&mut m, n)?;
         self.open_ref_params(&m, n);

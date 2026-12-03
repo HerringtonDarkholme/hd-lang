@@ -2747,17 +2747,7 @@ impl Gen {
         args.extend(self_ty);
         for &(param, row) in &self.opaque_params {
             crate::work::opaque_argument();
-            args.push(if row {
-                pool.intern_ty(&TyData::Row(pool.row(&RowData {
-                    keys: Vec::new(),
-                    params: vec![RowParamRef {
-                        owner: param.owner,
-                        index: param.index,
-                    }],
-                })))
-            } else {
-                pool.intern_ty(&TyData::Param(param))
-            });
+            args.push(pool.generic_param(param.owner, param.index, row));
         }
         let args = pool.list(&args);
         self.opaque_cache.set(Some((len, self_ty, args)));
@@ -7053,23 +7043,11 @@ impl Lower<'_, '_, '_> {
                 let params: Vec<Ty> = (0..generics.len())
                     .map(|i| {
                         let index = u16::try_from(i).unwrap_or(u16::MAX);
-                        if generics[i].row {
-                            let row = pool.row(&RowData {
-                                keys: Vec::new(),
-                                params: vec![RowParamRef { owner: def, index }],
-                            });
-                            pool.intern_ty(&TyData::Row(row))
-                        } else {
-                            pool.intern_ty(&TyData::Param(ParamRef { owner: def, index }))
-                        }
+                        pool.generic_param(def, index, generics[i].row)
                     })
                     .collect();
                 // The type's own parameters, moved to the implementation's.
-                let own = |t: Ty| {
-                    pool.subst(t, &|p: ParamRef| {
-                        (p.owner == h.def).then(|| params.get(usize::from(p.index)).copied())?
-                    })
-                };
+                let own = |t: Ty| pool.subst_owner(t, h.def, &params);
                 let mut gs = Vec::new();
                 for (i, (g, &param)) in generics.iter().zip(&params).enumerate() {
                     let mut g2 = Generic::plain(g.name);
@@ -7240,15 +7218,7 @@ impl Lower<'_, '_, '_> {
             let mut params = Vec::new();
             for (i, decl) in generics.iter().enumerate() {
                 let index = u16::try_from(i).unwrap_or(u16::MAX);
-                let param = if decl.row {
-                    let row = pool.row(&RowData {
-                        keys: Vec::new(),
-                        params: vec![RowParamRef { owner: def, index }],
-                    });
-                    pool.intern_ty(&TyData::Row(row))
-                } else {
-                    pool.intern_ty(&TyData::Param(ParamRef { owner: def, index }))
-                };
+                let param = pool.generic_param(def, index, decl.row);
                 params.push(param);
                 let mut g2 = Generic::plain(decl.name);
                 g2.row = decl.row;
@@ -7274,11 +7244,7 @@ impl Lower<'_, '_, '_> {
                 }
                 gs.push(g2);
             }
-            let own = |t: Ty| {
-                pool.subst(t, &|p: ParamRef| {
-                    (p.owner == h.def).then(|| params.get(usize::from(p.index)).copied())?
-                })
-            };
+            let own = |t: Ty| pool.subst_owner(t, h.def, &params);
             let self_ty = pool.intern_ty(&TyData::Adt(AdtId::Declared(h.def), pool.list(&params)));
             let arg = arg.map(own);
             let trait_args = self.r.fill_trait_args(

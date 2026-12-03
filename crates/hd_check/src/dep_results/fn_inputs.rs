@@ -17,7 +17,6 @@ use super::{
     TyData, Var, fn_spot, own_inputs, returned, source_arg, w,
 };
 use hd_resolve::FnSig;
-use hd_types::ParamRef;
 
 /// What a declared function type lets a caller pass at one input.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -380,9 +379,7 @@ impl Ck<'_, '_> {
                 Proj::Field(k) => {
                     let (f, def, args) = field(t, k)?;
                     let args = pool.list_items(args);
-                    pool.subst(f.ty, &|p: ParamRef| {
-                        (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-                    })
+                    pool.subst_owner(f.ty, def, args)
                 }
                 Proj::Variant(_) | Proj::Elem(_) => return None,
             };

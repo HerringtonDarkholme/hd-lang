@@ -745,13 +745,7 @@ mod tests {
                     })],
                     params: vec![],
                 })));
-                let row_param = pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-                    keys: vec![],
-                    params: vec![hd_types::RowParamRef {
-                        owner: oa,
-                        index: 0,
-                    }],
-                })));
+                let row_param = pool.generic_param(oa, 0, true);
                 let mut sub = HashMap::default();
                 assert!(universe.unify_list(
                     pool.list(&[row_param, param(0)]),

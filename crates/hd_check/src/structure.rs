@@ -35,10 +35,9 @@ use hd_structure::{Mem, Shape, Shared, Target, Var, hidden_method};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
 use hd_types::AdtId;
-use hd_types::{ParamRef, Ty, TyData, TyList};
+use hd_types::{Ty, TyData, TyList};
 
 use crate::body::BodyCx;
-use crate::call::subst_owner;
 use crate::derive::{MemberLine, OptIn};
 use crate::facts::{FactSource, FactTarget, check_fact_list, fact_lines};
 
@@ -95,7 +94,7 @@ impl<'t> FactLines<'t> {
     pub fn retarget(&mut self, cx: &BodyCx<'_>, data: DefId, args: &[Ty]) {
         let pool = cx.names.pool.types();
         for t in self.member_tys.iter_mut().flatten() {
-            *t = subst_owner(pool, data, args, *t);
+            *t = pool.subst_owner(*t, data, args);
         }
     }
 
@@ -611,19 +610,10 @@ pub fn structure_bodies(
 fn param(cx: &BodyCx<'_>, owner: DefId, index: usize) -> Ty {
     let pool = cx.names.pool;
     let index = u16::try_from(index).unwrap_or(u16::MAX);
-    if cx
-        .lookup
-        .item(owner)
+    let row = (cx.lookup.item(owner))
         .and_then(|item| item.generics.get(usize::from(index)))
-        .is_some_and(|g| g.row)
-    {
-        pool.intern_ty(&TyData::Row(pool.row(&hd_types::RowData {
-            keys: Vec::new(),
-            params: vec![hd_types::RowParamRef { owner, index }],
-        })))
-    } else {
-        pool.intern_ty(&TyData::Param(ParamRef { owner, index }))
-    }
+        .is_some_and(|g| g.row);
+    pool.generic_param(owner, index, row)
 }
 
 /// `owner`'s own type parameters, as the arguments of a body over them.
@@ -667,11 +657,7 @@ fn variants(
     let item = declaration.item;
     let args = pool.list_items(args).to_vec();
     let data = opt.data;
-    let sub = |t: Ty| {
-        pool.subst(t, &|p: ParamRef| {
-            (p.owner == data).then(|| args.get(usize::from(p.index)).copied())?
-        })
-    };
+    let sub = |t: Ty| pool.subst_owner(t, data, &args);
     let fact = |v: usize, m: usize| facts.members.get(v)?.get(m).copied().flatten();
     let label = |declared: &str| {
         if declared.starts_with(|c: char| c.is_ascii_digit()) {
@@ -807,11 +793,7 @@ impl<'a, 'c> SelfRefs<'a, 'c> {
     fn fields(&self, def: DefId, args: TyList) -> Option<(bool, Vec<Vec<Ty>>)> {
         let pool = self.cx.names.pool;
         let args = pool.list_items(args).to_vec();
-        let ty = |t: Ty| {
-            pool.subst(t, &|p: ParamRef| {
-                (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-            })
-        };
+        let ty = |t: Ty| pool.subst_owner(t, def, &args);
         match &self.cx.lookup.item(def)?.data {
             ItemData::Struct(fs, _) => Some((true, vec![fs.iter().map(|f| ty(f.ty)).collect()])),
             ItemData::Enum { variants, .. } => Some((

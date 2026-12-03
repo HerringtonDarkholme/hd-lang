@@ -135,13 +135,7 @@ fn copy_step(cx: CopyContext<'_, '_>, t: Ty) -> Result<Option<Ty>, Vec<Ty>> {
                     let type_items = pool.list_items(args);
                     Err(ms
                         .iter()
-                        .map(|&m| {
-                            pool.subst(m, &|p| {
-                                (p.owner == def)
-                                    .then(|| type_items.get(p.index as usize).copied())
-                                    .flatten()
-                            })
-                        })
+                        .map(|&m| pool.subst_owner(m, def, type_items))
                         .collect())
                 }
             }

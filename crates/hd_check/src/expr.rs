@@ -14,7 +14,7 @@ use hd_tir::ir::{
     BlockMark, Coercion, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, TirSink, local_flags,
 };
 use hd_types::solver::{Answer, TraitRef};
-use hd_types::{ParamRef, Prim, Ty, TyData, VarKind, holds};
+use hd_types::{Prim, Ty, TyData, VarKind, holds};
 
 use crate::body::{Ck, ExpectPosition, OpenSub};
 
@@ -2297,7 +2297,7 @@ impl Ck<'_, '_> {
         let vars: Vec<Ty> = (0..pool.list_items(c.impl_args).len())
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
-        Some(crate::call::subst_owner(pool, def, &vars, first))
+        Some(pool.subst_owner(first, def, &vars))
     }
 
     /// `a op b` as the operator trait's method (`expr.op.desugar`), once
@@ -2707,14 +2707,12 @@ impl Ck<'_, '_> {
             if !tried.insert(row) || pool.has_param(pool.intern_ty(&TyData::Row(row))) {
                 continue;
             }
-            let near = pool.intern_ty(&TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                deps,
-            });
+            let near = pool
+                .fn_ty(params, result, row)
+                .suspends(suspends)
+                .inputs(inputs)
+                .deps(deps)
+                .intern();
             let tref = self.op_tref(tr, near, Some(ct));
             if !matches!(self.solve(tref)?, Answer::Holds { .. }) {
                 continue;
@@ -2940,11 +2938,7 @@ impl Ck<'_, '_> {
         let sym = self.cx.names.syms.intern(name);
         let i = *self.field_index(def, fields).get(&sym)? as usize;
         let argv = pool.list_items(types);
-        let ft = pool.subst(fields[i].ty, &|p: ParamRef| {
-            (p.owner == def)
-                .then(|| argv.get(p.index as usize).copied())
-                .flatten()
-        });
+        let ft = pool.subst_owner(fields[i].ty, def, argv);
         Some((u32::try_from(i).ok()?, ft))
     }
 
@@ -3948,13 +3942,7 @@ impl Ck<'_, '_> {
                 }
             }
         }
-        let inst = |t: Ty| {
-            pool.subst(t, &|p: ParamRef| {
-                (p.owner == def)
-                    .then(|| targs.get(p.index as usize).copied())
-                    .flatten()
-            })
-        };
+        let inst = |t: Ty| pool.subst_owner(t, def, &targs);
         let mut vals = vec![Ref(NONE); fields.len()];
         let mut seen = vec![false; fields.len()];
         let index = self.field_index(def, &fields);
@@ -4019,12 +4007,9 @@ impl Ck<'_, '_> {
             // of the result expectation; its fields keep ordinary conversions.
             let ft = source
                 .and_then(|(_, ty)| match pool.get(self.expected_shape(ty)) {
-                    TyData::Adt(_, args) => Some(crate::call::subst_owner(
-                        pool,
-                        def,
-                        pool.list_items(args),
-                        fields[i].ty,
-                    )),
+                    TyData::Adt(_, args) => {
+                        Some(pool.subst_owner(fields[i].ty, def, pool.list_items(args)))
+                    }
                     _ => None,
                 })
                 .unwrap_or_else(|| inst(fields[i].ty));
@@ -5679,14 +5664,11 @@ impl Ck<'_, '_> {
         let mut own_row = written.unwrap_or(hd_types::RowId::EMPTY);
         let deps = self.closure_deps(&ptys, public_ret, wdeps, n);
         let own = parts.name.map(|name| {
-            let t = pool.intern_ty(&TyData::Fn {
-                params: pool.list(&ptys),
-                result: public_ret,
-                row: own_row,
-                suspends,
-                inputs: hd_types::Inputs::Fixed,
-                deps,
-            });
+            let t = pool
+                .fn_ty(pool.list(&ptys), public_ret, own_row)
+                .suspends(suspends)
+                .deps(deps)
+                .intern();
             let flags = if parts.reassignable {
                 local_flags::ASSIGNED
             } else {
@@ -5718,14 +5700,11 @@ impl Ck<'_, '_> {
             // One discovery and one final traversal per lexical group.
             // Nested declarations never retry their own subtrees.
             if let Some(l) = own {
-                let t = pool.intern_ty(&TyData::Fn {
-                    params: pool.list(&ptys),
-                    result: public_ret,
-                    row: own_row,
-                    suspends,
-                    inputs: hd_types::Inputs::Fixed,
-                    deps,
-                });
+                let t = pool
+                    .fn_ty(pool.list(&ptys), public_ret, own_row)
+                    .suspends(suspends)
+                    .deps(deps)
+                    .intern();
                 self.b.body_mut().local_ty[l.idx()] = t;
             }
             let cp = (group_root
@@ -5815,14 +5794,11 @@ impl Ck<'_, '_> {
             } else {
                 row
             };
-            let ft = pool.intern_ty(&TyData::Fn {
-                params: pool.list(&ptys),
-                result: public_ret,
-                row: exported_row,
-                suspends,
-                inputs: hd_types::Inputs::Fixed,
-                deps,
-            });
+            let ft = pool
+                .fn_ty(pool.list(&ptys), public_ret, exported_row)
+                .suspends(suspends)
+                .deps(deps)
+                .intern();
             // A local function that calls itself captures its own name: the
             // name is declared, a fresh shared cell, before the closure exists,
             // and set once it does (`fn.local.capture-rules`).

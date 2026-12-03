@@ -29,7 +29,7 @@ use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, RowId, Ty, TyData, TyList, VarKind};
 
 use crate::body::{BodyCx, Ck, ExpectPosition, is_out_of_fuel, new_ck, too_complex};
-use crate::call::{Args, subst_owner};
+use crate::call::Args;
 use crate::fnref::PathOwner;
 use crate::structure::{FactLines, Slot};
 use crate::ty::Named;
@@ -1218,7 +1218,7 @@ impl Ck<'_, '_> {
             .iter()
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
-        let want = subst_owner(pool, fact, &vars, pattern);
+        let want = pool.subst_owner(pattern, fact, &vars);
         // The target passes as an argument does (`annot.typed-fact.infer.call`).
         let target = self.norm_ty(target);
         if !self.unify_now(target, want) {
@@ -1257,7 +1257,7 @@ impl Ck<'_, '_> {
             }
             for b in &g.bounds {
                 if let TyData::TraitValue { def, args, .. } =
-                    pool.get(subst_owner(pool, fact, &vars, *b))
+                    pool.get(pool.subst_owner(*b, fact, &vars))
                 {
                     let tref = TraitRef {
                         trait_: def,

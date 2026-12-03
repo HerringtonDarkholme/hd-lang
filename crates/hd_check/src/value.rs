@@ -20,7 +20,7 @@ use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, TirSink, local_flags};
 use hd_types::AdtId;
-use hd_types::{ANON_SUM, ParamRef, Ty, TyData};
+use hd_types::{ANON_SUM, Ty, TyData};
 
 use crate::body::{Ck, ExpectPosition};
 use crate::refs::{Place, Root};
@@ -149,13 +149,7 @@ impl<'a> ProjectionCycles<'a> {
                         if holds_itself(global, &mut self.inline, pool, lookup, def) => {}
                     TyData::Adt(AdtId::Declared(def), args) => {
                         let type_items = pool.list_items(args);
-                        let sub = |f| {
-                            pool.subst(f, &|p: ParamRef| {
-                                (p.owner == def)
-                                    .then(|| type_items.get(usize::from(p.index)).copied())
-                                    .flatten()
-                            })
-                        };
+                        let sub = |f| pool.subst_owner(f, def, type_items);
                         if let Some(item) = lookup.item(def) {
                             match &item.data {
                                 hd_resolve::ItemData::Struct(fs, _) => {

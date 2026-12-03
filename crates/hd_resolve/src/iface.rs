@@ -436,11 +436,7 @@ pub fn instantiate_alias(pool: Types<'_>, alias_params: DefId, body: Ty, args: &
     if identity {
         return body;
     }
-    pool.subst(body, &|p: ParamRef| {
-        (p.owner == alias_params)
-            .then(|| args.get(usize::from(p.index)).copied())
-            .flatten()
-    })
+    pool.subst_owner(body, alias_params, args)
 }
 
 thread_local! {
@@ -487,11 +483,7 @@ pub fn fill_type_args(pool: Types<'_>, owner: DefId, generics: &[Generic], args:
         if pool.has_poison(d) {
             break;
         }
-        let t = pool.subst(d, &|p: ParamRef| {
-            (p.owner == owner)
-                .then(|| v.get(usize::from(p.index)).copied())
-                .flatten()
-        });
+        let t = pool.subst_owner(d, owner, &v);
         v.push(t);
     }
     v

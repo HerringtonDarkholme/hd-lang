@@ -11,7 +11,7 @@
 use crate::{ANON_SUM, AdtId};
 use hd_base::{DefId, HashMap, HashSet, InferVar};
 
-use crate::pool::{ParamRef, Prim, Ty, TyData, TyList, Types};
+use crate::pool::{Prim, Ty, TyData, TyList, Types};
 use crate::solver::{BuiltinImpl, FailReason};
 
 /// The sealed traits the rows answer, by `DefId` (`DefId::NONE` for one
@@ -251,11 +251,7 @@ fn category(pool: Types<'_>, decls: &dyn Declarations, t: Ty) -> Category {
             TypeDecl::Builtin => Category::Ref,
             TypeDecl::Newtype(base) => {
                 let items = pool.list_items(args);
-                Category::Base(pool.subst(base, &|p: ParamRef| {
-                    (p.owner == def)
-                        .then(|| items.get(usize::from(p.index)).copied())
-                        .flatten()
-                }))
+                Category::Base(pool.subst_owner(base, def, items))
             }
         },
         _ => Category::None,
@@ -633,11 +629,7 @@ fn declared(
 /// `t`, over declaration `def`'s parameters, at arguments `args`.
 fn instance(pool: Types<'_>, t: Ty, def: DefId, args: TyList) -> Ty {
     let items = pool.list_items(args);
-    pool.subst(t, &|p: ParamRef| {
-        (p.owner == def)
-            .then(|| items.get(usize::from(p.index)).copied())
-            .flatten()
-    })
+    pool.subst_owner(t, def, items)
 }
 
 /// Which trait a parts walk answers: `Copy`, a std marker, or a library
@@ -1162,6 +1154,7 @@ fn static_row(pool: Types<'_>, self_ty: Ty) -> Row {
 #[cfg(test)]
 mod coverage_contracts {
     use super::*;
+    use crate::ParamRef;
 
     struct Decl {
         sealed: SealedTraits,

@@ -24,7 +24,6 @@ use hd_tir::ir::{
 use hd_types::{Prim, Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition};
-use crate::call::subst_owner;
 
 /// One row of a decision: its pattern (none: matches anything), whether
 /// the pattern is under `.Some`, its binding locals, guard and arm.
@@ -3208,7 +3207,7 @@ impl Ck<'_, '_> {
                                     self.cx.names.text(v.name).to_owned(),
                                     v.fields
                                         .iter()
-                                        .map(|f| subst_owner(pool, def, type_items, f.ty))
+                                        .map(|f| pool.subst_owner(f.ty, def, type_items))
                                         .collect(),
                                 )
                             })
@@ -3220,7 +3219,7 @@ impl Ck<'_, '_> {
                     Some(vec![(
                         "{}".into(),
                         fs.iter()
-                            .map(|f| subst_owner(pool, def, type_items, f.ty))
+                            .map(|f| pool.subst_owner(f.ty, def, type_items))
                             .collect(),
                     )])
                 }
