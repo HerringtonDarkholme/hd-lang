@@ -11,6 +11,8 @@ Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered reade
 - [`empty`](#empty): Returns a state-free reader that is always at EOF.
 - [`Sink`](#Sink): A state-free writer that discards every byte written.
 - [`sink`](#sink): Returns a writer that accepts bytes without retaining them.
+- [`SeekFrom`](#SeekFrom): An absolute position or a signed displacement from the end or current position.
+- [`Seek`](#Seek): A byte stream with a checked u64 position.
 - [`ReadAt`](#ReadAt): A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
 - [`read_to_end`](#read_to_end): Reads `source` to its end and returns every byte it read.
 - [`read_exact`](#read_exact): Reads exactly `count` bytes without reading past them, retrying interruptions.
@@ -221,6 +223,52 @@ pub fn sink() -> Sink
 
 Returns a writer that accepts bytes without retaining them.
 See [std-io.sink.decl](spec/std/io.md#r-std-io.sink.decl).
+
+<a id="SeekFrom"></a>
+## `SeekFrom`
+
+```hd
+pub enum SeekFrom:
+    Start(position: u64)
+    End(offset: i64)
+    Current(offset: i64)
+```
+
+An absolute position or a signed displacement from the end or current position.
+See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
+
+<a id="Seek"></a>
+## `Seek`
+
+```hd
+pub trait Seek:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
+    fn rewind!(&mut self) -> Result[void, IoError]
+    fn stream_position!(&mut self) -> Result[u64, IoError]
+```
+
+A byte stream with a checked u64 position.
+See [std-io.seek.decl](spec/std/io.md#r-std-io.seek.decl).
+
+<a id="Seek.rewind"></a>
+### `Seek.rewind`
+
+```hd
+fn rewind!(&mut self) -> Result[void, IoError]
+```
+
+Seeks to the beginning.
+See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
+
+<a id="Seek.stream_position"></a>
+### `Seek.stream_position`
+
+```hd
+fn stream_position!(&mut self) -> Result[u64, IoError]
+```
+
+Returns the logical position, accounting for any unread buffer.
+See [std-io.seek.helpers](spec/std/io.md#r-std-io.seek.helpers).
 
 <a id="ReadAt"></a>
 ## `ReadAt`
@@ -490,6 +538,16 @@ pub fn into_inner(self) -> R
 
 Returns the reader `inner`; bytes still in the buffer are dropped.
 See [std-io.buf-reader.into-inner](spec/std/io.md#r-std-io.buf-reader.into-inner).
+
+<a id="BufReader.seek_relative"></a>
+### `BufReader.seek_relative`
+
+```hd
+pub fn seek_relative!(&mut self, offset: i64) -> Result[void, IoError]
+```
+
+Moves within the buffered chunk without seeking or reading the inner stream.
+See [std-io.seek.buffer-relative](spec/std/io.md#r-std-io.seek.buffer-relative).
 
 <a id="Lines"></a>
 ## `Lines`

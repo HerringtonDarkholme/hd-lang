@@ -72,7 +72,7 @@ pub trait Read:
     ## Creates an owned reader limited to `limit` more bytes; use `by_ref()` to share a concrete counted cursor.
     ## See [std-io.take.decl](../../spec/std/io.md#r-std-io.take.decl).
     fn take(self, limit: u64) -> Take[Self]:
-        Take { inner: self, left: limit }
+        Take { inner: self, left: limit, length: limit }
 
     ## Creates an owned reader that switches to `next` after this reader ends.
     ## See [std-io.chain.decl](../../spec/std/io.md#r-std-io.chain.decl).
@@ -113,7 +113,7 @@ impl dyn Read:
         DynRead { source: self }
 
     pub fn take(*mut self, limit: u64) -> Take[DynRead]:
-        Take { inner: DynRead { source: self }, left: limit }
+        Take { inner: DynRead { source: self }, left: limit, length: limit }
 
     pub fn chain[R < Read](*mut self, next: R) -> Chain[DynRead, R]:
         Chain { first: DynRead { source: self }, second: next, done_first: false }
@@ -168,6 +168,98 @@ pub fn sink() -> Sink:
 impl Write for Sink:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
         .Ok(())
+
+## An absolute position or a signed displacement from the end or current position.
+## See [std-io.seek.decl](../../spec/std/io.md#r-std-io.seek.decl).
+@derive(Debug, Eq)
+pub enum SeekFrom:
+    Start(position: u64)
+    End(offset: i64)
+    Current(offset: i64)
+
+## A byte stream with a checked u64 position.
+## See [std-io.seek.decl](../../spec/std/io.md#r-std-io.seek.decl).
+pub trait Seek:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
+
+    ## Seeks to the beginning.
+    ## See [std-io.seek.helpers](../../spec/std/io.md#r-std-io.seek.helpers).
+    fn rewind!(&mut self) -> Result[void, IoError]:
+        _ := self.seek!(.Start(0))?
+        .Ok(())
+
+    ## Returns the logical position, accounting for any unread buffer.
+    ## See [std-io.seek.helpers](../../spec/std/io.md#r-std-io.seek.helpers).
+    fn stream_position!(&mut self) -> Result[u64, IoError]:
+        self.seek!(.Current(0))
+
+impl[S < Seek] Seek for *mut S:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        (*self).seek!(from)
+
+    fn stream_position!(&mut self) -> Result[u64, IoError]:
+        (*self).stream_position!()
+
+impl[R < Read & Seek] Seek for ByRef[R]:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        self.inner.seek!(from)
+
+    fn stream_position!(&mut self) -> Result[u64, IoError]:
+        self.inner.stream_position!()
+
+impl Seek for Empty:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        .Ok(0)
+
+# Checked unsigned position plus signed displacement, including i64::MIN.
+# Constant work; the negative magnitude never negates the minimum integer.
+fn seek_offset(base: u64, offset: i64) -> Result[u64, IoError]:
+    target := if offset >= 0:
+        base.checked_add(u64(offset))
+    else:
+        base.checked_sub(u64(-(offset + 1)) + 1)
+    target.ok_or(IoError.Other("seek position is outside u64"))
+
+impl Seek for Cursor:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        target := match from:
+            .Start(position) => position
+            .End(offset) => seek_offset(u64(self.bytes.len()), offset)?
+            .Current(offset) => seek_offset(self.at, offset)?
+        self.at = target
+        .Ok(target)
+
+# Rust Take's bounded relative-seek algorithm: no u64-to-i64 narrowing.
+# A full-width move needs at most three positive or two negative steps.
+# Update the logical position after each successful step, including on error.
+impl[R < Read & Seek] Seek for Take[R]:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        current := self.length - self.left
+        target := match from:
+            .Start(position) => position
+            .End(offset) => seek_offset(self.length, offset)?
+            .Current(offset) => seek_offset(current, offset)?
+        if target > self.length:
+            return .Err(.Other("seek exceeds the take limit"))
+        let position = current
+        while position != target:
+            if target > position:
+                distance := target - position
+                step := if distance > u64(i64::max_value()): u64(i64::max_value()) else: distance
+                _ := self.inner.seek!(.Current(i64(step)))?
+                position += step
+            else:
+                distance := position - target
+                bound := u64(i64::max_value()) + 1
+                step := if distance > bound: bound else: distance
+                offset := if step == bound: i64::min_value() else: -i64(step)
+                _ := self.inner.seek!(.Current(offset))?
+                position -= step
+            self.left = self.length - position
+        .Ok(target)
+
+    fn stream_position!(&mut self) -> Result[u64, IoError]:
+        .Ok(self.length - self.left)
 
 # A positional read keeps no position, so readers that share one source
 # never wait on each other: Go's io.ReaderAt, Rust's FileExt::read_at.
@@ -230,6 +322,7 @@ pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]:
 pub struct Take[R < Read]:
     inner: R
     left: u64
+    length: u64
 
 impl[R < Read] Take[R]:
     ## Returns the number of bytes this adapter still permits.
@@ -241,6 +334,7 @@ impl[R < Read] Take[R]:
     ## See [std-io.take.limit](../../spec/std/io.md#r-std-io.take.limit).
     pub fn set_limit(&mut self, limit: u64) -> void:
         self.left = limit
+        self.length = limit
 
     pub fn into_inner(self) -> R:
         self.inner
@@ -506,6 +600,10 @@ impl[R < Read] Read for BufReader[R]:
         if max == 0:
             return .Ok([])
         if self.at >= self.buffer.len() && max >= self.capacity:
+            # Direct reads advance past this chunk; it cannot serve a later
+            # backward seek_relative. Rust discards the buffer before bypass.
+            self.buffer = []
+            self.at = 0
             return self.inner.read!(max)
         if !self.fill!()?:
             return .Ok([])
@@ -514,6 +612,50 @@ impl[R < Read] Read for BufReader[R]:
         chunk := self.buffer.slice(self.at, end)
         self.at = end
         .Ok(chunk)
+
+# Rust BufReader compensates Current seeks for unread bytes. If subtracting
+# the unread count overflows i64, first rewind the unread bytes, then apply
+# the original displacement: at most two inner calls, no narrowed offset.
+impl[R < Read & Seek] Seek for BufReader[R]:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        adjusted := match from:
+            .Current(offset) =>
+                unread := i64(self.buffer.len() - self.at)
+                match offset.checked_sub(unread):
+                    .Some(delta) => SeekFrom.Current(delta)
+                    .None =>
+                        _ := self.inner.seek!(.Current(-unread))?
+                        self.buffer = []
+                        self.at = 0
+                        SeekFrom.Current(offset)
+            other => other
+        position := self.inner.seek!(adjusted)?
+        self.buffer = []
+        self.at = 0
+        .Ok(position)
+
+    fn stream_position!(&mut self) -> Result[u64, IoError]:
+        position := self.inner.stream_position!()?
+        position.checked_sub(u64(self.buffer.len() - self.at))
+            .ok_or(IoError.Other("inner position precedes the unread buffer"))
+
+impl[R < Read & Seek] BufReader[R]:
+    ## Moves within the buffered chunk without seeking or reading the inner stream.
+    ## See [std-io.seek.buffer-relative](../../spec/std/io.md#r-std-io.seek.buffer-relative).
+    pub fn seek_relative!(&mut self, offset: i64) -> Result[void, IoError]:
+        # An offset within the current chunk changes only its index.
+        if offset >= 0:
+            distance := u64(offset)
+            if distance <= u64(self.buffer.len() - self.at):
+                self.at += usize(distance)
+                return .Ok(())
+        else:
+            distance := u64(-(offset + 1)) + 1
+            if distance <= u64(self.at):
+                self.at -= usize(distance)
+                return .Ok(())
+        _ := self.seek!(.Current(offset))?
+        .Ok(())
 
 ## The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
 ## See [std-io.buf-reader.lines](../../spec/std/io.md#r-std-io.buf-reader.lines).
@@ -641,6 +783,16 @@ impl[W < Write] Write for BufWriter[W]:
 
     fn flush!(&mut self) -> Result[void, IoError]:
         self.state.lock!(fn!(state): state.flush!())
+
+# One existing mutex hold: drain pending bytes at the old position before
+# forwarding the seek, as Rust BufWriter::seek does with flush_buf.
+impl[W < Write & Seek] Seek for BufWriter[W]:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        self.state.lock!(fn!(state):
+            state.check()?
+            state.drain!()?
+            state.inner.seek!(from)
+        )
 
 impl[W < Write] AsyncDisposable for BufWriter[W]:
     fn dispose!(&mut self) -> void:

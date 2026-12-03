@@ -1,0 +1,18 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/io/seek_offset
+# @helper: std/io/impl Seek for Cursor.seek
+# @helper: std/io/impl Seek for Empty.seek
+# expected: checked scalar offset arithmetic and a single Cursor position store; no byte scan or payload copy on a seek. Empty always returns zero.
+use std.io.{Cursor, Seek, SeekFrom, IoError, Empty, empty}
+
+pub fn reposition!(cursor: &mut Cursor, from: SeekFrom) -> Result[u64, IoError]:
+    cursor.seek!(from)
+
+pub fn empty_seek!(from: SeekFrom) -> Result[u64, IoError]:
+    let mut source = empty()
+    source.seek!(from)
+
+pub fn construct() -> Empty:
+    # subject
+    empty()

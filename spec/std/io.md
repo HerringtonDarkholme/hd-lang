@@ -387,3 +387,51 @@ fn write_message![W < Write](sink: W) -> Result[void, IoError]:
 3. r[std-io.output.requirement] Obtaining either writer requires a covering `Console` provider. Error: `missing-requirement`.
 
 See also: [Standard Output Bytes](console.md#standard-output-bytes).
+
+
+## Seeking
+
+`Seek` changes a stream's logical byte position without reading its bytes.
+It follows Rust's `Seek`, including buffering and bounded `Take` windows.
+
+```text
+pub enum SeekFrom:
+    Start(position: u64)
+    End(offset: i64)
+    Current(offset: i64)
+
+pub trait Seek:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
+    fn rewind!(&mut self) -> Result[void, IoError]
+    fn stream_position!(&mut self) -> Result[u64, IoError]
+```
+
+```text
+use std.io.{BufReader, Cursor, IoError, Read, Seek}
+
+fn last_byte!() -> Result[List[u8], IoError]:
+    let mut reader = BufReader::new(Cursor::new([1, 2, 3]))
+    _ := reader.seek!(.End(-1))?
+    reader.read!(1)
+```
+
+1. r[std-io.seek.decl] `std.io` declares `SeekFrom` and the `Seek` trait above, with positions measured in bytes.
+2. r[std-io.seek.origins] `Start` is absolute; `End` and `Current` add their signed offsets to the stream length and logical position, respectively.
+3. r[std-io.seek.helpers] The default `rewind!` seeks to `Start(0)` and returns `.Ok(())`; the default `stream_position!` seeks by `Current(0)`.
+4. r[std-io.seek.cursor] `Cursor.seek!` accepts past-end positions and returns `Other` without mutation for a negative or overflowing target.
+5. r[std-io.seek.empty] `Empty` implements `Seek`, returning `.Ok(0)` for every origin and offset.
+6. r[std-io.seek.forward] A mutable counted reference to a seekable value forwards `Seek`; `ByRef[R]` forwards it when `R` implements `Read` and `Seek`.
+7. r[std-io.seek.buffer-reader] `BufReader[R]` implements `Seek` for `R < Read & Seek`, compensating current-relative offsets for unread bytes and discarding its buffer after success.
+8. r[std-io.seek.buffer-position] `BufReader.stream_position!` subtracts unread bytes from the inner position without consuming or discarding them.
+9. r[std-io.seek.buffer-relative] `BufReader.seek_relative!(offset: i64)` adjusts its buffered index without inner I/O when the target is inside the buffered chunk.
+10. r[std-io.seek.buffer-writer] `BufWriter[W]` implements `Seek` for `W < Write & Seek`, draining pending bytes at the old position before seeking.
+11. r[std-io.seek.buffer-errors] A buffered writer's drain error prevents its inner seek; a buffered reader's failed seek preserves unread bytes unless compensation already repositioned its source.
+12. r[std-io.seek.take] `Take[R]` implements `Seek` for `R < Read & Seek`, using positions within its initial limit and rejecting targets outside that window.
+13. r[std-io.seek.take-reset] `Take.set_limit` resets the window's length and logical position at the current inner position; `stream_position!` returns bytes consumed within that window.
+14. r[std-io.seek.take-errors] A `Take` seek updates its remaining limit after each successful inner displacement, preserving completed progress when a later displacement fails.
+15. r[std-io.seek.cost] `Take` performs at most three inner seeks per displacement; `BufReader` performs at most two and no inner read per seek.
+16. r[std-io.seek.buffer-overflow] If compensating a current-relative offset overflows `i64`, `BufReader` first rewinds unread bytes and discards the buffer, then applies the original offset.
+
+> **Why.** Rust's buffered seek algorithm preserves the logical position
+> without narrowing full-width offsets. `Take` splits its displacement
+> into at most three signed steps instead of imposing a smaller position limit.
