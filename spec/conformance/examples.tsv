@@ -1144,10 +1144,10 @@ std/fs.md	10	complete	-
 std/fs.md	11	type-fragment	-
 std/fs.md	12	complete	std/fs/writing-files-in-chunks/create-writes-a-file-in-chunks.hd
 std/fs.md	13	type-fragment	-
-std/fs.md	14	complete	std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd
-std/fs.md	15	complete	std/fs/permissions-and-real-paths/modes-and-canonicalize.hd
-std/fs.md	16	complete	std/fs/walking-and-globbing/fs-walk.hd|std/fs/walking-and-globbing/fs-glob.hd
-std/fs.md	17	complete	std/fs/memory-file-system/memory-fs.hd
+std/fs.md	15	complete	std/fs/symbolic-links/links-on-the-host-and-memory-fs.hd
+std/fs.md	16	complete	std/fs/permissions-and-real-paths/modes-and-canonicalize.hd
+std/fs.md	17	complete	std/fs/walking-and-globbing/fs-walk.hd|std/fs/walking-and-globbing/fs-glob.hd
+std/fs.md	18	complete	std/fs/memory-file-system/memory-fs.hd
 std/hash.md	1	complete	std/hash/derived-hashing/derived-hash.hd
 std/hash.md	2	complete	lang/traits/trait-implementations/implementation-targets/tuple-derived-traits.hd
 std/hash.md	3	complete	lang/types/map-key-types/list-map-key.hd
@@ -1439,7 +1439,7 @@ std/io.md	8	complete	-
 std/io.md	9	type-fragment	-
 std/url.md	1	complete	-
 std/fs.md	4	complete	std/fs/temporary-directories/temporary-directories.hd
-std/fs.md	18	complete	-
+std/fs.md	19	complete	-
 std/url.md	2	complete	-
 std/path.md	3	complete	-
 std/path.md	4	complete	std/path/pure-path-dialects/pure-path-example.hd
@@ -1449,3 +1449,4 @@ lang/10-modules.md	119	mixed	lang/modules/runtime-path-dialect/outside-std.hd
 std/process.md	9	complete	-
 std/fs.md	5	complete	std/fs/copying-trees/copy-tree.hd
 std/iter.md	17	complete	std/iter/range-stepping/range-step-by.hd
+std/fs.md	14	complete	-

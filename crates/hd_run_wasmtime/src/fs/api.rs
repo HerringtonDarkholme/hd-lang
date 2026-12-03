@@ -17,6 +17,7 @@ use super::sandbox::{Place, Sandbox, Stat, is_escape};
 /// wait. The others never open it, or fail at once on it.
 const OPENING: &[&str] = &[
     "open",
+    "open_options",
     "create",
     "read_bytes",
     "read_text",
@@ -56,6 +57,7 @@ pub struct Job {
     pub place: Place,
     pub to_place: Option<Place>,
     pub payload: Option<Vec<u8>>,
+    pub options: Option<abi::OpenOptions>,
     pub cwd: PathBuf,
 }
 
@@ -160,6 +162,10 @@ impl Job {
         match self.method.as_str() {
             "open" => Some(Access::Read),
             "create" => Some(Access::Write),
+            "open_options" => self.options.as_ref().map(|options| Access::Options {
+                read: options.read_access,
+                write: options.write_access || options.append_access,
+            }),
             _ => None,
         }
     }
@@ -169,7 +175,23 @@ impl Job {
     /// opened for writing, or the error as `write_bytes` reports it;
     /// `None` once the deadline passed.
     fn opened(&self, deadline: Option<Instant>) -> Option<Result<std::fs::File, Enc>> {
-        let opened = if self.method == "create" {
+        let opened = if let Some(options) = &self.options {
+            check_deadline(deadline).and_then(|()| {
+                let file = self.place.open_configured(options).map_err(|error| {
+                    Failure::new("open", super::sandbox::below_a_file(&self.place, error))
+                })?;
+                check_deadline(deadline)?;
+                if (options.write_access || options.append_access)
+                    && file
+                        .metadata()
+                        .map_err(|error| Failure::new("fstat", error))?
+                        .is_dir()
+                {
+                    return Err(Failure::new("open", io::ErrorKind::IsADirectory.into()));
+                }
+                Ok(file)
+            })
+        } else if self.method == "create" {
             open(&self.place, true, false, deadline)
         } else {
             open_read(&self.place, deadline).map(|(file, _)| file)
@@ -317,9 +339,54 @@ pub fn start(
     } else {
         None
     };
-    let source_key = if method == "copy" { "FsRead" } else { key };
+    let options = if method == "open_options" {
+        Some(abi::OpenOptions::dec(&mut d)?)
+    } else {
+        None
+    };
+    let write_access = options.as_ref().is_some_and(|options| {
+        options.write_access
+            || options.append_access
+            || options.truncate_file
+            || options.create_file
+            || options.create_new_file
+    });
+    let source_key = if method == "copy" || options.is_some() && !write_access {
+        "FsRead"
+    } else {
+        key
+    };
+    if let Some(options) = &options {
+        for resource in [
+            options.read_access.then_some("FsRead"),
+            write_access.then_some("FsWrite"),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !grants.covers_path(resource, Path::new(&path), cwd) {
+                return Ok(Start::Ready(not_granted_at(&path, cwd, true)));
+            }
+        }
+        let writable = options.write_access || options.append_access;
+        let invalid = if !options.read_access && !writable {
+            Some("OpenOptions requires read, write or append access")
+        } else if !writable
+            && (options.create_file || options.create_new_file || options.truncate_file)
+        {
+            Some("creating or truncating requires write or append access")
+        } else if options.append_access && options.truncate_file && !options.create_new_file {
+            Some("append and truncate require create_new")
+        } else {
+            None
+        };
+        if let Some(message) = invalid {
+            return Ok(Start::Ready(error_text(message)));
+        }
+    }
+
     for (p, resource) in std::iter::once((&path, source_key)).chain(to.iter().map(|p| (p, key))) {
-        if !grants.covers_path(resource, Path::new(p), cwd) {
+        if options.is_none() && !grants.covers_path(resource, Path::new(p), cwd) {
             return Ok(Start::Ready(not_granted_at(p, cwd, true)));
         }
     }
@@ -342,24 +409,33 @@ pub fn start(
     }
     // `lstat`, `read_link`, `remove` and `rename` act on a final symbolic
     // link itself; `stat` follows it (std-fs.read.stat).
-    let follow = !matches!(
-        method,
-        "lstat"
-            | "read_link"
-            | "remove"
-            | "remove_file"
-            | "remove_dir"
-            | "remove_dir_all"
-            | "create_dir"
-            | "rename"
-            | "hard_link"
-    );
+    let follow = !options
+        .as_ref()
+        .is_some_and(|options| options.create_new_file)
+        && !matches!(
+            method,
+            "lstat"
+                | "read_link"
+                | "remove"
+                | "remove_file"
+                | "remove_dir"
+                | "remove_dir_all"
+                | "create_dir"
+                | "rename"
+                | "hard_link"
+        );
     let create = method == "create_dir_all";
     let place_of =
         |p: &str, resource: &str| sandbox.place(grants, resource, &at(cwd, p), follow, create);
-    let Some(place) = place_of(&path, source_key) else {
+    let Some(mut place) = place_of(&path, source_key) else {
         return Ok(Start::Ready(not_granted_at(&path, cwd, follow)));
     };
+    if options.as_ref().is_some_and(|options| options.read_access) && write_access {
+        let Some(read_place) = place_of(&path, "FsRead") else {
+            return Ok(Start::Ready(not_granted_at(&path, cwd, follow)));
+        };
+        place = place.intersect(read_place);
+    }
     let to_place = match &to {
         Some(p) => match place_of(p, key) {
             Some(place) => Some(place),
@@ -396,6 +472,7 @@ pub fn start(
         place,
         to_place,
         payload,
+        options,
         cwd: cwd.to_owned(),
     };
     if special {

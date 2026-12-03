@@ -1,5 +1,5 @@
 // The Node host's file providers, `hd:FsRead` and `hd:FsWrite` (std.fs),
-// with the handles they return: a `File` opened to read and a
+// with the handles they return: a `File` with selected access and a
 // `FileWriter` opened to write. A regular file is read and written on the
 // program thread; a special file's calls go to the file worker (fs.ts).
 // `node.ts` installs them.
@@ -10,6 +10,7 @@ import {
   fileOperation,
   fileOperations,
   fsErr,
+  openOptionsError,
   readOpen,
   readOpenAt,
   resolvePath,
@@ -51,6 +52,7 @@ function refusedPath(path: string, cwd = process.cwd()): string {
 // writes.
 const fileOpening = new Set([
   "open",
+  "open_options",
   "create",
   "read_bytes",
   "read_text",
@@ -117,17 +119,40 @@ const waitFile = (
   );
 };
 
+// Options are checked against each capability they request before any path I/O.
+function optionGrants(path: string, options: Dynamic): [string, string][] {
+  const checks: [string, string][] = [];
+  if (options.read_access) {
+    checks.push(["FsRead", path]);
+  }
+  if (
+    options.write_access ||
+    options.append_access ||
+    options.create_file ||
+    options.create_new_file ||
+    options.truncate_file
+  ) {
+    checks.push(["FsWrite", path]);
+  }
+  return checks;
+}
+
 // `hd:FsRead` and `hd:FsWrite`: the file providers (std.fs).
 export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): DynamicRecord {
   // An open file's handle is a number never issued twice, not its
   // descriptor, so an alias of a disposed file is `Closed` even once the
-  // OS reuses the descriptor (std-fs.open.dispose). A regular file's
+  // OS reuses the descriptor (std-fs.open.dispose-access). A regular file's
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
-  const files = new Map<number, { fd: number } | { special: number }>();
+  type FileAccess = { readable: boolean; writable: boolean };
+  type OpenFile = ({ fd: number } | { special: number }) & FileAccess;
+  const files = new Map<number, OpenFile>();
   let nextFile = 1;
-  const issue = (file: { fd: number } | { special: number }): Dynamic => {
-    files.set(nextFile, file);
+  const issue = (
+    file: { fd: number } | { special: number },
+    access: FileAccess = { readable: true, writable: false },
+  ): Dynamic => {
+    files.set(nextFile, { ...file, ...access });
     return Ok(nextFile++);
   };
   // A special file's handle is issued when the program takes its open.
@@ -172,15 +197,22 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           } else {
             ps = args.filter((_, i) => message.resource === "path" && message.params[i] === Path);
           }
-          const refused = ps.find(
-            (item, i) =>
-              !grant.coversPath(
-                name === "copy" && i === 0 ? "FsRead" : module.slice("hd:".length),
-                item,
-              ),
-          );
+          const checks: [string, string][] =
+            name === "open_options"
+              ? optionGrants(args[0], args[1])
+              : ps.map((item, i) => [
+                  name === "copy" && i === 0 ? "FsRead" : module.slice("hd:".length),
+                  item,
+                ]);
+          const refused = checks.find(([key, path]) => !grant.coversPath(key, path));
           if (refused !== undefined) {
-            return fsErr(refusedPath(refused), "NotGranted");
+            return fsErr(refusedPath(refused[1]), "NotGranted");
+          }
+          if (name === "open_options") {
+            const invalid = openOptionsError(args[1]);
+            if (invalid !== null) {
+              return Err({ tag: "Other", message: invalid });
+            }
           }
           for (const path of create ? [] : ps) {
             const missing = beforeDotDot(path);
@@ -193,7 +225,19 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           const kinds = fileOpening.has(name) ? ps.map(fileKind) : [];
           if (kinds.includes("special")) {
             const started = fsClient.call({ op: "wait_start", module, name, args });
-            const issued = { open: openedSpecial, create: createdSpecial }[name];
+            const issued =
+              name === "open_options"
+                ? (result: Dynamic) =>
+                    result.ok
+                      ? issue(
+                          { special: result.value },
+                          {
+                            readable: args[1].read_access,
+                            writable: args[1].write_access || args[1].append_access,
+                          },
+                        )
+                      : result
+                : { open: openedSpecial, create: createdSpecial }[name];
             return waitFile(fsClient, started, issued);
           }
           if (module === "hd:FsRead" && typeof kinds[0] === "number") {
@@ -215,6 +259,18 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
     ...providers,
     "hd:FsWrite": {
       ...writes,
+      open_options: (path: string, options: Dynamic) => {
+        const opened = writes.open_options(path, options);
+        return opened.ok === true && typeof opened.value === "number"
+          ? issue(
+              { fd: opened.value },
+              {
+                readable: options.read_access,
+                writable: options.write_access || options.append_access,
+              },
+            )
+          : opened;
+      },
       ...writerMethods(writes, writers, issueWriter, { flush, fsClient }),
     },
     "hd:FsRead": {
@@ -239,6 +295,9 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         if (open === undefined) {
           return Err({ tag: "Closed" });
         }
+        if (!open.readable) {
+          return Err({ tag: "Other", message: "file was not opened for reading" });
+        }
         if ("special" in open) {
           // std-fs.open.special-file: the read waits off this thread.
           const started = fsClient.call({ op: "read_start", file: open.special, max });
@@ -258,6 +317,9 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         const open = files.get(file);
         if (open === undefined) {
           return Err({ tag: "Closed" });
+        }
+        if (!open.readable) {
+          return Err({ tag: "Other", message: "file was not opened for reading" });
         }
         if ("special" in open) {
           return Err({ tag: "Other", message: "read_at: not a regular file" });
@@ -282,6 +344,27 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           return Err({ tag: "Other", message: `size: ${(error as Error).message}` });
         }
       },
+      "File.write": (file: number, bytes: Uint8Array) => {
+        flush();
+        const open = files.get(file);
+        if (open === undefined) {
+          return Err({ tag: "Closed" });
+        }
+        if (!open.writable) {
+          return Err({ tag: "Other", message: "file was not opened for writing" });
+        }
+        if ("special" in open) {
+          const started = fsClient.call({ op: "write_start", file: open.special, bytes });
+          return waitFile(fsClient, started);
+        }
+        try {
+          writeAll(open.fd, bytes);
+          return Ok(undefined);
+        } catch (error) {
+          return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+        }
+      },
+      "File.flush": (file: number) => (files.has(file) ? Ok(undefined) : Err({ tag: "Closed" })),
       // `dispose!` closes an open file; disposing a closed one does
       // nothing. A special file's pending reads answer `Closed`.
       "File.dispose": (file: number) => {

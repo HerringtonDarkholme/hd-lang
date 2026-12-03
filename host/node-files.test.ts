@@ -75,6 +75,46 @@ function finishFile(api: Dynamic, name: string, pending: Dynamic): Dynamic {
   return api.take(name, pending);
 }
 
+test("Fs OpenOptions checks only requested grants before creating or truncating", (testContext) => {
+  const root = fixture(testContext, { file: "preserve" });
+  const path = join(root, "file");
+  const options = {
+    read_access: true,
+    write_access: true,
+    append_access: false,
+    truncate_file: true,
+    create_file: true,
+    create_new_file: false,
+  };
+  for (const denied of ["FsRead", "FsWrite"]) {
+    const api = netHost(testContext, "hd:FsWrite", { grants: { [denied]: false } });
+    assert.deepEqual(api.call("open_options", path, options), {
+      result: Err({ tag: "NotGranted", path }),
+    });
+    const absent = join(root, `absent-${denied}`);
+    assert.deepEqual(api.call("open_options", absent, options), {
+      result: Err({ tag: "NotGranted", path: absent }),
+    });
+    assert.equal(existsSync(absent), false);
+  }
+  assert.equal(statSync(path).size, 8);
+  for (const [read, write, denied] of [
+    [true, false, "FsWrite"],
+    [false, true, "FsRead"],
+  ] as const) {
+    const api = netHost(testContext, "hd:FsWrite", { grants: { [denied]: false } });
+    const opened = api.call("open_options", path, {
+      ...options,
+      read_access: read,
+      write_access: write,
+      truncate_file: false,
+      create_file: false,
+    }).result;
+    assert.equal(opened.ok, true);
+    dispose(api, opened.value);
+  }
+});
+
 test("Fs regular files and path/grant errors stay inline", (testContext) => {
   const root = fixture(testContext, { regular: "plain", "not-dir": "file" });
   const api = netHost(testContext, "hd:FsRead");

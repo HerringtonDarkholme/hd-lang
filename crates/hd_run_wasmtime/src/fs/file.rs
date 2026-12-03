@@ -7,7 +7,7 @@
 //! thread, as `read_bytes` does; a special file's (a FIFO, a device) runs
 //! on the blocking pool, so a slow writer never blocks other tasks
 //! (`std-fs.special-file`). `File.dispose`, which a `using!` binding
-//! calls, drops the file, which closes it (`std-fs.open.dispose`); the
+//! calls, drops the file, which closes it (`std-fs.open.dispose-access`); the
 //! number is dead from then on, so a later call through an alias is
 //! `Closed`.
 //!
@@ -59,12 +59,14 @@ pub enum Access {
     Read,
     /// `FsWrite.create`: a `FileWriter`.
     Write,
+    /// `FsWrite.open_options` returns `File` in its readable/writable mode.
+    Options { read: bool, write: bool },
 }
 
 impl Access {
     fn interface(self) -> u32 {
         match self {
-            Self::Read => FILE,
+            Self::Read | Self::Options { .. } => FILE,
             Self::Write => FILE_WRITER,
         }
     }
@@ -79,6 +81,8 @@ const SPECIAL_CHUNK: usize = crate::net::CHUNK;
 struct Open {
     file: Arc<std::fs::File>,
     special: bool,
+    readable: bool,
+    writable: bool,
 }
 
 /// The `Result[File, FsError]` of an `open`, or the
@@ -96,11 +100,13 @@ pub(crate) fn issue(
     let value = Box::new(Open {
         file: Arc::new(file),
         special,
+        readable: matches!(access, Access::Read | Access::Options { read: true, .. }),
+        writable: matches!(access, Access::Write | Access::Options { write: true, .. }),
     });
     match (host.handles.insert_host(access.interface(), value), access) {
-        (Ok(number), Access::Read) => encode(&Ok::<File, FsError>(crate::codec::Handle(
-            u64::from(number),
-        ))),
+        (Ok(number), Access::Read | Access::Options { .. }) => encode(&Ok::<File, FsError>(
+            crate::codec::Handle(u64::from(number)),
+        )),
         // A host `create` always has its handle: `.Some`.
         (Ok(number), Access::Write) => encode(&Ok::<Option<FileWriter>, FsError>(Some(
             crate::codec::Handle(u64::from(number)),
@@ -136,7 +142,7 @@ pub(crate) fn call(
     // The chunk a write takes, from the exchange buffer, before the host
     // is borrowed.
     let written = match id {
-        Id::FsWriteFileWriterWrite => {
+        Id::FsWriteFileWriterWrite | Id::FsReadFileWrite => {
             let encoded = bytes(caller, int_arg(params, 1)?)?;
             Vec::<u8>::dec(&mut Dec::new(&encoded))?
         }
@@ -162,12 +168,22 @@ pub(crate) fn call(
     let Some(open) = open else {
         return Ret::ready(encode(&Err::<Vec<u8>, _>(IoError::Closed)));
     };
-    if id == Id::FsWriteFileWriterFlush {
+    if matches!(id, Id::FsWriteFileWriterFlush | Id::FsReadFileFlush) {
         return Ret::ready(encode(&Ok::<(), IoError>(())));
     }
-    if id == Id::FsWriteFileWriterWrite {
+    if matches!(id, Id::FsWriteFileWriterWrite | Id::FsReadFileWrite) {
+        if !open.writable {
+            return Ret::ready(encode(&Err::<(), _>(IoError::Other {
+                message: "file was not opened for writing".into(),
+            })));
+        }
         let (file, special) = (Arc::clone(&open.file), open.special);
-        return write(host, number, file, special, written);
+        return write(host, number, file, special, written, access);
+    }
+    if matches!(id, Id::FsReadFileRead | Id::FsReadFileReadAt) && !open.readable {
+        return Ret::ready(encode(&Err::<Vec<u8>, _>(IoError::Other {
+            message: "file was not opened for reading".into(),
+        })));
     }
     // A positional read and the size answer inline, special file or not:
     // a pipe or device has neither, and its error comes back at once.
@@ -211,6 +227,7 @@ fn write(
     file: Arc<std::fs::File>,
     special: bool,
     chunk: Vec<u8>,
+    access: Access,
 ) -> wasmtime::Result<Ret> {
     if !special {
         return Ret::ready(wrote((&*file).write_all(&chunk)));
@@ -222,8 +239,7 @@ fn write(
         })))
     };
     pending(
-        host.reactor
-            .offload_for(Some(owner(number, Access::Write)), work),
+        host.reactor.offload_for(Some(owner(number, access)), work),
         |error| {
             encode(&Err::<(), _>(IoError::Other {
                 message: error.to_owned(),
@@ -243,7 +259,7 @@ fn wrote(result: std::io::Result<()>) -> Enc {
 /// `number`.
 fn owner(number: u32, access: Access) -> Owner {
     match access {
-        Access::Read => ("File", i64::from(number)),
+        Access::Read | Access::Options { .. } => ("File", i64::from(number)),
         Access::Write => ("FileWriter", i64::from(number)),
     }
 }

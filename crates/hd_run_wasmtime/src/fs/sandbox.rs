@@ -431,6 +431,44 @@ fn linked(dir: &Dir, name: &OsStr, error: io::Error) -> io::Error {
 }
 
 impl Place {
+    /// Intersect two scopes for the same resolved pathname. Each scope is an
+    /// ancestor of that target, so the narrower one enforces both grants.
+    /// Cost: two linear component counts, only for a read/write open.
+    pub(crate) fn intersect(self, other: Self) -> Self {
+        if matches!(self, Self::Unreachable(_)) {
+            return self;
+        }
+        if matches!(other, Self::Unreachable(_)) {
+            return other;
+        }
+        if matches!(self, Self::Ambient(_)) {
+            return other;
+        }
+        if matches!(other, Self::Ambient(_)) {
+            return self;
+        }
+        if let (Self::Under { target: left, .. }, Self::Under { target: right, .. }) =
+            (&self, &other)
+            && left != right
+        {
+            return Self::Unreachable(escape());
+        }
+        let depth = |place: &Self| match place {
+            Self::Under { entry: true, .. } => usize::MAX,
+            Self::Under { target, rel, .. } => target.components().count().saturating_sub(
+                rel.components()
+                    .filter(|part| *part != std::path::Component::CurDir)
+                    .count(),
+            ),
+            _ => 0,
+        };
+        if depth(&self) >= depth(&other) {
+            self
+        } else {
+            other
+        }
+    }
+
     /// The file opened for reading, or for writing (created, and truncated
     /// unless `append`).
     pub(crate) fn open(&self, write: bool, append: bool) -> io::Result<std::fs::File> {
@@ -443,18 +481,30 @@ impl Place {
     }
 
     fn open_options(&self, write: bool, append: bool, truncate: bool) -> io::Result<std::fs::File> {
+        self.open_configured(&crate::abi::OpenOptions {
+            read_access: !write,
+            write_access: write,
+            append_access: append,
+            truncate_file: write && truncate && !append,
+            create_file: write,
+            create_new_file: false,
+        })
+    }
+
+    pub(crate) fn open_configured(
+        &self,
+        flags: &crate::abi::OpenOptions,
+    ) -> io::Result<std::fs::File> {
         match self {
             Place::Ambient(path) => {
                 let mut options = std::fs::OpenOptions::new();
-                if write {
-                    options
-                        .write(true)
-                        .create(true)
-                        .truncate(truncate && !append)
-                        .append(append);
-                } else {
-                    options.read(true);
-                }
+                options
+                    .read(flags.read_access)
+                    .write(flags.write_access)
+                    .append(flags.append_access)
+                    .truncate(flags.truncate_file)
+                    .create(flags.create_file)
+                    .create_new(flags.create_new_file);
                 #[cfg(windows)]
                 {
                     use std::os::windows::fs::OpenOptionsExt;
@@ -470,22 +520,20 @@ impl Place {
                 dir, rel, entry, ..
             } => {
                 let mut options = cap_std::fs::OpenOptions::new();
-                if write {
-                    options
-                        .write(true)
-                        .create(true)
-                        .truncate(truncate && !append)
-                        .append(append);
-                } else {
-                    options.read(true);
-                }
+                options
+                    .read(flags.read_access)
+                    .write(flags.write_access)
+                    .append(flags.append_access)
+                    .truncate(flags.truncate_file)
+                    .create(flags.create_file)
+                    .create_new(flags.create_new_file);
                 #[cfg(windows)]
                 {
                     use cap_std::fs::OpenOptionsExt;
                     use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_BACKUP_SEMANTICS;
                     options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS);
                 }
-                if *entry {
+                if *entry || flags.create_new_file {
                     options.follow(FollowSymlinks::No);
                 }
                 dir.open_with(rel, &options)

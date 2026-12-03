@@ -43,6 +43,7 @@
       { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "hard_link", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "set_permissions", "wait": "may", "resource": "path", "params": ["Path", "u32"], "result": "Result[void, FsError]" },
+      { "name": "open_options", "wait": "may", "resource": "path", "params": ["Path", "OpenOptions"], "result": "Result[File, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
     ]},
     { "key": "Random", "std": "std.random.Random", "methods": [
@@ -115,6 +116,8 @@
       { "name": "File.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" },
       { "name": "File.read_at", "wait": "may", "resource": null, "params": ["i32", "i64", "i32"], "result": "Result[List[u8], IoError]" },
       { "name": "File.size", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[u64, IoError]" },
+      { "name": "File.write", "wait": "may", "resource": null, "params": ["i32", "List[u8]"], "result": "Result[void, IoError]" },
+      { "name": "File.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
       { "name": "File.dispose", "wait": "may", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FileWriter", "methods": [
@@ -283,6 +286,7 @@
       { "name": "Closed", "fields": [] },
       { "name": "Other", "fields": [{ "name": "message", "type": "string" }] }
     ] },
+    "OpenOptions": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "read_access", "type": "bool" }, { "name": "write_access", "type": "bool" }, { "name": "append_access", "type": "bool" }, { "name": "truncate_file", "type": "bool" }, { "name": "create_file", "type": "bool" }, { "name": "create_new_file", "type": "bool" }] },
     "Path": { "kind": "newtype", "module": "lib/std/path.hd", "of": "string" },
     "ProcessError": { "kind": "enum", "module": "lib/std/process.hd", "generics": [], "variants": [
       { "name": "NotFound", "fields": [{ "name": "program", "type": "string" }] },

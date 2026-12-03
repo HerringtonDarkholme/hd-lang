@@ -73,6 +73,8 @@ fn host(
         | Id::FsReadFileRead
         | Id::FsReadFileReadAt
         | Id::FsReadFileSize
+        | Id::FsReadFileWrite
+        | Id::FsReadFileFlush
         | Id::FsReadFileDispose
         | Id::FsWriteWriteBytes
         | Id::FsWriteWriteText
@@ -88,6 +90,7 @@ fn host(
         | Id::FsWriteRemoveDirAll
         | Id::FsWriteCopy
         | Id::FsWriteCreate
+        | Id::FsWriteOpenOptions
         | Id::FsWriteSymlink
         | Id::FsWriteHardLink
         | Id::FsWriteSetPermissions

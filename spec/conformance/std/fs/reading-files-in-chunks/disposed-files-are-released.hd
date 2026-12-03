@@ -1,6 +1,6 @@
 # fixture-test-layout: integration
 # test: a using! binding disposes its File, which closes it through every copy, so a program opens more files than the OS lets one hold at once
-# Spec std/fs Reading Files In Chunks: std-fs.open.dispose, std-fs.open.default.
+# Spec std/fs Reading Files In Chunks: std-fs.open.dispose-access, std-fs.open.default.
 use std.fs.{File, FsRead, FsWrite, MemoryFs, open, write_text}
 use std.io.{IoError, Read}
 use std.path.Path

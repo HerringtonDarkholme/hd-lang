@@ -96,7 +96,7 @@ const sendAndDisconnect = (result: unknown): void => {
 const opensFile = (job: SpecialJob): boolean =>
   "fd" in job ||
   (job.module === "hd:FsRead" && job.name === "open") ||
-  (job.module === "hd:FsWrite" && job.name === "create");
+  (job.module === "hd:FsWrite" && (job.name === "create" || job.name === "open_options"));
 
 if (data && "port" in data) {
   const operations = new Map<number, FileState | ReadState>();

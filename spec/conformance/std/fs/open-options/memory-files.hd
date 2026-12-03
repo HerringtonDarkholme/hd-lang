@@ -1,0 +1,113 @@
+# test: OpenOptions fake handles retain inode identity, cursors and filesystem snapshot values
+# Spec std/fs File Opening Options: std-fs.options.aliases, std-fs.options.identity,
+# std-fs.options.memory, std-fs.options.memory-snapshot, std-fs.write.provider-receivers.
+use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions}
+use std.io.{Read, ReadAt, Write}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.testing.assert_equal
+
+fn drop_orphan!(fs: *mut MemoryFs) -> void $ FsWrite:
+    file := OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+    fs.remove_file!(Path("f")).unwrap()
+    assert_equal(file.read!(3), .Ok("abc".to_utf8()))
+
+tests:
+    it("two opens have separate positions; aliases share one handle and close state"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abcd").unwrap()
+        $.with(FsWrite=fs):
+            using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            alias := file
+            using! other = OpenOptions::new().read(true).open!(Path("f")).unwrap()
+            assert_equal(file.read!(1), .Ok([97u8]))
+            assert_equal(alias.read!(1), .Ok([98u8]))
+            assert_equal(other.read!(1), .Ok([97u8]))
+            file.write!([88]).unwrap()
+            assert_equal(other.read_at!(0, 8), .Ok([97u8, 98, 88, 100]))
+            file.dispose!()
+            assert(alias.read!(1).is_err())
+            assert(other.read!(1).is_ok())
+
+    it("namespace writes reach open handles; snapshots retain old bytes"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abc").unwrap()
+        $.with(FsWrite=fs):
+            using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            let mut snapshot = *fs
+            fs.append_text!(Path("f"), "d").unwrap()
+            assert_equal(file.read_at!(0, 8), .Ok([97u8, 98, 99, 100]))
+            assert_equal(snapshot.read_text!(Path("f")), .Ok("abc"))
+            snapshot.write_text!(Path("f"), "snapshot").unwrap()
+            assert_equal(file.read_at!(0, 8), .Ok([97u8, 98, 99, 100]))
+            file.write!([88]).unwrap()
+            assert_equal(fs.read_text!(Path("f")), .Ok("Xbcd"))
+            assert_equal(snapshot.read_text!(Path("f")), .Ok("snapshot"))
+
+    it("handles survive rename and last-name unlink without following a replacement"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abc").unwrap()
+        $.with(FsWrite=fs):
+            using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            fs.rename!(Path("f"), Path("g")).unwrap()
+            file.write!([88]).unwrap()
+            assert_equal(fs.read_text!(Path("g")), .Ok("Xbc"))
+            fs.remove_file!(Path("g")).unwrap()
+            fs.write_text!(Path("g"), "new").unwrap()
+            file.write!([89]).unwrap()
+            assert_equal(file.read_at!(0, 8), .Ok([88u8, 89, 99]))
+            assert_equal(fs.read_text!(Path("g")), .Ok("new"))
+
+    it("append uses current EOF and ordinary writes fill a gap after truncation"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abc").unwrap()
+        $.with(FsWrite=fs):
+            using! append = OpenOptions::new().read(true).append(true).open!(Path("f")).unwrap()
+            assert_equal(append.read!(1), .Ok([97u8]))
+            append.write!([88]).unwrap()
+            fs.append_text!(Path("f"), "Y").unwrap()
+            append.write!([90]).unwrap()
+            assert_equal(fs.read_text!(Path("f")), .Ok("abcXYZ"))
+            using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            _ := file.read!(4).unwrap()
+            fs.write_bytes!(Path("f"), []).unwrap()
+            file.write!([65]).unwrap()
+            assert_equal(fs.read_bytes!(Path("f")), .Ok([0u8, 0, 0, 0, 65]))
+
+    it("FsWrite owns the handle even with a different FsRead provider"):
+        reads := MemoryFs::new()
+        writes := MemoryFs::new()
+        reads.write_text!(Path("f"), "read provider").unwrap()
+        writes.write_text!(Path("f"), "write provider").unwrap()
+        file := $.with(FsRead=reads, FsWrite=writes):
+            OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+        using! owned = file
+        assert_equal(file.read!(5), .Ok("write".to_utf8()))
+        file.write!("!".to_utf8()).unwrap()
+        assert_equal(writes.read_text!(Path("f")), .Ok("write!provider"))
+        assert_equal(reads.read_text!(Path("f")), .Ok("read provider"))
+
+    it("restoring a snapshot detaches old handles from the restored namespace"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abc").unwrap()
+        original := *fs
+        $.with(FsWrite=fs):
+            using! old = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            old.write!([88]).unwrap()
+            *fs = original
+            using! restored = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            old.write!([89]).unwrap()
+            assert_equal(old.read_at!(0, 8), .Ok("XYc".to_utf8()))
+            assert_equal(restored.read_at!(0, 8), .Ok("abc".to_utf8()))
+            old.dispose!()
+            restored.write!([90]).unwrap()
+            assert_equal(fs.read_text!(Path("f")), .Ok("Zbc"))
+
+    it("dropping an undisposed handle leaves later opens usable"):
+        fs := MemoryFs::new()
+        fs.write_text!(Path("f"), "abc").unwrap()
+        $.with(FsWrite=fs):
+            drop_orphan!(fs)
+            fs.write_text!(Path("f"), "new").unwrap()
+            using! file = OpenOptions::new().read(true).write(true).open!(Path("f")).unwrap()
+            assert_equal(file.read!(3), .Ok("new".to_utf8()))

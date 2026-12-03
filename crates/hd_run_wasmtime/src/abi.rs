@@ -1000,6 +1000,38 @@ impl Wire for NetError {
     }
 }
 
+/// `OpenOptions` of `lib/std/fs.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenOptions {
+    pub read_access: bool,
+    pub write_access: bool,
+    pub append_access: bool,
+    pub truncate_file: bool,
+    pub create_file: bool,
+    pub create_new_file: bool,
+}
+
+impl Wire for OpenOptions {
+    fn enc(&self, e: &mut Enc) {
+        self.read_access.enc(e);
+        self.write_access.enc(e);
+        self.append_access.enc(e);
+        self.truncate_file.enc(e);
+        self.create_file.enc(e);
+        self.create_new_file.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            read_access: Wire::dec(d)?,
+            write_access: Wire::dec(d)?,
+            append_access: Wire::dec(d)?,
+            truncate_file: Wire::dec(d)?,
+            create_file: Wire::dec(d)?,
+            create_new_file: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `Path` of `lib/std/path.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Path(pub String);
@@ -1584,6 +1616,7 @@ pub enum Id {
     FsWriteSymlink,
     FsWriteHardLink,
     FsWriteSetPermissions,
+    FsWriteOpenOptions,
     FsWriteCreate,
     RandomNextU64,
     RandomFill,
@@ -1624,6 +1657,8 @@ pub enum Id {
     FsReadFileRead,
     FsReadFileReadAt,
     FsReadFileSize,
+    FsReadFileWrite,
+    FsReadFileFlush,
     FsReadFileDispose,
     FsWriteFileWriterWrite,
     FsWriteFileWriterFlush,
@@ -1983,6 +2018,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("u32")],
         result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteOpenOptions,
+        module: "hd:FsWrite",
+        name: "open_options",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("OpenOptions")],
+        result: Codec::Buffer("Result[File, FsError]"),
     },
     HostMethod {
         id: Id::FsWriteCreate,
@@ -2351,6 +2395,24 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],
         result: Codec::Buffer("Result[u64, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileWrite,
+        module: "hd:FsRead",
+        name: "File.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileFlush,
+        module: "hd:FsRead",
+        name: "File.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
     },
     HostMethod {
         id: Id::FsReadFileDispose,

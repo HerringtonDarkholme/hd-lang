@@ -3,11 +3,11 @@
 # Also covers std-fs.types.classified-entry-metadata, std-fs.error.one-enum,
 # std-fs.error.other, std-fs.error.traits, std-fs.read.decl,
 # std-fs.read.bytes, std-fs.read.text, std-fs.read.list-dir,
-# std-fs.read.stat, std-fs.write.strict-methods, std-fs.write.replace,
+# std-fs.read.stat, std-fs.write.open-options-methods, std-fs.write.replace,
 # std-fs.write.append, std-fs.write.create-dir-all,
-# std-fs.write.remove, std-fs.write.rename, std-fs.write.mut-ref.reference-values,
+# std-fs.write.remove, std-fs.write.rename, std-fs.write.provider-receivers,
 # std-fs.suspends, and std-fs.helper.suspends.
-use std.fs.{Entry, FsError, FsRead, FsWrite, read_text, write_text}
+use std.fs.{Entry, File, OpenOptions, FsError, FsRead, FsWrite, read_text, write_text}
 use std.path.Path
 struct MapFs:
     files: Map[string, string]
@@ -31,6 +31,9 @@ impl FsRead for MapFs:
         .Ok(path)
 
 impl FsWrite for MapFs:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        .Err(FsError.Other("test provider has no file handles"))
+
     fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
         .Err(FsError.Other("test provider has no directories"))
 
