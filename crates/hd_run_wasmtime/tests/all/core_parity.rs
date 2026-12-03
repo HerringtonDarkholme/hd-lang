@@ -12,7 +12,7 @@ use wasm_encoder::{BlockType, Instruction as I, ValType};
 use crate::support::*;
 
 #[test]
-fn fs_read_all_methods_binary_text_entries_and_errors() {
+fn fs_read_all_methods_binary_text_entries_and_errors() -> std::io::Result<()> {
     let scratch = scratch();
     let dir = scratch.join("entries");
     fs::create_dir(&dir).unwrap();
@@ -57,35 +57,13 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
         "hd:FsRead",
         "stat",
         one(&file),
-        Enc::default()
-            .leb(0)
-            .leb(1)
-            .str(path(&file))
-            .leb(0)
-            .leb(11)
-            .modified(&file)
-            .mode(&file)
-            .entry_name(&file)
-            .changed(&file)
-            .file_id(&file)
-            .0,
+        Enc::default().leb(0).leb(1).entry(&file, path(&file))?.0,
     );
     p.call(
         "hd:FsRead",
         "stat",
         one(&sub),
-        Enc::default()
-            .leb(0)
-            .leb(1)
-            .str(path(&sub))
-            .leb(1)
-            .leb(0)
-            .modified(&sub)
-            .mode(&sub)
-            .entry_name(&sub)
-            .changed(&sub)
-            .file_id(&sub)
-            .0,
+        Enc::default().leb(0).leb(1).entry(&sub, path(&sub))?.0,
     );
     p.call("hd:FsRead", "stat", one(&missing), vec![0, 0]);
     p.call("hd:FsRead", "stat", one(&notdir), vec![0, 0]);
@@ -96,22 +74,8 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
         Enc::default()
             .leb(0)
             .leb(2)
-            .str(&listed_path(&dir, "a"))
-            .leb(0)
-            .leb(11)
-            .modified(&file)
-            .mode(&file)
-            .entry_name(&file)
-            .changed(&file)
-            .file_id(&file)
-            .str(&listed_path(&dir, "z"))
-            .leb(1)
-            .leb(0)
-            .modified(&sub)
-            .mode(&sub)
-            .entry_name(&sub)
-            .changed(&sub)
-            .file_id(&sub)
+            .entry(&file, &listed_path(&dir, "a"))?
+            .entry(&sub, &listed_path(&dir, "z"))?
             .0,
     );
     p.call(
@@ -138,6 +102,7 @@ fn fs_read_all_methods_binary_text_entries_and_errors() {
         fs_error(&deep_missing, 0),
     );
     assert_program(&scratch, p, vec![], || {});
+    Ok(())
 }
 
 #[test]
@@ -327,7 +292,7 @@ fn filesystem_grants_check_every_method_and_both_rename_paths() {
 
 #[cfg(unix)]
 #[test]
-fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
+fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() -> std::io::Result<()> {
     use std::os::unix::fs::symlink;
     let scratch = scratch();
     let allowed = scratch.join("allowed");
@@ -356,35 +321,13 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
         "hd:FsRead",
         "lstat",
         one(&good),
-        Enc::default()
-            .leb(0)
-            .leb(1)
-            .str(path(&good))
-            .leb(2)
-            .leb(path(&file).len() as u64)
-            .modified(&good)
-            .mode(&good)
-            .entry_name(&good)
-            .changed(&good)
-            .file_id(&good)
-            .0,
+        Enc::default().leb(0).leb(1).entry(&good, path(&good))?.0,
     );
     p.call(
         "hd:FsRead",
         "stat",
         one(&good),
-        Enc::default()
-            .leb(0)
-            .leb(1)
-            .str(path(&good))
-            .leb(0)
-            .leb(5)
-            .modified(&file)
-            .mode(&file)
-            .entry_name(&good)
-            .changed(&file)
-            .file_id(&file)
-            .0,
+        Enc::default().leb(0).leb(1).entry(&file, path(&good))?.0,
     );
     p.call(
         "hd:FsRead",
@@ -416,30 +359,9 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
         Enc::default()
             .leb(0)
             .leb(3)
-            .str(&listed_path(&allowed, "bad"))
-            .leb(2)
-            .leb(path(&outside).len() as u64)
-            .modified(&bad)
-            .mode(&bad)
-            .entry_name(&bad)
-            .changed(&bad)
-            .file_id(&bad)
-            .str(&listed_path(&allowed, "file"))
-            .leb(0)
-            .leb(5)
-            .modified(&file)
-            .mode(&file)
-            .entry_name(&file)
-            .changed(&file)
-            .file_id(&file)
-            .str(&listed_path(&allowed, "good"))
-            .leb(2)
-            .leb(path(&file).len() as u64)
-            .modified(&good)
-            .mode(&good)
-            .entry_name(&good)
-            .changed(&good)
-            .file_id(&good)
+            .entry(&bad, &listed_path(&allowed, "bad"))?
+            .entry(&file, &listed_path(&allowed, "file"))?
+            .entry(&good, &listed_path(&allowed, "good"))?
             .0,
     );
     p.call(
@@ -472,6 +394,7 @@ fn filesystem_grants_resolve_symlinks_and_report_symlink_entries() {
     );
     assert_eq!(fs::read_to_string(secret).unwrap(), "secret");
     assert!(!outside.join("new").exists());
+    Ok(())
 }
 
 /// `cli.cap.scope.path.resolved` and `.access`: a `..` after a symbolic
@@ -1380,7 +1303,7 @@ fn random_fill_sizes_and_next_u64_have_observable_entropy() {
 }
 
 #[test]
-fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
+fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() -> std::io::Result<()> {
     let scratch = scratch();
     let dir = scratch.join("listing");
     fs::create_dir(&dir).unwrap();
@@ -1389,15 +1312,7 @@ fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
     }
     let mut expected = Enc::default().leb(0).leb(3);
     for name in ["A", "z", "ä"] {
-        expected = expected
-            .str(&listed_path(&dir, name))
-            .leb(0)
-            .leb(1)
-            .modified(&dir.join(name))
-            .mode(&dir.join(name))
-            .entry_name(&dir.join(name))
-            .changed(&dir.join(name))
-            .file_id(&dir.join(name));
+        expected = expected.entry(&dir.join(name), &listed_path(&dir, name))?;
     }
     let mut p = Program::new();
     p.call(
@@ -1407,6 +1322,7 @@ fn filesystem_listing_uses_utf8_byte_order_and_preserves_trailing_slash() {
         expected.0,
     );
     assert_program(&scratch, p, vec![], || {});
+    Ok(())
 }
 
 /// Native messages are verified without treating another engine as authority.
