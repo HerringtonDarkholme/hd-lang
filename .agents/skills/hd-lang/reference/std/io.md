@@ -329,11 +329,21 @@ See [std-io.cursor.decl](spec/std/io.md#r-std-io.cursor.decl).
 ### `Cursor.position`
 
 ```hd
-pub fn position(&self) -> usize
+pub fn position(&self) -> u64
 ```
 
-The number of bytes read so far.
-See [std-io.cursor.position](spec/std/io.md#r-std-io.cursor.position).
+The current u64 byte position, which may lie past the end.
+See [std-io.cursor.position-u64](spec/std/io.md#r-std-io.cursor.position-u64).
+
+<a id="Cursor.set_position"></a>
+### `Cursor.set_position`
+
+```hd
+pub fn set_position(&mut self, position: u64) -> void
+```
+
+Sets the byte position without reading, writing or changing the buffer.
+See [std-io.cursor.set-position](spec/std/io.md#r-std-io.cursor.set-position).
 
 <a id="Cursor.into_inner"></a>
 ### `Cursor.into_inner`

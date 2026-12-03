@@ -7866,6 +7866,7 @@ std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
 std/io/delimiter-reading/records.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-until
 std/io/line-helpers/collect-and-write.hd	runtime	accept	std/io.md#r-std-io.read-lines.decl
+std/io/cursor-positioning/u64-position.hd	runtime	accept	std/io.md#r-std-io.cursor.position-u64
 std/io/reading-adapters/exact-and-adapters.hd	runtime	accept	std/io.md#r-std-io.read.adapters-decl
 std/io/buffered-writing/shared-buffer.hd	runtime	accept	std/io.md#r-std-io.buf-writer.decl
 std/time/checked-arithmetic-and-order/values.hd	runtime	accept	std/time.md#r-std-time.duration.checked-add

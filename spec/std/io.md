@@ -186,10 +186,16 @@ tests:
 
 1. r[std-io.cursor.decl] `std.io` declares `Cursor`, with private fields, which implements `Read`, `Write` and `Debug`. `Cursor::new(bytes: List[u8]) -> Cursor` returns a cursor at the first byte.
 2. r[std-io.cursor.read] Each `read!(max)` returns the next `max` bytes, or all that are left when fewer, then an empty list.
-3. r[std-io.cursor.position] `position(&self) -> usize` returns how many bytes have been read or written.
-4. r[std-io.cursor.write] Each `write!(bytes)` writes `bytes` at the position, overwriting the bytes there and extending past the end, then moves the position past them. It never fails.
+3. r[std-io.cursor.position-u64] `position(&self) -> u64` returns the current byte position, including a position past the end.
+4. r[std-io.cursor.write-positioned] Each `write!(bytes)` overwrites or extends the buffer at the position, then advances the position by the written length.
 5. r[std-io.cursor.into-inner] `into_inner(self) -> List[u8]` returns the bytes, those written included.
 6. r[std-io.cursor.read-at] `Cursor` implements `ReadAt`: `read_at!(offset, max)` returns the bytes from `offset`, at most `max`, and an empty list from the end on; `size!` returns the number of bytes. Neither moves the position.
+7. r[std-io.cursor.set-position] `set_position(&mut self, position: u64)` sets the position without changing the buffer; every u64 position is permitted.
+8. r[std-io.cursor.read-past-end] Reading at or past the end returns an empty list without changing the position.
+9. r[std-io.cursor.write-gap] A write past the end first extends the buffer to the position with zero bytes, even for an empty write.
+10. r[std-io.cursor.write-overflow] A write whose position or resulting length cannot fit the target's byte-list index, or whose u64 addition overflows, returns `IoError.Other` before changing the buffer or position.
+11. r[std-io.cursor.position-cost] Reading or setting the position takes constant work; a write takes linear work in its zero-filled gap and payload, plus any copy required by value semantics.
+
 
 ## Reading At An Offset
 

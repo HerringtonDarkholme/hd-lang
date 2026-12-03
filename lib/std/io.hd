@@ -3,6 +3,8 @@
 use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
 use std.iter.Iterable
+use std.convert.TryFrom
+use std.num.Integer
 
 # std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
 # trait of every byte sink, their error `IoError`, `Cursor`, the in-memory
@@ -276,7 +278,7 @@ pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, I
 @derive(Debug)
 pub struct Cursor:
     bytes: List[u8]
-    at: usize
+    at: u64
 
 impl Cursor:
     ## Returns the source that reads `bytes` from the start.
@@ -284,10 +286,15 @@ impl Cursor:
     pub fn new(bytes: List[u8]) -> Cursor:
         Cursor { bytes: bytes, at: 0 }
 
-    ## The number of bytes read so far.
-    ## See [std-io.cursor.position](../../spec/std/io.md#r-std-io.cursor.position).
-    pub fn position(&self) -> usize:
+    ## The current u64 byte position, which may lie past the end.
+    ## See [std-io.cursor.position-u64](../../spec/std/io.md#r-std-io.cursor.position-u64).
+    pub fn position(&self) -> u64:
         self.at
+
+    ## Sets the byte position without reading, writing or changing the buffer.
+    ## See [std-io.cursor.set-position](../../spec/std/io.md#r-std-io.cursor.set-position).
+    pub fn set_position(&mut self, position: u64) -> void:
+        self.at = position
 
     ## Returns the bytes, those written included.
     ## See [std-io.cursor.into-inner](../../spec/std/io.md#r-std-io.cursor.into-inner).
@@ -298,9 +305,13 @@ impl Cursor:
 impl Read for Cursor:
     fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
         size := self.bytes.len()
-        end := if size - self.at < max: size else: self.at + max
-        chunk := self.bytes.slice(self.at, end)
-        self.at = end
+        if max == 0 || self.at >= u64(size):
+            return .Ok([])
+        # Ruled out: at < the usize list length, so this conversion is exact.
+        start := usize(self.at)
+        end := if size - start < max: size else: start + max
+        chunk := self.bytes.slice(start, end)
+        self.at = u64(end)
         .Ok(chunk)
 
 # The bytes from `offset`; the position stays. cost: O(the chunk) per call.
@@ -320,23 +331,32 @@ fn slice_at(bytes: &List[u8], offset: u64, max: usize) -> List[u8]:
     end := if size - offset < u64(max): bytes.len() else: start + max
     bytes.slice(start, end)
 
-# As Rust's `Cursor<Vec<u8>>`: a write at the end extends the bytes, and one
-# before it overwrites them, then extends past the end.
-# cost: O(the chunk) per call.
+# Follow Rust Cursor<Vec<u8>>: validate the target length, pad the gap,
+# then overwrite/append. O(gap + written bytes), plus a value copy if shared.
 impl Write for Cursor:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        end := self.at.checked_add(u64(bytes.len()))
+            .ok_or(IoError.Other(message="cursor position overflow"))?
+        _ := usize::try_from(end)
+            .map_err(
+                fn(_error): IoError.Other(message="cursor buffer exceeds the target address space")
+            )?
+        # Ruled out: position <= end, and end was checked to fit usize.
+        start := usize(self.at)
+        if start > self.bytes.len():
+            self.bytes.resize(start, 0)
         size := self.bytes.len()
-        if self.at == size:
+        if start == size:
             self.bytes.extend(bytes)
         else:
-            let index = self.at
+            let index = start
             for byte in bytes:
                 if index < size:
                     self.bytes[index] = byte
                 else:
                     self.bytes.push(byte)
-                index = index + 1
-        self.at = self.at + bytes.len()
+                index += 1
+        self.at = end
         .Ok(())
 
 # The buffer holds the chunk last read from `inner`; `at` is its first

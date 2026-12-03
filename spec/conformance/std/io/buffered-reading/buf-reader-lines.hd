@@ -54,5 +54,5 @@ tests:
         let mut reader = BufReader::with_capacity(2, Cursor::new([1, 2, 3, 4, 5]))
         assert_equal(reader.read!(1), .Ok([1]), reason="one byte, two buffered")
         let mut inner = reader.into_inner()
-        assert_equal(inner.position(), 2, reason="the source is two bytes in")
+        assert_equal(inner.position(), 2u64, reason="the source is two bytes in")
         assert_equal(inner.read!(9), .Ok([3, 4, 5]), reason="the rest of the source")

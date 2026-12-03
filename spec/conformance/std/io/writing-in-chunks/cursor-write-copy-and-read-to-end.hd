@@ -1,5 +1,5 @@
 # test: a Cursor is a Write sink, and read_to_end! and copy! move a source's bytes in chunks
-# Spec std/io Writing In Chunks: std-io.write.decl, std-io.write.flush, std-io.cursor.write, std-io.cursor.into-inner, std-io.read-to-end.retry-interrupted, std-io.copy.
+# Spec std/io Writing In Chunks: std-io.write.decl, std-io.write.flush, std-io.cursor.write-positioned, std-io.cursor.into-inner, std-io.read-to-end.retry-interrupted, std-io.copy.
 use std.io.{Cursor, IoError, Read, Write, copy, read_to_end}
 
 # A source that hands out at most two bytes per read!, as a pipe may.
@@ -45,7 +45,7 @@ tests:
     it("a Cursor extends at its end and overwrites before it"):
         let mut sink = Cursor::new([])
         assert_equal(sink.write!([1, 2, 3]), .Ok(()), reason="a write at the end")
-        assert_equal(sink.position(), 3, reason="the position moves past the write")
+        assert_equal(sink.position(), 3u64, reason="the position moves past the write")
         assert_equal(sink.flush!(), .Ok(()), reason="a Cursor keeps no buffer")
         let mut over = Cursor::new([9, 9, 9])
         assert_equal(over.read!(1), .Ok([9]), reason="read one byte first")
