@@ -10,7 +10,9 @@ use hd_diag::{Code, FixSafety};
 use hd_intern::PathKind;
 use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{
+    BlockMark, Coercion, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, TirSink, local_flags,
+};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{ParamRef, Prim, Ty, TyData, VarKind, holds};
 
@@ -3746,9 +3748,7 @@ impl Ck<'_, '_> {
         let tb = self.b.open_block();
         let (c, p) = (source(self), self.b.get(pos_l, us, at));
         let x = self.b.element(c, p, item, at);
-        let one = self.b.const_value(us, 1);
-        let next = self.b.prim(PrimOp::Add as u32, &[p, one], us, at);
-        self.set_local(pos_l, next, at);
+        self.step_pos(pos_l, p, at);
         let x = self.coerce(
             x,
             item,
@@ -4355,6 +4355,77 @@ impl Ck<'_, '_> {
         Ok(())
     }
 
+    /// A `for` round's arm: `pat` bound to an item of type `t`, which it
+    /// must match whole, then `body` in a block of its own. Gives the
+    /// bindings and the block.
+    pub(crate) fn loop_arm(
+        &mut self,
+        pat: NodeRef<'_>,
+        t: Ty,
+        at: hd_base::NodeIdx,
+        body: &mut dyn FnMut(&mut Self) -> StageResult<()>,
+    ) -> StageResult<(Vec<(hd_base::NodeIdx, hd_base::LocalId)>, Ref)> {
+        let mut binds = Vec::new();
+        let before = self.diags.len();
+        self.declare_pattern(pat, t, &mut binds)?;
+        // A pattern that does not fit the item type already reported; its
+        // refutability would only repeat that error.
+        if self.diags.len() == before {
+            self.irrefutable_loop_pattern(pat, t)?;
+        }
+        let ab = self.b.open_block();
+        body(self)?;
+        Ok((binds, self.b.close_block(ab, None, Ty::VOID, at)))
+    }
+
+    /// A `for` round's match of `item`, of type `t`, against `rows`, whose
+    /// arms are the blocks `arms`.
+    pub(crate) fn loop_match(
+        &mut self,
+        rows: &[crate::pat::Row<'_>],
+        (item, t): (Ref, Ty),
+        arms: &[Ref],
+        at: hd_base::NodeIdx,
+    ) -> StageResult<()> {
+        let db = self.b.open_block();
+        self.decide(rows, item, t)?;
+        let dec = self.b.close_block(db, None, Ty::NEVER, at);
+        let rec = self.b.refs_record(&[&[dec], arms].concat());
+        self.b.emit(Tag::Match, item.0, rec, Ty::VOID, at);
+        Ok(())
+    }
+
+    /// A counted loop's end: the round, block `tb`, closes and runs when
+    /// `go` holds, else the loop's normal exit; then loop `lp`, of body
+    /// block `lb`, closes. Gives the loop and its type.
+    pub(crate) fn loop_tail(
+        &mut self,
+        (lp, lb, tb): (LoopMark, BlockMark, BlockMark),
+        go: Ref,
+        loop_else: Option<(hd_base::NodeIdx, Ty)>,
+        at: hd_base::NodeIdx,
+    ) -> StageResult<(Ref, Ty)> {
+        self.scopes.pop();
+        self.loops.pop();
+        let then = self.b.close_block(tb, None, Ty::VOID, at);
+        let eb = self.b.open_block();
+        self.loop_exit(lp, loop_else, at, true)?;
+        let els = self.b.close_block(eb, None, Ty::VOID, at);
+        let rec = self.b.refs_record(&[then, els]);
+        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
+        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
+        let ty = loop_else.map_or(Ty::VOID, |(_, t)| t);
+        Ok((self.b.close_loop(lp, lbody, ty, at), ty))
+    }
+
+    /// Sets the `usize` local `pos` to `p + 1`.
+    pub(crate) fn step_pos(&mut self, pos: hd_base::LocalId, p: Ref, at: hd_base::NodeIdx) {
+        let us = Ty::prim(Prim::Usize);
+        let one = self.b.const_value(us, 1);
+        let next = self.b.prim(PrimOp::Add as u32, &[p, one], us, at);
+        self.set_local(pos, next, at);
+    }
+
     pub(crate) fn has_break(n: NodeRef<'_>) -> bool {
         n.children().any(|c| match c.kind() {
             SyntaxKind::BreakStmt => true,
@@ -4587,29 +4658,15 @@ impl Ck<'_, '_> {
         let result = els.map(|(_, t)| t);
         self.loops.push((lp, result));
         self.scopes.push(HashMap::default());
-        let mut binds = Vec::new();
-        let before = self.diags.len();
-        self.declare_pattern(pat, item_ty, &mut binds)?;
-        // A pattern that does not fit the item type already reported; its
-        // refutability would only repeat that error.
-        if self.diags.len() == before {
-            self.irrefutable_loop_pattern(pat, item_ty)?;
-        }
-        let ab = self.b.open_block();
-        body(self)?;
-        let arm0 = self.b.close_block(ab, None, Ty::VOID, e.index());
+        let (binds, arm0) = self.loop_arm(pat, item_ty, e.index(), body)?;
         self.scopes.pop();
         self.loops.pop();
         let bb = self.b.open_block();
         self.loop_exit(lp, els, e.index(), true)?;
         let arm1 = self.b.close_block(bb, None, Ty::VOID, e.index());
         // Decision: `.Some(p)` to arm 0, `.None` to arm 1.
-        let rows = vec![crate::pat::Row::some(pat, binds), crate::pat::Row::rest()];
-        let db = self.b.open_block();
-        self.decide(&rows, next, opt)?;
-        let dec = self.b.close_block(db, None, Ty::NEVER, e.index());
-        let rec = self.b.refs_record(&[dec, arm0, arm1]);
-        self.b.emit(Tag::Match, next.0, rec, Ty::VOID, e.index());
+        let rows = [crate::pat::Row::some(pat, binds), crate::pat::Row::rest()];
+        self.loop_match(&rows, (next, opt), &[arm0, arm1], e.index())?;
         let lbody = self.b.close_block(lb, None, Ty::VOID, e.index());
         let ty = result.unwrap_or(Ty::VOID);
         Ok((self.b.close_loop(lp, lbody, ty, e.index()), ty))
@@ -4884,17 +4941,7 @@ impl Ck<'_, '_> {
         let next = self.b.prim(PrimOp::Add as u32, &[c, step], et, at);
         self.set_local(cur_l, next, at);
         body(self)?;
-        self.scopes.pop();
-        self.loops.pop();
-        let then = self.b.close_block(tb, None, Ty::VOID, at);
-        let eb = self.b.open_block();
-        self.loop_exit(lp, loop_else, at, true)?;
-        let els = self.b.close_block(eb, None, Ty::VOID, at);
-        let rec = self.b.refs_record(&[then, els]);
-        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
-        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
-        let ty = result.unwrap_or(Ty::VOID);
-        Ok((self.b.close_loop(lp, lbody, ty, at), ty))
+        self.loop_tail((lp, lb, tb), go, loop_else, at)
     }
 
     /// The slot-entry operation for the fixed key/value pair a map loop yields.
@@ -5014,43 +5061,11 @@ impl Ck<'_, '_> {
             self.b.element(c, p, item_ty, at)
         };
         let p = self.b.get(pos_l, us, at);
-        let one = self.b.const_value(us, 1);
-        let next = self.b.prim(PrimOp::Add as u32, &[p, one], us, at);
-        self.set_local(pos_l, next, at);
-        let mut binds = Vec::new();
-        let before = self.diags.len();
-        self.declare_pattern(pat, item_ty, &mut binds)?;
-        if self.diags.len() == before {
-            self.irrefutable_loop_pattern(pat, item_ty)?;
-        }
-        let ab = self.b.open_block();
-        body(self)?;
-        let arm = self.b.close_block(ab, None, Ty::VOID, at);
-        let rows = vec![crate::pat::Row {
-            pat: Some(pat),
-            wrap_some: false,
-            binds,
-            guard: None,
-            twins: Vec::new(),
-            arm: 0,
-        }];
-        let db = self.b.open_block();
-        self.decide(&rows, item, item_ty)?;
-        let dec = self.b.close_block(db, None, Ty::NEVER, at);
-        let rec = self.b.refs_record(&[dec, arm]);
-        self.b.emit(Tag::Match, item.0, rec, Ty::VOID, at);
-        self.scopes.pop();
-        self.loops.pop();
-        let then = self.b.close_block(tb, None, Ty::VOID, at);
-        let eb = self.b.open_block();
-        self.loop_exit(lp, loop_else, at, true)?;
-        let els = self.b.close_block(eb, None, Ty::VOID, at);
-        let rec = self.b.refs_record(&[then, els]);
-        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
-        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
-        let ty = result.unwrap_or(Ty::VOID);
-        let lr = self.b.close_loop(lp, lbody, ty, at);
-        Ok((lr, ty))
+        self.step_pos(pos_l, p, at);
+        let (binds, arm) = self.loop_arm(pat, item_ty, at, body)?;
+        let rows = [crate::pat::Row::arm0(pat, binds)];
+        self.loop_match(&rows, (item, item_ty), &[arm], at)?;
+        self.loop_tail((lp, lb, tb), go, loop_else, at)
     }
 
     /// `_` in a pipe step: the piped value.

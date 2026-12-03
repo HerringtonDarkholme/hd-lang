@@ -62,6 +62,17 @@ impl<'t> Row<'t> {
             arm: 0,
         }
     }
+    /// Arm 0 for `pat`, matched as it is.
+    pub(crate) fn arm0(pat: NodeRef<'t>, binds: Vec<(NodeIdx, LocalId)>) -> Self {
+        Row {
+            pat: Some(pat),
+            wrap_some: false,
+            binds,
+            guard: None,
+            twins: Vec::new(),
+            arm: 0,
+        }
+    }
     pub(crate) fn rest() -> Self {
         Row {
             pat: None,
