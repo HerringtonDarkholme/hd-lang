@@ -173,6 +173,28 @@ fn stems_and_summaries() {
     assert_eq!(summary(""), "");
 }
 
+/// The case table `tools/src/std_api.hd` repeats for its own `summary`.
+#[test]
+fn summaries_never_end_inside_a_code_span() {
+    for (doc, first) in [
+        (
+            "Opens `open! $ FsRead` here. More.",
+            "Opens `open! $ FsRead` here.",
+        ),
+        ("Calls `f. g` and `h? i`. More.", "Calls `f. g` and `h? i`."),
+        ("Shows ``a ` b. c`` well. More.", "Shows ``a ` b. c`` well."),
+        ("An unclosed ` tick. More.", "An unclosed ` tick."),
+        ("Ends after `code`. More.", "Ends after `code`."),
+        ("Mixed `` open. Then `x`. More.", "Mixed `` open."),
+        (
+            "No end inside `code. ` at all",
+            "No end inside `code. ` at all",
+        ),
+    ] {
+        assert_eq!(summary(doc), first, "{doc}");
+    }
+}
+
 #[test]
 fn the_page_set() {
     let files = site(false);

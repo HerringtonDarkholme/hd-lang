@@ -27,19 +27,62 @@ fn fence_width(line: string) -> usize:
         width += 1
     if width >= 3: width else: 0
 
-# hd_doc::summary: the first paragraph through its first sentence terminator.
+# hd_doc::summary: the first paragraph through its first sentence terminator
+# outside a code span (`cli.doc.summary`).
 fn summary(lines: List[string]) -> string:
     text := lines.join(" ")
-    let offset = 0
-    let mut chars = text.chars().peekable()
-    while (next := chars.next()).is_some():
-        character := next.expect("character")
-        offset += "$character".len()
+    spans := code_spans(text)
+    let span = 0
+    # The byte end of a terminator that ends the sentence if whitespace follows.
+    let ended = 0
+    for (at, character) in text.char_indices():
+        if ended > 0:
+            if character.is_whitespace():
+                return text.slice(0, ended)
+            ended = 0
+        while span < spans.len() && spans[span]._1 <= at:
+            span += 1
+        if span < spans.len() && spans[span]._0 <= at:
+            continue
         if character == '.' || character == '!' || character == '?':
-            if chars.peek().map(fn(next): next.is_whitespace()).unwrap_or(true):
-                return text.slice(0, offset)
-
+            ended = at + 1
+    if ended > 0:
+        return text.slice(0, ended)
     text
+
+# hd_doc::code_spans: `[start, end)` byte ranges by CommonMark 0.31 (6.1). A
+# backtick run opens a span only when a later run of the same length closes
+# it. Each run's next same-length run comes from one backward pass, so the
+# whole stays linear.
+fn code_spans(text: string) -> List[(usize, usize)]:
+    let mut runs: List[(usize, usize)] = []
+    let i = 0
+    while i < text.len():
+        start := i
+        while i < text.len() && text[i] == 96:
+            i += 1
+        if i > start:
+            runs.push((start, i))
+        else:
+            i += 1
+    let mut later: Map[usize, usize] = {}
+    # Each run's closer, from the last run back to the first.
+    let mut closers: List[usize?] = []
+    let k = runs.len()
+    while k > 0:
+        k -= 1
+        closers.push(later.insert(runs[k]._1 - runs[k]._0, k))
+    let mut spans: List[(usize, usize)] = []
+    let r = 0
+    while r < runs.len():
+        closer := closers[runs.len() - 1 - r]
+        if closer.is_some():
+            close := closer.unwrap_or(0)
+            spans.push((runs[r]._0, runs[close]._1))
+            r = close + 1
+        else:
+            r += 1
+    spans
 
 fn finish(section: &Section) -> Result[Entry, ToolError]:
     if section.phase < 2:
@@ -134,6 +177,19 @@ tests:
         assert_equal(items[0].summary, "A value!")
         assert_equal(items[1].signature, "pub fn make( value: string = \"a  b\", ) -> Thing")
         assert_equal(items[1].summary, "Makes a value from text.")
+
+    # The case table of hd_doc's `summaries_never_end_inside_a_code_span`.
+    it("std api: summaries never end inside a code span"):
+        for case in [
+            ("Opens `open! $ FsRead` here. More.", "Opens `open! $ FsRead` here."),
+            ("Calls `f. g` and `h? i`. More.", "Calls `f. g` and `h? i`."),
+            ("Shows ``a ` b. c`` well. More.", "Shows ``a ` b. c`` well."),
+            ("An unclosed ` tick. More.", "An unclosed ` tick."),
+            ("Ends after `code`. More.", "Ends after `code`."),
+            ("Mixed `` open. Then `x`. More.", "Mixed `` open."),
+            ("No end inside `code. ` at all", "No end inside `code. ` at all"),
+        ]:
+            assert_equal(summary([case._0]), case._1)
 
     it("std api: fenced examples cannot introduce fake API sections"):
         page := "# Module `std.sample`\n\n````hd\n<a id=\"fake\"></a>\n## `fake`\n```\n````\n\n<a id=\"real\"></a>\n## `real`\n\n```hd\npub fn real() -> void\n```\n\nDoes real work.\n\n~~~text\n<a id=\"also-fake\"></a>\n## `also-fake`\n~~~\n"
