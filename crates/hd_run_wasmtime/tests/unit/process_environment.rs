@@ -66,7 +66,6 @@ fn snapshots_merge_only_effective_edits_and_keep_owned_values() {
     }
 }
 
-#[cfg(windows)]
 #[test]
 fn granted_path_get_and_snapshot_share_windows_name_comparison()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -74,6 +73,11 @@ fn granted_path_get_and_snapshot_share_windows_name_comparison()
         BuildProfile, EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Packages,
     };
     use hd_run::{GrantValue, Grants, HostSetup, Limits};
+    // Type-check this entire regression on every host; execute Windows
+    // environment semantics only on Windows, without cross-linking ring.
+    if !cfg!(windows) {
+        return Ok(());
+    }
     let source = include_str!("../programs/environment-host-case.hd");
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
@@ -135,7 +139,12 @@ fn granted_path_get_and_snapshot_share_windows_name_comparison()
                 out.wasm.as_ref().ok_or("no program")?,
                 &setup,
             )?;
-            assert_eq!(result.status, 0, "{}", result.stderr);
+            assert_eq!(
+                result.status,
+                0,
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
             assert!(result.stdout.is_empty());
             assert!(result.stderr.is_empty());
         }
