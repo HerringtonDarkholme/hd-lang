@@ -1,5 +1,0 @@
-# std.crypto: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.crypto` by tools/tasks/gen-std-api.hd. For one item's full
-# text and examples, run `hd doc std.crypto.NAME` inside any package.
-std.crypto.Digest  pub struct Digest: pub bytes: List[u8]  -- The result of a hash, as bytes.
-std.crypto.Digest.to_hex  pub fn to_hex(self) -> string  -- The digest as lowercase hex text, two digits per byte.

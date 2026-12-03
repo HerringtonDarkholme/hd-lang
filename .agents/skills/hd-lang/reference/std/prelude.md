@@ -1,0 +1,20 @@
+# Module `std.prelude`
+
+The prelude: the names every module has without a `use`.
+
+- [`Display`](spec/std/format.md): re-export of `std.format.Display`
+- [`Debug`](spec/std/format.md): re-export of `std.format.Debug`
+- [`debug`](spec/std/format.md#r-std-format.debug.render): re-export of `std.format.debug`
+- [`dbg`](spec/std/format.md): re-export of `std.format.dbg`
+- `Eq`: re-export of `std.core.Eq`
+- [`PartialOrd`](spec/std/cmp.md): re-export of `std.cmp.PartialOrd`
+- [`Ord`](spec/std/cmp.md): re-export of `std.cmp.Ord`
+- [`Ordering`](spec/std/cmp.md): re-export of `std.cmp.Ordering`
+- `Hash`: re-export of `std.core.Hash`
+- [`Iterator`](spec/std/iter.md): re-export of `std.iter.Iterator`
+- [`Iterable`](spec/std/iter.md): re-export of `std.iter.Iterable`
+- [`Console`](spec/std/console.md): re-export of `std.console.Console`
+- [`ConsoleError`](spec/std/console.md): re-export of `std.console.ConsoleError`
+- [`println`](spec/std/console.md): re-export of `std.console.println`
+- `Copy`: re-export of `std.core.Copy`
+

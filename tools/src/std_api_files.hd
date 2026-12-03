@@ -1,11 +1,11 @@
 use pkg.doc_files.{ToolError, files}
-use pkg.std_api.{Entry, entries, item, reexports, reference}
 use std.fs.{
     FsRead,
     FsWrite,
     canonicalize,
     list_dir,
     read_text,
+    remove,
     stat,
     temp_dir,
     write_text,
@@ -107,7 +107,11 @@ fn source_tree!(root: Path) -> Result[Map[string, string], ToolError] $ FsRead:
     .Ok(result)
 
 ## Refuse an older installed SDK before it can make stale output look current.
-pub fn matching_sources!(root: Path, compiler: &Compiler) -> Result[void, ToolError] $ FsRead:
+## The matching tree is returned, so its file list names the modules.
+pub fn matching_sources!(
+    root: Path,
+    compiler: &Compiler,
+) -> Result[Map[string, string], ToolError] $ FsRead:
     expected := source_tree!(root.join("lib/std"))?
     actual := source_tree!(compiler.standard)?
     if expected != actual:
@@ -116,18 +120,22 @@ pub fn matching_sources!(root: Path, compiler: &Compiler) -> Result[void, ToolEr
                 "documentation SDK std sources differ from lib/std; rebuild/package the current-main SDK, or select it with HD_DOC and HD_DOC_STD",
             ),
         )
-    .Ok(())
+    .Ok(actual)
 
-pub fn modules!(root: Path) -> Result[List[string], ToolError] $ FsRead:
-    let mut modules: List[string] = []
-    for entry in list_dir!(root.join(REFS)).map_err(fn(error): ToolError.Host("$error"))?:
-        name := entry.path.file_name().unwrap_or("")
-        if (module := name.strip_suffix(".txt")).is_some():
-            modules.push("std.${module.unwrap_or("")}")
-    modules.sort()
-    if modules.is_empty():
-        return .Err(.Host("the std reference directory contains no module references"))
-    .Ok(modules)
+## The std modules `hd doc` documents, by the file-to-module rule
+## (`text.hd` is `std.text`, `collections/mod.hd` is `std.collections`),
+## sorted. The root `mod.hd` and the std-only runtime `std.rt`
+## (`module.rt.std-only`) get no page.
+pub fn modules(tree: &Map[string, string]) -> List[string]:
+    let mut result: List[string] = []
+    # cost: one pass over the file names; no file text is read.
+    for file in tree.keys():
+        stem := file.replace("\\", "/").strip_suffix(".hd").unwrap_or(file)
+        name := stem.strip_suffix("/mod").unwrap_or(stem).replace("/", ".")
+        if name != "mod" && name != "rt" && !name.starts_with("rt."):
+            result.push("std.$name")
+    result.sort()
+    result
 
 fn lookup!(
     compiler: &Compiler,
@@ -153,66 +161,54 @@ fn lookup!(
                 "hd doc $module exited ${output.status}: ${(output.stdout + output.stderr).trim()}",
             ),
         )
+    if !output.stdout.starts_with("# Module `$module`\n"):
+        return .Err(.Host("$module: hd doc did not return the requested module page"))
     .Ok(output.stdout)
 
-fn index(rows: List[(string, List[Entry])]) -> string:
+## A page's module documentation, as `hd doc` printed it: the first
+## paragraph below the heading, unless the item list starts there.
+fn module_summary(page: string) -> string:
+    let mut lines: List[string] = []
+    # cost: reads at most the heading and the first paragraph.
+    lines_of := page.split("\n")
+    for at in 1..lines_of.len():
+        line := lines_of[at]
+        if line.trim().is_empty():
+            if !lines.is_empty():
+                break
+        else if lines.is_empty() && (line.starts_with("- ") || line.starts_with("<a id=")):
+            break
+        else:
+            lines.push(line.trim())
+    lines.join(" ").replace("|", "\\|")
+
+fn index(pages: List[(string, string)]) -> string:
     out := StringBuilder::new()
     out.push(
-        """# The Standard Library, One File Per Module
+        """# The Standard Library, One Page Per Module
 
-Each file lists one module's public items, one per line: full name,
-signature, and a one-line summary. Generated from the current-main SDK's
-`hd doc` output; don't edit by hand.
-
-Regenerate every module reference and this index from the repository root:
-
-```sh
-bash scripts/hd-tools.sh gen-std-api
-bash scripts/hd-tools.sh gen-std-api --check
-```
-
-The task runs on released stage0, but reads documentation with an existing
-current-main SDK: `target/tools/hd`, `target/release/hd`, or `target/debug/hd`.
-Use `--hd PATH` or `HD_DOC` to select another binary, and `HD_DOC_STD` to
-select its std tree. Relative overrides are based at the repository root.
-Its std sources must match `lib/std`; it never builds a compiler. The strict
-`gen-std-api --check` runs in Test / Build after the main SDK is packaged.
-Local `check-spec` skips this check with a notice if no matching SDK exists.
-The dependent Test / Checks job uses `check-spec --skip-std-api` to avoid
-repeating the strict check. Package a local native build with the existing `std-assets native BUILD_JSON DESTINATION`
-task when its adjacent `lib/std` tree is missing.
-
-Open the one module you need, or search them all:
+Each page is exactly what `hd doc std.MODULE` prints: every public item of
+the module, with its signature and its whole documentation. Generated from
+the std sources by `bash scripts/hd-tools.sh gen-std-api`; don't edit by
+hand. Search them all for a name or a job word:
 
 ```sh
-rg 'split' .agents/skills/hd-lang/reference/std/
-rg 'pub fn' .agents/skills/hd-lang/reference/std/time.txt
+grep -n 'fn trim' reference/std/*.md
+grep -il 'backoff' reference/std/*.md
 ```
 
-For what to use for a job, read [std.md](../../std.md) first. For one
-item's full text and examples, run `hd doc std.time.sleep` inside any package.
-The module set is the directory's `*.txt` references; add a module file to
-include another module in subsequent regenerations.
+A collection type's methods are on the page of the module that declares
+it: `UniqList` is in [collections.uniq_list.md](collections.uniq_list.md).
+For a body or an edge case, read the std source
+([explore](../explore.md), step 5).
 
-| Module | File | Items | First names |
-| --- | --- | ---: | --- |
+| Module | Summary |
+| --- | --- |
 """,
     )
-    for (module, items) in rows:
+    for (module, page) in pages:
         short := module.strip_prefix("std.").unwrap_or(module)
-        names := [for item in items => item.name.strip_prefix("$module.").unwrap_or(item.name)]
-        let mut seen: Map[string, bool] = {}
-        let mut top: List[string] = []
-        for name in names:
-            if !name.contains(".") && !seen.contains_key(name):
-                seen[name] = true
-                top.push(name)
-        shown := [for at in 0..(if top.len() < 8: top.len() else: 8) =>
-        "`${top[at]}`"]
-        tail := if top.len() > 8: ", ..." else: ""
-        out.push(
-            "| `$module` | [$short.txt]($short.txt) | ${items.len()} | ${shown.join(", ")}$tail |\n",
-        )
+        out.push("| [`$module`]($short.md) | ${module_summary(page)} |\n")
     out.build()
 
 ## Local checks can run with only stage0. Try existing SDKs, skipping absent,
@@ -233,7 +229,7 @@ pub fn available!(
                     expected = source_tree!(root.join("lib/std"))?
                     loaded = true
                 if expected == source_tree!(found.standard)?:
-                    return .Ok(.Some(generate_matching!(root, found)?))
+                    return .Ok(.Some(generate_matching!(found, &expected)?))
     .Ok(.None)
 
 ## Build all output before writing any file. Each lookup documents only an empty package.
@@ -241,46 +237,64 @@ pub fn generate!(
     root: Path,
     compiler: Compiler,
 ) -> Result[List[Artifact], ToolError] $ FsRead + FsWrite + Process + Clock:
-    matching_sources!(root, &compiler)?
-    generate_matching!(root, compiler)
+    tree := matching_sources!(root, &compiler)?
+    generate_matching!(compiler, &tree)
 
 fn generate_matching!(
-    root: Path,
     compiler: Compiler,
+    tree: &Map[string, string],
 ) -> Result[List[Artifact], ToolError] $ FsRead + FsWrite + Process + Clock:
-    names := modules!(root)?
     using! directory = temp_dir!("hd-std-api-").map_err(fn(error): ToolError.Host("$error"))?
     create_dir_all!(directory.path.join("src")).map_err(fn(error): ToolError.Host("$error"))?
     write_text!(directory.path.join("hd.toml"), "[package]\nname = \"std-api-docs\"\n")
         .map_err(fn(error): ToolError.Host("$error"))?
     write_text!(directory.path.join("src/lib.hd"), "").map_err(fn(error): ToolError.Host("$error"))?
     let mut output: List[Artifact] = []
-    let mut rows: List[(string, List[Entry])] = []
-    # hd doc takes one NAME. Only regeneration/checking this reference corpus
-    # starts these children; no source file is compiled and none is executed.
-    for module in names:
-        text := lookup!(&compiler, directory.path, module)?
-        let mut items = entries(module, text)?
-        # A re-export's row is the declaring item's, under the public name.
-        for name in reexports(text):
-            public := "$module.$name"
-            items.push(item(public, lookup!(&compiler, directory.path, public)?)?)
+    let mut pages: List[(string, string)] = []
+    # cost: one `hd doc` child per module (hd doc takes one NAME); each
+    # documents an empty package, and no source file is compiled or run.
+    for module in modules(tree):
+        page := lookup!(&compiler, directory.path, module)?
         short := module.strip_prefix("std.").unwrap_or(module)
-        output.push(Artifact { file: "$REFS/$short.txt", text: reference(module, items) })
-        rows.push((module, items))
-    output.push(Artifact { file: "$REFS/README.md", text: index(rows) })
+        output.push(Artifact { file: "$REFS/$short.md", text: page })
+        pages.push((module, page))
+    output.push(Artifact { file: "$REFS/README.md", text: index(pages) })
     .Ok(output)
 
+## The reference files no generated page or index produces: a removed
+## module's page, or a file of an older format.
+fn extra!(root: Path, output: &List[Artifact]) -> List[string] $ FsRead:
+    let mut made: Map[string, bool] = {}
+    for artifact in output:
+        made[artifact.file] = true
+    entries := list_dir!(root.join(REFS)).unwrap_or([])
+    let mut result: List[string] = []
+    for entry in entries:
+        file := "$REFS/${entry.path.file_name().unwrap_or("")}"
+        if !made.contains_key(file):
+            result.push(file)
+    result.sort()
+    result
+
+## The files a write would change: each differing or missing output, then
+## each extra file in the reference directory.
 pub fn stale!(root: Path, output: List[Artifact]) -> List[string] $ FsRead:
-    [for artifact in output if read_text!(root.join(artifact.file)).ok() != .Some(
+    let mut result = [for artifact in output if read_text!(root.join(artifact.file)).ok() != .Some(
         artifact.text,
     ) => artifact.file]
+    result.extend(extra!(root, &output))
+    result
 
-pub fn write!(root: Path, output: List[Artifact]) -> Result[void, ToolError] $ FsWrite:
+pub fn write!(root: Path, output: List[Artifact]) -> Result[void, ToolError] $ FsRead + FsWrite:
+    for file in extra!(root, &output):
+        remove!(root.join(file)).map_err(fn(error): ToolError.Host("$error"))?
     for artifact in output:
         write_text!(root.join(artifact.file), artifact.text)
             .map_err(fn(error): ToolError.Host("$error"))?
     .Ok(())
+
+# A module page as `hd doc` prints one, for the tests.
+PAGE := "# Module `std.sample`\n\nSamples: one answer.\n\n- [`answer`](#answer): Returns the answer.\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer. Details.\n"
 
 tests:
     use std.host.ScriptedEnv
@@ -288,28 +302,38 @@ tests:
     use std.process.ScriptedProcess
     use std.time.{ManualClock, Timestamp}
 
-    it("std api: generation uses the selected SDK and checks missing, current and stale outputs"):
+    it("std api: pages are hd doc's text, and check finds missing, edited and extra files"):
         fs := MemoryFs::new()
         process := ScriptedProcess::new()
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-        page := "# Module `std.sample`\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer. Details.\n"
-        process.reply("/compiler", .Ok(ProcessOutput { stdout: page }))
+        process.reply("/compiler", .Ok(ProcessOutput { stdout: PAGE }))
         $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
             root := Path("/repo")
             for directory in ["/repo/lib/std", "/repo/$REFS", "/sdk"]:
                 assert(create_dir_all!(Path(directory)).is_ok())
             for path in ["/repo/lib/std/sample.hd", "/sdk/sample.hd"]:
                 assert(write_text!(Path(path), "## current source\n").is_ok())
-            assert(write_text!(root.join("$REFS/sample.txt"), "old").is_ok())
+            assert(write_text!(root.join("$REFS/sample.txt"), "old rows").is_ok())
             compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
             output := generate!(root, compiler).expect("generate")
-            assert_equal(output.len(), 2)
-            assert_equal(stale!(root, output).len(), 2)
-            assert_equal(read_text!(root.join("$REFS/sample.txt")).expect("not written"), "old")
+            assert_equal([for a in output => a.file], ["$REFS/sample.md", "$REFS/README.md"])
+            assert_equal(output[0].text, PAGE)
+            assert(
+                output[1].text.contains("| [`std.sample`](sample.md) | Samples: one answer. |\n"),
+            )
+            assert_equal(
+                stale!(root, output),
+                ["$REFS/sample.md", "$REFS/README.md", "$REFS/sample.txt"],
+            )
+            assert_equal(
+                read_text!(root.join("$REFS/sample.txt")).expect("not removed"),
+                "old rows",
+            )
             assert(write!(root, output).is_ok())
             assert(stale!(root, output).is_empty())
-            assert(write_text!(root.join("$REFS/sample.txt"), "edited").is_ok())
-            assert_equal(stale!(root, output), ["$REFS/sample.txt"])
+            assert(stat!(root.join("$REFS/sample.txt")).expect("stat").is_none())
+            assert(write_text!(root.join("$REFS/sample.md"), "edited").is_ok())
+            assert_equal(stale!(root, output), ["$REFS/sample.md"])
             command := process.received()[0]
             assert_equal(command.args, ["doc", "std.sample"])
             assert_equal(command.env, [("HD_STD", "/sdk"), ("NO_COLOR", "1")])
@@ -318,47 +342,50 @@ tests:
             assert(generate!(root, compiler).is_err())
             assert_equal(process.received().len(), 1)
 
-    it("std api: a re-exported item's row is the declaring item's, under its public name"):
-        fs := MemoryFs::new()
-        process := ScriptedProcess::new()
-        clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
-        page := "# Module `std.sample`\n\n- [`answer`](#answer): Returns the answer.\n- [`Thing`](spec/std/sample.md): re-export of `std.inner.Thing`\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer.\n"
-        thing := "```hd\npub struct Thing\n```\n\nA thing.\n\nReference: [std.sample.Thing](spec/std/sample.md)\n"
-        process.reply("/compiler", .Ok(ProcessOutput { stdout: page }))
-        process.reply("/compiler", .Ok(ProcessOutput { stdout: thing }))
-        $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
-            root := Path("/repo")
-            for directory in ["/repo/lib/std", "/repo/$REFS", "/sdk"]:
-                assert(create_dir_all!(Path(directory)).is_ok())
-            for path in ["/repo/lib/std/sample.hd", "/sdk/sample.hd", "/repo/$REFS/sample.txt"]:
-                assert(write_text!(Path(path), "same").is_ok())
-            compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
-            output := generate!(root, compiler).expect("generate")
-            assert(
-                output[0].text.ends_with(
-                    "std.sample.answer  pub fn answer() -> i32  -- Returns the answer.\nstd.sample.Thing  pub struct Thing  -- A thing.\n",
-                ),
-            )
-            assert_equal(process.received()[1].args, ["doc", "std.sample.Thing"])
+    it("std api: the module set follows the std files, without the root and std.rt"):
+        let tree: Map[string, string] = {
+            "text.hd": "",
+            "mod.hd": "",
+            "collections/mod.hd": "",
+            "collections/uniq_list.hd": "",
+            "rt/mod.hd": "",
+            "rt/entry/mod.hd": "",
+            "rt/memory.hd": "",
+            "url_internal.hd": "",
+        }
+        assert_equal(
+            modules(&tree),
+            ["std.collections", "std.collections.uniq_list", "std.text", "std.url_internal"],
+        )
 
-    it("std api: failed hd doc leaves all reference files untouched and cleans its package"):
+    it("std api: a module's summary is its documentation's first paragraph, or empty"):
+        assert_equal(module_summary(PAGE), "Samples: one answer.")
+        assert_equal(module_summary("# Module `std.x`\n\nOne\nline.\n\nMore.\n"), "One line.")
+        assert_equal(module_summary("# Module `std.x`\n\n- [`a`](#a): A.\n"), "")
+        assert_equal(module_summary("# Module `std.x`\n\n<a id=\"a\"></a>\n"), "")
+        assert_equal(module_summary("# Module `std.x`\n\nPipes a | b.\n"), "Pipes a \\| b.")
+
+    it("std api: failed or foreign hd doc output leaves all reference files untouched"):
         fs := MemoryFs::new()
         process := ScriptedProcess::new()
         clock := ManualClock::new(Timestamp::from_unix_milliseconds(0))
         process.reply("/compiler", .Ok(ProcessOutput { status: 7, stderr: "doc failure" }))
+        process.reply("/compiler", .Ok(ProcessOutput { stdout: "# Module `std.other`\n" }))
         $.with(FsRead=fs, FsWrite=fs, Process=process, Clock=clock):
             root := Path("/repo")
             for directory in ["/repo/lib/std", "/repo/$REFS", "/sdk"]:
                 assert(create_dir_all!(Path(directory)).is_ok())
             for path in ["/repo/lib/std/sample.hd", "/sdk/sample.hd"]:
                 assert(write_text!(Path(path), "same").is_ok())
-            assert(write_text!(root.join("$REFS/sample.txt"), "kept").is_ok())
+            assert(write_text!(root.join("$REFS/sample.md"), "kept").is_ok())
             compiler := Compiler { executable: Path("/compiler"), standard: Path("/sdk") }
             error := generate!(root, compiler).err().expect("doc failure")
             assert_equal(error.to_string(), "hd doc std.sample exited 7: doc failure")
-            assert_equal(read_text!(root.join("$REFS/sample.txt")).expect("kept"), "kept")
             command := process.received()[0]
             assert(stat!(command.current_dir.expect("temporary package")).expect("stat").is_none())
+            foreign := generate!(root, compiler).err().expect("foreign page")
+            assert(foreign.to_string().contains("did not return the requested module page"))
+            assert_equal(read_text!(root.join("$REFS/sample.md")).expect("kept"), "kept")
 
     it("std api: compiler selection resolves overrides and reports a missing SDK manifest"):
         fs := MemoryFs::new()
@@ -400,19 +427,18 @@ tests:
             assert(write_text!(root.join("lib/std/sample.hd"), "current").is_ok())
             assert(available!(root).expect("old SDK").is_none())
             assert(process.received().is_empty())
-            assert(write_text!(root.join("$REFS/sample.txt"), "stale").is_ok())
+            assert(write_text!(root.join("$REFS/sample.md"), "stale").is_ok())
             for (path, text) in [
                 ("target/debug/hd", "compiler"),
                 ("target/debug/lib/std/hd-std.manifest", "manifest"),
                 ("target/debug/lib/std/sample.hd", "current"),
             ]:
                 assert(write_text!(root.join(path), text).is_ok())
-            page := "# Module `std.sample`\n\n<a id=\"answer\"></a>\n## `answer`\n\n```hd\npub fn answer() -> i32\n```\n\nReturns the answer.\n"
-            process.reply("/repo/target/debug/hd", .Ok(ProcessOutput { stdout: page }))
+            process.reply("/repo/target/debug/hd", .Ok(ProcessOutput { stdout: PAGE }))
             output := available!(root).expect("local check").expect("matching SDK")
             assert_equal(output.len(), 2)
             assert_equal(stale!(root, output).len(), 2)
-            assert_equal(read_text!(root.join("$REFS/sample.txt")).expect("no write"), "stale")
+            assert_equal(read_text!(root.join("$REFS/sample.md")).expect("no write"), "stale")
             assert_equal(process.received().len(), 1)
             assert_equal(process.received()[0].program, "/repo/target/debug/hd")
             # An explicit SDK override is honored, including when it is stale.
@@ -435,7 +461,7 @@ tests:
                 ("target/tools/lib/std/hd-std.manifest", "manifest"),
                 ("target/tools/lib/std/sample.hd", "same"),
                 ("lib/std/sample.hd", "same"),
-                ("$REFS/sample.txt", "kept"),
+                ("$REFS/sample.md", "kept"),
             ]:
                 assert(write_text!(root.join(path), text).is_ok())
             process.reply(
@@ -444,5 +470,5 @@ tests:
             )
             error := available!(root).err().expect("error must propagate")
             assert_equal(error.to_string(), "hd doc std.sample exited 7: doc failure")
-            assert_equal(read_text!(root.join("$REFS/sample.txt")).expect("no write"), "kept")
+            assert_equal(read_text!(root.join("$REFS/sample.md")).expect("no write"), "kept")
             assert_equal(process.received().len(), 1)
