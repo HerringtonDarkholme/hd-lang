@@ -11,8 +11,9 @@ description = "Host import and ABI descriptions (hd compiler internals, no stabl
 [dev-dependencies]
 # Reads std's declarations for the ABI model (`tests/abi_model.rs`).
 hd_syntax = { path = "../hd_syntax" }
-# The pinned Node (`hd_testkit::node`) for the JavaScript adapter test.
-hd_testkit = { path = "../hd_testkit" }
+# The pinned Node for the JavaScript adapter test, without the compiler
+# that hd_testkit brings (#2575).
+hd_node = { path = "../hd_node" }
 
 [lints]
 workspace = true

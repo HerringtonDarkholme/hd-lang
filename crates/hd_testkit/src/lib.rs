@@ -21,7 +21,7 @@ use hd_sched::SerialOrder;
 
 pub mod cdylib;
 pub mod known_failures;
-pub mod node;
+pub use hd_node as node;
 pub mod stages;
 
 /// A [`MemoryStore`] that counts its lookups and the bytes they returned
