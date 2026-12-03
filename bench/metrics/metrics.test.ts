@@ -563,9 +563,9 @@ describe("pillar 2 helpers", () => {
   });
 
   it("takes node_modules as the toolchain of a Node hd", () => {
-    // Any script of this repository stands in for an hd written for Node.
+    // The Node host runner stays in the kept-JS area as tooling migrates.
     const root = join(import.meta.dirname, "..", "..");
-    const toolchain = toolchainOf(["node", join(root, "scripts", "test-web-compiler.ts")]);
+    const toolchain = toolchainOf(["node", join(root, "host", "run.ts")]);
     assert.equal(toolchain.kind, "node_modules");
   });
 
