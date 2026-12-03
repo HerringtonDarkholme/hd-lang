@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use hd_testkit::Scratch;
+use hd_testkit::{Ran, Scratch};
 
 fn scratch(name: &str) -> Scratch {
     let dir = Scratch::new(env!("CARGO_TARGET_TMPDIR"), name);
@@ -19,25 +19,12 @@ fn scratch(name: &str) -> Scratch {
     dir
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
-
 fn hd(dir: &Path, args: &[&str]) -> Ran {
-    let output = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(dir.join("cache")))
-        .env_remove("HD_JOBS")
-        .current_dir(dir)
+    crate::hd_cmd(dir, &dir.join("cache"))
         .args(args)
         .output()
-        .expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+        .expect("run hd")
+        .into()
 }
 
 /// `hd test` shows a failing case's `dbg` lines with its failure and drops

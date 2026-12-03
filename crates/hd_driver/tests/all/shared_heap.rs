@@ -3,8 +3,7 @@
 //! program keeps its own unshared heap and active data
 //! (`module.rt.thread.heap`).
 
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 
 const THREADS: &str = include_str!("programs/shared_heap/threads.hd");
 
@@ -13,14 +12,7 @@ fn wasm(source: &str, level: OptLevel) -> Vec<u8> {
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "std",

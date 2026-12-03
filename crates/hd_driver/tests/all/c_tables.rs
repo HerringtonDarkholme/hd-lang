@@ -3,10 +3,9 @@
 //! every method in source order, called or not, with its C rows, and the
 //! hash a library's table must carry. Its imports take C arguments.
 
-use hd_driver::{Executor, Goal, Host, NoClock, Packages};
+use hd_driver::{Goal, Packages};
 use hd_host_abi::c::{Method, Num, Param, Ret, Table};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use wasmparser::ValType::{F32, I32};
 
 const SOURCE: &str = "\
@@ -40,14 +39,7 @@ fn check(level: hd_driver::OptLevel, build_profile: hd_driver::BuildProfile) {
     sources.insert("main.hd", SOURCE);
     let store = crate::warm_store();
     let out = hd_driver::build_packages(
-        &Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        },
+        &hd_testkit::serial_host(&sources, &store),
         "app",
         &Packages {
             host_packages: vec![hd_driver::HostPackage {

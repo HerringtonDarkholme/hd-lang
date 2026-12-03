@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use hd_run::{Grants, HostSetup, Limits, Outcome};
 use hd_run_wasmtime::{EngineConfig, HostIo};
-use support::{MEM, Program, Scratch};
+use support::{MEM, Program, scratch};
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 const CHILD_PROGRAM: &str = "HD_M20_CONSOLE_CHILD_PROGRAM";
@@ -221,8 +221,8 @@ fn console_input_flushes_each_prompt_before_waiting_for_input() {
     if let Some(file) = std::env::var_os(CHILD_PROGRAM) {
         native_child(&PathBuf::from(file), 7);
     }
-    let scratch = Scratch::new();
-    let file = scratch.at("console-input.wasm");
+    let scratch = scratch();
+    let file = scratch.join("console-input.wasm");
     fs::write(&file, program()).unwrap();
     let mut node = hd_testkit::node::command();
     node.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../host/run.ts"))
@@ -239,20 +239,13 @@ const SIBLING_TEST: &str =
 const SIBLING_PROGRAM: &str = "HD_813_CONSOLE_SIBLING_PROGRAM";
 
 fn compile_fixture(source: &str) -> Vec<u8> {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
+
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "console-pending",
@@ -333,16 +326,16 @@ fn console_input_keeps_siblings_running_in_both_node_profiles() {
         native_child(&PathBuf::from(file), 0);
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for (name, all) in [("line", false), ("all", true)] {
         let source = fs::read_to_string(
             root.join(format!("spec/conformance/cli/console-pending/{name}.hd")),
         )
         .unwrap();
-        let file = scratch.at(&format!("{name}.wasm"));
+        let file = scratch.join(format!("{name}.wasm"));
         fs::write(&file, compile_fixture(&source)).unwrap();
         for supervised in [false, true] {
-            let config = scratch.at(if supervised {
+            let config = scratch.join(if supervised {
                 "supervised.json"
             } else {
                 "direct.json"

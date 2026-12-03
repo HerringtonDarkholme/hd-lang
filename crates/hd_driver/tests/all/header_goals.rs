@@ -4,7 +4,7 @@
 //! fails, and answers that depend on the unit's closure (§3.2).
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -17,12 +17,8 @@ fn analyze(files: &[(&str, &str)], executor: Executor, file: &str) -> Vec<String
     crate::add_facades(&mut src);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&src, &store)
     };
     build(&host, "app", &Goal::Analyze)
         .render()
@@ -90,14 +86,7 @@ fn analyze_in(
         src.insert(path, text);
     }
     crate::add_facades(&mut src);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let out = build(&host, "app", &Goal::Analyze);
     let lines = out
         .render()

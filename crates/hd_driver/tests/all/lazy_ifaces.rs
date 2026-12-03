@@ -6,9 +6,8 @@
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -22,14 +21,7 @@ fn build(store: &dyn CacheStore, main: &str, goal: &Goal) -> Output {
     // A stable identity exercises retained last-run rows, not only entries.
     let mut src = MemorySources::named("lazy-ifaces");
     src.insert("main.hd", main);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let out = build_packages(&host, "app", &Packages::default(), goal);
     assert!(out.diags.is_empty(), "{}", out.render());
     out

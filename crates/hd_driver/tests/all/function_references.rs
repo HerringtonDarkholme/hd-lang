@@ -10,21 +10,13 @@ use std::path::Path;
 use hd_testkit::Scratch;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Goal, Output, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn build_program(store: &MemoryStore, main: &str) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let out = build(
         &host,
         "app",

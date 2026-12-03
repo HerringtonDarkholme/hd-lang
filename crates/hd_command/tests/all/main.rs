@@ -37,6 +37,36 @@ fn own_objects(cache: &std::path::Path) {
     std::fs::create_dir_all(cache.join("obj")).expect("test cache");
 }
 
+/// `hd` in `root` over the cache `cache`, whose object store all these tests
+/// share, with none of the caller's `HD_JOBS`, `HD_ENGINE` or `HD_WAT`.
+fn hd_cmd(root: &std::path::Path, cache: &std::path::Path) -> std::process::Command {
+    let mut command = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
+    command
+        .env("HD_CACHE", shared_objects(cache))
+        .env_remove("HD_JOBS")
+        .env_remove("HD_ENGINE")
+        .env_remove("HD_WAT")
+        .current_dir(root);
+    command
+}
+
+/// `hd ARGS` in `root` over the cache `cache`.
+fn hd_cached(
+    root: &std::path::Path,
+    cache: &std::path::Path,
+    args: &[&str],
+) -> std::process::Output {
+    hd_cmd(root, cache).args(args).output().expect("run hd")
+}
+
+/// `hd ARGS` in `root`, over the cache beside it (`root.cache`).
+fn hd(root: &std::path::Path, args: &[&str]) -> std::process::Output {
+    hd_cmd(root, &root.with_extension("cache"))
+        .args(args)
+        .output()
+        .expect("run hd")
+}
+
 mod affected;
 mod build_wat;
 #[cfg(feature = "wasmtime")]

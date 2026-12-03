@@ -3,9 +3,10 @@
 //! standard output, and writes no file.
 
 use std::path::Path;
-use std::process::Output;
 
 use hd_testkit::Scratch;
+
+use crate::hd_cached;
 
 fn write(root: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
@@ -13,16 +14,6 @@ fn write(root: &Path, files: &[(&str, &str)]) {
         std::fs::create_dir_all(at.parent().expect("parent")).expect("mkdir");
         std::fs::write(at, text).expect("write");
     }
-}
-
-fn hd(root: &Path, cache: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(cache))
-        .env_remove("HD_JOBS")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 fn text(b: &[u8]) -> String {
@@ -59,7 +50,7 @@ fn a_dependency_name_finds_only_its_pub_items() {
             ),
         ],
     );
-    let out = hd(&root, &cache, &["doc", "--out", "site", "dep.money.cents"]);
+    let out = hd_cached(&root, &cache, &["doc", "--out", "site", "dep.money.cents"]);
     assert_eq!(
         text(&out.stdout),
         include_str!("programs/doc_name/a_dependency_name_finds_only_its_pub_items_4.hd"),
@@ -69,13 +60,13 @@ fn a_dependency_name_finds_only_its_pub_items() {
     assert_eq!(out.status.code(), Some(0));
     assert!(!root.join("site").exists());
     // A hyphenated key is named as source writes it, with an underscore.
-    let out = hd(&root, &cache, &["doc", "dep.cash_box.coins"]);
+    let out = hd_cached(&root, &cache, &["doc", "dep.cash_box.coins"]);
     assert!(
         text(&out.stdout).starts_with("## `coins`\n"),
         "{}",
         text(&out.stderr)
     );
-    let out = hd(&root, &cache, &["doc", "dep.money.pkg"]);
+    let out = hd_cached(&root, &cache, &["doc", "dep.money.pkg"]);
     assert!(
         text(&out.stdout).starts_with("# Module `pkg`\n"),
         "{}",
@@ -89,18 +80,18 @@ fn a_dependency_name_finds_only_its_pub_items() {
         &["doc", "dep.nope.cents"][..],
         &["doc", "dep.money"][..],
     ] {
-        let out = hd(&root, &cache, args);
+        let out = hd_cached(&root, &cache, args);
         assert_eq!(out.status.code(), Some(101), "{args:?}");
         assert_eq!(text(&out.stdout), "", "{args:?}");
         assert!(text(&out.stderr).contains("no documented item"), "{args:?}");
     }
-    let out = hd(&root, &cache, &["doc", "dep.money.helper"]);
+    let out = hd_cached(&root, &cache, &["doc", "dep.money.helper"]);
     assert!(
         text(&out.stderr).contains("candidates: dep.money.pkg, dep.money.cents"),
         "{}",
         text(&out.stderr)
     );
-    let out = hd(&root, &cache, &["doc", "dep.nope.cents"]);
+    let out = hd_cached(&root, &cache, &["doc", "dep.nope.cents"]);
     assert!(
         text(&out.stderr).contains("dep.cash_box"),
         "{}",
@@ -122,23 +113,23 @@ fn a_std_name_prints_the_lib_std_declaration() {
             ("src/lib.hd", "pub fn one() -> i32: 1\n"),
         ],
     );
-    let out = hd(&root, &cache, &["doc", "std.text.split"]);
+    let out = hd_cached(&root, &cache, &["doc", "std.text.split"]);
     assert_eq!(
         text(&out.stdout),
         include_str!("programs/doc_name/a_std_name_prints_the_lib_std_declaration.hd"),
         "{}",
         text(&out.stderr)
     );
-    let out = hd(&root, &cache, &["doc", "std.text.pad_start"]);
+    let out = hd_cached(&root, &cache, &["doc", "std.text.pad_start"]);
     assert!(text(&out.stdout).contains("Pads the string on the left"));
-    let out = hd(&root, &cache, &["doc", "std.text"]);
+    let out = hd_cached(&root, &cache, &["doc", "std.text"]);
     let page = text(&out.stdout);
     assert!(page.starts_with("# Module `std.text`\n"), "{page}");
     assert!(
         page.contains("- [`process_escapes`](#process_escapes): "),
         "{page}"
     );
-    let out = hd(&root, &cache, &["doc", "std.text.nope"]);
+    let out = hd_cached(&root, &cache, &["doc", "std.text.nope"]);
     assert_eq!(out.status.code(), Some(101));
     assert_eq!(text(&out.stdout), "");
     assert!(text(&out.stderr).contains("no documented item"));

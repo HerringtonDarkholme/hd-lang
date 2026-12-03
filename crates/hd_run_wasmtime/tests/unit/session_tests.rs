@@ -816,14 +816,7 @@ fn a_program_run_records_no_journal() {
     let mut src = hd_project::MemorySources::default();
     src.insert("main.hd", main);
     let store = hd_cache::MemoryStore::default();
-    let host = hd_driver::Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &hd_driver::NoClock,
-        executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let goal = hd_driver::Goal::Program {
         entry: "main".into(),
     };
@@ -1853,14 +1846,7 @@ fn build_linked_input(
     failed: &[u32],
     number: u32,
 ) -> hd_driver::Output {
-    let host = hd_driver::Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: files,
-        store,
-        clock: &hd_driver::NoClock,
-        executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(files, store);
     hd_driver::build_packages(
         &host,
         "app",

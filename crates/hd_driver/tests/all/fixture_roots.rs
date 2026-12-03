@@ -1,9 +1,8 @@
 //! Development fixture emission has no executable entry. Real Wasm bodies,
 //! including uncalled declarations and closures, survive link pruning.
 
-use hd_driver::{Executor, Goal, Host, NoClock, OptLevel, Output, Packages, build_packages};
+use hd_driver::{Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -22,14 +21,7 @@ fn built_packages(text: &str, packages: &Packages<'_>, goal: &Goal) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", text);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &src,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     build_packages(&host, "app", packages, goal)
 }
 

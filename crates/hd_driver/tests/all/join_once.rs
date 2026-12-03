@@ -5,9 +5,8 @@
 //! cost fuel in proportion to their size, where starting a site over
 //! would check its inner sites again at every level.
 
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `if c: +1 else: [+1, ...][1]` nested `depth` times around `x`: every
 /// `if` and every list literal is a site that widens to `i32?`.
@@ -24,14 +23,7 @@ fn codes(main: &str, fuel: u64) -> Vec<hd_diag::Code> {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         body_fuel: Some(fuel),
         ..Packages::default()

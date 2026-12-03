@@ -7,13 +7,7 @@
 use std::path::Path;
 use std::time::SystemTime;
 
-use hd_testkit::Scratch;
-
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
+use hd_testkit::{Ran, Scratch};
 
 /// A package `shop` whose `src/lib.hd` holds `lib`.
 fn package(name: &str, lib: &str) -> Scratch {
@@ -25,17 +19,11 @@ fn package(name: &str, lib: &str) -> Scratch {
 }
 
 fn hd(cwd: &Path, dir: &Scratch, args: &[&str]) -> Ran {
-    let output = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env("HD_CACHE", crate::shared_objects(dir.cache()))
-        .current_dir(cwd)
+    crate::hd_cmd(cwd, &dir.cache())
         .args(args)
         .output()
-        .expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+        .expect("run hd")
+        .into()
 }
 
 fn lib(dir: &Scratch) -> String {

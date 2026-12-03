@@ -2,7 +2,7 @@
 //! ```sh
 //! cargo run -p hd_driver --example count_ops -- target/count-ops/modules bench/study/closures.hd
 //! ```
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use hd_project::MemorySources;
 
 fn main() {
@@ -16,14 +16,7 @@ fn main() {
             "main.hd",
             &std::fs::read_to_string(&program).expect("benchmark source"),
         );
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let out = hd_driver::build_packages(
             &host,
             "counts",

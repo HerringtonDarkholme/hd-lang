@@ -11,14 +11,7 @@ fn pending_counts_stop_at_observation_boundaries() {
         include_str!("../std_rt/count_pair_detector.hd"),
     );
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "std",
@@ -41,14 +34,7 @@ fn emitted_pairs_have_source_lines_and_observation_barriers() {
         include_str!("../std_rt/count_pair_emission.hd"),
     );
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "std",

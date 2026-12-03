@@ -144,9 +144,8 @@ fn measured_reader_work_kind(
     with_methods: bool,
     with_arguments: bool,
 ) -> (hd_driver::work::ContextWork, u64) {
-    use hd_driver::{Executor, Goal, Host, NoClock, build};
+    use hd_driver::{Goal, build};
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
 
     let mut sources = MemorySources::default();
     sources.insert(
@@ -182,14 +181,7 @@ fn measured_reader_work_kind(
         sources.insert(&format!("src/m{n}.hd"), &text);
     }
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let ((out, work), methods) = hd_check::work::count_method_context_steps(|| {
         count_context_work(|| build(&host, "app", &Goal::Analyze))
     });
@@ -290,9 +282,9 @@ fn context_work_with_argument_owned_impls_shares_candidate_directories() {
 }
 
 fn measured_named_directory_work(count: u32) -> u64 {
-    use hd_driver::{Executor, Goal, Host, NoClock, build};
+    use hd_driver::{Goal, build};
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
+
     let mut sources = MemorySources::default();
     sources.insert(
         "src/main.hd",
@@ -329,14 +321,7 @@ fn measured_named_directory_work(count: u32) -> u64 {
         );
     }
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let ((out, lookup_work), map_work) = hd_check::work::count_method_context_steps(|| {
         hd_check::work::count_trait_lookup_work(|| build(&host, "app", &Goal::Analyze))
     });

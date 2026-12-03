@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 
 use hd_base::BuildProfile;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
 
 /// A test's store: empty, over a process-wide store where one build per goal has
@@ -17,14 +17,7 @@ pub fn warm_std_store() -> hd_cache::OverlayStore<'static> {
         let store = MemoryStore::default();
         let mut sources = hd_project::MemorySources::default();
         sources.insert("main.hd", "pub fn main() -> void: pass\n");
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         for goal in [
             Goal::Analyze,
             Goal::CheckTests,
@@ -93,14 +86,7 @@ pub fn build_at(
 ) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, store);
     let packages = Packages {
         build_profile: profile,
         level,

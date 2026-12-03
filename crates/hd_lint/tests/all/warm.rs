@@ -3,23 +3,15 @@
 //! 1,000 modules as at 100.
 
 use hd_diag::Code;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages_with_analysis};
+use hd_driver::{Goal, Output, Packages, build_packages_with_analysis};
 use hd_lint::ANALYZER;
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use hd_testkit::CountingStore;
 
 /// A lint run over `sources` through `store`: its lookups, bytes and output.
 fn lint(sources: &MemorySources, store: &CountingStore) -> (usize, usize, Output) {
     store.reset();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(sources, store);
     let out = build_packages_with_analysis(
         &host,
         "app",

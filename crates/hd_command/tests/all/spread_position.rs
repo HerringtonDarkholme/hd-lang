@@ -2,9 +2,7 @@
 //! at most one positional spread and it ends the positional arguments,
 //! except where `expr.call.spread.vararg-duplicate` applies.
 
-use std::path::Path;
-use std::process::Output;
-
+use crate::hd;
 use hd_testkit::Scratch;
 
 fn check(name: &str, lib: &str) -> (Option<i32>, String) {
@@ -17,19 +15,6 @@ fn check(name: &str, lib: &str) -> (Option<i32>, String) {
         out.status.code(),
         String::from_utf8_lossy(&out.stderr).into_owned(),
     )
-}
-
-fn hd(root: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 const DECLS: &str = include_str!("programs/spread_position/decls.hd");

@@ -1,8 +1,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use hd_driver::{Executor, Host, NoClock, Output, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{Host, Output, Packages, build_packages};
 
 /// What names a build: the program's sources and its [`super::Build`].
 type Key = (
@@ -59,12 +58,8 @@ fn fresh(p: &super::Program, at: super::Build) -> Output {
         ("app", &["app/*"])
     };
     let host = Host {
-        std: crate::std_library(),
-        sources: &sources,
-        store: super::shared_store(),
         render_tir,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..crate::serial_host(&sources, super::shared_store())
     };
     let host_packages = super::host_packages(p, package);
     let run = |session: Option<&hd_driver::Session>, goal: &hd_driver::Goal| {

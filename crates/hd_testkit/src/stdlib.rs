@@ -30,6 +30,16 @@ pub fn std_library() -> &'static hd_driver::StandardLibrary {
     })
 }
 
+/// [`hd_driver::Host::serial`] over [`std_library`]: the host most tests
+/// build, varying a field with `Host { executor, ..serial_host(s, st) }`.
+#[must_use]
+pub fn serial_host<'a>(
+    sources: &'a dyn hd_project::SourceSet,
+    store: &'a dyn hd_cache::CacheStore,
+) -> hd_driver::Host<'a> {
+    hd_driver::Host::serial(std_library(), sources, store)
+}
+
 #[must_use]
 pub fn std_sources() -> MemorySources {
     let std = std_library();
@@ -49,14 +59,7 @@ pub fn engine_wasm() -> &'static [u8] {
     ENGINE.get_or_init(|| {
         let store = hd_cache::MemoryStore::default();
         let none = MemorySources::default();
-        let host = hd_driver::Host {
-            std: std_library(),
-            render_tir: &[],
-            sources: &none,
-            store: &store,
-            clock: &hd_driver::NoClock,
-            executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = crate::serial_host(&none, &store);
         hd_driver::engine_wasm(&host).expect("the property engine builds")
     })
 }

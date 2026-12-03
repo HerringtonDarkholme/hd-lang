@@ -3,8 +3,7 @@
 //! intrinsic's shape (`trait.impl.intrinsic.shape`) is the stage case
 //! `tests/cases/diagnostics/a-frame-intrinsic-without-its-task-list-is-an-invalid-intrinsic`.
 
-use hd_driver::{Executor, Goal, Host, NoClock};
-use hd_sched::SerialOrder;
+use hd_driver::Goal;
 
 #[test]
 fn homogeneous_all_frame_keeps_typed_and_counted_results() {
@@ -18,14 +17,7 @@ fn homogeneous_all_frame_keeps_typed_and_counted_results() {
         include_str!("programs/unlowered_intrinsic/main.hd"),
     );
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for checked in [false, true] {
         let out = hd_driver::build_packages(
             &host,

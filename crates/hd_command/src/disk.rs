@@ -1555,25 +1555,12 @@ mod host_declaration_tests {
 
     #[test]
     fn same_named_packages_keep_separate_host_declarations_without_overriding_grants() {
-        struct Scratch(PathBuf);
-        impl Drop for Scratch {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let root = Scratch(std::env::temp_dir().join(format!(
-            "hd-host-metadata-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        )));
-        std::fs::create_dir(&root.0).unwrap();
+        let root =
+            hd_testkit::Scratch::new(&std::env::temp_dir().to_string_lossy(), "hd-host-metadata");
         for name in ["app", "left", "right"] {
-            std::fs::create_dir_all(root.0.join(name).join("src")).unwrap();
+            std::fs::create_dir_all(root.join(name).join("src")).unwrap();
         }
-        let app = root.0.join("app");
+        let app = root.join("app");
         std::fs::write(
             app.join("hd.toml"),
             "[package]\nname = \"app\"\n[dependencies]\nleft = { path = \"../left\" }\nright = { path = \"../right\" }\n[capabilities]\nProcess = false\n",
@@ -1584,10 +1571,10 @@ mod host_declaration_tests {
         )
         .unwrap();
         for name in ["left", "right"] {
-            std::fs::write(root.0.join(name).join("hd.toml"),
+            std::fs::write(root.join(name).join("hd.toml"),
                 "[package]\nname = \"same-sdk\"\n[host]\nServer = \"provider.mjs\"\n[capabilities]\nProcess = true\n").unwrap();
             std::fs::write(
-                root.0.join(name).join("src/lib.hd"),
+                root.join(name).join("src/lib.hd"),
                 include_str!("tests/programs/disk/same_named_packages_keep_separate_host_declarations_without_overriding_grants_2.hd"),
             )
             .unwrap();
@@ -1608,7 +1595,7 @@ mod host_declaration_tests {
             assert_eq!(hosts[i].package, u16::try_from(i).unwrap());
             assert_eq!(
                 hosts[i].identity,
-                hd_run::canonicalize(root.0.join(name))
+                hd_run::canonicalize(root.join(name))
                     .unwrap()
                     .display()
                     .to_string()
@@ -1634,8 +1621,8 @@ mod stamp_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use hd_driver::{Executor, Goal, Host, NoClock, build_packages};
-    use hd_sched::SerialOrder;
+    use hd_driver::{Goal, build_packages};
+
     use hd_testkit::Scratch;
 
     /// A disk set that counts the files read through it.
@@ -1668,14 +1655,7 @@ mod stamp_tests {
             disk: program.sources.clone(),
             reads: AtomicUsize::new(0),
         };
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, store);
         let out = build_packages(&host, &package, &packages, &Goal::Analyze);
         assert!(out.diags.is_empty(), "{}", out.render());
         assert!(!out.entry_capabilities.is_empty(), "main's `Console` row");

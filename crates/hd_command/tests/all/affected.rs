@@ -13,8 +13,8 @@
 
 use hd_base::SliceSort as _;
 use std::path::Path;
-use std::process::Output;
 
+use crate::hd;
 use hd_testkit::Scratch;
 
 const BILLING: &str = include_str!("programs/affected/billing.hd");
@@ -45,20 +45,6 @@ fn package(name: &str) -> Scratch {
     )
     .expect("count");
     root
-}
-
-fn hd(root: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .env_remove("HD_ENGINE")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 fn text(b: &[u8]) -> String {

@@ -5,7 +5,7 @@
 use hd_base::SliceSort as _;
 use std::path::{Path, PathBuf};
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
 
 fn walk(root: &Path, dir: &Path, out: &mut MemorySources) {
@@ -38,14 +38,7 @@ fn main() {
     let mut sources = MemorySources::default();
     walk(&root, &root, &mut sources);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build(&host, package, &Goal::Analyze);
     let report = out.report.clone();
     print!("{}", report.render());

@@ -1,5 +1,5 @@
 mod tests {
-    use crate::fs::test_support::{TempDir, assert_time_limit, error, limited};
+    use crate::fs::test_support::{assert_time_limit, error, limited, temp_dir, text_path};
     use hd_run::{Grants, Limit};
     use hd_run_wasmtime::internals::codec::{Dec, Enc};
     use hd_run_wasmtime::internals::fs::api::{Failure, call, call_until_at};
@@ -10,8 +10,8 @@ mod tests {
     fn open_options_checks_each_requested_grant_before_creation_or_truncation() {
         use hd_run_wasmtime::internals::fs::Sandbox;
         use hd_run_wasmtime::internals::fs::api::{Start, start};
-        let dir = TempDir::new();
-        let path = dir.0.join("file");
+        let dir = temp_dir();
+        let path = dir.join("file");
         fs::write(&path, b"preserve").unwrap();
         let open = |read: bool, write: bool, truncate: bool, create: bool, grants: &Grants| {
             let mut args = Enc::default();
@@ -26,7 +26,7 @@ mod tests {
                 grants,
                 &Sandbox::default(),
                 None,
-                &dir.0,
+                dir.path(),
             )
             .unwrap()
         };
@@ -58,7 +58,10 @@ mod tests {
                 hd_run::resolve_path(path).to_string_lossy().into_owned(),
             ])
         };
-        for (read, write) in [(scope(&dir.0), scope(&path)), (scope(&path), scope(&dir.0))] {
+        for (read, write) in [
+            (scope(dir.path()), scope(&path)),
+            (scope(&path), scope(dir.path())),
+        ] {
             let grants = Grants::with_limits([("FsRead".into(), read), ("FsWrite".into(), write)]);
             assert!(matches!(
                 open(true, true, false, false, &grants),
@@ -118,22 +121,22 @@ mod tests {
                 );
             }
         }
-        let outside = TempDir::new();
-        fs::write(outside.0.join("preserve"), b"outside").unwrap();
+        let outside = temp_dir();
+        fs::write(outside.join("preserve"), b"outside").unwrap();
         #[cfg(unix)]
         for path in &paths {
-            std::os::unix::fs::symlink(&outside.0, path.join("link")).unwrap();
+            std::os::unix::fs::symlink(outside.path(), path.join("link")).unwrap();
         }
         drop(directories);
         assert!(paths.iter().all(|path| !path.exists()));
-        assert_eq!(fs::read(outside.0.join("preserve")).unwrap(), b"outside");
+        assert_eq!(fs::read(outside.join("preserve")).unwrap(), b"outside");
     }
 
     #[test]
     fn copy_uses_independent_endpoint_grants_and_preserves_opened_aliases() {
-        let dir = TempDir::new();
-        let source = dir.0.join("source");
-        let target = dir.0.join("target");
+        let dir = temp_dir();
+        let source = dir.join("source");
+        let target = dir.join("target");
         fs::write(&source, [0, 255, 10]).unwrap();
         fs::write(&target, b"an old longer destination").unwrap();
         let entries = |path: &std::path::Path| {
@@ -147,7 +150,7 @@ mod tests {
         let invoke = |grants: &Grants| {
             let mut args = Enc::default();
             args.str("source").str("target");
-            call_until_at("FsWrite", "copy", args.done(), grants, None, &dir.0)
+            call_until_at("FsWrite", "copy", args.done(), grants, None, dir.path())
                 .unwrap()
                 .done()
                 .to_vec()
@@ -173,8 +176,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn symlink_checks_the_link_against_the_grant_and_stores_the_target() {
-        let dir = TempDir::new();
-        let inside = dir.0.join("inside");
+        let dir = temp_dir();
+        let inside = dir.join("inside");
         fs::create_dir(&inside).unwrap();
         let grants = Grants::with_limits(vec![(
             "FsWrite".into(),
@@ -199,10 +202,10 @@ mod tests {
         let again = symlink("x", &near);
         let mut again = Dec::new(again.done());
         assert_eq!((again.leb().unwrap(), again.leb().unwrap()), (1, 3)); // AlreadyExists
-        let refused = symlink("inside", &dir.0.join("outside"));
+        let refused = symlink("inside", &dir.join("outside"));
         let mut refused = Dec::new(refused.done());
         assert_eq!((refused.leb().unwrap(), refused.leb().unwrap()), (1, 2)); // NotGranted
-        assert!(fs::symlink_metadata(dir.0.join("outside")).is_err());
+        assert!(fs::symlink_metadata(dir.join("outside")).is_err());
     }
 
     #[cfg(unix)]
@@ -210,13 +213,13 @@ mod tests {
     fn copy_refuses_final_links_replaced_after_scoped_resolution() {
         use hd_run_wasmtime::internals::fs::api::{Job, Sandbox};
         use std::os::unix::fs::symlink;
-        let dir = TempDir::new();
+        let dir = temp_dir();
         for name in ["source", "target", "outside"] {
-            fs::write(dir.0.join(name), name).unwrap();
+            fs::write(dir.join(name), name).unwrap();
         }
-        let source = dir.0.join("source");
-        let target = dir.0.join("target");
-        let outside = dir.0.join("outside");
+        let source = dir.join("source");
+        let target = dir.join("target");
+        let outside = dir.join("outside");
         let grants = Grants::with_limits(vec![
             (
                 "FsRead".into(),
@@ -247,7 +250,7 @@ mod tests {
                 ),
                 payload: None,
                 options: None,
-                cwd: dir.0.clone(),
+                cwd: dir.to_path_buf(),
             })
         };
         let pending = job();
@@ -273,8 +276,8 @@ mod tests {
     #[test]
     fn concurrent_case_directories_do_not_change_process_cwd() {
         let before = std::env::current_dir().unwrap();
-        let left = TempDir::new();
-        let right = TempDir::new();
+        let left = temp_dir();
+        let right = temp_dir();
         std::thread::scope(|scope| {
             for (dir, payload) in [(&left, b"left".as_slice()), (&right, b"right".as_slice())] {
                 scope.spawn(move || {
@@ -286,7 +289,7 @@ mod tests {
                         args.done(),
                         &Grants::default(),
                         None,
-                        &dir.0,
+                        dir.path(),
                     )
                     .unwrap();
                     assert_eq!(result.done(), &[0]);
@@ -298,7 +301,7 @@ mod tests {
                         args.done(),
                         &Grants::default(),
                         None,
-                        &dir.0,
+                        dir.path(),
                     )
                     .unwrap();
                     let mut dec = Dec::new(result.done());
@@ -308,17 +311,17 @@ mod tests {
             }
         });
         assert_eq!(std::env::current_dir().unwrap(), before);
-        assert_eq!(fs::read(left.0.join("value")).unwrap(), b"left");
-        assert_eq!(fs::read(right.0.join("value")).unwrap(), b"right");
+        assert_eq!(fs::read(left.join("value")).unwrap(), b"left");
+        assert_eq!(fs::read(right.join("value")).unwrap(), b"right");
     }
     #[test]
     fn case_directory_results_keep_guest_paths_and_grant_resolution() {
-        let dir = TempDir::new();
-        fs::write(dir.0.join("item"), b"x").unwrap();
+        let dir = temp_dir();
+        fs::write(dir.join("item"), b"x").unwrap();
         let invoke = |key: &str, method: &str, path: &str, grants: &Grants| {
             let mut args = Enc::default();
             args.str(path);
-            call_until_at(key, method, args.done(), grants, None, &dir.0).unwrap()
+            call_until_at(key, method, args.done(), grants, None, dir.path()).unwrap()
         };
         let result = invoke("FsRead", "list_dir", ".", &Grants::default());
         let mut dec = Dec::new(result.done());
@@ -334,7 +337,7 @@ mod tests {
         let grants = Grants::with_limits(vec![(
             "FsRead".into(),
             Limit::Entries(vec![
-                hd_run::resolve_path(&dir.0.join("item"))
+                hd_run::resolve_path(&dir.join("item"))
                     .to_string_lossy()
                     .into_owned(),
             ]),
@@ -354,19 +357,19 @@ mod tests {
     }
     #[test]
     fn expired_deadline_prevents_filesystem_mutation_and_is_a_host_stop() {
-        let dir = TempDir::new();
-        let path = dir.path("keep");
+        let dir = temp_dir();
+        let path = text_path(&dir, "keep");
         fs::write(&path, b"original").unwrap();
         let expired = Instant::now();
         assert_time_limit(limited("write_bytes", &path, Some(b"replacement"), expired));
         assert_eq!(fs::read(&path).unwrap(), b"original");
         assert_time_limit(limited(
             "create_dir_all",
-            &dir.path("new/a/b"),
+            &text_path(&dir, "new/a/b"),
             None,
             expired,
         ));
-        assert!(!std::path::Path::new(&dir.path("new")).exists());
+        assert!(!std::path::Path::new(&text_path(&dir, "new")).exists());
         assert_time_limit(limited("remove", &path, None, expired));
         assert_eq!(fs::read(&path).unwrap(), b"original");
     }
@@ -388,10 +391,10 @@ mod tests {
                 .done(),
             error("bad\0path", 2).done()
         );
-        let dir = TempDir::new();
+        let dir = temp_dir();
         // This is a plain absolute path, not an alias through the host's
         // temporary-directory symlink (such as /var -> /private/var).
-        let allowed = hd_run::canonicalize(&dir.0)
+        let allowed = hd_run::canonicalize(dir.path())
             .unwrap()
             .join("from")
             .to_string_lossy()

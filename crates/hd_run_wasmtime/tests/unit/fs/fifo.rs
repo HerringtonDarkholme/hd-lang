@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 
 use hd_run::Grants;
 
-use crate::fs::test_support::TempDir;
+use crate::fs::test_support::{temp_dir, text_path};
 use hd_run_wasmtime::internals::codec::{Dec, Enc};
 use hd_run_wasmtime::internals::fs::api::{Job, Start, start};
+use hd_testkit::Scratch;
 
-fn fifo(dir: &TempDir) -> String {
-    let path = dir.path("fifo");
+fn fifo(dir: &Scratch) -> String {
+    let path = text_path(dir, "fifo");
     crate::test_fifo::make(Path::new(&path));
     path
 }
@@ -67,10 +68,10 @@ fn release(path: &str, write: bool) -> fs::File {
 
 #[test]
 fn regular_files_directories_and_missing_paths_run_inline() {
-    let dir = TempDir::new();
-    let file = dir.path("file");
+    let dir = temp_dir();
+    let file = text_path(&dir, "file");
     fs::write(&file, b"data").unwrap();
-    let absent = dir.path("absent");
+    let absent = text_path(&dir, "absent");
     for (method, path, payload) in [
         ("read_bytes", file.as_str(), None),
         ("read_text", file.as_str(), None),
@@ -79,8 +80,8 @@ fn regular_files_directories_and_missing_paths_run_inline() {
         ("read_bytes", absent.as_str(), None),
         ("write_text", absent.as_str(), Some(b"z".as_slice())),
         // A directory fails at the read, which is quick.
-        ("read_bytes", dir.0.to_str().unwrap(), None),
-        ("list_dir", dir.0.to_str().unwrap(), None),
+        ("read_bytes", dir.to_str().unwrap(), None),
+        ("list_dir", dir.to_str().unwrap(), None),
     ] {
         ready(method, path, payload);
     }
@@ -90,7 +91,7 @@ fn regular_files_directories_and_missing_paths_run_inline() {
 
 #[test]
 fn a_fifo_is_a_job_only_for_the_methods_that_open_it() {
-    let dir = TempDir::new();
+    let dir = temp_dir();
     let path = fifo(&dir);
     for (method, payload) in [
         ("read_bytes", None),
@@ -113,7 +114,7 @@ fn a_fifo_is_a_job_only_for_the_methods_that_open_it() {
 
 #[test]
 fn a_fifo_read_with_a_writer_reads_everything() {
-    let dir = TempDir::new();
+    let dir = temp_dir();
     let path = fifo(&dir);
     let payload: Vec<u8> = (0..=255u8).cycle().take(300_000).collect();
     let reading = job("read_bytes", &path, None);
@@ -129,7 +130,7 @@ fn a_fifo_read_with_a_writer_reads_everything() {
 
 #[test]
 fn a_fifo_write_waits_for_a_reader() {
-    let dir = TempDir::new();
+    let dir = temp_dir();
     let path = fifo(&dir);
     let writing = job("write_text", &path, Some(b"through the pipe"));
     let writer = std::thread::spawn(move || writing.run_blocking());
@@ -142,7 +143,7 @@ fn a_fifo_write_waits_for_a_reader() {
 #[test]
 fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
     use hd_run_wasmtime::internals::runtime::reactor::Done;
-    let dir = TempDir::new();
+    let dir = temp_dir();
     let path = fifo(&dir);
     let creating = job("create", &path, None);
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -166,7 +167,7 @@ fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
 
 #[test]
 fn dropping_a_waiting_job_returns_at_once_and_leaves_the_thread() {
-    let dir = TempDir::new();
+    let dir = temp_dir();
     let path = fifo(&dir);
     let waiting = job("read_text", &path, None);
     let runtime = tokio::runtime::Builder::new_current_thread()

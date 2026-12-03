@@ -6,9 +6,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{EngineTarget, Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{EngineTarget, Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `main` owns n strings and n closures, each owning its string
 /// parameter: the body's exit set has about 2n rows over n + 1 sub-bodies.
@@ -29,14 +28,7 @@ fn build(source: &str) {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {
         target: EngineTarget::V8,
         ..Packages::default()

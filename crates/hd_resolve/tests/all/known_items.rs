@@ -15,11 +15,10 @@ use hd_base::HashSet;
 
 use hd_base::DefId;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
 use hd_resolve::{KnownItems, Names};
-use hd_sched::SerialOrder;
 use hd_types::InternPool;
 
 /// Fields no interface declares today (see the loop below).
@@ -33,14 +32,7 @@ fn every_known_item_is_declared() {
         "pub fn main() -> void $ Console:\n    println(42)\n",
     );
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build(
         &host,
         "app",

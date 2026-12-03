@@ -7,8 +7,7 @@ use hd_cache::{CacheStore, EntryKind, LAYOUT_VERSION, MemoryStore, encode_entry}
 use hd_diag::{Code, DiagBuf, FixSafety, Severity};
 use hd_driver::analysis::{AnalysisSink, Module, Requests};
 use hd_driver::{
-    Dependency, Executor, Goal, Host, NoClock, Packages, build_packages,
-    build_packages_with_analysis,
+    Dependency, Executor, Goal, Host, Packages, build_packages, build_packages_with_analysis,
 };
 use hd_project::MemorySources;
 use hd_resolve::Src;
@@ -90,14 +89,7 @@ impl AnalysisSink for Recorder {
 fn run(store: &MemoryStore, source: &str, sink: Option<&dyn AnalysisSink>) -> hd_driver::Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, store);
     build_packages_with_analysis(&host, "app", &Packages::default(), &Goal::Analyze, sink)
 }
 
@@ -196,14 +188,7 @@ fn fetched_debug_event_reuses_dependency_check_entries_without_body_rechecks() {
         include_str!("programs/analysis/dependency_money.hd"),
     );
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &root,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&root, &store);
     let packages = Packages {
         requires: vec![("money".to_owned(), 1)],
         deps: vec![Dependency {
@@ -377,14 +362,7 @@ fn changing_one_module_misses_only_its_lint_entry() {
         let mut sources = MemorySources::default();
         sources.insert("a.hd", include_str!("programs/analysis/a_pass.hd"));
         sources.insert("b.hd", &format!("pub fn b() -> void:\n{b_body}\n"));
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, store);
         build_packages_with_analysis(
             &host,
             "app",
@@ -444,14 +422,7 @@ fn ordinary_builds_do_not_run_analysis() {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", include_str!("programs/analysis/main_pass.hd"));
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(&host, "app", &Packages::default(), &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());
     assert!(out.analysis_diags.is_empty());
@@ -483,12 +454,8 @@ fn module_findings_are_merged_in_source_table_order() {
         sources.insert("a.hd", include_str!("programs/analysis/a_pass.hd"));
         let store = MemoryStore::default();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let sink = Recorder::new(Requests::MODULE);
         let out = build_packages_with_analysis(

@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, DiskStore, EntryKind};
-use hd_testkit::Scratch;
+use hd_testkit::{Ran, Scratch};
 
 fn scratch(name: &str) -> Scratch {
     Scratch::new(env!("CARGO_TARGET_TMPDIR"), name)
@@ -35,12 +35,6 @@ fn package(name: &str) -> Scratch {
     dir
 }
 
-struct Ran {
-    code: Option<i32>,
-    out: String,
-    err: String,
-}
-
 /// `hd ARGS` in `cwd` over the cache directory `cache`, with the cap `cap`.
 fn hd(cwd: &Path, cache: &Path, cap: Option<&str>, args: &[&str]) -> Ran {
     let mut c = hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"));
@@ -48,12 +42,11 @@ fn hd(cwd: &Path, cache: &Path, cap: Option<&str>, args: &[&str]) -> Ran {
     if let Some(cap) = cap {
         c.env("HD_CACHE_MAX_SIZE", cap);
     }
-    let output = c.current_dir(cwd).args(args).output().expect("run hd");
-    Ran {
-        code: output.status.code(),
-        out: String::from_utf8_lossy(&output.stdout).into_owned(),
-        err: String::from_utf8_lossy(&output.stderr).into_owned(),
-    }
+    c.current_dir(cwd)
+        .args(args)
+        .output()
+        .expect("run hd")
+        .into()
 }
 
 /// One logical compiled entry. Its identity survives pack compaction.

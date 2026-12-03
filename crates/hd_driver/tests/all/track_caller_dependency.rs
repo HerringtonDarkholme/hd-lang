@@ -7,11 +7,8 @@
 use std::path::Path;
 
 use hd_cache::MemoryStore;
-use hd_driver::{
-    BuildProfile, Dependency, Executor, Goal, Host, NoClock, Output, Packages, build_packages,
-};
+use hd_driver::{BuildProfile, Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use hd_testkit::Scratch;
 
 const MAIN: &str = include_str!("programs/track_caller_dependency/main.hd");
@@ -26,14 +23,7 @@ fn sources(path: &str, text: &str) -> MemorySources {
 
 fn build(store: &MemoryStore, fetched: bool) -> Output {
     let (root, place) = (sources("src/main.hd", MAIN), sources("src/lib.hd", PLACE));
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &root,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&root, store);
     let packages = Packages {
         requires: vec![("place".to_owned(), 1)],
         deps: vec![Dependency {

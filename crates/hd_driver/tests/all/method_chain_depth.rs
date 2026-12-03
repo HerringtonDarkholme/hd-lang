@@ -8,7 +8,7 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 
 /// `text` followed by `links` chained string method calls.
@@ -28,12 +28,8 @@ fn a_chain_of_six_thousand_links_checks_on_the_pool() {
     src.insert("main.hd", &program(6_000));
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());
@@ -53,12 +49,8 @@ fn a_chain_of_ten_thousand_links_checks_formats_and_builds() {
     src.insert("main.hd", &text);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(
         &host,
@@ -84,12 +76,8 @@ fn a_chain_of_ten_thousand_and_one_links_is_too_deep() {
     src.insert("main.hd", &program(10_001));
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     let codes: Vec<&str> = out.diags.code.iter().map(|code| code.as_str()).collect();
@@ -110,12 +98,8 @@ fn checks_formats_builds(text: String, build_it: bool) {
     src.insert("main.hd", &text);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let goal = if build_it {
         Goal::Program {
@@ -149,14 +133,7 @@ fn power_chain_liveness_work_is_near_linear() {
                 let mut src = MemorySources::default();
                 src.insert("main.hd", &text);
                 let store = crate::warm_store();
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    render_tir: &[],
-                    sources: &src,
-                    store: &store,
-                    clock: &NoClock,
-                    executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&src, &store);
                 let (out, work) = hd_wasm::work::count_liveness(|| {
                     build(
                         &host,
@@ -217,12 +194,8 @@ fn a_prefix_or_power_chain_one_past_the_limit_is_too_deep() {
         src.insert("main.hd", &with_main("u32", &body));
         let store = crate::warm_store();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &store,
-            clock: &NoClock,
             executor: Executor::Pool(2),
+            ..hd_testkit::serial_host(&src, &store)
         };
         let out = build(&host, "app", &Goal::Analyze);
         let codes: Vec<&str> = out.diags.code.iter().map(|code| code.as_str()).collect();
@@ -244,14 +217,7 @@ fn prefix_chain_checking_work_is_linear() {
                 let mut src = MemorySources::default();
                 src.insert("main.hd", &text);
                 let store = crate::warm_store();
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    render_tir: &[],
-                    sources: &src,
-                    store: &store,
-                    clock: &NoClock,
-                    executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&src, &store);
                 let (out, work) =
                     hd_check::work::count_scan_work(|| build(&host, "app", &Goal::Analyze));
                 assert!(!out.diags.has_errors(), "{}", out.render());

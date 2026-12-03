@@ -1,5 +1,5 @@
 mod tests {
-    use crate::fs::test_support::{TempDir, error, invoke};
+    use crate::fs::test_support::{error, invoke, temp_dir, text_path};
     use hd_run_wasmtime::internals::codec::Enc;
     use std::fs;
 
@@ -7,15 +7,15 @@ mod tests {
     fn entries_carry_the_provider_name_in_lists_and_metadata() {
         use hd_run_wasmtime::internals::abi::{Entry, FsError};
         use hd_run_wasmtime::internals::codec::{Dec, Wire};
-        let dir = TempDir::new();
+        let dir = temp_dir();
         let name = if cfg!(windows) {
             "entry.txt"
         } else {
             "a\\b.txt"
         };
-        let path = dir.path(name);
+        let path = text_path(&dir, name);
         fs::write(&path, "seed").unwrap();
-        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let listed = invoke("list_dir", &dir.to_string_lossy(), None);
         let listed = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
             .unwrap()
             .unwrap();
@@ -23,7 +23,7 @@ mod tests {
         assert_eq!(listed[0].name, name);
         assert_eq!(
             listed[0].path.0,
-            format!("{}/{name}", dir.0.to_string_lossy())
+            format!("{}/{name}", dir.to_string_lossy())
         );
         for method in ["stat", "lstat"] {
             let result = invoke(method, &path, None);
@@ -41,8 +41,8 @@ mod tests {
         use hd_run_wasmtime::internals::abi::{Entry, FsError};
         use hd_run_wasmtime::internals::codec::{Dec, Wire};
         use std::time::{Duration, UNIX_EPOCH};
-        let dir = TempDir::new();
-        let path = dir.path("time.txt");
+        let dir = temp_dir();
+        let path = text_path(&dir, "time.txt");
         fs::write(&path, "seed").unwrap();
         fs::File::options()
             .write(true)
@@ -68,7 +68,7 @@ mod tests {
             #[cfg(not(unix))]
             assert_eq!(entry.changed, None);
         }
-        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let listed = invoke("list_dir", &dir.to_string_lossy(), None);
         let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
             .unwrap()
             .unwrap();
@@ -82,10 +82,10 @@ mod tests {
     fn hard_links_share_identity_and_writes_but_independent_files_do_not() {
         use hd_run_wasmtime::internals::abi::{Entry, FsError};
         use hd_run_wasmtime::internals::codec::{Dec, Wire};
-        let dir = TempDir::new();
-        let source = dir.path("first");
-        let alias = dir.path("alias");
-        let other = dir.path("independent");
+        let dir = temp_dir();
+        let source = text_path(&dir, "first");
+        let alias = text_path(&dir, "alias");
+        let other = text_path(&dir, "independent");
         fs::write(&source, "same").unwrap();
         fs::write(&other, "same").unwrap();
         assert_eq!(
@@ -107,7 +107,7 @@ mod tests {
         assert_eq!(invoke("write_text", &alias, Some(b"changed")).done(), &[0]);
         assert_eq!(fs::read_to_string(&source).unwrap(), "changed");
         assert_eq!(stat(&source, "stat").file_id, original);
-        let listed = invoke("list_dir", &dir.0.to_string_lossy(), None);
+        let listed = invoke("list_dir", &dir.to_string_lossy(), None);
         let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(listed.done()))
             .unwrap()
             .unwrap();
@@ -120,7 +120,7 @@ mod tests {
         );
         #[cfg(unix)]
         {
-            let symbol = dir.path("symbol");
+            let symbol = text_path(&dir, "symbol");
             std::os::unix::fs::symlink(&source, &symbol).unwrap();
             assert_ne!(stat(&symbol, "lstat").file_id, original);
             assert_eq!(stat(&symbol, "stat").file_id, original);
@@ -135,8 +135,8 @@ mod tests {
 
     #[test]
     fn reads_text_strictly_and_preserves_every_bom() {
-        let dir = TempDir::new();
-        let path = dir.path("text");
+        let dir = temp_dir();
+        let path = text_path(&dir, "text");
         fs::write(&path, "\u{feff}\u{feff}hé").unwrap();
         let actual = invoke("read_text", &path, None);
         let mut expected = Enc::default();
@@ -156,8 +156,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn rejects_oversized_regular_files_before_reading_them() {
-        let dir = TempDir::new();
-        let path = dir.path("sparse");
+        let dir = temp_dir();
+        let path = text_path(&dir, "sparse");
         fs::File::create(&path)
             .unwrap()
             .set_len(0x8000_0000)
@@ -172,8 +172,8 @@ mod tests {
     /// parameter is incorrect" on a write-open).
     #[test]
     fn a_directory_read_or_written_as_a_file_is_a_directory_error() {
-        let dir = TempDir::new();
-        let path = dir.0.to_string_lossy().into_owned();
+        let dir = temp_dir();
+        let path = dir.to_string_lossy().into_owned();
         for method in ["read_text", "read_bytes"] {
             assert_eq!(
                 invoke(method, &path, None).done(),
@@ -193,8 +193,8 @@ mod tests {
     /// it (Windows says "path not found" for the open).
     #[test]
     fn a_path_below_a_file_is_a_not_a_directory_error() {
-        let dir = TempDir::new();
-        let file = dir.path("file");
+        let dir = temp_dir();
+        let file = text_path(&dir, "file");
         fs::write(&file, "hello").unwrap();
         let below = format!("{file}/child");
         for method in ["read_bytes", "read_text"] {
@@ -215,15 +215,15 @@ mod tests {
     }
     #[test]
     fn recursive_mkdir_and_stat_have_node_edge_behavior() {
-        let dir = TempDir::new();
-        let path = dir.path("a/b/c");
+        let dir = temp_dir();
+        let path = text_path(&dir, "a/b/c");
         assert_eq!(invoke("create_dir_all", &path, None).done(), &[0]);
         assert_eq!(invoke("create_dir_all", &path, None).done(), &[0]);
         assert_eq!(
             invoke("create_dir_all", "", None).done(),
             error("", 0).done()
         );
-        let file = dir.path("file");
+        let file = text_path(&dir, "file");
         fs::write(&file, "hello").unwrap();
         assert_eq!(
             invoke("create_dir_all", &file, None).done(),
@@ -233,7 +233,10 @@ mod tests {
             invoke("stat", &format!("{file}/child"), None).done(),
             &[0, 0]
         );
-        assert_eq!(invoke("stat", &dir.path("absent"), None).done(), &[0, 0]);
+        assert_eq!(
+            invoke("stat", &text_path(&dir, "absent"), None).done(),
+            &[0, 0]
+        );
     }
     #[cfg(unix)]
     #[test]
@@ -242,12 +245,12 @@ mod tests {
         use hd_run_wasmtime::internals::codec::Dec;
         use hd_run_wasmtime::internals::codec::Wire;
         use std::os::unix::fs::symlink;
-        let dir = TempDir::new();
-        fs::write(dir.path("é"), "hello").unwrap();
-        fs::write(dir.path("z"), "z").unwrap();
-        fs::create_dir(dir.path("a")).unwrap();
-        symlink("é", dir.path("link")).unwrap();
-        let path = dir.0.to_string_lossy();
+        let dir = temp_dir();
+        fs::write(text_path(&dir, "é"), "hello").unwrap();
+        fs::write(text_path(&dir, "z"), "z").unwrap();
+        fs::create_dir(text_path(&dir, "a")).unwrap();
+        symlink("é", text_path(&dir, "link")).unwrap();
+        let path = dir.to_string_lossy();
         let actual = invoke("list_dir", &path, None);
         let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(actual.done()))
             .unwrap()
@@ -269,7 +272,7 @@ mod tests {
             assert!(entry.file_id.is_some());
             assert!(entry.accessed.is_some());
         }
-        let link = dir.path("link");
+        let link = text_path(&dir, "link");
         let actual = invoke("lstat", &link, None);
         let entry = Result::<Option<Entry>, FsError>::dec(&mut Dec::new(actual.done()))
             .unwrap()
@@ -280,8 +283,8 @@ mod tests {
         assert_eq!(entry.kind, EntryKind::Symlink);
         assert_eq!(entry.size, 2);
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
-        assert!(fs::metadata(dir.path("é")).is_ok());
-        let dangling = dir.path("dangling");
+        assert!(fs::metadata(text_path(&dir, "é")).is_ok());
+        let dangling = text_path(&dir, "dangling");
         symlink("missing", &dangling).unwrap();
         assert_eq!(
             invoke("create_dir_all", &dangling, None).done(),

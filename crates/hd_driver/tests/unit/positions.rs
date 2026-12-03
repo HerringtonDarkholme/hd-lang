@@ -92,9 +92,8 @@ mod tests {
     #[test]
     fn retained_sources_match_wire_positions_on_cold_warm_and_comment_edits() {
         use hd_cache::MemoryStore;
-        use hd_driver::{Executor, Goal, Host, NoClock, PositionPool, build};
+        use hd_driver::{Goal, PositionPool, build};
         use hd_project::MemorySources;
-        use hd_sched::SerialOrder;
 
         let original = include_str!("programs/positions/retained_sources.hd");
         let edited = format!("# λ: current source lines\n\n{original}");
@@ -106,14 +105,7 @@ mod tests {
         {
             let mut sources = MemorySources::default();
             sources.insert("main.hd", text);
-            let host = Host {
-                std: hd_testkit::std_library(),
-                render_tir: &[],
-                sources: &sources,
-                store: &store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = hd_testkit::serial_host(&sources, &store);
             let mut output = build(
                 &host,
                 "app",

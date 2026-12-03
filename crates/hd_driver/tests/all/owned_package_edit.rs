@@ -7,9 +7,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// #2028's program: `k` modules of 20 small functions and a `run` each,
 /// and a `main` that calls every `run`. Module `m0` builds its list with
@@ -54,14 +53,7 @@ fn build(store: &MemoryStore, files: &[(String, String)]) -> Output {
     for (path, text) in files {
         src.insert(path, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

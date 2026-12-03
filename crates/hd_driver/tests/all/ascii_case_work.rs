@@ -1,6 +1,5 @@
 //! ASCII case conversion scans/copies O(bytes), without a host fallback.
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Packages, build_packages};
 
 #[test]
 fn ascii_case_work_is_linear_and_unicode_keeps_its_host_fallback() -> Result<(), String> {
@@ -86,14 +85,7 @@ pub fn main() -> void $ Console:
     sources.insert("text.hd", &instrumented);
     sources.insert("rt_tests/ascii_case_work.hd", program);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "std",

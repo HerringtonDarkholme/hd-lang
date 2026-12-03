@@ -4,9 +4,8 @@
 //! init, called from `hd.init`. Leaving out a quiet init is the optimized
 //! link's rewrite, so these programs build optimized.
 
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// The debug names of the module's functions, and its global count, for
 /// program `main` built optimized, unchecked or checked.
@@ -14,14 +13,7 @@ fn linked(main: &str, checked: bool) -> (Vec<String>, u32) {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         checked,
         level: hd_driver::OptLevel::Optimized,
@@ -104,14 +96,7 @@ fn heap_growth_does_not_rescan_the_occupied_prefix() -> Result<(), String> {
         include_str!("allocator_scan.hd"),
     );
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for level in [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized] {
         let out = build_packages(
             &host,

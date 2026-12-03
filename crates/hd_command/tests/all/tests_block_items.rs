@@ -6,9 +6,7 @@
 //! and an integration test, which sees the package built without its test
 //! code (`module.test.integration.view`), cannot import one.
 
-use std::path::Path;
-use std::process::Output;
-
+use crate::hd;
 use hd_testkit::Scratch;
 
 /// The library with a `tests:` block that declares a use, a data type and
@@ -27,19 +25,6 @@ fn package(name: &str, lib: &str, tests: &[(&str, &str)]) -> Scratch {
         std::fs::write(root.join("tests").join(file), text).expect("test file");
     }
     root
-}
-
-fn hd(root: &Path, args: &[&str]) -> Output {
-    hd_testkit::node::child(env!("CARGO_BIN_EXE_hd"))
-        .env(
-            "HD_CACHE",
-            crate::shared_objects(root.with_extension("cache")),
-        )
-        .env_remove("HD_JOBS")
-        .current_dir(root)
-        .args(args)
-        .output()
-        .expect("run hd")
 }
 
 fn text(b: &[u8]) -> String {

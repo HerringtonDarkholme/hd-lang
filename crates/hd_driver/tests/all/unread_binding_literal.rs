@@ -5,9 +5,8 @@
 //! bytes as they were without it. Both builds also run.
 
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const PROGRAM: &str = "\
 let read_table: List[u32] = [0x11111111, 0x22222222, 0x33333333, 0x44444444]
@@ -24,14 +23,7 @@ fn wasm(program: &str, level: OptLevel, profile: BuildProfile) -> Vec<u8> {
     let mut src = MemorySources::default();
     src.insert("main.hd", program);
     let store = MemoryStore::default();
-    let host = Host {
-        render_tir: &[],
-        std: hd_testkit::std_library(),
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         level,
         build_profile: profile,

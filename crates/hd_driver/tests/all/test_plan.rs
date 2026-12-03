@@ -5,7 +5,7 @@
 
 use hd_base::SliceSort;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, build};
+use hd_driver::{Executor, Goal, Host, Output, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 use std::fmt::Write;
@@ -26,12 +26,8 @@ fn sources() -> MemorySources {
 fn run(store: &MemoryStore, executor: Executor) -> Output {
     let src = sources();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&src, store)
     };
     build(
         &host,
@@ -84,12 +80,8 @@ fn a_comment_edit_moves_case_lines_without_a_recheck() {
         &MATH.replace("tests:\n", "# cases\n\ntests:\n    # first\n"),
     );
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: SERIAL,
+        ..hd_testkit::serial_host(&src, &store)
     };
     let goal = Goal::Tests {
         module: None,
@@ -145,12 +137,8 @@ fn an_ignore_edit_relinks() {
         &MATH.replace("it(\"skips\", ignore=\"slow\")", "it(\"skips\")"),
     );
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: SERIAL,
+        ..hd_testkit::serial_host(&src, &store)
     };
     let goal = Goal::Tests {
         module: None,
@@ -180,12 +168,8 @@ fn entry_counts(k: usize) -> (Vec<String>, u32, usize) {
     src.insert("text.hd", TEXT);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: SERIAL,
+        ..hd_testkit::serial_host(&src, &store)
     };
     let goal = Goal::Tests {
         module: None,
@@ -254,12 +238,8 @@ fn a_test_program_splits_its_unit_init_dispatch() {
     }
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: SERIAL,
+        ..hd_testkit::serial_host(&src, &store)
     };
     let goal = Goal::Tests {
         module: None,

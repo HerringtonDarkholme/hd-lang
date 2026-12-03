@@ -1,11 +1,8 @@
 use hd_cache::MemoryStore;
 use hd_diag::{Code, FixSafety};
-use hd_driver::{
-    Executor, Goal, Host, NoClock, Output, Packages, build_packages, build_packages_with_analysis,
-};
+use hd_driver::{Goal, Output, Packages, build_packages, build_packages_with_analysis};
 use hd_lint::Policy;
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn checked(
     sources: &MemorySources,
@@ -13,14 +10,7 @@ fn checked(
     packages: &Packages<'_>,
     analyze: bool,
 ) -> Output {
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(sources, store);
     if analyze {
         build_packages_with_analysis(
             &host,

@@ -108,7 +108,7 @@ fn encoded_raw(status: u16, codings: &[&str], body: &[u8], extra: &[(&str, &str)
 /// `.stacked-reverse`, `.gzip-members`, and `.normalize-headers`.
 #[test]
 fn http_decodes_gzip_zlib_stacks_identity_and_concatenated_members() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|request| {
         let (codings, body) = match request.target.as_str() {
             "/gzip" => (vec!["gzip"], gzip(&[b"gzip body"])),
@@ -160,7 +160,7 @@ fn http_decodes_gzip_zlib_stacks_identity_and_concatenated_members() {
 /// `std-http.decode.no-partial-stack`, `.corrupt`, and `.cap`.
 #[test]
 fn http_rejects_unsupported_corrupt_raw_deflate_and_oversized_output() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let oversized_plain = vec![0; 64 * 1024 * 1024 + 1];
     let oversized = gzip(&[oversized_plain.as_slice()]);
     let server = HttpFixture::new(move |request| {
@@ -197,7 +197,7 @@ fn http_rejects_unsupported_corrupt_raw_deflate_and_oversized_output() {
 /// Every redirect hop has the same decoded-response contract.
 #[test]
 fn http_decodes_and_rejects_a_corrupt_intermediate_redirect_body() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|request| {
         if request.target == "/start" {
             (
@@ -228,7 +228,7 @@ fn http_decodes_and_rejects_a_corrupt_intermediate_redirect_body() {
 /// neither exposed nor decoded.
 #[test]
 fn http_head_response_has_no_body_to_decode() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| (encoded_raw(200, &["gzip"], b"", &[]), Duration::ZERO));
     let mut program = Program::new();
     let url = server.url("/");
@@ -248,7 +248,7 @@ fn http_head_response_has_no_body_to_decode() {
 
 #[test]
 fn http_statuses_binary_bodies_header_case_and_repeats() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let headers = [
         ("x-Mixed", "first"),
         ("Set-Cookie", "a=1"),
@@ -287,7 +287,7 @@ fn http_statuses_binary_bodies_header_case_and_repeats() {
 /// on the Node host alone.
 #[test]
 fn http_node_response_keeps_more_than_a_thousand_header_pairs() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut headers = vec![("X", "a"); 1001];
     headers.push(("Content-Length", "0"));
     let server = HttpFixture::new({
@@ -311,7 +311,7 @@ fn http_node_response_keeps_more_than_a_thousand_header_pairs() {
 /// `x-a` are one name.
 #[test]
 fn http_values_of_one_name_keep_their_order_across_other_names() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| {
         let wire = raw(
             200,
@@ -353,7 +353,7 @@ fn http_values_of_one_name_keep_their_order_across_other_names() {
 /// remain separate pairs (`std-http.headers.cookies-separate`).
 #[test]
 fn http_combined_fields_keep_cookie_values_separate() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let headers = [
         ("X-Repeat", "one, two"),
         ("Set-Cookie", "a=1; Expires=Wed, 21 Oct 2030 07:28:00 GMT"),
@@ -373,7 +373,7 @@ fn http_combined_fields_keep_cookie_values_separate() {
 
 #[test]
 fn http_all_methods_custom_host_request_pairs_and_framing() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|r| {
         let body = if r.method == "HEAD" {
             b"".as_slice()
@@ -453,7 +453,7 @@ fn http_all_methods_custom_host_request_pairs_and_framing() {
 
 #[test]
 fn http_redirect_method_rewrites_and_body_preservation() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|r| {
         if r.target == "/final" {
             (raw(200, &[("Content-Length", "0")], b""), Duration::ZERO)
@@ -503,7 +503,7 @@ fn http_redirect_method_rewrites_and_body_preservation() {
 
 #[test]
 fn http_initial_and_redirect_grants_cover_host_and_port() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let target = HttpFixture::new(|_| (raw(200, &[("Content-Length", "0")], b""), Duration::ZERO));
     let destination = target.url("/secret");
     let from = HttpFixture::new(move |_| {
@@ -547,7 +547,7 @@ fn http_initial_and_redirect_grants_cover_host_and_port() {
 /// address `127.0.0.1`, so only a `127.1` entry grants it.
 #[test]
 fn http_host_is_taken_as_written_in_lowercase() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| (raw(200, &[("Content-Length", "0")], b""), Duration::ZERO));
     let port = server.port();
     let mut p = Program::new();
@@ -584,7 +584,7 @@ fn http_host_is_taken_as_written_in_lowercase() {
 /// `Host` header is the host as written, in lowercase.
 #[test]
 fn http_short_ipv4_host_is_granted_as_written_and_left_to_the_resolver() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| (raw(200, &[("Content-Length", "0")], b""), Duration::ZERO));
     let port = server.port();
     let resolves = match ("127.1", port).to_socket_addrs() {
@@ -646,7 +646,7 @@ fn http_short_ipv4_host_is_granted_as_written_and_left_to_the_resolver() {
 
 #[test]
 fn http_redirect_limit_precedes_next_hop_grant() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let denied = HttpFixture::new(|_| (raw(200, &[("Content-Length", "0")], b""), Duration::ZERO));
     let last = denied.url("/final");
     let destination = last.clone();
@@ -684,7 +684,7 @@ fn http_redirect_limit_precedes_next_hop_grant() {
 
 #[test]
 fn http_exactly_ten_redirects_reach_the_successful_response() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|r| {
         let hop: u32 = r.target[1..].parse().unwrap();
         let bytes = if hop == 10 {
@@ -714,7 +714,7 @@ fn http_exactly_ten_redirects_reach_the_successful_response() {
 
 #[test]
 fn http_redirect_limits_control_following() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| {
         (
             raw(302, &[("Location", "/never"), ("Content-Length", "0")], b""),
@@ -746,7 +746,7 @@ fn http_redirect_limits_control_following() {
 
 #[test]
 fn http_invalid_urls() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let mut p = Program::new();
     for url in [
         "",
@@ -769,7 +769,7 @@ fn http_invalid_urls() {
 
 #[test]
 fn http_refused_connection_keeps_node_message() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let reservation = RefusedPort::new();
     let port = reservation.address.port();
     let url = format!("http://127.0.0.1:{port}/");
@@ -786,7 +786,7 @@ fn http_refused_connection_keeps_node_message() {
 #[test]
 fn http_malformed_codec_and_stale_finish_are_contract_panics() {
     use wasm_encoder::{Instruction as I, ValType};
-    let scratch = Scratch::new();
+    let scratch = scratch();
     for finish in [false, true] {
         let mut p = Program::new();
         let name = if finish { "send.finish" } else { "send.start" };
@@ -817,7 +817,7 @@ fn http_malformed_codec_and_stale_finish_are_contract_panics() {
 
 #[test]
 fn http_invalid_method_and_headers_keep_exact_validation_errors() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let url = "http://127.0.0.1:9/";
     let invalid_method = Enc::default()
         .leb(7)
@@ -900,7 +900,7 @@ fn tls_program(url: &str) -> Program {
 #[test]
 fn http_loopback_tls_alert_is_tls_error_on_both_providers() {
     use std::io::{Read, Write};
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = TcpFixture::new(|mut peer| {
         let mut header = [0; 5];
         peer.read_exact(&mut header).unwrap();
@@ -932,7 +932,7 @@ fn http_self_signed_loopback_certificate_is_tls_error_on_both_providers() {
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
     use std::io::Read;
     use std::sync::Arc;
-    let scratch = Scratch::new();
+    let scratch = scratch();
     // Public, deliberately untrusted fixture material, generated for this
     // test alone. EC P-256, SAN 127.0.0.1; never a real server credential.
     let cert = unhex(
@@ -979,7 +979,7 @@ fn http_self_signed_loopback_certificate_is_tls_error_on_both_providers() {
 
 #[test]
 fn http_chunked_request_response_and_informational_response_are_exact() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| {
         (b"HTTP/1.1 103 Early Hints\r\nLink: discarded\r\n\r\nHTTP/1.1 200 Test\r\nTransfer-Encoding: chunked\r\nX-Final: retained\r\n\r\n2\r\n\0\xff\r\n2\r\nab\r\n0\r\n\r\n".to_vec(), Duration::ZERO)
     });
@@ -1013,7 +1013,7 @@ fn http_chunked_request_response_and_informational_response_are_exact() {
 
 #[test]
 fn http_bodyless_statuses_and_redirect_without_location_are_responses() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|r| {
         (
             raw(
@@ -1049,7 +1049,7 @@ fn http_bodyless_statuses_and_redirect_without_location_are_responses() {
 
 #[test]
 fn http_malformed_redirect_location_preserves_error_text() {
-    let scratch = Scratch::new();
+    let scratch = scratch();
     let server = HttpFixture::new(|_| {
         let head = raw(
             302,

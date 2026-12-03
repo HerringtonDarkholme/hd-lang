@@ -6,7 +6,7 @@
 //! `List` level per binding.
 
 use hd_base::limits::TYPE_DEPTH;
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use std::fmt::Write as _;
 
@@ -25,12 +25,8 @@ fn codes(text: &str) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     out.diags

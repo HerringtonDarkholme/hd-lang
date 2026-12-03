@@ -1,6 +1,5 @@
 //! Count regex construction and lazy search work without production counters.
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Packages, build_packages};
 
 #[test]
 fn a_pattern_applied_ten_thousand_times_compiles_once() -> Result<(), String> {
@@ -73,14 +72,7 @@ fn run_instrumented_regex(
     sources.insert("regex.hd", instrumented);
     sources.insert(&file, program);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for level in [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized] {
         let out = build_packages(
             &host,

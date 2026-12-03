@@ -1,5 +1,5 @@
 //! Execute the HD stage program against the native host's actual ABI.
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 
 #[test]
 fn lookup_and_every_command_use_explicit_ordered_search() -> Result<(), Box<dyn std::error::Error>>
@@ -22,14 +22,7 @@ fn lookup_and_every_command_use_explicit_ordered_search() -> Result<(), Box<dyn 
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let denied = [
         ("Env".to_owned(), hd_run::GrantValue::Deny),
         ("Sys".to_owned(), hd_run::GrantValue::Deny),

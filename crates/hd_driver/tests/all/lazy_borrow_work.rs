@@ -5,9 +5,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `sum` matches `a: &A` n times; each match reads `a` through `&`, and
 /// its `.Maybe(.Some(x))` arm reads the nested optional in place too.
@@ -37,14 +36,7 @@ fn source_work(source: &str) -> u64 {
     let mut src = MemorySources::default();
     src.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

@@ -12,7 +12,7 @@ mod warm;
 
 use hd_cache::MemoryStore;
 use hd_driver::{
-    Executor, Goal, Host, NoClock, Output, Packages, build_packages, build_packages_with_analysis,
+    Executor, Goal, Host, Output, Packages, build_packages, build_packages_with_analysis,
 };
 use hd_lint::ANALYZER;
 use hd_project::MemorySources;
@@ -21,12 +21,8 @@ fn checked(source: &str, store: &MemoryStore, collect: bool, executor: Executor)
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&sources, store)
     };
     if collect {
         build_packages_with_analysis(
