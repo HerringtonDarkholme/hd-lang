@@ -16,6 +16,61 @@ mod tests {
         }
     }
 
+    #[test]
+    fn byte_stream_errors_preserve_categories_and_context() {
+        use hd_run_wasmtime::abi::IoError;
+        for (kind, expected) in [
+            (ErrorKind::UnexpectedEof, IoError::UnexpectedEof),
+            (
+                ErrorKind::NotFound,
+                IoError::NotFound {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::PermissionDenied,
+                IoError::PermissionDenied {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::Interrupted,
+                IoError::Interrupted {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::WouldBlock,
+                IoError::WouldBlock {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::TimedOut,
+                IoError::TimedOut {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::BrokenPipe,
+                IoError::Other {
+                    message: "read: detail".into(),
+                },
+            ),
+            (
+                ErrorKind::InvalidInput,
+                IoError::Other {
+                    message: "read: detail".into(),
+                },
+            ),
+        ] {
+            assert_eq!(
+                io_error(&io::Error::from(kind), "read: detail".into()),
+                expected
+            );
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn access_refusal_is_permission_denied_even_when_std_leaves_it_unclassified() {

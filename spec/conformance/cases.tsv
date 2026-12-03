@@ -41,7 +41,7 @@ std/cli/typed-records/cli-positional-after-rest.hd	runtime	panic:explicit-panic	
 std/cli/typed-records/cli-short-duplicate.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.short.duplicates
 std/cli/typed-records/cli-short-positional-conflict.hd	runtime	panic:explicit-panic	std/cli.md#r-std-cli.positional.value-short-conflict
 std/json/typed-json/json-internal-tagged-non-object-payload.hd	runtime	panic:explicit-panic	std/json.md#r-std-json.derive.internal.payload-object-panic
-lang/modules/prelude/println-line-error.hd	runtime	panic:explicit-panic	lang/10-modules.md#r-module.console.println-write-error.single
+std/console/custom-providers/println-line-error.hd	runtime	panic:explicit-panic	std/console.md#custom-providers
 lang/expressions/postfix-expressions/indexing/slicing-a-string-slice-inside-a-scalar-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
 lang/expressions/postfix-expressions/indexing/slicing-an-end-past-the-length-panics.hd	runtime	panic:index-out-of-bounds	lang/05-expressions.md#slicing
 lang/types/collection-values/a-list-mapped-through-a-reference-keeps-its-elements-across-the-function.hd	runtime	accept	lang/04-type-system.md#r-types.coll.value
@@ -118,7 +118,7 @@ std/net/net-trait/net-connect-deadline.hd	runtime	accept	std/net.md#net-trait
 std/task/result-timeouts/net-connect-timeout-ready-tie.hd	runtime	accept	std/task.md#result-timeouts
 lang/types/collection-values/collection-values-shared-where-nothing-changes.hd	runtime	accept	lang/04-type-system.md#r-types.coll.value
 std/net/free-helpers/net-free-helpers.hd	runtime	accept	std/net.md#free-helpers
-lang/modules/prelude/println-one-write-providers.hd	runtime	accept	lang/10-modules.md#r-module.console.println-one-write-sync
+std/console/custom-providers/println-one-write-providers.hd	runtime	accept	std/console.md#custom-providers
 lang/functions/recursion/recursive-closure-pending-self-environment.hd	runtime	accept	lang/07-functions.md#recursion
 lang/functions/recursion/recursive-closure-self-environment.hd	runtime	accept	lang/07-functions.md#recursion
 lang/functions/recursion/inlined-nested-recursion-keeps-self-and-cells.hd	runtime	accept	lang/07-functions.md#r-fn.recursion.closure.ordinary-binding
@@ -2338,11 +2338,11 @@ lang/annotations/typed-derivation/derivation-blocks/derivation-block-lines-local
 lang/annotations/typed-derivation/derivation-blocks/derivation-block-generic-header.hd	runtime	accept	lang/14-annotations.md#r-annot.block.header
 lang/annotations/typed-derivation/derivation-blocks/newtype-derives-through-base.hd	runtime	accept	lang/14-annotations.md#r-annot.block.newtype
 lang/annotations/typed-derivation/walkers-describers-and-sources/generic-missing-call.hd	type	accept	lang/14-annotations.md#r-annot.walker.generic-missing
-lang/modules/prelude/console-recording-provider.hd	type	accept	lang/10-modules.md#r-module.console.write-sync-ref.mutable
+std/console/custom-providers/console-recording-provider.hd	type	accept	std/console.md#custom-providers
 lang/modules/prelude/console-host-provider-mutable.hd	type	accept	lang/10-modules.md#r-module.console.write-sync-ref.mutable
-lang/modules/prelude/console-write-line-value-receiver.hd	type	reject:trait-method-signature	lang/10-modules.md#r-module.console.write-sync-ref.mutable
+std/console/custom-providers/console-write-line-value-receiver.hd	type	reject:trait-method-signature	std/console.md#custom-providers
 std/console/buffer-console/console-struct-fake-ref.hd	runtime	accept	std/console.md#r-std-console.buffer.install-ref
-lang/modules/prelude/println-recording-provider.hd	runtime	accept	lang/10-modules.md#r-module.console.println-one-write-sync
+std/console/custom-providers/println-recording-provider.hd	runtime	accept	std/console.md#custom-providers
 lang/traits/trait-implementations/implementation-ownership/root-orphan-impl.hd	type	reject:orphan-impl	lang/09-traits.md#r-trait.own.no-orphan-exception
 lang/requirements/mutable-providers/inherited-mut-method-requirement.hd	type	accept	lang/11-requirements-and-suspension.md#r-req.mut.trait-changing
 lang/requirements/mutable-providers/readonly-requirement-trait-mut-use.hd	type	reject:mutable-upgrade	lang/11-requirements-and-suspension.md#r-req.mut.use-readonly.reference-values
@@ -2465,7 +2465,7 @@ lang/annotations/typed-derivation/derivation-blocks/trait-less-block-generic-ren
 lang/annotations/typed-derivation/derivation-blocks/member-line-not-list.hd	type	reject:invalid-member-line	lang/14-annotations.md#r-annot.line.right.not-list
 lang/annotations/typed-derivation/derivation-blocks/per-trait-self-line-foreign-fact.hd	type	accept	lang/14-annotations.md#r-annot.line.self
 lang/modules/prelude/println-under-main-driver.hd	runtime	accept	lang/10-modules.md#r-module.console.println-non-suspending
-lang/modules/prelude/println-in-test-body.hd	runtime	accept	lang/10-modules.md#r-module.console.println-non-suspending
+std/console/custom-providers/println-in-test-body.hd	runtime	accept	std/console.md#custom-providers
 lang/modules/prelude/println-in-defer.hd	type	accept	lang/10-modules.md#r-module.console.println-no-drive
 lang/modules/path-inferred-modules/test-module-tests-block.hd	type	reject:misplaced-tests-block	lang/10-modules.md#r-module.test.no-tests-block
 lang/modules/path-inferred-modules/integration-test-tests-block.hd	type	reject:misplaced-tests-block	lang/10-modules.md#r-module.test.no-tests-block
@@ -3303,6 +3303,7 @@ lang/functions/generic-functions/row-slot-bare-explicit-argument.hd	type	reject:
 std/process/checking-output/process-output-ok.hd	runtime	accept	std/process.md#r-std-process.output.ok
 std/process/child-processes/output-signal.hd	runtime	accept	std/process.md#r-std-process.output.signal
 std/process/child-processes/scripted-spawn.hd	runtime	accept	std/process.md#r-std-process.scripted.spawn
+std/process/child-processes/try-wait.hd	runtime	accept	std/process.md#r-std-process.child.try-wait
 lang/modules/prelude/process-scripted-provider.hd	runtime	accept	lang/10-modules.md#r-module.process.not-found-program
 lang/modules/prelude/process-error-results.hd	runtime	accept	lang/10-modules.md#r-module.process.nonzero-ok
 lang/modules/prelude/process-command-defaults.hd	runtime	accept	lang/10-modules.md#r-module.process.named-output-defaults
@@ -3337,7 +3338,7 @@ lang/types/optional-types/option-invariant.hd	type	reject:type-mismatch	lang/04-
 lang/types/optional-types/result-invariant.hd	type	reject:type-mismatch	lang/04-type-system.md#r-types.option.invariant.result
 lang/types/optional-types/covariant-optional-field.hd	type	reject:invalid-variance	lang/04-type-system.md#r-types.option.invariant
 lang/types/optional-types/covariant-result-field.hd	type	reject:invalid-variance	lang/04-type-system.md#r-types.option.invariant.result
-lang/modules/prelude/console-error-line-default.hd	runtime	accept	lang/10-modules.md#r-module.console.write-error-sync.forwarding
+std/console/custom-providers/console-error-line-default.hd	runtime	accept	std/console.md#custom-providers
 std/hash/default-hasher/default-hasher.hd	runtime	accept	std/hash.md#default-hasher
 std/hash/default-hasher/default-hasher-split-independent.hd	runtime	accept	std/hash.md#r-std-hash.default.write
 std/hash/fnv-1a-hasher/fnv1a-hasher.hd	runtime	accept	std/hash.md#r-std-hash.fnv1a.vectors
@@ -3532,6 +3533,7 @@ std/time/clock/manual-clock-block-on-nested.hd	runtime	accept	std/time.md#r-std-
 std/time/duration/time-properties.hd	runtime	accept	std/time.md#r-std-time.duration.parse
 std/time/dates/time-values-copy.hd	runtime	accept	std/time.md#r-std-time.date.decl-struct
 std/host/map-providers/map-args-env.hd	runtime	accept	std/host.md#map-providers
+std/host/environment/environment-snapshot.hd	runtime	accept	std/host.md#r-std-host.env.vars-method
 std/fs/memory-file-system/memory-fs.hd	runtime	accept	std/fs.md#memory-file-system
 std/fs/copying-files/memory-fs-copy.hd	runtime	accept	std/fs.md#r-std-fs.copy.bytes
 std/fs/memory-file-system/memory-fs-handle-shared.hd	runtime	accept	std/fs.md#r-std-fs.memory.new-ref
@@ -3726,7 +3728,7 @@ std/iter/iterator-adapters/iterator-search-count.hd	runtime	accept	std/iter.md#r
 std/iter/iterator-adapters/all-in-a-short-circuit-operand-captures-a-local.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/predicates-in-a-short-circuit-operand-capture-each-place-form.hd	runtime	accept	std/iter.md#r-std-iter.adapter.all.fn-mut
 std/iter/iterator-adapters/iterator-any-callback-row.hd	type	reject:type-mismatch	std/iter.md#r-std-iter.adapter.callback-row.more
-lang/modules/prelude/println-console-closed.hd	runtime	panic:explicit-panic	lang/10-modules.md#r-module.console.println-write-error.single
+std/console/custom-providers/println-console-closed.hd	runtime	panic:explicit-panic	std/console.md#custom-providers
 lang/expressions/postfix-expressions/indexing/list-index-underflow.hd	runtime	panic:integer-overflow	lang/04-type-system.md#r-types.arith.checked
 lang/expressions/postfix-expressions/indexing/list-index-negative-literal.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.negative-element
 lang/expressions/postfix-expressions/indexing/list-index-signed.hd	type	reject:type-mismatch	lang/05-expressions.md#r-expr.index.list.unsigned
@@ -4135,7 +4137,7 @@ lang/traits/method-resolution/lazy-result-candidate.hd	runtime	accept	lang/09-tr
 lang/traits/trait-implementations/comparison-traits/ord-supertrait-dispatch.hd	runtime	accept	lang/09-traits.md#comparison-traits
 lang/traits/trait-implementations/generic-inherent-box.hd	runtime	accept	lang/09-traits.md#trait-implementations
 lang/types/numeric-conversions/i64-widening-checked.hd	runtime	accept	lang/04-type-system.md#numeric-conversions
-lang/modules/prelude/buffered-println-program-console.hd	runtime	accept	lang/10-modules.md#r-module.console.println-one-write-sync
+std/console/custom-providers/buffered-println-program-console.hd	runtime	accept	std/console.md#custom-providers
 lang/traits/trait-implementations/debug-trait/debug-derive-data.hd	runtime	accept	lang/09-traits.md#r-trait.debug.derive
 std/format/debug-builders/debug-derive-variants.hd	runtime	accept	std/format.md#r-std-format.debug.derive-builders.source
 lang/types/numeric-conversions/u8-checked-add.hd	runtime	accept	lang/04-type-system.md#numeric-conversions
@@ -4418,7 +4420,7 @@ lang/modules/public-uses-and-visibility/private-type-in-public-body.hd	type	acce
 lang/modules/public-uses-and-visibility/public-assoc-binding.hd	type	accept	lang/10-modules.md#r-module.vis.signature.coverage
 lang/modules/public-uses-and-visibility/public-union-in-signature.hd	type	accept	lang/10-modules.md#r-module.vis.signature
 lang/modules/public-uses-and-visibility/private-target-assoc-binding.hd	type	accept	lang/10-modules.md#r-module.vis.signature.coverage
-lang/modules/prelude/console-error-line-override.hd	runtime	accept	lang/10-modules.md#r-module.console.write-error-sync.raw
+std/console/custom-providers/console-error-line-override.hd	runtime	accept	std/console.md#custom-providers
 lang/modules/entry-point/entry-suspending-main.hd	runtime	accept	lang/10-modules.md#r-module.entry.suspending
 lang/modules/use-forms/use-group-trailing-comma.hd	parse	accept	lang/10-modules.md#r-module.use.trailing-comma
 lang/modules/entry-point/termination-void-reports-zero.hd	runtime	accept	lang/10-modules.md#r-module.entry.termination.void
@@ -4885,6 +4887,7 @@ lang/control-flow/let-patterns/top-level-refutable-let-without-else.hd	type	reje
 std/fs/file-helpers/fs-helpers-all.hd	runtime	accept	std/fs.md#r-std-fs.helper.stat
 std/process/command/process-command-run.hd	runtime	accept	std/process.md#r-std-process.command.run
 std/process/command/process-environment-edits.hd	runtime	accept	std/process.md#r-std-process.command.env-remove
+std/process/command/process-byte-capture.hd	runtime	accept	std/process.md#r-std-process.output-bytes.command
 std/process/command/process-command-streams.hd	runtime	accept	std/process.md#standard-output-destinations
 std/process/command/process-command-handle-shared.hd	runtime	accept	std/process.md#r-std-process.command.new-ref
 std/process/command/command-reference-equality.hd	type	reject:reference-equality	std/process.md#r-std-process.command.compare-ref
@@ -7687,6 +7690,7 @@ lang/functions/closure-types/a-suspending-closure-has-its-own-type.hd	runtime	ac
 lang/functions/closure-types/a-suspending-closure-value-starts-several-calls.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 lang/functions/closure-types/suspending-closures-in-a-generic-local-function-and-a-writing-one-have-their-own-types.hd	runtime	accept	lang/07-functions.md#r-fn.closure.own-type
 std/process/scripted-process/scripted-which.hd	runtime	accept	std/process.md#executable-lookup
+std/process/scripted-process/process-identity.hd	runtime	accept	std/process.md#r-std-process.current-id.method
 std/process/executable-lookup/host-lookup-signatures.hd	type	accept	std/process.md#executable-lookup
 std/process/executable-lookup/missing-process.hd	type	reject:missing-requirement	std/process.md#r-std-process.which.helper
 lang/traits/dynamic-trait-values/counted-mut-self-stores-self-through-every-call-path.hd	runtime	accept	lang/09-traits.md#r-trait.dyn.ref.counted.member
@@ -7860,6 +7864,11 @@ std/fs/copying-files/copy-permissions.hd	runtime	accept	std/fs.md#r-std-fs.copy.
 std/fs/open-options/memory-files.hd	runtime	accept	std/fs.md#r-std-fs.options.memory-snapshot
 std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options.provider
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
+std/io/delimiter-reading/records.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-until
+std/io/line-helpers/collect-and-write.hd	runtime	accept	std/io.md#r-std-io.read-lines.decl
+std/io/cursor-positioning/u64-position.hd	runtime	accept	std/io.md#r-std-io.cursor.position-u64
+std/io/seeking/seekable-streams.hd	runtime	accept	std/io.md#r-std-io.seek.decl
+std/io/empty-and-sink/endpoints.hd	runtime	accept	std/io.md#r-std-io.empty.decl
 std/io/reading-adapters/exact-and-adapters.hd	runtime	accept	std/io.md#r-std-io.read.adapters-decl
 std/io/buffered-writing/shared-buffer.hd	runtime	accept	std/io.md#r-std-io.buf-writer.decl
 std/time/checked-arithmetic-and-order/values.hd	runtime	accept	std/time.md#r-std-time.duration.checked-add
@@ -7871,6 +7880,8 @@ std/path/components-and-ancestors/iterators-and-values.hd	runtime	accept	std/pat
 std/text/checked-ascii-and-replacement/helpers.hd	runtime	accept	std/text.md#r-std-text.get.decl
 std/text/checked-ascii-and-replacement/split-at-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
 std/text/checked-ascii-and-replacement/split-at-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
+std/console/standard-output-bytes/recording-byte-writers.hd	runtime	accept	std/console.md#standard-output-bytes
+std/host/environment/path-strings.hd	runtime	accept	std/host.md#path-strings
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

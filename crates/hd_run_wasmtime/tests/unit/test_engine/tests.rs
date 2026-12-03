@@ -322,6 +322,7 @@ fn named_command_children_keep_arguments_input_environment_and_cwd() {
         program: "child".into(),
         args: vec!["argument".into()],
         stdin: "input".into(),
+        stdin_bytes: None,
         input: None,
         current_dir: None,
         env: vec![("HD_NAMED_CHILD".into(), Some("override".into()))],

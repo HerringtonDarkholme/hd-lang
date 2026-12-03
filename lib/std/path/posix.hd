@@ -1,3 +1,5 @@
+## Pure POSIX paths, whatever the host's dialect.
+
 # Pure POSIX paths: re-export the one private implementation.
 pub use std.path_posix_internal.{
     is_absolute,

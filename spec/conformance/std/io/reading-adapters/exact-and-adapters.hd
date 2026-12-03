@@ -89,7 +89,7 @@ tests:
         source := box(Cursor::new([1, 2, 3]))
         let mut taken = source.by_ref().take(2)
         assert_equal(taken.read!(1), .Ok([1u8]))
-        assert_equal(source.position(), 1)
+        assert_equal(source.position(), 1u64)
         let erased: *mut dyn Read = box(Cursor::new([4, 5, 6]))
         assert_equal(erased.read_exact!(1), .Ok([4u8]))
         let mut tail = erased.take(1)

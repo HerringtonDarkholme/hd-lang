@@ -1,3 +1,5 @@
+## Regular expressions in the RE2 subset.
+
 # std.regex: regular expressions in the RE2 subset (spec/std/regex.md).
 # `Regex::new` parses a pattern into a tree and compiles the tree into a
 # program for a Pike VM. The VM runs every thread in step over the text and

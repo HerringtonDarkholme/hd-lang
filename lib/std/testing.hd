@@ -1,3 +1,5 @@
+## Testing: `it`, `it_each`, `it_prop`, assertions, snapshots, and the runner capabilities.
+
 # std.testing, the part written in hd (spec/lang/10-modules.md#standard-testing).
 # `it` is compiler-provided. `it_each`, `it_prop`, `it_prop_with`, and
 # `snapshot` are declared here, and the compiler checks their calls (spec/lang/10-modules.md#standard-testing, #registration-calls, #snapshots);

@@ -1,3 +1,5 @@
+## The format-neutral serialization opt-in: the rename, skip and tagging facts.
+
 # std.encoding: the format-neutral opt-in to serialization
 # (spec/lang/14-annotations.md#serialization). A type opts in once with
 # `Serialize` and `Deserialize`, derived or written by hand, and every

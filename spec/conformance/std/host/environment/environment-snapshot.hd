@@ -1,0 +1,31 @@
+# test: environment snapshots cover legacy providers, missing values, and scripted maps
+# Spec std/host: std-host.env.vars-method, std-host.env.vars-default, std-host.env.vars-helper, std-host.env.vars-scripted.
+use std.host.{Env, ScriptedEnv, vars}
+
+struct LegacyEnv:
+    pass
+
+impl Env for LegacyEnv:
+    fn get(self, name: string) -> string?:
+        if name == "A": .Some("one") else if name == "B": .Some("two") else: .None
+
+    fn names(self) -> List[string]:
+        ["A", "DISAPPEARED", "B"]
+
+tests:
+    it("the default keeps name order and skips disappeared values"):
+        provider := LegacyEnv {}
+        assert_equal(provider.vars(), [("A", "one"), ("B", "two")])
+        $.with(Env=provider):
+            assert_equal(vars(), [("A", "one"), ("B", "two")])
+
+    it("the scripted snapshot visits the fixed map without changing it"):
+        provider := ScriptedEnv::new({ "A": "one", "EMPTY": "", "UNICODE": "é🦀" })
+        snapshot := provider.vars()
+        assert_equal(snapshot.len(), 3)
+        assert_equal([for (name, _) in snapshot => name], provider.names())
+        assert(snapshot.contains(&("A", "one")))
+        assert(snapshot.contains(&("EMPTY", "")))
+        assert(snapshot.contains(&("UNICODE", "é🦀")))
+        assert_equal(provider.get("A"), .Some("one"))
+        assert_equal(ScriptedEnv::new({}).vars(), [])

@@ -8,6 +8,7 @@
 
 // module.profile.panic-status).
 
+import { ioError } from "./node-io.ts";
 import { childEnvironment as editedEnvironment } from "./process-env.ts";
 import { isatty } from "node:tty";
 import { sysProvider } from "./node-sys.ts";
@@ -412,7 +413,7 @@ function consoleInputProvider({ env, flush, inputClient }: DynamicRecord): Dynam
       const output = () => {
         if (result.error !== undefined) {
           return kind === "bytes"
-            ? Err({ tag: "Other", message: `standard input read error ${result.error}` })
+            ? Err(ioError(result.error, `standard input read error ${result.error}`))
             : Err({ tag: "Other", code: result.error });
         }
         return result.closed ? Err({ tag: "Closed" }) : Ok(result.ok);
@@ -755,6 +756,11 @@ function envProvider({ grant, sink, st, flush }: DynamicRecord): DynamicRecord {
       return value ?? null;
     },
     names: () => Object.keys(process.env).filter((item) => grant.coversName("Env", item)),
+    // cost: one process.env enumeration, grant-filtered before crossing into Wasm.
+    vars: () =>
+      Object.entries(process.env).filter(
+        ([name, value]) => value !== undefined && grant.coversName("Env", name),
+      ),
   };
 }
 
@@ -876,7 +882,7 @@ function prepareCommand(grant: Dynamic, env: Dynamic, command: DynamicRecord): D
 }
 
 function processProvider({ grant, env, left, processClient }: DynamicRecord): DynamicRecord {
-  const run = (inherit: boolean, command: DynamicRecord): Dynamic => {
+  const run = (inherit: boolean, command: DynamicRecord, captureBytes = false): Dynamic => {
     const { program: name, stdin: text, stdout, stderr } = command;
     if (!grant.coversName("Process", name)) {
       return Err({ tag: "NotGranted" });
@@ -901,7 +907,8 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
         args,
         cwd,
         env: childEnv,
-        input: text,
+        input: command.stdin_bytes ?? text,
+        capture_bytes: captureBytes,
         inherit,
         stdout: captured(stdout),
         stderr: captured(stderr),
@@ -930,6 +937,7 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
     );
   };
   return {
+    id: () => process.pid,
     which: (name: string) => {
       if (!grant.coversName("Process", name)) {
         return Err({ tag: "NotGranted" });
@@ -966,6 +974,7 @@ function processProvider({ grant, env, left, processClient }: DynamicRecord): Dy
       );
     },
     run: (command: Dynamic) => run(false, command),
+    output_bytes: (command: Dynamic) => run(false, command, true),
     status: (command: Dynamic) => run(true, command),
     ...spawnProvider({
       processClient,

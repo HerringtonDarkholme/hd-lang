@@ -1,3 +1,5 @@
+## The Windows path prefix and component parser behind `std.path`.
+
 use std.path.Path
 use std.rt.{bytes_at}
 use std.path_parts_internal as path_parts

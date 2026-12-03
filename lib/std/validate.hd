@@ -1,3 +1,5 @@
+## Validation of values after decoding or construction.
+
 # std.validate: value validation after decoding or construction.
 use std.meta.annotate
 use std.ops.Fn

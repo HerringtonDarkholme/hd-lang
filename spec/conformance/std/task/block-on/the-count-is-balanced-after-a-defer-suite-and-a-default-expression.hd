@@ -2,6 +2,7 @@
 # Rules: std-task.block-on.completed; Spec 11 Drivers: req.drive.block-on.indirect.
 # expect-stdout: 5
 # expect-stdout: 42
+use std.io as console_io
 use std.ops.defer
 use std.task.block_on
 
@@ -17,6 +18,12 @@ fn wait_now() -> i32:
 struct QuietConsole: pass
 
 impl Console for QuietConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         .Ok(())
 

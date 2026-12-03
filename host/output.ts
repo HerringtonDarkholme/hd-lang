@@ -13,7 +13,8 @@
 // write would block.
 import { receiveReply } from "./worker-control.ts";
 import { failed, full } from "./output-worker.ts";
-import { Ok } from "./wire.ts";
+import { Err, Ok } from "./wire.ts";
+import { ioError } from "./node-io.ts";
 import type { MessagePort, Worker as WorkerType } from "node:worker_threads";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -153,9 +154,10 @@ export function createOutput(connection: OutputConnection | null = null): Dynami
     remote = false;
     return true;
   };
-  const queue = (fd: number, text: string, wait: boolean): LocalEntry => {
+  const queue = (fd: number, text: string | Uint8Array, wait: boolean): LocalEntry => {
     prepare();
-    const error: LocalEntry = { fd, bytes: Buffer.from(text), offset: 0, wait, result: null };
+    const bytes = typeof text === "string" ? Buffer.from(text, "utf8") : Buffer.from(text);
+    const error: LocalEntry = { fd, bytes, offset: 0, wait, result: null };
     local.push(error);
     pump();
     return error;
@@ -167,6 +169,12 @@ export function createOutput(connection: OutputConnection | null = null): Dynami
       call({ op: "enqueue", fd, text });
     }
   };
+  const write = (fd: number, text: string | Uint8Array): Dynamic => {
+    if (direct()) {
+      return queue(fd, text, true).result;
+    }
+    return call({ op: "wait_start", fd, text });
+  };
   const output: DynamicRecord = {
     start,
     // Whether writes go through the writer thread now (for tests).
@@ -176,12 +184,17 @@ export function createOutput(connection: OutputConnection | null = null): Dynami
     // A console write: its result once the stream has taken every byte.
     // A direct write that writes every byte answers at once. Otherwise the
     // writer thread has the rest, and this blocks until it has written it.
-    write: (fd: number, text: string) => {
-      if (direct()) {
-        const pendingWrite = queue(fd, text, true);
-        return pendingWrite.result;
+    write,
+    write_bytes: (fd: number, bytes: Uint8Array) => {
+      const result = write(fd, bytes);
+      if (result.ok) {
+        return result;
       }
-      return call({ op: "wait_start", fd, text });
+      return Err(
+        result.error.tag === "Closed"
+          ? { tag: "Closed" }
+          : ioError({ errno: result.error.code }, `console write error ${result.error.code}`),
+      );
     },
     connection: () => {
       if (!remote) {

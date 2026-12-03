@@ -7,10 +7,10 @@ use std.host.Env
 use std.process.{ExitCode, Process}
 use std.time.Clock
 
-## Regenerate the skill's std references from the current-main SDK's hd doc output.
+## Regenerate the skill's std pages, one `hd doc std.MODULE` page per module, and their index.
 @derive(Cli)
 struct Options:
-    ## Fail when a generated reference or its index is stale; leave them unchanged.
+    ## Fail when a page or the index differs, is missing or is extra; change nothing.
     pub check: bool
     ## Existing current-main compiler, with its matching adjacent lib/std SDK.
     pub hd: string? = .None
@@ -24,13 +24,13 @@ fn run!(
         outdated := stale!(root, output)
         if !outdated.is_empty():
             for file in outdated:
-                eprintln("stale std API reference: $file")
+                eprintln("stale std page: $file")
             eprintln("run bash scripts/hd-tools.sh gen-std-api with a current-main SDK")
             return .Ok(ExitCode(1))
-        println("std API references current (${output.len() - 1} modules)")
+        println("std pages current (${output.len() - 1} modules)")
     else:
         write!(root, output)?
-        println("generated ${output.len()} std API reference files")
+        println("generated ${output.len() - 1} std pages and their index")
     .Ok(ExitCode(0))
 
 pub fn main!() -> ExitCode $ Args + Console + Process + FsRead + FsWrite + Env + Clock:

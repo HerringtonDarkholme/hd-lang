@@ -1,3 +1,5 @@
+## `UniqList`, a uniquely owned growable list that may hold non-copyable elements.
+
 use std.meta.inline
 pub use std.rt.{collection_capacity_sum}
 use std.collections.list.list_reserve

@@ -126,6 +126,14 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
     },
     // std-process.child.wait: the worker closes the input and drains the
     // pipes still attached before it answers.
+    "ChildProcess.try_wait": (number: number) => {
+      const child = children.get(number);
+      if (!child) {
+        return Err({ tag: "Other", message: "the child was released" });
+      }
+      const result = processClient.call({ op: "child_try_wait", child: child.worker });
+      return result.ok ? Ok(result.value) : result;
+    },
     "ChildProcess.wait": (number: number) => {
       const child = children.get(number);
       if (!child) {

@@ -1,3 +1,5 @@
+## The fact that a derived `Arbitrary` reads.
+
 # std.testing.arbitrary: the one fact that derived `Arbitrary` reads
 # (spec/std/testing.md#derived-arbitrary). Code imports the module itself,
 # `use std.testing.arbitrary`, and calls `arbitrary.with(gen)`. The template

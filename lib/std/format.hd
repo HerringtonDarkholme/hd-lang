@@ -1,3 +1,5 @@
+## Formatting: `Display`, `Debug`, `debug`, `dbg` and `DebugWriter`.
+
 # std.format, the part written in hd (spec/lang/09-traits.md#debug-trait,
 # spec/std/format.md).
 # The prelude traits `Display` and `Debug`, `DebugWriter`, its builders,

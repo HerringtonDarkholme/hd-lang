@@ -1,3 +1,5 @@
+## The property-test engine that `hd test` runs beside the test module.
+
 # std.testing.engine: the property engine
 # (docs/future-work/HEGEL_PORT.md, "Where the engine lives", option (c)).
 # `hd test` builds this module alone, once per toolchain, and runs one

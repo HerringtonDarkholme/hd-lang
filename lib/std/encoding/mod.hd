@@ -1,3 +1,5 @@
+## Data formats: JSON, hex and base64, and the format-neutral serialization opt-in.
+
 # std.encoding: data formats. The format-neutral serialization opt-in
 # (`Serialize`, `Deserialize`, `Serializer`, `Deserializer`, declared in
 # the private child `serde`, spec/std/serde.md), JSON in `std.encoding.json`

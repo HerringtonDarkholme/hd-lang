@@ -42,6 +42,7 @@ use crate::abi::{File, FileWriter, FsError, Id, IoError};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
+use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Done, Owner};
 
 /// The handle registry interface of an open file: a host number above
@@ -194,9 +195,9 @@ pub(crate) fn call(
     }
     if id == Id::FsReadFileSize {
         let size = open.file.metadata().map(|meta| meta.len());
-        return Ret::ready(encode(&size.map_err(|error| IoError::Other {
-            message: format!("size: {error}"),
-        })));
+        return Ret::ready(encode(
+            &size.map_err(|error| io_error(&error, format!("size: {error}"))),
+        ));
     }
     let max = count_arg(params, 1)?;
     let (file, special) = (Arc::clone(&open.file), open.special);
@@ -250,9 +251,7 @@ fn write(
 
 /// `Result[void, IoError]` of a write.
 fn wrote(result: std::io::Result<()>) -> Enc {
-    encode(&result.map_err(|error| IoError::Other {
-        message: format!("write: {error}"),
-    }))
+    encode(&result.map_err(|error| io_error(&error, format!("write: {error}"))))
 }
 
 /// The reactor owner of the reads or writes pending on the open file
@@ -336,7 +335,5 @@ fn positioned(file: &std::fs::File, buffer: &mut [u8], at: u64) -> std::io::Resu
 
 /// `Result[List[u8], IoError]` of a read.
 fn chunk(read: std::io::Result<Vec<u8>>) -> Enc {
-    encode(&read.map_err(|error| IoError::Other {
-        message: format!("read: {error}"),
-    }))
+    encode(&read.map_err(|error| io_error(&error, format!("read: {error}"))))
 }

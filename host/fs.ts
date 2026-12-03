@@ -25,6 +25,7 @@ import { fork } from "node:child_process";
 import { parentPort, Worker, workerData } from "node:worker_threads";
 import { fileOperation, readSpecial, writeAll } from "./node-files.ts";
 import type { FileJob } from "./node-files.ts";
+import { ioError } from "./node-io.ts";
 import { Err, Ok } from "./wire.ts";
 import type { ChildProcess, Serializable } from "node:child_process";
 import type { MessagePort } from "node:worker_threads";
@@ -83,7 +84,7 @@ const writeSpecial = (fd: number, bytes: Uint8Array): unknown => {
     writeAll(fd, bytes);
     return Ok(null);
   } catch (error) {
-    return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+    return Err(ioError(error, `write: ${(error as Error).message}`));
   }
 };
 const message = (error: unknown): string =>

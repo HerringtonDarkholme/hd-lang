@@ -102,6 +102,27 @@ tests:
 > caller loop. `copy!` is Go's `io.Copy`.
 
 
+## Empty Sources And Discard Sinks
+
+These values provide deterministic I/O endpoints without a host capability.
+
+```text
+pub fn empty() -> Empty
+pub fn sink() -> Sink
+```
+
+1. r[std-io.empty.decl] `empty() -> Empty` returns a value implementing `Read`, `Write` and `Debug` with no host requirement.
+2. r[std-io.empty.read] Every `Empty.read!(max)` returns `.Ok([])`, including zero and nonzero requests.
+3. r[std-io.empty.write] Every `Empty.write!(bytes)` returns `.Ok(())` without inspecting or retaining the bytes.
+4. r[std-io.sink.decl] `sink() -> Sink` returns a value implementing `Write` and `Debug` with no host requirement.
+5. r[std-io.sink.write] Every `Sink.write!(bytes)` returns `.Ok(())` without inspecting or retaining the bytes.
+6. r[std-io.empty-sink.flush] `Empty.flush!()` and `Sink.flush!()` return `.Ok(())` without waiting.
+7. r[std-io.empty-sink.cost] Constructing these values and calling their read, write or flush methods takes constant work and keeps no buffer.
+
+> **Why.** These are Rust's `std::io::empty` and `std::io::sink`, adapted
+> to hd's owned read chunks and all-or-error `Write` contract.
+
+
 ## Exact Reads And Reader Adapters
 
 Reader helpers return owned bytes or text; adapters retain an owned reader.
@@ -186,10 +207,16 @@ tests:
 
 1. r[std-io.cursor.decl] `std.io` declares `Cursor`, with private fields, which implements `Read`, `Write` and `Debug`. `Cursor::new(bytes: List[u8]) -> Cursor` returns a cursor at the first byte.
 2. r[std-io.cursor.read] Each `read!(max)` returns the next `max` bytes, or all that are left when fewer, then an empty list.
-3. r[std-io.cursor.position] `position(&self) -> usize` returns how many bytes have been read or written.
-4. r[std-io.cursor.write] Each `write!(bytes)` writes `bytes` at the position, overwriting the bytes there and extending past the end, then moves the position past them. It never fails.
+3. r[std-io.cursor.position-u64] `position(&self) -> u64` returns the current byte position, including a position past the end.
+4. r[std-io.cursor.write-positioned] Each `write!(bytes)` overwrites or extends the buffer at the position, then advances the position by the written length.
 5. r[std-io.cursor.into-inner] `into_inner(self) -> List[u8]` returns the bytes, those written included.
 6. r[std-io.cursor.read-at] `Cursor` implements `ReadAt`: `read_at!(offset, max)` returns the bytes from `offset`, at most `max`, and an empty list from the end on; `size!` returns the number of bytes. Neither moves the position.
+7. r[std-io.cursor.set-position] `set_position(&mut self, position: u64)` sets the position without changing the buffer; every u64 position is permitted.
+8. r[std-io.cursor.read-past-end] Reading at or past the end returns an empty list without changing the position.
+9. r[std-io.cursor.write-gap] A write past the end first extends the buffer to the position with zero bytes, even for an empty write.
+10. r[std-io.cursor.write-overflow] A write whose position or resulting length cannot fit the target's byte-list index, or whose u64 addition overflows, returns `IoError.Other` before changing the buffer or position.
+11. r[std-io.cursor.position-cost] Reading or setting the position takes constant work; a write takes linear work in its zero-filled gap and payload, plus any copy required by value semantics.
+
 
 ## Reading At An Offset
 
@@ -254,6 +281,55 @@ pub struct Lines[R < Read]
 See also: [Reading Files In Chunks](fs.md#reading-files-in-chunks),
 [Standard Input Bytes](console.md#standard-input-bytes).
 
+## Delimiter Reads
+
+`BufReader` reads arbitrary byte records without decoding UTF-8.
+
+```text
+impl[R < Read] BufReader[R]:
+    pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]
+    pub fn split(self, byte: u8) -> Split[R]
+
+pub struct Split[R < Read]
+
+impl[R < Read] Split[R]:
+    pub fn next!(&mut self) -> Result[List[u8], IoError]?
+```
+
+1. r[std-io.buf-reader.read-until] `read_until!(byte)` returns bytes through the next occurrence of `byte`, including the delimiter, or the remaining bytes at EOF.
+2. r[std-io.buf-reader.read-until-eof] An empty result means EOF; arbitrary bytes, including invalid UTF-8, are preserved.
+3. r[std-io.buf-reader.read-until-errors] `read_until!` retries `Interrupted` and returns another read error; already consumed bytes are not restored.
+4. r[std-io.buf-reader.split] `split(byte)` returns an owned `Split[R]` cursor without reading its source.
+5. r[std-io.buf-reader.split-next] `Split.next!` returns `.Some(.Ok(record))` with the delimiter removed, `.Some(.Err(error))` on failure, or `.None` at EOF.
+6. r[std-io.buf-reader.split-empty] Consecutive delimiters yield empty records; an empty source or EOF immediately after a final delimiter yields no additional record.
+7. r[std-io.buf-reader.delimiter-position] Delimiter and line reads share the buffered position; neither consumes bytes beyond the returned record except into the existing buffer.
+8. r[std-io.buf-reader.delimiter-cost] Delimiter reads scan each consumed byte once and take linear work in bytes, refills and interruptions, retaining only the current record and reader buffer.
+
+> **Why.** This is Rust's `BufRead::read_until` and `split` using hd's
+> owned byte results and the same error-cursor shape as `Lines`.
+
+## Collecting And Writing Lines
+
+Line endings belong to the caller: these helpers preserve them as written.
+To discard trailing whitespace, including endings, map each line with `line.trim_end()`.
+
+```text
+impl[R < Read] BufReader[R]:
+    pub fn read_lines!(&mut self) -> Result[List[string], IoError]
+
+pub fn write_lines![W < Write, I < Iterable[string]](sink: &mut W, lines: I) -> Result[void, IoError]
+```
+
+1. r[std-io.read-lines.decl] `BufReader.read_lines!()` collects the remaining lines in order, keeping their endings exactly as `read_line!` does.
+2. r[std-io.read-lines.endings] CRLF remains CRLF; a final line without an ending remains unterminated, and an empty source returns an empty list.
+3. r[std-io.read-lines.error] `read_lines!` returns the first line-read or UTF-8 error without restoring consumed input or reading another line.
+4. r[std-io.write-lines.decl] `write_lines!(sink, lines)` writes each string from an `Iterable[string]` verbatim and in order, without adding an ending or flushing.
+5. r[std-io.write-lines.error] `write_lines!` returns the first write error without requesting another iterator item or writing another string.
+6. r[std-io.lines.cost] Both helpers take linear work in bytes and lines; `read_lines!` retains its result, while `write_lines!` retains only the current encoded string.
+
+> **Why.** Collection follows hd's existing `Lines` behavior; verbatim
+> writing follows Python's `writelines`, with hd's typed errors and suspension.
+
 ## Buffered Writing
 
 `BufWriter` shares one output buffer behind a counted handle.
@@ -303,3 +379,59 @@ fn write_message![W < Write](sink: W) -> Result[void, IoError]:
 > large chunks. hd's all-or-error `Write` gives no partial count, so retrying a
 > failed chunk could duplicate output. `using!` permits asynchronous cleanup;
 > an explicit flush is how a caller observes its error.
+
+## Standard Output Writers
+
+1. r[std-io.stdout.decl] `std.io` declares `pub fn stdout() -> *mut dyn Write $ Console`, returning the covering provider's `stdout()`.
+2. r[std-io.stderr.decl] `std.io` declares `pub fn stderr() -> *mut dyn Write $ Console`, returning the covering provider's `stderr()`.
+3. r[std-io.output.requirement] Obtaining either writer requires a covering `Console` provider. Error: `missing-requirement`.
+
+See also: [Standard Output Bytes](console.md#standard-output-bytes).
+
+
+## Seeking
+
+`Seek` changes a stream's logical byte position without reading its bytes.
+It follows Rust's `Seek`, including buffering and bounded `Take` windows.
+
+```text
+pub enum SeekFrom:
+    Start(position: u64)
+    End(offset: i64)
+    Current(offset: i64)
+
+pub trait Seek:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]
+    fn rewind!(&mut self) -> Result[void, IoError]
+    fn stream_position!(&mut self) -> Result[u64, IoError]
+```
+
+```text
+use std.io.{BufReader, Cursor, IoError, Read, Seek}
+
+fn last_byte!() -> Result[List[u8], IoError]:
+    let mut reader = BufReader::new(Cursor::new([1, 2, 3]))
+    _ := reader.seek!(.End(-1))?
+    reader.read!(1)
+```
+
+1. r[std-io.seek.decl] `std.io` declares `SeekFrom` and the `Seek` trait above, with positions measured in bytes.
+2. r[std-io.seek.origins] `Start` is absolute; `End` and `Current` add their signed offsets to the stream length and logical position, respectively.
+3. r[std-io.seek.helpers] The default `rewind!` seeks to `Start(0)` and returns `.Ok(())`; the default `stream_position!` seeks by `Current(0)`.
+4. r[std-io.seek.cursor] `Cursor.seek!` accepts past-end positions and returns `Other` without mutation for a negative or overflowing target.
+5. r[std-io.seek.empty] `Empty` implements `Seek`, returning `.Ok(0)` for every origin and offset.
+6. r[std-io.seek.forward] A mutable counted reference to a seekable value forwards `Seek`; `ByRef[R]` forwards it when `R` implements `Read` and `Seek`.
+7. r[std-io.seek.buffer-reader] `BufReader[R]` implements `Seek` for `R < Read & Seek`, compensating current-relative offsets for unread bytes and discarding its buffer after success.
+8. r[std-io.seek.buffer-position] `BufReader.stream_position!` subtracts unread bytes from the inner position without consuming or discarding them.
+9. r[std-io.seek.buffer-relative] `BufReader.seek_relative!(offset: i64)` adjusts its buffered index without inner I/O when the target is inside the buffered chunk.
+10. r[std-io.seek.buffer-writer] `BufWriter[W]` implements `Seek` for `W < Write & Seek`, draining pending bytes at the old position before seeking.
+11. r[std-io.seek.buffer-errors] A buffered writer's drain error prevents its inner seek; a buffered reader's failed seek preserves unread bytes unless compensation already repositioned its source.
+12. r[std-io.seek.take] `Take[R]` implements `Seek` for `R < Read & Seek`, using positions within its initial limit and rejecting targets outside that window.
+13. r[std-io.seek.take-reset] `Take.set_limit` resets the window's length and logical position at the current inner position; `stream_position!` returns bytes consumed within that window.
+14. r[std-io.seek.take-errors] A `Take` seek updates its remaining limit after each successful inner displacement, preserving completed progress when a later displacement fails.
+15. r[std-io.seek.cost] `Take` performs at most three inner seeks per displacement; `BufReader` performs at most two and no inner read per seek.
+16. r[std-io.seek.buffer-overflow] If compensating a current-relative offset overflows `i64`, `BufReader` first rewinds unread bytes and discards the buffer, then applies the original offset.
+
+> **Why.** Rust's buffered seek algorithm preserves the logical position
+> without narrowing full-width offsets. `Take` splits its displacement
+> into at most three signed steps instead of imposing a smaller position limit.

@@ -2,6 +2,7 @@
 # Spec std/process: std-process.command.env-field, std-process.command.env-clear-field,
 # std-process.command.env-set, std-process.command.env-remove, std-process.command.env-clear,
 # std-process.scripted.received-ref, std-process.scripted.status-recording, std-process.spawn.
+# Spec std/process: std-process.command.envs, std-process.command.envs-edits.
 # expect: test
 use std.process.{Command, Process, ProcessOutput, ScriptedProcess, ScriptedChild}
 
@@ -37,3 +38,30 @@ tests:
         assert_equal(process.received()[0], *command)
         assert_equal(process.received_status()[0], *command)
         assert_equal(process.spawned()[0].command, *command)
+
+    it("batch environment edits retain duplicates removal and shared command identity"):
+        command := Command::new("tool").env_clear().env("A", "first").env_remove("B")
+        alias := command.envs([("A", "second"), ("B", "restored"), ("A", "last")])
+        _ := alias.arg("same object").envs([])
+        assert_equal(
+            command.env,
+            [
+                ("A", .Some("first")),
+                ("B", .None),
+                ("A", .Some("second")),
+                ("B", .Some("restored")),
+                ("A", .Some("last")),
+            ],
+        )
+        assert_equal(command.args, ["same object"])
+        assert_equal(command.env_cleared, true)
+
+    it("batch settings append once per input at both widths"):
+        for width in [1000, 10000]:
+            pairs := [for index in 0..width => ("K$index", "$index")]
+            command := Command::new("tool").env("PREFIX", "retained").envs(pairs)
+            assert_equal(command.env.len(), width + 1)
+            assert_equal(command.env[0], ("PREFIX", .Some("retained")))
+            for index in 0..width:
+                assert_equal(command.env[index + 1], ("K$index", .Some("$index")))
+            assert_equal(command.env_cleared, false)

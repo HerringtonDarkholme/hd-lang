@@ -1,0 +1,126 @@
+# test: buffered delimiter reads preserve bytes, cursor position, laziness and typed failures
+# Spec std/io: std-io.buf-reader.read-until, std-io.buf-reader.read-until-eof, std-io.buf-reader.read-until-errors, std-io.buf-reader.split, std-io.buf-reader.split-next, std-io.buf-reader.split-empty, std-io.buf-reader.delimiter-position, std-io.buf-reader.delimiter-cost.
+use std.io.{Read, Cursor, BufReader, IoError}
+use std.testing.{assert, assert_equal}
+
+struct Script:
+    steps: List[Result[List[u8], IoError]]
+    at: usize = 0
+
+impl Read for Script:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        if max == 0 || self.at == self.steps.len():
+            return .Ok([])
+        step := self.steps[self.at]
+        self.at += 1
+        step
+
+struct Counted:
+    source: Cursor
+    requests: *mut List[usize]
+
+impl Read for Counted:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.requests.push(max)
+        self.source.read!(max)
+
+fn records![R < Read](source: BufReader[R], byte: u8) -> List[Result[List[u8], IoError]]:
+    let mut cursor = source.split(byte)
+    let mut result: List[Result[List[u8], IoError]] = []
+    while true:
+        match cursor.next!():
+            .Some(record) => result.push(record)
+            .None => break
+    result
+
+tests:
+    it("reads through the delimiter without consuming the following bytes"):
+        for capacity in [1, 2, 3, 8192]:
+            let mut reader = BufReader::with_capacity(capacity, Cursor::new("ab,cd,last".to_utf8()))
+            assert_equal(reader.read_until!(44), .Ok("ab,".to_utf8()))
+            assert_equal(reader.read_until!(44), .Ok("cd,".to_utf8()))
+            assert_equal(reader.read_until!(44), .Ok("last".to_utf8()))
+            assert_equal(reader.read_until!(44), .Ok([]))
+            assert_equal(reader.read_until!(44), .Ok([]))
+
+    it("preserves binary bytes, including a zero or non-UTF-8 delimiter"):
+        let mut reader = BufReader::with_capacity(1, Cursor::new([255, 0, 128, 255, 65]))
+        assert_equal(reader.read_until!(0), .Ok([255u8, 0]))
+        assert_equal(reader.read_until!(255), .Ok([128u8, 255]))
+        assert_equal(reader.read_until!(255), .Ok([65u8]))
+        assert_equal(reader.read_until!(0), .Ok([]))
+
+    it("delimiter, line and ordinary reads use one buffered cursor"):
+        let mut reader = BufReader::with_capacity(4, Cursor::new("a,b\nc,d\n".to_utf8()))
+        assert_equal(reader.read_until!(44), .Ok("a,".to_utf8()))
+        assert_equal(reader.read_line!(), .Ok(.Some("b\n")))
+        assert_equal(reader.read!(1), .Ok("c".to_utf8()))
+        assert_equal(reader.read_until!(44), .Ok(",".to_utf8()))
+        assert_equal(reader.read_line!(), .Ok(.Some("d\n")))
+        assert_equal(reader.read_until!(10), .Ok([]))
+
+    it("delimiter reads retry interruption but propagate another failure without rollback"):
+        source := Script { steps: [.Ok([65]), .Err(.Interrupted("signal")), .Ok([66, 44])] }
+        let mut reader = BufReader::new(source)
+        assert_equal(reader.read_until!(44), .Ok([65u8, 66, 44]))
+        let mut failed = BufReader::new(
+            Script { steps: [.Ok([65]), .Err(.PermissionDenied("denied")), .Ok([66, 44])] },
+        )
+        assert_equal(failed.read_until!(44), .Err(IoError.PermissionDenied("denied")))
+        assert_equal(failed.read_until!(44), .Ok([66u8, 44]))
+
+    it("the shared scan preserves the existing line reader's interruption behavior"):
+        let mut reader = BufReader::new(
+            Script { steps: [.Ok([65]), .Err(.Interrupted("signal")), .Ok([66, 10])] },
+        )
+        assert_equal(reader.read_line!(), .Err(IoError.Interrupted("signal")))
+        assert_equal(reader.read_line!(), .Ok(.Some("B\n")))
+
+    it("split keeps empty records between delimiters without a phantom trailing record"):
+        for capacity in [1, 2, 8192]:
+            for (text, expected) in [
+                ("", []),
+                (",", [""]),
+                (",,", ["", ""]),
+                ("a", ["a"]),
+                ("a,", ["a"]),
+                ("a,,b,", ["a", "", "b"]),
+            ]:
+                actual := records!(
+                    BufReader::with_capacity(capacity, Cursor::new(text.to_utf8())),
+                    44,
+                )
+                assert_equal(
+                    actual,
+                    expected.map(fn(text) -> Result[List[u8], IoError]: .Ok(text.to_utf8()))
+                )
+
+    it("split errors are values and later records can still be read"):
+        let mut split = BufReader::new(
+            Script { steps: [.Err(.TimedOut("retry later")), .Ok([255, 44, 0])] },
+        )
+            .split(44)
+        assert_equal(split.next!(), .Some(.Err(IoError.TimedOut("retry later"))))
+        assert_equal(split.next!(), .Some(.Ok([255u8])))
+        assert_equal(split.next!(), .Some(.Ok([0u8])))
+        assert_equal(split.next!(), .None)
+        assert_equal(split.next!(), .None)
+
+    it("split does not read at construction or beyond the requested record"):
+        let requests: *mut List[usize] = box([])
+        source := Counted { source: Cursor::new("a,b,c,d".to_utf8()), requests }
+        let mut split = BufReader::with_capacity(2, source).split(44)
+        assert(requests.is_empty())
+        assert_equal(split.next!(), .Some(.Ok("a".to_utf8())))
+        assert_equal(*requests, [2])
+
+    it("growing a delimiter-free record tenfold grows refill work proportionally"):
+        for size in [100, 1000]:
+            let requests: *mut List[usize] = box([])
+            bytes := "x".repeat(size).to_utf8()
+            source := Counted { source: Cursor::new(bytes), requests }
+            let mut reader = BufReader::with_capacity(7, source)
+            assert_equal(reader.read_until!(255), .Ok(bytes))
+            assert_equal(requests.len(), (size + 6) / 7 + 1)
+            for request in *requests:
+                assert_equal(request, 7)

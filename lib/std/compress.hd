@@ -1,3 +1,5 @@
+## DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed.
+
 # std.compress: DEFLATE (RFC 1951) data, raw or in its zlib (RFC 1950)
 # or gzip (RFC 1952) container (spec/std/compress.md). Three layers over
 # one encoder and one decoder:

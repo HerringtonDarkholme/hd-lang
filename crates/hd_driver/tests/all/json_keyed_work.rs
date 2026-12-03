@@ -8,7 +8,7 @@ const FIELDS: usize = 64;
 
 #[test]
 fn shuffled_keys_of_a_wide_record_cost_linear_key_work() -> Result<(), String> {
-    let json = include_str!("../../../../lib/std/encoding/json.hd");
+    let json = &hd_testkit::demote_module_doc(include_str!("../../../../lib/std/encoding/json.hd"));
     // Every key comparison or key copy the reader makes goes through one of
     // these two Parser methods, and the name table is filled in `table_for`.
     let hooks = [

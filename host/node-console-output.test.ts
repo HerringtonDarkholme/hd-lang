@@ -10,7 +10,7 @@ import type { TestContext } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 
 import { createHost } from "./node.ts";
-import { fixture, netWorker } from "./node-test-support.ts";
+import { fixture, netWorker, netHost } from "./node-test-support.ts";
 import { createOutput } from "./output.ts";
 import { Ok } from "./wire.ts";
 import { receiveReply } from "./worker-control.ts";
@@ -267,3 +267,72 @@ test(
     assert.equal(text, `before\nsmall\n${"x".repeat(4 << 20)}after-full\nend\n`);
   },
 );
+
+for (const pinned of [false, true]) {
+  test(
+    `Console byte writers preserve octets and mixed text order (${pinned ? "worker" : "direct"})`,
+    { timeout: 10000 },
+    async (context) => {
+      const root = fixture(context, { output: "" });
+      const fd = openSync(join(root, "output"), "w");
+      context.after(() => closeSync(fd));
+      const output = createOutput();
+      if (pinned) {
+        const connection = output.connection();
+        context.after(() => connection.port.close());
+      }
+      context.after(() => output.close());
+      const api = netHost(context, "hd:Console", {}, (sink: Dynamic, env: Dynamic) =>
+        createHost(
+          {
+            ...sink,
+            write: (_: number, text: string) => output.write(fd, text),
+            write_bytes: (_: number, bytes: Uint8Array) => output.write_bytes(fd, bytes),
+          },
+          env,
+        ),
+      );
+      const out = api.take("stdout", api.call("stdout"));
+      const err = api.take("stderr", api.call("stderr"));
+      assert.equal(out, 1);
+      assert.equal(err, 2);
+      assert.deepEqual(api.take("write_sync", api.call("write_sync", "a")), Ok(undefined));
+      assert.deepEqual(
+        api.take("Write.write", api.call("Write.write", out, Uint8Array.from([255, 0, 128]))),
+        Ok(undefined),
+      );
+      assert.deepEqual(
+        api.take("write_error_sync", api.call("write_error_sync", "é")),
+        Ok(undefined),
+      );
+      assert.deepEqual(
+        api.take("Write.write", api.call("Write.write", err, Uint8Array.from([195, 0]))),
+        Ok(undefined),
+      );
+      assert.deepEqual(api.take("Write.flush", api.call("Write.flush", out)), Ok(undefined));
+      assert.deepEqual(
+        readFileSync(join(root, "output")),
+        Buffer.from([97, 255, 0, 128, 195, 169, 195, 0]),
+      );
+      await output.close();
+    },
+  );
+}
+
+test("Console byte writer operations enforce the Console grant", { timeout: 5000 }, (context) => {
+  const api = netHost(context, "hd:Console", { grants: { Console: false } });
+  for (const [name, subject] of [
+    ["stdout", "stdout"],
+    ["stderr", "stderr"],
+  ]) {
+    const handle = api.take(name, api.call(name));
+    assert.deepEqual(
+      api.take("Write.write", api.call("Write.write", handle, Uint8Array.from([255]))),
+      { ok: false, error: { tag: "NotGranted", subject } },
+    );
+    assert.deepEqual(api.take("Write.flush", api.call("Write.flush", handle)), {
+      ok: false,
+      error: { tag: "NotGranted", subject },
+    });
+  }
+});

@@ -1,3 +1,5 @@
+## HTTP: the host capability `Http`, `get!`, `Request`, `Response`, and the test provider `ScriptedHttp`.
+
 # std.http: the host capability trait `Http`, its free helper `get!`,
 # the struct values `Request` and `Response`, `Method`,
 # `HttpError`, and the deterministic provider `ScriptedHttp` (spec/std/http.md). The default

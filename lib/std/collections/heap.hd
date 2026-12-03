@@ -1,3 +1,5 @@
+## `Heap`, a binary max-heap, as Rust's `BinaryHeap`.
+
 use std.format.DebugWriter
 use std.iter.FromIterator
 

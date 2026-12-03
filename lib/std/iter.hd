@@ -1,3 +1,5 @@
+## Iterators: `Iterator`, user-defined cursors, and lazy, named adapters.
+
 use std.collections.UniqList
 use std.rt.{ByteBuffer, Ptr, address_of, char_width, write_char_sized}
 

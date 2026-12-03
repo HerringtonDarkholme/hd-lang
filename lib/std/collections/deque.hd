@@ -1,3 +1,5 @@
+## `Deque`, a double-ended queue in a ring buffer.
+
 use std.format.DebugWriter
 use std.iter.{DoubleEndedIterator, ExactSizeIterator, Rev}
 use std.iter.FromIterator

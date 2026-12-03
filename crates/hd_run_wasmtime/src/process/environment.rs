@@ -8,6 +8,10 @@ pub struct Environment {
     values: HashMap<String, (String, Option<String>)>,
 }
 
+fn valid_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['=', '\0'])
+}
+
 fn key(name: &str) -> String {
     if cfg!(windows) {
         name.to_uppercase()
@@ -56,7 +60,7 @@ impl Environment {
 
     #[must_use]
     pub fn get(&self, name: &str) -> Option<String> {
-        if name.is_empty() || name.contains(['=', '\0']) {
+        if !valid_name(name) {
             return None;
         }
         let selected = if self.values.is_empty() {
@@ -71,6 +75,51 @@ impl Environment {
             None if self.cleared => None,
             None => std::env::var_os(name).map(|v| v.to_string_lossy().into_owned()),
         }
+    }
+
+    /// Snapshot the effective environment without a getenv lookup per name.
+    /// Rust `vars_os` already copies the inherited pairs in one pass.
+    #[must_use]
+    pub fn vars(&self) -> Vec<(String, String)> {
+        // cost: O(inherited bytes + effective edit bytes), expected linear
+        // indexed merging. Cleared environments never inspect inherited state.
+        if self.values.is_empty() {
+            return if self.cleared {
+                Vec::new()
+            } else {
+                std::env::vars_os()
+                    .map(|(name, value)| {
+                        (
+                            name.to_string_lossy().into_owned(),
+                            value.to_string_lossy().into_owned(),
+                        )
+                    })
+                    .filter(|(name, _)| valid_name(name))
+                    .collect()
+            };
+        }
+        let mut vars = HashMap::default();
+        if !self.cleared {
+            for (name, value) in std::env::vars_os() {
+                let name = name.to_string_lossy().into_owned();
+                if valid_name(&name) {
+                    vars.insert(key(&name), (name, value.to_string_lossy().into_owned()));
+                }
+            }
+        }
+        for (canonical, (name, value)) in &self.values {
+            if !valid_name(name) {
+                continue;
+            }
+            if let Some(value) = value {
+                vars.entry(canonical.clone())
+                    .and_modify(|entry| entry.1.clone_from(value))
+                    .or_insert_with(|| (name.clone(), value.clone()));
+            } else {
+                vars.remove(canonical);
+            }
+        }
+        vars.into_values().collect()
     }
 
     #[must_use]

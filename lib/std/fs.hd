@@ -1,3 +1,5 @@
+## Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the test provider `MemoryFs`.
+
 # std.fs: the host capability traits `FsRead` and `FsWrite`, `FsError`,
 # `Entry`, `File`, and the deterministic provider `MemoryFs`
 # (spec/std/fs.md). The default profile binds the host's file system

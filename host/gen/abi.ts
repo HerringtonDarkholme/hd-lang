@@ -88,6 +88,7 @@ export const Command = data({
   stderr: option(Stdio),
   input: option(Stdio),
   env_cleared: boolean,
+  stdin_bytes: option(bytes),
 });
 export const ConsoleStream = variants({
   Stdout: {},
@@ -253,6 +254,13 @@ export const ProcessError = variants({
   Exited: { output: ProcessOutput },
   OutputNotGranted: { path: str },
 });
+export const ProcessOutputBytes = data({
+  stdout: bytes,
+  stderr: bytes,
+  status: signed,
+  signal: option(signed),
+  program: str,
+});
 export const Signal = variants({
   Interrupt: {},
   Terminate: {},
@@ -306,6 +314,7 @@ export const WireRequest = data({
   response_header_timeout: option(Duration),
   body_read_timeout: option(Duration),
 });
+export const Write = handle;
 
 // Each host method by import module and name (crates/hd_run_wasmtime/DESIGN.md
 // §17.2): `wait` is "never" for one import or "may" for `.start` and
@@ -326,6 +335,18 @@ export const METHODS = {
       params: [str],
       result: result(unit, ConsoleError),
     },
+    stdout: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: Write,
+    },
+    stderr: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: Write,
+    },
     is_terminal: {
       wait: "never",
       resource: null,
@@ -337,6 +358,18 @@ export const METHODS = {
       resource: null,
       params: [ConsoleStream],
       result: result(option(TerminalSize), ConsoleError),
+    },
+    "Write.write": {
+      wait: "may",
+      resource: null,
+      params: ["i32", bytes],
+      result: result(unit, IoError),
+    },
+    "Write.flush": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
     },
   },
   "hd:ConsoleInput": {
@@ -770,6 +803,12 @@ export const METHODS = {
       params: [Command],
       result: result(ProcessOutput, ProcessError),
     },
+    output_bytes: {
+      wait: "may",
+      resource: "program",
+      params: [Command],
+      result: result(ProcessOutputBytes, ProcessError),
+    },
     status: {
       wait: "may",
       resource: "program",
@@ -788,6 +827,12 @@ export const METHODS = {
       params: [str],
       result: result(option(Path), ProcessError),
     },
+    id: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: "i32",
+    },
     "ChildProcess.id": {
       wait: "never",
       resource: null,
@@ -805,6 +850,12 @@ export const METHODS = {
       resource: null,
       params: ["i32"],
       result: result(ProcessOutput, ProcessError),
+    },
+    "ChildProcess.try_wait": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(option(signed), ProcessError),
     },
     "ChildProcess.take_stdin": {
       wait: "never",
@@ -919,6 +970,12 @@ export const METHODS = {
       resource: null,
       params: [],
       result: list(str),
+    },
+    vars: {
+      wait: "never",
+      resource: null,
+      params: [],
+      result: list(tuple(str, str)),
     },
   },
   "hd:Args": {

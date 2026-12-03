@@ -119,6 +119,8 @@ fn commit!(repo: Path) -> Result[string, ProcessError] $ Process:
 17. r[std-process.command.env-clear] `env_clear(*mut self) -> *mut Command` empties `env`, sets `env_cleared` to `true`, and returns the reference.
 18. r[std-process.command.env-name-comparison] Environment names compare case-insensitively on Windows and exactly on other operating systems.
 19. r[std-process.command.env-parent] A command's environment edits and clearing affect only its child, never its caller's environment.
+20. r[std-process.command.envs] `envs(*mut self, values: List[(string, string)]) -> *mut Command` appends each pair as `(name, .Some(value))`, in order, and returns the same reference.
+21. r[std-process.command.envs-edits] `envs` retains prior edits and `env_cleared`; an empty list leaves the command unchanged.
 
 > **Why.** Rust's `Command` and Go's `exec.Cmd` carry the arguments, the
 > environment, and the directory beside the program, so no call fixes one
@@ -281,6 +283,13 @@ pub trait ChildOutput < Read
 16. r[std-process.scripted.child] A scripted child's pipes hold its `stdout` and `stderr` text, then end. `wait!` of one with `runs_until_killed` that was not killed is `Other`; a killed one reports status 137 and signal 9.
 17. r[std-process.scripted.spawned] `spawned(&self) -> List[SpawnRecord]` returns each child's command, the text written to its input, and its `ChildEnd`: `Running`, `Waited`, `Killed`, or `Dropped`.
 
+18. r[std-process.child.try-wait] `Child.try_wait!(&mut self) -> Result[i32?, ProcessError]` returns `.Ok(.None)` while running and `.Ok(.Some(status))` after exit.
+19. r[std-process.child.try-wait-status] The status uses the `status!` convention, including `128 + signal` for signal termination, and repeats on subsequent polls.
+20. r[std-process.child.try-wait-pipes] `try_wait!` neither closes standard input nor consumes the child or its pipes; it does not wait for output to end.
+21. r[std-process.child.try-wait-then-wait] A subsequent `wait!` collects the remaining output and reports the same exit status.
+22. r[std-process.child.try-wait-provider] `ChildProcess.try_wait!(&mut self) -> Result[i32?, ProcessError]` implements the poll for a provider.
+23. r[std-process.scripted.try-wait] A scripted child's poll returns `.None` while `runs_until_killed` and not killed, status 137 after killing, and its scripted status otherwise.
+
 > **Why.** Dropping kills, as tokio's `kill_on_drop` does, so leaving a
 > scope, a `?` or a cancellation ends the child on every path (owner
 > decision 1). `Result.expect` needs a `Copy` value, so a `Child` is
@@ -339,3 +348,25 @@ tests:
 > **Why.** Explicit ordered search makes lookup and execution agree across hosts.
 > The algorithm follows Go's ordered candidate probes, while the owner excludes
 > Go's `ErrDot` check and Windows' implicit search locations.
+
+## Current Process
+
+1. r[std-process.current-id.method] `Process` declares `fn id(&self) -> u32` for its current process identity.
+2. r[std-process.current-id.helper] `std.process.id() -> u32 $ Process` returns `id()` of the covering provider without starting a child.
+3. r[std-process.current-id.host] A host provider returns its operating-system process id, stable for that process's lifetime.
+4. r[std-process.current-id.scripted] `ScriptedProcess` has the public field `process_id: u32`, defaulting to zero; its `id` method returns that field.
+
+> **Why.** Rust's `std::process::id` queries the current process without spawning one.
+> The provider makes the same read deterministic in tests.
+
+## Raw Process Output
+
+1. r[std-process.output-bytes.decl] `ProcessOutputBytes` has public `stdout: List[u8]`, `stderr: List[u8]`, `status: i32`, `signal: i32?`, and `program: string` fields, defaulting to empty lists, zero, `.None`, and an empty string.
+2. r[std-process.output-bytes.command] `Command.output_bytes!(self) -> Result[ProcessOutputBytes, ProcessError] $ Process` calls the covering provider's `output_bytes!` with the command.
+3. r[std-process.output-bytes.preserve] Host byte capture preserves every stdout and stderr byte without UTF-8 decoding, including invalid UTF-8 and NUL bytes.
+4. r[std-process.output-bytes.behavior] Byte capture uses the same command validation, grants, environment, directory, destinations, exit status, signal, and cancellation behavior as text capture.
+5. r[std-process.output-bytes.provider] `Process.output_bytes!` defaults to `run!`, encoding a text provider's stdout and stderr as UTF-8 and keeping its remaining result fields; hosts override it with direct byte capture.
+6. r[std-process.command.stdin-bytes] `Command.stdin_bytes(*mut self, bytes: List[u8]) -> *mut Command` sets its public `stdin_bytes: List[u8]?` field, defaulting to `.None`, and clears its text input.
+7. r[std-process.command.stdin-last-setter] `stdin(text)` clears `stdin_bytes`; the last text or byte setter supplies input to text and byte capture.
+8. r[std-process.command.stdin-bytes-field] A command with `stdin_bytes = .Some(bytes)` supplies those bytes; otherwise it supplies the UTF-8 bytes of `stdin`.
+9. r[std-process.command.stdin-stream-operations] `status!` and `spawn!` ignore both stored input forms and keep their existing inherited or configured input stream behavior.

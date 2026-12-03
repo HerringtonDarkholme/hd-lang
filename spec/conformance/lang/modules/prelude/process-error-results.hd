@@ -5,6 +5,9 @@ use std.process.{ChildProcess, Command, Process, ProcessError, ProcessOutput}
 struct RefusingProcess: pass
 
 impl Process for RefusingProcess:
+    fn id(&self) -> u32:
+        0
+
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         .Err(.Other("this provider starts no children"))
 

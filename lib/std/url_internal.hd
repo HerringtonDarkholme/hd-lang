@@ -1,3 +1,5 @@
+## The URI and form implementation that `std.url` and `std.http` share.
+
 # URI and form implementation shared by std.url and std.http.
 # This module is private to std's root; it adds no public user API.
 use std.text.{Parse, StringBuilder}

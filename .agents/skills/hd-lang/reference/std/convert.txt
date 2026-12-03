@@ -1,6 +1,0 @@
-# std.convert: one line per public item, NAME  SIGNATURE  -- SUMMARY
-# Generated from `hd doc std.convert` by tools/tasks/gen-std-api.hd. For one item's full
-# text and examples, run `hd doc std.convert.NAME` inside any package.
-std.convert.From  pub trait From[T]: fn from(value: T) -> Self  -- The general conversion trait: `from(value)` builds a `Self` from a `T`, and postfix `?` finds it without an import.
-std.convert.TryFrom  pub trait TryFrom[T]: type Error fn try_from(value: T) -> Result[Self, Self::Error]  -- An explicit conversion that returns an error when the source cannot be represented.
-std.convert.CharTryFromError  pub struct CharTryFromError  -- A scalar conversion failed because the number is not a Unicode scalar value.

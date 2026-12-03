@@ -1,3 +1,5 @@
+## `Set`, a set of distinct elements in its map's deterministic order.
+
 use std.collections.list.before
 use std.format.DebugWriter
 use std.iter.MapEntries

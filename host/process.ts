@@ -20,8 +20,8 @@ interface SystemError extends Error {
 }
 
 interface ProcessOutput {
-  stdout: string;
-  stderr: string;
+  stdout: string | Uint8Array;
+  stderr: string | Uint8Array;
   status: number;
   // The signal that ended the child (std-process.output.signal); a
   // Windows launcher's result has none.
@@ -42,7 +42,8 @@ interface ProcessStartRequest {
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
-  input: string;
+  input: string | Uint8Array;
+  capture_bytes?: boolean;
   inherit?: boolean;
   stdout?: OutputDestination | null;
   stderr?: OutputDestination | null;
@@ -99,7 +100,11 @@ const failure = (error: unknown): ProcessResult => {
   return { error: { code: detail.code, message: detail.message } };
 };
 
-function windowsResult(output: readonly Buffer[], status: WindowsStatus): ProcessResult {
+function windowsResult(
+  output: readonly Buffer[],
+  status: WindowsStatus,
+  captureBytes: boolean,
+): ProcessResult {
   if (status.timeout) {
     return { timeout: true };
   }
@@ -111,19 +116,43 @@ function windowsResult(output: readonly Buffer[], status: WindowsStatus): Proces
   }
   const result: unknown = JSON.parse(Buffer.concat(output).toString("utf8"));
   const ok = record(result) ? result.ok : undefined;
-  if (
-    record(ok) &&
-    typeof ok.stdout === "string" &&
-    typeof ok.stderr === "string" &&
-    Number.isInteger(ok.status)
-  ) {
-    return result as { ok: ProcessOutput };
+  const captured = windowsOutput(ok, captureBytes);
+  if (captured) {
+    return { ok: captured };
   }
   const error = record(result) ? result.error : undefined;
   if (record(error) && typeof error.code === "string" && typeof error.message === "string") {
     return result as { error: { code: string; message: string } };
   }
   throw new Error("invalid result");
+}
+
+// Decode the launcher's two output forms at their shared protocol boundary.
+function windowsOutput(ok: unknown, captureBytes: boolean): ProcessOutput | null {
+  if (!record(ok) || !Number.isInteger(ok.status)) {
+    return null;
+  }
+  const byteArray = (value: unknown): value is number[] =>
+    Array.isArray(value) &&
+    value.every((byte) => Number.isInteger(byte) && byte >= 0 && byte <= 255);
+  if (captureBytes && byteArray(ok.stdout) && byteArray(ok.stderr)) {
+    return {
+      stdout: Uint8Array.from(ok.stdout),
+      stderr: Uint8Array.from(ok.stderr),
+      status: Number(ok.status),
+      signal: null,
+    };
+  }
+  if (!captureBytes && typeof ok.stdout === "string" && typeof ok.stderr === "string") {
+    return ok as unknown as ProcessOutput;
+  }
+  return null;
+}
+
+// cost: one input traversal and one JSON encoding for either transport.
+function launcherRequest(request: ProcessStartRequest): string {
+  const input = typeof request.input === "string" ? request.input : Array.from(request.input);
+  return JSON.stringify({ ...request, input }) + "\n";
 }
 
 // File descriptors are only needed through spawn: the child owns its copies.
@@ -254,8 +283,12 @@ function begin(request: ProcessStartRequest): ProcessState {
       } else {
         state.result = {
           ok: {
-            stdout: Buffer.concat(stdout).toString("utf8"),
-            stderr: Buffer.concat(stderr).toString("utf8"),
+            stdout: request.capture_bytes
+              ? Buffer.concat(stdout)
+              : Buffer.concat(stdout).toString("utf8"),
+            stderr: request.capture_bytes
+              ? Buffer.concat(stderr)
+              : Buffer.concat(stderr).toString("utf8"),
             status: status ?? 128 + (constants.signals[signal as NodeJS.Signals] ?? 0),
             signal: signal === null ? null : (constants.signals[signal as NodeJS.Signals] ?? null),
           },
@@ -404,7 +437,7 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         if (aborted) {
           socket.destroy();
         } else {
-          socket.write(JSON.stringify(request) + "\n");
+          socket.write(launcherRequest(request));
         }
       };
       child.stderr?.resume();
@@ -418,7 +451,11 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
         }
         clearTimer(state);
         try {
-          state.result = windowsResult(output, { timeout, error, aborted });
+          state.result = windowsResult(
+            output,
+            { timeout, error, aborted },
+            request.capture_bytes ?? false,
+          );
         } catch {
           state.result = failure(new Error("invalid Windows processLauncher result"));
         } finally {
@@ -453,7 +490,7 @@ function beginOwnedProcess(request: ProcessStartRequest): ProcessState {
       });
       // Keep stdin open after the single request; EOF is cancellation, not the
       // end of the guest's stdin (the helper owns that separately).
-      child.stdin?.write(JSON.stringify(request) + "\n");
+      child.stdin?.write(launcherRequest(request));
       if (Number.isFinite(request.timeout)) {
         const deadline = Date.now() + request.timeout;
         const expire = () => {

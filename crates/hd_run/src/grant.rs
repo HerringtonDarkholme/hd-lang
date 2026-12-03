@@ -480,10 +480,20 @@ impl Grants {
         match self.limit(key) {
             None => true,
             Some(Limit::Deny) => false,
-            Some(Limit::Entries(list)) => list.iter().any(|e| match e.strip_suffix('*') {
-                Some(prefix) if key == "Env" => name.starts_with(prefix),
-                _ => e == name,
-            }),
+            Some(Limit::Entries(list)) => {
+                // Match Environment's Windows key rule for get, names and vars.
+                // Cost: O(name bytes + visited grant bytes), no environment scan.
+                let folded = (cfg!(windows) && key == "Env").then(|| name.to_uppercase());
+                let name = folded.as_deref().unwrap_or(name);
+                list.iter().any(|entry| {
+                    let folded = (cfg!(windows) && key == "Env").then(|| entry.to_uppercase());
+                    let entry = folded.as_deref().unwrap_or(entry);
+                    match entry.strip_suffix('*') {
+                        Some(prefix) if key == "Env" => name.starts_with(prefix),
+                        _ => entry == name,
+                    }
+                })
+            }
         }
     }
 }
@@ -833,6 +843,27 @@ mod tests {
             env_notice("PATH"),
             "hd: env PATH is set but not granted; run with --cap Env=PATH"
         );
+    }
+
+    #[test]
+    fn environment_grants_follow_host_case_rules_for_names_and_prefixes() {
+        let grants = Grants::with_limits(vec![
+            (
+                "Env".into(),
+                Limit::Entries(vec!["Path".into(), "App_*".into()]),
+            ),
+            ("Process".into(), Limit::Entries(vec!["Tool".into()])),
+            ("Sys".into(), Limit::Entries(vec!["Os".into()])),
+        ]);
+        assert!(grants.covers_name("Env", "Path"));
+        assert_eq!(grants.covers_name("Env", "PATH"), cfg!(windows));
+        assert_eq!(grants.covers_name("Env", "path"), cfg!(windows));
+        assert!(grants.covers_name("Env", "App_MODE"));
+        assert_eq!(grants.covers_name("Env", "APP_MODE"), cfg!(windows));
+        assert!(!grants.covers_name("Env", "APP"));
+        assert!(!grants.covers_name("Env", "PATH_EXTRA"));
+        assert!(!grants.covers_name("Process", "TOOL"));
+        assert!(!grants.covers_name("Sys", "OS"));
     }
 
     #[test]

@@ -1,0 +1,34 @@
+# expect-stdout: recorded: hello, Ada
+# expect-stdout:
+# test: prelude / Console / println writes its line through a program-defined provider
+# Spec 10 Console: module.console.println-non-suspending.
+# Spec 10 Console: println calls write_sync with the value's text on the Console
+# provider that covers the call, and drives the call to completion. The entry
+# is a non-suspending main.
+
+use std.io as console_io
+struct MemoryConsole:
+    lines: List[string]
+
+impl Console for MemoryConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        self.lines.push(text)
+        .Ok(())
+
+    fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        self.write_sync(text)
+
+fn greet(name: string) -> void $ Console:
+    println("hello, ${name}")
+
+pub fn main() -> void $ Console:
+    console := box(MemoryConsole { lines: [] })
+    $.with(Console=console):
+        greet("Ada")
+    println("recorded: ${console.lines[0]}")

@@ -1,3 +1,5 @@
+## What the compiler knows about code: domain markers, function facts, type identity and derivation.
+
 # std.meta: what the compiler knows about code, in five parts below:
 # the domain markers, function facts and the inline and cold decorators,
 # runtime type identity, typed derivation's structure, and the call site

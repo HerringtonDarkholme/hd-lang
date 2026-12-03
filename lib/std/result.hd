@@ -1,3 +1,5 @@
+## The methods of `Result[T, E]`.
+
 use std.error.Error
 use std.format.DebugWriter
 # std.result: inherent methods on `Result[T, E]` (spec/std/result.md).

@@ -72,12 +72,12 @@ fn run!(
                 stale_references := stale_std_api!(root, reference_output)
                 if !stale_references.is_empty():
                     for file in stale_references:
-                        eprintln("stale std API reference: $file")
+                        eprintln("stale std page: $file")
                     eprintln(
                         "spec check failed: run bash scripts/hd-tools.sh gen-std-api with a current-main SDK",
                     )
                     return .Ok(ExitCode(1))
-                println("std API references current (${reference_output.len() - 1} modules)")
+                println("std pages current (${reference_output.len() - 1} modules)")
     if report(opening!(root.join("spec"))?):
         return .Ok(ExitCode(1))
     fixtures := check_fixtures!(root.join("spec"))?

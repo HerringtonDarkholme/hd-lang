@@ -30,6 +30,11 @@ pub trait Env:
 2. r[std-host.env.get] `get(name)` returns the value of the variable `name`, or `.None` when it is not set.
 3. r[std-host.env.names] `names` returns the name of every set variable, each once.
 4. r[std-host.env.helper] `std.host` declares `pub fn env(name: string) -> string? $ Env`, which returns `get(name)` of the `Env` provider that covers the call.
+5. r[std-host.env.vars-method] `Env.vars(self) -> List[(string, string)]` returns an owned list of the provider's current names and values.
+6. r[std-host.env.vars-default] The default implementation visits `names()` in order and calls `get` once per name, omitting a name whose value is `.None`.
+7. r[std-host.env.vars-helper] `std.host.vars() -> List[(string, string)] $ Env` returns `vars()` of the covering provider.
+8. r[std-host.env.vars-granted] A host snapshot includes only variables covered by its `Env` grant, including effective child-environment edits; its order is unspecified.
+9. r[std-host.env.vars-scripted] `ScriptedEnv.vars` returns its map's pairs in map iteration order; an empty map produces an empty list.
 
 > **Note.** Under an `Env` grant, the default profile's `get` returns
 > `.None` for a variable outside the grant, and `names` leaves it out
@@ -339,3 +344,22 @@ fn settings_root() -> Result[Path?, HostError] $ Env + Sys:
 16. r[std-host.user-dir.cost] Each helper reads only its needed variables and costs time linear in the selected text, doing no work when unused.
 
 > **Why.** Directory policy composes ordinary Env and Sys providers, so deterministic tests can exercise every OS policy without inspecting the test machine.
+
+## PATH Strings
+
+1. r[std-host.paths.split] `split_paths(text: string) -> SplitPaths` returns a lazy `Iterator[Path]`, using the runtime platform's PATH dialect without requiring `Env` or `Sys`.
+2. r[std-host.paths.cursor] `SplitPaths` implements `Iterable[Path]` with `IntoIter = SplitPaths`, returning its remaining cursor by value.
+3. r[std-host.paths.empty] Splitting retains leading, interior, and trailing empty entries; an empty string produces one empty path.
+4. r[std-host.paths.posix] On POSIX, `:` separates entries and quotes have no special meaning.
+5. r[std-host.paths.windows] On Windows, `;` separates entries outside double quotes; double quotes toggle quoting and are removed from returned entries.
+6. r[std-host.paths.unmatched-quote] Windows splitting accepts an unmatched quote, treating the rest as quoted content.
+7. r[std-host.paths.join] `join_paths[I < Iterable[Path]](paths: I) -> Result[string, HostError]` joins entries using the runtime platform's PATH dialect.
+8. r[std-host.paths.join-posix] POSIX joining separates entries with `:` and rejects components containing `:` with `HostError.InvalidValue` naming `PATH`.
+9. r[std-host.paths.join-windows] Windows joining separates entries with `;`, quotes entries containing `;`, and rejects double quotes with `HostError.InvalidValue` naming `PATH`.
+10. r[std-host.paths.join-empty] Joining no entries returns an empty string.
+11. r[std-host.paths.text-only] The operations preserve all other text, including NUL, without accessing the environment or filesystem.
+12. r[std-host.paths.cost] Splitting scans each consumed input byte once and allocates only returned entries; joining takes linear time in total component bytes and entry count.
+
+> **Why.** Rust's `std::env::split_paths` and `join_paths` use these lexical
+> platform rules. An ordinary iterable cursor lets the two helpers compose
+> without collecting an intermediate list.

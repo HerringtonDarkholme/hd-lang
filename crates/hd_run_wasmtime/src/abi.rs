@@ -164,6 +164,7 @@ pub struct Command {
     pub stderr: Option<Stdio>,
     pub input: Option<Stdio>,
     pub env_cleared: bool,
+    pub stdin_bytes: Option<Vec<u8>>,
 }
 
 impl Wire for Command {
@@ -177,6 +178,7 @@ impl Wire for Command {
         self.stderr.enc(e);
         self.input.enc(e);
         self.env_cleared.enc(e);
+        self.stdin_bytes.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -189,6 +191,7 @@ impl Wire for Command {
             stderr: Wire::dec(d)?,
             input: Wire::dec(d)?,
             env_cleared: Wire::dec(d)?,
+            stdin_bytes: Wire::dec(d)?,
         })
     }
 }
@@ -1180,6 +1183,35 @@ impl Wire for ProcessOutput {
     }
 }
 
+/// `ProcessOutputBytes` of `lib/std/process.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProcessOutputBytes {
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub status: i32,
+    pub signal: Option<i32>,
+    pub program: String,
+}
+
+impl Wire for ProcessOutputBytes {
+    fn enc(&self, e: &mut Enc) {
+        self.stdout.enc(e);
+        self.stderr.enc(e);
+        self.status.enc(e);
+        self.signal.enc(e);
+        self.program.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            stdout: Wire::dec(d)?,
+            stderr: Wire::dec(d)?,
+            status: Wire::dec(d)?,
+            signal: Wire::dec(d)?,
+            program: Wire::dec(d)?,
+        })
+    }
+}
+
 /// `PropertyReport` of `lib/std/testing/engine.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PropertyReport {
@@ -1624,11 +1656,16 @@ impl Wire for WireResponse {
     }
 }
 
+/// `Write`, a host handle: its handle number.
+pub type Write = Handle;
+
 /// A host method of the ABI model, by its trait key and name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Id {
     ConsoleWriteSync,
     ConsoleWriteErrorSync,
+    ConsoleStdout,
+    ConsoleStderr,
     ConsoleIsTerminal,
     ConsoleTerminalSize,
     ConsoleInputReadLine,
@@ -1672,9 +1709,11 @@ pub enum Id {
     NetListen,
     NetBindUdp,
     ProcessRun,
+    ProcessOutputBytes,
     ProcessStatus,
     ProcessSpawn,
     ProcessWhich,
+    ProcessId,
     SysOs,
     SysArch,
     SysHostname,
@@ -1685,6 +1724,7 @@ pub enum Id {
     SignalsWait,
     EnvGet,
     EnvNames,
+    EnvVars,
     ArgsProgram,
     ArgsList,
     WorkerPortNext,
@@ -1699,6 +1739,8 @@ pub enum Id {
     TestExecutionShow,
     TestEngineInput,
     TestEngineAnswer,
+    ConsoleWriteWrite,
+    ConsoleWriteFlush,
     FsReadFileRead,
     FsReadFileReadAt,
     FsReadFileSize,
@@ -1711,6 +1753,7 @@ pub enum Id {
     ProcessChildProcessId,
     ProcessChildProcessKill,
     ProcessChildProcessWait,
+    ProcessChildProcessTryWait,
     ProcessChildProcessTakeStdin,
     ProcessChildProcessTakeStdout,
     ProcessChildProcessTakeStderr,
@@ -1775,6 +1818,24 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Buffer("string")],
         result: Codec::Buffer("Result[void, ConsoleError]"),
+    },
+    HostMethod {
+        id: Id::ConsoleStdout,
+        module: "hd:Console",
+        name: "stdout",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Buffer("Write"),
+    },
+    HostMethod {
+        id: Id::ConsoleStderr,
+        module: "hd:Console",
+        name: "stderr",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Buffer("Write"),
     },
     HostMethod {
         id: Id::ConsoleIsTerminal,
@@ -2164,6 +2225,15 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Buffer("Result[ProcessOutput, ProcessError]"),
     },
     HostMethod {
+        id: Id::ProcessOutputBytes,
+        module: "hd:Process",
+        name: "output_bytes",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Program),
+        params: &[Codec::Buffer("Command")],
+        result: Codec::Buffer("Result[ProcessOutputBytes, ProcessError]"),
+    },
+    HostMethod {
         id: Id::ProcessStatus,
         module: "hd:Process",
         name: "status",
@@ -2189,6 +2259,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: Some(ResourceArg::Program),
         params: &[Codec::Buffer("string")],
         result: Codec::Buffer("Result[Path?, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessId,
+        module: "hd:Process",
+        name: "id",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Scalar(Scalar::I32),
     },
     HostMethod {
         id: Id::SysOs,
@@ -2279,6 +2358,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[],
         result: Codec::Buffer("List[string]"),
+    },
+    HostMethod {
+        id: Id::EnvVars,
+        module: "hd:Env",
+        name: "vars",
+        wait: Wait::Never,
+        resource: None,
+        params: &[],
+        result: Codec::Buffer("List[(string, string)]"),
     },
     HostMethod {
         id: Id::ArgsProgram,
@@ -2411,6 +2499,24 @@ pub static METHODS: &[HostMethod] = &[
         result: Codec::Void,
     },
     HostMethod {
+        id: Id::ConsoleWriteWrite,
+        module: "hd:Console",
+        name: "Write.write",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::ConsoleWriteFlush,
+        module: "hd:Console",
+        name: "Write.flush",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
         id: Id::FsReadFileRead,
         module: "hd:FsRead",
         name: "File.read",
@@ -2521,6 +2627,15 @@ pub static METHODS: &[HostMethod] = &[
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],
         result: Codec::Buffer("Result[ProcessOutput, ProcessError]"),
+    },
+    HostMethod {
+        id: Id::ProcessChildProcessTryWait,
+        module: "hd:Process",
+        name: "ChildProcess.try_wait",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[i32?, ProcessError]"),
     },
     HostMethod {
         id: Id::ProcessChildProcessTakeStdin,

@@ -346,6 +346,7 @@ if (isMainThread) {
     sink: {
       out: output.out,
       write: output.write,
+      write_bytes: output.write_bytes,
       err: output.err,
       programTimeLimit: (text: string) => port.postMessage({ timeLimit: text }),
       fact: (label: string | null) => port.postMessage({ fact: label }),

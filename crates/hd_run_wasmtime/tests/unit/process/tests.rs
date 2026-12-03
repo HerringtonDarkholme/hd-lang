@@ -39,6 +39,7 @@ fn call(name: &str, argv: &[&str]) -> Vec<u8> {
         env_cleared: false,
         current_dir: None,
         stdin: String::new(),
+        stdin_bytes: None,
         input: None,
     };
     let mut e = Enc::default();
@@ -162,6 +163,7 @@ fn process_invalid_environment_and_directory_are_typed_errors() {
                 .collect(),
             current_dir: dir.map(|dir| hd_run_wasmtime::internals::abi::Path(dir.into())),
             stdin: String::new(),
+            stdin_bytes: None,
             input: None,
         };
         let mut e = Enc::default();
@@ -210,6 +212,7 @@ fn output_destinations_check_both_grants_before_starting() {
             env_cleared: false,
             current_dir: None,
             stdin: String::new(),
+            stdin_bytes: None,
             input: None,
             stdout: Some(Stdio::Append {
                 path: HostPath(stdout.into()),

@@ -1,3 +1,5 @@
+## The DEFLATE encoder (RFC 1951) behind `std.compress`.
+
 # std.compress.deflate: the DEFLATE encoder (RFC 1951) behind
 # std.compress (spec/std/compress.md), private to it. It follows Go's
 # compress/flate and zlib:

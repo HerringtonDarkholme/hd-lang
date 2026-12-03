@@ -1,0 +1,65 @@
+# test: byte writers preserve bytes, text order, and provider errors.
+# Spec: std-console.output.handle, std-console.buffer.byte-views, std-console.provider.writer-errors.
+use std.console.{MemoryConsole, print, eprint}
+use std.io.{Write, IoError, stdout, stderr}
+
+struct FailedWriter:
+    failed: bool = false
+
+impl Write for FailedWriter:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.failed: .Err(.Closed) else: .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.failed = true
+        .Err(.Closed)
+
+struct FailedConsole:
+    writer: *mut FailedWriter
+
+impl Console for FailedConsole:
+    fn stdout(&mut self) -> *mut dyn Write:
+        self.writer
+
+    fn stderr(&mut self) -> *mut dyn Write:
+        self.writer
+
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        .Err(.Closed)
+
+tests:
+    it("byte and text chunks share each memory stream in order"):
+        memory := MemoryConsole::new()
+        $.with(Console=memory):
+            print("a")
+            out := stdout()
+            assert_equal(out.write!([255, 0]), .Ok(()))
+            println("b")
+            eprint("e")
+            err := stderr()
+            assert_equal(err.write!([128, 0]), .Ok(()))
+            eprint("f")
+            assert_equal(out.flush!(), .Ok(()))
+            assert_equal(err.flush!(), .Ok(()))
+        assert_equal(memory.output_bytes(), [97, 255, 0, 98, 10])
+        assert_equal(memory.error_output_bytes(), [101, 128, 0, 102])
+        assert_equal(memory.output(), ["a", "�\0", "b\n"])
+        assert_equal(memory.error_output(), ["e", "�\0", "f"])
+
+    it("writers retain their recording after the provider scope ends"):
+        memory := MemoryConsole::new()
+        writer := $.with(Console=memory):
+            stdout()
+        assert_equal(writer.write!([195]), .Ok(()))
+        assert_equal(writer.write!([169]), .Ok(()))
+        assert_equal(memory.output_bytes(), [195, 169])
+        assert_equal(memory.output(), ["�", "�"])
+
+    it("flush and subsequent write preserve the custom writer error"):
+        console := box(FailedConsole { writer: box(FailedWriter {}) })
+        $.with(Console=console):
+            writer := stdout()
+            assert_equal(writer.write!([1]), .Ok(()))
+            assert_equal(writer.flush!(), .Err(IoError.Closed))
+            assert_equal(writer.write!([2]), .Err(IoError.Closed))
+            assert_equal(stderr().write!([3]), .Err(IoError.Closed))

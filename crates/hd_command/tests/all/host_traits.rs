@@ -662,9 +662,10 @@ fn node_process_job_owns_descendants_and_preserves_output() {
     let out = hd_testkit::node::command()
         .args([
             "--test",
-            "--test-name-pattern=Process|Windows processLauncher",
+            "--test-name-pattern=Process|Windows (processLauncher|launcher protocol)",
             "host/node.test.ts",
             "host/process.test.ts",
+            "host/process-bytes.test.ts",
         ])
         .env("HD_PROCESS_LAUNCHER", env!("CARGO_BIN_EXE_hd"))
         .env(

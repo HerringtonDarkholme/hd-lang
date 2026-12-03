@@ -287,3 +287,63 @@ fn progress_columns() -> Result[u16, ConsoleError] $ Console:
 13. r[std-console.terminal.size-memory] `MemoryConsole` exposes independent public `stdout_size`, `stderr_size`, and `stdin_size` fields of type `TerminalSize?`, initially `.None`.
 14. r[std-console.terminal.size-memory-answer] Its method returns the selected field in `.Ok`, without accessing the host.
 15. r[std-console.terminal.size-cost] A size query has constant cost and retains no per-query resource; unused operations perform no query or native binding initialization.
+
+## Standard Output Bytes
+
+The byte writers share the covering console's streams with text printing.
+
+1. r[std-console.output.handle] `Console` requires `fn stdout(&mut self) -> *mut dyn Write` and `fn stderr(&mut self) -> *mut dyn Write`, with `Write` from `std.io`.
+2. r[std-console.output.raw] A host writer preserves every byte passed to `write!`, including NUL and malformed UTF-8.
+3. r[std-console.output.order] Byte writes, flushes, and text writes to the host console reach their streams in call order.
+4. r[std-console.output.flush] `flush!` completes pending output and returns any output failure as an `IoError`.
+5. r[std-console.output.errors] Host byte writers report closed streams as `IoError.Closed` and denied access as `IoError.NotGranted`, naming the stream.
+6. r[std-console.output.not-disposable] Output writers do not close the process's standard streams and need no disposal.
+7. r[std-console.buffer.byte-views] `MemoryConsole.output_bytes()` and `error_output_bytes()` return all bytes written to their respective streams, in write order.
+8. r[std-console.buffer.byte-text] The byte views UTF-8 encode text writes and preserve byte writes without decoding.
+9. r[std-console.buffer.raw-chunks] Each byte write adds one text chunk to `output()` or `error_output()`, decoded independently with `string::from_utf8_lossy`.
+10. r[std-console.buffer.writer-shared] Writers returned by `MemoryConsole` share its recording state and remain usable after the provider scope ends.
+11. r[std-console.buffer.byte-cost] Recording costs amortized O(chunks + bytes); constructing a byte view costs O(chunks + returned bytes).
+
+> **Why.** Filters need unchanged bytes; text inspection remains convenient
+> for tests. Rust's standard streams implement `Write` over the same streams
+> used by printing.
+
+## Custom Providers
+
+A custom console supplies both text methods and byte writers. Generic
+requirement and receiver examples can use local traits without importing
+library I/O types.
+
+1. r[std-console.provider.required-writers] Every custom `Console` implementation defines `stdout` and `stderr`; neither method has a default body.
+2. r[std-console.provider.writer-errors] Helpers return the provider's writer unchanged, so its write and flush errors propagate unchanged.
+
+A recording provider receives each printed line in one text write:
+
+```text
+use std.io as console_io
+struct MemoryConsole:
+    lines: List[string]
+
+impl Console for MemoryConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        self.lines.push(text)
+        .Ok(())
+
+    fn write_error_sync(&mut self, text: string) -> Result[void, ConsoleError]:
+        self.write_sync(text)
+
+fn greet(name: string) -> void $ Console:
+    println("hello, ${name}")
+
+pub fn main() -> void $ Console:
+    console := box(MemoryConsole { lines: [] })
+    $.with(Console=console):
+        greet("Ada")
+    println("recorded: ${console.lines[0]}")
+```

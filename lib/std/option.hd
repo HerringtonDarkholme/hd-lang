@@ -1,3 +1,5 @@
+## The methods of optional values, `T?`.
+
 use std.error.{Error, message}
 pub use std.iter.{OptionIter}
 # std.option: inherent methods on `T?` (spec/std/option.md).
