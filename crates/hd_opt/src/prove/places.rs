@@ -326,7 +326,7 @@ impl<'a> Defs<'a> {
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx};
-    use hd_tir::ir::{BodyKind, Coercion, TirBuilder, TirSink as _};
+    use hd_tir::ir::{BodyKind, Coercion, TirBuilder};
     use hd_types::Ty;
 
     #[test]

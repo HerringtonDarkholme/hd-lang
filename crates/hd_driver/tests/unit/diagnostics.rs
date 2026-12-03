@@ -75,7 +75,7 @@ mod tests {
 
     use hd_base::{DefId, NodeIdx, NotImplemented, Stage};
     use hd_diag::DiagBuf;
-    use hd_tir::ir::{BodyKind, TirBuilder, TirSink, VerifyError};
+    use hd_tir::ir::{BodyKind, TirBuilder, VerifyError};
     use hd_types::Ty;
 
     use super::{Diag, report_stop};

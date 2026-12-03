@@ -14,9 +14,7 @@
 use hd_base::{DefId, LocalId, NodeIdx};
 use hd_resolve::known::REMOTE_MODULE;
 use hd_syntax::NodeRef;
-use hd_tir::ir::{
-    Callee, NONE, Place, Providers, Ref, SubMark, Tag, TirSink as _, local_flags, place, ref_word,
-};
+use hd_tir::ir::{Callee, NONE, Place, Providers, Ref, SubMark, Tag, local_flags, place, ref_word};
 use hd_types::{Prim, Ty, TyData};
 
 use crate::body::Ck;

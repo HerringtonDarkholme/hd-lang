@@ -1,7 +1,6 @@
 use super::verify_owned;
 use crate::ir::{
-    Body, BodyKind, Callee, ChoiceKind, Phase, Providers, Tag, TirBuilder, TirSink as _,
-    local_flags, sub_flags,
+    Body, BodyKind, Callee, ChoiceKind, Phase, Providers, Tag, TirBuilder, local_flags, sub_flags,
 };
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{InternPool, ParamRef, Ty, TyData};

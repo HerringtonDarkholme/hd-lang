@@ -1,7 +1,7 @@
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_tir::ir::{
-    Body, BodyKind, Place, PlaceRoot, Proj, ReadMode, Tag, TirBuilder, TirSink, local_flags,
-    ref_word, verify,
+    Body, BodyKind, Place, PlaceRoot, Proj, ReadMode, Tag, TirBuilder, local_flags, ref_word,
+    verify,
 };
 use hd_types::{InternPool, Ty, TyData};
 

@@ -20,7 +20,7 @@ use hd_base::{DefId, Hash128, HashMap, LocalId, NodeIdx, StableHasher, Symbol};
 use hd_tir::ir::count::{At, Info, Part};
 use hd_tir::ir::{
     Body, BodyKind, Callee, Phase, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag,
-    TirBuilder, TirSink, VerifyError, local_flags, ref_word,
+    TirBuilder, VerifyError, local_flags, ref_word,
 };
 use hd_types::AdtId;
 use hd_types::{InternPool, Prim, Ty, TyData, TyList};

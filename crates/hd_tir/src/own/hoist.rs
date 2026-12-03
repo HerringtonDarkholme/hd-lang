@@ -2258,7 +2258,7 @@ fn check(b: &Body, cx: &dyn OwnCx, t: &mut Tables, x: u32, lp: u32, ks: Range<us
 #[cfg(test)]
 mod exit_tests {
     use super::*;
-    use crate::ir::{TirBuilder, TirSink};
+    use crate::ir::TirBuilder;
     use hd_base::{DefId, NodeIdx};
 
     /// The latest external change of a place of each local, kept in two

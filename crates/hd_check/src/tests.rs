@@ -17,7 +17,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_resolve::{FnAttrs, FnSig, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
-use hd_tir::ir::{BodyKind, Ref, TirSink};
+use hd_tir::ir::{BodyKind, Ref};
 use hd_types::solver::TraitRef;
 use hd_types::{RowData, RowId, Ty, TyData, TyList};
 

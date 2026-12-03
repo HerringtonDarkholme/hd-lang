@@ -49,7 +49,7 @@ pub(super) fn results(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<bool> {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, CaptureMode, Place, PlaceRoot, Proj, TirBuilder, TirSink, local_flags,
+        BodyKind, Callee, CaptureMode, Place, PlaceRoot, Proj, TirBuilder, local_flags,
         verify_owned,
     };
     use crate::own::{Pass, retains, splice};

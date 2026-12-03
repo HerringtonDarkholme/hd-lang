@@ -2988,7 +2988,7 @@ fn owned_guard(b: &Body, topo: &super::Topology, i: usize, l: u32, starts: &[(u3
 #[cfg(test)]
 mod deferred_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags, place, unique_word};
+    use crate::ir::{BodyKind, TirBuilder, local_flags, place, unique_word};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -3110,7 +3110,7 @@ mod deferred_tests {
 #[cfg(test)]
 mod forwarded_read_tests {
     use super::*;
-    use crate::ir::{BodyKind, Coercion, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Coercion, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -3202,7 +3202,7 @@ mod forwarded_read_tests {
 #[cfg(test)]
 mod sub_body_metadata_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, TirBuilder};
     use hd_base::{DefId, NodeIdx, SubId, Symbol};
     use hd_types::Ty;
 

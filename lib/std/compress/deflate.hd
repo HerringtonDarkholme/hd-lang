@@ -21,6 +21,7 @@
 # 32 KiB to the front and lowers every entry with it.
 use std.meta.inline
 use std.rt.{Buffer, copy, fill, load_u8, load_u32, load_u64, store_u8, store_u32}
+use std.compress.huffman_internal.{code_order, reverse}
 
 HISTORY := 32768
 HISTORY_MASK := 32767
@@ -871,29 +872,6 @@ fn distance_extra(code: usize) -> u32:
 
 fn distance_base(code: usize) -> usize:
     if code < 4: code else: (2 + (code & 1)) << usize(distance_extra(code))
-
-# The order of the code length code lengths (RFC 1951, section 3.2.7).
-fn code_order(index: usize) -> usize:
-    match index:
-        0 => 16
-        1 => 17
-        2 => 18
-        3 => 0
-        4 => 8
-        5 => 7
-        6 => 9
-        7 => 6
-        8 => 10
-        9 => 5
-        10 => 11
-        11 => 4
-        12 => 12
-        13 => 3
-        14 => 13
-        15 => 2
-        16 => 14
-        17 => 1
-        _ => 15
 
 # The code lengths as runs (RFC 1951, section 3.2.7): 16 repeats the
 # last length 3 to 6 times, 17 and 18 write 3 to 10 and 11 to 138 zeros.

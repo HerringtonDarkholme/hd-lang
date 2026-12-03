@@ -21,7 +21,7 @@ use std::fmt::Write as _;
 use hd_base::DefId;
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{Callee, NONE, Providers, Ref, TirSink};
+use hd_tir::ir::{Callee, NONE, Providers, Ref};
 use hd_types::{Ty, TyList};
 
 use crate::body::Ck;

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use super::*;
-use crate::ir::{BodyKind, Place, Providers, TirBuilder, TirSink, ref_word};
+use crate::ir::{BodyKind, Place, Providers, TirBuilder, ref_word};
 use crate::own::Pass;
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{Ty, TyList};

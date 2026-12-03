@@ -1571,7 +1571,7 @@ fn identity_value(body: &mut Body, i: usize, value: u32) {
 mod tests {
     use super::*;
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{BodyKind, Callee, Providers, TirBuilder, TirSink};
+    use hd_tir::ir::{BodyKind, Callee, Providers, TirBuilder};
     use hd_types::TyList;
 
     #[test]
@@ -2109,7 +2109,7 @@ mod tests {
     #[test]
     fn known_call_result_keeps_its_producer_and_stops_after_a_returning_arm() -> Result<(), String>
     {
-        use hd_tir::ir::{BodyKind, Callee, Providers, TirBuilder, TirSink};
+        use hd_tir::ir::{BodyKind, Callee, Providers, TirBuilder};
         use hd_types::TyList;
         let mut b = TirBuilder::new(DefId::from_raw(20), BodyKind::Fn);
         let root = b.open_block();

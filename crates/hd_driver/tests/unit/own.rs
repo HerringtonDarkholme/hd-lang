@@ -80,7 +80,7 @@ mod owned_cache_tests {
 #[test]
 fn supplied_factory_effects_preserve_external_initializers_and_target_identity()
 -> Result<(), String> {
-    use hd_tir::ir::{BodyKind, Providers, TirBuilder, TirSink};
+    use hd_tir::ir::{BodyKind, Providers, TirBuilder};
     let pool = hd_types::InternPool::new();
     let target = Ty::I32;
     let helper = |def: u32, callee: Option<(u32, Ty)>| {

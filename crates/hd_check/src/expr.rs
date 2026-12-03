@@ -10,7 +10,7 @@ use hd_diag::{Code, FixSafety};
 use hd_intern::PathKind;
 use hd_resolve::{Item, ItemData, Src, show_ty_rows_in};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{Coercion, IntrinsicOp, NONE, PrimOp, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, TraitRef};
 use hd_types::{ParamRef, Prim, Ty, TyData, VarKind, holds};
 

@@ -701,8 +701,8 @@ impl super::flow::Backward for Walk<'_> {
 mod tests {
     use super::{Holder, Site, place};
     use crate::ir::{
-        Body, BodyKind, NONE, Place, PlaceRoot, Proj, ReadMode, Tag, TirBuilder, TirSink as _,
-        local_flags, place as pw, u32_of,
+        Body, BodyKind, NONE, Place, PlaceRoot, Proj, ReadMode, Tag, TirBuilder, local_flags,
+        place as pw, u32_of,
     };
     use crate::own::flow::work;
     use hd_base::{DefId, NodeIdx, Symbol};

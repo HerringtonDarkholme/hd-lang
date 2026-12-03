@@ -14,7 +14,7 @@ pub enum TaskKind {                         // payloads: dense run IDs (file, un
     UnitIface(u32), HeaderCheck(u32),
     ModulePrep(u32), Body(u32), ModuleFinish(u32),
     Coherence, InitOrder(u32), PackageResult,
-    Ext(ExtTask),                           // Collect, Link, Precompile, RunCase(case)
+    Ext(ExtTask),                           // Collect, Link
 }
 struct TaskNode { kind, waiting_on: u32, successors: Vec<TaskId>, state, priority: u32, ready_seq: u64 }
 pub struct TaskGraph { nodes: Vec<TaskNode>, ready: ReadyQueue, seq: u64, finished: usize, work: u64 }

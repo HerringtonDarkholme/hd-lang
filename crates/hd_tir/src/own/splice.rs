@@ -423,7 +423,7 @@ fn permute<T: Copy>(v: &mut Vec<T>, order: &[u32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, INLINED, Providers, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Callee, INLINED, Providers, TirBuilder};
     use hd_base::DefId;
     use hd_types::TyList;
 

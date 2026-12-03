@@ -181,8 +181,8 @@ render through the checker's `show`.
 
 ### 1.5 What The Checker Needs From The TIR Builder
 
-The checker is the builder's only caller. It writes through the
-`TirSink` trait, which `TirBuilder` implements:
+The checker is the builder's only caller. It writes through
+`TirBuilder`'s methods:
 
 | Builder operation | Checker use |
 | --- | --- |

@@ -1043,7 +1043,7 @@ fn erase_definitions(
 mod tests {
     use super::inline_local_closures;
     use crate::ir::{
-        Body, BodyKind, CaptureMode, INLINED, NONE, Tag, TirBuilder, TirSink, local_flags, u32_of,
+        Body, BodyKind, CaptureMode, INLINED, NONE, Tag, TirBuilder, local_flags, u32_of,
         verify_structure,
     };
     use crate::measurements;

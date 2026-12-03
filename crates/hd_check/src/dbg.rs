@@ -7,7 +7,7 @@
 
 use hd_base::DefId;
 use hd_syntax::NodeRef;
-use hd_tir::ir::{Callee, Providers, Ref, Tag, TirSink};
+use hd_tir::ir::{Callee, Providers, Ref, Tag};
 use hd_types::{Ty, TyData};
 
 use crate::body::Ck;
