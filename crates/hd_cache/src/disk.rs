@@ -15,8 +15,8 @@
 //! which runs at most once per [`GC_INTERVAL`] under `<root>/gc`'s lock,
 //! detached when the caller installs a spawner, and evicts to 90%.
 //! GC follows no links and deletes only recognized managed file names.
-//! The legacy shard ledger and use marks still serve private Clpack data;
-//! obsolete ordinary loose files are retired by that same bounded scanner.
+//! The legacy shard ledger and use marks serve private Clpack data, the
+//! only loose kind.
 
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -154,8 +154,8 @@ const USE_MARK_AGE: Duration = Duration::from_hours(1);
 
 const SHARDS: usize = 256;
 const STATS: &str = "stats";
-const STATS_MAGIC: &[u8; 8] = b"HDSTATS2";
-const STATS_LEN: usize = 16 + SHARDS * 8;
+const STATS_MAGIC: &[u8; 8] = b"HDSTATS3";
+const STATS_LEN: usize = 8 + SHARDS * 8;
 /// A shard size the ledger does not know yet.
 const UNKNOWN: u64 = u64::MAX;
 
@@ -480,12 +480,6 @@ impl DiskStore {
         let mut work = Vec::new();
         let mut unknown = false;
         let snapshot = Ledger::update(&self.root, |l| {
-            // The first packed publication retires ordinary loose files,
-            // even when their previously recorded sizes fit the budget.
-            if !l.migrated && is_real_dir(&self.root.join(packed::NAMESPACE)) {
-                l.migrated = true;
-                l.sizes.fill(UNKNOWN);
-            }
             unknown = l.sizes.contains(&UNKNOWN);
             work.extend(
                 (0..=u8::MAX)
@@ -505,7 +499,7 @@ impl DiskStore {
     /// over it, recording each one's exact size under the ledger lock.
     fn clean(&self, shards: &[u8]) -> std::io::Result<Collected> {
         let budget = self.budget();
-        let kinds = EntryKind::ALL;
+        let kinds = [EntryKind::Clpack];
         let mut total = Collected {
             before: 0,
             after: 0,
@@ -515,10 +509,6 @@ impl DiskStore {
         }
         for &shard in shards {
             let result = Ledger::transaction(&self.root, |l| {
-                if !l.migrated && is_real_dir(&self.root.join(packed::NAMESPACE)) {
-                    l.migrated = true;
-                    l.sizes.fill(UNKNOWN);
-                }
                 let result = self.clean_shard(&kinds, shard, budget);
                 l.sizes[shard as usize] = match &result {
                     Ok((_, after)) => *after,
@@ -535,14 +525,6 @@ impl DiskStore {
             total.after = total.after.saturating_add(after);
         }
         Ok(total)
-    }
-
-    /// The kinds whose directory exists and is no symbolic link.
-    fn kinds(&self) -> Vec<EntryKind> {
-        EntryKind::ALL
-            .into_iter()
-            .filter(|k| is_real_dir(&self.root.join(k.as_str())))
-            .collect()
     }
 
     /// The entries of one shard across the kind directories `kinds`, with
@@ -594,11 +576,7 @@ impl DiskStore {
     ) -> std::io::Result<(u64, u64)> {
         let (before, entries) = self.scan(kinds, shard)?;
         let mut after = before;
-        let migrated = is_real_dir(&self.root.join(packed::NAMESPACE));
-        let (obsolete, retained): (Vec<_>, Vec<_>) = entries
-            .into_iter()
-            .partition(|e| migrated && e.kind != EntryKind::Clpack);
-        for e in obsolete.into_iter().chain(plan_eviction(&retained, budget)) {
+        for e in plan_eviction(&entries, budget) {
             // A file another process removed first, or one in use on
             // Windows, is skipped.
             if std::fs::remove_file(self.path(e.kind, &e.key)).is_ok() {
@@ -615,7 +593,10 @@ impl Drop for DiskStore {
     fn drop(&mut self) {
         // Runs waiting for this one's claims compute what it left.
         self.packed.release_all();
-        if self.packed.was_used() && (!self.kinds().is_empty() || self.root.join(STATS).is_file()) {
+        if self.packed.was_used()
+            && (is_real_dir(&self.root.join(EntryKind::Clpack.as_str()))
+                || self.root.join(STATS).is_file())
+        {
             self.used.store(true, Ordering::Relaxed);
         }
         let mut wanted = self.settle();
@@ -1007,23 +988,20 @@ impl Drop for LockFile {
 }
 
 struct Ledger {
-    migrated: bool,
     sizes: [u64; SHARDS],
 }
 
 impl Ledger {
     fn decode(bytes: &[u8]) -> Ledger {
         let mut l = Ledger {
-            migrated: false,
             sizes: [UNKNOWN; SHARDS],
         };
         if bytes.len() == STATS_LEN && &bytes[..8] == STATS_MAGIC {
             let word = |i: usize| {
                 u64::from_le_bytes(bytes[8 + i * 8..16 + i * 8].try_into().expect("8 bytes"))
             };
-            l.migrated = word(0) != 0;
             for (i, s) in l.sizes.iter_mut().enumerate() {
-                *s = word(i + 1);
+                *s = word(i);
             }
         }
         l
@@ -1032,7 +1010,6 @@ impl Ledger {
     fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(STATS_LEN);
         out.extend_from_slice(STATS_MAGIC);
-        out.extend_from_slice(&u64::from(self.migrated).to_le_bytes());
         for s in &self.sizes {
             out.extend_from_slice(&s.to_le_bytes());
         }
@@ -8484,18 +8461,13 @@ mod packed {
         }
 
         #[test]
-        fn collection_shares_the_cap_with_private_entries_and_retires_old_data()
-        -> std::io::Result<()> {
+        fn collection_shares_the_cap_with_private_entries() -> std::io::Result<()> {
             let root = scratch("legacy-cap");
             let store = DiskStore::new(root).with_cap(256 * 1000);
             store.put(EntryKind::Clpack, &Hash128(1), &[2; 800]);
-            store.publish(EntryKind::Check, &Hash128(2), b"obsolete", |path| {
-                File::create(path)
-            });
             store.put_many(&[item(3, &vec![3; 128 * 1024]), item(4, &vec![4; 128 * 1024])]);
             let result = store.collect()?;
             assert!(result.after <= 256 * 1000);
-            assert!(!store.path(EntryKind::Check, &Hash128(2)).exists());
             assert!(store.get(EntryKind::Clpack, &Hash128(1)).is_some());
             assert!(store.get(EntryKind::Check, &Hash128(4)).is_some());
             Ok(())
@@ -8563,7 +8535,7 @@ mod tests {
     }
 
     fn total(store: &DiskStore) -> u64 {
-        let kinds = store.kinds();
+        let kinds = [EntryKind::Clpack];
         (0..=u8::MAX).fold(0_u64, |sum, shard| {
             sum.saturating_add(store.scan(&kinds, shard).map_or(u64::MAX, |scan| scan.0))
         })
@@ -8714,31 +8686,6 @@ mod tests {
     }
 
     #[test]
-    fn packed_migration_retires_previously_known_loose_entries() -> std::io::Result<()> {
-        use crate::store::CacheStore as _;
-        let root = scratch("known-loose-migration");
-        let store = DiskStore::new(root.clone());
-        let k = key(0, 1);
-        store.put_loose(EntryKind::Iface, &k, b"obsolete");
-        let other = key(5, 1);
-        store.put_loose(EntryKind::Iface, &other, b"also obsolete");
-        assert!(store.collect().is_ok());
-        assert!(!ledger(&root)?.migrated);
-        store.put(EntryKind::Check, &k, b"packed");
-        // Packed storage can appear between settle's work selection and
-        // a shard's inventory. Untouched known shards must recover too.
-        store.clean(&[0])?;
-        assert_eq!(ledger(&root)?.sizes[5], UNKNOWN);
-        assert!(store.collect().is_ok());
-        assert!(!store.path(EntryKind::Iface, &k).exists());
-        assert!(!store.path(EntryKind::Iface, &other).exists());
-        assert!(ledger(&root)?.migrated);
-        drop(store);
-        std::fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
     fn incomplete_loose_inventory_cannot_grant_packed_storage_a_fresh_cap() -> std::io::Result<()> {
         use crate::store::CacheStore as _;
         let root = scratch("incomplete-ledger");
@@ -8763,16 +8710,16 @@ mod tests {
         let store = DiskStore::new(root.clone()).with_cap(256 * 1000);
         let (a, b, c) = (key(7, 1), key(7, 2), key(7, 3));
         for (k, days) in [(a, 3), (b, 2), (c, 1)] {
-            store.put_loose(EntryKind::Check, &k, &[0; 400]);
-            age(&store, EntryKind::Check, k, days);
+            store.put_loose(EntryKind::Clpack, &k, &[0; 400]);
+            age(&store, EntryKind::Clpack, k, days);
         }
         // `a` is the oldest, but a hit makes it the newest.
-        assert!(store.get_loose(EntryKind::Check, &a).is_some());
+        assert!(store.get_loose(EntryKind::Clpack, &a).is_some());
         let got = store.collect()?;
         assert_eq!((got.before, got.after), (1200, 800));
-        assert!(store.path(EntryKind::Check, &a).exists());
-        assert!(!store.path(EntryKind::Check, &b).exists());
-        assert!(store.path(EntryKind::Check, &c).exists());
+        assert!(store.path(EntryKind::Clpack, &a).exists());
+        assert!(!store.path(EntryKind::Clpack, &b).exists());
+        assert!(store.path(EntryKind::Clpack, &c).exists());
         drop(store);
         let _ = std::fs::remove_dir_all(root);
         Ok(())
@@ -8783,8 +8730,8 @@ mod tests {
         let root = scratch("mark");
         let store = DiskStore::new(root.clone());
         let k = key(1, 1);
-        store.put_loose(EntryKind::Iface, &k, b"x");
-        let path = store.path(EntryKind::Iface, &k);
+        store.put_loose(EntryKind::Clpack, &k, b"x");
+        let path = store.path(EntryKind::Clpack, &k);
         let set = SystemTime::now() - Duration::from_mins(1);
         std::fs::OpenOptions::new()
             .write(true)
@@ -8792,8 +8739,8 @@ mod tests {
             .expect("entry")
             .set_modified(set)
             .expect("mtime");
-        store.touch_loose(EntryKind::Iface, &k);
-        assert!(store.get_loose(EntryKind::Iface, &k).is_some());
+        store.touch_loose(EntryKind::Clpack, &k);
+        assert!(store.get_loose(EntryKind::Clpack, &k).is_some());
         let now = std::fs::metadata(&path).and_then(|m| m.modified());
         assert_eq!(now.expect("mtime"), set);
         drop(store);
@@ -8805,11 +8752,11 @@ mod tests {
         let root = scratch("vanish");
         let store = DiskStore::new(root.clone());
         let k = key(2, 9);
-        store.put_loose(EntryKind::Link, &k, b"bytes");
-        std::fs::remove_file(store.path(EntryKind::Link, &k)).expect("remove");
-        assert!(store.get_loose(EntryKind::Link, &k).is_none());
-        store.touch_loose(EntryKind::Link, &k);
-        assert!(!store.path(EntryKind::Link, &k).exists());
+        store.put_loose(EntryKind::Clpack, &k, b"bytes");
+        std::fs::remove_file(store.path(EntryKind::Clpack, &k)).expect("remove");
+        assert!(store.get_loose(EntryKind::Clpack, &k).is_none());
+        store.touch_loose(EntryKind::Clpack, &k);
+        assert!(!store.path(EntryKind::Clpack, &k).exists());
         drop(store);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -8866,16 +8813,15 @@ mod tests {
         let run = |cap: u64| {
             DiskStore::new(root.clone())
                 .with_cap(cap)
-                .touch_loose(EntryKind::Check, &key(0, 1));
+                .touch_loose(EntryKind::Clpack, &key(0, 1));
         };
         // A cap of 256 bytes is a budget of one byte per shard.
         let store = DiskStore::new(root.clone()).with_cap(256);
         for n in 0..8 {
-            store.put_loose(EntryKind::Check, &key(n * 30, 1), &[0; 100]);
+            store.put_loose(EntryKind::Clpack, &key(n * 30, 1), &[0; 100]);
         }
         assert_eq!(total(&store), 800);
         drop(store);
-        assert!(!read(&root).migrated);
         // A new ledger knows no shard's size, so each run scans unknown
         // shards within its time bound until every size is known.
         for _ in 0..SHARDS {
@@ -8891,7 +8837,7 @@ mod tests {
         let cap = 256 * 1000;
         for n in 1..=2 {
             let store = DiskStore::new(root.clone()).with_cap(cap);
-            store.put_loose(EntryKind::Check, &key(9, n), &[0; 600]);
+            store.put_loose(EntryKind::Clpack, &key(9, n), &[0; 600]);
         }
         for _ in 0..SHARDS {
             if read(&root).sizes[9] <= 1000 {
@@ -8901,8 +8847,8 @@ mod tests {
         }
         assert_eq!(read(&root).sizes[9], 600);
         let store = DiskStore::new(root.clone());
-        assert!(!store.path(EntryKind::Check, &key(9, 1)).exists());
-        assert!(store.path(EntryKind::Check, &key(9, 2)).exists());
+        assert!(!store.path(EntryKind::Clpack, &key(9, 1)).exists());
+        assert!(store.path(EntryKind::Clpack, &key(9, 2)).exists());
         drop(store);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -8915,14 +8861,14 @@ mod tests {
         // Start from exact sizes, so the bounded drops below need no
         // rescan: the test is about byte merging, not eviction timing.
         assert_eq!(store.collect()?.after, 0);
-        store.put_loose(EntryKind::Iface, &k, &[0; 300]);
+        store.put_loose(EntryKind::Clpack, &k, &[0; 300]);
         drop(store);
         let read = |r: &PathBuf| Ledger::decode(&std::fs::read(r.join("stats")).expect("ledger"));
         assert_eq!(read(&root).sizes[5], 300);
         assert_eq!(read(&root).sizes[6], 0);
         // A later store over the same tree adds its own bytes.
         let other = DiskStore::new(root.clone()).with_cap(256 * 1000);
-        other.put_loose(EntryKind::Iface, &key(5, 2), &[0; 200]);
+        other.put_loose(EntryKind::Clpack, &key(5, 2), &[0; 200]);
         drop(other);
         assert_eq!(read(&root).sizes[5], 500);
         // A foreign ledger reads as unknown sizes.
@@ -8984,17 +8930,17 @@ mod tests {
             for _ in 0..4 {
                 s.spawn(|| {
                     for _ in 0..50 {
-                        store.put_loose(EntryKind::Check, &k, &body);
+                        store.put_loose(EntryKind::Clpack, &k, &body);
                     }
                 });
             }
         });
         assert_eq!(
-            store.get_loose(EntryKind::Check, &k).as_deref(),
+            store.get_loose(EntryKind::Clpack, &k).as_deref(),
             Some(&body[..])
         );
         assert_eq!(ledger(&root)?.sizes[4], body.len() as u64);
-        let dir = store.path(EntryKind::Check, &k);
+        let dir = store.path(EntryKind::Clpack, &k);
         let left = std::fs::read_dir(dir.parent().expect("shard"))
             .expect("shard")
             .count();
