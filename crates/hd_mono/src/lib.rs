@@ -2327,6 +2327,7 @@ impl Cx<'_> {
     /// cross the same boundary.
     fn note_boundary_codecs(&mut self, roots: &[(DefId, TyList)]) -> StageResult<()> {
         let mut visited = HashSet::default();
+        let mut handles = HashSet::default();
         let mut keys = Vec::new();
         for (def, args) in roots {
             keys.extend(
@@ -2343,7 +2344,9 @@ impl Cx<'_> {
                 keys.push((bridge.wire, package, handle));
                 continue;
             }
-            if handle {
+            // cost: each returned handle's method tree is collected once,
+            // independently of provider/supertrait visits and return sites.
+            if handle && handles.insert(key) {
                 self.note_host_defaults(key);
             }
             let TyData::TraitValue {
@@ -2406,6 +2409,7 @@ impl Cx<'_> {
                     .collect::<Vec<_>>(),
             );
             for m in slot_methods(env, def) {
+                work::dyn_host_defaults(1);
                 if env.has_body(m) {
                     self.host_pending.entry(m).or_default().push(full);
                 }
