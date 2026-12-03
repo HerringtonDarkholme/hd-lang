@@ -1,0 +1,7 @@
+use std.cli.{Args, args}
+use std.process.{Command, Process}
+
+# Sends the signal named by the first argument, such as `TERM`, to the
+# process whose id is the second.
+pub fn main!() -> void $ Args + Process:
+    _ := Command.new("kill").args(["-s", args()[0], args()[1]]).status!()

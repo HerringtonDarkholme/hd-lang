@@ -1,0 +1,6 @@
+[package]
+name = "wait"
+
+[capabilities]
+Clock = true
+Signals = true

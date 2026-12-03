@@ -1,0 +1,22 @@
+use std.host.{Signal, Signals}
+use std.process.{Command, Process, id}
+use std.task.{join, race}
+use std.testing.assert_equal
+
+fn wait_for!(kind: Signal) -> string $ Signals:
+    $.use(Signals).wait!(kind)
+    "signal"
+
+# The `signal` task sends `name` to the test host, the process of `id()`.
+fn send!(name: string) -> string $ Process:
+    assert_equal(Command.new("signal").args([name, id().to_string()]).status!(), .Ok(0))
+    "sent"
+
+# `join!` starts both waits before the task that sends the signal.
+fn terminate_twice!() -> string $ Process + Signals:
+    join!(wait_for(.Terminate), wait_for(.Terminate), send("TERM"))
+    "terminated"
+
+it("a real signal completes the live waits of its kind and no other"):
+    assert_equal(race!(wait_for(.Interrupt), terminate_twice()), "terminated")
+    assert_equal(race!(wait_for(.Hangup), terminate_twice()), "terminated")

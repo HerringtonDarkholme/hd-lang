@@ -1,0 +1,14 @@
+use std.host.{Signal, Signals}
+use std.process.{Command, Process, id}
+use std.task.race
+use std.time.{Clock, sleep}
+
+fn terminated!() -> void $ Signals:
+    $.use(Signals).wait!(Signal.Terminate)
+
+# With its only wait cancelled, the host owns SIGTERM no more: the signal
+# takes its default action and ends the test host, so this test never passes.
+it("a cancelled wait gives the signal back to its default action"):
+    race!(terminated(), sleep(1ms))
+    _ := Command.new("signal").args(["TERM", id().to_string()]).status!()
+    sleep!(1s)
