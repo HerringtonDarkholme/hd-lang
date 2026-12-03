@@ -11,15 +11,10 @@ error: main.hd:24:12: missing-let: ':=' binds one name; a pattern before it need
   fix (exact): bind the tuple pattern with `let`
     edit main.hd:24:5 342..342: "let "
     edit main.hd:24:12 349..351: "="
-error: main.hd:27:5: mutable-field-modifier: struct fields express mutable access in their type rather than with a field modifier
-error: main.hd:30:5: mutable-field-modifier: an embedded field takes no 'mut': access to an embedded part follows its container
-error: main.hd:33:25: argument-order: positional arguments must precede named arguments
-error: main.hd:37:17: pattern-order: positional patterns must precede named patterns
-error: main.hd:40:16: qualified-string-prefix: a string prefix is a bare name in scope: write 'tag"..."' without the qualifier
-error: main.hd:45:5: trailing-block-position: a call accepts only one trailing callback block
-error: main.hd:48:9: trailing-block-position: a trailing callback block is not valid inside brackets
-error: main.hd:53:5: trait-method-visibility: trait methods inherit the trait's visibility and cannot be declared pub
-error: main.hd:56:5: trait-method-visibility: trait methods inherit the trait's visibility and cannot be declared pub
-error: main.hd:60:23: variant-result-type-removed: a variant result names its enum and gives arguments, not a result type
-error: main.hd:63:9: variant-result-type-removed: enum variants take no type parameters
-error: main.hd:66:12: variant-result-type-removed: a variant result names its enum and gives an argument clause
+error: main.hd:27:25: argument-order: positional arguments must precede named arguments
+error: main.hd:31:17: pattern-order: positional patterns must precede named patterns
+error: main.hd:34:16: qualified-string-prefix: a string prefix is a bare name in scope: write 'tag"..."' without the qualifier
+error: main.hd:39:5: trailing-block-position: a call accepts only one trailing callback block
+error: main.hd:42:9: trailing-block-position: a trailing callback block is not valid inside brackets
+error: main.hd:47:5: trait-method-visibility: trait methods inherit the trait's visibility and cannot be declared pub
+error: main.hd:50:5: trait-method-visibility: trait methods inherit the trait's visibility and cannot be declared pub

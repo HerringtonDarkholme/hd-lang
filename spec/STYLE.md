@@ -240,8 +240,8 @@ that rule. A valid line may sit beside it with an ordinary comment:
 
 ```text
 struct User:
-    mut name: string    # error: mutable-field-modifier
-    mut Base            # error: mutable-field-modifier
+    name: string
+    name: string        # error: duplicate-field
     friend: *mut User   # valid: the type grants mutable access
 ```
 
