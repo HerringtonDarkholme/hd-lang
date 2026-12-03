@@ -1,0 +1,10 @@
+# test: duration div zero panics in every compilation mode
+# Spec std/time: std-time.duration.div-zero.
+use std.time.Duration
+
+fn invalid(value: Duration) -> Duration:
+    value / 0u32 # panic: integer-division-by-zero
+
+tests:
+    it("duration div zero"):
+        _ := invalid(Duration::milliseconds(1))

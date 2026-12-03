@@ -11,8 +11,9 @@ use hd_mono::{SlotRecv, Target, TargetKind, VTable, VTableId};
 use hd_types::{Ty, TyData};
 
 use super::Em;
+use super::refs::ref_layout;
 use super::value::Src;
-use crate::layout::{Leaf, LeafOps as _, Part, mem as mem_of, one_ref_first};
+use crate::layout::{Leaf, LeafOps as _, Part, kind, mem as mem_of, one_ref_first};
 use crate::module::{HEAP, Ins, Val, mem};
 use crate::rt::{Helper, RefRead, TypeIdParts};
 
@@ -188,97 +189,6 @@ impl Em<'_, '_, '_> {
                     ));
                 }
             };
-            let mut params = Vec::new();
-            // Counts the target needs from the slot's lent receiver
-            // and borrowed arguments. Owned cold parameters and inline
-            // Drop values arrive with their counts.
-            let mut own = Vec::new();
-            // Value arguments the call hands in but its target only
-            // borrows, released once it has returned, with Drop hooks.
-            let mut given = Vec::new();
-            let tys = super::callee_params(self.input, self.m, t.key, t.item, t.args);
-            for (k, mut pt) in tys.into_iter().enumerate() {
-                if k == 0 {
-                    // The receiver: a reference, or the value the slot
-                    // passes, the payload or what its reference reads. A
-                    // local reference (`&self`, `&mut self`) borrows; a
-                    // counted one (`*self`, `*mut self`) is the payload,
-                    // whose count the target may keep, as any value's.
-                    match self.kind(pt) {
-                        crate::layout::Kind::Ref { whole: false, .. } => {
-                            own.push((0, crate::rt::Counted::None));
-                            continue;
-                        }
-                        crate::layout::Kind::Ref { .. } => {}
-                        crate::layout::Kind::Value => {
-                            pt = match (recv, self.kind(from)) {
-                                (
-                                    SlotRecv::ReadThrough,
-                                    crate::layout::Kind::Ref { target, .. },
-                                ) => target,
-                                _ => from,
-                            };
-                        }
-                    }
-                }
-                let cold = env.cold_transfers(t.item, pt);
-                let target_pass = if cold {
-                    self.pass(pt)
-                } else {
-                    self.pass_at(env.lends(t.item, t.args), k, pt)
-                };
-                let w = match target_pass {
-                    crate::layout::Pass::Owned
-                        if !env.suspends(t.item)
-                            || cold
-                            || crate::layout::holds_drop(self.pool(), env, pt) =>
-                    {
-                        crate::rt::counted_of(self.input, self.m, pt)?
-                    }
-                    _ => crate::rt::Counted::None,
-                };
-                if k == 0 {
-                    own.push((0, w));
-                    continue;
-                }
-                let vs = self.vals(pt)?;
-                let n = u32::try_from(vs.len()).expect("values");
-                if matches!(self.pass(pt), crate::layout::Pass::Owned)
-                    && (env.cold_transfers(*m, pt)
-                        || crate::layout::holds_drop(self.pool(), env, pt))
-                {
-                    if !w.counts() {
-                        given.push((u32::try_from(k).expect("params"), self.ref_layout(pt)?));
-                    }
-                    own.push((n, crate::rt::Counted::None));
-                } else {
-                    own.push((n, w));
-                }
-                params.extend(vs);
-            }
-            // A method with a row takes its caller's context last
-            // (`ctx.rs`), in which the slot looks up its target's keys.
-            let ctx = if super::ctx::slot_ctx(self.pool(), env, *m) {
-                params.push(Val::I32);
-                let keys = hd_mono::declared_row_keys(self.pool(), env, t.item, t.args);
-                Some(crate::rt::SlotCtx {
-                    ids: keys
-                        .into_iter()
-                        .map(|k| super::ctx::key_id(self.input, k))
-                        .collect(),
-                    forward: hd_mono::has_row_params(env, t.item),
-                })
-            } else {
-                None
-            };
-            // A suspending method's slot builds its cold frame.
-            let results = if env.suspends(t.item) {
-                vec![Val::I32]
-            } else {
-                self.vals(t.ret)?
-            };
-            // A compiler-supplied method has no instance to call.
-            let traps = t.kind != TargetKind::Instance;
             // The vtable's `runtime_type` answers the type the vtable is
             // built at (trait.inspect.dynamic).
             if let TargetKind::Builtin { self_ty, .. } = t.kind
@@ -292,42 +202,20 @@ impl Em<'_, '_, '_> {
                 slots.push(Helper::RuntimeType(parts));
                 continue;
             }
-            let retained_result = if env.return_loan_parameter(t.item, t.args).is_some() {
-                crate::rt::counted_of(self.input, self.m, t.ret)?
-            } else {
-                crate::rt::Counted::None
-            };
-            slots.push(if traps {
-                let mut all = vec![Val::I32];
-                all.extend(params);
-                Helper::DynTrap {
-                    params: all,
-                    results,
-                }
-            } else if let (SlotRecv::ReadThrough, Some(read)) = (recv, &read) {
-                Helper::DynRead {
-                    target: t.key,
-                    retained_result: retained_result.clone(),
-                    read: read.clone(),
-                    params,
-                    results,
-                    own,
-                    given,
-                    ctx,
-                }
-            } else {
-                Helper::DynSlot {
-                    target: t.key,
-                    body: false,
-                    retained_result: retained_result.clone(),
-                    leaves: leaves.map(<[Leaf]>::to_vec),
-                    params,
-                    results,
-                    own,
-                    given,
-                    ctx,
-                }
-            });
+            let read = read
+                .clone()
+                .filter(|_| matches!(recv, SlotRecv::ReadThrough));
+            let leaves = leaves.map(<[Leaf]>::to_vec);
+            let at = (*recv, from);
+            slots.push(slot_call(
+                self.input,
+                self.m,
+                (*m, t),
+                at,
+                leaves,
+                read,
+                None,
+            )?);
         }
         crate::drive::vtable(self.input, self.m, table.trait_, slots, parents)
     }
@@ -581,4 +469,147 @@ impl Em<'_, '_, '_> {
             )
         })
     }
+}
+
+/// The vtable slot of `method` over target `t` for a payload of type
+/// `from`, which it passes as `recv` says: a [`Helper::DynRead`] through
+/// `read`, else a [`Helper::DynSlot`] with the payload loaded as `leaves`,
+/// or with vtable `table`.
+pub(crate) fn slot_call(
+    input: &crate::Input<'_>,
+    m: &mut crate::module::Module,
+    (method, t): (hd_base::DefId, &hd_mono::CallTarget),
+    (recv, from): (SlotRecv, Ty),
+    leaves: Option<Vec<Leaf>>,
+    read: Option<RefRead>,
+    table: Option<usize>,
+) -> StageResult<Helper> {
+    let (pool, env) = (input.pool, input.env);
+    let mut params = Vec::new();
+    // Counts the target needs from the slot's lent receiver
+    // and borrowed arguments. Owned cold parameters and inline
+    // Drop values arrive with their counts.
+    let mut own = Vec::new();
+    // Value arguments the call hands in but its target only
+    // borrows, released once it has returned, with Drop hooks.
+    let mut given = Vec::new();
+    let tys = super::callee_params(input, m, t.key, t.item, t.args);
+    for (k, mut pt) in tys.into_iter().enumerate() {
+        if k == 0 {
+            // The receiver: a reference, or the value the slot
+            // passes, the payload or what its reference reads. A
+            // local reference (`&self`, `&mut self`) borrows; a
+            // counted one (`*self`, `*mut self`) is the payload,
+            // whose count the target may keep, as any value's.
+            match kind(pool, env, pt) {
+                crate::layout::Kind::Ref { whole: false, .. } => {
+                    own.push((0, crate::rt::Counted::None));
+                    continue;
+                }
+                crate::layout::Kind::Ref { .. } => {}
+                crate::layout::Kind::Value => {
+                    pt = match (recv, kind(pool, env, from)) {
+                        (SlotRecv::ReadThrough, crate::layout::Kind::Ref { target, .. }) => target,
+                        _ => from,
+                    };
+                }
+            }
+        }
+        let cold = env.cold_transfers(t.item, pt);
+        let mode = (env.parameter_mode(pt, false)).with_lends(env.lends(t.item, t.args), k);
+        let target_pass = if cold {
+            crate::layout::pass(pool, env, true, pt)
+        } else {
+            crate::layout::pass_mode(pool, env, true, pt, mode)
+        };
+        let w = match target_pass {
+            crate::layout::Pass::Owned
+                if !env.suspends(t.item) || cold || crate::layout::holds_drop(pool, env, pt) =>
+            {
+                crate::rt::counted_of(input, m, pt)?
+            }
+            _ => crate::rt::Counted::None,
+        };
+        if k == 0 {
+            own.push((0, w));
+            continue;
+        }
+        let vs = crate::layout::vals(pool, env, pt)?;
+        // ruled out: a value of at most limits::VALUE_SIZE bytes has fewer
+        // than 2^32 values, and a signature fewer than 2^32 parameters.
+        let n = u32::try_from(vs.len()).expect("values");
+        if matches!(
+            crate::layout::pass(pool, env, true, pt),
+            crate::layout::Pass::Owned
+        ) && (env.cold_transfers(method, pt) || crate::layout::holds_drop(pool, env, pt))
+        {
+            if !w.counts() {
+                // ruled out: as `n` above, the parameter index fits.
+                given.push((u32::try_from(k).expect("params"), ref_layout(input, m, pt)?));
+            }
+            own.push((n, crate::rt::Counted::None));
+        } else {
+            own.push((n, w));
+        }
+        params.extend(vs);
+    }
+    // A method with a row takes its caller's context last
+    // (`ctx.rs`), in which the slot looks up its target's keys.
+    let ctx = if super::ctx::slot_ctx(pool, env, method) {
+        params.push(Val::I32);
+        let keys = hd_mono::declared_row_keys(pool, env, t.item, t.args);
+        Some(crate::rt::SlotCtx {
+            ids: keys
+                .into_iter()
+                .map(|k| super::ctx::key_id(input, k))
+                .collect(),
+            forward: hd_mono::has_row_params(env, t.item),
+        })
+    } else {
+        None
+    };
+    // A suspending method's slot builds its cold frame.
+    let results = if env.suspends(t.item) {
+        vec![Val::I32]
+    } else {
+        crate::layout::vals(pool, env, t.ret)?
+    };
+    let retained_result = if env.return_loan_parameter(t.item, t.args).is_some() {
+        crate::rt::counted_of(input, m, t.ret)?
+    } else {
+        crate::rt::Counted::None
+    };
+    Ok(if t.kind != TargetKind::Instance {
+        // A compiler-supplied method has no instance to call.
+        let mut all = vec![Val::I32];
+        all.extend(params);
+        Helper::DynTrap {
+            params: all,
+            results,
+        }
+    } else if let Some(read) = read {
+        Helper::DynRead {
+            target: t.key,
+            retained_result,
+            read,
+            params,
+            results,
+            own,
+            given,
+            ctx,
+        }
+    } else {
+        Helper::DynSlot {
+            target: t.key,
+            body: false,
+            retained_result,
+            leaves,
+            table,
+            params,
+            results,
+            own,
+            given,
+            ctx,
+        }
+    })
 }

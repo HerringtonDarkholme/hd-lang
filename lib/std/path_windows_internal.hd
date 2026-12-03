@@ -1,6 +1,8 @@
 ## The Windows path prefix and component parser behind `std.path`.
 
 use std.path.Path
+use std.rt.{bytes_at}
+use std.path_parts_internal as path_parts
 
 # Shared Windows prefix/component parser; private to the std root facade.
 # Follows Rust std windows_prefix; this is the sole parser used by paths and MemoryFs.
@@ -13,59 +15,49 @@ pub struct Prefix:
 pub fn separator(byte: u8, verbatim: bool = false) -> bool:
     byte == 92 || (!verbatim && byte == 47)
 
-fn component_end(bytes: List[u8], start: usize, verbatim: bool) -> usize:
+fn component_end(text: string, start: usize, verbatim: bool) -> usize:
     let end = start
-    while end < bytes.len() && !separator(bytes[end], verbatim):
+    while end < text.len() && !separator(bytes_at(text, end), verbatim):
         end += 1
     end
 
-fn drive(bytes: List[u8], start: usize) -> bool:
-    if bytes.len() - start < 2:
+fn drive(text: string, start: usize) -> bool:
+    if text.len() - start < 2:
         return false
-    letter := bytes[start]
-    ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122)) && bytes[start + 1] == 58
+    letter := bytes_at(text, start)
+    (
+        ((letter >= 65 && letter <= 90) || (letter >= 97 && letter <= 122))
+        && bytes_at(text, start + 1) == 58
+    )
 
 pub fn prefix(text: string) -> Prefix:
-    bytes := text.to_utf8()
-    size := bytes.len()
-    if size >= 2 && separator(bytes[0]) && separator(bytes[1]):
+    size := text.len()
+    if size >= 2 && separator(bytes_at(text, 0)) && separator(bytes_at(text, 1)):
         if text.starts_with("\\\\?\\"):
             if text.starts_with("\\\\?\\UNC\\"):
-                server_end := component_end(bytes, 8, true)
+                server_end := component_end(text, 8, true)
                 share := if server_end < size: server_end + 1 else: size
                 return Prefix {
-                    end: component_end(bytes, share, true),
+                    end: component_end(text, share, true),
                     rooted: true,
                     verbatim: true,
                 }
-            if drive(bytes, 4) && (size == 6 || bytes[6] == 92):
+            if drive(text, 4) && (size == 6 || bytes_at(text, 6) == 92):
                 return Prefix { end: 6, rooted: true, verbatim: true, disk: true }
-            return Prefix { end: component_end(bytes, 4, true), rooted: true, verbatim: true }
-        if size >= 4 && bytes[2] == 46 && separator(bytes[3]):
-            return Prefix { end: component_end(bytes, 4, false), rooted: true }
-        server_end := component_end(bytes, 2, false)
+            return Prefix { end: component_end(text, 4, true), rooted: true, verbatim: true }
+        if size >= 4 && bytes_at(text, 2) == 46 && separator(bytes_at(text, 3)):
+            return Prefix { end: component_end(text, 4, false), rooted: true }
+        server_end := component_end(text, 2, false)
         share := if server_end < size: server_end + 1 else: size
-        share_end := component_end(bytes, share, false)
+        share_end := component_end(text, share, false)
         if server_end > 2 && share_end > share:
             return Prefix { end: share_end, rooted: true }
-    if drive(bytes, 0):
-        return Prefix { end: 2, rooted: size > 2 && separator(bytes[2]), disk: true }
-    Prefix { rooted: size > 0 && separator(bytes[0]) }
+    if drive(text, 0):
+        return Prefix { end: 2, rooted: size > 2 && separator(bytes_at(text, 2)), disk: true }
+    Prefix { rooted: size > 0 && separator(bytes_at(text, 0)) }
 
 pub fn ranges(text: string, head: Prefix) -> List[(usize, usize)]:
-    bytes := text.to_utf8()
-    let mut found: List[(usize, usize)] = []
-    let start = head.end
-    while start < bytes.len():
-        if separator(bytes[start], head.verbatim):
-            start += 1
-            continue
-        end := component_end(bytes, start, head.verbatim)
-        dot := end - start == 1 && bytes[start] == 46
-        if !dot || head.verbatim || (!head.rooted && found.is_empty()):
-            found.push((start, end))
-        start = end
-    found
+    path_parts.ranges(text, head.end, true, head.verbatim, !head.rooted)
 
 pub fn parts(text: string, head: Prefix) -> List[string]:
     [for (start, end) in ranges(text, head) => text.slice(start, end)]

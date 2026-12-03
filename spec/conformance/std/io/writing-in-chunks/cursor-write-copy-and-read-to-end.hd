@@ -1,5 +1,5 @@
 # test: a Cursor is a Write sink, and read_to_end! and copy! move a source's bytes in chunks
-# Spec std/io Writing In Chunks: std-io.write.decl, std-io.write.flush, std-io.cursor.write, std-io.cursor.into-inner, std-io.read-to-end, std-io.copy.
+# Spec std/io Writing In Chunks: std-io.write.decl, std-io.write.flush, std-io.cursor.write, std-io.cursor.into-inner, std-io.read-to-end.retry-interrupted, std-io.copy.
 use std.io.{Cursor, IoError, Read, Write, copy, read_to_end}
 
 # A source that hands out at most two bytes per read!, as a pipe may.

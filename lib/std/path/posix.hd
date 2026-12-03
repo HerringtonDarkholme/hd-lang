@@ -14,6 +14,53 @@ pub use std.path_posix_internal.{
     relative_to,
 }
 
+use std.path.{Path, Components, Ancestors}
+use std.path_parts_internal as parts
+
+## The preferred separator of this explicit dialect.
+## See [std-path.separator.constants](../../../spec/std/path.md#r-std-path.separator.constants).
+pub let MAIN_SEPARATOR: char = '/'
+
+## Whether the character is a separator in this dialect.
+## See [std-path.separator.test](../../../spec/std/path.md#r-std-path.separator.test).
+pub fn is_separator(value: char) -> bool:
+    value == '/'
+
+## Returns a lazy double-ended cursor over the path components.
+## See [std-path.components.iterator](../../../spec/std/path.md#r-std-path.components.iterator).
+pub fn components(path: Path) -> Components:
+    parts.components(path, false)
+
+## Returns the original path followed by its canonical parent chain.
+## See [std-path.ancestors.iterator](../../../spec/std/path.md#r-std-path.ancestors.iterator).
+pub fn ancestors(path: Path) -> Ancestors:
+    parts.ancestors(path, false)
+
+## Whether base is a prefix of complete lexical components.
+## See [std-path.starts-with](../../../spec/std/path.md#r-std-path.starts-with).
+pub fn starts_with(path: Path, base: Path) -> bool:
+    parts.starts_with(path, base, false)
+
+## Whether suffix is a suffix of complete lexical components.
+## See [std-path.ends-with](../../../spec/std/path.md#r-std-path.ends-with).
+pub fn ends_with(path: Path, suffix: Path) -> bool:
+    parts.ends_with(path, suffix, false)
+
+## The file name before its first non-leading dot, or none without a file name.
+## See [std-path.file-prefix.value](../../../spec/std/path.md#r-std-path.file-prefix.value).
+pub fn file_prefix(path: Path) -> string?:
+    parts.file_prefix(path, false)
+
+## Returns a path with its file name replaced through the dialect joining rules.
+## See [std-path.with-file-name.value](../../../spec/std/path.md#r-std-path.with-file-name.value).
+pub fn with_file_name(path: Path, name: string) -> Path:
+    join(parts.filename_parent(path, false).unwrap_or(path), name)
+
+## Appends an extension to the complete file name, accepting the extension text verbatim.
+## See [std-path.add-extension.value](../../../spec/std/path.md#r-std-path.add-extension.value).
+pub fn add_extension(path: Path, extension: string) -> Path:
+    parts.add_extension(path, extension, false)
+
 tests:
     use std.path.Path
     it("normalization is lexical and keeps unresolved relative parents"):

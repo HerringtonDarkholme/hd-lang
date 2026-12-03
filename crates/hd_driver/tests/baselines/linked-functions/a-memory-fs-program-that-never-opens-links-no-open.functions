@@ -17,6 +17,7 @@ std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
+std/path_parts_internal/impl Cursor.next_span#0
 std/rt.alloc/metadata#0
 std/rt.memory/impl[T < ?Copy] Buffer[T].take#0 [u8]
 std/rt.cycle/suspect#0
@@ -33,6 +34,7 @@ std/rt.cycle/takes_part#0
 std/path/derive Eq for Dialect.eq#0
 std/fs/impl FsWrite for MemoryFs.write_text#0
 std/rt.bytes/impl ByteBuffer for TextBuffer.take_text#0
+std/text/replace_text#0
 std/fs/memory_link_target#0
 std/collections.list/impl[T] List[T].slice#0 [string]
 std/rt.alloc/release#0
@@ -43,15 +45,19 @@ app/main/main#0
 std/rt.cycle/item#0
 std/path_windows_internal/relative_text#0
 std/rt.alloc/full#0
+std/text/replace_text#2
 std/rt.alloc/move_table#0
 std/rt.scan/utf8_vector_start#4
 std/fs/impl MemoryFs.key#0
 std/fs/impl MemoryFs.edit_record#0
 std/fs/impl FsWrite for MemoryFs.write_bytes#1
 std/text/split_searcher#0
+std/path_parts_internal/ranges#0
+std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/collections.list/impl[T < Display] List[T].join#0 [string]
 std/path_windows_internal/drive#0
 std/text/impl StringBuilder.push#0
+std/text/replace_text#1
 std/fs/impl MemoryFs.link_target#0
 std/rt.alloc/unlink#0
 std/rt.alloc/retain#0
@@ -113,6 +119,7 @@ std/path_windows_internal/append_clean#0
 std/text/search_from#0
 std/rt.scan/utf8_vector_start#6
 std/core/impl['a, S < ?Copy] Walker[S] for EqualWalker[S, 'a].variant#0 [std.path.Dialect]
+std/path_parts_internal/impl Cursor.ignored_dot#0
 std/fs/read_text#0
 std/text/impl StringBuilder.build#0
 std/rt.cycle/drop_root#0
@@ -122,6 +129,7 @@ std/text/impl Iterator[string] for Split.next#0
 std/rt.cycle/mark#0
 std/text/bytes_match#0
 std/fs/impl MemoryFs.resolve#0
+std/path_parts_internal/impl Cursor.separator#0
 std/text/impl string.from_utf8#0
 std/text/impl string.replace#0
 std/rt.hash/hash_bytes#0
@@ -137,7 +145,6 @@ std/rt.scan/utf8_vector_start#1
 std/rt.cycle/collect#0
 std/rt.cycle/due#0
 std/text/pair_windows#0
-std/path_windows_internal/ranges#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
 std/fs/impl MemoryFs.missing_parent#0
@@ -208,10 +215,8 @@ rt:list_buf#1
 rt:list_buf#2
 rt:drop_elems
 rt:copy_elems
-rt:list_unique#0
-rt:list_unique#1
-rt:list_copy#0
-rt:list_copy#1
+rt:list_unique
+rt:list_copy
 rt:list_grow#0
 rt:list_grow#1
 rt:map_seed

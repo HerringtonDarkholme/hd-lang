@@ -8,18 +8,17 @@
 # milliseconds in an `i64` (r-std-time.suffix.std.duration,
 # r-std-time.duration.non-negative), as Rust's `std::time::Duration` is
 # never negative. Every way to build one is checked, so the field is never
-# below zero. Its public API is
-# `milliseconds`, `seconds`, `as_milliseconds`, `checked_sub`, and
-# `saturating_sub` (r-std-time.suffix.std.duration-api); the `millis`
-# field is the prototype's own. Each unit constructor and suffix checks its
+# below zero. Its arithmetic keeps those whole milliseconds
+# (r-std-time.duration.api-checked); the `millis` field stays private. Each unit constructor and suffix checks its
 # scaling before it multiplies, so an overflow panics in every build
 # (r-std-time.duration.seconds-overflow, r-std-time.suffix.std.call-overflow).
 # Each suffix is a function marked `@num_suffix` (r-std-time.suffix.std.constructors).
 # `Duration` has no `Neg`, so `-5s` is a type error (r-std-time.duration.no-neg).
 use std.format.DebugWriter
+use std.hash.Hasher
 use std.error.Error
 use std.text.{Parse, StringBuilder}
-use std.ops.{Add, Sub, num_suffix}
+use std.ops.{Add, Sub, Mul, Div, num_suffix}
 use std.encoding.{Serialize, Deserialize, Serializer, Deserializer}
 use std.collections.Heap
 use std.ops.defer
@@ -45,6 +44,41 @@ impl Duration:
         if count < 0:
             panic("Duration::seconds with a negative count: ${count}")
         Duration { millis: unit_millis(count, 1000) }
+
+    ## Adds two durations, returning none when their milliseconds overflow.
+    ## See [std-time.duration.checked-add](../../spec/std/time.md#r-std-time.duration.checked-add).
+    pub fn checked_add(self, rhs: Duration) -> Duration?:
+        self.millis.checked_add(rhs.millis).map(fn(millis): Duration { millis })
+
+    ## Adds two durations, clamping at the maximum representable duration.
+    ## See [std-time.duration.saturating-add](../../spec/std/time.md#r-std-time.duration.saturating-add).
+    pub fn saturating_add(self, rhs: Duration) -> Duration:
+        Duration { millis: self.millis.saturating_add(rhs.millis) }
+
+    ## Multiplies by a nonnegative scalar, returning none on overflow.
+    ## See [std-time.duration.checked-mul](../../spec/std/time.md#r-std-time.duration.checked-mul).
+    pub fn checked_mul(self, rhs: u32) -> Duration?:
+        self.millis.checked_mul(i64(rhs)).map(fn(millis): Duration { millis })
+
+    ## Divides whole milliseconds by a scalar, returning none for zero.
+    ## See [std-time.duration.checked-div](../../spec/std/time.md#r-std-time.duration.checked-div).
+    pub fn checked_div(self, rhs: u32) -> Duration?:
+        self.millis.checked_div(i64(rhs)).map(fn(millis): Duration { millis })
+
+    ## The nonnegative distance between two durations.
+    ## See [std-time.duration.abs-diff](../../spec/std/time.md#r-std-time.duration.abs-diff).
+    pub fn abs_diff(self, rhs: Duration) -> Duration:
+        Duration {
+            millis: if self.millis >= rhs.millis:
+                self.millis - rhs.millis
+            else:
+                rhs.millis - self.millis
+        }
+
+    ## The floating-point ratio of two durations, including IEEE zero-divisor results.
+    ## See [std-time.duration.div-duration](../../spec/std/time.md#r-std-time.duration.div-duration).
+    pub fn div_duration(self, rhs: Duration) -> f64:
+        f64(self.millis) / f64(rhs.millis)
 
     ## The duration minus `rhs`, or `.None` when `rhs` is the longer one.
     ## See [std-time.duration.checked-sub](../../spec/std/time.md#r-std-time.duration.checked-sub).
@@ -101,6 +135,25 @@ impl Add for Duration:
         if rhs.millis > 9223372036854775807 - self.millis:
             panic_with("integer-overflow", "integer overflow")
         Duration { millis: self.millis + rhs.millis }
+
+# Rust Duration uses u32 scaling. hd keeps whole milliseconds and checks
+# multiplication in every build; no runtime precision or host operation changes.
+impl Mul[u32] for Duration:
+    type Out = Duration
+    fn mul(self, rhs: u32) -> Duration:
+        if rhs == 0:
+            return Duration { millis: 0 }
+        Duration { millis: unit_millis(self.millis, i64(rhs)) }
+
+impl Mul[Duration] for u32:
+    type Out = Duration
+    fn mul(self, rhs: Duration) -> Duration:
+        rhs * self
+
+impl Div[u32] for Duration:
+    type Out = Duration
+    fn div(self, rhs: u32) -> Duration:
+        Duration { millis: self.millis / i64(rhs) }
 
 # `-` panics when `rhs` is the longer duration, in every build, as Rust's
 # `Duration` does (r-std-time.duration.sub-difference).
@@ -164,6 +217,11 @@ impl Debug for Duration:
 impl Eq for Duration:
     fn eq(&self, other: &Duration) -> bool:
         self.millis == other.millis
+
+# Hash follows the same millisecond value as the handwritten Eq/Ord family.
+impl Hash for Duration:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.millis.hash(state)
 
 impl PartialOrd for Duration:
     fn partial_cmp(&self, other: &Duration) -> Ordering?:
@@ -248,7 +306,7 @@ pub struct Timestamp:
 
 impl Timestamp:
     ## Returns the timestamp that holds `millis` milliseconds since the Unix epoch.
-    ## See [std-time.timestamp.api-calendar](../../spec/std/time.md#r-std-time.timestamp.api-calendar).
+    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn from_unix_milliseconds(millis: i64) -> Timestamp:
         Timestamp { millis: millis }
 
@@ -269,16 +327,26 @@ impl Timestamp:
     pub fn since(self, earlier: Timestamp) -> Duration:
         millis_since(self.millis, earlier.millis)
 
+    ## Moves forward by a duration, returning none outside the signed millisecond range.
+    ## See [std-time.timestamp.checked-add](../../spec/std/time.md#r-std-time.timestamp.checked-add).
+    pub fn checked_add(self, duration: Duration) -> Timestamp?:
+        self.millis.checked_add(duration.millis).map(fn(millis): Timestamp { millis })
+
+    ## Moves backward by a duration, returning none outside the signed millisecond range.
+    ## See [std-time.timestamp.checked-sub](../../spec/std/time.md#r-std-time.timestamp.checked-sub).
+    pub fn checked_sub(self, duration: Duration) -> Timestamp?:
+        self.millis.checked_sub(duration.millis).map(fn(millis): Timestamp { millis })
+
     # The UTC calendar date (r-std-time.date.of-timestamp).
     ## The calendar day of the timestamp in UTC.
-    ## See [std-time.timestamp.api-calendar](../../spec/std/time.md#r-std-time.timestamp.api-calendar).
+    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn date(self) -> Date:
         civil_from_days(self.days())
 
     # `YYYY-MM-DDTHH:MM:SSZ`, with `.mmm` before the `Z` when the
     # milliseconds are not zero (r-std-time.rfc3339.text).
     ## The timestamp as RFC 3339 text in UTC.
-    ## See [std-time.timestamp.api-calendar](../../spec/std/time.md#r-std-time.timestamp.api-calendar).
+    ## See [std-time.timestamp.api-checked](../../spec/std/time.md#r-std-time.timestamp.api-checked).
     pub fn to_rfc3339(self) -> string:
         civil := civil_from_days(self.days())
         let clock = self.millis % 86400000
@@ -357,6 +425,11 @@ impl Eq for Timestamp:
     fn eq(&self, other: &Timestamp) -> bool:
         self.millis == other.millis
 
+# Hash follows the same millisecond value as the handwritten Eq/Ord family.
+impl Hash for Timestamp:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.millis.hash(state)
+
 impl PartialOrd for Timestamp:
     fn partial_cmp(&self, other: &Timestamp) -> Ordering?:
         .Some(self.millis.cmp(&other.millis))
@@ -369,7 +442,7 @@ impl Ord for Timestamp:
 # year numbering: year 0 is 1 BC (spec/std/time.md#dates).
 ## A calendar day in UTC, in the proleptic Gregorian calendar.
 ## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
-@derive(Debug, Eq)
+@derive(Debug, Eq, Hash, PartialOrd, Ord)
 pub struct Date:
     ## The year, with a year 0.
     ## See [std-time.date.decl-struct](../../spec/std/time.md#r-std-time.date.decl-struct).
@@ -396,7 +469,7 @@ impl Date:
 
 ## A fixed number of seconds east of UTC.
 ## See [std-time.offset.decl](../../spec/std/time.md#r-std-time.offset.decl).
-@derive(Debug, Eq)
+@derive(Debug, Eq, Hash)
 pub struct UtcOffset:
     pub seconds: i32
 
@@ -415,7 +488,7 @@ impl UtcOffset:
 
 ## A weekday in Monday-first order.
 ## See [std-time.weekday.decl](../../spec/std/time.md#r-std-time.weekday.decl).
-@derive(Debug, Eq)
+@derive(Debug, Eq, Hash)
 pub enum Weekday:
     Monday
     Tuesday
@@ -427,7 +500,7 @@ pub enum Weekday:
 
 ## A broken-down time in the proleptic Gregorian calendar.
 ## See [std-time.datetime.decl](../../spec/std/time.md#r-std-time.datetime.decl).
-@derive(Debug, Eq)
+@derive(Debug)
 pub struct DateTime:
     pub year: i32
     pub month: u8
@@ -514,6 +587,80 @@ impl DateTime:
         if self.day < 1 || i64(self.day) > days_in_month(i64(self.year), i64(self.month)):
             return .None
         .Some(days_from_civil(i64(self.year), i64(self.month), i64(self.day)))
+
+# Constant-width calendar arithmetic, followed by short-circuit lexicographic
+# comparison. The full i32 year range fits i64 seconds, even for malformed
+# public fields. No Timestamp conversion, nanosecond flooring, or validity scan.
+@derive(Eq, PartialOrd, Ord)
+struct DateTimeOrder:
+    seconds: i64
+    nanosecond: u32
+    offset: i32
+    zone: string?
+    year: i32
+    month: u8
+    day: u8
+    hour: u8
+    minute: u8
+    second: u8
+
+impl DateTime:
+    fn order_key(&self) -> DateTimeOrder:
+        seconds := (
+            days_from_civil(i64(self.year), i64(self.month), i64(self.day)) * 86400
+            + i64(self.hour) * 3600
+            + i64(self.minute) * 60
+            + i64(self.second)
+            - i64(self.offset.seconds)
+        )
+        DateTimeOrder {
+            seconds,
+            nanosecond: self.nanosecond,
+            offset: self.offset.seconds,
+            zone: self.zone,
+            year: self.year,
+            month: self.month,
+            day: self.day,
+            hour: self.hour,
+            minute: self.minute,
+            second: self.second,
+        }
+
+# This family is handwritten because ordering compares instants before fields.
+# Equality and hashing retain the existing declaration-field identity.
+impl Eq for DateTime:
+    fn eq(&self, other: &DateTime) -> bool:
+        (
+            self.year == other.year
+            && self.month == other.month
+            && self.day == other.day
+            && self.hour == other.hour
+            && self.minute == other.minute
+            && self.second == other.second
+            && self.nanosecond == other.nanosecond
+            && self.offset == other.offset
+            && self.zone == other.zone
+        )
+
+impl Hash for DateTime:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.year.hash(state)
+        self.month.hash(state)
+        self.day.hash(state)
+        self.hour.hash(state)
+        self.minute.hash(state)
+        self.second.hash(state)
+        self.nanosecond.hash(state)
+        self.offset.hash(state)
+        self.zone.hash(state)
+
+impl PartialOrd for DateTime:
+    fn partial_cmp(&self, other: &DateTime) -> Ordering?:
+        .Some(self.cmp(other))
+
+impl Ord for DateTime:
+    fn cmp(&self, other: &DateTime) -> Ordering:
+        self.order_key().cmp(&other.order_key())
 
 ## Why calendar components cannot be converted to a timestamp.
 ## See [std-time.time-error.decl](../../spec/std/time.md#r-std-time.time-error.decl).
@@ -1329,7 +1476,7 @@ pub struct Instant:
 
 impl Instant:
     ## Returns the instant that holds `millis` milliseconds since the provider's origin.
-    ## See [std-time.instant.api-milliseconds](../../spec/std/time.md#r-std-time.instant.api-milliseconds).
+    ## See [std-time.instant.api-checked](../../spec/std/time.md#r-std-time.instant.api-checked).
     pub fn from_milliseconds(millis: i64) -> Instant:
         Instant { millis: millis }
 
@@ -1346,6 +1493,30 @@ impl Instant:
     ## See [std-time.instant.since](../../spec/std/time.md#r-std-time.instant.since).
     pub fn since(self, earlier: Instant) -> Duration:
         millis_since(self.millis, earlier.millis)
+
+    ## Moves forward by a duration, returning none outside the signed millisecond range.
+    ## See [std-time.instant.checked-add](../../spec/std/time.md#r-std-time.instant.checked-add).
+    pub fn checked_add(self, duration: Duration) -> Instant?:
+        self.millis.checked_add(duration.millis).map(fn(millis): Instant { millis })
+
+    ## Moves backward by a duration, returning none outside the signed millisecond range.
+    ## See [std-time.instant.checked-sub](../../spec/std/time.md#r-std-time.instant.checked-sub).
+    pub fn checked_sub(self, duration: Duration) -> Instant?:
+        self.millis.checked_sub(duration.millis).map(fn(millis): Instant { millis })
+
+impl Add[Duration] for Instant:
+    type Out = Instant
+    fn add(self, rhs: Duration) -> Instant:
+        Instant { millis: add_duration_to_point(self.millis, rhs) }
+
+impl Sub[Duration] for Instant:
+    type Out = Instant
+    fn sub(self, rhs: Duration) -> Instant:
+        # MIN + a nonnegative delay cannot overflow. Check before subtraction
+        # so the same boundary panics in dev and optimizing builds.
+        if self.millis < -9223372036854775808 + rhs.millis:
+            panic_with("integer-overflow", "integer overflow")
+        Instant { millis: self.millis - rhs.millis }
 
 # The span from `earlier` to `later`, or `.None` when `earlier` is later or
 # the span does not fit in `i64` milliseconds.
@@ -1374,6 +1545,11 @@ impl Debug for Instant:
 impl Eq for Instant:
     fn eq(&self, other: &Instant) -> bool:
         self.millis == other.millis
+
+# Hash follows the same millisecond value as the handwritten Eq/Ord family.
+impl Hash for Instant:
+    fn hash[H < Hasher](&self, state: &mut H) -> void:
+        self.millis.hash(state)
 
 impl PartialOrd for Instant:
     fn partial_cmp(&self, other: &Instant) -> Ordering?:

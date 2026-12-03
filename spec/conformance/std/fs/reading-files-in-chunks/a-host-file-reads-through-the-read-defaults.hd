@@ -1,0 +1,53 @@
+# fixture-test-layout: integration
+# test: a host File and a host File erased to dyn Read run Read's default read_exact!, read_to_end! and read_to_string! over the host's read!, while File's own flush! stays the host's
+# Spec std/fs Reading Files In Chunks: std-fs.open.access-handle, std-fs.open.dispose-access, std-io.exact.decl, std-io.exact.short, std-io.read.text, std-io.read.adapters.erased.
+use std.fs.{OpenOptions, open, write_bytes}
+use std.io.{IoError, Read, Write}
+use std.testing.{assert_equal, temp_dir}
+
+fn erased!(source: *mut dyn Read) -> Result[List[u8], IoError]:
+    source.read_exact!(2)?
+    source.read_to_end!()
+
+it("a host File reads exactly, to its end and as text"):
+    path := temp_dir().join("exact.txt")
+    write_bytes!(path, "héllo".to_utf8()).expect("seed the file")
+    using! file = open!(path).expect("open")
+    assert_equal(
+        file.read_exact!(3),
+        .Ok([104u8, 195, 169]),
+        reason="three bytes, a UTF-8 pair split",
+    )
+    assert_equal(file.read_to_string!(), .Ok("llo"), reason="the rest as text")
+    assert_equal(file.read_to_end!(), .Ok([]), reason="nothing left")
+    assert_equal(file.read_exact!(1), .Err(IoError.UnexpectedEof), reason="a short file")
+
+it("a host File erased to dyn Read runs the same defaults"):
+    path := temp_dir().join("erased.bin")
+    write_bytes!(path, [255, 2, 3, 4, 5]).expect("seed the file")
+    using! file = open!(path).expect("open")
+    assert_equal(erased!(file), .Ok([3u8, 4, 5]), reason="two exact bytes, then the rest")
+    using! again = open!(path).expect("open again")
+    let reader: *mut dyn Read = again
+    assert_equal(
+        reader.read_to_string!(),
+        .Err(IoError.InvalidUtf8),
+        reason="the bytes are no text",
+    )
+
+it("a disposed host File fails the defaults and its own flush"):
+    path := temp_dir().join("closed.txt")
+    write_bytes!(path, "ab".to_utf8()).expect("seed the file")
+    file := OpenOptions::new().read(true).write(true).open!(path).expect("open")
+    file.flush!().expect("an open file flushes")
+    file.dispose!()
+    assert_equal(
+        file.read_exact!(1),
+        .Err(IoError.Closed),
+        reason="the default reads through the host",
+    )
+    assert_equal(
+        file.flush!(),
+        .Err(IoError.Closed),
+        reason="the host's flush, not Write's default",
+    )

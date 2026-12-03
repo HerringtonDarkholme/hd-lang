@@ -2,6 +2,7 @@
 
 # Pure POSIX path operations, independent of the host's path dialect.
 use std.path.Path
+use std.path_parts_internal as path_parts
 
 pub fn is_absolute(path: Path) -> bool:
     string(path).starts_with("/")
@@ -125,18 +126,7 @@ fn components(text: string) -> List[string]:
     found
 
 fn component_ranges(text: string) -> List[(usize, usize)]:
-    bytes := text.to_utf8()
-    rooted := text.starts_with("/")
-    let mut found: List[(usize, usize)] = []
-    let start = 0
-    for end in 0..(bytes.len() + 1):
-        if end == bytes.len() || bytes[end] == 47:
-            if start < end:
-                dot := end - start == 1 && bytes[start] == 46
-                if !dot || (!rooted && found.is_empty()):
-                    found.push((start, end))
-            start = end + 1
-    found
+    path_parts.ranges(text, 0, false, false, !text.starts_with("/"))
 
 # Rust std's POSIX absolute semantics: normalize dots and separators while
 # retaining parents, a double leading slash and a trailing separator.

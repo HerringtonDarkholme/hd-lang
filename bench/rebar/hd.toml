@@ -1,0 +1,7 @@
+[package]
+name = "rebar_runner"
+
+[capabilities]
+Console = true
+ConsoleInput = true
+Clock = true

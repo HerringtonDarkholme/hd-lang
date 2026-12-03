@@ -22,17 +22,20 @@ fn ascii_case_work_is_linear_and_unicode_keeps_its_host_fallback() -> Result<(),
             "            case_units += 1\n",
             1,
         ),
-        ("    while at < size:\n", "        case_units += 1\n", 2),
-        ("    while first < size:\n", "        case_units += 1\n", 1),
+        // One classifier loop and two alternative mapping kernels: legacy
+        // Unicode conversion and ASCII-only APIs. A call runs one mapper,
+        // never both, so each operation remains linear in its input bytes.
+        ("    while at < size:\n", "        case_units += 1\n", 3),
+        ("    while first < size:\n", "        case_units += 1\n", 2),
         (
             "    copy(address, string_bytes(text).address, size)\n",
             "    case_units += size\n",
-            1,
+            2,
         ),
         (
             "            store_u8(address + at, mapped)\n",
             "            case_units += 1\n",
-            1,
+            2,
         ),
     ];
     let mut helpers = helpers.to_owned();
@@ -66,6 +69,18 @@ pub fn main() -> void $ Console:
         unicode_fallbacks := case_fallbacks_for_test()
         unicode_bytes := mixed.lower().len() + mixed.upper().len()
         println("${case_units_for_test() - unicode_before} ${case_fallbacks_for_test() - unicode_fallbacks} $unicode_bytes")
+        ascii_before := case_units_for_test()
+        ascii_fallbacks := case_fallbacks_for_test()
+        ascii_bytes := text.to_ascii_lowercase().len() + text.to_ascii_uppercase().len()
+        println("${case_units_for_test() - ascii_before} ${case_fallbacks_for_test() - ascii_fallbacks} $ascii_bytes")
+        mixed_before := case_units_for_test()
+        mixed_fallbacks := case_fallbacks_for_test()
+        lower := mixed.to_ascii_lowercase()
+        upper := mixed.to_ascii_uppercase()
+        if !lower.ends_with("Σ") || !upper.ends_with("Σ"):
+            panic("ASCII-only mapping changed a non-ASCII scalar")
+        mixed_bytes := lower.len() + upper.len()
+        println("${case_units_for_test() - mixed_before} ${case_fallbacks_for_test() - mixed_fallbacks} $mixed_bytes")
 "#;
     let mut sources = hd_testkit::std_sources();
     sources.insert("text.hd", &instrumented);
@@ -119,8 +134,18 @@ pub fn main() -> void $ Console:
                 .collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let [small, unicode_small, large, unicode_large] = rows.as_slice() else {
-        return Err(format!("four cost rows expected: {stdout}"));
+    let [
+        small,
+        unicode_small,
+        ascii_small,
+        mixed_small,
+        large,
+        unicode_large,
+        ascii_large,
+        mixed_large,
+    ] = rows.as_slice()
+    else {
+        return Err(format!("eight cost rows expected: {stdout}"));
     };
     let [small, 0, 2000] = small[..] else {
         return Err(format!("ASCII n must avoid the host: {stdout}"));
@@ -132,6 +157,24 @@ pub fn main() -> void $ Console:
     assert_eq!(unicode_large, &[4, 2, 20004]);
     assert!(small > 0 && small <= 6 * 1000 + 32, "{stdout}");
     assert!(large >= 9 * small && large <= 10 * small, "{stdout}");
+    for (small, large, small_bytes, large_bytes) in [
+        (ascii_small, ascii_large, 2000, 20000),
+        (mixed_small, mixed_large, 2004, 20004),
+    ] {
+        assert_eq!(
+            small[1..],
+            [0, small_bytes],
+            "new ASCII APIs must avoid the host: {stdout}"
+        );
+        assert_eq!(
+            large[1..],
+            [0, large_bytes],
+            "new ASCII APIs must avoid the host: {stdout}"
+        );
+        let (small, large) = (small[0], large[0]);
+        assert!(small > 0 && small <= 5 * 1000 + 32, "{stdout}");
+        assert!(large >= 9 * small && large <= 10 * small, "{stdout}");
+    }
     println!("ASCII work at n and 10n; Unicode fallback counts:\n{stdout}");
     Ok(())
 }

@@ -291,6 +291,58 @@ impl string:
             panic_with("index-out-of-bounds", "string slice offset is inside a character")
         bytes_slice(self, start, end)
 
+    ## Whether index is a UTF-8 scalar boundary, including the end of the string.
+    ## See [std-text.boundary.public](../../spec/std/text.md#r-std-text.boundary.public).
+    pub fn is_char_boundary(&self, index: usize) -> bool:
+        boundary(*self, index)
+
+    ## Returns a shared byte-range view, or none for reversed, out-of-range, or non-boundary offsets.
+    ## See [std-text.get.decl](../../spec/std/text.md#r-std-text.get.decl).
+    pub fn get(self, start: usize, end: usize) -> string?:
+        if start > end || !boundary(self, start) || !boundary(self, end):
+            return .None
+        .Some(bytes_slice(self, start, end))
+
+    ## Splits into two shared views at a scalar boundary, panicking for an invalid offset.
+    ## See [std-text.split-at.decl](../../spec/std/text.md#r-std-text.split-at.decl).
+    pub fn split_at(self, index: usize) -> (string, string):
+        if !boundary(self, index):
+            panic_with("index-out-of-bounds", "string split offset is not a scalar boundary")
+        (bytes_slice(self, 0, index), bytes_slice(self, index, bytes_len(self)))
+
+    ## Whether every byte is ASCII, with the empty string included.
+    ## See [std-text.ascii.test](../../spec/std/text.md#r-std-text.ascii.test).
+    pub fn is_ascii(&self) -> bool:
+        case_ascii_only(*self)
+
+    ## Converts only ASCII uppercase letters, preserving all other UTF-8 bytes.
+    ## See [std-text.ascii.lower](../../spec/std/text.md#r-std-text.ascii.lower).
+    pub fn to_ascii_lowercase(self) -> string:
+        map_ascii_case(self, false)
+
+    ## Converts only ASCII lowercase letters, preserving all other UTF-8 bytes.
+    ## See [std-text.ascii.upper](../../spec/std/text.md#r-std-text.ascii.upper).
+    pub fn to_ascii_uppercase(self) -> string:
+        map_ascii_case(self, true)
+
+    ## Compares bytes after folding ASCII letters, with non-ASCII bytes unchanged.
+    ## See [std-text.ascii.eq](../../spec/std/text.md#r-std-text.ascii.eq).
+    pub fn eq_ignore_ascii_case(&self, other: string) -> bool:
+        size := bytes_len(*self)
+        if size != bytes_len(other):
+            return false
+        let at: usize = 0
+        while at < size:
+            a := bytes_at(*self, at)
+            b := bytes_at(other, at)
+            if a != b:
+                x := if a >= 65 && a <= 90: a + 32 else: a
+                y := if b >= 65 && b <= 90: b + 32 else: b
+                if x != y:
+                    return false
+            at += 1
+        true
+
     # The string whose UTF-8 encoding is `bytes`, or where they are not
     # valid UTF-8 (spec/lang/04-type-system.md#r-types.string.from-bytes).
     ## Decodes well-formed UTF-8 bytes into a string, or the first malformed sequence.
@@ -467,31 +519,12 @@ impl string:
     ## Returns the string with each occurrence of `old` replaced by `replacement`.
     ## See [std-text.string.replace](../../spec/std/text.md#r-std-text.string.replace).
     pub fn replace(self, old: string, replacement: string) -> string:
-        size := bytes_len(self)
-        # The pieces are joined once at the end, since appending each to
-        # the text so far would copy that text again every time.
-        let mut pieces: List[string] = []
-        if bytes_len(old) == 0:
-            pieces.push(replacement)
-            let start: usize = 0
-            while start < size:
-                end := scalar_end(self, start)
-                pieces.push(bytes_slice(self, start, end))
-                pieces.push(replacement)
-                start = end
-            return concat_all(pieces)
-        finder := searcher(old)
-        let start: usize = 0
-        let searching = true
-        while searching:
-            match search_from(finder, self, start):
-                .Some(found) =>
-                    pieces.push(bytes_slice(self, start, found))
-                    pieces.push(replacement)
-                    start = found + bytes_len(old)
-                .None => searching = false
-        pieces.push(bytes_slice(self, start, size))
-        concat_all(pieces)
+        replace_text(self, old, replacement, .None)
+
+    ## Replaces at most count non-overlapping occurrences, including empty-pattern scalar boundaries.
+    ## See [std-text.replacen.decl](../../spec/std/text.md#r-std-text.replacen.decl).
+    pub fn replacen(self, old: string, replacement: string, count: usize) -> string:
+        replace_text(self, old, replacement, .Some(count))
 
     # Removes the Unicode White_Space property at both ends.
     ## Returns the string without whitespace at either end.
@@ -1140,6 +1173,40 @@ fn scalar_count(text: string) -> usize:
 fn continuation_byte(byte: u8) -> bool:
     byte >= 128 && byte < 192
 
+# cost: O(input + needle + output bytes), reusing the existing Two-Way
+# searcher once. Piece views are concatenated once. An optional decreasing
+# counter bounds replacements without imposing a cap on replace itself.
+fn replace_text(text: string, old: string, replacement: string, limit: usize?) -> string:
+    if limit == .Some(0):
+        return text
+    size := bytes_len(text)
+    let remaining = limit
+    let mut pieces: List[string] = []
+    if bytes_len(old) == 0:
+        let at: usize = 0
+        while remaining != .Some(0):
+            pieces.push(replacement)
+            remaining = remaining.map(fn(count): count - 1)
+            if at == size:
+                break
+            end := scalar_end(text, at)
+            pieces.push(bytes_slice(text, at, end))
+            at = end
+        pieces.push(bytes_slice(text, at, size))
+        return concat_all(pieces)
+    finder := searcher(old)
+    let start: usize = 0
+    while remaining != .Some(0):
+        match search_from(finder, text, start):
+            .Some(found) =>
+                pieces.push(bytes_slice(text, start, found))
+                pieces.push(replacement)
+                start = found + bytes_len(old)
+                remaining = remaining.map(fn(count): count - 1)
+            .None => break
+    pieces.push(bytes_slice(text, start, size))
+    concat_all(pieces)
+
 # Whether byte `offset` is a scalar boundary of `text`
 # (spec/lang/04-type-system.md#r-types.string.boundary).
 fn boundary(text: string, offset: usize) -> bool:
@@ -1563,6 +1630,34 @@ fn case_ascii_only(text: string) -> bool:
 fn ascii_case(text: string, upper: bool) -> string:
     if !case_ascii_only(text):
         return if upper: host_upper(text) else: host_lower(text)
+    low := if upper: 97u8 else: 65u8
+    high := low + 25
+    size := bytes_len(text)
+    let first: usize = 0
+    while first < size:
+        byte := bytes_at(text, first)
+        if byte >= low && byte <= high:
+            break
+        first = first + 1
+    if first == size:
+        return text
+    result := new_string(size)
+    address := string_bytes(result).address
+    copy(address, string_bytes(text).address, size)
+    let at = first
+    while at < size:
+        byte := bytes_at(text, at)
+        if byte >= low && byte <= high:
+            mapped := if upper: byte - 32 else: byte + 32
+            store_u8(address + at, mapped)
+        at = at + 1
+    result
+
+# Keep the legacy Unicode fast path above local: forcing this kernel inline
+# still grows legacy-only modules and duplicates code when both APIs are used.
+# This kernel serves ASCII-only operations; non-ASCII UTF-8 bytes are unchanged.
+# cost: O(input bytes), one output allocation only when a byte changes.
+fn map_ascii_case(text: string, upper: bool) -> string:
     low := if upper: 97u8 else: 65u8
     high := low + 25
     size := bytes_len(text)

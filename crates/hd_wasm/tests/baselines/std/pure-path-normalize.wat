@@ -7,10 +7,10 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.replace" (func $"impl string.replace" (param i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
@@ -25,7 +25,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 12 |     posix.normalize(path)
     local.get $path.0
@@ -127,12 +127,9 @@
         i32.const 1
         i32.const 104 ;; &"\\"
         i32.const 1
-        call $"impl string.replace"
-        local.get $t2
-        if
-          local.get $t2
-          call $rt:release_ref'2
-        end
+        i32.const 0
+        i32.const 0
+        call $replace_text
         local.set $t1
         local.set $t2
       end
@@ -777,10 +774,10 @@
   (import "fixture" "rt:release_ref'1" (func $rt:release_ref'1 (param i32)))
   (import "fixture" "impl[T < Display] List[T].join[string]" (func $"impl[T < Display] List[T].join[string]" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl string.slice" (func $"impl string.slice" (param i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "impl string.replace" (func $"impl string.replace" (param i32 i32 i32 i32 i32 i32) (result i32 i32)))
-  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
+  (import "fixture" "replace_text" (func $replace_text (param i32 i32 i32 i32 i32 i32 i32 i32) (result i32 i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
   (import "fixture" "rt:memory_copy/0/0" (func $rt:memory_copy/0/0 (param i32 i32 i32)))
+  (import "fixture" "rt:release_ref'2" (func $rt:release_ref'2 (param i32)))
   (import "fixture" "rt:str_eq" (func $rt:str_eq (param i32 i32 i32 i32) (result i32)))
   (import "fixture" "relative_text" (func $relative_text (param i32 i32) (result i32 i32)))
   (import "fixture" "bytes_match" (func $bytes_match (param i32 i32 i32 i32 i32) (result i32)))
@@ -795,7 +792,7 @@
   (import "fixture" "stack" (global $stack (mut i32)))
   (import "fixture" "stack_limit" (global $stack_limit (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 7 funcref))
+  (import "fixture" "table0" (table $table0 6 funcref))
   (func $posix_sample (param $path.0 i32) (param $path.1 i32) (result i32 i32)
     ;; 12 |     posix.normalize(path)
     local.get $path.0
@@ -927,12 +924,9 @@
         i32.const 1
         i32.const 104 ;; &"\\"
         i32.const 1
-        call $"impl string.replace"
-        local.get $t2
-        if
-          local.get $t2
-          call $rt:release_ref'2
-        end
+        i32.const 0
+        i32.const 0
+        call $replace_text
         local.set $t1
         local.set $t2
       end

@@ -50,6 +50,7 @@ pub(crate) use ctx::ctx_lookup;
 mod drop_flags;
 pub(crate) use ctx::slot_ctx;
 mod dyn_value;
+pub(crate) use dyn_value::slot_call;
 mod excl;
 pub(crate) use excl::collect_loans;
 mod indirect;
@@ -3136,11 +3137,6 @@ impl Em<'_, '_, '_> {
             return None;
         }
         Some(callee_params(self.input, self.m, key, item, args))
-    }
-
-    /// How a plain function takes a parameter of type `t`.
-    pub(super) fn pass(&self, t: Ty) -> Pass {
-        crate::layout::pass(self.pool(), self.env(), true, t)
     }
 
     /// How an instance whose release summary lends the parameters in

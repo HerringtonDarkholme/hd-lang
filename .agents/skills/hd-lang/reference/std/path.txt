@@ -3,6 +3,13 @@
 # text and examples, run `hd doc std.path.NAME` inside any package.
 std.path.Dialect  pub enum Dialect: Posix Windows  -- An explicit lexical path dialect for deterministic filesystem providers.
 std.path.Path  pub type Path(string)  -- A file system path whose lexical operations use the runtime host dialect.
+std.path.Path.components  pub fn components(&self) -> Components  -- Returns a lazy double-ended cursor over the path components.
+std.path.Path.ancestors  pub fn ancestors(&self) -> Ancestors  -- Returns the original path followed by its canonical parent chain.
+std.path.Path.starts_with  pub fn starts_with(&self, base: Path) -> bool  -- Whether base is a prefix of complete lexical components.
+std.path.Path.ends_with  pub fn ends_with(&self, suffix: Path) -> bool  -- Whether suffix is a suffix of complete lexical components.
+std.path.Path.file_prefix  pub fn file_prefix(&self) -> string?  -- The file name before its first non-leading dot, or none without a file name.
+std.path.Path.with_file_name  pub fn with_file_name(&self, name: string) -> Path  -- Returns a path with its file name replaced through the dialect joining rules.
+std.path.Path.add_extension  pub fn add_extension(&self, extension: string) -> Path  -- Appends an extension to the complete file name, accepting the extension text verbatim.
 std.path.Path.join  pub fn join(&self, part: string) -> Path  -- Joins `part` using the host dialect’s prefix and root replacement rules.
 std.path.Path.parent  pub fn parent(&self) -> Path?  -- The path without its last component, in `.Some`, or `.None` when it has none.
 std.path.Path.file_name  pub fn file_name(&self) -> string?  -- The path's last component, in `.Some`, or `.None` when it has none.
@@ -14,3 +21,8 @@ std.path.Path.normalize  pub fn normalize(&self) -> Path  -- Lexically collapses
 std.path.Path.strip_prefix  pub fn strip_prefix(&self, base: Path) -> Path?  -- The suffix after a matching component prefix, preserving its written text.
 std.path.Path.relative_to  pub fn relative_to(&self, base: Path) -> Path?  -- A lexical relative path from base, or none for incompatible roots.
 std.path.absolute  pub fn absolute(path: Path) -> Result[Path, HostError] $ Sys  -- Resolves a path against the covering Sys provider without filesystem access.
+std.path.main_separator  pub fn main_separator() -> char  -- The host's preferred separator, selected lazily for a portable module.
+std.path.is_separator  pub fn is_separator(value: char) -> bool  -- Whether a character is a path separator in the host dialect.
+std.path.Component  pub enum Component: Prefix(text: string) RootDir CurDir ParentDir Normal(text: string)  -- One lexical path component, with UTF-8 text for prefixes and names.
+std.path.Components  pub struct Components: # private fields omitted  -- A lazy double-ended iterator over one path's lexical components.
+std.path.Ancestors  pub struct Ancestors: # private fields omitted  -- A lazy path/parent sequence sharing one canonical text after the first value.

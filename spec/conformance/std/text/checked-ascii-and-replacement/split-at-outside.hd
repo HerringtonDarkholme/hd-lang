@@ -1,0 +1,8 @@
+# test: split-at-outside reports the existing string range panic
+# Spec std/text: std-text.split-at.invalid.
+fn invalid(text: string) -> (string, string):
+    text.split_at(text.len() + 1) # panic: index-out-of-bounds
+
+tests:
+    it("split-at-outside"):
+        _ := invalid("é")

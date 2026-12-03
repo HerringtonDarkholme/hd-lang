@@ -1,0 +1,90 @@
+# test: checked string views, ASCII-only case conversion and bounded literal replacement
+# Spec std/text: std-text.boundary.public, std-text.boundary.outside, std-text.get.decl, std-text.get.invalid, std-text.get.empty, std-text.split-at.decl, std-text.ascii.test, std-text.ascii.lower, std-text.ascii.upper, std-text.ascii.eq, std-text.ascii.non-ascii, std-text.replacen.decl, std-text.replacen.order, std-text.replacen.zero, std-text.replacen.empty, std-text.replacen.remainder.
+use std.testing.{assert, assert_equal, it_prop}
+
+fn model_boundary(text: string, index: usize) -> bool:
+    if index == text.len():
+        return true
+    for (offset, _) in text.char_indices():
+        if index == offset:
+            return true
+    false
+
+tests:
+    it("checked views accept only ordered in-range scalar boundaries"):
+        text := "Aé🦀Z"
+        for start in 0..(text.len() + 2):
+            assert_equal(text.is_char_boundary(start), model_boundary(text, start))
+            for end in 0..(text.len() + 2):
+                found := text.get(start, end)
+                valid := start <= end && model_boundary(text, start) && model_boundary(text, end)
+                assert_equal(found.is_some(), valid)
+                if valid:
+                    assert_equal(found, .Some(text.slice(start, end)))
+        assert_equal("".get(0, 0), .Some(""))
+        assert_equal(text.get(3, 3), .Some(""))
+
+    it("split_at returns shared-value halves at each scalar boundary"):
+        text := "Aé🦀Z"
+        for index in [0, 1, 3, 7, 8]:
+            let (left, right) = text.split_at(index)
+            assert_equal(left + right, text)
+            assert_equal(left.len(), index)
+        assert_equal("".split_at(0), ("", ""))
+
+    it_prop("checked ranges agree with independently enumerated boundaries", cases=100, prop=fn!(
+        args: (string, u8, u8),
+    ):
+        let (text, a, b) = args
+        start := usize(a) % (text.len() + 2)
+        end := usize(b) % (text.len() + 2)
+        assert_equal(text.is_char_boundary(start), model_boundary(text, start))
+        valid := start <= end && model_boundary(text, start) && model_boundary(text, end)
+        assert_equal(text.get(start, end).is_some(), valid)
+    )
+
+    it("ASCII transformations preserve every non-ASCII byte"):
+        assert_equal("AbC-éÖß-İ🦀".to_ascii_lowercase(), "abc-éÖß-İ🦀")
+        assert_equal("AbC-éÖß-İ🦀".to_ascii_uppercase(), "ABC-éÖß-İ🦀")
+        assert("ABCé".eq_ignore_ascii_case("abcé"))
+        assert(!"ABCé".eq_ignore_ascii_case("abcÉ"))
+        assert(!"ß".eq_ignore_ascii_case("ss"))
+        assert("".eq_ignore_ascii_case(""))
+        ascii := string::from_utf8([for byte in 0..128 => u8(byte)]).unwrap()
+        assert(ascii.is_ascii())
+        expected := [for byte in 0..128 => u8(if byte >= 65 && byte <= 90: byte + 32 else: byte)]
+        assert_equal(ascii.to_ascii_lowercase().to_utf8(), expected)
+
+    it("ASCII checks cover word and tail boundaries"):
+        for size in 0..35:
+            ascii := "A".repeat(size)
+            assert(ascii.is_ascii())
+            assert(ascii.eq_ignore_ascii_case("a".repeat(size)))
+            assert(!(ascii + "é").is_ascii())
+            assert(!("é" + ascii).is_ascii())
+            assert(!("A".repeat(size / 2) + "é" + ascii).is_ascii())
+
+    it("replacen stops after non-overlapping literal matches"):
+        assert_equal("aaaaa".replacen("aa", "x", 2), "xxa")
+        assert_equal("abcabc".replacen("ab", "X", 1), "Xcabc")
+        assert_equal("abc".replacen("a", "x", 0), "abc")
+        assert_equal("abc".replacen("z", "x", 4), "abc")
+        assert_equal("abcabc".replacen("ab", "", 4294967295), "cc")
+        assert_equal("é🦀é".replacen("é", "x", 1), "x🦀é")
+
+    it("empty replacement patterns advance by scalars, including both ends"):
+        assert_equal("é🦀".replacen("", "-", 0), "é🦀")
+        assert_equal("é🦀".replacen("", "-", 1), "-é🦀")
+        assert_equal("é🦀".replacen("", "-", 2), "-é-🦀")
+        assert_equal("é🦀".replacen("", "-", 3), "-é-🦀-")
+        assert_equal("".replacen("", "-", 1), "-")
+        assert_equal("".replacen("", "-", 0), "")
+        assert_equal("é🦀".replace("", "-"), "-é-🦀-")
+
+    it_prop(
+        "unbounded and high-count replacement agree",
+        cases=100,
+        prop=fn!(text: string):
+            for needle in ["", "a", "é", "ab"]:
+                assert_equal(text.replacen(needle, "_", 4294967295), text.replace(needle, "_"))
+    )

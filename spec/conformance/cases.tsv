@@ -2473,7 +2473,7 @@ lang/modules/path-inferred-modules/test-module-top-level-cases.hd	runtime	accept
 std/format/debug-builders/debug-writer-builders.hd	type	accept	std/format.md#r-std-format.debug.builder.struct
 std/testing/property-tests/choices-arbitrary.hd	type	accept	std/testing.md#r-std-testing.choices.declare-ref
 std/time/duration-suffixes/duration-suffix-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.suffix.std.call-overflow
-std/time/duration/duration-api.hd	runtime	accept	std/time.md#r-std-time.suffix.std.duration-api
+std/time/duration/duration-api.hd	runtime	accept	std/time.md#r-std-time.duration.api-checked
 lang/modules/prelude/println-top-level-script.hd	type	accept	lang/10-modules.md#r-module.console.println
 std/testing/snapshot-files/snapshot-mismatch.hd	runtime	panic:assertion-failed	std/testing.md#r-std-testing.snapshot.mismatch
 std/testing/snapshot-files/snapshot-file-missing.hd	runtime	panic:assertion-failed	std/testing.md#r-std-testing.snapshot-file.missing-panic
@@ -5621,6 +5621,7 @@ std/fs/memory-file-system/memory-fs-normalized-keys.hd	runtime	accept	std/fs.md#
 std/fs/permissions-and-real-paths/memory-fs-modes.hd	runtime	accept	std/fs.md#r-std-fs.memory.modes
 std/fs/permissions-and-real-paths/modes-and-canonicalize.hd	runtime	accept	std/fs.md#r-std-fs.read.canonicalize
 std/fs/permissions-and-real-paths/set-permissions-rejects-file-type-bits.hd	runtime	panic:explicit-panic	std/fs.md#r-std-fs.write.set-permissions.require
+std/fs/reading-files-in-chunks/a-host-file-reads-through-the-read-defaults.hd	runtime	accept	std/fs.md#r-std-fs.open.access-handle
 std/fs/reading-files-in-chunks/disposed-files-are-released.hd	runtime	accept	std/fs.md#r-std-fs.open.dispose-access
 std/fs/reading-files-in-chunks/open-reads-a-file-in-chunks.hd	runtime	accept	std/fs.md#r-std-fs.open.chunks
 std/fs/reading-files-in-chunks/read-at-reads-any-offset.hd	runtime	accept	std/fs.md#r-std-fs.open.read-at
@@ -7857,6 +7858,17 @@ std/fs/copying-files/copy-permissions.hd	runtime	accept	std/fs.md#r-std-fs.copy.
 std/fs/open-options/memory-files.hd	runtime	accept	std/fs.md#r-std-fs.options.memory-snapshot
 std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options.provider
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
+std/io/reading-adapters/exact-and-adapters.hd	runtime	accept	std/io.md#r-std-io.read.adapters-decl
+std/io/buffered-writing/shared-buffer.hd	runtime	accept	std/io.md#r-std-io.buf-writer.decl
+std/time/checked-arithmetic-and-order/values.hd	runtime	accept	std/time.md#r-std-time.duration.checked-add
+std/time/checked-arithmetic-and-order/duration-mul-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.mul-overflow
+std/time/checked-arithmetic-and-order/duration-div-zero.hd	runtime	panic:integer-division-by-zero	std/time.md#r-std-time.duration.div-zero
+std/time/checked-arithmetic-and-order/instant-add-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
+std/time/checked-arithmetic-and-order/instant-sub-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.instant.operator-overflow
+std/path/components-and-ancestors/iterators-and-values.hd	runtime	accept	std/path.md#r-std-path.components.types
+std/text/checked-ascii-and-replacement/helpers.hd	runtime	accept	std/text.md#r-std-text.get.decl
+std/text/checked-ascii-and-replacement/split-at-interior.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
+std/text/checked-ascii-and-replacement/split-at-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

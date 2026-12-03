@@ -34,6 +34,13 @@ std.text.string.chars  pub fn chars(self) -> Chars  -- Iterates the string's cha
 std.text.string.char_indices  pub fn char_indices(self) -> CharIndices  -- Iterates `(byte offset, character)` pairs, one per character.
 std.text.string.bytes  pub fn bytes(self) -> Bytes  -- Iterates the string's bytes, one `u8` at a time.
 std.text.string.slice  pub fn slice(self, start: usize, end: usize) -> string  -- Returns the characters from byte offset `start` up to `end`, sharing the string's bytes.
+std.text.string.is_char_boundary  pub fn is_char_boundary(&self, index: usize) -> bool  -- Whether index is a UTF-8 scalar boundary, including the end of the string.
+std.text.string.get  pub fn get(self, start: usize, end: usize) -> string?  -- Returns a shared byte-range view, or none for reversed, out-of-range, or non-boundary offsets.
+std.text.string.split_at  pub fn split_at(self, index: usize) -> (string, string)  -- Splits into two shared views at a scalar boundary, panicking for an invalid offset.
+std.text.string.is_ascii  pub fn is_ascii(&self) -> bool  -- Whether every byte is ASCII, with the empty string included.
+std.text.string.to_ascii_lowercase  pub fn to_ascii_lowercase(self) -> string  -- Converts only ASCII uppercase letters, preserving all other UTF-8 bytes.
+std.text.string.to_ascii_uppercase  pub fn to_ascii_uppercase(self) -> string  -- Converts only ASCII lowercase letters, preserving all other UTF-8 bytes.
+std.text.string.eq_ignore_ascii_case  pub fn eq_ignore_ascii_case(&self, other: string) -> bool  -- Compares bytes after folding ASCII letters, with non-ASCII bytes unchanged.
 std.text.string.from_utf8  pub fn from_utf8(bytes: List[u8]) -> Result[string, Utf8Error]  -- Decodes well-formed UTF-8 bytes into a string, or the first malformed sequence.
 std.text.string.from_utf8_lossy  pub fn from_utf8_lossy(bytes: List[u8]) -> string  -- Decodes UTF-8, replacing each malformed sequence with U+FFFD as Rust does.
 std.text.string.is_empty  pub fn is_empty(&self) -> bool  -- True exactly when the string has no characters.
@@ -45,6 +52,7 @@ std.text.string.rfind  pub fn rfind(&self, needle: string) -> usize?  -- Returns
 std.text.string.splitn  pub fn splitn(self, separator: string, n: usize) -> List[string]  -- Splits at the first `n - 1` occurrences of `separator`; the last piece holds the rest.
 std.text.string.split  pub fn split(self, separator: string) -> Split  -- Splits the string around each occurrence of `separator`, in order.
 std.text.string.replace  pub fn replace(self, old: string, replacement: string) -> string  -- Returns the string with each occurrence of `old` replaced by `replacement`.
+std.text.string.replacen  pub fn replacen(self, old: string, replacement: string, count: usize) -> string  -- Replaces at most count non-overlapping occurrences, including empty-pattern scalar boundaries.
 std.text.string.trim  pub fn trim(self) -> string  -- Returns the string without whitespace at either end.
 std.text.string.trim_start  pub fn trim_start(self) -> string  -- Returns the string without whitespace at its start.
 std.text.string.trim_end  pub fn trim_end(self) -> string  -- Returns the string without whitespace at its end.

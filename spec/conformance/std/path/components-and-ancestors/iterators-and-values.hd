@@ -1,0 +1,171 @@
+# test: path components are lazy from both ends and ancestors match the existing parent chain
+# Spec std/path: std-path.components.types, std-path.components.variants, std-path.components.iterator, std-path.components.prefix, std-path.components.root, std-path.components.dots, std-path.components.parents, std-path.components.normal, std-path.components.separators, std-path.components.lazy, std-path.ancestors.iterator, std-path.ancestors.relative-empty, std-path.ancestors.root, std-path.cursors.exhausted, std-path.cursors.value, std-path.cursors.explicit, std-path.prefix-suffix.components, std-path.prefix-suffix.windows, std-path.prefix-suffix.empty, std-path.file-prefix.value, std-path.file-prefix.leading, std-path.with-file-name.value, std-path.add-extension.empty, std-path.add-extension.value, std-path.add-extension.trailing, std-path.add-extension.verbatim, std-path.file-helpers.explicit, std-path.hash-ord, std-path.separator.runtime, std-path.separator.constants, std-path.separator.test, std-path.separator.explicit, std-path.components.method, std-path.ancestors.method, std-path.starts-with, std-path.ends-with, std-path.file-prefix, std-path.with-file-name, std-path.add-extension.
+use std.path.{Path, Component, main_separator, is_separator}
+use std.path.posix
+use std.path.windows
+use std.iter.{Iterator, DoubleEndedIterator}
+use std.testing.{assert, assert_equal, it_prop}
+use std.text.StringBuilder
+
+fn verify_chain(path: Path, windows_mode: bool) -> void:
+    let mut source = if windows_mode: windows.ancestors(path) else: posix.ancestors(path)
+    let current: Path? = .Some(path)
+    while true:
+        let .Some(expected) = current else:
+            break
+        assert_equal(source.next(), .Some(expected))
+        current = if windows_mode: windows.parent(expected) else: posix.parent(expected)
+    assert_equal(source.next(), .None)
+    assert_equal(source.next(), .None)
+
+fn generated(bytes: List[u8], windows_mode: bool) -> Path:
+    prefixes := if windows_mode:
+        ["", "C:", "C:\\", "\\\\server\\share\\", "\\\\?\\C:\\", "\\\\?\\UNC\\s\\r\\"]
+    else:
+        ["", "/", "//", "./"]
+    pieces := ["a", "b", ".", "..", "", "é", ".hidden", "x.tar.gz"]
+    separators := if windows_mode: ["\\", "/", "\\\\", "/./"] else: ["/", "//", "/./", "///"]
+    selector := if bytes.is_empty(): 0 else: usize(bytes[0])
+    out := StringBuilder::new()
+    out.push(prefixes[selector % prefixes.len()])
+    for byte in bytes:
+        out.push(pieces[usize(byte) % pieces.len()])
+        out.push(separators[usize(byte) % separators.len()])
+    Path(out.build())
+
+tests:
+    it("POSIX components retain roots and leading dots but skip interior dots"):
+        let found: List[Component] = posix.components(Path("/a/./../é//")).collect()
+        assert_equal(found, [.RootDir, .Normal("a"), .ParentDir, .Normal("é")])
+        let relative: List[Component] = posix.components(Path("./a/.")).collect()
+        assert_equal(relative, [.CurDir, .Normal("a")])
+        let empty: List[Component] = posix.components(Path("")).collect()
+        assert_equal(empty, [])
+        let root: List[Component] = posix.components(Path("///")).collect()
+        assert_equal(root, [.RootDir])
+
+    it("Windows components distinguish drive UNC and verbatim prefixes"):
+        let drive: List[Component] = windows.components(Path("C:/a/../b/")).collect()
+        assert_equal(drive, [.Prefix("C:"), .RootDir, .Normal("a"), .ParentDir, .Normal("b")])
+        let unc: List[Component] = windows.components(Path("\\\\s\\r\\a")).collect()
+        assert_equal(unc, [.Prefix("\\\\s\\r"), .RootDir, .Normal("a")])
+        let verbatim: List[Component] = windows.components(Path("\\\\?\\C:\\.\\a/b")).collect()
+        assert_equal(verbatim, [.Prefix("\\\\?\\C:"), .RootDir, .CurDir, .Normal("a/b")])
+
+    it("front and back share one remaining component sequence"):
+        let mut parts = windows.components(Path("C:\\a\\.\\b\\..\\"))
+        assert_equal(parts.next(), .Some(Component.Prefix("C:")))
+        assert_equal(parts.next_back(), .Some(Component.ParentDir))
+        assert_equal(parts.next_back(), .Some(Component.Normal("b")))
+        assert_equal(parts.next(), .Some(Component.RootDir))
+        assert_equal(parts.next(), .Some(Component.Normal("a")))
+        assert_equal(parts.next_back(), .None)
+        assert_equal(parts.next(), .None)
+
+    it("ancestors retain the first written value then canonical parent values"):
+        let found: List[Path] = posix.ancestors(Path("a//b/c/.")).collect()
+        assert_equal(found, [Path("a//b/c/."), Path("a/b"), Path("a"), Path("")])
+        for text in ["", "/", ".", "..", "a/", "a/./b//", "///a//b"]:
+            verify_chain(Path(text), false)
+        for text in [
+            "",
+            "C:",
+            "C:.",
+            "C:\\",
+            "C:/a/b/.",
+            "\\\\s\\r",
+            "\\\\s\\r\\a",
+            "\\\\?\\C:\\.\\a/b",
+            "//s//r/a",
+        ]:
+            verify_chain(Path(text), true)
+
+    it_prop(
+        "generated POSIX ancestors equal repeated parent calls",
+        cases=100,
+        prop=fn!(bytes: List[u8]): verify_chain(generated(bytes, false), false)
+    )
+
+    it_prop(
+        "generated Windows ancestors equal repeated parent calls",
+        cases=100,
+        prop=fn!(bytes: List[u8]): verify_chain(generated(bytes, true), true)
+    )
+
+    it("component prefixes and suffixes never match partial names"):
+        assert(posix.starts_with(Path("a//./bc"), Path("a")))
+        assert(!posix.starts_with(Path("a/bc"), Path("a/b")))
+        assert(posix.ends_with(Path("a/b/c/."), Path("b/c")))
+        assert(!posix.ends_with(Path("a/bc"), Path("c")))
+        assert(posix.ends_with(Path("/a"), Path("")))
+        assert(windows.starts_with(Path("C:\\a/b"), Path("c:/a")))
+        assert(!windows.starts_with(Path("C:\\a"), Path("D:\\")))
+        assert(windows.ends_with(Path("C:\\a/b\\"), Path("a\\b")))
+        assert(!windows.starts_with(Path("//?/C:/a"), Path("\\\\?\\C:\\")))
+
+    it("file helpers preserve raw prefixes and append extension text verbatim"):
+        assert_equal(posix.file_prefix(Path("a/.config.toml.gz")), .Some(".config"))
+        assert_equal(posix.file_prefix(Path("é.tar.gz")), .Some("é"))
+        assert_equal(posix.file_prefix(Path("..")), .None)
+        assert_equal(posix.with_file_name(Path("a//old/./"), "new"), Path("a//new"))
+        assert_equal(posix.with_file_name(Path(".."), "new"), Path("../new"))
+        assert_equal(posix.add_extension(Path("dir/file.tar"), "gz"), Path("dir/file.tar.gz"))
+        assert_equal(posix.add_extension(Path("dir/"), "gz"), Path("dir.gz"))
+        assert_equal(posix.add_extension(Path("f.txt"), ""), Path("f.txt"))
+        assert_equal(posix.add_extension(Path("a/f"), "x/y"), Path("a/f.x/y"))
+        assert_equal(windows.with_file_name(Path("C:old"), "new"), Path("C:new"))
+        assert_equal(windows.add_extension(Path("C:\\dir\\"), "gz"), Path("C:\\dir.gz"))
+        assert_equal(windows.add_extension(Path("C:\\f"), "x\\y"), Path("C:\\f.x\\y"))
+
+    it("Path hashing and ordering use exact written text"):
+        values := { Path("a//b"): 1, Path("a/b"): 2 }
+        assert_equal(values.len(), 2)
+        assert_equal(values.get(Path("a//b")), .Some(1))
+        assert(Path("a//b") < Path("a/b"))
+
+    it("default methods use the host dialect and separators stay explicit"):
+        assert_equal(posix.MAIN_SEPARATOR, '/')
+        assert_equal(windows.MAIN_SEPARATOR, '\\')
+        assert(!posix.is_separator('\\'))
+        assert(windows.is_separator('\\'))
+        assert(is_separator(main_separator()))
+        path := Path("C:/a/./b")
+        let found: List[Component] = path.components().collect()
+        let expected: List[Component] = (if main_separator() == '\\':
+            windows.components(path)
+        else:
+            posix.components(path)).collect()
+        assert_equal(found, expected)
+        let parents: List[Path] = path.ancestors().collect()
+        let expected_parents: List[Path] = (if main_separator() == '\\':
+            windows.ancestors(path)
+        else:
+            posix.ancestors(path)).collect()
+        assert_equal(parents, expected_parents)
+        assert_equal(path.file_prefix(), .Some("b"))
+        assert(path.starts_with(Path("C:/a")))
+        assert(path.ends_with(Path("a/b")))
+        assert_equal(path.with_file_name("new"), Path("C:/a/./new"))
+        assert_equal(path.add_extension("txt"), Path("C:/a/./b.txt"))
+
+    it("wide inputs are scanned without recursive parent walks"):
+        for count in [1000, 10000]:
+            path := Path("a/".repeat(count))
+            assert_equal(posix.components(path).count(), count)
+            assert_equal(posix.ancestors(path).count(), count + 1)
+
+    it("copied cursors retain independent positions"):
+        let mut first = posix.components(Path("a/b"))
+        let mut second = first
+        assert_equal(first.next(), .Some(Component.Normal("a")))
+        assert_equal(second.next(), .Some(Component.Normal("a")))
+        assert_equal(first.next_back(), .Some(Component.Normal("b")))
+        assert_equal(second.next(), .Some(Component.Normal("b")))
+        let mut a = posix.ancestors(Path("a/b/c"))
+        assert_equal(a.next(), .Some(Path("a/b/c")))
+        assert_equal(a.next(), .Some(Path("a/b")))
+        let mut b = a
+        assert_equal(a.next(), .Some(Path("a")))
+        assert_equal(b.next(), .Some(Path("a")))
+        assert_equal(a.next(), .Some(Path("")))
+        assert_equal(b.next(), .Some(Path("")))
