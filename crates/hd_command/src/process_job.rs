@@ -94,6 +94,13 @@ fn command(request: &Value) -> io::Result<(Command, Option<Reader>)> {
 
 // Match the native host: synchronous Windows pipe HANDLEs use Tokio's
 // file adapter; Unix pipe descriptors use its nonblocking child adapter.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the Unix branch can fail; the Windows branch cannot"
+    )
+)]
 fn merged_reader(reader: std::fs::File) -> io::Result<Reader> {
     #[cfg(windows)]
     {
