@@ -1,4 +1,4 @@
-//! `std.simd` vectors in SIMD128 (docs/future-work/SIMD.md): each
+//! `std.simd` vectors in SIMD128 (docs/compiler/lowering-catalog.md, SIMD): each
 //! operation `hd_layout::simd_legalize` left is one table row, the same
 //! instructions on each 16-byte register piece of its vector (its leaves,
 //! `Repr::Vector`), or a fixed sequence on one piece. The backend decides

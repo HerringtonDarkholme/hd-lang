@@ -84,7 +84,8 @@ fn shown_name(module: &str) -> &str {
 }
 
 /// The first sentence of a documentation text (`cli.doc.summary`): its
-/// first paragraph up to the first `.`, `!` or `?` that ends a sentence.
+/// first paragraph up to the first `.`, `!` or `?` that ends a sentence
+/// outside a code span.
 #[must_use]
 pub fn summary(doc: &str) -> String {
     let text = doc
@@ -93,7 +94,13 @@ pub fn summary(doc: &str) -> String {
         .take_while(|l| !l.is_empty() && !l.starts_with("```"))
         .collect::<Vec<_>>()
         .join(" ");
+    let spans = code_spans(&text);
+    let mut span = spans.iter().peekable();
     for (i, c) in text.char_indices() {
+        while span.next_if(|&&(_, end)| end <= i).is_some() {}
+        if span.peek().is_some_and(|&&(start, _)| start <= i) {
+            continue;
+        }
         if matches!(c, '.' | '!' | '?')
             && text[i + 1..].chars().next().is_none_or(char::is_whitespace)
         {
@@ -101,6 +108,45 @@ pub fn summary(doc: &str) -> String {
         }
     }
     text
+}
+
+/// The code spans of `text` as `[start, end)` byte ranges, by `CommonMark`
+/// 0.31's rule (6.1): a backtick run opens a span only when a later run of
+/// the same length closes it, and is literal text otherwise. Each run's
+/// next same-length run comes from one backward pass, so the whole is
+/// linear, as cmark's per-length memo of scanned runs keeps it.
+fn code_spans(text: &str) -> Vec<(usize, usize)> {
+    let bytes = text.as_bytes();
+    let mut runs = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let start = i;
+        while i < bytes.len() && bytes[i] == b'`' {
+            i += 1;
+        }
+        if i > start {
+            runs.push((start, i));
+        } else {
+            i += 1;
+        }
+    }
+    let mut closer = vec![None; runs.len()];
+    let mut later = HashMap::default();
+    for (k, &(start, end)) in runs.iter().enumerate().rev() {
+        closer[k] = later.insert(end - start, k);
+    }
+    let mut spans = Vec::new();
+    let mut k = 0;
+    while k < runs.len() {
+        match closer[k] {
+            Some(c) => {
+                spans.push((runs[k].0, runs[c].1));
+                k = c + 1;
+            }
+            None => k += 1,
+        }
+    }
+    spans
 }
 
 /// A documentation text with each doc test labelled in place

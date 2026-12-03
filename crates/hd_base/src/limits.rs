@@ -88,7 +88,8 @@ pub const GENERIC_PARAMS: u32 = 1_024;
 /// `Simd[T, N]` and `Mask[T, N]` is a power of two from 1 to this, the
 /// same on every target. The cap is Rust's `SupportedLaneCount`: a
 /// shuffle index fits a `u8`, a mask's bits a `u64`, and a vector's code
-/// grows with a small bound. Owner decision 2026-11-30 (SIMD.md, question 1).
+/// grows with a small bound. Owner decision 2026-11-30 (the SIMD record's question 1,
+/// git history at d07db5771).
 pub const SIMD_LANES: u64 = 64;
 
 /// Whether `n` is a lane count [`SIMD_LANES`] allows.

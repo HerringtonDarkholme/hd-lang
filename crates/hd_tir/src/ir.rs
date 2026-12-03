@@ -218,8 +218,8 @@ tags! {
     // begins or closes or an access through it is checked, so the passes
     // keep the counter, and a suspending body's frame, until then.
     OwnLoans = 62: Place, None;
-    // A `std.simd` vector operation (docs/future-work/SIMD.md, "The
-    // Intrinsic Vocabulary"): a is its [`VecOp`], b its operands. A
+    // A `std.simd` vector operation (docs/compiler/lowering-catalog.md, SIMD
+    // "TIR"): a is its [`VecOp`], b its operands. A
     // lane-wise operation is a `Prim` on vector operands instead.
     Vector = 63: Meta, Values;
 }

@@ -1,6 +1,6 @@
 # @dump: tir
-# Loads and stores take a `UniqList` or a string (SIMD.md, "Memory And
-# Safety"); each is one `Vector` operation over the reference and the
+# Loads and stores take a `UniqList` or a string (spec/std/simd.md,
+# "Memory"); each is one `Vector` operation over the reference and the
 # offset.
 use std.collections.UniqList
 use std.simd.Simd

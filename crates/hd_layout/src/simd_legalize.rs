@@ -1,5 +1,5 @@
-//! `simd_legalize` (docs/future-work/SIMD.md, "What A Target Lacks" and
-//! "Cross-Lane Operations Under Splitting"): the Wasm table's semantic
+//! `simd_legalize` (docs/compiler/lowering-catalog.md, SIMD
+//! "Legalization"; the design record is in git history at d07db5771): the Wasm table's semantic
 //! legalization of every `std.simd` vector operation of an instance body,
 //! as plain TIR, after which a backend maps each operation to a fixed
 //! sequence and decides nothing.

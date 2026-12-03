@@ -1,5 +1,5 @@
 //! Cleanup scopes and cancel exits lowered to blocks (steps 7a and 7b of
-//! `docs/future-work/BACKEND_NEUTRAL_TIR.md`), the first ownership pass.
+//! the backend-neutral TIR record (git history at 1586da9d4)), the first ownership pass.
 //! A `Scope` with suites becomes a plain wrapper. Its body's end runs a
 //! copy of each suite registered so far, last in, first out; each way out
 //! of it breaks to a chain shared per (target, registered count), a

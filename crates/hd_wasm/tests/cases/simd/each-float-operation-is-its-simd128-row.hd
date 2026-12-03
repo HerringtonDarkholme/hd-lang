@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# SIMD stage 8 (docs/future-work/SIMD.md, "Floats (Stage Two)" and the
+# SIMD stage 8 (SIMD record at git d07db5771, "Floats (Stage Two)" and the
 # float rows of "What A Target Lacks"): float `+ - * /`, unary `-` and the
 # compares are one IEEE 754 instruction each, per piece. `simd_min` and
 # `simd_max` are `min` (`max`), two `ne` and two `bitselect`: a NaN lane

@@ -21,11 +21,8 @@ is closed.
 
 - [Compile-Time Values](CONST_VALUES.md): typed const parameters and explicit `const fn`. Stage 1 (const generics) is built; stages 2 and 3 are parked (#875; owner, 2026-12-01: `const fn` is later) and reopen with the native backend.
 - [Decimal](DECIMAL.md): parked by the owner on 2026-11-11 (#840); it reopens after the ticket push and the reference-counting work. The fixed 128-bit package proposal is kept as a dated record.
-- [Execution Boundaries](EXECUTION_BOUNDARIES.md): accepted by the owner 2026-11-21: moving code and data between execution domains with `Send` and `Wire` bounds, `Remote` interfaces reached as `*mut dyn T`, `CrossError` kept apart as `E | CrossError`, and one build per target (#166, PR #1139; Appendix D holds parallelism and locality).
-- [Execution Boundaries Plan](EXECUTION_BOUNDARIES_PLAN.md): the staged compiler plan for #2288. Stages 0 to 5 are built and stage 6 is part built; `Mutex[T]` waits on the owner.
-- [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 (PR #2544): Hegel's property engine in `std.testing`, in hd. Stages 1 to 3 are built (#2551, #2557, #2563); #2565 and #2561 are open; stage 4 (in-instance panic recovery) waits on benchmarks; stage 5 (the database) is not started.
+- [Hegel Port](HEGEL_PORT.md): accepted 2026-12-02 (PR #2544): Hegel's property engine in `std.testing`, in hd. Stages 1 to 3 are built (#2551, #2557, #2563), with #2554, #2561 and #2565; stage 4 (in-instance panic recovery) waits on benchmarks; stage 5 (the database) is not started.
 - [The Path To Returned Local References](RETURNED_REFERENCES_PATH.md): stages 1 to 9 are built (the checker's region solver is [crates/hd_check/DESIGN.md §15](../../crates/hd_check/DESIGN.md#15-lifetimes-one-region-solver)); view types for `&mut` parameters and phantom markers are parked (#1357 closed).
-- [simd/](simd/hd.toml): the SIMD design's example package, kept because `the_simd_design_package_checks_against_std` (`crates/hd_command/tests/all/check_cmd.rs`) checks it against `std.simd`.
 - [Standard Library](STDLIB.md): the #350 bar, the shared module convention, and the std decisions not yet in `lib/std`.
 
 ### Tooling

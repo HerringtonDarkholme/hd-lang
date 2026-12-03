@@ -1,5 +1,5 @@
 //! Bounds-check elimination over owned TIR (step 6 of
-//! `docs/future-work/BACKEND_NEUTRAL_TIR.md`, #2175). Each element step of
+//! the backend-neutral TIR record (git history at 1586da9d4), #2175). Each element step of
 //! a place is checked until a proof here clears its check
 //! ([`hd_tir::ir::place::ELEM_UNCHECKED`]); the backend writes the check
 //! only where the bit is clear. Go's `prove.go` folds its explicit

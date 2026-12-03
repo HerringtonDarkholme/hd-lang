@@ -4,7 +4,7 @@
 # and the lane traits are sealed (spec/lang/09-traits.md#sealed-traits).
 # A call of an `@intrinsic("simd_...")` is its one TIR `Vector`
 # operation, or a lane-wise `Prim`, as is an operator on vectors
-# (docs/future-work/SIMD.md). Its body is its reference body: a lane loop
+# (docs/compiler/lowering-catalog.md, SIMD). Its body is its reference body: a lane loop
 # over `splat`, `lane` and `with_lane`, whose own bodies are the memory
 # form itself, a store or a load of one lane at byte `i * size_of(T)` of
 # a block holding the vector; every lane type lowers to SIMD128 instead
@@ -592,7 +592,7 @@ fn mask_lane[T < Lane](value: bool) -> T:
 # One lane of each lane-wise operation. Integer `+`, `-`, `*` and unary
 # `-` wrap (question 4): the low bits of the 64-bit result. Float lanes
 # take the IEEE 754 operation, rounded once to nearest, ties to even, with
-# nothing fused or reordered and subnormals kept (SIMD.md, "Floats").
+# nothing fused or reordered and subnormals kept (spec/std/simd.md, "Float Lanes").
 fn lane_add[T < Lane](a: T, b: T) -> T:
     if float_lane::[T]():
         return a + b

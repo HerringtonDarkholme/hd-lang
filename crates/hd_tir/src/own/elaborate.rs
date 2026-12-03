@@ -1,5 +1,5 @@
 //! The exit set and drop elaboration as statements (steps 7c and 7d1 of
-//! `docs/future-work/BACKEND_NEUTRAL_TIR.md`), after the passes' verifier,
+//! the backend-neutral TIR record (git history at 1586da9d4)), after the passes' verifier,
 //! as rustc elaborates drops after borrow checking. Each release of a
 //! place goes under the drop flags ([`super::drop_flags`]) its drops read:
 //! the place's own flag guards it all; with flags under it, it drops whole
