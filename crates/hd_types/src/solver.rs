@@ -1966,17 +1966,23 @@ fn fold_vars<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
 /// [`fold_vars`] of one node no memo answered.
 fn fold_node<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty, E> {
     crate::work::type_node();
-    match (pool.get(t), &mut leaves.kind) {
-        (TyData::Infer(v), LeafKind::Infer(f)) => return f(v),
+    let leaf = match (pool.get(t), &mut leaves.kind) {
+        (TyData::Infer(v), LeafKind::Infer(f)) => Some(f(v)),
         (TyData::Infer(v), LeafKind::Number(vars, _)) => {
             let i = vars.map.iter().position(|w| *w == v).unwrap_or_else(|| {
                 vars.map.push(v);
                 vars.map.len() - 1
             });
-            return Ok(pool.intern_ty(&TyData::Canon(u8::try_from(i).unwrap_or(u8::MAX))));
+            Some(Ok(pool.intern_ty(&TyData::Canon(
+                u8::try_from(i).unwrap_or(u8::MAX),
+            ))))
         }
-        (TyData::Canon(i), LeafKind::Canon(f)) => return f(t, i),
-        _ => {}
+        (TyData::Canon(i), LeafKind::Canon(f)) => Some(f(t, i)),
+        // Any other node is rebuilt from its folded children.
+        (_, LeafKind::Infer(_) | LeafKind::Number(..) | LeafKind::Canon(_)) => None,
+    };
+    if let Some(replaced) = leaf {
+        return replaced;
     }
     let mut fold = Fold {
         pool,
