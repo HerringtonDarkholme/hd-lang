@@ -204,6 +204,12 @@ export const IoError = variants({
   InvalidUtf8: {},
   Other: { message: str },
   InvalidData: { message: str },
+  UnexpectedEof: {},
+  NotFound: { message: str },
+  PermissionDenied: { message: str },
+  Interrupted: { message: str },
+  WouldBlock: { message: str },
+  TimedOut: { message: str },
 });
 export const Method = variants({
   Get: {},

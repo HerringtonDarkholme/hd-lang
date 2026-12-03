@@ -725,6 +725,12 @@ pub enum IoError {
     InvalidUtf8,
     Other { message: String },
     InvalidData { message: String },
+    UnexpectedEof,
+    NotFound { message: String },
+    PermissionDenied { message: String },
+    Interrupted { message: String },
+    WouldBlock { message: String },
+    TimedOut { message: String },
 }
 
 impl Wire for IoError {
@@ -748,10 +754,33 @@ impl Wire for IoError {
                 e.leb(4);
                 message.enc(e);
             }
+            Self::UnexpectedEof => {
+                e.leb(5);
+            }
+            Self::NotFound { message } => {
+                e.leb(6);
+                message.enc(e);
+            }
+            Self::PermissionDenied { message } => {
+                e.leb(7);
+                message.enc(e);
+            }
+            Self::Interrupted { message } => {
+                e.leb(8);
+                message.enc(e);
+            }
+            Self::WouldBlock { message } => {
+                e.leb(9);
+                message.enc(e);
+            }
+            Self::TimedOut { message } => {
+                e.leb(10);
+                message.enc(e);
+            }
         }
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
-        Ok(match d.tag(5)? {
+        Ok(match d.tag(11)? {
             0 => Self::Closed,
             1 => Self::NotGranted {
                 subject: Wire::dec(d)?,
@@ -760,7 +789,23 @@ impl Wire for IoError {
             3 => Self::Other {
                 message: Wire::dec(d)?,
             },
-            _ => Self::InvalidData {
+            4 => Self::InvalidData {
+                message: Wire::dec(d)?,
+            },
+            5 => Self::UnexpectedEof,
+            6 => Self::NotFound {
+                message: Wire::dec(d)?,
+            },
+            7 => Self::PermissionDenied {
+                message: Wire::dec(d)?,
+            },
+            8 => Self::Interrupted {
+                message: Wire::dec(d)?,
+            },
+            9 => Self::WouldBlock {
+                message: Wire::dec(d)?,
+            },
+            _ => Self::TimedOut {
                 message: Wire::dec(d)?,
             },
         })

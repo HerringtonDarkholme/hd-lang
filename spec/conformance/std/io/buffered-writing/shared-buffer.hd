@@ -1,0 +1,185 @@
+# test: buffered writers share one ordered buffer and report unknown partial failures without replay
+# Spec std/io: std-io.buf-writer.decl, std-io.buf-writer.capacity, std-io.buf-writer.aliases, std-io.buf-writer.serial, std-io.buf-writer.write, std-io.buf-writer.bypass, std-io.buf-writer.empty, std-io.buf-writer.flush, std-io.buf-writer.partial-error, std-io.buf-writer.cancelled-write, std-io.buf-writer.dispose, std-io.buf-writer.inner, std-io.buf-writer.closed, std-io.buf-writer.explicit, std-io.write-fmt.decl, std-io.write-fmt.error.
+use std.io.{BufWriter, IoError, Write, write_fmt}
+use std.ops.AsyncDisposable
+use std.testing.{assert, assert_equal}
+use std.task.{Receiver, Sender, channel, join, race}
+
+struct Sink:
+    chunks: List[List[u8]] = []
+    flushes: usize = 0
+    fail: bool = false
+    fail_flush: bool = false
+
+impl Write for Sink:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.fail:
+            self.chunks.push(bytes.slice(0, 1))
+            return .Err(.Other("partial write"))
+        self.chunks.push(bytes)
+        .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.flushes += 1
+        if self.fail_flush: .Err(.TimedOut("flush timed out")) else: .Ok(())
+
+fn scoped!(sink: *mut Sink) -> void:
+    using! writer = BufWriter::with_capacity(8, sink)
+    alias := writer
+    writer.write!([65]).unwrap()
+    alias.write!([66]).unwrap()
+    assert_equal(sink.chunks, [])
+
+fn unregistered!(sink: *mut Sink) -> void:
+    writer := BufWriter::new(sink)
+    writer.write!([99]).unwrap()
+
+struct PausedSink:
+    chunks: *mut List[List[u8]]
+    started: Sender[void]
+    resume: Receiver[void]
+
+impl Write for PausedSink:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        self.chunks.push(bytes)
+        self.started.send!(())
+        _ := self.resume.recv!()
+        .Ok(())
+
+fn release_writes!(started: Receiver[void], resume: Sender[void]) -> void:
+    for _ in 0..2:
+        assert(started.recv!().is_some())
+        resume.send!(())
+
+fn cancel_after_prefix!(started: Receiver[void]) -> Result[void, IoError]:
+    assert(started.recv!().is_some())
+    .Err(.Other("cancelled after prefix"))
+
+tests:
+    it("using flushes shared aliases once without closing the inner sink"):
+        sink := box(Sink {})
+        scoped!(sink)
+        assert_equal(sink.chunks, [[65u8, 66]])
+        assert_equal(sink.flushes, 1)
+        sink.write!([67]).unwrap()
+        assert_equal(sink.chunks, [[65u8, 66], [67]])
+
+    it("explicit flush reports partial failure and repeated flush never duplicates its prefix"):
+        sink := box(Sink { fail: true })
+        writer := BufWriter::new(sink)
+        writer.write!([1, 2, 3]).unwrap()
+        assert_equal(writer.flush!(), .Err(IoError.Other("partial write")))
+        assert_equal(writer.flush!(), .Err(IoError.Other("partial write")))
+        assert_equal(sink.chunks, [[1u8]])
+        writer.dispose!()
+        writer.dispose!()
+        assert_equal(sink.chunks, [[1u8]])
+        assert(writer.write!([4]).is_err())
+
+    it("large chunks bypass buffering and small chunks are batched"):
+        sink := box(Sink {})
+        using! writer = BufWriter::with_capacity(4, sink)
+        writer.write!([1, 2]).unwrap()
+        writer.write!([3, 4, 5, 6]).unwrap()
+        assert_equal(sink.chunks, [[1u8, 2], [3, 4, 5, 6]])
+        writer.write!([7]).unwrap()
+        writer.flush!().unwrap()
+        assert_equal(sink.chunks, [[1u8, 2], [3, 4, 5, 6], [7]])
+
+    it("unregistered writers require explicit flush and formatting uses Display text"):
+        sink := box(Sink {})
+        writer := BufWriter::new(sink)
+        write_fmt!(&mut *writer, "hello 42").unwrap()
+        assert_equal(sink.chunks, [])
+        writer.flush!().unwrap()
+        assert_equal(sink.chunks, ["hello 42".to_utf8()])
+
+    it("dropping an unflushed writer loses only its own buffer"):
+        sink := box(Sink {})
+        unregistered!(sink)
+        assert_equal(sink.chunks, [])
+        assert_equal(sink.flushes, 0)
+
+    it("zero capacity forwards nonempty writes and empty writes do nothing"):
+        sink := box(Sink {})
+        using! writer = BufWriter::with_capacity(0, sink)
+        writer.write!([]).unwrap()
+        assert_equal(sink.chunks, [])
+        write_fmt!(&mut *writer, +42).unwrap()
+        assert_equal(sink.chunks, [[52u8, 50]])
+        assert_equal(sink.flushes, 0)
+
+    it("flush errors are visible without resending already drained bytes"):
+        sink := box(Sink { fail_flush: true })
+        writer := BufWriter::new(sink)
+        writer.write!([1, 2]).unwrap()
+        assert_equal(writer.flush!(), .Err(IoError.TimedOut("flush timed out")))
+        assert_equal(writer.flush!(), .Err(IoError.TimedOut("flush timed out")))
+        assert_equal(sink.chunks, [[1u8, 2]])
+        writer.dispose!()
+        assert_equal(sink.flushes, 3)
+        assert_equal(writer.flush!(), .Err(IoError.Closed))
+
+    it("small write call counts scale with bytes divided by capacity"):
+        for count in [1000, 4000]:
+            sink := box(Sink {})
+            using! writer = BufWriter::with_capacity(16, sink)
+            for _ in 0..count:
+                writer.write!([7]).unwrap()
+            writer.flush!().unwrap()
+            assert_equal(sink.chunks.len(), (count + 15) / 16)
+            assert_equal(sink.chunks.map(fn(chunk): chunk.len()).sum(), count)
+
+    it("aliases serialize underlying writes across suspension"):
+        let empty: List[List[u8]] = []
+        chunks := box(empty)
+        let (started, observed) = channel::[void](1)
+        let (resume, paused) = channel::[void](1)
+        sink := PausedSink { chunks, started, resume: paused }
+        using! writer = BufWriter::with_capacity(0, sink)
+        alias := writer
+        let (first, second, _) = join!(
+            writer.write([1]),
+            alias.write([2]),
+            release_writes(observed, resume),
+        )
+        first.unwrap()
+        second.unwrap()
+        assert_equal(*chunks, [[1u8], [2]])
+
+    it("cancelling a suspended underlying write releases the lock without replay"):
+        let empty: List[List[u8]] = []
+        chunks := box(empty)
+        let (started, observed) = channel::[void](1)
+        let (_resume, paused) = channel::[void](1)
+        sink := PausedSink { chunks, started, resume: paused }
+        writer := BufWriter::with_capacity(0, sink)
+        assert_equal(
+            race!(writer.write([1, 2]), cancel_after_prefix(observed)),
+            .Err(IoError.Other("cancelled after prefix")),
+        )
+        assert_equal(*chunks, [[1u8, 2]])
+        assert_equal(writer.flush!(), .Err(IoError.Other("buffered write did not complete")))
+        assert_equal(writer.write!([3]), .Err(IoError.Other("buffered write did not complete")))
+        writer.dispose!()
+        assert_equal(*chunks, [[1u8, 2]])
+
+    it("formatted writing preserves the sink error without flushing"):
+        sink := box(Sink { fail: true })
+        using! writer = BufWriter::with_capacity(0, sink)
+        assert_equal(write_fmt!(&mut *writer, +42), .Err(IoError.Other("partial write")))
+        assert_equal(sink.chunks, [[52u8]])
+        assert_equal(sink.flushes, 0)
+
+    it("copied facades and erased writers use the same pending buffer and close state"):
+        sink := box(Sink {})
+        writer := BufWriter::with_capacity(8, sink)
+        let mut facade = *writer
+        let mut erased: *mut dyn Write = writer
+        write_fmt!(&mut erased, +42).unwrap()
+        facade.write!([33]).unwrap()
+        assert_equal(sink.chunks, [])
+        writer.flush!().unwrap()
+        assert_equal(sink.chunks, [[52u8, 50, 33]])
+        facade.dispose!()
+        assert_equal(writer.write!([1]), .Err(IoError.Closed))

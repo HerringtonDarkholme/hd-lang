@@ -1,0 +1,108 @@
+# test: exact reads, UTF-8 reads, bounded/chain readers and byte cursors preserve source semantics
+# Spec std/io: std-io.exact.decl, std-io.exact.short, std-io.exact.bound, std-io.read.helpers, std-io.read.helpers.interrupted, std-io.read.text, std-io.take.decl, std-io.take.bound, std-io.take.empty, std-io.take.limit, std-io.take.into-inner, std-io.chain.decl, std-io.chain.errors, std-io.chain.into-inner, std-io.bytes.decl, std-io.bytes.interrupted, std-io.read.adapters.owned, std-io.read.by-ref, std-io.read.adapters.erased, std-io.error.unexpected-eof, std-io.error.message.
+use std.io.{BufReader, Cursor, IoError, Read, read_exact, read_to_string}
+use std.testing.{assert, assert_equal}
+
+struct Script:
+    steps: List[Result[List[u8], IoError]]
+    at: usize = 0
+    calls: List[usize] = []
+
+impl Read for Script:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        self.calls.push(max)
+        if max == 0 || self.at == self.steps.len():
+            return .Ok([])
+        result := self.steps[self.at]
+        match result:
+            .Ok(bytes) if bytes.len() > max =>
+                self.steps[self.at] = .Ok(bytes.slice(max, bytes.len()))
+                .Ok(bytes.slice(0, max))
+            _ =>
+                self.at += 1
+                result
+
+tests:
+    it("exact reads retry interrupts, join short chunks and never overread"):
+        let mut source = Script {
+            steps: [.Err(.Interrupted("signal")), .Ok([1, 2]), .Ok([3, 4, 5, 6])],
+        }
+        assert_equal(source.read_exact!(4), .Ok([1u8, 2, 3, 4]))
+        assert_equal(source.calls, [4, 4, 2])
+        assert_equal(source.read!(2), .Ok([5u8, 6]))
+        assert_equal(source.read_exact!(1), .Err(IoError.UnexpectedEof))
+
+    it("zero exact reads make no call and a short source reports UnexpectedEof"):
+        let mut source = Script { steps: [.Ok([1, 2])] }
+        assert_equal(read_exact!(&mut source, 0), .Ok([]))
+        assert_equal(source.calls, [])
+        assert_equal(source.read_exact!(3), .Err(IoError.UnexpectedEof))
+        assert_equal(source.calls, [3, 1])
+
+    it("whole UTF-8 reads cross chunk boundaries and reject invalid bytes"):
+        let mut source = Script {
+            steps: [.Ok([240, 159]), .Err(.Interrupted("signal")), .Ok([152, 128])],
+        }
+        assert_equal(source.read_to_string!(), .Ok("😀"))
+        let mut bad = Cursor::new([255])
+        assert_equal(read_to_string!(&mut bad), .Err(IoError.InvalidUtf8))
+
+    it("take bounds each request, can reset its limit and recovers its reader"):
+        let mut source = Cursor::new([1, 2, 3, 4, 5]).take(0)
+        assert_equal(source.read!(9), .Ok([]))
+        source.set_limit(3)
+        assert_equal(source.read!(9), .Ok([1u8, 2, 3]))
+        assert_equal(source.limit(), 0u64)
+        source.set_limit(1)
+        assert_equal(source.read!(9), .Ok([4u8]))
+        assert_equal(source.into_inner().read_to_end!(), .Ok([5u8]))
+
+    it("chain leaves its first reader active on errors and switches only at EOF"):
+        first := Script { steps: [.Err(.WouldBlock("later")), .Ok([1]), .Ok([]), .Ok([99])] }
+        let mut source = first.chain(Cursor::new([2, 3]))
+        assert_equal(source.read!(0), .Ok([]))
+        assert_equal(source.read!(9), .Err(IoError.WouldBlock("later")))
+        assert_equal(source.read!(9), .Ok([1u8]))
+        assert_equal(source.read!(9), .Ok([2u8, 3]))
+        assert_equal(source.read!(9), .Ok([]))
+        let (first, _) = source.into_inner()
+        assert_equal(first.calls, [9, 9, 9])
+
+    it("byte cursors retry interrupts and preserve later errors as values"):
+        source := Script {
+            steps: [.Err(.Interrupted("signal")), .Ok([65]), .Err(.TimedOut("later")), .Ok([66])],
+        }
+        let mut bytes = source.bytes()
+        assert_equal(bytes.next!(), .Some(.Ok(65u8)))
+        assert_equal(bytes.next!(), .Some(.Err(IoError.TimedOut("later"))))
+        assert_equal(bytes.next!(), .Some(.Ok(66u8)))
+        assert_equal(bytes.next!(), .None)
+
+    it("buffered byte reads work with the same adapters"):
+        let mut bytes = BufReader::with_capacity(2, Cursor::new([1, 2, 3])).bytes()
+        assert_equal(bytes.next!(), .Some(.Ok(1u8)))
+        assert_equal(bytes.next!(), .Some(.Ok(2u8)))
+        assert_equal(bytes.next!(), .Some(.Ok(3u8)))
+        assert_equal(bytes.next!(), .None)
+
+    it("counted and erased readers retain their shared cursor through adapters"):
+        source := box(Cursor::new([1, 2, 3]))
+        let mut taken = source.by_ref().take(2)
+        assert_equal(taken.read!(1), .Ok([1u8]))
+        assert_equal(source.position(), 1)
+        let erased: *mut dyn Read = box(Cursor::new([4, 5, 6]))
+        assert_equal(erased.read_exact!(1), .Ok([4u8]))
+        let mut tail = erased.take(1)
+        assert_equal(tail.read!(8), .Ok([5u8]))
+        assert_equal(erased.read!(8), .Ok([6u8]))
+
+    it("error categories preserve display messages and exact EOF has fixed text"):
+        assert_equal(IoError.UnexpectedEof.to_string(), "unexpected end of input")
+        for error in [
+            IoError.NotFound("missing: source"),
+            IoError.PermissionDenied("denied: source"),
+            IoError.Interrupted("interrupted: source"),
+            IoError.WouldBlock("busy: source"),
+            IoError.TimedOut("timed out: source"),
+        ]:
+            assert(error.to_string().ends_with(": source"))
