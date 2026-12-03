@@ -29,7 +29,9 @@
 //!   is a private entry: written owner-only and read only when the reader
 //!   owns it alone (`DiskStore::get_private`). The pack's header repeats
 //!   its key and the entry's checksum covers its bytes, so a moved or torn
-//!   file is a miss. Platforms without Unix permissions keep no packs.
+//!   file is a miss. On Windows, ownership is the file's owner SID and
+//!   DACL, in a directory checked the same way when the store is
+//!   installed ([`windows`], #2569).
 //! - **One store per process.** The engines are shared process-wide, so
 //!   the store is too: [`install_code_cache`] sets it until its last
 //!   [`CodeCache`] drops, which publishes the store's sizes and runs its
@@ -48,6 +50,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hd_base::{Hash128, HashMap, StableHasher};
 use hd_cache::{EntryKind, decode_entry, encode_entry};
+
+#[cfg(any(windows, feature = "testing"))]
+pub mod acl;
+#[cfg(windows)]
+pub mod windows;
 
 /// The pack layout; a change misses instead of misreading.
 const LAYOUT: u16 = 1;
@@ -80,6 +87,27 @@ impl Packs for Private {
     }
     fn write(&self, key: &Hash128, bytes: &[u8]) {
         self.store.put_private(EntryKind::Clpack, key, bytes);
+    }
+}
+
+/// The compiled cache's private `clpack` entries of the running user, in
+/// a directory that only the user can change (`install_code_cache`).
+#[cfg(windows)]
+struct Private {
+    store: hd_cache::DiskStore,
+    user: Vec<u8>,
+}
+
+#[cfg(windows)]
+impl Packs for Private {
+    fn read(&self, key: &Hash128) -> Option<Arc<[u8]>> {
+        let alone = |file: &std::fs::File| windows::owned_alone(file, &self.user);
+        self.store.get_private(EntryKind::Clpack, key, alone)
+    }
+    fn write(&self, key: &Hash128, bytes: &[u8]) {
+        let create = |tmp: &std::path::Path| windows::create_private(tmp, &self.user);
+        self.store
+            .put_private(EntryKind::Clpack, key, bytes, create);
     }
 }
 
@@ -129,8 +157,9 @@ impl Drop for CodeCache {
 
 /// Keeps compiled code in `store`'s `clpack` entries for the engines made
 /// while the returned value lives. A store already installed stays, and
-/// `store` is dropped. `None` on a platform without Unix permissions,
-/// where no pack is kept.
+/// `store` is dropped. `None` where no pack is kept: on Windows when the
+/// store's `clpack` directory is not the running user's alone (a miss, as
+/// a refused entry is), and on a platform with neither check.
 #[must_use]
 pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
     #[cfg(unix)]
@@ -141,14 +170,21 @@ pub fn install_code_cache(store: hd_cache::DiskStore) -> Option<CodeCache> {
         };
         Some(install(Arc::new(packs)))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        // cost: one directory open and ACL read per command.
+        let user = windows::user()?;
+        let dir = store.root().join(EntryKind::Clpack.as_str());
+        windows::private_dir(&dir, &user).then(|| install(Arc::new(Private { store, user })))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         drop(store);
         None
     }
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn install(packs: Arc<dyn Packs>) -> CodeCache {
     let mut installed = INSTALLED.lock().unwrap_or_else(PoisonError::into_inner);
     installed.holders += 1;
@@ -307,10 +343,9 @@ pub fn compile_with_jobs(
 /// translates no function. A user's program never takes this path; its
 /// native form is a `.cwasm` (#2385).
 ///
-/// The image is native code, so it lives only where packs do: on a
-/// platform without Unix permissions (Windows), [`install_code_cache`]
-/// installs no store, no ownership can be checked, and the module
-/// compiles on every run, as every module does there.
+/// The image is native code, so it lives only where packs do: where
+/// [`install_code_cache`] installs no store, the module compiles on every
+/// run, as every module does there.
 pub(crate) fn compile_image(
     engine: &wasmtime::Engine,
     salt: Option<Hash128>,

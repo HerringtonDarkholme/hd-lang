@@ -641,13 +641,13 @@ impl DiskStore {
         &self,
         kind: EntryKind,
         key: &Hash128,
-        accept: impl FnOnce(&Path, &std::fs::Metadata) -> bool,
+        accept: impl FnOnce(&Path, &File, &std::fs::Metadata) -> bool,
     ) -> Option<Arc<[u8]>> {
         self.used.store(true, Ordering::Relaxed);
         let path = self.path(kind, key);
         let mut file = File::open(&path).ok()?;
         let meta = file.metadata().ok()?;
-        if !accept(&path, &meta) {
+        if !accept(&path, &file, &meta) {
             return None;
         }
         let mut bytes = Vec::with_capacity(usize::try_from(meta.len()).unwrap_or(0));
@@ -735,7 +735,7 @@ impl DiskStore {
     #[cfg(unix)]
     pub fn get_private(&self, kind: EntryKind, key: &Hash128, owner: u32) -> Option<Arc<[u8]>> {
         use std::os::unix::fs::MetadataExt;
-        self.read(kind, key, |path, meta| {
+        self.read(kind, key, |path, _, meta| {
             // The path names the opened file itself, not a link to it.
             let named = std::fs::symlink_metadata(path).is_ok_and(|m| {
                 m.file_type().is_file() && m.dev() == meta.dev() && m.ino() == meta.ino()
@@ -762,13 +762,43 @@ impl DiskStore {
                 .open(tmp)
         });
     }
+
+    /// Reads a private entry where ownership is an ACL the standard library
+    /// cannot read (Windows): a regular file at the entry's path, no
+    /// symbolic link, whose open handle `owned_alone` accepts.
+    #[cfg(windows)]
+    pub fn get_private(
+        &self,
+        kind: EntryKind,
+        key: &Hash128,
+        owned_alone: impl FnOnce(&File) -> bool,
+    ) -> Option<Arc<[u8]>> {
+        self.read(kind, key, |path, file, meta| {
+            std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+                && meta.file_type().is_file()
+                && owned_alone(file)
+        })
+    }
+
+    /// Publishes a private entry through a temporary file that `create`
+    /// makes new and owner-only (Windows: an owner and a protected DACL).
+    #[cfg(windows)]
+    pub fn put_private(
+        &self,
+        kind: EntryKind,
+        key: &Hash128,
+        bytes: &[u8],
+        create: impl FnOnce(&Path) -> std::io::Result<File>,
+    ) {
+        self.publish(kind, key, bytes, create);
+    }
 }
 
 impl CacheStore for DiskStore {
     /// A missing, corrupt, vanished or unreadable entry is a miss.
     fn get(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
         if kind == EntryKind::Clpack {
-            self.read(kind, key, |_, _| true)
+            self.read(kind, key, |_, _, _| true)
         } else {
             self.packed.get_or_claim(kind, key)
         }
@@ -812,7 +842,7 @@ impl CacheStore for DiskStore {
 
     fn get_claimed(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
         if kind == EntryKind::Clpack {
-            self.read(kind, key, |_, _| true)
+            self.read(kind, key, |_, _, _| true)
         } else {
             self.packed.get_or_claim_any(kind, key, true)
         }
@@ -842,7 +872,7 @@ impl DiskStore {
     }
     #[cfg(test)]
     fn get_loose(&self, kind: EntryKind, key: &Hash128) -> Option<Arc<[u8]>> {
-        self.read(kind, key, |_, _| true)
+        self.read(kind, key, |_, _, _| true)
     }
 
     fn touch_loose(&self, kind: EntryKind, key: &Hash128) {
