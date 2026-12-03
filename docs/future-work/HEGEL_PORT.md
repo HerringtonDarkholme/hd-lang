@@ -2,7 +2,7 @@
 
 Status: **accepted 2026-12-02** by the owner after eight
 external reviews; domain: `std.testing` property engine, runtime and host.
-**Stage order and Q1 to Q11 decided by the owner** (see Owner Decisions). Stages 1 to 3 are built (#2551, #2557, #2563): typed choices, origins and replay, one std-only engine in hd with the Rust and TS shrinkers deleted, and Hegel's span passes, scheduler and execution cache. Open: #2565 (shrinking stalls at the integer extremes) and #2561 (engine module set-up cost). Stage 4 waits on benchmarks; stage 5 is not started. Rules it changes:
+**Stage order and Q1 to Q11 decided by the owner** (see Owner Decisions). Stages 1 to 3 are built (#2551, #2557, #2563): typed choices, origins and replay, one std-only engine in hd with the Rust and TS shrinkers deleted, and Hegel's span passes, scheduler and execution cache. Its follow-ups are built: threaded shrinking (#2554), the stored engine image (#2561), and one node per integer with Hegel's `redistribute_integers` (#2565). Stage 4 waits on benchmarks; stage 5 is not started. Rules it changes:
 [spec/std/testing.md#property-tests](../../spec/std/testing.md#property-tests),
 [#draw-limit](../../spec/std/testing.md#draw-limit),
 [#runner-capabilities](../../spec/std/testing.md#runner-capabilities).
