@@ -10,6 +10,7 @@ File system paths: `Path`, and the pure POSIX and Windows dialects.
 - [`Component`](spec/std/path.md#r-std-path.components.variants): re-export of `std.path_parts_internal.Component`
 - [`Components`](spec/std/path.md#r-std-path.components.iterator): re-export of `std.path_parts_internal.Components`
 - [`Ancestors`](spec/std/path.md#r-std-path.ancestors.iterator): re-export of `std.path_parts_internal.Ancestors`
+- [`GlobError`](spec/std/path.md#r-std-path.glob-error.decl): re-export of `std.path_parts_internal.GlobError`
 
 <a id="Dialect"></a>
 ## `Dialect`
@@ -77,11 +78,11 @@ See [std-path.ends-with](spec/std/path.md#r-std-path.ends-with).
 ### `Path.matches`
 
 ```hd
-pub fn matches(&self, pattern: string) -> bool
+pub fn matches(&self, pattern: string) -> Result[bool, GlobError]
 ```
 
-Whether the whole path fits a `glob!` pattern, lexically, with no file system access.
-Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is true; `Path("src").matches("src/**")` is false.
+Whether the whole path fits a `glob!` pattern, lexically, with no file system access, or the pattern's first fault.
+Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is `.Ok(true)`; `Path("a").matches("x/[a")` is `.Err(GlobError { pos: 2, message: "unclosed [" })`.
 See [std-path.matches.decl](spec/std/path.md#r-std-path.matches.decl).
 
 <a id="Path.file_prefix"></a>

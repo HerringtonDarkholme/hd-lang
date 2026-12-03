@@ -810,16 +810,19 @@ fn sorted_entries!(dir: Path) -> Result[List[Entry], FsError] $ FsRead:
 ## See [std-fs.glob.decl](../../spec/std/fs.md#r-std-fs.glob.decl).
 pub fn glob!(pattern: string) -> Result[List[Path], FsError] $ FsRead:
     let mut components: List[string] = []
+    let start: usize = 0
     for component in pattern.split("/"):
         if component != "":
             components.push(component)
-    # Every component is checked before any file system access
-    # (r-std-fs.glob.error).
-    for component in components:
-        match parse_glob_component(component):
-            .Ok(_) => pass
-            .Err(reason) =>
-                return .Err(FsError.Other(message="invalid glob pattern ${pattern}: ${reason}"))
+            # Every component is checked before any file system access
+            # (r-std-fs.glob.error).
+            match parse_glob_component(component, start):
+                .Ok(_) => pass
+                .Err(error) =>
+                    return .Err(
+                        FsError.Other(message="invalid glob pattern ${pattern}: ${error.message}"),
+                    )
+        start = start + component.len() + 1
     let mut found: List[Path] = []
     if components.len() > 0:
         glob_from!(if pattern.starts_with("/"): "/" else: "", components, 0, &mut found)?
@@ -866,7 +869,7 @@ fn glob_from!(
             .Some(entry) => glob_step!(entry, "${child}", components, index, found)?
             .None => pass
         return .Ok(())
-    pieces := parse_glob_component(component).unwrap_or([])
+    pieces := parse_glob_component(component, 0).unwrap_or([])
     for entry in sorted_entries!(glob_dir(base))?:
         name := entry.name
         if glob_component_matches(pieces, name):

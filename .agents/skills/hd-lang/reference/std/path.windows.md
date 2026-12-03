@@ -8,7 +8,7 @@ Pure Windows paths, whatever the host's dialect.
 - [`ancestors`](#ancestors): Returns the original path followed by its canonical parent chain.
 - [`starts_with`](#starts_with): Whether base is a prefix of complete lexical components.
 - [`ends_with`](#ends_with): Whether suffix is a suffix of complete lexical components.
-- [`matches`](#matches): Whether the whole path fits a `glob!` pattern in this dialect, lexically.
+- [`matches`](#matches): Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
 - [`file_prefix`](#file_prefix): The file name before its first non-leading dot, or none without a file name.
 - [`with_file_name`](#with_file_name): Returns a path with its file name replaced through the dialect joining rules.
 - [`add_extension`](#add_extension): Appends an extension to the complete file name, accepting the extension text verbatim.
@@ -87,10 +87,10 @@ See [std-path.ends-with](../../../spec/std/path.md#r-std-path.ends-with).
 ## `matches`
 
 ```hd
-pub fn matches(path: Path, pattern: string) -> bool
+pub fn matches(path: Path, pattern: string) -> Result[bool, GlobError]
 ```
 
-Whether the whole path fits a `glob!` pattern in this dialect, lexically.
+Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
 See [std-path.matches.explicit](../../../spec/std/path.md#r-std-path.matches.explicit).
 
 <a id="file_prefix"></a>

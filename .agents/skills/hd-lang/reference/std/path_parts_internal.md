@@ -15,6 +15,7 @@ The component cursor that the path APIs share.
 - [`ancestors`](#ancestors)
 - [`GlobPiece`](#GlobPiece)
 - [`glob_component_matches`](#glob_component_matches)
+- [`GlobError`](#GlobError): A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
 - [`parse_glob_component`](#parse_glob_component)
 - [`glob_matches`](#glob_matches)
 
@@ -135,18 +136,50 @@ pub enum GlobPiece:
 pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool
 ```
 
+<a id="GlobError"></a>
+## `GlobError`
+
+```hd
+pub struct GlobError:
+    pub pos: usize
+    pub message: string
+```
+
+A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+See [std-path.glob-error.decl](spec/std/path.md#r-std-path.glob-error.decl).
+
+<a id="GlobError.pos"></a>
+### `GlobError.pos`
+
+```hd
+pub pos: usize
+```
+
+The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
+See [std-path.glob-error.pos](spec/std/path.md#r-std-path.glob-error.pos).
+
+<a id="GlobError.message"></a>
+### `GlobError.message`
+
+```hd
+pub message: string
+```
+
+What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
+See [std-path.glob-error.message](spec/std/path.md#r-std-path.glob-error.message).
+
 <a id="parse_glob_component"></a>
 ## `parse_glob_component`
 
 ```hd
-pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string]
+pub fn parse_glob_component(component: string, base: usize) -> Result[List[GlobPiece], GlobError]
 ```
 
 <a id="glob_matches"></a>
 ## `glob_matches`
 
 ```hd
-pub fn glob_matches(path: Path, pattern: string, windows: bool) -> bool
+pub fn glob_matches(path: Path, pattern: string, windows: bool) -> Result[bool, GlobError]
 ```
 
 Reference: [std.path_parts_internal](spec/std/path.md)

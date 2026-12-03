@@ -14,7 +14,7 @@ pub use std.path_posix_internal.{
     relative_to,
 }
 
-use std.path.{Path, Components, Ancestors}
+use std.path.{Path, Components, Ancestors, GlobError}
 use std.path_parts_internal as parts
 
 ## The preferred separator of this explicit dialect.
@@ -46,9 +46,9 @@ pub fn starts_with(path: Path, base: Path) -> bool:
 pub fn ends_with(path: Path, suffix: Path) -> bool:
     parts.ends_with(path, suffix, false)
 
-## Whether the whole path fits a `glob!` pattern in this dialect, lexically.
+## Whether the whole path fits a `glob!` pattern in this dialect, lexically, or the pattern's first fault.
 ## See [std-path.matches.explicit](../../../spec/std/path.md#r-std-path.matches.explicit).
-pub fn matches(path: Path, pattern: string) -> bool:
+pub fn matches(path: Path, pattern: string) -> Result[bool, GlobError]:
     parts.glob_matches(path, pattern, false)
 
 ## The file name before its first non-leading dot, or none without a file name.

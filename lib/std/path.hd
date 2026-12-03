@@ -7,7 +7,7 @@ use std.path_posix_internal as posix
 use std.path_windows_internal as windows
 use std.rt
 use std.path_parts_internal as parts
-pub use std.path_parts_internal.{Component, Components, Ancestors}
+pub use std.path_parts_internal.{Component, Components, Ancestors, GlobError}
 
 use std.host.{Sys, HostError}
 use std.format.DebugWriter
@@ -55,10 +55,10 @@ impl Path:
     pub fn ends_with(&self, suffix: Path) -> bool:
         parts.ends_with(*self, suffix, rt.path_is_windows())
 
-    ## Whether the whole path fits a `glob!` pattern, lexically, with no file system access.
-    ## Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is true; `Path("src").matches("src/**")` is false.
+    ## Whether the whole path fits a `glob!` pattern, lexically, with no file system access, or the pattern's first fault.
+    ## Example: `Path("src/a/b.hd").matches("src/**/*.hd")` is `.Ok(true)`; `Path("a").matches("x/[a")` is `.Err(GlobError { pos: 2, message: "unclosed [" })`.
     ## See [std-path.matches.decl](../../spec/std/path.md#r-std-path.matches.decl).
-    pub fn matches(&self, pattern: string) -> bool:
+    pub fn matches(&self, pattern: string) -> Result[bool, GlobError]:
         parts.glob_matches(*self, pattern, rt.path_is_windows())
 
     ## The file name before its first non-leading dot, or none without a file name.

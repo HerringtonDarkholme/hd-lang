@@ -313,23 +313,28 @@ fn parents(path: Path) -> List[Path]:
 
 | Call | Result |
 | --- | --- |
-| `Path("src/a/b.hd").matches("src/**/*.hd")` | `true` |
-| `Path("src").matches("src/**")` | `false`: a last `**` needs one component |
-| `Path("x/a.hd").matches("*.hd")` | `false`: `*` stays within one component |
-| `Path("a/b").matches("/a/*")` | `false`: the pattern is absolute |
-| `Path("a").matches("[a")` | `false`: the pattern is invalid |
+| `Path("src/a/b.hd").matches("src/**/*.hd")` | `.Ok(true)` |
+| `Path("src").matches("src/**")` | `.Ok(false)`: a last `**` needs one component |
+| `Path("x/a.hd").matches("*.hd")` | `.Ok(false)`: `*` stays within one component |
+| `Path("a/b").matches("/a/*")` | `.Ok(false)`: the pattern is absolute |
+| `Path("a").matches("x/[a")` | `.Err(GlobError { pos: 2, message: "unclosed [" })` |
 
-1. r[std-path.matches.decl] `Path.matches(&self, pattern: string) -> bool` is true when the whole path fits `pattern`.
+1. r[std-path.matches.decl] `Path.matches(&self, pattern: string) -> Result[bool, GlobError]` returns `.Ok(true)` when the whole path fits `pattern`, and `.Ok(false)` otherwise.
 2. r[std-path.matches.lexical] Matching reads no file system and normalizes neither side; both are split into components by the host dialect, as `components` splits them.
 3. r[std-path.matches.names] Each name component of the pattern matches one name component of the path, with `*`, `?`, classes and literals as in [`std-fs.glob.star`](fs.md#r-std-fs.glob.star) through [`std-fs.glob.dot`](fs.md#r-std-fs.glob.dot).
 4. r[std-path.matches.deep] A `**` component matches zero or more path components; as the last pattern component it matches one or more, as in [`std-fs.glob.deep-last`](fs.md#r-std-fs.glob.deep-last).
 5. r[std-path.matches.exact] A prefix, a root, `.` and `..` in the pattern match only the same component, so a relative pattern never matches an absolute path. A name pattern never matches `.` or `..`.
-6. r[std-path.matches.none] A pattern with no component besides a prefix and root matches no path. So does a pattern that [`std-fs.glob.error`](fs.md#r-std-fs.glob.error) rejects.
-7. r[std-path.matches.explicit] `posix.matches(path: Path, pattern: string) -> bool` and `windows.matches(path: Path, pattern: string) -> bool` match in that dialect, whatever the host's.
+6. r[std-path.matches.none] A pattern with no component besides a prefix and root returns `.Ok(false)` for every path.
+7. r[std-path.matches.error] A pattern that [`std-fs.glob.error`](fs.md#r-std-fs.glob.error) rejects returns `.Err(GlobError)` for its first fault from the left, whatever the path. Every name component is checked before any is matched.
+8. r[std-path.matches.explicit] `posix.matches(path: Path, pattern: string) -> Result[bool, GlobError]` and `windows.matches(path: Path, pattern: string) -> Result[bool, GlobError]` match in that dialect, whatever the host's.
+9. r[std-path.glob-error.decl] `std.path` declares `pub struct GlobError` with the public fields `pos: usize` and `message: string`. It implements `Debug`, `Eq`, `Display` and `Error`.
+10. r[std-path.glob-error.pos] `pos` is the byte offset in the whole pattern of the faulty class's `[`, or of a backwards range's low end.
+11. r[std-path.glob-error.message] `message` is `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`, the reasons `glob!` reports.
+12. r[std-path.glob-error.display] A `GlobError` displays as `invalid glob pattern at byte POS: MESSAGE`.
 
-> **Why.** A path matches exactly when `glob!` would list it, given the entries it names, so one pattern serves both; `glob!` and `matches` share one matcher.
+> **Why.** A path matches exactly when `glob!` would list it, given the entries it names, so one pattern serves both; `glob!` and `matches` share one parser and one matcher.
 > It is the single-backtrack-point wildcard scan of Go's `path.Match` and the `glob` crate, run over characters and again over components: polynomial time, never exponential.
-> An invalid pattern matches nothing, so the method stays a plain `bool`.
+> A malformed pattern is an error, not a quiet `false` that hides a typo, as Go's `ErrBadPattern` and the `glob` crate's `PatternError { pos, msg }` are.
 
 ## Separators
 

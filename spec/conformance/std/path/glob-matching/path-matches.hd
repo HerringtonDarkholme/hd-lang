@@ -1,8 +1,10 @@
 # test: Path.matches fits a whole path to a glob! pattern lexically, agreeing with glob! on MemoryFs
 # Spec std/path Glob Matching: std-path.matches.decl, std-path.matches.lexical, std-path.matches.names,
-# std-path.matches.deep, std-path.matches.exact, std-path.matches.none, std-path.matches.explicit.
+# std-path.matches.deep, std-path.matches.exact, std-path.matches.none, std-path.matches.error,
+# std-path.matches.explicit, std-path.glob-error.decl, std-path.glob-error.pos,
+# std-path.glob-error.message, std-path.glob-error.display.
 use std.fs.{EntryKind, FsError, FsRead, FsWrite, MemoryFs, glob, walk}
-use std.path.Path
+use std.path.{GlobError, Path}
 use std.path.posix
 use std.path.windows
 
@@ -25,11 +27,15 @@ fn tree!() -> *mut MemoryFs:
         _ := files.write_text!(Path(name), "x")
     files
 
+# A well-formed pattern's verdict.
+fn fits(path: string, pattern: string) -> bool:
+    Path(path).matches(pattern).unwrap()
+
 # The entries below `tree` that `matches` accepts, in glob!'s order.
 fn filtered!(pattern: string) -> Result[List[string], FsError] $ FsRead:
     let mut found: List[string] = []
     for entry in walk!(Path("tree"))?:
-        if entry.path.matches(pattern):
+        if entry.path.matches(pattern).unwrap():
             found.push("${entry.path}")
     .Ok(found.sorted_by(fn(a: &string, b: &string) -> Ordering: a.cmp(b)))
 
@@ -40,55 +46,88 @@ tests:
     use std.testing.{assert, assert_equal}
 
     it("names, stars, classes and ** match whole components"):
-        assert(Path("src/a/b.hd").matches("src/**/*.hd"))
-        assert(Path("src/b.hd").matches("src/**/*.hd"), reason="** matches no directory")
-        assert(!Path("x/a.hd").matches("*.hd"), reason="* stays within one component")
-        assert(Path(".hidden").matches("*"), reason="a leading dot is an ordinary character")
-        assert(Path("é🦀").matches("??"), reason="? is one scalar value")
-        assert(Path("b").matches("[!a]") && !Path("a").matches("[!a]"))
-        assert(Path("-").matches("[a-]") && Path("m").matches("[a-z]"))
-        assert(Path("*").matches("[*]") && !Path("x").matches("[*]"))
-        assert(Path("x/y/z").matches("**") && Path("x").matches("**/x"))
-        assert(Path("a/b/c/d").matches("a/**/d") && Path("a/b/c/d").matches("a/**/**/d"))
+        assert(fits("src/a/b.hd", "src/**/*.hd"))
+        assert(fits("src/b.hd", "src/**/*.hd"), reason="** matches no directory")
+        assert(!fits("x/a.hd", "*.hd"), reason="* stays within one component")
+        assert(fits(".hidden", "*"), reason="a leading dot is an ordinary character")
+        assert(fits("é🦀", "??"), reason="? is one scalar value")
+        assert(fits("b", "[!a]") && !fits("a", "[!a]"))
+        assert(fits("-", "[a-]") && fits("m", "[a-z]"))
+        assert(fits("*", "[*]") && !fits("x", "[*]"))
+        assert(fits("x/y/z", "**") && fits("x", "**/x"))
+        assert(fits("a/b/c/d", "a/**/d") && fits("a/b/c/d", "a/**/**/d"))
 
     it("a last ** needs one component, and nothing matches the empty path"):
-        assert(!Path("src").matches("src/**"))
-        assert(Path("src/x").matches("src/**"))
-        assert(!Path("").matches("*"))
-        assert(!Path("").matches("**"))
+        assert(!fits("src", "src/**"))
+        assert(fits("src/x", "src/**"))
+        assert(!fits("", "*"))
+        assert(!fits("", "**"))
 
     it("roots, . and .. match only themselves"):
-        assert(Path("/a/b").matches("/a/*"))
-        assert(!Path("a/b").matches("/a/*"), reason="an absolute pattern")
-        assert(!Path("/a/b").matches("a/*"), reason="a relative pattern")
-        assert(Path("./a").matches("./*") && !Path("./a").matches("a"))
-        assert(Path("..").matches("..") && !Path("..").matches("*"))
-        assert(!Path("../x").matches("**/x") && Path("../x").matches("../*"))
+        assert(fits("/a/b", "/a/*"))
+        assert(!fits("a/b", "/a/*"), reason="an absolute pattern")
+        assert(!fits("/a/b", "a/*"), reason="a relative pattern")
+        assert(fits("./a", "./*") && !fits("./a", "a"))
+        assert(fits("..", "..") && !fits("..", "*"))
+        assert(!fits("../x", "**/x") && fits("../x", "../*"))
 
     it("matching is lexical over components, not over text"):
-        assert(Path("a//b/").matches("a/b"), reason="repeated and trailing separators")
-        assert(Path("a/./b").matches("a/b"), reason="an interior . is not a component")
-        assert(!Path("a/../b").matches("b"), reason="no normalization")
+        assert(fits("a//b/", "a/b"), reason="repeated and trailing separators")
+        assert(fits("a/./b", "a/b"), reason="an interior . is not a component")
+        assert(!fits("a/../b", "b"), reason="no normalization")
 
-    it("invalid and empty patterns match nothing"):
-        for pattern in ["", "/", "[a", "[]", "[!]", "[b-a]", "x/[z-a]/y"]:
-            assert(!Path("a").matches(pattern), reason=pattern)
-            assert(!Path("x/q/y").matches(pattern), reason=pattern)
+    it("patterns with no name component match nothing"):
+        for pattern in ["", "/", "//"]:
+            assert_equal(Path("a").matches(pattern), .Ok(false), reason=pattern)
+            assert_equal(Path("/").matches(pattern), .Ok(false), reason=pattern)
+
+    it("a malformed pattern is an error at its first fault, whatever the path"):
+        for (pattern, pos, message) in [
+            ("[a", 0, "unclosed ["),
+            ("[", 0, "unclosed ["),
+            ("[!", 0, "unclosed ["),
+            ("[]", 0, "empty class"),
+            ("[!]", 0, "empty class"),
+            ("[z-a]", 1, "range z-a runs backwards"),
+            ("[ab-a]", 2, "range b-a runs backwards"),
+            ("x/[z-a]/y", 3, "range z-a runs backwards"),
+            ("é🦀/ab[", 9, "unclosed ["),
+            ("a//b/./[", 7, "unclosed ["),
+            ("[a]/[]/[", 4, "empty class"),
+            ("**/[", 3, "unclosed ["),
+        ]:
+            let expected: Result[bool, GlobError] = .Err(GlobError { pos: pos, message: message })
+            assert_equal(Path("a").matches(pattern), expected, reason=pattern)
+            assert_equal(
+                Path("zzz/q/y").matches(pattern),
+                expected,
+                reason="a path that fails early",
+            )
+        assert_equal(
+            Path("a").matches("x/[a").map_err(fn(error): "${error}"),
+            .Err("invalid glob pattern at byte 2: unclosed ["),
+        )
 
     it("the explicit dialects split and compare in their own rules"):
-        assert(windows.matches(Path("C:\\x\\y.hd"), "C:/x/*.hd"))
-        assert(windows.matches(Path("c:\\x"), "C:\\*"), reason="a drive prefix compares by its key")
-        assert(windows.matches(Path("x\\y"), "x/*"))
-        assert(!posix.matches(Path("x\\y"), "x/*"), reason="a backslash is a POSIX name character")
-        assert(posix.matches(Path("x\\y"), "x?y"))
+        assert(windows.matches(Path("C:\\x\\y.hd"), "C:/x/*.hd").unwrap())
+        assert(
+            windows.matches(Path("c:\\x"), "C:\\*").unwrap(),
+            reason="a drive prefix compares by its key",
+        )
+        assert(windows.matches(Path("x\\y"), "x/*").unwrap())
+        assert(
+            !posix.matches(Path("x\\y"), "x/*").unwrap(),
+            reason="a backslash is a POSIX name character",
+        )
+        assert(posix.matches(Path("x\\y"), "x?y").unwrap())
 
     it("stars never backtrack exponentially"):
         long := "a".repeat(4000)
-        assert(!Path(long + "b").matches("*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*c"))
-        assert(Path(long + "c").matches("*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*c"))
+        assert(!fits(long + "b", "*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*c"))
+        assert(fits(long + "c", "*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*c"))
         deep := "a/".repeat(500)
-        assert(!Path(deep + "b").matches("**/a/**/a/**/a/**/a/**/a/**/c"))
-        assert(Path(deep + "c").matches("**/a/**/a/**/a/**/a/**/a/**/c"))
+        assert(!fits(deep + "b", "**/a/**/a/**/a/**/a/**/a/**/c"))
+        assert(fits(deep + "c", "**/a/**/a/**/a/**/a/**/a/**/c"))
 
     it("matches accepts exactly the entries glob! lists from MemoryFs"):
         let mut files = tree!()

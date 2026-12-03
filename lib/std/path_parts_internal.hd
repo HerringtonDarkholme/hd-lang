@@ -7,6 +7,7 @@ use std.path_windows_internal as win
 use std.iter.{Iterator, DoubleEndedIterator}
 use std.rt.{bytes_at}
 use std.text.StringBuilder
+use std.error.Error
 
 ## One lexical path component, with UTF-8 text for prefixes and names.
 ## See [std-path.components.variants](../../spec/std/path.md#r-std-path.components.variants).
@@ -333,12 +334,34 @@ pub fn glob_component_matches(pieces: List[GlobPiece], name: string) -> bool:
         chars.push(c)
     wildcard_matches(&pieces, &chars)
 
-# A component's pieces, or the reason the pattern is invalid
-# (r-std-fs.glob.error).
-pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string]:
+# A malformed glob pattern (r-std-path.glob-error.decl): the one parser
+# below makes it, for `glob!` and `Path.matches` alike.
+## A malformed glob pattern: the byte offset in the pattern where the fault starts, and what it is.
+## See [std-path.glob-error.decl](../../spec/std/path.md#r-std-path.glob-error.decl).
+@derive(Debug, Eq)
+pub struct GlobError:
+    ## The byte offset in the whole pattern: a class's `[`, or a backwards range's low end.
+    ## See [std-path.glob-error.pos](../../spec/std/path.md#r-std-path.glob-error.pos).
+    pub pos: usize
+    ## What is wrong: `unclosed [`, `empty class`, or `range LOW-HIGH runs backwards`.
+    ## See [std-path.glob-error.message](../../spec/std/path.md#r-std-path.glob-error.message).
+    pub message: string
+
+# Keep handwritten Display: name the offset before the reason.
+impl Display for GlobError:
+    fn to_string(&self) -> string:
+        "invalid glob pattern at byte ${self.pos}: ${self.message}"
+
+impl Error for GlobError
+
+# A component's pieces, or the first fault in it; `base` is the
+# component's byte offset in the whole pattern (r-std-fs.glob.error).
+pub fn parse_glob_component(component: string, base: usize) -> Result[List[GlobPiece], GlobError]:
     let mut chars: List[char] = []
-    for c in component.chars():
+    let mut offsets: List[usize] = []
+    for (offset, c) in component.char_indices():
         chars.push(c)
+        offsets.push(base + offset)
     let mut pieces: List[GlobPiece] = []
     let at: usize = 0
     while at < chars.len():
@@ -349,6 +372,7 @@ pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string
         else if c == '?':
             pieces.push(.One)
         else if c == '[':
+            open := offsets[at - 1]
             let negated = false
             if at < chars.len() && chars[at] == '!':
                 negated = true
@@ -361,18 +385,23 @@ pub fn parse_glob_component(component: string) -> Result[List[GlobPiece], string
                     closed = true
                     at = at + 1
                 else if low == ']':
-                    return .Err("empty class")
+                    return .Err(GlobError { pos: open, message: "empty class" })
                 else if at + 2 < chars.len() && chars[at + 1] == '-' && chars[at + 2] != ']':
                     high := chars[at + 2]
                     if low > high:
-                        return .Err("range ${low}-${high} runs backwards")
+                        return .Err(
+                            GlobError {
+                                pos: offsets[at],
+                                message: "range ${low}-${high} runs backwards",
+                            },
+                        )
                     ranges.push((low, high))
                     at = at + 3
                 else:
                     ranges.push((low, low))
                     at = at + 1
             if !closed:
-                return .Err("unclosed [")
+                return .Err(GlobError { pos: open, message: "unclosed [" })
             pieces.push(.Class(negated=negated, ranges=ranges))
         else:
             pieces.push(.Literal(c))
@@ -394,25 +423,44 @@ impl WildcardPiece[string] for PathPiece:
             .Deep => false
             .Name(pieces) => glob_component_matches(pieces, *name)
 
+# One component of a whole-path pattern, parsed before any matching.
+enum Wanted:
+    Piece(piece: PathPiece)
+    Part(component: Component)
+
 # Both sides are split into the same lexical components, so separators,
-# a prefix and a root compare as `components` sees them. Only a pattern's
-# prefix, root, `.` or `..` matches such a path component, and only the
-# same one, so both sides must have them in the same order: they cut both
-# into runs of names, and each pattern run must match the path's run in
-# its place. A last `**` matches at least one name
-# (r-std-fs.glob.deep-last).
-# cost: O(path + pattern) to split, then the wildcard scan on each run.
-pub fn glob_matches(path: Path, pattern: string, windows: bool) -> bool:
-    let mut wanted: List[Component] = []
+# a prefix and a root compare as `components` sees them; the pattern's
+# body spans come from the same cursor, so each name knows its byte
+# offset for a `GlobError`. Every name is parsed before matching starts
+# (r-std-path.matches.error). Only a pattern's prefix, root, `.` or `..`
+# matches such a path component, and only the same one, so both sides
+# must have them in the same order: they cut both into runs of names,
+# and each pattern run must match the path's run in its place. A last
+# `**` matches at least one name (r-std-fs.glob.deep-last).
+# cost: O(path + pattern) to split and parse, then the wildcard scan on
+# each run.
+pub fn glob_matches(path: Path, pattern: string, windows: bool) -> Result[bool, GlobError]:
+    text := pattern
+    head := if windows: win.prefix(text) else: win.Prefix { rooted: text.starts_with("/") }
+    let mut wanted: List[Wanted] = []
+    if head.end > 0:
+        wanted.push(.Part(.Prefix(text.slice(0, head.end))))
+    if head.rooted:
+        wanted.push(.Part(.RootDir))
     let names: usize = 0
-    for component in components(Path(pattern), windows):
-        match component:
-            .Prefix(_) => pass
-            .RootDir => pass
-            _ => names = names + 1
-        wanted.push(component)
+    for (start, end) in ranges(text, head.end, windows, head.verbatim, !head.rooted):
+        names = names + 1
+        name := text.slice(start, end)
+        if name == ".":
+            wanted.push(.Part(.CurDir))
+        else if name == "..":
+            wanted.push(.Part(.ParentDir))
+        else if name == "**":
+            wanted.push(.Piece(.Deep))
+        else:
+            wanted.push(.Piece(.Name(parse_glob_component(name, start)?)))
     if names == 0:
-        return false
+        return .Ok(false)
     let mut found: List[Component] = []
     for component in components(path, windows):
         found.push(component)
@@ -422,29 +470,25 @@ pub fn glob_matches(path: Path, pattern: string, windows: bool) -> bool:
         let mut pieces: List[PathPiece] = []
         while in_pattern < wanted.len():
             match wanted[in_pattern]:
-                .Normal(text) =>
-                    if text == "**":
-                        pieces.push(.Deep)
-                    else:
-                        match parse_glob_component(text):
-                            .Ok(parsed) => pieces.push(.Name(parsed))
-                            .Err(_) => return false
-                _ => break
+                .Piece(piece) => pieces.push(piece)
+                .Part(_) => break
             in_pattern = in_pattern + 1
         let mut run: List[string] = []
         while at < found.len():
             match found[at]:
-                .Normal(text) => run.push(text)
+                .Normal(name) => run.push(name)
                 _ => break
             at = at + 1
         last := in_pattern == wanted.len()
         if last && pieces.len() > 0 && pieces[pieces.len() - 1].is_star():
             pieces.insert(pieces.len() - 1, .Name([.Many]))
         if !wildcard_matches(&pieces, &run):
-            return false
+            return .Ok(false)
         if last || at == found.len():
-            return last && at == found.len()
-        if !same_part(found[at], wanted[in_pattern], windows):
-            return false
+            return .Ok(last && at == found.len())
+        let .Part(expected) = wanted[in_pattern] else:
+            return .Ok(false)
+        if !same_part(found[at], expected, windows):
+            return .Ok(false)
         at = at + 1
         in_pattern = in_pattern + 1
