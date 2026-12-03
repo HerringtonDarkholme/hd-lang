@@ -1,0 +1,287 @@
+# A rebar engine runner for std.regex (#2528). It reads one benchmark's
+# KLV definition on standard input (rebar's KLV.md), compiles the pattern
+# once, runs the model, and prints one `nanoseconds,count` line per sample.
+# hd's clock counts milliseconds, so a sample is the mean time of one
+# iteration over a batch of at least 150 ms, as bench/json-decode times its
+# work: rebar's per-iteration min, max and spread don't apply.
+use std.console.{ConsoleInput, eprintln, read_all}
+use std.regex.Regex
+use std.time.{Clock, elapsed, monotonic}
+
+BATCH_MS := 150
+
+struct Config:
+    model: string
+    pattern: string
+    case_insensitive: bool
+    haystack: string
+    max_iters: i64
+    max_time_ms: i64
+    max_warmup_iters: i64
+    max_warmup_time_ms: i64
+
+# One `key:length:value\n` item after another; `length` counts bytes.
+fn parse_config(raw: string) -> Config:
+    let mut config = Config {
+        model: "",
+        pattern: "",
+        case_insensitive: false,
+        haystack: "",
+        max_iters: 0,
+        max_time_ms: 0,
+        max_warmup_iters: 0,
+        max_warmup_time_ms: 0,
+    }
+    let patterns = 0
+    let rest = raw
+    while !rest.is_empty():
+        # `match`, not `let ... else: panic`: that form in a loop fails the
+        # ownership invariant check (lane 420's compiler finding).
+        let (key, after) = match rest.split_once(":"):
+            .Some(pair) => pair
+            .None => panic("KLV item without a key")
+        let (length, body) = match after.split_once(":"):
+            .Some(pair) => pair
+            .None => panic("KLV item `$key` without a length")
+        size := length.parse::[usize]().expect("KLV length of `$key`")
+        if body.len() <= size || body.slice(size, size + 1) != "\n":
+            panic("KLV item `$key` has no line terminator")
+        value := body.slice(0, size)
+        rest = body.slice(size + 1, body.len())
+        match key:
+            "name" => pass
+            "unicode" => pass
+            "model" => config.model = value
+            "pattern" =>
+                config.pattern = value
+                patterns += 1
+            "case-insensitive" => config.case_insensitive = value == "true"
+            "haystack" => config.haystack = value
+            "max-iters" => config.max_iters = value.parse::[i64]().expect("max-iters")
+            "max-warmup-iters" =>
+                config.max_warmup_iters = value.parse::[i64]().expect("max-warmup-iters")
+            "max-time" => config.max_time_ms = value.parse::[i64]().expect("max-time") / 1000000
+            "max-warmup-time" =>
+                config.max_warmup_time_ms = value.parse::[i64]().expect("max-warmup-time") / 1000000
+            _ => panic("unrecognized KLV key `$key`")
+    if config.model != "regex-redux" && patterns != 1:
+        panic("expected one pattern, got $patterns")
+    config
+
+# Go's runner: no Unicode switch, since `\w`, `\d`, `\s` and `\b` are ASCII
+# either way, and case-insensitivity as an inline group.
+fn compile(config: &Config, pattern: string) -> Regex:
+    source := if config.case_insensitive: "(?i:$pattern)" else: pattern
+    match Regex::new(source):
+        .Ok(regex) => regex
+        .Err(error) => panic("pattern does not compile: $error")
+
+# One sample: the mean nanoseconds of one iteration over a batch of at
+# least BATCH_MS milliseconds, the batch's iteration count, and the count
+# every iteration of the batch gave.
+struct Sample:
+    nanos: i64
+    iters: i64
+    count: i64
+
+fn batch(bench: &Bench) -> Sample $ Clock:
+    let iters: i64 = 0
+    let ms: i64 = 0
+    let count: i64 = 0
+    start := monotonic()
+    while ms < i64(BATCH_MS):
+        next := bench.step()
+        if iters > 0 && next != count:
+            panic("count changed within a batch: $count then $next")
+        count = next
+        iters += 1
+        ms = elapsed(start).as_milliseconds()
+    Sample { nanos: ms * 1000000 / iters, iters, count }
+
+# Warms up for the configured time or iterations, then takes batches until
+# rebar's time or iteration limit; at least one batch either way.
+fn measure(bench: &Bench) -> List[Sample] $ Clock:
+    config := &bench.config
+    let done: i64 = 0
+    warm := monotonic()
+    while (
+        done < config.max_warmup_iters
+        && elapsed(warm).as_milliseconds() < config.max_warmup_time_ms
+    ):
+        done += batch(bench).iters
+    let mut samples: List[Sample] = []
+    let iters: i64 = 0
+    start := monotonic()
+    while (
+        samples.is_empty()
+        || (iters < config.max_iters && elapsed(start).as_milliseconds() < config.max_time_ms)
+    ):
+        sample := batch(bench)
+        iters += sample.iters
+        samples.push(sample)
+    samples
+
+fn count(regex: &Regex, haystack: string) -> i64:
+    i64(regex.find_all(haystack).count())
+
+fn count_spans(regex: &Regex, haystack: string) -> i64:
+    let sum: i64 = 0
+    for found in regex.find_all(haystack):
+        sum += i64(found.end - found.start)
+    sum
+
+# The groups that took part in each match, the whole match included.
+fn count_captures(regex: &Regex, haystack: string) -> i64:
+    let sum: i64 = 0
+    for groups in regex.captures_all(haystack):
+        for index in 0..groups.len():
+            if groups.get(index).is_some():
+                sum += 1
+    sum
+
+# The haystack's lines, as Go's runner splits them: no empty last line
+# after a final newline, and no `\r` before a newline.
+fn grep(regex: &Regex, haystack: string, captures: bool) -> i64:
+    let sum: i64 = 0
+    let mut lines = haystack.split("\n").collect::[List[string]]()
+    if lines.last() == .Some(""):
+        _ := lines.pop()
+    for whole in lines:
+        line := whole.strip_suffix("\r").unwrap_or(whole)
+        if captures:
+            sum += count_captures(regex, line)
+        else if regex.is_match(line):
+            sum += 1
+    sum
+
+REDUX_VARIANTS := [
+    "agggtaaa|tttaccct",
+    "[cgt]gggtaaa|tttaccc[acg]",
+    "a[act]ggtaaa|tttacc[agt]t",
+    "ag[act]gtaaa|tttac[agt]ct",
+    "agg[act]taaa|ttta[agt]cct",
+    "aggg[acg]aaa|ttt[cgt]ccct",
+    "agggt[cgt]aa|tt[acg]accct",
+    "agggta[cgt]a|t[acg]taccct",
+    "agggtaa[cgt]|[acg]ttaccct",
+]
+
+REDUX_SUBSTITUTIONS := [
+    ("tHa[Nt]", "<4>"),
+    ("aND|caN|Ha[DS]|WaS", "<3>"),
+    ("a[NSt]|BY", "<2>"),
+    ("<[^>]*>", "|"),
+    ("\\|[^|][^|]*\\|", "-"),
+]
+
+# The Benchmarks Game's regex-redux, single-threaded, as rebar's runners
+# do it. Returns the final length, rebar's count, and the report a caller
+# checks against the published output.
+fn regex_redux(config: &Config) -> (i64, string):
+    let seq = compile(config, ">[^\n]*\n|\n").replace_all(config.haystack, "")
+    clen := seq.len()
+    let mut lines: List[string] = []
+    for variant in REDUX_VARIANTS:
+        lines.push("$variant ${count(&compile(config, variant), seq)}")
+    for (pattern, replacement) in REDUX_SUBSTITUTIONS:
+        seq = compile(config, pattern).replace_all(seq, replacement)
+    (i64(seq.len()), "${lines.join("\n")}\n\n${config.haystack.len()}\n$clen\n${seq.len()}")
+
+MODELS := [
+    "compile",
+    "count",
+    "count-spans",
+    "count-captures",
+    "grep",
+    "grep-captures",
+    "regex-redux",
+]
+
+# A benchmark ready to run: its model's index in MODELS and its regex,
+# compiled once.
+struct Bench:
+    config: Config
+    model: usize
+    regex: Regex
+
+impl Bench:
+    # One timed iteration, giving the count rebar verifies. A `compile`
+    # iteration compiles only; `verify` counts outside the timing.
+    fn step(&self) -> i64:
+        haystack := self.config.haystack
+        match self.model:
+            0 =>
+                _ := compile(&self.config, self.config.pattern)
+                0
+            1 => count(&self.regex, haystack)
+            2 => count_spans(&self.regex, haystack)
+            3 => count_captures(&self.regex, haystack)
+            4 => grep(&self.regex, haystack, false)
+            5 => grep(&self.regex, haystack, true)
+            _ => regex_redux(&self.config)._0
+
+    fn verify(&self) -> i64:
+        if self.model == 0: count(&self.regex, self.config.haystack) else: self.step()
+
+pub fn main!() -> void $ Console + ConsoleInput + Clock:
+    raw := match read_all!():
+        .Ok(text) => text
+        .Err(error) => panic("cannot read the KLV input: $error")
+    config := parse_config(raw)
+    let .Some(model) = MODELS.index_of(config.model) else:
+        panic("unrecognized benchmark model `${config.model}`")
+    if config.model == "regex-redux":
+        eprintln(regex_redux(&config)._1)
+    pattern := if config.model == "regex-redux": "" else: config.pattern
+    bench := Bench { regex: compile(&config, pattern), config, model }
+    verified := bench.verify()
+    for sample in measure(&bench):
+        count := if model == 0: verified else: sample.count
+        println("${sample.nanos},$count")
+
+tests:
+    use std.testing.it_each
+
+    # A one-iteration benchmark of `model` over `haystack`, verified.
+    fn verify_row(model: string, pattern: string, haystack: string) -> i64:
+        config := Config {
+            model,
+            pattern,
+            case_insensitive: false,
+            haystack,
+            max_iters: 1,
+            max_time_ms: 0,
+            max_warmup_iters: 0,
+            max_warmup_time_ms: 0,
+        }
+        index := MODELS.index_of(model).unwrap()
+        Bench { regex: compile(&config, pattern), config, model: index }.verify()
+
+    it("parses KLV items by byte length, a newline inside a value included"):
+        config := parse_config(
+            "name:1:x\nmodel:5:count\npattern:2:a\n\nhaystack:4:\u{e9}\nb\ncase-insensitive:4:true\nmax-time:10:2000000000\n",
+        )
+        assert_equal(config.model, "count")
+        assert_equal(config.pattern, "a\n")
+        assert_equal(config.haystack, "\u{e9}\nb")
+        assert(config.case_insensitive)
+        assert_equal(config.max_time_ms, 2000)
+
+    it_each(
+        "counts each model as Go's runner does",
+        [
+            ("count", "a+", "aa b aaa", 2),
+            ("count-spans", "a+", "aa b aaa", 5),
+            ("count-captures", "(a)|(b)", "ab", 4),
+            ("grep", "b", "ab\r\nc\nb\n", 2),
+            ("grep-captures", "(a)(x)?", "a\r\naa\n", 6),
+        ],
+        body=fn!(row: (string, string, string, i64)):
+            assert_equal(verify_row(row._0, row._1, row._2), row._3)
+    )
+
+    it("matches case-insensitively through an inline group"):
+        config := parse_config(
+            "model:5:count\npattern:3:a|b\ncase-insensitive:4:true\nhaystack:3:ABc\n",
+        )
+        assert_equal(count(&compile(&config, config.pattern), config.haystack), 2)
