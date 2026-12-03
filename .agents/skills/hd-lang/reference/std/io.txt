@@ -1,0 +1,45 @@
+# std.io: one line per public item, NAME  SIGNATURE  -- SUMMARY
+# Generated from `hd doc std.io` by tools/tasks/gen-std-api.hd. For one item's full
+# text and examples, run `hd doc std.io.NAME` inside any package.
+std.io.IoError  pub enum IoError: Closed NotGranted(subject: string) InvalidUtf8 Other(message: string) InvalidData(message: string) UnexpectedEof NotFound(message: string) PermissionDenied(message: string) Interrupted(message: string) WouldBlock(message: string) TimedOut(message: string)  -- The error of a byte read, write, or flush, including short input, invalid text, and classified operating-system failures.
+std.io.Read  pub trait Read: fn read!(&mut self, max: usize) -> Result[List[u8], IoError] fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError] fn read_to_end!(&mut self) -> Result[List[u8], IoError] fn read_to_string!(&mut self) -> Result[string, IoError] fn by_ref(*mut self) -> ByRef[Self] fn take(self, limit: u64) -> Take[Self] fn chain[R < Read](self, next: R) -> Chain[Self, R] fn bytes(self) -> Bytes[Self]  -- A source of bytes read in chunks: `read!` returns at most `max` bytes, at least one before the end, and an empty list at the end of input.
+std.io.Read.read_exact  fn read_exact!(&mut self, count: usize) -> Result[List[u8], IoError]  -- Reads exactly `count` bytes, retrying interruptions; a short input returns `UnexpectedEof`.
+std.io.Read.read_to_end  fn read_to_end!(&mut self) -> Result[List[u8], IoError]  -- Reads every remaining byte, retrying interruptions.
+std.io.Read.read_to_string  fn read_to_string!(&mut self) -> Result[string, IoError]  -- Reads all remaining bytes as UTF-8, returning `InvalidUtf8` for invalid text.
+std.io.Read.by_ref  fn by_ref(*mut self) -> ByRef[Self]  -- Retains this counted reader so adapters share its cursor.
+std.io.Read.take  fn take(self, limit: u64) -> Take[Self]  -- Creates an owned reader limited to `limit` more bytes; use `by_ref()` to share a concrete counted cursor.
+std.io.Read.chain  fn chain[R < Read](self, next: R) -> Chain[Self, R]  -- Creates an owned reader that switches to `next` after this reader ends.
+std.io.Read.bytes  fn bytes(self) -> Bytes[Self]  -- Creates an owned cursor returning one byte or error at a time.
+std.io.ByRef  pub struct ByRef[R < Read]: # private fields omitted  -- A forwarding reader retaining a concrete counted cursor.
+std.io.DynRead  pub struct DynRead: # private fields omitted  -- A forwarding reader retaining an erased counted cursor.
+std.io.Write  pub trait Write: fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError] fn flush!(&mut self) -> Result[void, IoError]  -- A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
+std.io.Write.flush  fn flush!(&mut self) -> Result[void, IoError]  -- Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
+std.io.ReadAt  pub trait ReadAt: fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError] fn size!(&self) -> Result[u64, IoError]  -- A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
+std.io.read_to_end  pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]  -- Reads `source` to its end and returns every byte it read.
+std.io.read_exact  pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]  -- Reads exactly `count` bytes without reading past them, retrying interruptions.
+std.io.read_to_string  pub fn read_to_string![R < Read](source: &mut R) -> Result[string, IoError]  -- Reads the remaining bytes as strictly validated UTF-8 text.
+std.io.Take  pub struct Take[R < Read]: # private fields omitted  -- An owned reader with a replaceable remaining-byte limit.
+std.io.Take.limit  pub fn limit(&self) -> u64  -- Returns the number of bytes this adapter still permits.
+std.io.Take.set_limit  pub fn set_limit(&mut self, limit: u64) -> void  -- Replaces the remaining-byte limit without changing the inner cursor.
+std.io.Take.into_inner  pub fn into_inner(self) -> R
+std.io.Chain  pub struct Chain[A < Read, B < Read]: # private fields omitted  -- An owned pair of readers, read in order.
+std.io.Chain.into_inner  pub fn into_inner(self) -> (A, B)
+std.io.Bytes  pub struct Bytes[R < Read]: # private fields omitted  -- An owned cursor yielding single bytes, errors, or the end of input.
+std.io.Bytes.next  pub fn next!(&mut self) -> Result[u8, IoError]?
+std.io.copy  pub fn copy![R < Read, W < Write](source: &mut R, sink: &mut W) -> Result[u64, IoError]  -- Copies `source` into `sink` to the end of `source`, flushes `sink`, and returns the number of bytes copied.
+std.io.Cursor  pub struct Cursor: # private fields omitted  -- The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
+std.io.Cursor.new  pub fn new(bytes: List[u8]) -> Cursor  -- Returns the source that reads `bytes` from the start.
+std.io.Cursor.position  pub fn position(&self) -> usize  -- The number of bytes read so far.
+std.io.Cursor.into_inner  pub fn into_inner(self) -> List[u8]  -- Returns the bytes, those written included.
+std.io.BufReader  pub struct BufReader[R < Read]: # private fields omitted  -- A `Read` source with a buffer: it reads `inner` a chunk at a time and hands out lines, line endings kept, or bytes.
+std.io.BufReader.new  pub fn new(inner: R) -> BufReader[R]  -- Returns a reader over `inner` that reads 8 KiB at a time.
+std.io.BufReader.with_capacity  pub fn with_capacity(capacity: usize, inner: R) -> BufReader[R]  -- Returns a reader over `inner` that reads at most `capacity` bytes at a time.
+std.io.BufReader.read_line  pub fn read_line!(&mut self) -> Result[string?, IoError]  -- Returns the next line with its line ending as read, `\n` or `\r\n`, or `.None` at the end of input.
+std.io.BufReader.lines  pub fn lines(self) -> Lines[R]  -- Returns the cursor over the remaining lines, each with its line ending, as `read_line!` reads them.
+std.io.BufReader.into_inner  pub fn into_inner(self) -> R  -- Returns the reader `inner`; bytes still in the buffer are dropped.
+std.io.Lines  pub struct Lines[R < Read]: # private fields omitted  -- The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
+std.io.Lines.next  pub fn next!(&mut self) -> Result[string, IoError]?  -- Returns the next line, its failure, or `.None` at the end of input.
+std.io.BufWriter  pub struct BufWriter[W < Write]: # private fields omitted  -- A shared buffered writer; register it with `using!` or explicitly flush pending bytes.
+std.io.BufWriter.new  pub fn new(inner: W) -> *mut BufWriter[W]  -- Creates one shared writer with an 8 KiB buffer.
+std.io.BufWriter.with_capacity  pub fn with_capacity(capacity: usize, inner: W) -> *mut BufWriter[W]  -- Creates one shared writer with the chosen capacity; zero forwards nonempty writes directly.
+std.io.write_fmt  pub fn write_fmt![W < Write, T < Display](sink: &mut W, value: T) -> Result[void, IoError]  -- Writes a value's display text without implicitly flushing the sink.

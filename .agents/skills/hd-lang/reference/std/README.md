@@ -61,6 +61,7 @@ include another module in subsequent regenerations.
 | `std.hash` | [hash.txt](hash.txt) | 9 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32` |
 | `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
 | `std.http` | [http.txt](http.txt) | 108 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
+| `std.io` | [io.txt](io.txt) | 42 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `ReadAt`, `read_to_end`, `read_exact`, ... |
 | `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
 | `std.meta` | [meta.txt](meta.txt) | 68 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
 | `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
