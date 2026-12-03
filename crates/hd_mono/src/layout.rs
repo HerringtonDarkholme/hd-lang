@@ -141,7 +141,7 @@ pub trait LayoutEnv {
         self.enum_declared(def).is_some()
     }
     /// How an enum's declaration lays out its instances
-    /// ([`enum_boxing()`]).
+    /// ([`EnumBoxingCache::classify`]).
     fn enum_boxing(&self, def: DefId) -> EnumBoxing;
     /// Whether the instance `def[args]` of an enum is boxed: by its
     /// declaration ([`Self::enum_boxing`]), or, for one that holds a
@@ -195,13 +195,6 @@ pub enum EnumBoxing {
     /// ([`recursive_instance`]), as rustc lays out each monomorphic
     /// instance rather than the generic declaration.
     ByInstance,
-}
-
-/// How `def`'s declaration lays out its instances. A one-off query; callers
-/// classifying several declarations share an [`EnumBoxingCache`].
-#[must_use]
-pub fn enum_boxing(pool: &InternPool, env: &dyn LayoutEnv, def: DefId) -> EnumBoxing {
-    EnumBoxingCache::default().classify(pool, env, def)
 }
 
 /// Whether the instance `def[args]` of an [`EnumBoxing::ByInstance`] enum
@@ -1100,7 +1093,8 @@ mod tests {
         assert_eq!(got, [1, 2, 4]);
         // One enum's answer needs only the enums it can hold.
         for e in &all {
-            let boxed = super::enum_boxing(&p, &decls, *e) == super::EnumBoxing::Boxed;
+            let boxed = super::EnumBoxingCache::default().classify(&p, &decls, *e)
+                == super::EnumBoxing::Boxed;
             assert_eq!(boxed, rec.contains(e));
         }
         // In ascending order, Wrap and Hold are cached before their callers.

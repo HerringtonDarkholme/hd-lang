@@ -52,10 +52,6 @@ pub struct Ref(pub u32);
 impl Ref {
     pub const CONST_BIT: u32 = 1 << 31;
     #[must_use]
-    pub const fn inst(i: Inst) -> Ref {
-        Ref(i.0)
-    }
-    #[must_use]
     pub const fn konst(index: u32) -> Ref {
         Ref(index | Self::CONST_BIT)
     }

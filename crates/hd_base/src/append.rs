@@ -26,9 +26,6 @@ use std::sync::atomic::{AtomicPtr, AtomicU32, Ordering};
 const CHUNKS: usize = 22;
 const BASE_BITS: u32 = 10;
 
-/// Exact-size frozen column: the result of a finished task.
-pub type Col<T> = Box<[T]>;
-
 /// A range of `extra` words or of another column.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[repr(C)]

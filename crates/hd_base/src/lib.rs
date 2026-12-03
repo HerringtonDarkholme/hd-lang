@@ -23,7 +23,7 @@ pub mod unsupported;
 pub mod wire;
 pub mod work;
 
-pub use append::{AppendVec, Col, Range32};
+pub use append::{AppendVec, Range32};
 pub use hash::{FixedState, HashMap, HashSet, set_hash_seed};
 pub use sort::{SliceSort, btree_map, btree_set};
 pub use stable::{StableHash, StableHasher};

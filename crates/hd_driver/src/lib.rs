@@ -43,7 +43,7 @@ use hd_project::{MemorySources, ModuleGraph, ModuleTable, PackageIn, Role, Scope
 use hd_resolve::iface::IfaceIndex;
 use hd_resolve::{Item, ItemData, Items, Lookup, ModOut, Names, Src, UnitIface};
 use hd_sched::{ExtTask, SerialOrder, SerialScheduler, Spawn, TaskGraph, TaskId, TaskKind};
-use hd_syntax::{HeaderKind, Parse, parse, skim};
+use hd_syntax::{Parse, parse};
 use hd_tir::Body;
 use hd_types::solver::{
     Declarations, GlobalMemo, ImplRef, ImplUniverseId, ImplView, Impls, MemberStep, OWN_TABLE,
@@ -3827,14 +3827,6 @@ fn line_col(text: &str, at: u32) -> (usize, usize) {
         .map_or(0, |s| s.chars().count())
         + 1;
     (line, col)
-}
-
-#[must_use]
-pub fn has_tests_block(text: &str) -> bool {
-    skim(text.as_bytes())
-        .bodies
-        .iter()
-        .any(|b| b.kind == HeaderKind::Tests)
 }
 
 /// The files of a package that the module of `file` reaches through its

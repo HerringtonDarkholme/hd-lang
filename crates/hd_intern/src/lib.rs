@@ -8,7 +8,7 @@ use hd_base::HashMap;
 use hd_base::Symbol;
 
 pub mod paths;
-pub use paths::{ImplSeg, PathKind, PathTable, ShardedInterner, StablePath};
+pub use paths::{PathKind, PathTable, ShardedInterner, StablePath};
 
 #[derive(Clone, Debug, Default)]
 pub struct Interner {

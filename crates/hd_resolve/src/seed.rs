@@ -15,9 +15,6 @@ use crate::iface::{
 };
 use crate::known;
 
-/// The modules that have compiler-supplied items.
-pub use crate::known::SEEDED_MODULES as SEEDED;
-
 fn param(names: &Names<'_>, owner: hd_base::DefId, index: u16) -> Ty {
     names
         .pool

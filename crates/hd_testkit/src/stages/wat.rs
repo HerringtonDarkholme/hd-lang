@@ -40,13 +40,8 @@ use super::{Build, Program};
 
 /// The `wat` view of `p`: every function the case defines, emitted
 /// without a `main` (`Goal::Fixture`), with each one's instructions from
-/// inside the subject after its name; then the build's diagnostics.
-#[must_use]
-pub fn wat(p: &Program) -> String {
-    wat_for(p, Build::default())
-}
-
-/// [`wat`], for the target and level `at` names.
+/// inside the subject after its name; then the build's diagnostics, for
+/// the target and level `at` names.
 #[must_use]
 pub fn wat_for(p: &Program, at: Build) -> String {
     // Build once: selection costs O(S log S + F log S), with O(S) space.

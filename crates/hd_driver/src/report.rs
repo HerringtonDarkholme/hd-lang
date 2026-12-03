@@ -155,10 +155,6 @@ impl Counters {
         self.misses.get(kind).copied().unwrap_or(0)
     }
     #[must_use]
-    pub fn ran(&self, task: &str) -> usize {
-        self.tasks.get(task).copied().unwrap_or(0)
-    }
-    #[must_use]
     pub fn computed(&self, stage: &str) -> usize {
         self.parts_computed.get(stage).copied().unwrap_or(0)
     }

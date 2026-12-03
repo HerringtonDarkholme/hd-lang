@@ -279,11 +279,12 @@ fn process_arguments(body: Body) -> Vec<u8> {
 
 /// A test environment whose one child, `child`, runs `body`.
 fn environment_with(body: Body, cwd: std::path::PathBuf) -> TestEnvironment {
-    let child = hd_run_wasmtime::internals::test_engine::NamedProgram::compile(
+    let child = hd_run_wasmtime::internals::test_engine::NamedProgram::compile_with_c(
         EngineConfig::default(),
         "child".into(),
         &wasm(body, true),
         Grants::default(),
+        Vec::new(),
     )
     .unwrap();
     TestEnvironment {

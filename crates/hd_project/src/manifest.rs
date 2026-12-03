@@ -840,22 +840,6 @@ fn form_problem(r: &Requirement) -> Option<String> {
     host_path(path).err().or_else(|| version_problem(version))
 }
 
-/// Why the key and the string `text` cannot be a dependency requirement
-/// `PATH@VERSION`, or `None` (`cli.dep.invalid`).
-#[must_use]
-pub fn requirement_problem(key: &str, text: &str) -> Option<String> {
-    key_problem(key).or_else(|| {
-        form_problem(&Requirement {
-            key: key.to_owned(),
-            path: None,
-            text: text.to_owned(),
-            table: false,
-            version: None,
-            line: 1,
-        })
-    })
-}
-
 /// What one package is to `module.dep.one-key-per-line`: a host path and
 /// compatibility line, or a local directory.
 fn identity(r: &Requirement) -> Option<String> {
@@ -1377,15 +1361,10 @@ mod tests {
     }
 }
 
-/// One insertion that adds missing unrestricted grants without rewriting
+/// One insertion that adds missing unrestricted grants to the production
+/// (`development` false) or development grant table without rewriting
 /// existing TOML or changing any grant already present. The caller supplies
 /// valid capability selectors; existing entries, including false, are kept.
-#[must_use]
-pub fn capability_insertion(text: &str, names: &[String]) -> Option<(u32, String)> {
-    capability_insertion_for(text, names, false)
-}
-
-/// Inserts a production or development grant table entry, preserving TOML.
 #[must_use]
 pub fn capability_insertion_for(
     text: &str,
@@ -1488,7 +1467,7 @@ mod capability_insertion_tests {
             "# keep\ncapabilities.Console = false\n[package]\nname = \"app\"\n",
         ] {
             let keys = vec!["Process".to_owned(), "dep.sdk.server.HttpServer".to_owned()];
-            let (at, add) = capability_insertion(text, &keys).expect(text);
+            let (at, add) = capability_insertion_for(text, &keys, false).expect(text);
             let after = format!("{}{}{}", &text[..at as usize], add, &text[at as usize..]);
             let mut expected: toml::Table = text.parse().unwrap();
             let caps = expected
@@ -1502,7 +1481,7 @@ mod capability_insertion_tests {
             let actual: toml::Table = after.parse().unwrap_or_else(|e| panic!("{e}: {after}"));
             assert_eq!(actual, expected, "{after}");
             assert!(after.contains("# keep"));
-            assert!(capability_insertion(&after, &keys).is_none());
+            assert!(capability_insertion_for(&after, &keys, false).is_none());
         }
     }
 
@@ -1536,8 +1515,12 @@ mod capability_insertion_tests {
     #[test]
     fn a_present_false_grant_is_never_overwritten() {
         assert!(
-            capability_insertion("[capabilities]\nProcess = false\n", &["Process".to_owned()])
-                .is_none()
+            capability_insertion_for(
+                "[capabilities]\nProcess = false\n",
+                &["Process".to_owned()],
+                false
+            )
+            .is_none()
         );
     }
 }
