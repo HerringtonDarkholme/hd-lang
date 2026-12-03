@@ -138,46 +138,38 @@
           unreachable
         end
     ;; 31 |         total = total + item
-        block
+        local.get $zero.1
+        local.set $t2
+        local.get $item.0
+        if
           local.get $item.0
-          if
-            local.get $item.0
-            call $retain
-          end
+          call $retain
+        end
+        local.get $t2
+        local.get $item.1
+        i32.add
+        local.tee $zero.1
+        i32.const 16
+        local.set $t3
+        if
           local.get $zero.1
-          local.get $item.1
-          i32.add
-          local.tee $t2
-          i32.const 16
+          call $rt:str
           local.set $t3
-          if
-            local.get $t2
-            call $rt:str
-            local.set $t3
-          end
-          local.get $t3
-          local.get $zero.0
-          local.get $zero.1
-          call $rt:memory_copy/0/0
-          local.get $t3
-          local.get $zero.1
-          i32.add
+        end
+        local.get $t3
+        local.get $zero.0
+        local.get $t2
+        call $rt:memory_copy/0/0
+        local.get $t3
+        local.get $t2
+        i32.add
+        local.get $item.0
+        local.get $item.1
+        call $rt:memory_copy/0/0
+        local.get $item.0
+        if
           local.get $item.0
-          local.get $item.1
-          call $rt:memory_copy/0/0
-          local.get $item.0
-          if
-            local.get $item.0
-            call $rt:release_ref
-          end
-          local.get $t2
-          local.set $zero.1
-          br 0
-          local.get $t3
-          if
-            local.get $t3
-            call $rt:release_ref
-          end
+          call $rt:release_ref
         end
         local.get $zero.0
         if

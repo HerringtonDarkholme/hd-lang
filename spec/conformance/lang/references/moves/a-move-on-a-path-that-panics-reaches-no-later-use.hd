@@ -1,0 +1,31 @@
+# test: a value moved on a branch that ends in a panic is still usable after the branch
+# Spec 13 Values And References: ref.move.use; a branch whose final
+# statement has type never diverges (flow.let.else.diverge.forms), so no
+# path from its move reaches the later use.
+# expect-stdout: 2
+# expect-stdout: 5
+struct Token:
+    id: usize
+
+impl !Copy for Token
+
+fn take(t: Token) -> usize:
+    t.id
+
+fn count(fail: bool) -> usize:
+    let t = Token { id: 2 }
+    if fail:
+        _ := take(t)
+        panic("stop")
+    take(t)
+
+fn offset(start: usize?) -> usize:
+    let t = Token { id: 2 }
+    let .Some(n) = start else:
+        _ := take(t)
+        panic("no start")
+    n + take(t)
+
+pub fn main() -> void $ Console:
+    println(count(false))
+    println(offset(.Some(3)))

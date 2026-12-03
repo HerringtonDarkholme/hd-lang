@@ -7,7 +7,7 @@
 use super::{Operand, Role, operands};
 
 mod backward;
-use crate::ir::{Body, NONE, Tag, Topology, is_suspension, u32_of};
+use crate::ir::{Body, NONE, Tag, Topology, halts, is_suspension, u32_of};
 
 /// Scalar fact visits and copied/cleared flow words in counted verifier tests.
 #[inline]
@@ -460,8 +460,7 @@ impl<A: Forward> Ahead<'_, A> {
                     s.arena.join(j[k].0 as usize, &mut j[k].1, st);
                 }
             }
-            Tag::Unreachable => {}
-            _ => return true,
+            _ => return !halts(b, x),
         }
         false
     }

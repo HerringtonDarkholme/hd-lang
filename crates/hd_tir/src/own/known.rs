@@ -13,7 +13,9 @@
 //! - **Rule 1, drops.** A `Drop` whose place's root is empty on every
 //!   path that reaches it goes: a local moved, dropped or never stored, as
 //!   the drops after moved locals in branches and loops that the move pass
-//!   leaves (#677). An immediately following drop can instead move to
+//!   leaves (#677). So does one that follows a statement of type `never` in
+//!   its block where no path reaches it, such as a value's drop after a
+//!   `match` whose arms all return or panic. An immediately following drop can instead move to
 //!   the single normal arm that can still hold its count.
 //! - **Rule 3, the exit set.** A local empty at every way out of its
 //!   sub-body leaves the exit set: each `Return`, the end of its root
@@ -222,7 +224,23 @@ pub(crate) fn run(
         }
     }
     t.flow = flow;
-    // Rule 1: the drops no path reaches with a count.
+    // Rule 1: the drops no path reaches with a count, and the unreached
+    // ones after a statement of type `never`. A tracked root's reached
+    // `Drop` is seen; an untracked root's never is.
+    let never = |s: u32| b.tags[s as usize] != Tag::Block && b.ty[s as usize] == Ty::NEVER;
+    for blk in (0..n).filter(|&x| b.tags[x] == Tag::Block) {
+        let list = b.record(b.data[blk][0]);
+        for &s in list.iter().skip_while(|&&s| !never(s)).skip(1) {
+            let i = s as usize;
+            if b.tags[i] == Tag::Drop
+                && !t.seen[i]
+                && !t.pending.dead[i]
+                && t.root_bit(b, b.data[i][0]).is_some()
+            {
+                edits.remove(s);
+            }
+        }
+    }
     for x in 0..n {
         if t.seen[x] && !t.needed[x] {
             if b.tags[x] == Tag::Store {

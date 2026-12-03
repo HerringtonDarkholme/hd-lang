@@ -134,7 +134,6 @@ std/rt.alloc/extend#0
 std/rt.alloc/start#0
 std/rt.alloc/free_block#0
 std/rt.bytes/unsigned_width#0
-std/rt.checked/counted#0
 std/rt.alloc/init.init#0
 std/rt.checked/freeable#0
 std/rt.checked/skipped_tests#0
@@ -142,7 +141,6 @@ std/rt.checked/hold#0
 std/rt.checked/init.init#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
-std/rt.checked/release_acyclic#0
 rt:memory_copy/0/0
 rt:memory_copy/0/1
 rt:memory_fill/0/0
@@ -157,8 +155,6 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:str
-rt:release_ref
-rt:release_drain
 rt:hd:pkg:ad3fdf7322e7708c2cc2a1db8c02f968/read
 rt:leb_get
 rt:dec
