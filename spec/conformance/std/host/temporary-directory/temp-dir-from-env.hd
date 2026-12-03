@@ -1,0 +1,38 @@
+# test: temp_dir reads only the environment of the runtime path dialect and creates nothing
+# Rules: std-host.temp-dir.decl, std-host.temp-dir.default, std-host.temp-dir.text, std-host.temp-dir.no-fs.
+use std.host.{Env, ScriptedEnv, temp_dir}
+use std.path.{Path, main_separator}
+
+# Only `Env` in the row: no `Sys`, no file system.
+fn selected(values: Map[string, string]) -> Path:
+    $.with(Env=box(ScriptedEnv::new(values))):
+        temp_dir()
+
+fn windows_runtime() -> bool:
+    main_separator() == '\\'
+
+tests:
+    use std.testing.assert_equal
+
+    it("POSIX reads a nonempty TMPDIR, else /tmp"):
+        if !windows_runtime():
+            assert_equal(selected({ "TMPDIR": "/scratch/tmp" }), Path("/scratch/tmp"))
+            assert_equal(selected({}), Path("/tmp"))
+            assert_equal(selected({ "TMPDIR": "" }), Path("/tmp"), reason="empty counts as unset")
+            assert_equal(
+                selected({ "TMP": "/a", "TEMP": "/b", "USERPROFILE": "/c" }),
+                Path("/tmp"),
+                reason="the Windows variables are not read",
+            )
+
+    it("Windows reads TMP, TEMP, then USERPROFILE, else C:\\Windows"):
+        if windows_runtime():
+            assert_equal(selected({ "TMP": "D:\\t", "TEMP": "E:\\t" }), Path("D:\\t"))
+            assert_equal(selected({ "TMP": "", "TEMP": "E:\\t" }), Path("E:\\t"))
+            assert_equal(selected({ "USERPROFILE": "C:\\Users\\a" }), Path("C:\\Users\\a"))
+            assert_equal(selected({ "TMPDIR": "/x" }), Path("C:\\Windows"))
+
+    it("the value is kept as written: relative, trailing separator, non-ASCII"):
+        name := if windows_runtime(): "TMP" else: "TMPDIR"
+        for text in ["relative/tmp", "/tmp/", "/données/临时", " "]:
+            assert_equal(selected({ name: text }), Path(text))

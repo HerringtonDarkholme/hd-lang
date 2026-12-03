@@ -18,6 +18,7 @@ The host: the capabilities `Env`, `Sys` and `Signals`, their helpers, and test p
 - [`home_dir`](#home_dir): Returns the user home directory selected by the covering Env and Sys providers.
 - [`config_dir`](#config_dir): Returns the user configuration root without creating it.
 - [`cache_dir`](#cache_dir): Returns the user cache root without creating it.
+- [`temp_dir`](#temp_dir): Returns the directory for temporary files, read from the environment, without creating or checking it.
 - [`ScriptedSys`](#ScriptedSys): The deterministic Sys provider: mapped facts and lexical absolute resolution.
 - [`SplitPaths`](#SplitPaths): The lazy cursor over a PATH string, retaining empty entries.
 - [`split_paths`](#split_paths): Splits PATH using the runtime platform's delimiter and quoting rules.
@@ -233,6 +234,17 @@ pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys
 
 Returns the user cache root without creating it.
 See [std-host.user-dir.cache](spec/std/host.md#r-std-host.user-dir.cache).
+
+<a id="temp_dir"></a>
+## `temp_dir`
+
+```hd
+pub fn temp_dir() -> Path $ Env
+```
+
+Returns the directory for temporary files, read from the environment, without creating or checking it.
+Example: with `TMPDIR=/scratch` it is `Path("/scratch")`; with `TMPDIR` unset or empty, `Path("/tmp")`.
+See [std-host.temp-dir.decl](spec/std/host.md#r-std-host.temp-dir.decl).
 
 <a id="ScriptedSys"></a>
 ## `ScriptedSys`

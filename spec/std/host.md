@@ -345,6 +345,24 @@ fn settings_root() -> Result[Path?, HostError] $ Env + Sys:
 
 > **Why.** Directory policy composes ordinary Env and Sys providers, so deterministic tests can exercise every OS policy without inspecting the test machine.
 
+## Temporary Directory
+
+`temp_dir` returns where temporary files go, as Rust's `std::env::temp_dir` does.
+
+| Runtime dialect | Variables read, in order | When none is set and nonempty |
+| --- | --- | --- |
+| POSIX | `TMPDIR` | `/tmp` |
+| Windows | `TMP`, `TEMP`, `USERPROFILE` | `C:\Windows` |
+
+1. r[std-host.temp-dir.decl] `temp_dir() -> Path $ Env` returns the value of the first variable in the table for the runtime path dialect that is set and nonempty.
+2. r[std-host.temp-dir.default] When no such variable is set and nonempty, `temp_dir` returns the table's fallback path.
+3. r[std-host.temp-dir.text] The selected value is returned as written, neither checked nor made absolute; an ungranted variable counts as unset.
+4. r[std-host.temp-dir.no-fs] `temp_dir` creates and checks nothing and needs no `Sys`, unlike `fs.temp_dir!`, which creates a new directory below its provider's temporary root.
+
+> **Why.** Rust reads the same variables, and so do the hosts that root `fs.temp_dir!`.
+> The runtime path dialect picks the variables, as for `split_paths`, so the helper needs only `Env`, and `ScriptedEnv` tests it.
+> An empty `TMPDIR` falls back to `/tmp`, where Rust would return an empty path that no file operation accepts.
+
 ## PATH Strings
 
 1. r[std-host.paths.split] `split_paths(text: string) -> SplitPaths` returns a lazy `Iterator[Path]`, using the runtime platform's PATH dialect without requiring `Env` or `Sys`.

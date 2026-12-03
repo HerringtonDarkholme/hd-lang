@@ -334,6 +334,22 @@ pub fn config_dir() -> Result[Path?, HostError] $ Env + Sys:
 pub fn cache_dir() -> Result[Path?, HostError] $ Env + Sys:
     user_directory(.Cache)
 
+# Rust's `std::env::temp_dir`, from the environment in the runtime path
+# dialect, as `split_paths` reads that dialect. No `Sys` read: a guest
+# cannot ask the host's own temp-path API, so the variables decide.
+# cost: at most three variable reads; nothing when unused.
+## Returns the directory for temporary files, read from the environment, without creating or checking it.
+## Example: with `TMPDIR=/scratch` it is `Path("/scratch")`; with `TMPDIR` unset or empty, `Path("/tmp")`.
+## See [std-host.temp-dir.decl](../../spec/std/host.md#r-std-host.temp-dir.decl).
+pub fn temp_dir() -> Path $ Env:
+    windows_os := path_is_windows()
+    names := if windows_os: ["TMP", "TEMP", "USERPROFILE"] else: ["TMPDIR"]
+    for name in names:
+        match $.use(Env).get(name):
+            .Some(text) if !text.is_empty() => return Path(text)
+            _ => pass
+    Path(if windows_os: "C:\\Windows" else: "/tmp")
+
 enum UserDirectory:
     Home
     Config
