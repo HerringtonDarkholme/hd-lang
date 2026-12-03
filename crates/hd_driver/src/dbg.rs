@@ -4,7 +4,7 @@
 
 use hd_base::{Hash128, StableHasher};
 use hd_tir::Body;
-use hd_tir::ir::{Callee, Tag};
+use hd_tir::ir::Callee;
 
 pub(crate) fn key(original: Hash128) -> Hash128 {
     let mut key = StableHasher::new("dbg-dependency");
@@ -21,11 +21,11 @@ pub(crate) fn key(original: Hash128) -> Hash128 {
 pub(crate) fn foreign_sites(body: &mut Body, tracked: impl Fn(hd_base::DefId) -> bool) -> bool {
     let mut changed = false;
     for i in 0..body.tags.len() {
-        if !matches!(body.tags[i], Tag::Call | Tag::Await) {
+        if !body.tags[i].is_call() {
             continue;
         }
-        let [a, b] = body.data[i];
-        let Some(Callee::Item { def, .. }) = Callee::from_words(body.record(a)) else {
+        let b = body.data[i][1];
+        let Some(Callee::Item { def, .. }) = body.callee(i) else {
             continue;
         };
         if !tracked(def) {

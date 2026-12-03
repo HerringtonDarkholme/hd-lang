@@ -2468,11 +2468,9 @@ fn set_flags(f: &mut crate::module::Func, bits: i32, on: bool) {
     f.get(FRAME);
     f.op(I::I32Load(mem(HEAP, F_FLAGS, 2)));
     if on {
-        f.i32(bits);
-        f.op(I::I32Or);
+        f.or(bits);
     } else {
-        f.i32(!bits);
-        f.op(I::I32And);
+        f.and(!bits);
     }
     f.op(I::I32Store(mem(HEAP, F_FLAGS, 2)));
 }

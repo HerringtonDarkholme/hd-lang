@@ -7543,11 +7543,7 @@ impl Run<'_> {
             };
             let f = fs.get(k as usize)?;
             let argv = pool.list_items(types);
-            let ft = pool.subst(f.ty, &|p: hd_types::ParamRef| {
-                (p.owner == def)
-                    .then(|| argv.get(p.index as usize).copied())
-                    .flatten()
-            });
+            let ft = pool.subst_owner(f.ty, def, argv);
             Some((names.text(f.name).to_owned(), ft))
         };
         let own_impls: Vec<&Item> = prep
@@ -14504,15 +14500,13 @@ impl Env<'_> {
                         _ => Vec::new(),
                     }
                 }
-                hd_tir::Tag::Call | hd_tir::Tag::Await => {
-                    match hd_tir::Callee::from_words(body.record(body.data[i][0])) {
-                        Some(hd_tir::Callee::Item { def, targs }) => self.row_keys(def, targs),
-                        Some(hd_tir::Callee::TraitMethod { method, targs, .. }) => {
-                            self.row_keys(method, targs)
-                        }
-                        _ => Vec::new(),
+                hd_tir::Tag::Call | hd_tir::Tag::Await => match body.callee(i) {
+                    Some(hd_tir::Callee::Item { def, targs }) => self.row_keys(def, targs),
+                    Some(hd_tir::Callee::TraitMethod { method, targs, .. }) => {
+                        self.row_keys(method, targs)
                     }
-                }
+                    _ => Vec::new(),
+                },
                 _ => Vec::new(),
             };
             for key in read {

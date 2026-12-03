@@ -115,7 +115,7 @@ fn frame_size(bytes: u64) -> Option<u32> {
 
 fn exhausted(f: &mut Func) -> Vec<Ins> {
     let panic = f.intern(Sym::Helper(crate::rt::Helper::Panic(
-        "stack-exhausted: frame region full".into(),
+        "stack-exhausted: the call stack ran out; check for recursion that never ends".into(),
     )));
     vec![Ins::Call(panic, f.at), Ins::Op(I::Unreachable)]
 }
@@ -410,7 +410,7 @@ fn enter(f: &mut Func, base: u32, size: &[Ins]) -> Vec<Ins> {
     let top = f.intern_global(Global::Stack);
     let limit = f.intern_global(Global::StackLimit);
     let panic = f.intern(Sym::Helper(crate::rt::Helper::Panic(
-        "stack-exhausted: frame region full".into(),
+        "stack-exhausted: the call stack ran out; check for recursion that never ends".into(),
     )));
     let mut out = vec![
         Ins::GlobalGet(top),

@@ -94,10 +94,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn Cx) -> Result<(), String> {
     let n = b.len();
     let mut awaits = vec![false; b.sub_root.len()];
     for i in 0..n {
-        if matches!(
-            b.tags[i],
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-        ) {
+        if b.tags[i].is_await() {
             awaits[topo.sub[i] as usize] = true;
         }
     }

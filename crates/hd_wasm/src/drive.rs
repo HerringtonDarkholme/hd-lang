@@ -223,7 +223,7 @@ pub fn collect(input: &Input<'_>, m: &mut Module) {
             }
             let i = x as usize;
             let tag = b.tags[i];
-            if !matches!(tag, Tag::Await | Tag::Call) {
+            if !tag.is_call() {
                 // A CallValue has no method identity. Keep every normal
                 // representation rather than interpreting its Ref as a callee.
                 unknown = true;

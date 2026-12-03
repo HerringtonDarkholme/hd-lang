@@ -224,7 +224,7 @@ fn clear_between(b: &Body, l: u32, v: usize, i: usize, reach: &mut Vec<u32>) -> 
                 _ => return false,
             },
             Tag::Call | Tag::CallValue => writes = true,
-            t if crate::ir::is_suspension(t) => return false,
+            t if t.is_await() => return false,
             _ => {}
         }
     }

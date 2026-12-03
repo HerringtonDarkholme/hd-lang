@@ -69,7 +69,7 @@ pub mod metadata {
     use std::cell::Cell;
 
     use hd_tir::ir::{
-        Body, Callee, Coercion, IntrinsicOp, NONE, ReadMode, Root, Storage, Tag, Topology, count,
+        Body, Coercion, IntrinsicOp, NONE, ReadMode, Root, Storage, Tag, Topology, count,
         local_flags, place, ref_word, return_word, u32_of, unique_word,
     };
     use hd_tir::own::{BatchInsert, insert_batch};
@@ -437,8 +437,7 @@ pub mod metadata {
                     if tag != Tag::Call {
                         continue;
                     }
-                    let Some(callee) = hd_tir::ir::Callee::from_words(body.record(body.data[i][0]))
-                    else {
+                    let Some(callee) = body.callee(i) else {
                         continue;
                     };
                     if env.may_write(&callee) {
@@ -548,8 +547,7 @@ pub mod metadata {
                     if !place.whole() || body.tags[call as usize] != Tag::Call {
                         continue;
                     }
-                    let Some(callee) = Callee::from_words(body.record(body.data[call as usize][0]))
-                    else {
+                    let Some(callee) = body.callee(call as usize) else {
                         continue;
                     };
                     if env.returned_loan(&callee).is_none() {
@@ -607,7 +605,8 @@ pub mod metadata {
                     let pure = (0..body.len()).any(|call| {
                         body.tags[call] == Tag::Call
                             && body.call_args(call).contains(&(u32_of(i)))
-                            && Callee::from_words(body.record(body.data[call][0]))
+                            && body
+                                .callee(call)
                                 .is_some_and(|callee| !env.may_write(&callee))
                     });
                     if !pure {
@@ -648,7 +647,7 @@ pub mod metadata {
                     if tag != Tag::Call {
                         continue;
                     }
-                    let Some(callee) = Callee::from_words(body.record(body.data[i][0])) else {
+                    let Some(callee) = body.callee(i) else {
                         continue;
                     };
                     let Some(k) = env.returned_loan(&callee) else {
@@ -747,7 +746,7 @@ pub mod metadata {
                     if call >= body.len() || body.tags[call] != Tag::Call {
                         continue;
                     }
-                    let Some(callee) = Callee::from_words(body.record(body.data[call][0])) else {
+                    let Some(callee) = body.callee(call) else {
                         continue;
                     };
                     let Some(k) = env.returned_loan(&callee) else {

@@ -40,7 +40,7 @@
   (func $function_value (param $values i32) (local $show i32) (local $t0 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     block
-      i32.const 708 ;; &vtable[function_value#1]
+      i32.const 752 ;; &vtable[function_value#1]
       local.set $show
     ;; 9 |     show(values)
       local.get $show

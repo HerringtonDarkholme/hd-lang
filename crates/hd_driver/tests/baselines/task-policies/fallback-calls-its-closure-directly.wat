@@ -1190,7 +1190,7 @@
             i32.store $heap offset=8
     ;; 11 |         let failed: Result[i32, string] = .Err("offline")
             local.get $t1
-            i32.const 440 ;; &vtable[main#2]
+            i32.const 480 ;; &vtable[main#2]
             i32.store $heap offset=16
     ;; 8 |     let base: i32 = 40
           end

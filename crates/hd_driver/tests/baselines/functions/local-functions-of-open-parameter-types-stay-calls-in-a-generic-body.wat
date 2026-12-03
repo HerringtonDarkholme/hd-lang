@@ -73,7 +73,7 @@
     call $unsigned_width
     local.set $t4
     i32.const 7
-    i32.const 436 ;; &vtable[main#1]
+    i32.const 476 ;; &vtable[main#1]
     call $"counted[i32]"
     i64.extend_i32_s
     local.tee $t6
@@ -465,7 +465,7 @@
     local.tee $x
     local.get $t1
     i32.store $heap
-    i32.const 448 ;; &vtable[borrowed#1]
+    i32.const 488 ;; &vtable[borrowed#1]
     ;; 23 |     read(&x)
     local.get $x
     i32.const 0

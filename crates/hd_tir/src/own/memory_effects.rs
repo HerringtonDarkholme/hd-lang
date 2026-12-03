@@ -116,20 +116,15 @@ pub enum HandleOrigin {
     Unknown,
 }
 
-fn through_with(
-    writes: Writes,
-    arguments: &[Origin],
-    handles: &[HandleOrigin],
-    work: &mut impl FnMut(),
-) -> Writes {
-    work();
+fn through(writes: Writes, arguments: &[Origin], handles: &[HandleOrigin]) -> Writes {
+    super::flow::charge(1);
     if writes.external {
         return Writes::EXTERNAL;
     }
     let mut out = Writes::default();
     let mut parameters = writes.parameters;
     while parameters != 0 {
-        work();
+        super::flow::charge(1);
         let index = parameters.trailing_zeros() as usize;
         parameters &= parameters - 1;
         out.join(arguments.get(index).copied().unwrap_or_default().writes());
@@ -139,7 +134,7 @@ fn through_with(
     }
     let mut requirements = writes.handles;
     while requirements != 0 && !out.external {
-        work();
+        super::flow::charge(1);
         let index = requirements.trailing_zeros() as usize;
         requirements &= requirements - 1;
         out.join(match handles.get(index).copied().unwrap_or_default() {
@@ -165,18 +160,14 @@ pub enum Transfer {
 impl Transfer {
     #[must_use]
     pub fn apply(&self, effects: Writes) -> Writes {
-        self.apply_with(effects, &mut || {})
-    }
-
-    fn apply_with(&self, effects: Writes, work: &mut impl FnMut()) -> Writes {
         match self {
-            Self::Arguments(arguments) => through_with(effects, arguments, &[], work),
+            Self::Arguments(arguments) => through(effects, arguments, &[]),
             Self::WithHandles {
                 references,
                 handles,
-            } => through_with(effects, references, handles, work),
+            } => through(effects, references, handles),
             Self::Any(writes) => {
-                work();
+                super::flow::charge(1);
                 if effects.any() {
                     *writes
                 } else {
@@ -231,24 +222,20 @@ pub struct Equation {
 /// for nodes V, calls E and stored argument roots A. No native recursion.
 #[must_use]
 pub fn solve(equations: &[Equation]) -> Vec<Writes> {
-    solve_with(equations, &mut || {})
-}
-
-fn solve_with(equations: &[Equation], work: &mut impl FnMut()) -> Vec<Writes> {
     let mut reverse = vec![Vec::new(); equations.len()];
     let mut values = Vec::with_capacity(equations.len());
     let mut sent = vec![Writes::default(); equations.len()];
     let mut queued = vec![false; equations.len()];
     let mut todo = VecDeque::new();
     for (caller, equation) in equations.iter().enumerate() {
-        work();
+        super::flow::charge(1);
         values.push(equation.direct);
         if equation.direct.any() {
             queued[caller] = true;
             todo.push_back(caller);
         }
         for call in &equation.calls {
-            work();
+            super::flow::charge(1);
             // ruled out: component construction assigns every internal callee
             // one dense node index before it builds the equations.
             assert!(
@@ -259,12 +246,12 @@ fn solve_with(equations: &[Equation], work: &mut impl FnMut()) -> Vec<Writes> {
         }
     }
     while let Some(callee) = todo.pop_front() {
-        work();
+        super::flow::charge(1);
         queued[callee] = false;
         let delta = values[callee].delta(sent[callee]);
         sent[callee] = values[callee];
         for &(caller, transfer) in &reverse[callee] {
-            let changed = transfer.apply_with(delta, work);
+            let changed = transfer.apply(delta);
             if values[caller].join(changed) && !queued[caller] {
                 queued[caller] = true;
                 todo.push_back(caller);
@@ -317,10 +304,7 @@ mod tests {
             ]
         );
         assert_eq!(Writes::parameter(64), Writes::EXTERNAL);
-        assert_eq!(
-            through_with(Writes::parameter(1), &[], &[], &mut || {}),
-            Writes::EXTERNAL
-        );
+        assert_eq!(through(Writes::parameter(1), &[], &[]), Writes::EXTERNAL);
     }
 
     #[test]
@@ -335,8 +319,7 @@ mod tests {
                 }],
             })
             .collect();
-        let mut work = 0;
-        let out = solve_with(&equations, &mut || work += 1);
+        let (out, work) = super::super::flow::work::measure(|| solve(&equations));
         assert!(out.iter().all(|effect| *effect
             == Writes {
                 external: false,
@@ -372,8 +355,7 @@ mod tests {
                     });
                 }
             }
-            let mut work = 0;
-            let out = solve_with(&equations, &mut || work += 1);
+            let (out, work) = super::super::flow::work::measure(|| solve(&equations));
             assert!(out.iter().all(|&effect| effect == Writes::parameter(0)));
             assert!(work <= 12 * width * depth, "{width} x {depth}: {work}");
             work
@@ -440,8 +422,7 @@ mod tests {
                     });
                 }
             }
-            let mut work = 0;
-            let out = solve_with(&equations, &mut || work += 1);
+            let (out, work) = super::super::flow::work::measure(|| solve(&equations));
             assert!(out.iter().all(|effect| *effect == Writes::handle(0)));
             assert!(work <= 12 * width * depth, "{width}x{depth}: {work}");
             work

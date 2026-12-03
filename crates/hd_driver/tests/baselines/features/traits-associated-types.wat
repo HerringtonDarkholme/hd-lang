@@ -54,7 +54,7 @@
     local.get $t2
     i32.store $heap offset=4
     local.get $c
-    i32.const 228 ;; &vtable[rt:dyn_slot]
+    i32.const 268 ;; &vtable[rt:dyn_slot]
     call $read
     local.set $t1
     local.get $c

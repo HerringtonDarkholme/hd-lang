@@ -154,7 +154,7 @@ fn body_edges(
 ) {
     for (i, tag) in b.tags.iter().enumerate() {
         let local = *tag == Tag::Closure && b.is_instantiation(i);
-        if !local && !matches!(tag, Tag::Call | Tag::Await) {
+        if !local && !tag.is_call() {
             continue;
         }
         let at = b.syn.get(i).copied().unwrap_or(NodeIdx::NONE);
@@ -164,7 +164,7 @@ fn body_edges(
         let (callee, slots) = if local {
             local_slots(pool, b, i)
         } else {
-            let Some(c) = Callee::from_words(b.record(b.data[i][0])) else {
+            let Some(c) = b.callee(i) else {
                 continue;
             };
             match c {

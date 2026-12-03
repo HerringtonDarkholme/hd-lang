@@ -5101,8 +5101,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
         f.op(I::I32Eqz);
         f.op(I::BrIf(0));
         f.get(t);
-        f.i32(8);
-        f.op(I::I32Sub);
+        f.sub(8);
         f.op(I::LocalTee(b));
         f.op(I::I32Load(mem(HEAP, 0, 2)));
         f.op(I::LocalTee(c));
@@ -5125,8 +5124,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.op(I::BrIf(0));
                 f.get(b);
                 f.get(c);
-                f.i32(1);
-                f.op(I::I32Add);
+                f.add(1);
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
                 f.op(I::End);
             }
@@ -5147,8 +5145,7 @@ pub fn inline_counts(f: &mut Func, acyclic: bool) -> bool {
                 f.op(I::If(BlockType::Empty));
                 f.get(b);
                 f.get(c);
-                f.i32(1);
-                f.op(I::I32Sub);
+                f.sub(1);
                 f.op(I::I32Store(mem(HEAP, 0, 2)));
                 f.op(I::Else);
                 // A count of 0 is a static object's, except while the

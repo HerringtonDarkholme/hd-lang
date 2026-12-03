@@ -7,7 +7,7 @@
 use super::{Operand, Role, operands};
 
 mod backward;
-use crate::ir::{Body, NONE, Tag, Topology, halts, is_suspension, u32_of};
+use crate::ir::{Body, NONE, Tag, Topology, halts, u32_of};
 
 /// Scalar fact visits and copied/cleared flow words in counted verifier tests.
 #[inline]
@@ -417,7 +417,7 @@ impl<A: Forward> Ahead<'_, A> {
         self.a.stmt(b, x, &mut self.s.arena, st);
         // A suspension point's cancel exit leaves from here, before its
         // value is made (`own::scopes`).
-        if is_suspension(b.tags[x as usize])
+        if b.tags[x as usize].is_await()
             && let Some(blk) = b.cancel_block(x)
         {
             let at = self.s.arena.alloc(Some(st));

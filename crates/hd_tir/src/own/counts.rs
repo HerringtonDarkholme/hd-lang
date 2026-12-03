@@ -55,8 +55,8 @@ fn expected(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32, Info)> 
     out.extend(map_probe_unique::counts(b, cx));
     out.extend(child::counts(b, cx, topo));
     for i in 0..b.len() {
-        if matches!(b.tags[i], Tag::Call | Tag::Await)
-            && let Some(callee) = crate::ir::Callee::from_words(b.record(b.data[i][0]))
+        if b.tags[i].is_call()
+            && let Some(callee) = b.callee(i)
         {
             if b.tags[i] == Tag::Call && cx.copies_map_snapshot(&callee) {
                 out.push((

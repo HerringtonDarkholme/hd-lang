@@ -152,7 +152,7 @@ source of nondeterminism
 A NaN's payload is canonical before it can reach the host
 ([`types.display.nan-canonical`](../../spec/lang/04-type-system.md#r-types.display.nan-canonical)).
 
-So the recorder sits at the host call sites and needs no `hd:hook` imports
+So the recorder sits at the host call sites and needs no hook imports
 or special build. The driver loop writes one `Wake` row per `hd.wake`, and
 `hd:rt/block` one `Block` row.
 
