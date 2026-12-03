@@ -14,6 +14,7 @@ ordinary hd over the language tier:
 - `ManualClock`, the deterministic `Clock` provider;
 - the UTC `Date` and fixed-offset `DateTime` of a `Timestamp`, RFC 3339
   and ISO 8601 text, strftime layouts, and time parse errors;
+- the conversion of a `DateTime` to another fixed offset;
 - the serialization opt-in of `Duration`, `Timestamp`, and `Instant`.
 
 The language tier keeps the suffix mechanism
@@ -792,3 +793,23 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 > **Why.** Public calendar fields can describe malformed records.
 > The arithmetic key and field tie-breakers give every record a total order without a validity split.
 > Calendar fractions remain explicit fields; runtime time still has millisecond precision.
+
+## Offset Conversion
+
+`to_offset` gives the same instant at another fixed offset, and `to_utc` gives it at offset zero.
+
+```text
+use std.time.{DateTime, TimeError, UtcOffset}
+
+fn in_tokyo(value: DateTime) -> Result[DateTime, TimeError]:
+    value.to_offset(UtcOffset::from_seconds(32400)?)  # 2027-01-01T08:30:00+0900 for 2026-12-31T23:30:00Z
+```
+
+1. r[std-time.datetime.to-offset] `DateTime.to_offset(offset: UtcOffset) -> Result[DateTime, TimeError]` returns the fields of the same instant at `offset`, keeping `nanosecond`.
+2. r[std-time.datetime.to-utc] `DateTime.to_utc() -> Result[DateTime, TimeError]` is `to_offset(UtcOffset::utc())`.
+3. r[std-time.datetime.to-offset.zone] The result's `zone` is `.None`, even when `offset` equals the source offset.
+4. r[std-time.datetime.to-offset.invalid] An invalid source field returns the `InvalidField` of [`std-time.datetime.invalid-field`](#r-std-time.datetime.invalid-field). An invalid target offset returns `InvalidField("offset")`.
+5. r[std-time.datetime.to-offset.range] A result whose year lies outside `i32` returns `TimeError.OutOfRange`.
+
+> **Why.** Without a time-zone database, a zone name describes only the source offset, so a converted value drops it.
+> Rust's chrono `with_timezone` and Python's `astimezone` keep the instant the same way.

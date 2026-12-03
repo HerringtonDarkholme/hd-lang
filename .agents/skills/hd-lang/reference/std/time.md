@@ -507,6 +507,45 @@ pub fn day_of_year(self) -> u16
 The ordinal day of the year, starting at one.
 See [std-time.datetime.day-of-year](spec/std/time.md#r-std-time.datetime.day-of-year).
 
+<a id="DateTime.to_offset"></a>
+### `DateTime.to_offset`
+
+```hd
+pub fn to_offset(self, offset: UtcOffset) -> Result[DateTime, TimeError]
+```
+
+The same instant at another fixed offset, with the nanosecond kept and no zone name.
+
+Example `doc std.time.DateTime.to_offset[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{DateTime, UtcOffset}
+
+start := DateTime::parse("2026-12-31T23:30:00-0500", "%FT%T%z").unwrap()
+moved := start.to_offset(UtcOffset::from_seconds(3600).unwrap()).unwrap()
+assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
+```
+See [std-time.datetime.to-offset](spec/std/time.md#r-std-time.datetime.to-offset).
+
+<a id="DateTime.to_utc"></a>
+### `DateTime.to_utc`
+
+```hd
+pub fn to_utc(self) -> Result[DateTime, TimeError]
+```
+
+The same instant in UTC, with the nanosecond kept and no zone name.
+
+Example `doc std.time.DateTime.to_utc[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2026-01-01T00:30:00+0100", "%FT%T%z").unwrap()
+assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+0000")
+```
+See [std-time.datetime.to-utc](spec/std/time.md#r-std-time.datetime.to-utc).
+
 <a id="DateTime.format"></a>
 ### `DateTime.format`
 

@@ -7882,6 +7882,7 @@ std/text/checked-ascii-and-replacement/split-at-interior.hd	runtime	panic:index-
 std/text/checked-ascii-and-replacement/split-at-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.split-at.invalid
 std/console/standard-output-bytes/recording-byte-writers.hd	runtime	accept	std/console.md#standard-output-bytes
 std/host/environment/path-strings.hd	runtime	accept	std/host.md#path-strings
+std/time/offset-conversion/to-offset.hd	runtime	accept	std/time.md#r-std-time.datetime.to-offset
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
