@@ -19,6 +19,7 @@ fn a_pattern_applied_ten_thousand_times_compiles_once() -> Result<(), String> {
         "validate_pattern",
         include_str!("validate_pattern.hd"),
         b"pattern compiled once\n",
+        false,
     )
 }
 
@@ -57,6 +58,20 @@ fn lazy_regex_prefixes_search_two_matches_at_both_haystack_sizes() -> Result<(),
         "regex_lazy_work",
         include_str!("regex_lazy_work.hd"),
         b"lazy regex prefix work is flat\n",
+        false,
+    )
+}
+
+/// Counted by the checked allocator (`std.rt.checked.allocated`), so the
+/// regex source needs no counter of its own.
+#[test]
+fn regex_calls_allocate_the_same_at_both_text_sizes() -> Result<(), String> {
+    run_instrumented_regex(
+        include_str!("../../../../lib/std/regex.hd"),
+        "regex_call_allocations",
+        include_str!("regex_call_allocations.hd"),
+        b"regex call allocations are flat\n",
+        true,
     )
 }
 
@@ -65,6 +80,7 @@ fn run_instrumented_regex(
     name: &str,
     program: &str,
     expected: &[u8],
+    checked: bool,
 ) -> Result<(), String> {
     let file = format!("rt_tests/{name}.hd");
     let entry = format!("rt_tests.{name}");
@@ -80,6 +96,7 @@ fn run_instrumented_regex(
             &Packages {
                 level,
                 build_profile: hd_driver::BuildProfile::Checked,
+                checked,
                 std_leaf: Some(&file),
                 ..Packages::default()
             },
