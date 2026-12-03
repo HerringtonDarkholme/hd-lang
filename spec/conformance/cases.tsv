@@ -7858,6 +7858,7 @@ std/fs/open-options/seeking-and-metadata.hd	runtime	accept	std/fs.md#r-std-fs.fi
 std/fs/open-options/nonregular-seek.hd	runtime	accept	std/fs.md#r-std-fs.file.seek-regular
 std/fs/open-options/file-times.hd	runtime	accept	std/fs.md#r-std-fs.file-times.set
 std/fs/writing/readonly.hd	runtime	accept	std/fs.md#r-std-fs.write.set-readonly
+std/fs/temporary-directories/temporary-files.hd	runtime	accept	std/fs.md#r-std-fs.temp-file.decl
 std/testing/runtime-skipping/runtime-skip.hd	runtime	accept	std/testing.md#r-std-testing.skip.outcome
 std/fs/file-system-errors/file-identities.hd	runtime	accept	std/fs.md#r-std-fs.entry.file-id
 std/fs/file-system-errors/entry-kind-hash.hd	runtime	accept	std/fs.md#r-std-fs.entry.kind-hash

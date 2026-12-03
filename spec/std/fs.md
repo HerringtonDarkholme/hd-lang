@@ -827,3 +827,15 @@ impl FileTimes:
 1. r[std-fs.write.set-readonly] `set_readonly!(path: Path, readonly: bool) -> Result[void, FsError]` delegates to the covering `FsWrite`, requiring no `FsRead` provider.
 2. r[std-fs.write.set-readonly-mode] Setting read-only clears every Unix write bit; clearing it sets every write bit, preserving other permission bits and using Windows' read-only attribute.
 3. r[std-fs.write.set-readonly-provider] Hosts read and change permission metadata in one host call; MemoryFs records the resulting permission bits.
+
+## Temporary Files
+
+1. r[std-fs.temp-file.decl] `temp_file!(prefix: string) -> Result[TempFile, FsError]` creates a fresh named read/write file using the covering `FsWrite` provider's temporary storage.
+2. r[std-fs.temp-file.cleanup] `TempFile` exposes `path: Path` and `file: *mut dyn File`, implementing `AsyncDisposable` to close the file before removing its temporary storage.
+3. r[std-fs.temp-file.aliases] Copies share cleanup state; disposal closes aliases of the original file and repeated disposal does nothing.
+4. r[std-fs.temp-file.provider] Cleanup uses the creating provider even when disposal occurs under a different provider scope.
+5. r[std-fs.temp-file.original] Editing the public path or file fields cannot redirect cleanup away from the original acquired resources.
+6. r[std-fs.temp-file.errors] Constructor failure cleans acquired storage; cleanup also runs when a guarded body exits with an error.
+
+> **Why.** The guard reuses `TempDir` storage and existing open-file
+> ownership. It adds no temporary-file host primitive or persistence API.

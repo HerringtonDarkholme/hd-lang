@@ -16,6 +16,8 @@ Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the 
 - [`create`](#create): Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 - [`TempDir`](#TempDir): A fresh temporary directory whose original tree is removed by `using!`.
 - [`temp_dir`](#temp_dir): Atomically creates a fresh directory under the provider's temporary root.
+- [`TempFile`](#TempFile): A named temporary file; disposal closes its original handle and removes its temporary storage.
+- [`temp_file`](#temp_file): Creates a fresh named read/write temporary file through the current provider.
 - [`remove_dir_all`](#remove_dir_all): Removes a tree through the covering filesystem provider without following links.
 - [`read_text`](#read_text): Returns the whole content of the file at `path` as a string.
 - [`write_text`](#write_text): Creates the file at `path`, or replaces its whole content.
@@ -558,6 +560,29 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite
 ```
 
 Atomically creates a fresh directory under the provider's temporary root.
+
+<a id="TempFile"></a>
+## `TempFile`
+
+```hd
+pub struct TempFile:
+    pub path: Path
+    pub file: *mut dyn File
+    # private fields omitted
+```
+
+A named temporary file; disposal closes its original handle and removes its temporary storage.
+See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
+
+<a id="temp_file"></a>
+## `temp_file`
+
+```hd
+pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite
+```
+
+Creates a fresh named read/write temporary file through the current provider.
+See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
 
 <a id="remove_dir_all"></a>
 ## `remove_dir_all`

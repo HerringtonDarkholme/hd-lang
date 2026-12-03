@@ -1,0 +1,123 @@
+# fixture-test-layout: integration
+# test: TempFile closes original handles and removes original storage on success and body errors
+# Spec std/fs: std-fs.temp-file.decl, std-fs.temp-file.cleanup, std-fs.temp-file.aliases, std-fs.temp-file.provider, std-fs.temp-file.original, std-fs.temp-file.errors.
+use std.fs.{File, FsError, FsRead, FsWrite, MemoryFs, OpenOptions, TempFile, stat, temp_file}
+use std.io.{IoError, ReadAt, Seek, Write}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+struct Saved:
+    path: Path? = .None
+    file: (*mut dyn File)? = .None
+
+fn scope!(saved: *mut Saved, fail: bool) -> Result[void, FsError] $ FsWrite:
+    using! temporary = temp_file!("hd-guard-file-")?
+    saved.path = .Some(temporary.path)
+    saved.file = .Some(temporary.file)
+    temporary.file.write!([1, 2, 3]).unwrap()
+    temporary.file.rewind!().unwrap()
+    assert_equal(temporary.file.read_at!(0, 10), .Ok([1u8, 2, 3]))
+    if fail:
+        return .Err(.Other("body failed"))
+    .Ok(())
+
+fn exercise!() -> void $ FsRead + FsWrite:
+    for fail in [false, true]:
+        saved := box(Saved {})
+        result := scope!(saved, fail)
+        assert_equal(result.is_err(), fail)
+        assert_equal(stat!(saved.path.unwrap()), .Ok(.None))
+        assert_equal(saved.file.unwrap().read_at!(0, 1), .Err(IoError.Closed))
+    let mut first = temp_file!("hd-guard-first-").unwrap()
+    first.file.write!([7]).unwrap()
+    first_path := first.path
+    first_file := first.file
+    using! decoy = temp_file!("hd-guard-decoy-").unwrap()
+    decoy.file.write!([9]).unwrap()
+    first.path = decoy.path
+    first.file = decoy.file
+    if true:
+        using! changed = first
+        assert(stat!(first_path).unwrap().is_some())
+    assert_equal(stat!(first_path), .Ok(.None))
+    assert_equal(first_file.read_at!(0, 1), .Err(IoError.Closed))
+    assert_equal(decoy.file.read_at!(0, 1), .Ok([9u8]))
+
+it("temporary file guards clean up on the host and MemoryFs"):
+    exercise!()
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!()
+
+it("temporary file disposal retains the original provider"):
+    original := MemoryFs::new()
+    replacement := MemoryFs::new()
+    let saved: TempFile? = .None
+    $.with(FsWrite=original):
+        saved = .Some(temp_file!("hd-pinned-file-").unwrap())
+    path := saved.unwrap().path
+    file := saved.unwrap().file
+    $.with(FsWrite=replacement):
+        using! guarded = saved.unwrap()
+        assert(original.stat!(path).unwrap().is_some())
+    assert_equal(original.stat!(path), .Ok(.None))
+    assert_equal(file.read_at!(0, 1), .Err(IoError.Closed))
+
+# A forwarding provider that injects failure only when the new file is opened.
+struct FailedOpen:
+    files: *mut MemoryFs
+    directory: Path? = .None
+    removals: usize = 0
+
+impl FsWrite for FailedOpen:
+    fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn File, FsError]:
+        .Err(.PermissionDenied(path))
+    fn write_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.write_bytes!(path, bytes)
+    fn write_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.write_text!(path, text)
+    fn append_text!(&mut self, path: Path, text: string) -> Result[void, FsError]:
+        self.files.append_text!(path, text)
+    fn create_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.create_dir_all!(path)
+    fn create_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.create_dir!(path)
+    fn remove_file!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_file!(path)
+    fn remove_dir!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove_dir!(path)
+    fn remove!(&mut self, path: Path) -> Result[void, FsError]:
+        self.files.remove!(path)
+    fn rename!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.files.rename!(from, to)
+    fn copy!(&mut self, from: Path, to: Path) -> Result[void, FsError]:
+        self.files.copy!(from, to)
+    fn create_temp_dir!(&mut self, prefix: string) -> Result[Path, FsError]:
+        path := self.files.create_temp_dir!(prefix)?
+        self.directory = .Some(path)
+        .Ok(path)
+    fn remove_dir_all!(&mut self, path: Path) -> Result[void, FsError]:
+        self.removals += 1
+        self.files.remove_dir_all!(path)
+    fn append_bytes!(&mut self, path: Path, bytes: List[u8]) -> Result[void, FsError]:
+        self.files.append_bytes!(path, bytes)
+    fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]:
+        self.files.symlink!(target, link)
+    fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]:
+        self.files.hard_link!(original, link)
+    fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
+        self.files.set_permissions!(path, mode)
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+        self.files.set_readonly!(path, readonly)
+
+it("temporary file constructor removes storage when opening fails"):
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        failing := box(FailedOpen { files })
+        $.with(FsWrite=failing):
+            result := temp_file!("hd-failed-file-")
+            path := failing.directory.unwrap()
+            assert_equal(result.err(), .Some(FsError.PermissionDenied(path.join("file"))))
+        assert_equal(failing.removals, 1)
+        assert_equal(files.stat!(failing.directory.unwrap()), .Ok(.None))

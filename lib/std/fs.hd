@@ -466,6 +466,61 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite:
     path := files.create_temp_dir!(prefix)?
     .Ok(TempDir { path: path, state: box(TempDirState { path: path, files: files }) })
 
+## A named temporary file; disposal closes its original handle and removes its temporary storage.
+## See [std-fs.temp-file.decl](../../spec/std/fs.md#r-std-fs.temp-file.decl).
+pub struct TempFile:
+    pub path: Path
+    pub file: *mut dyn File
+    state: *mut TempFileState
+
+struct TempFileState:
+    directory: TempDir? = .None
+    file: (*mut dyn File)? = .None
+    closed: bool = false
+    ready: bool = false
+
+impl TempFileState:
+    fn dispose!(&mut self) -> void:
+        if self.closed:
+            return
+        self.closed = true
+        match self.file:
+            .Some(file) => file.dispose!()
+            .None => pass
+        match self.directory:
+            .Some(directory) =>
+                let mut owned = directory
+                owned.dispose!()
+            .None => pass
+
+# Registered before acquisition begins. Its shared state owns each result
+# before the next wait; success transfers cleanup to the returned facade.
+struct TempFileConstruction:
+    state: *mut TempFileState
+
+impl AsyncDisposable for TempFileConstruction:
+    fn dispose!(&mut self) -> void:
+        if !self.state.ready:
+            self.state.dispose!()
+
+impl AsyncDisposable for TempFile:
+    fn dispose!(&mut self) -> void:
+        self.state.dispose!()
+
+## Creates a fresh named read/write temporary file through the current provider.
+## See [std-fs.temp-file.decl](../../spec/std/fs.md#r-std-fs.temp-file.decl).
+pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite:
+    state := box(TempFileState {})
+    using! construction = TempFileConstruction { state }
+    directory := temp_dir!(prefix)?
+    state.directory = .Some(directory)
+    path := directory.path.join("file")
+    file := OpenOptions::new().read(true).write(true).create_new(true).open!(path)?
+    state.file = .Some(file)
+    result := TempFile { path, file, state }
+    state.ready = true
+    .Ok(result)
+
 ## Removes a tree through the covering filesystem provider without following links.
 ## See [std-fs.helper.remove-dir-all](../../spec/std/fs.md#r-std-fs.helper.remove-dir-all).
 pub fn remove_dir_all!(path: Path) -> Result[void, FsError] $ FsWrite:
