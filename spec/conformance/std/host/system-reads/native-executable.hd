@@ -1,0 +1,11 @@
+# test: the real native host supplies its executable fact.
+# Spec: std-host.locations.current-exe, std-host.locations.launcher.
+use std.host.{Sys, current_exe}
+use std.testing.assert
+
+fn check() -> void $ Sys:
+    executable := current_exe().expect("native executable")
+    assert(executable.is_absolute())
+
+pub fn main() -> void $ Sys:
+    check()

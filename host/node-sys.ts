@@ -74,9 +74,8 @@ export function sysProvider({ grant, env, cpuCount }: DynamicRecord): DynamicRec
       if (!grant.coversName("Sys", "current_exe")) {
         return Err({ tag: "NotGranted", subject: "current_exe" });
       }
-      return env.processLauncher
-        ? Ok(env.processLauncher)
-        : Err({ tag: "Unsupported", name: "current_exe" });
+      const executable = env.nativeExecutable ?? env.processLauncher;
+      return executable ? Ok(executable) : Err({ tag: "Unsupported", name: "current_exe" });
     },
   };
 }

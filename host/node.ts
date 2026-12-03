@@ -48,6 +48,8 @@ export interface HostEnv extends CoreEnv {
   stdin?: number | null;
   /** Native launcher fact for Sys, inherited Process groups, and Windows Jobs. */
   processLauncher?: string;
+  /** Native embedding executable, independent of the OS process-helper launcher. */
+  nativeExecutable?: string;
   tempDir?: string;
   snapshot?: { dir: string; shown?: string; slug: string; update: boolean };
   programs?: Record<string, { host: string; wasm: string; config: string; cwd: string }>;

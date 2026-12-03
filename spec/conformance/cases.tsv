@@ -4484,6 +4484,7 @@ std/http/status-and-json/http-status-as-error.hd	runtime	accept	std/http.md#r-st
 std/http/status-and-json/http-json.hd	runtime	accept	std/http.md#r-std-http.response.json-read-once
 std/host/map-sys/map-sys.hd	runtime	accept	std/host.md#map-sys
 std/host/system-reads/instance-locations.hd	runtime	accept	std/host.md#system-reads
+std/host/system-reads/native-executable.hd	runtime	accept	std/host.md#r-std-host.locations.launcher
 std/host/user-directories/user-directory-policy.hd	runtime	accept	std/host.md#user-directories
 std/host/user-directories/directory-root-dialects.hd	runtime	accept	std/host.md#user-directories
 lang/modules/runtime-path-dialect/outside-std.hd	type	reject:std-only-use	lang/10-modules.md#runtime-path-dialect
