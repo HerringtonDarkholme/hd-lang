@@ -3507,6 +3507,23 @@ pub(crate) fn is_suspension(tag: Tag) -> bool {
     )
 }
 
+/// Whether statement `x` ends every path through it: a `Return`, an
+/// `Unreachable`, or a statement of type `never` that jumps to no label
+/// and runs no block, such as a call to `panic`
+/// ([`flow.let.else.diverge.forms`](../../../spec/lang/06-control-flow.md#r-flow.let.else.diverge.forms)).
+/// A panic runs no cleanup (`flow.cleanup.panic`), so nothing follows it,
+/// as a diverging call in rustc's MIR has no return edge.
+pub(crate) fn halts(b: &Body, x: u32) -> bool {
+    let i = x as usize;
+    match b.tags[i] {
+        Tag::Return | Tag::Unreachable => true,
+        Tag::Break | Tag::Continue | Tag::ToArm | Tag::Block => false,
+        Tag::If | Tag::And | Tag::Or | Tag::With | Tag::RefDyn | Tag::Loop | Tag::Match => false,
+        Tag::SwitchTag | Tag::SwitchInt | Tag::Scope | Tag::Guard => false,
+        _ => b.ty[i] == Ty::NEVER,
+    }
+}
+
 /// Invariant 3: after `finish` no type is in the body-local pool: no
 /// instruction, local or constant type, and no type or type list in a
 /// record the wire form remaps.

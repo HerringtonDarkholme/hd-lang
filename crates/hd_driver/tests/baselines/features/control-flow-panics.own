@@ -33,7 +33,7 @@ fn must(s: string, n: i32) -> usize:
 >   local $1 n: i32 [param read] value
 >     uses $1: entry -> %3 lend last
 >   local $2 t: string [:= read assigned] value
->     uses $2: %2 -> %5 lend, %63 lend last
+>     uses $2: %2 -> %5 lend last, %62 lend last
 >   local $4 result: string [read] value
 >     uses $4: %41 -> %45 lend last
 >   local $5 offset: usize [read] value
@@ -53,16 +53,16 @@ fn must(s: string, n: i32) -> usize:
 >   %0 = Read borrow [$0] : string
 >   %1 = Intrinsic StrConcat [%0 "!"] : string
 >   %2 = Store [$2] %1 : ()
->   %69 = Intrinsic ParamOwned [0:i32] : bool
->   %70 = Drop [$0] : ()
->   %71 = Block - : ()
->   %72 = If %69 [%71 -] : ()
->   %73 = Release %74 Exit local $0 #2 : ()
->   %74 = Block %67 : usize
+>   %68 = Intrinsic ParamOwned [0:i32] : bool
+>   %69 = Drop [$0] : ()
+>   %70 = Block - : ()
+>   %71 = If %68 [%70 -] : ()
+>   %72 = Release %73 Exit local $0 #2 : ()
+>   %73 = Block %66 : usize
     if n < 0:
 >   %3 = Read copy [$1] : i32
 >   %4 = Prim Lt [%3 0:i32] : bool
->   %62 = If %4 [%61 -] : ()
+>   %61 = If %4 [%60 -] : ()
         panic("negative: $t")
 >   %5 = Read borrow [$2] : string
 >   %6 = Read borrow [%5] : string
@@ -119,15 +119,14 @@ fn must(s: string, n: i32) -> usize:
 >   %57 = Block - : ()
 >   %58 = Scope %57 [] : ()
 >   %59 = Call std/core/panic[] (%20) : never
->   %60 = Drop [%20] : ()
->   %61 = Block - : never
+>   %60 = Block - : never
     t.len()
->   %63 = Read borrow [$2] : string
->   %64 = Call std/core/bytes_len[] (%63) : usize
->   %65 = Break L0 %64 : never
->   %66 = Block - : usize
->   %67 = Scope %66 [] : usize
->   %68 = Drop [$2] : ()
+>   %62 = Read borrow [$2] : string
+>   %63 = Call std/core/bytes_len[] (%62) : usize
+>   %64 = Break L0 %63 : never
+>   %65 = Block - : usize
+>   %66 = Scope %65 [] : usize
+>   %67 = Drop [$2] : ()
 >   summary kept [] borrows [$0] writes
 
 fn guarded(log: *mut List[string], s: string, n: i32) -> usize:

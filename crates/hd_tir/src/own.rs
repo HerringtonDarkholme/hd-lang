@@ -2827,7 +2827,8 @@ pub(crate) mod tests {
     /// A value made before a loop and consumed inside it: the consumer
     /// takes a copy made in the loop, and the value is dropped after the
     /// loop. A value made in the loop and still owned at a `break` is
-    /// dropped before it.
+    /// dropped before it; the code after the `break` runs on no path, so
+    /// it drops nothing.
     #[test]
     fn a_consumer_in_a_loop_takes_a_copy_and_a_break_drops_what_it_leaves() {
         let text = passes(
@@ -2849,8 +2850,8 @@ pub(crate) mod tests {
         assert_eq!(
             text,
             "%0 Call\n%1 Read copy [%0]\n%2 Retain\n%3 Call %1\n%4 Call\n%5 Drop [%4]\n\
-             %6 Break\n%7 Call %4\n%8 Drop [%4]\n%9 Block [%1 %2 %3 %4 %5 %6 %7 %8]\n%10 Loop\n\
-             %11 Drop [%0]\n%12 Block [%0 %9 %10 %11]\n"
+             %6 Break\n%7 Call %4\n%8 Block [%1 %2 %3 %4 %5 %6 %7]\n%9 Loop\n\
+             %10 Drop [%0]\n%11 Block [%0 %8 %9 %10]\n"
         );
     }
 

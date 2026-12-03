@@ -23,7 +23,7 @@
 //! passes or after them alike.
 
 use super::splice;
-use crate::ir::{Body, NONE, Proj, Ref, Role, Root, Tag, Topology, for_blocks, u32_of};
+use crate::ir::{Body, NONE, Proj, Ref, Role, Root, Tag, Topology, for_blocks, halts, u32_of};
 use hd_base::SliceSort as _;
 
 /// What one local of a body is ([`classify`]).
@@ -327,9 +327,9 @@ pub fn uses(
 /// again; its value ends where the loop exits. Of two uses in different
 /// arms of one `If` or `Match`, neither runs after the other. A use in a
 /// closure's body, which may run any number of times, is never last. A
-/// use followed by a `Return`, an `Unreachable`, or a `Break` or
-/// `Continue` that leaves past a later use, is last on its path. A call
-/// that never returns is not seen as an exit.
+/// use followed by a statement that halts (a `Return`, an `Unreachable`
+/// or a call of type `never`), or a `Break` or `Continue` that leaves
+/// past a later use, is last on its path.
 pub fn mark_last(b: &Body, topo: &Topology, uses: &mut [ValueUse]) {
     let chain = |i: u32, out: &mut Vec<Level>| statement_chain(topo, i, out);
     let root_of = |c: &[Level]| c.last().map_or(NONE, |&(blk, _, _)| blk);
@@ -406,8 +406,8 @@ pub(crate) fn statement_chain(topo: &Topology, i: u32, out: &mut Vec<Level>) {
 /// chain `u` ([`mark_last`]): at the innermost block both are in, `w`'s
 /// statement comes later, and no exit runs between them. In one
 /// statement's different blocks (the arms of an `If` or a `Match`)
-/// neither runs after the other. An exit is a `Return` or an
-/// `Unreachable` after `u` in a block around it, below `w`'s statement;
+/// neither runs after the other. An exit is a statement that halts
+/// ([`halts`]) after `u` in a block around it, below `w`'s statement;
 /// or a `Break` or `Continue` there whose target holds both uses' block,
 /// which it leaves.
 pub(crate) fn after(b: &Body, u: &[Level], w: &[Level]) -> bool {
@@ -422,7 +422,6 @@ pub(crate) fn after(b: &Body, u: &[Level], w: &[Level]) -> bool {
         return false;
     }
     let exits = |m: u32| match b.tags[m as usize] {
-        Tag::Return | Tag::Unreachable => true,
         Tag::Break | Tag::Continue => {
             let t = b
                 .label_inst
@@ -432,7 +431,7 @@ pub(crate) fn after(b: &Body, u: &[Level], w: &[Level]) -> bool {
             u[at..].iter().any(|&(blk, _, _)| blk == t)
                 || u[at + 1..].iter().any(|&(_, _, x)| x == t)
         }
-        _ => false,
+        _ => halts(b, m),
     };
     for (j, &(blk, p, _)) in u[..=at].iter().enumerate() {
         let list = b.record(b.data[blk as usize][0]);

@@ -119,11 +119,6 @@
       call_indirect $table0 (param i32 i32)
       unreachable
     ;; 19 |     if n < 0:
-      local.get $s.1
-      if
-        local.get $s.1
-        call $rt:release_ref
-      end
     end
     ;; 18 |     t := s + "!"
     local.get $t.0

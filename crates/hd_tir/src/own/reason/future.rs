@@ -7,7 +7,7 @@
 //! afresh for a query.
 
 use super::{Source, source};
-use crate::ir::{Body, NONE, Root, Tag, Topology, Word, slots, u32_of};
+use crate::ir::{Body, NONE, Root, Tag, Topology, Word, halts, slots, u32_of};
 use crate::own::values::statement_chain;
 
 const TOUCH: u8 = 0;
@@ -86,7 +86,7 @@ fn exits(b: &Body, topo: &Topology) -> (Vec<Vec<u32>>, Vec<u32>, Vec<usize>) {
             next[i].clone_from(&following);
             floor[i] = shallowest;
             let leaves = match b.tags[i] {
-                Tag::Return | Tag::Unreachable => Some(0),
+                _ if halts(b, inst) => Some(0),
                 Tag::Break | Tag::Continue => b
                     .label_inst
                     .get(b.data[i][0] as usize)

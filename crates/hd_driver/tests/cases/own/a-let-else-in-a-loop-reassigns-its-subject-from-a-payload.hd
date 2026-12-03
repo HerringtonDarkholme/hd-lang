@@ -1,0 +1,16 @@
+# @dump: own stdout
+# @build: dev | release
+# #2574: the `else` block's `panic` ends its path, as a `return` would, so
+# no round starts with `after` unbound and `rest = after` moves the payload
+# into `rest`: no copy, retain or drop of `after`. The run panics at `ccc`,
+# which has no `:`.
+fn parse(raw: string) -> usize:
+    let rest = raw
+    while !rest.is_empty():
+        let .Some((key, after)) = rest.split_once(":") else:
+            panic("no key")
+        rest = after
+    0
+
+pub fn main() -> void $ Console:
+    println(parse("a:bb:ccc"))

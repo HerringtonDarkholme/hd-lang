@@ -17,21 +17,15 @@ fn tag(label: string, level: i64) -> string:
 
 fn bare(raw: string) -> string:
     raw |> clean
-> app/main/bare
->   release string (last use)
 
 fn chain(raw: string) -> string:
     raw |> clean |> tag(_, 2)
 > app/main/chain
 >   release string (last use)
->   release string (last use)
->   release string (last use)
 
 fn direct(raw: string) -> string:
     tag(clean(raw), 2)
 > app/main/direct
->   release string (last use)
->   release string (last use)
 >   release string (last use)
 
 fn method_slot(raw: string) -> usize:

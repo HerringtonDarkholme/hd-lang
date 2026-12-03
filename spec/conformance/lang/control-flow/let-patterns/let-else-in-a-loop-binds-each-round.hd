@@ -1,0 +1,84 @@
+# test: a let-else in a loop binds its payload each round, whichever way its else block diverges
+# Spec 06 Let Patterns: flow.let.else.diverge.forms; a panic, return,
+# break or continue ends the else path, so the loop sees only bound rounds.
+fn keys_panic(raw: string) -> usize:
+    let rest = raw
+    let total: usize = 0
+    while !rest.is_empty():
+        let .Some((key, after)) = rest.split_once(":") else:
+            panic("no key")
+        total += key.len()
+        rest = after
+    total
+
+fn keys_return(raw: string) -> usize:
+    let rest = raw
+    let total: usize = 0
+    while true:
+        let .Some((key, after)) = rest.split_once(":") else:
+            return total + rest.len()
+        total += key.len()
+        rest = after
+    total
+
+fn keys_break(raw: string) -> string:
+    let rest = raw
+    let last = ""
+    while true:
+        let .Some((key, after)) = rest.split_once(":") else:
+            break
+        last = key
+        rest = after
+    last + "|" + rest
+
+fn keys_continue(lines: List[string]) -> string:
+    let out = ""
+    for line in lines:
+        let .Some((key, value)) = line.split_once("=") else:
+            continue
+        out = out + key + value
+    out
+
+fn plain(values: List[i64?]) -> i64:
+    let total: i64 = 0
+    for value in values:
+        let .Some(v) = value else:
+            panic("missing")
+        total += v
+    total
+
+fn halve(n: i64) -> i64?:
+    if n > 1 && n % 2 == 0: .Some(n / 2) else: .None
+
+fn plain_reassigned(start: i64) -> i64:
+    let n = start
+    let rounds: i64 = 0
+    while n > 1:
+        let .Some(half) = halve(n) else:
+            return rounds * 100 + n
+        n = half
+        rounds += 1
+    rounds
+
+fn head(raw: string) -> string:
+    let .Some((key, _)) = raw.split_once(":") else:
+        panic("no key")
+    key
+
+pub fn main() -> void $ Console:
+    let text = "a:bb:" + "ccc:".repeat(2)
+    println(keys_panic(text))
+    println(keys_return(text + "dddd"))
+    println(keys_break(text + "ee"))
+    println(keys_continue(["x=1", "skip", "y=" + "2".repeat(2)]))
+    println(plain([.Some(4), .Some(5)]))
+    println(plain_reassigned(48))
+    println(head(text))
+
+# expect-stdout: 9
+# expect-stdout: 13
+# expect-stdout: ccc|ee
+# expect-stdout: x1y22
+# expect-stdout: 9
+# expect-stdout: 403
+# expect-stdout: a
