@@ -5,7 +5,7 @@
 use hd_base::{DefId, NotImplemented, StageResult};
 use hd_resolve::ItemData;
 use hd_tir::Body;
-use hd_tir::ir::{BlockMark, BodyKind, Callee, Providers, Ref, Tag, TirBuilder, TirSink};
+use hd_tir::ir::{BlockMark, BodyKind, Callee, Providers, Ref, Tag, TirBuilder};
 use hd_types::{AdtId, ParamRef, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};

@@ -1,5 +1,5 @@
 use hd_check::testing::{Checker, NewtypePlan, with_checker};
-use hd_tir::ir::{Tag, TirSink, local_flags};
+use hd_tir::ir::{Tag, local_flags};
 use hd_types::{AdtId, Ty, TyData, TyList};
 
 /// A newtype `newtype` over `base`.

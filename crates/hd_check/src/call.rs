@@ -13,9 +13,7 @@ use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{
-    Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, TirSink, local_flags,
-};
+use hd_tir::ir::{Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 

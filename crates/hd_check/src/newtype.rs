@@ -12,7 +12,7 @@ use hd_diag::DiagBuf;
 use hd_intern::PathKind;
 use hd_resolve::{ImplKind, Item, ItemData};
 use hd_syntax::NodeRef;
-use hd_tir::ir::{BlockMark, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{BlockMark, IntrinsicOp, LoopMark, NONE, PrimOp, Ref, Tag, local_flags};
 use hd_types::AdtId;
 use hd_types::{ParamRef, Prim, Ty, TyData};
 

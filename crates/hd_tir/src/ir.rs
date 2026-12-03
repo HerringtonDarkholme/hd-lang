@@ -1,6 +1,6 @@
 //! The full TIR (`crates/hd_tir/DESIGN.md` §4.13.11; `docs/compiler/data-structures.md` §3.18):
 //! the instruction catalog with its operand schema, the body columns, the
-//! `TirSink` builder API, a text printer, a text parser that round-trips,
+//! `TirBuilder` API, a text printer, a text parser that round-trips,
 //! and the verifier.
 //!
 //! Constants: `Ref::konst(i)` names row `i` of the body's own constant
@@ -2270,38 +2270,6 @@ impl SubMark {
     }
 }
 
-/// What the checker calls (§4.13.11 "The Builder API"). `TirBuilder`
-/// implements it; a discarding sink implements it for no-emit mode.
-pub trait TirSink {
-    fn konst(&mut self, index: u32) -> Ref;
-    fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId;
-    fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref;
-    fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx);
-    fn prim(&mut self, op: u32, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref;
-    fn call(&mut self, callee: &Callee, args: &[Ref], prov: Providers, ty: Ty, syn: NodeIdx)
-    -> Ref;
-    fn coerce(&mut self, kind: Coercion, evidence: u32, v: Ref, to: Ty, syn: NodeIdx) -> Ref;
-    fn emit(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref;
-    fn open_block(&mut self) -> BlockMark;
-    /// Removes an open block mark without grouping the instructions emitted
-    /// since it. Used when a checker discovers that speculative grouping was
-    /// unnecessary.
-    fn cancel_block(&mut self, m: BlockMark);
-    fn close_block(&mut self, m: BlockMark, tail: Option<Ref>, ty: Ty, syn: NodeIdx) -> Ref;
-    fn open_scope(&mut self) -> ScopeMark;
-    fn defer(&mut self, suite: Ref, syn: NodeIdx);
-    fn close_scope(&mut self, m: ScopeMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref;
-    fn open_loop(&mut self) -> LoopMark;
-    fn close_loop(&mut self, m: LoopMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref;
-    fn reserve(&mut self) -> Slot;
-    fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref;
-    fn open_sub(&mut self, params: &[LocalId]) -> SubMark;
-    fn capture(&mut self, sub: SubMark, outer: LocalId) -> CaptureId;
-    fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref;
-    fn checkpoint(&self) -> TirCheckpoint;
-    fn rollback(&mut self, c: TirCheckpoint);
-}
-
 /// The builder: the only writer of TIR. Instructions are appended to the
 /// columns; the open block's list lives on a scratch stack until it closes.
 pub struct TirBuilder {
@@ -2643,11 +2611,12 @@ impl TirBuilder {
     }
 }
 
-impl TirSink for TirBuilder {
-    fn konst(&mut self, index: u32) -> Ref {
+/// What the checker calls (§4.13.11 "The Builder API").
+impl TirBuilder {
+    pub fn konst(&mut self, index: u32) -> Ref {
         Ref::konst(index)
     }
-    fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId {
+    pub fn local(&mut self, ty: Ty, name: Symbol, flags: u16, syn: NodeIdx) -> LocalId {
         let l = LocalId::from_raw(u32::try_from(self.body.local_ty.len()).expect("locals"));
         self.body.local_ty.push(ty);
         self.body.local_name.push(name);
@@ -2655,19 +2624,19 @@ impl TirSink for TirBuilder {
         self.body.local_flags.push(flags);
         l
     }
-    fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref {
         let word = self.place(&Place::local(l));
         self.push(Tag::Read, word, ReadMode::Use as u32, ty, syn)
     }
-    fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx) {
+    pub fn set(&mut self, l: LocalId, v: Ref, syn: NodeIdx) {
         let word = self.place(&Place::local(l));
         self.push(Tag::Store, word, v.0, Ty::VOID, syn);
     }
-    fn prim(&mut self, op: u32, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn prim(&mut self, op: u32, args: &[Ref], ty: Ty, syn: NodeIdx) -> Ref {
         let r = self.record(&Self::refs(args));
         self.push(Tag::Prim, op, r, ty, syn)
     }
-    fn call(
+    pub fn call(
         &mut self,
         callee: &Callee,
         args: &[Ref],
@@ -2679,38 +2648,38 @@ impl TirSink for TirBuilder {
         let a = self.call_args_record(args, prov);
         self.push(Tag::Call, c, a, ty, syn)
     }
-    fn coerce(&mut self, kind: Coercion, evidence: u32, v: Ref, to: Ty, syn: NodeIdx) -> Ref {
+    pub fn coerce(&mut self, kind: Coercion, evidence: u32, v: Ref, to: Ty, syn: NodeIdx) -> Ref {
         let r = self.record(&[kind as u32, evidence]);
         self.push(Tag::Coerce, v.0, r, to, syn)
     }
-    fn emit(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn emit(&mut self, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
         self.push(tag, a, b, ty, syn)
     }
-    fn open_block(&mut self) -> BlockMark {
+    pub fn open_block(&mut self) -> BlockMark {
         self.open
             .push(u32::try_from(self.scratch.len()).expect("scratch"));
         BlockMark(u32::try_from(self.open.len()).expect("open"))
     }
-    fn cancel_block(&mut self, m: BlockMark) {
+    pub fn cancel_block(&mut self, m: BlockMark) {
         assert_eq!(m.0 as usize, self.open.len(), "blocks cancel in order");
         self.open.pop().expect("open block");
     }
-    fn close_block(&mut self, m: BlockMark, tail: Option<Ref>, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn close_block(&mut self, m: BlockMark, tail: Option<Ref>, ty: Ty, syn: NodeIdx) -> Ref {
         assert_eq!(m.0 as usize, self.open.len(), "blocks close in order");
         let start = self.open.pop().expect("open block") as usize;
         let list: Vec<u32> = self.scratch.drain(start..).collect();
         let r = self.record(&list);
         self.push(Tag::Block, r, tail.map_or(NONE, |t| t.0), ty, syn)
     }
-    fn open_scope(&mut self) -> ScopeMark {
+    pub fn open_scope(&mut self) -> ScopeMark {
         ScopeMark(u32::try_from(self.body.tags.len()).expect("insts"))
     }
-    fn defer(&mut self, suite: Ref, syn: NodeIdx) {
+    pub fn defer(&mut self, suite: Ref, syn: NodeIdx) {
         self.push(Tag::Defer, suite.0, NONE, Ty::VOID, syn);
     }
     /// The scope's suites are the `Defer`s emitted since `open_scope`,
     /// in instruction order.
-    fn close_scope(&mut self, m: ScopeMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn close_scope(&mut self, m: ScopeMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
         let suites: Vec<u32> = (m.0 as usize..self.body.tags.len())
             .filter(|&i| self.body.tags[i] == Tag::Defer)
             .map(|i| self.body.data[i][0])
@@ -2718,23 +2687,23 @@ impl TirSink for TirBuilder {
         let r = self.record(&suites);
         self.push(Tag::Scope, body.0, r, ty, syn)
     }
-    fn open_loop(&mut self) -> LoopMark {
+    pub fn open_loop(&mut self) -> LoopMark {
         let l = LabelId::from_raw(u32::try_from(self.body.label_inst.len()).expect("labels"));
         self.body.label_inst.push(NONE);
         LoopMark(l)
     }
-    fn close_loop(&mut self, m: LoopMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn close_loop(&mut self, m: LoopMark, body: Ref, ty: Ty, syn: NodeIdx) -> Ref {
         let r = self.push(Tag::Loop, body.0, NONE, ty, syn);
         self.body.label_inst[m.0.idx()] = r.0;
         r
     }
-    fn reserve(&mut self) -> Slot {
+    pub fn reserve(&mut self) -> Slot {
         let r = self.push(Tag::Unreachable, NONE, NONE, Ty::NEVER, NodeIdx::NONE);
         self.body.tags[r.0 as usize] = Tag::Hole;
         self.body.data[r.0 as usize] = [NONE, NONE];
         Slot(r.0)
     }
-    fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn fill(&mut self, slot: Slot, tag: Tag, a: u32, b: u32, ty: Ty, syn: NodeIdx) -> Ref {
         let i = slot.0 as usize;
         assert!(
             self.body.tags[i] == Tag::Hole && self.body.data[i] == [NONE, NONE],
@@ -2746,7 +2715,7 @@ impl TirSink for TirBuilder {
         self.body.syn[i] = syn;
         Ref(slot.0)
     }
-    fn open_sub(&mut self, params: &[LocalId]) -> SubMark {
+    pub fn open_sub(&mut self, params: &[LocalId]) -> SubMark {
         let s = SubId::from_raw(u32::try_from(self.body.sub_root.len()).expect("subs"));
         let words: Vec<u32> = params.iter().map(|l| l.raw()).collect();
         let at = self.record(&words);
@@ -2759,7 +2728,7 @@ impl TirSink for TirBuilder {
         self.body.sub_flags.push(0);
         SubMark(s, u32::try_from(self.open_caps.len()).expect("caps"))
     }
-    fn capture(&mut self, sub: SubMark, outer: LocalId) -> CaptureId {
+    pub fn capture(&mut self, sub: SubMark, outer: LocalId) -> CaptureId {
         if let Some(i) = self.open_caps[sub.1 as usize..]
             .iter()
             .position(|c| *c == (sub.0, outer))
@@ -2769,7 +2738,7 @@ impl TirSink for TirBuilder {
         self.open_caps.push((sub.0, outer));
         CaptureId::from_raw(u32::try_from(self.open_caps.len() - 1).expect("caps"))
     }
-    fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref {
+    pub fn close_sub(&mut self, m: SubMark, root: Ref, fn_ty: Ty, syn: NodeIdx) -> Ref {
         self.body.sub_root[m.0.idx()] = root.0;
         // A read inside this sub also captured the local into each
         // enclosing open sub; those captures stay open.
@@ -2784,7 +2753,8 @@ impl TirSink for TirBuilder {
         let r = self.record(&[start, u32::try_from(mine.len()).expect("caps")]);
         self.push(Tag::Closure, m.0.raw(), r, fn_ty, syn)
     }
-    fn checkpoint(&self) -> TirCheckpoint {
+    #[must_use]
+    pub fn checkpoint(&self) -> TirCheckpoint {
         let n = |v: usize| u32::try_from(v).expect("checkpoint");
         TirCheckpoint {
             insts: n(self.body.tags.len()),
@@ -2799,7 +2769,7 @@ impl TirSink for TirBuilder {
             cap_local: n(self.body.cap_local.len()),
         }
     }
-    fn rollback(&mut self, c: TirCheckpoint) {
+    pub fn rollback(&mut self, c: TirCheckpoint) {
         let b = &mut self.body;
         b.tags.truncate(c.insts as usize);
         b.data.truncate(c.insts as usize);
@@ -3942,7 +3912,7 @@ pub fn parse(text: &str) -> Result<Body, ParseError> {
 mod tests {
     use super::{
         BodyKind, Callee, CaptureMode, ChoiceKind, Coercion, NONE, Providers, Tag, TirBuilder,
-        TirSink, VerifyCx, parse, print, verify, verify_in,
+        VerifyCx, parse, print, verify, verify_in,
     };
     use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
     use hd_types::{Ty, TyList};

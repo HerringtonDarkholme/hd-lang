@@ -7,7 +7,7 @@
 use super::{Balance, Topology};
 use crate::ir::{
     Body, BodyKind, Callee, Place, PlaceRoot, Proj, Providers, ReadMode, Ref, Tag, TirBuilder,
-    TirSink as _, local_flags,
+    local_flags,
 };
 use crate::own::tests::Cx;
 use hd_base::{DefId, LocalId, NodeIdx, Symbol};

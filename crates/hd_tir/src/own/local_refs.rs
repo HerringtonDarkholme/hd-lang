@@ -291,7 +291,7 @@ fn forward(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, TirSink, verify_checked};
+    use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, verify_checked};
     use crate::own::{Pass, Tri};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;

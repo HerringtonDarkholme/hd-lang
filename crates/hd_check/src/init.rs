@@ -14,7 +14,7 @@ use hd_diag::{Code, DiagBuf};
 use hd_resolve::{ImplKind, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::Body;
-use hd_tir::ir::{BodyKind, ChoiceKind, NONE, Place, PlaceRoot, Ref, Tag, TirSink};
+use hd_tir::ir::{BodyKind, ChoiceKind, NONE, Place, PlaceRoot, Ref, Tag};
 use hd_types::lookup::OWN_TABLE;
 use hd_types::solver::{Evidence, PlanStep};
 use hd_types::{RowData, RowId, Ty};

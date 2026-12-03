@@ -8,7 +8,7 @@ use hd_base::{DefId, HashSet, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, DiagMark};
 use hd_resolve::FnSig;
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{ChoiceKind, NONE, Ref, TirCheckpoint, TirSink};
+use hd_tir::ir::{ChoiceKind, NONE, Ref, TirCheckpoint};
 use hd_types::AdtId;
 use hd_types::solver::{
     Answer, Candidate, Goal, ImplOrigin, ImplTable, Impls, Instantiations, TraitRef, plan_goals,

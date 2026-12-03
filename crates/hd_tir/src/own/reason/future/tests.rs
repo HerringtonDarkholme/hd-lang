@@ -4,7 +4,7 @@
 //! reads times body size, so only tests run them.
 
 use super::*;
-use crate::ir::{BodyKind, Callee, Proj, Providers, ReadMode, TirBuilder, TirSink, local_flags};
+use crate::ir::{BodyKind, Callee, Proj, Providers, ReadMode, TirBuilder, local_flags};
 use crate::own::OwnCx;
 use crate::own::reason::read_start;
 use crate::own::values::{Level, after};

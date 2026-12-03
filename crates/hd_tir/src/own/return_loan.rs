@@ -237,7 +237,7 @@ pub(crate) fn verify(b: &Body, cx: &dyn super::OwnCx, mut error: impl FnMut(u32,
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{Callee, Providers, TirBuilder, TirSink, local_flags, u32_of};
+    use crate::ir::{Callee, Providers, TirBuilder, local_flags, u32_of};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
@@ -400,7 +400,7 @@ mod tests {
 #[cfg(test)]
 mod forwarded_place_tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, Place, PlaceRoot, Proj, Providers, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Callee, Place, PlaceRoot, Proj, Providers, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 

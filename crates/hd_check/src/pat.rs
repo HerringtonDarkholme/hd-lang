@@ -19,7 +19,7 @@ use hd_resolve::{ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
 use hd_tir::ir::{
     BlockMark, IntrinsicOp, NONE, Place as TirPlace, PlaceRoot, PrimOp, Proj, ReadMode, Ref, Slot,
-    Tag, TirSink, local_flags, u32_of,
+    Tag, local_flags, u32_of,
 };
 use hd_types::{Prim, Ty, TyData, VarKind};
 

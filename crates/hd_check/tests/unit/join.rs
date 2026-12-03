@@ -1,6 +1,6 @@
 use hd_base::{DefId, NodeIdx};
 use hd_check::testing::{DeferredTry, Joins, with_checker};
-use hd_tir::ir::{BodyKind, NONE, Ref, TirBuilder, TirSink};
+use hd_tir::ir::{BodyKind, NONE, Ref, TirBuilder};
 use hd_types::{AdtId, Ty, TyData, VarKind};
 
 #[test]
