@@ -37,6 +37,7 @@ For a body or an edge case, read the std source
 | [`std.collections.view`](collections.view.md) | `ListView`, a read-only window on a run of a list's elements. |
 | [`std.compress`](compress.md) | DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed. |
 | [`std.compress.deflate`](compress.deflate.md) | The DEFLATE encoder (RFC 1951) behind `std.compress`. |
+| [`std.compress.huffman_internal`](compress.huffman_internal.md) | Code helpers that DEFLATE's encoder and decoder share. |
 | [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
 | [`std.console`](console.md) | The console: `println`, `eprintln`, standard input, and a recording provider for tests. |
 | [`std.contract`](contract.md) | Contracts: `require`, `ensure` and their guards. |
@@ -50,6 +51,7 @@ For a body or an edge case, read the std source
 | [`std.crypto.sha1`](crypto.sha1.md) | The SHA-1 digest of bytes, per FIPS 180-4. |
 | [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash of bytes, per FIPS 180-4. |
 | [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash of bytes, per FIPS 180-4. |
+| [`std.crypto.words_internal`](crypto.words_internal.md) | Word helpers that the hash functions share. |
 | [`std.encoding`](encoding.md) | Data formats: JSON, hex and base64, and the format-neutral serialization opt-in. |
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |
