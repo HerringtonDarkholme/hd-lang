@@ -606,6 +606,68 @@ impl DateTime:
     pub fn to_utc(self) -> Result[DateTime, TimeError]:
         self.to_offset(UtcOffset::utc())
 
+    # Constant work: a checked move of the day number and one civil
+    # conversion back, never a walk over days, months or years.
+    ## Moves the local calendar date by `days`, keeping the clock, offset and zone name.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2024-02-28 09:00", "%F %R").unwrap()
+    ## assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
+    ## assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
+    ## ```
+    ## See [std-time.datetime.add-days](../../spec/std/time.md#r-std-time.datetime.add-days).
+    pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]:
+        self.validate()?
+        start := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
+        date := date_in_year_range(start.checked_add(days).ok_or(TimeError.OutOfRange)?)?
+        .Ok(DateTime { ...self, year: date.year, month: u8(date.month), day: u8(date.day) })
+
+    # Months count from year 0's January, so a move is one checked addition
+    # and one floor division by 12; the day then clamps to the month's end.
+    ## Moves the local calendar month by `months`, using the month's last day when the day does not exist.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2024-01-31 09:00", "%F %R").unwrap()
+    ## assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
+    ## assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
+    ## ```
+    ## See [std-time.datetime.add-months](../../spec/std/time.md#r-std-time.datetime.add-months).
+    pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]:
+        self.validate()?
+        start := i64(self.year) * 12 + i64(self.month) - 1
+        index := start.checked_add(months).ok_or(TimeError.OutOfRange)?
+        year := index / 12 - (if index % 12 < 0: 1 else: 0)
+        if year < -2147483648 || year > 2147483647:
+            return .Err(.OutOfRange)
+        month := positive_remainder(index, 12) + 1
+        last := days_in_month(year, month)
+        day := if i64(self.day) > last: last else: i64(self.day)
+        .Ok(DateTime { ...self, year: i32(year), month: u8(month), day: u8(day) })
+
+    ## The calendar days from this local date to `other`'s, ignoring clocks and offsets.
+    ## It counts calendar days, not elapsed time: 23:59 to the next day's 00:00 is one day.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2026-12-31 23:59", "%F %R").unwrap()
+    ## assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwrap()), .Ok(1))
+    ## assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
+    ## ```
+    ## See [std-time.datetime.days-until](../../spec/std/time.md#r-std-time.datetime.days-until).
+    pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]:
+        self.validate()?
+        other.validate()?
+        from := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
+        .Ok(days_from_civil(i64(other.year), i64(other.month), i64(other.day)) - from)
+
     ## Formats these fields using the fixed C-locale strftime directives.
     ## See [std-time.format.strftime](../../spec/std/time.md#r-std-time.format.strftime).
     pub fn format(self, layout: string) -> string:

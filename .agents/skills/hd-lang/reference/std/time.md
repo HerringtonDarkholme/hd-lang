@@ -546,6 +546,67 @@ assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+000
 ```
 See [std-time.datetime.to-utc](spec/std/time.md#r-std-time.datetime.to-utc).
 
+<a id="DateTime.add_days"></a>
+### `DateTime.add_days`
+
+```hd
+pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]
+```
+
+Moves the local calendar date by `days`, keeping the clock, offset and zone name.
+
+Example `doc std.time.DateTime.add_days[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2024-02-28 09:00", "%F %R").unwrap()
+assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
+assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
+```
+See [std-time.datetime.add-days](spec/std/time.md#r-std-time.datetime.add-days).
+
+<a id="DateTime.add_months"></a>
+### `DateTime.add_months`
+
+```hd
+pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]
+```
+
+Moves the local calendar month by `months`, using the month's last day when the day does not exist.
+
+Example `doc std.time.DateTime.add_months[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2024-01-31 09:00", "%F %R").unwrap()
+assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
+assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
+```
+See [std-time.datetime.add-months](spec/std/time.md#r-std-time.datetime.add-months).
+
+<a id="DateTime.days_until"></a>
+### `DateTime.days_until`
+
+```hd
+pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]
+```
+
+The calendar days from this local date to `other`'s, ignoring clocks and offsets.
+It counts calendar days, not elapsed time: 23:59 to the next day's 00:00 is one day.
+
+Example `doc std.time.DateTime.days_until[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2026-12-31 23:59", "%F %R").unwrap()
+assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwrap()), .Ok(1))
+assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
+```
+See [std-time.datetime.days-until](spec/std/time.md#r-std-time.datetime.days-until).
+
 <a id="DateTime.format"></a>
 ### `DateTime.format`
 

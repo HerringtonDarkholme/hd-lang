@@ -14,7 +14,8 @@ ordinary hd over the language tier:
 - `ManualClock`, the deterministic `Clock` provider;
 - the UTC `Date` and fixed-offset `DateTime` of a `Timestamp`, RFC 3339
   and ISO 8601 text, strftime layouts, and time parse errors;
-- the conversion of a `DateTime` to another fixed offset;
+- the conversion of a `DateTime` to another fixed offset, and its calendar
+  arithmetic;
 - the serialization opt-in of `Duration`, `Timestamp`, and `Instant`.
 
 The language tier keeps the suffix mechanism
@@ -813,3 +814,35 @@ fn in_tokyo(value: DateTime) -> Result[DateTime, TimeError]:
 
 > **Why.** Without a time-zone database, a zone name describes only the source offset, so a converted value drops it.
 > Rust's chrono `with_timezone` and Python's `astimezone` keep the instant the same way.
+
+## Calendar Arithmetic
+
+`add_days` and `add_months` move a `DateTime`'s local calendar date, and `days_until` counts the calendar days between two dates.
+
+```text
+use std.time.{DateTime, TimeError}
+
+fn next_billing(last: DateTime) -> Result[DateTime, TimeError]:
+    last.add_months(1)  # 2024-02-29 for 2024-01-31
+```
+
+1. r[std-time.datetime.add-days] `DateTime.add_days(days: i64) -> Result[DateTime, TimeError]` moves the calendar date by `days`, which may be negative. The clock fields, `nanosecond`, `offset`, and `zone` stay the same.
+2. r[std-time.datetime.add-months] `DateTime.add_months(months: i64) -> Result[DateTime, TimeError]` moves the year and month by `months`, which may be negative. The other fields stay the same, except the day of [`std-time.datetime.add-months.clamp`](#r-std-time.datetime.add-months.clamp).
+3. r[std-time.datetime.add-months.clamp] When the new month has fewer days than `day`, the result's day is the month's last day.
+4. r[std-time.datetime.add.range] A result year outside `i32` returns `TimeError.OutOfRange`, and so does an amount whose arithmetic overflows `i64`.
+5. r[std-time.datetime.days-until] `DateTime.days_until(other: DateTime) -> Result[i64, TimeError]` returns the number of days from `self`'s calendar date to `other`'s, negative when `other` is earlier.
+6. r[std-time.datetime.days-until.local] `days_until` reads only the local date fields, ignoring the clock fields and both offsets. It is a calendar-day distance, not an elapsed duration.
+7. r[std-time.datetime.calendar-invalid] An invalid field of `self`, or of `other` for `days_until`, returns the `InvalidField` of [`std-time.datetime.invalid-field`](#r-std-time.datetime.invalid-field).
+
+| Start | Call | Result |
+| --- | --- | --- |
+| 2024-01-31 | `add_months(1)` | 2024-02-29 |
+| 2023-01-31 | `add_months(1)` | 2023-02-28 |
+| 2024-03-31 | `add_months(-1)` | 2024-02-29 |
+| 2024-02-29 | `add_months(12)` | 2025-02-28 |
+| 2024-02-28 | `add_days(1)` | 2024-02-29 |
+| 2147483647-12-31 | `add_days(1)` | `OutOfRange` |
+| 2026-12-31T23:00-01:00 | `days_until(2027-01-01T01:00+01:00)` | `1`, though both are the same instant |
+
+> **Why.** Clamping is what chrono's `checked_add_months` and jiff's `Date::checked_add` do, so a monthly date never skips a short month.
+> `days_until` reads as jiff's `until`: `a.days_until(b)` is `b` minus `a`, as Python's `(b - a).days` is.
