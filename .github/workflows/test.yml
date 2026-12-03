@@ -643,7 +643,7 @@ jobs:
             timeout 120 sudo apt-get update
             timeout 120 sudo apt-get install -y strace
           fi
-          timeout 40 node --test --test-name-pattern='CI runner traces a group kill' scripts/ci-tests.test.ts
+          HD=hd timeout 40 bash scripts/hd-tools.sh check-ci-runner-fixtures --only group-kill
 
       - name: Test
         env:
