@@ -118,31 +118,14 @@ fn targets(
 ) -> Result<Vec<Target>, String> {
     let Some(file) = file else {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if !packages.is_empty() {
-            return disk::select_members(&cwd, packages)?
+        if let Some(members) = disk::scope(&cwd, packages)? {
+            return members
                 .into_iter()
                 .map(|(dir, rel)| {
                     Ok(Target {
                         program: disk::load_package(&dir, "main")?,
                         only: None,
                         member: Some(rel),
-                    })
-                })
-                .collect();
-        }
-        if let Some((ws, members)) = disk::workspace_root(&cwd) {
-            return members
-                .iter()
-                .map(|dir| {
-                    Ok(Target {
-                        program: disk::load_package(dir, "main")?,
-                        only: None,
-                        member: Some(
-                            dir.strip_prefix(&ws)
-                                .unwrap_or(dir)
-                                .to_string_lossy()
-                                .replace('\\', "/"),
-                        ),
                     })
                 })
                 .collect();

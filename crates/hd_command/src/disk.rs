@@ -721,6 +721,33 @@ fn enclosing_workspace(start: &Path) -> Option<(PathBuf, Vec<PathBuf>)> {
         .then_some((root, members))
 }
 
+/// `dir` below the workspace root `ws`, with `/` separators: how a command
+/// names a member.
+pub fn member_path(ws: &Path, dir: &Path) -> String {
+    dir.strip_prefix(ws)
+        .unwrap_or(dir)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+/// The members a command works on, each with [`member_path`]: the ones
+/// `-p` selects, else every member when `start` is in workspace mode;
+/// `None` when neither applies and the command falls back to one package.
+pub fn scope(start: &Path, packages: &[String]) -> Result<Option<Vec<(PathBuf, String)>>, String> {
+    if !packages.is_empty() {
+        return select_members(start, packages).map(Some);
+    }
+    Ok(workspace_root(start).map(|(ws, members)| {
+        members
+            .into_iter()
+            .map(|dir| {
+                let rel = member_path(&ws, &dir);
+                (dir, rel)
+            })
+            .collect()
+    }))
+}
+
 /// The members that `-p NAME` flags select (`cli.workspace.select.*`): by
 /// package name, wherever the command finds the workspace, each with its
 /// directory below the workspace root; a NAME that names no member is an
@@ -735,11 +762,7 @@ pub fn select_members(start: &Path, names: &[String]) -> Result<Vec<(PathBuf, St
         .into_iter()
         .map(|dir| {
             let name = package_name(&dir).unwrap_or_default();
-            let rel = dir
-                .strip_prefix(&root)
-                .unwrap_or(&dir)
-                .to_string_lossy()
-                .replace('\\', "/");
+            let rel = member_path(&root, &dir);
             (dir, rel, name)
         })
         .collect();

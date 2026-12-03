@@ -1710,24 +1710,9 @@ fn workspace_member(
     name: Option<&str>,
     packages: &[String],
 ) -> Option<Result<PathBuf, String>> {
-    let members: Vec<(PathBuf, String)> = if packages.is_empty() {
-        let (ws, members) = disk::workspace_root(cwd)?;
-        members
-            .into_iter()
-            .map(|dir| {
-                let rel = dir
-                    .strip_prefix(&ws)
-                    .unwrap_or(&dir)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                (dir, rel)
-            })
-            .collect()
-    } else {
-        match disk::select_members(cwd, packages) {
-            Ok(m) => m,
-            Err(e) => return Some(Err(e)),
-        }
+    let members = match disk::scope(cwd, packages) {
+        Ok(members) => members?,
+        Err(e) => return Some(Err(e)),
     };
     if let [(one, _)] = members.as_slice()
         && !packages.is_empty()

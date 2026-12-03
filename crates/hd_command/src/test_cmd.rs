@@ -216,23 +216,10 @@ type Unit = (PathBuf, Option<String>, Option<String>, bool);
 fn units(file: Option<&Path>, packages: &[String]) -> Result<Vec<Unit>, String> {
     if file.is_none() {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if !packages.is_empty() {
-            return Ok(disk::select_members(&cwd, packages)?
-                .into_iter()
-                .map(|(dir, rel)| (dir, None, Some(rel), false))
-                .collect());
-        }
-        if let Some((ws, members)) = disk::workspace_root(&cwd) {
+        if let Some(members) = disk::scope(&cwd, packages)? {
             return Ok(members
                 .into_iter()
-                .map(|dir| {
-                    let member = dir
-                        .strip_prefix(&ws)
-                        .unwrap_or(&dir)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    (dir, None, Some(member), false)
-                })
+                .map(|(dir, rel)| (dir, None, Some(rel), false))
                 .collect());
         }
     }
