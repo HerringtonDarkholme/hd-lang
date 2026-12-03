@@ -112,7 +112,7 @@ fn a_failing_property_shrinks_saves_and_replays() {
         text(&out.stdout),
         failure(
             "7",
-            "attempts 101, improvements 16, cache hits 130, validation runs 2"
+            "attempts 113, improvements 17, cache hits 150, validation runs 2"
         ) + "test result: FAILED. 3 passed; 1 failed; 0 ignored\n",
         "{}",
         text(&out.stderr)
@@ -121,7 +121,7 @@ fn a_failing_property_shrinks_saves_and_replays() {
     let saved = root.join("__regressions__/pkg/points-stay-near");
     assert_eq!(
         std::fs::read_to_string(&saved).expect("saved"),
-        "hd-choices 1 assertion-failed\ni 50\ni 30\n"
+        "hd-choices 2 assertion-failed\ni 50\ni 30\n"
     );
     // Another seed replays the saved stream before any new case.
     let out = hd_test(&root, &["--seed", "123", "--filter", "points"]);
@@ -129,7 +129,7 @@ fn a_failing_property_shrinks_saves_and_replays() {
         text(&out.stdout),
         failure(
             "123",
-            "attempts 46, improvements 0, cache hits 23, validation runs 0"
+            "attempts 52, improvements 0, cache hits 23, validation runs 0"
         ) + "test result: FAILED. 0 passed; 1 failed; 0 ignored\n"
     );
 }

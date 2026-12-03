@@ -406,7 +406,7 @@ fn shrinks_save_recorded_draws_and_reuse_an_instance_after_a_pass() {
     );
     assert_eq!(
         std::fs::read_to_string(&path).expect("saved"),
-        "hd-choices 1 failure\ni 3\n"
+        "hd-choices 2 failure\ni 3\n"
     );
     assert_eq!(results[0].input.as_deref(), Some("3"));
     // Every body's time: the case, eight attempts and the validation.
@@ -478,7 +478,7 @@ fn shrink_timeout_before_start_preserves_the_counterexample_and_stops() {
     );
     assert_eq!(
         std::fs::read_to_string(path).unwrap(),
-        "hd-choices 1 failure\ni 8\n"
+        "hd-choices 2 failure\ni 8\n"
     );
     assert_eq!(results[0].input.as_deref(), Some("counterexample"));
     assert_eq!(
@@ -525,10 +525,10 @@ fn record(state: &State, key: i64) {
 /// `record`, with `status` in the buffer's header.
 fn recorded(state: &State, key: i64, status: u32) {
     let mut bytes = Vec::new();
-    for word in [1u32, status, 24, 1024] {
+    for word in [2u32, status, 32, 1024] {
         bytes.extend(word.to_le_bytes());
     }
-    for word in [1i64, key, key] {
+    for word in [1i64, key, key, -1] {
         bytes.extend(word.to_le_bytes());
     }
     state.set_buffer(0);
