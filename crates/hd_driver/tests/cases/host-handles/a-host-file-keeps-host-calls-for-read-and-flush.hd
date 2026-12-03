@@ -1,0 +1,13 @@
+# @dump: functions
+# @build: dev | release
+# `read!` is abstract in `Read` and `flush!` is `File`'s host row over
+# `Write`'s default: both stay host calls, so no default body links
+# (#2573).
+use std.fs.{FsWrite, OpenOptions}
+use std.io.{Read, Write}
+use std.path.Path
+
+pub fn main!() -> void $ FsWrite + Console:
+    file := OpenOptions::new().read(true).write(true).open!(Path("input")).expect("open")
+    println(file.read!(2).expect("read").len())
+    file.flush!().expect("flush")
