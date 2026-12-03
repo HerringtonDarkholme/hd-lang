@@ -761,7 +761,6 @@ dependencies = [
 name = "hd_command"
 version = "0.0.8"
 dependencies = [
- "cc",
  "hd_base",
  "hd_cache",
  "hd_check",
