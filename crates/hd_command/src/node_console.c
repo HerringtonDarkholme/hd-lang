@@ -12,6 +12,7 @@
 #define EXPORT __declspec(dllexport)
 #else
 #include <sys/ioctl.h>
+#include <sys/types.h>
 #include <unistd.h>
 #define EXPORT __attribute__((visibility("default")))
 #endif

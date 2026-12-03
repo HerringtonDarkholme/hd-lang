@@ -384,6 +384,13 @@ fn stdio(mode: Mode) -> Stdio {
 // Rust ChildStdout requires an asynchronous Windows HANDLE. std::io::pipe
 // returns a synchronous pipe there, so use Tokio's file blocking adapter;
 // Unix retains the ordinary nonblocking child-pipe adapter.
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the Unix branch can fail; the Windows branch cannot"
+    )
+)]
 fn merged_reader(reader: std::fs::File) -> io::Result<Reader> {
     #[cfg(windows)]
     {

@@ -116,6 +116,7 @@ impl Sources {
                         .take()
                         .ok_or_else(|| io::Error::other(STALE))?;
                     match writer.into_source()? {
+                        #[cfg(unix)]
                         Source::File(file) => file,
                         Source::Stream(writer) => prepared.relays.writer(writer)?,
                     }
@@ -127,6 +128,7 @@ impl Sources {
                         .take()
                         .ok_or_else(|| io::Error::other(STALE))?;
                     match reader.into_source()? {
+                        #[cfg(unix)]
                         Source::File(file) => file,
                         Source::Stream(reader) => prepared.relays.reader(reader)?,
                     }

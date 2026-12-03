@@ -3,6 +3,7 @@
 //! descriptor is inherited. In-memory named-child streams retain their bounded
 //! transport and use the streaming adapter, as Go os/exec does for non-file IO.
 
+#[cfg(unix)]
 use std::fs::File;
 use std::io;
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
@@ -11,6 +12,7 @@ pub(crate) type Reader = Box<dyn ReadPipe>;
 pub(crate) type Writer = Box<dyn WritePipe>;
 
 pub(crate) enum Source<T> {
+    #[cfg(unix)]
     File(File),
     Stream(T),
 }
@@ -138,6 +140,13 @@ fn pipe() -> io::Result<(File, File)> {
     Ok((File::from(read), File::from(write)))
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the Unix branch can fail; the Windows branch cannot"
+    )
+)]
 pub(crate) fn async_reader(file: File) -> io::Result<Reader> {
     #[cfg(windows)]
     {
@@ -150,6 +159,13 @@ pub(crate) fn async_reader(file: File) -> io::Result<Reader> {
     }
 }
 
+#[cfg_attr(
+    windows,
+    expect(
+        clippy::unnecessary_wraps,
+        reason = "the Unix branch can fail; the Windows branch cannot"
+    )
+)]
 pub(crate) fn async_writer(file: File) -> io::Result<Writer> {
     #[cfg(windows)]
     {
