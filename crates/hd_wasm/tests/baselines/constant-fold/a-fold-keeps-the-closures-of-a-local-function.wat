@@ -271,7 +271,7 @@
   )
   (func $"impl[T < Display & 'static] Shelf[T].show[i32, string]" (param $self i32) (param $extra.0 i32) (param $extra.1 i32) (result i32 i32)
     ;; 26 |         both("q", self.item, extra)
-    i32.const 384 ;; &vtable[impl[T < Display & 'static] Shelf[T].show#1]
+    i32.const 428 ;; &vtable[impl[T < Display & 'static] Shelf[T].show#1]
     i32.const 117 ;; &"q"
     i32.const 1
     local.get $self
@@ -338,7 +338,7 @@
         call $rt:release_ref'2
       end
     end
-    i32.const 396 ;; &vtable[impl[T < Display & 'static] Shelf[T].show#2]
+    i32.const 440 ;; &vtable[impl[T < Display & 'static] Shelf[T].show#2]
     i32.const 9
     local.get $v.0
     local.get $v.1

@@ -18,9 +18,9 @@
 use hd_base::{DefId, Fuel, HashMap, HashSet, LocalId, StageResult};
 use hd_diag::Code;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, TirSink, local_flags};
+use hd_tir::ir::{Place as TirPlace, PlaceRoot, Proj, Ref, Tag, local_flags};
 use hd_types::AdtId;
-use hd_types::{ANON_SUM, ParamRef, Ty, TyData};
+use hd_types::{ANON_SUM, Ty, TyData};
 
 use crate::body::{Ck, ExpectPosition};
 use crate::refs::{Place, Root};
@@ -149,13 +149,7 @@ impl<'a> ProjectionCycles<'a> {
                         if holds_itself(global, &mut self.inline, pool, lookup, def) => {}
                     TyData::Adt(AdtId::Declared(def), args) => {
                         let type_items = pool.list_items(args);
-                        let sub = |f| {
-                            pool.subst(f, &|p: ParamRef| {
-                                (p.owner == def)
-                                    .then(|| type_items.get(usize::from(p.index)).copied())
-                                    .flatten()
-                            })
-                        };
+                        let sub = |f| pool.subst_owner(f, def, type_items);
                         if let Some(item) = lookup.item(def) {
                             match &item.data {
                                 hd_resolve::ItemData::Struct(fs, _) => {
@@ -186,21 +180,8 @@ impl<'a> ProjectionCycles<'a> {
 
                     // References, functions and trait values end containment;
                     // unresolved projections and parameters have no known fields.
-                    TyData::Prim(_)
-                    | TyData::Never
-                    | TyData::Poison
-                    | TyData::Fn { .. }
-                    | TyData::Closure { .. }
-                    | TyData::TraitValue { .. }
-                    | TyData::Opaque { .. }
-                    | TyData::Param(_)
-                    | TyData::Const(_)
-                    | TyData::Assoc { .. }
-                    | TyData::Ref { .. }
-                    | TyData::Infer(_)
-                    | TyData::Canon(_)
-                    | TyData::Row(_)
-                    | TyData::Context(_) => {}
+                    TyData::Prim(_) | TyData::Ref { .. } | TyData::Infer(_) => {}
+                    t => debug_assert!(t.is_inert(), "{t:?}"),
                 }
                 crate::work::scan_work(1 + children.len());
                 children

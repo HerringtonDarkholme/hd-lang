@@ -314,7 +314,7 @@ fn census(
 /// (`annot.handle.constants`), and in a top-level initializer for each
 /// local an `&e` takes (`ref.expr.allocate`), which the binding may keep
 /// for the whole program; else a heap cell. One walk of an initializer.
-fn cell_kinds(b: &Body, mut work: impl FnMut(usize)) -> Vec<Storage> {
+fn cell_kinds(b: &Body) -> Vec<Storage> {
     let all = if b.kind == BodyKind::Handle {
         Storage::Static
     } else {
@@ -323,7 +323,7 @@ fn cell_kinds(b: &Body, mut work: impl FnMut(usize)) -> Vec<Storage> {
     let mut out = vec![all; b.local_ty.len()];
     if b.kind == BodyKind::Init {
         for i in 0..b.len() {
-            work(1);
+            super::flow::charge(1);
             if b.tags[i] == Tag::Ref
                 && b.data[i][1] & ref_word::LOCAL != 0
                 && let Some(l) = b.local_in_place(b.data[i][0])
@@ -341,37 +341,27 @@ fn cell_kinds(b: &Body, mut work: impl FnMut(usize)) -> Vec<Storage> {
 /// Like rustc's per-MIR-body locals, only locals present in a sub-body have
 /// rows there. hd's shared local IDs require an explicit incidence index.
 pub(crate) fn run(b: &mut Body, topo: &Topology, cx: &dyn OwnCx, framed: bool) {
-    run_with(b, topo, cx, framed, |_| {});
-}
-
-fn run_with(
-    b: &mut Body,
-    topo: &Topology,
-    cx: &dyn OwnCx,
-    framed: bool,
-    mut work: impl FnMut(usize),
-) {
     let n = b.local_ty.len();
     let recursive = RecursiveBindings::new(b);
     let mut uses = vec![Vec::new(); n];
     let mut copies = hd_base::HashSet::default();
-    work(n + b.sub_root.len());
+    super::flow::charge(n + b.sub_root.len());
     let (refs, shared) = census(b, cx, &recursive, &topo.sub, |i| {
-        work(1);
+        super::flow::charge(1);
         let sub = topo.sub[i];
         let (a, w) = b.tags[i].operands();
         for (kind, word) in [(a, b.data[i][0]), (w, b.data[i][1])] {
             if kind == Op::Place
                 && let Root::Local(l) = b.view(word).root
             {
-                work(1);
+                super::flow::charge(1);
                 uses[l as usize].push(sub);
             }
         }
         if b.tags[i] == Tag::Closure {
             let child = b.data[i][0];
             for (l, shared) in captures(b, i, &recursive) {
-                work(1);
+                super::flow::charge(1);
                 uses[l].extend([sub, child]);
                 if !shared {
                     copies.insert((child, l));
@@ -380,7 +370,7 @@ fn run_with(
         }
     });
     for &(sub, capture) in &b.inlined_shared {
-        work(1);
+        super::flow::charge(1);
         uses[b.cap_local[capture as usize].idx()].push(sub.raw());
     }
     let roots: Vec<bool> = refs.iter().map(|&r| r > 0).collect();
@@ -395,17 +385,17 @@ fn run_with(
         } else {
             slots(b, topo, &roots)
         };
-        let kinds = cell_kinds(b, &mut work);
+        let kinds = cell_kinds(b);
         let mut seen = vec![NONE; b.sub_root.len()];
         // Visiting locals in order makes each sub-body's rows sorted without
         // sorting or scanning all locals again for every closure.
         for (l, subs) in uses.into_iter().enumerate() {
-            work(1);
+            super::flow::charge(1);
             if !roots[l] && !shared[l] {
                 continue;
             }
             for sub in subs {
-                work(1);
+                super::flow::charge(1);
                 let s = sub as usize;
                 if s >= rows.len() || seen[s] == u32_of(l) || copies.contains(&(sub, l)) {
                     continue;
@@ -606,7 +596,7 @@ pub fn settle(b: &Body, args: &[(u16, u32)], counted: &[bool], cx: &dyn OwnCx) -
         .iter_mut()
         .filter(|r| r.0.idx() == 0 && counted.get(r.1.idx()) == Some(&true))
     {
-        r.2 = kinds.get_or_insert_with(|| cell_kinds(b, |_| {}))[r.1.idx()];
+        r.2 = kinds.get_or_insert_with(|| cell_kinds(b))[r.1.idx()];
     }
     if args.is_empty() && rows == b.storage {
         return None;
@@ -711,35 +701,28 @@ mod tests {
 
     /// Counts its reference-type queries: one per unpromoted `Ref`.
     struct Counting(std::cell::Cell<usize>);
-    crate::own::test_cx::own_cx!(Counting, [temporary_owner_name, parts], {
-        fn reference_target(&self, _: Ty) -> Option<Ty> {
-            self.0.set(self.0.get() + 1);
-            None
-        }
-        fn counted(&self, _: Ty) -> bool {
-            false
-        }
-        fn pass(&self, _: &crate::ir::Callee, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Lent
-        }
-        fn may_write(&self, _: &crate::ir::Callee) -> bool {
-            false
-        }
+    crate::own::test_cx::own_cx!(
+        Counting,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, may_write, holds_coll],
+        {
+            fn reference_target(&self, _: Ty) -> Option<Ty> {
+                self.0.set(self.0.get() + 1);
+                None
+            }
+            fn counted(&self, _: Ty) -> bool {
+                false
+            }
 
-        fn received(&self, _: DefId, _: usize, _: usize) -> crate::own::Pass {
-            crate::own::Pass::Owned
+            fn received(&self, _: DefId, _: usize, _: usize) -> crate::own::Pass {
+                crate::own::Pass::Owned
+            }
         }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     /// `n` cell locals, each referenced once by a call's argument.
     fn referenced_calls(n: u32) -> Body {
-        use crate::ir::{Callee, Place, Providers, TirBuilder, TirSink};
+        use crate::ir::{Callee, Place, Providers, TirBuilder};
         let (mut tb, none) = (
             TirBuilder::new(DefId::from_raw(1), BodyKind::Fn),
             NodeIdx::NONE,
@@ -768,17 +751,18 @@ mod tests {
     /// body's.
     #[test]
     fn cell_kinds_take_one_walk_of_an_initializer() {
+        use super::super::flow::work::measure;
         for n in [100, 1_000] {
             let mut b = referenced_calls(n);
-            let mut work = 0;
             let kinds = |kind| vec![kind; n as usize];
-            assert_eq!(cell_kinds(&b, |w| work += w), kinds(Storage::Cell));
+            assert_eq!(measure(|| cell_kinds(&b)), (kinds(Storage::Cell), 0));
             b.kind = BodyKind::Handle;
-            assert_eq!(cell_kinds(&b, |w| work += w), kinds(Storage::Static));
-            assert_eq!(work, 0);
+            assert_eq!(measure(|| cell_kinds(&b)), (kinds(Storage::Static), 0));
             b.kind = BodyKind::Init;
-            assert_eq!(cell_kinds(&b, |w| work += w), kinds(Storage::Static));
-            assert_eq!(work, b.len());
+            assert_eq!(
+                measure(|| cell_kinds(&b)),
+                (kinds(Storage::Static), b.len())
+            );
         }
     }
 
@@ -864,7 +848,7 @@ mod tests {
 
     #[test]
     fn storage_indexes_closures_and_resets_only_copied_captures() {
-        use crate::ir::{TirBuilder, TirSink};
+        use crate::ir::TirBuilder;
         let mut costs = Vec::new();
         for width in [100, 1_000] {
             let mut tb = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -904,8 +888,8 @@ mod tests {
                 })
                 .collect();
             for framed in [false, true] {
-                let mut work = 0;
-                run_with(&mut b, &topo, &cx, framed, |n| work += n);
+                let ((), work) =
+                    super::super::flow::work::measure(|| run(&mut b, &topo, &cx, framed));
                 assert_eq!(b.storage, expected);
                 assert!(work <= 12 * width + 16, "{width} closures: {work}");
                 if !framed {

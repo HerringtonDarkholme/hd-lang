@@ -1017,7 +1017,6 @@ pub const RUNTIME_MODULES: &[&str] = &[
     "hd:TestRunner",
     "hd:TestExecution",
     "hd:TestEngine",
-    "hd:hook",
 ];
 
 /// The runtime's own imports (§17.2).

@@ -72,8 +72,8 @@ pub(crate) fn root_facts(b: &Body, topo: &Topology, i: usize) -> InitFacts {
         {
             facts.reads.insert(def);
         }
-        if matches!(tag, Tag::Call | Tag::Await)
-            && let Some(callee) = Callee::from_words(b.record(b.data[x][0]))
+        if tag.is_call()
+            && let Some(callee) = b.callee(x)
         {
             match callee {
                 Callee::Item { def, .. } => {

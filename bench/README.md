@@ -26,22 +26,6 @@ bash scripts/hd-tools.sh generate-bench
 Generated sources live under `generated/out/` and are intentionally ignored.
 The generator accepts another output directory as its first argument.
 
-The reusable profiler avoids benchmark item names that collide with the
-prelude. It runs cold, warm, body-edit and comment-edit cases, optionally
-on the pool:
-
-```sh
-cargo run --release --manifest-path bench/profile-signature/Cargo.toml -- 200
-cargo run --release --manifest-path bench/profile-signature/Cargo.toml -- 200 8
-```
-
-Its `signature` mode fills the edit case that the driver's built-in
-benchmark does not yet measure:
-
-```sh
-cargo run --release --manifest-path bench/profile-signature/Cargo.toml -- 200 signature
-```
-
 Two Node tools drive the Rust `hd` as a child process:
 
 - [`metrics/`](metrics/README.md): the goal-metric scripts

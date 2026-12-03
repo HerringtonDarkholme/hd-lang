@@ -257,9 +257,7 @@ pub fn close_body(pool: &InternPool, env: &dyn ProgramEnv, body: &mut Body) -> b
 #[cfg(test)]
 mod tests {
     use hd_base::{DefId, NodeIdx, Symbol};
-    use hd_tir::ir::{
-        Body, BodyKind, Callee, Providers, Tag, TirBuilder, TirSink as _, local_flags,
-    };
+    use hd_tir::ir::{Body, BodyKind, Callee, Providers, Tag, TirBuilder, local_flags};
     use hd_types::{InternPool, ParamRef, Ty, TyData};
 
     use super::substitute_body;
@@ -431,9 +429,7 @@ mod tests {
                 .count();
             assert_eq!(calls, n);
             for i in (0..body.len()).filter(|&i| body.tags[i] == Tag::Call) {
-                let Some(Callee::Item { targs, .. }) =
-                    Callee::from_words(body.record(body.data[i][0]))
-                else {
+                let Some(Callee::Item { targs, .. }) = body.callee(i) else {
                     panic!("call {i}");
                 };
                 assert_eq!(pool.list_items(targs), [Ty::I32]);

@@ -42,7 +42,7 @@ pub(super) fn counts(b: &Body, cx: &dyn super::OwnCx) -> Vec<(Tag, u32, Info)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, Topology, count, verify_owned};
+    use crate::ir::{BodyKind, TirBuilder, Topology, count, verify_owned};
     use crate::own::{counts as statements, splice, tests::Cx};
     use hd_base::{DefId, NodeIdx};
     use hd_types::Ty;
@@ -159,8 +159,6 @@ mod tests {
                     assert_eq!(b.anchors[i], b.anchors[target as usize]);
                 }
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 

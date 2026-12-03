@@ -8,7 +8,7 @@ use hd_base::{DefId, HashSet, LocalId, NotImplemented, Stage, StageResult};
 use hd_diag::{Code, DiagMark};
 use hd_resolve::FnSig;
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{ChoiceKind, NONE, Ref, TirCheckpoint, TirSink};
+use hd_tir::ir::{ChoiceKind, NONE, Ref, TirCheckpoint};
 use hd_types::AdtId;
 use hd_types::solver::{
     Answer, Candidate, Goal, ImplOrigin, ImplTable, Impls, Instantiations, TraitRef, plan_goals,
@@ -18,7 +18,7 @@ use hd_types::unify::TrialMark;
 use hd_types::{ParamRef, Ty, TyData, VarKind};
 
 use crate::body::{Ck, ExpectPosition, RowFrame};
-use crate::call::{Args, TraitTarget, subst_owner};
+use crate::call::{Args, TraitTarget};
 
 /// One change to body state that is written in place, logged while a
 /// checkpoint is open so that rollback undoes it (rule TC-5): the old
@@ -706,7 +706,7 @@ impl Ck<'_, '_> {
         let vars: Vec<Ty> = (0..n_params)
             .map(|_| self.infer.fresh(pool, VarKind::General))
             .collect();
-        let inst = |x: Ty| subst_owner(pool, impl_def, &vars, x);
+        let inst = |x: Ty| pool.subst_owner(x, impl_def, &vars);
         let impl_args: Vec<Ty> = pool
             .list_items(c.impl_args)
             .iter()
@@ -761,7 +761,7 @@ impl Ck<'_, '_> {
     ) -> StageResult<(Ref, Ty)> {
         let pool = self.pool();
         let (impl_def, vars, residual) = self.candidate_residual(c, self_ty)?;
-        let inst = |x: Ty| subst_owner(pool, impl_def, &vars, x);
+        let inst = |x: Ty| pool.subst_owner(x, impl_def, &vars);
         let targs: Vec<Ty> = pool.list_items(c.args).iter().map(|x| inst(*x)).collect();
         // A closed residual bound may already determine a trait argument
         // used by a method's own bounds, e.g. I: Iterator[T] for ByRef[I].
@@ -896,14 +896,11 @@ impl Ck<'_, '_> {
                     })
                     .collect();
                 (items != old).then(|| {
-                    pool.intern_ty(&TyData::Fn {
-                        params: pool.list(&items),
-                        result,
-                        row,
-                        suspends,
-                        inputs,
-                        deps,
-                    })
+                    pool.fn_ty(pool.list(&items), result, row)
+                        .suspends(suspends)
+                        .inputs(inputs)
+                        .deps(deps)
+                        .intern()
                 })
             }
             _ => Some(self.infer.resolve(pool, want)).filter(|&t| solved(t)),
@@ -999,7 +996,7 @@ impl Ck<'_, '_> {
             if let Some(d) = g.default
                 && self.unsolved(vars[i])
             {
-                let d = subst_owner(pool, def, vars, d);
+                let d = pool.subst_owner(d, def, vars);
                 let _ = self.infer.unify(pool, vars[i], d);
             }
         }
@@ -1127,7 +1124,7 @@ impl Ck<'_, '_> {
                 if j == i || !names_param(pool, *b, def, i) {
                     continue;
                 }
-                let b = subst_owner(pool, def, vars, *b);
+                let b = pool.subst_owner(*b, def, vars);
                 let TyData::TraitValue { def: tr, args, .. } = pool.get(b) else {
                     continue;
                 };
@@ -1227,7 +1224,7 @@ impl Ck<'_, '_> {
                     out.push(
                         pool.list_items(c.args)
                             .iter()
-                            .map(|x| subst_owner(pool, impl_def, &vars, *x))
+                            .map(|x| pool.subst_owner(*x, impl_def, &vars))
                             .collect(),
                     );
                 }

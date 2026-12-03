@@ -1216,7 +1216,7 @@ impl dyn InlineEnv + '_ {
     /// Lower the existing constant bound intrinsics at concrete types before
     /// branch folding. No copy of an intrinsic's placeholder HD body runs.
     fn constant_numeric_intrinsic(&self, key: Key) -> Option<(Body, Hash128)> {
-        use hd_tir::ir::{BodyKind, TirBuilder, TirSink};
+        use hd_tir::ir::{BodyKind, TirBuilder};
         let minimum = match self.intrinsic(key.def)?.as_str() {
             "int_min" => true,
             "int_max" => false,
@@ -2364,7 +2364,6 @@ fn index_word(i: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use hd_base::SliceSort as _;
-    use hd_tir::ir::TirSink as _;
     use std::cell::RefCell;
     use std::collections::BTreeMap;
 
@@ -2656,7 +2655,7 @@ mod tests {
     #[test]
     fn consumer_capture_origin_budget_rejects_before_scanning_rows() {
         use hd_base::{DefId, NodeIdx, SubId, Symbol};
-        use hd_tir::ir::{BodyKind, TirBuilder, TirSink};
+        use hd_tir::ir::{BodyKind, TirBuilder};
         use hd_types::Ty;
         for width in [350, 3_500] {
             let mut builder = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);

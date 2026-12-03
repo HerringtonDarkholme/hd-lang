@@ -13,6 +13,9 @@ enum Gap {
     None,
     Space,
     Soft(&'static str),
+    /// A space, or a line break when the next element does not fit the
+    /// line (`cli.fmt.width.fill`).
+    Fill,
     Hard,
     Blank,
 }
@@ -611,11 +614,16 @@ impl<'s, 'p> Analysis<'s, 'p> {
         let padded =
             matches!(node.kind(), S::DataExpr | S::DataPattern | S::MapExpr) && close > open + 1;
         self.force_gap(open + 1, Gap::Soft(if padded { " " } else { "" }));
+        let gap = if node.kind() == S::ListExpr && self.short_literals(node, open, close) {
+            Gap::Fill
+        } else {
+            Gap::Soft(" ")
+        };
         for comma in node
             .direct_tokens()
             .filter(|&token| tokens.kind(token) == T::Comma)
         {
-            self.set_gap(comma.idx() + 1, Gap::Soft(" "));
+            self.set_gap(comma.idx() + 1, gap);
         }
         self.force_gap(close, Gap::Soft(if padded { " " } else { "" }));
 
@@ -673,6 +681,32 @@ impl<'s, 'p> Analysis<'s, 'p> {
         } else {
             self.added_group_commas[node.index().idx()] = true;
         }
+    }
+
+    /// Whether every element of the list `node` is a literal, or a negated
+    /// number, of at most 10 columns, with no comment between its brackets
+    /// (`cli.fmt.width.fill`, rustfmt's `short_array_element_width_threshold`).
+    /// One pass over the list's tokens.
+    fn short_literals(&self, node: NodeRef<'_>, open: usize, close: usize) -> bool {
+        const SHORT: usize = 10;
+        let tokens = &self.parsed.tokens;
+        let text =
+            |token: usize| &self.source[tokens.start[token] as usize..tokens.end[token] as usize];
+        (open + 1..=close).all(|boundary| self.comment_range(boundary).is_empty())
+            && node.children().all(|child| {
+                let Some((first, last)) = token_bounds(child) else {
+                    return true;
+                };
+                let literal = match (tokens.kind[first], last - first) {
+                    (T::Number | T::String | T::Char | T::KwTrue | T::KwFalse, 0) => true,
+                    (T::Minus, 1) => tokens.kind[last] == T::Number,
+                    _ => false,
+                };
+                let width: usize = (first..=last)
+                    .map(|token| text(token).chars().count())
+                    .sum();
+                literal && width <= SHORT && !text(last).contains('\n')
+            })
     }
 
     /// Whether `block` always prints on lines of its own (`mark_block`).
@@ -1482,6 +1516,7 @@ impl<'s, 'p> Builder<'s, 'p> {
             Gap::Auto | Gap::None => {}
             Gap::Space => self.document.commands.push(C::Atom(" ")),
             Gap::Soft(flat) => self.document.commands.push(C::SoftLine(flat)),
+            Gap::Fill => self.document.commands.push(C::FillLine(" ")),
             Gap::Hard => self.document.commands.push(C::HardLine),
             Gap::Blank => self.document.commands.push(C::BlankLine),
         }

@@ -70,8 +70,7 @@ use std::ops::Range;
 use crate::ir::count::{At, Info, Part};
 
 use crate::ir::{
-    Body, NONE, ReadMode, Ref, Root, Storage, Tag, Topology, is_suspension, local_flags, ref_word,
-    u32_of,
+    Body, NONE, ReadMode, Ref, Root, Storage, Tag, Topology, local_flags, ref_word, u32_of,
 };
 use hd_base::NodeIdx;
 use hd_types::Ty;
@@ -707,7 +706,7 @@ impl Tables {
                 _ => {}
             }
         }
-        if is_suspension(tag) {
+        if tag.is_await() {
             let mut at = self.susp_at[i];
             if at == NONE {
                 at = u32_of(self.susp.len());
@@ -832,7 +831,7 @@ impl Forward for Walk<'_> {
 #[cfg(test)]
 mod empty_store_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, TirBuilder};
     use hd_base::{DefId, SubId, Symbol};
 
     fn branch_stores(width: u32, depth: usize) -> Body {

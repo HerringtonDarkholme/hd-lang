@@ -15,7 +15,7 @@ use hd_intern::PathKind;
 use hd_resolve::{FnSig, ImplKind, ItemData};
 use hd_syntax::{NodeRef, SyntaxKind};
 use hd_tir::Body;
-use hd_tir::ir::{BodyKind, Callee, TirSink, local_flags};
+use hd_tir::ir::{BodyKind, Callee, local_flags};
 use hd_types::AdtId;
 use hd_types::solver::TraitRef;
 use hd_types::{ParamRef, Ty, TyData, TyList, with_assoc_args};

@@ -33,7 +33,7 @@
 //! marks; this pass alone follows holders and checks intervening writes.
 
 use crate::ir::{
-    Body, Callee, IntrinsicOp, NONE, Proj, ReadMode, Root, Tag, Topology, local_flags, ref_word,
+    Body, IntrinsicOp, NONE, Proj, ReadMode, Root, Tag, Topology, local_flags, ref_word,
     unique_word,
 };
 use hd_base::HashSet;
@@ -128,7 +128,7 @@ struct Found {
 impl Pass<'_> {
     /// A resolved call's lowering kind, from its callee.
     fn call_kind(&self, x: u32) -> CallKind {
-        let callee = Callee::from_words(self.b.record(self.b.data[x as usize][0]));
+        let callee = self.b.callee(x as usize);
         match callee {
             Some(c) if self.cx.cx.is_map_probe(&c) => CallKind::MapProbe,
             Some(c) if self.cx.cx.pointer_ref(&c) => CallKind::PointerRef,
@@ -736,7 +736,9 @@ impl Pass<'_> {
                 .label_inst
                 .get(self.b.data[k][0] as usize)
                 .is_some_and(|&t| t >= first && t <= end),
-            Tag::Call => Callee::from_words(self.b.record(self.b.data[k][0]))
+            Tag::Call => self
+                .b
+                .callee(k)
                 .is_some_and(|callee| !self.cx.cx.may_write(&callee)),
             Tag::Intrinsic => matches!(
                 IntrinsicOp::from_u32(self.b.data[k][0]),
@@ -838,7 +840,8 @@ fn span(b: &crate::ir::Body, topo: &Topology, o: u32, end: u32) -> Option<Vec<u3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Place, PlaceRoot, Providers, Ref, TirBuilder, TirSink};
+    use crate::ir::Callee;
+    use crate::ir::{BodyKind, Place, PlaceRoot, Providers, Ref, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::TyList;
 

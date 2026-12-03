@@ -5,7 +5,7 @@ use hd_base::{HashMap, HashSet};
 use std::collections::VecDeque;
 
 use super::{Backward, Flow, Role, charge, operands};
-use crate::ir::{Body, NONE, Ref, Tag, Topology, halts, is_suspension};
+use crate::ir::{Body, NONE, Ref, Tag, Topology, halts};
 
 #[derive(Clone, Copy)]
 enum Action {
@@ -193,7 +193,7 @@ impl Graph {
                         }
                         // A point's cancel exit leaves after its operands,
                         // before its value is made (`own::scopes`).
-                        tag if is_suspension(tag) => {
+                        tag if tag.is_await() => {
                             if halts(b, x) {
                                 graph.next[node + 1].clear();
                             }

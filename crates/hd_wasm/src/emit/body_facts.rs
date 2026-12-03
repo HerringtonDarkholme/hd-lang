@@ -68,7 +68,7 @@ impl BodyFacts {
             // instance's call-target map may contain only its own sub-body.
             if !has_guards && b.tags[i] == hd_tir::ir::Tag::Call {
                 has_guards = matches!(
-                    hd_tir::ir::Callee::from_words(b.record(b.data[i][0])),
+                    b.callee(i),
                     Some(hd_tir::ir::Callee::Item { def, .. }) if is_guard(def)
                 );
             }

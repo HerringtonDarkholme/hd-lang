@@ -12,7 +12,7 @@ use hd_base::{LocalId, StageResult};
 use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{ChoiceKind, TirSink, local_flags};
+use hd_tir::ir::{ChoiceKind, local_flags};
 use hd_types::solver::{Answer, Evidence, TraitRef};
 use hd_types::{Ty, TyData, VarKind};
 

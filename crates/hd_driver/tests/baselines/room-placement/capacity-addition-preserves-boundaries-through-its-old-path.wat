@@ -547,7 +547,7 @@
   (func $addition (result i32) (local $t0 i32)
     ;; 17 |     collection_capacity_sum
     block
-      i32.const 688 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
+      i32.const 732 ;; &vtable[std/rt.bytes/collection_capacity_sum#adapter]
       local.set $t0
     end
     local.get $t0

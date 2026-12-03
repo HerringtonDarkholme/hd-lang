@@ -3,8 +3,10 @@
 # std.crypto.sha256: the SHA-256 hash of bytes, per FIPS 180-4
 # (spec/std/crypto.md).
 use std.crypto.{Digest}
+use std.crypto.block_internal.{BlockHash, BlockState}
 use std.io.{Write, IoError}
 use std.meta.inline
+use std.crypto.words_internal.{word_be as word}
 
 # The 32-byte SHA-256 digest of `bytes` (r-std-crypto.sha256).
 ## The 32-byte SHA-256 digest of `bytes`, as FIPS 180-4 defines it.
@@ -14,141 +16,87 @@ pub fn sha256(bytes: List[u8]) -> Digest:
 
 type State = (u32, u32, u32, u32, u32, u32, u32, u32)
 
-# A SHA-256 computation that takes its input in pieces (r-std-crypto.sha256.decl-struct).
-# The fields are the eight state words, the bytes of the partial block
-# (always fewer than 64 between calls), and the message length in bytes.
-# `outer` is empty for a plain hasher; `hmac` sets it to the key block XOR
-# 0x5c, which `finish` hashes ahead of the inner digest (RFC 2104). A
-# hasher is used as a box, `*mut`.
+# The eight state words; `BlockHash` keeps the partial block and the length.
+struct Sha256State:
+    words: State
+
+impl BlockState for Sha256State:
+    # The first 32 bits of the fractional parts of the square roots of the
+    # first eight primes (FIPS 180-4, section 5.3.3).
+    fn initial() -> Sha256State:
+        Sha256State {
+            words: (
+                0x6a09e667,
+                0xbb67ae85,
+                0x3c6ef372,
+                0xa54ff53a,
+                0x510e527f,
+                0x9b05688c,
+                0x1f83d9ab,
+                0x5be0cd19,
+            ),
+        }
+
+    fn block_size() -> usize:
+        64
+
+    fn little_endian() -> bool:
+        false
+
+    fn compress(self, bytes: List[u8], at: usize) -> Sha256State:
+        Sha256State { words: compress(self.words, bytes, at) }
+
+    fn digest(self) -> List[u8]:
+        let mut digest: List[u8] = []
+        let (a, b, c, d, e, f, g, h) = self.words
+        for word in [a, b, c, d, e, f, g, h]:
+            digest.push(u8(word >> 24))
+            digest.push(u8(word >> 16))
+            digest.push(u8(word >> 8))
+            digest.push(u8(word))
+        digest
+
+# A SHA-256 computation that takes its input in pieces (r-std-crypto.sha256.decl-struct),
+# used as a box, `*mut`.
 ## A SHA-256 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
 ## See [std-crypto.sha256.decl-struct](../../../spec/std/crypto.md#r-std-crypto.sha256.decl-struct).
 pub struct Sha256:
-    state: State
-    block: List[u8]
-    length: u64
-    outer: List[u8]
+    core: BlockHash[Sha256State]
 
 impl Sha256:
     # A new object, so `update` calls chain on it (r-std-crypto.sha256.new-ref).
     ## Returns a hasher that has seen no bytes, a new object that `update` changes.
     ## See [std-crypto.sha256.new-ref](../../../spec/std/crypto.md#r-std-crypto.sha256.new-ref).
     pub fn new() -> *mut Sha256:
-        # Boxed because the returned hasher is updated across later calls.
-        box(Sha256 { state: initial_state(), block: [], length: 0, outer: [] })
+        box(Sha256 { core: BlockHash::new() })
 
     ## Returns a hasher whose `finish` gives HMAC-SHA256 of the message under `key`.
     ## See [std-crypto.hmac-ref](../../../spec/std/crypto.md#r-std-crypto.hmac-ref).
     pub fn hmac(key: List[u8]) -> *mut Sha256:
-        # A key longer than the 64-byte block is hashed first; a shorter one
-        # is padded with zeros to the block (RFC 2104, section 2).
-        let mut block_key: List[u8] = []
-        if key.len() > 64:
-            for byte in sha256(key).bytes:
-                block_key.push(byte)
-        else:
-            for byte in key:
-                block_key.push(byte)
-        while block_key.len() < 64:
-            block_key.push(0)
-        let mut inner_pad: List[u8] = []
-        let mut outer_pad: List[u8] = []
-        for byte in block_key:
-            inner_pad.push(byte ^ 0x36)
-            outer_pad.push(byte ^ 0x5c)
-        hasher := Sha256::new().update(inner_pad)
-        hasher.outer = outer_pad
-        hasher
+        box(Sha256 { core: BlockHash::hmac(key) })
 
     ## Adds `bytes` to the message and returns the hasher, so calls chain.
     ## See [std-crypto.sha256.update-ref](../../../spec/std/crypto.md#r-std-crypto.sha256.update-ref).
     pub fn update(*mut self, bytes: List[u8]) -> *mut Sha256:
-        self.absorb(bytes)
+        self.core.absorb(bytes)
         self
-
-    # Whole blocks compress straight from `bytes`; only a partial block is
-    # copied, so a call costs its blocks and at most 63 copied bytes. The
-    # state and the block change in locals and are stored once.
-    fn absorb(&mut self, bytes: List[u8]) -> void:
-        let state = self.state
-        let mut block = self.block
-        n := bytes.len()
-        let at: usize = 0
-        if block.len() > 0:
-            while at < n && block.len() < 64:
-                block.push(bytes[at])
-                at += 1
-            if block.len() == 64:
-                state = compress(state, block, 0)
-                block.clear()
-        while n - at >= 64:
-            state = compress(state, bytes, at)
-            at += 64
-        while at < n:
-            block.push(bytes[at])
-            at += 1
-        self.length = self.length.wrapping_add(u64(n))
-        self.block = block
-        self.state = state
 
     ## Returns the digest of every byte added so far, or the HMAC-SHA256 under the key of `hmac`. The hasher is unchanged, so it can take more bytes.
     ## See [std-crypto.sha256.finish](../../../spec/std/crypto.md#r-std-crypto.sha256.finish).
     pub fn finish(self) -> Digest:
-        inner := self.finish_plain()
-        if self.outer.len() == 0:
-            return inner
-        Sha256::new().update(self.outer).update(inner.bytes).finish()
-
-    # The digest of the bytes hashed so far, ignoring any HMAC key.
-    fn finish_plain(&self) -> Digest:
-        # The partial block, a 1 bit, zeros up to 56 bytes past a multiple of
-        # 64, then the message length in bits as a big-endian u64 (FIPS
-        # 180-4, section 5.1.1). At most two blocks.
-        let mut last = self.block
-        last.push(128)
-        while last.len() % 64 != 56:
-            last.push(0)
-        bits := self.length << 3
-        for index in 0..8:
-            last.push(u8(bits >> u32(56 - 8 * index)))
-        let state = self.state
-        let at: usize = 0
-        while at < last.len():
-            state = compress(state, last, at)
-            at = at + 64
-        let mut digest: List[u8] = []
-        let (a, b, c, d, e, f, g, h) = state
-        for word in [a, b, c, d, e, f, g, h]:
-            digest.push(u8(word >> 24))
-            digest.push(u8(word >> 16))
-            digest.push(u8(word >> 8))
-            digest.push(u8(word))
-        Digest { bytes: digest }
+        self.core.finish()
 
 # Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
 # `io.copy!(file, hasher)` hashes a file one chunk at a time. `write!`
 # never waits and never fails; it is `update`.
 impl Write for Sha256:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.absorb(bytes)
+        self.core.absorb(bytes)
         .Ok(())
-
-# The initial hash value: the first 32 bits of the fractional parts of the
-# square roots of the first eight primes (FIPS 180-4, section 5.3.3).
-fn initial_state() -> State:
-    (0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19)
 
 @inline(.Always)
 fn rotate_right(word: u32, count: u32) -> u32:
     (word >> count) | (word << (32 - count))
-
-@inline(.Always)
-fn word(bytes: List[u8], at: usize) -> u32:
-    (
-        (u32(bytes[at]) << 24)
-        | (u32(bytes[at + 1]) << 16)
-        | (u32(bytes[at + 2]) << 8)
-        | u32(bytes[at + 3])
-    )
 
 # Schedule word t from words t - 2, t - 7, t - 15 and t - 16 (FIPS 180-4,
 # section 6.2.2, step 1).

@@ -34,12 +34,7 @@ pub(super) struct Places {
 }
 
 impl Places {
-    #[cfg(test)]
     pub(super) fn new(b: &Body) -> Self {
-        Self::new_with(b, |_| {})
-    }
-
-    pub(super) fn new_with(b: &Body, mut measure: impl FnMut(usize)) -> Self {
         let mut out = Self {
             storage: vec![(true, false); b.len()],
             references: vec![false; b.len()],
@@ -54,7 +49,7 @@ impl Places {
         // a local reference variable requires observing its mutable
         // address, which the census below invalidates.
         for i in 0..b.len() {
-            measure(1);
+            super::flow::charge(1);
             #[cfg(test)]
             work(1);
             if let Some((l, whole)) = b.stored_local(i) {
@@ -72,7 +67,7 @@ impl Places {
         // A parameter binding whose address is observed, or which is assigned,
         // may later name another object. It cannot seed a parameter-only proof.
         for (index, local) in super::params(b).into_iter().enumerate() {
-            measure(1);
+            super::flow::charge(1);
             #[cfg(test)]
             work(1);
             let l = local as usize;
@@ -84,13 +79,13 @@ impl Places {
             }
         }
         for (l, &flags) in b.local_flags.iter().enumerate() {
-            measure(1);
+            super::flow::charge(1);
             #[cfg(test)]
             work(1);
             out.ambiguous[l] |= flags & (local_flags::PARAM | local_flags::CAPTURED_ASSIGNED) != 0;
         }
         for i in 0..b.len() {
-            measure(1);
+            super::flow::charge(1);
             #[cfg(test)]
             work(1);
             let [a, w] = b.data[i];
@@ -111,7 +106,7 @@ impl Places {
                     }
                 }
                 Tag::Ref if w & ref_word::LOCAL != 0 => {
-                    let (_, element) = out.get_with(b, a, &mut measure);
+                    let (_, element) = out.get(b, a);
                     if element {
                         Origin::External
                     } else {
@@ -132,7 +127,7 @@ impl Places {
                         ReadMode::from_u32(w),
                         Some(ReadMode::Use | ReadMode::Borrow)
                     ) {
-                        out.storage[i] = out.get_with(b, a, &mut measure);
+                        out.storage[i] = out.get(b, a);
                     }
                     if let Some(l) = b.local_read(i)
                         && let (1, store) = out.stores[l.idx()]
@@ -146,7 +141,7 @@ impl Places {
                     }
                 }
                 Tag::Ref if w & ref_word::LOCAL != 0 => {
-                    let (own, elem) = out.get_with(b, a, &mut measure);
+                    let (own, elem) = out.get(b, a);
                     own && !elem
                 }
                 Tag::Coerce if b.same_value_coercion(i) => {
@@ -246,10 +241,6 @@ impl Places {
 
     /// Whether the place is private storage, and whether it reaches a buffer.
     pub(super) fn get(&self, b: &Body, word: u32) -> (bool, bool) {
-        self.get_with(b, word, &mut |_| {})
-    }
-
-    fn get_with(&self, b: &Body, word: u32, measure: &mut impl FnMut(usize)) -> (bool, bool) {
         let p = b.view(word);
         let (mut own, mut elem, reference) = match p.root {
             Root::Local(l) => {
@@ -271,7 +262,7 @@ impl Places {
             _ => return (false, true),
         };
         for (at, step) in p.steps(b).enumerate() {
-            measure(1);
+            super::flow::charge(1);
             #[cfg(test)]
             work(1);
             match step {
@@ -290,7 +281,7 @@ impl Places {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Coercion, Place, PlaceRoot, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Coercion, Place, PlaceRoot, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -367,14 +358,12 @@ mod tests {
             }
             let root = b.close_block(block, None, Ty::VOID, n);
             let body = b.finish(root, &[]).map_err(|e| format!("{e:?}"))?;
-            let mut work = 0;
-            let places = Places::new_with(&body, |n| work += n);
-            for target in targets {
-                assert_eq!(
-                    places.get_with(&body, target, &mut |n| work += n),
-                    (true, false)
-                );
-            }
+            let ((), work) = super::super::flow::work::measure(|| {
+                let places = Places::new(&body);
+                for target in targets {
+                    assert_eq!(places.get(&body, target), (true, false));
+                }
+            });
             assert!(
                 work <= 3 * body.len() + body.local_ty.len(),
                 "{width}x{depth}: {work}"

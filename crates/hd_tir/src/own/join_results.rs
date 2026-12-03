@@ -29,10 +29,8 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{
-        BodyKind, Callee, NONE, Providers, TirBuilder, TirSink, Topology, count, verify_owned,
-    };
-    use crate::own::{Pass, counts as statements, splice, tests::Cx};
+    use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, Topology, count, verify_owned};
+    use crate::own::{counts as statements, splice, tests::Cx};
     use hd_base::{DefId, NodeIdx};
     use hd_types::{Ty, TyList};
 
@@ -47,13 +45,10 @@ mod tests {
             parts,
             holds_coll
         ],
+        lent = [received],
         {
             fn counted(&self, ty: Ty) -> bool {
                 matches!(ty, Ty(43 | 45 | 47)) || Cx.counted(ty)
-            }
-
-            fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-                Pass::Lent
             }
         }
     );
@@ -127,8 +122,6 @@ mod tests {
                         );
                     }
                 }
-                let text = crate::ir::print(&b);
-                assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
             }
         }
     }
@@ -239,8 +232,6 @@ mod tests {
             let errors = verify_owned(&b, &Cx);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]

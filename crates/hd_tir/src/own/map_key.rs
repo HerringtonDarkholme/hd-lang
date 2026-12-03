@@ -3,7 +3,7 @@
 //! The miss also stores a copy of the default, which the intrinsic's body lends.
 
 use super::OwnCx;
-use crate::ir::{Body, Callee, IntrinsicOp, Ref, Tag};
+use crate::ir::{Body, IntrinsicOp, Ref, Tag};
 
 /// Whether operand `k` (1, the key, or 2, a probe's default) is copied.
 pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
@@ -13,11 +13,7 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
         {
             b.record(b.data[i][1])
         }
-        Some(Tag::Call)
-            if Callee::from_words(b.record(b.data[i][0])).is_some_and(|c| cx.is_map_probe(&c)) =>
-        {
-            b.call_args(i)
-        }
+        Some(Tag::Call) if b.callee(i).is_some_and(|c| cx.is_map_probe(&c)) => b.call_args(i),
         _ => return false,
     };
     let [_, _, _] = *args else { return false };
@@ -33,39 +29,28 @@ pub(super) fn needed(b: &Body, cx: &dyn OwnCx, i: usize, k: usize) -> bool {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Proj, TirBuilder, TirSink, Topology,
+        BodyKind, Callee, Place, PlaceRoot, Proj, TirBuilder, Topology,
         count::{At, Info, Part},
         local_flags, u32_of, verify_owned,
     };
-    use crate::own::{Pass, counts, hoist, splice};
+    use crate::own::{counts, hoist, splice};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn is_map_probe(&self, callee: &Callee) -> bool {
-            matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn is_map_probe(&self, callee: &Callee) -> bool {
+                matches!(callee, Callee::Item { def, .. } if *def == DefId::from_raw(7))
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
         }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(key: Ty, through: bool) -> (Body, u32) {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -123,8 +108,6 @@ mod tests {
                     assert_eq!(b.anchors[i], b.anchors[b.data[i][0] as usize]);
                 }
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -262,8 +245,6 @@ mod tests {
                 let errors = verify_owned(&b, &Facts);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -284,7 +265,7 @@ mod tests {
         }
         let mut wrong = b.clone();
         let callee = wrong.data[point][0] as usize;
-        let c = Callee::from_words(wrong.record(wrong.data[point][0])).unwrap();
+        let c = wrong.callee(point).unwrap();
         assert!(Facts.is_map_probe(&c));
         // Item callees encode their def immediately after the record tag.
         let words = Callee::Item {

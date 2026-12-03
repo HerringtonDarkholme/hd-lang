@@ -65,34 +65,6 @@ use hd_run::{HostSetup, Outcome};
 
 use crate::report::Reporter;
 
-const USAGE: &str = "usage:
-  hd --version
-  hd [--release] [--format json] [--cap NAME=VALUE]... FILE.hd [-- ARGS]
-  hd [--cap NAME=VALUE]... FILE.wasm [-- ARGS]
-  hd [--cap NAME=VALUE]... FILE.cwasm [-- ARGS]
-  hd run [--release] [--format json] [--cap NAME=VALUE]... [NAME]
-  hd --repl [--engine NAME] FILE
-  hd build [--release] [--format json|wasm] [FILE.hd]
-  hd check [FILE.hd] [--tests | --all] [--fix] [--format json]
-  hd lint [FILE.hd] [--allow CODE | --warn CODE | --deny CODE] [--fix] [--format json]
-  hd doc [--private] [--out DIR] [--open] [--format json]
-  hd new [--app | --lib] [--pages] [--vcs none] [PATH]
-  hd clean [--cache]
-  hd cache gc
-  hd add [--dev] [--name NAME] TARGET[@QUERY]...
-  hd update [NAME[@QUERY]]
-  hd remove NAME
-  hd fetch
-  hd install [--root DIR] [--engine NAME] [--format wasm] [--deny CAP]... SOURCE
-  hd install [--root DIR] --list
-  hd uninstall [--root DIR] NAME
-  hd fmt [--check] [FILE.hd]
-  hd test [FILE.hd] [--filter PATTERN] [--jobs N] [--update] [--format json]
-
-  FILE.hd, FILE.wasm, hd run and hd test accept --time-limit DURATION
-  FILE.hd, FILE.wasm and hd run accept --cleanup-limit DURATION
-  DURATION: whole ms/s/min/h";
-
 /// `cli.exit.hd-failure`: `hd` itself failed, or rejected its command line.
 pub(crate) const HD_FAILURE: u8 = 101;
 
@@ -102,7 +74,7 @@ pub(crate) fn fail(message: &str) -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("{USAGE}");
+    eprint!("{}", help::list());
     ExitCode::from(HD_FAILURE)
 }
 
@@ -246,18 +218,15 @@ fn repl_command() -> ExitCode {
 /// inputs are the lines of FILE, run on the selected engine.
 fn repl_script_command(args: &[OsString]) -> ExitCode {
     let mut script: Option<PathBuf> = None;
-    let mut engine = None;
+    let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if let Some(flag) = engine::engine_flag(args, i) {
-            match flag {
-                Ok((kind, used)) => {
-                    engine = Some(kind);
-                    i += used;
-                }
-                Err(error) => return fail(&error),
-            }
-        } else if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
+        match flags.take(args, &mut i, &[Flag::Engine]) {
+            Ok(true) => continue,
+            Ok(false) => {}
+            Err(error) => return fail(&error),
+        }
+        if script.is_none() && !args[i].to_string_lossy().starts_with('-') {
             script = Some(PathBuf::from(&args[i]));
             i += 1;
         } else {
@@ -266,7 +235,7 @@ fn repl_script_command(args: &[OsString]) -> ExitCode {
     }
     // The REPL's own engine is wasmtime, so it is the default when neither
     // `--engine` nor HD_ENGINE names one (`cli.repl.script.engine`).
-    let engine = match engine {
+    let engine = match flags.engine {
         Some(kind) => kind,
         None if std::env::var_os("HD_ENGINE").is_none_or(|v| v.is_empty()) => {
             engine::EngineKind::Wasmtime
@@ -436,6 +405,96 @@ fn warn_cache_write(root: &Path, error: &std::io::Error) {
 
 /// The `--jobs N` the command line gave (`cli.jobs`); 0 when none did.
 static JOBS_FLAG: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A flag that several commands share, read by [`Flags::take`].
+#[derive(Clone, Copy)]
+pub(crate) enum Flag {
+    Format,
+    Package,
+    Engine,
+    Jobs,
+    Cap,
+    TimeLimit,
+    CleanupLimit,
+    Sampling,
+}
+
+/// What the shared flags of a command line set. Each is read by one
+/// parser, so every command gives the same errors.
+#[derive(Default)]
+pub(crate) struct Flags {
+    /// `--format json` (`cli.json.commands`).
+    pub(crate) json: bool,
+    /// `-p NAME` (`cli.workspace.select.anywhere`).
+    pub(crate) packages: Vec<String>,
+    /// `--engine NAME` (`cli.engine.select`).
+    pub(crate) engine: Option<engine::EngineKind>,
+    /// `--jobs N` (`cli.jobs`), already made the thread count.
+    pub(crate) jobs: Option<usize>,
+    /// `--cap NAME=VALUE` (`cli.cap.flag.commands`).
+    pub(crate) caps: Vec<caps::CapFlag>,
+    /// `--time-limit` and `--cleanup-limit`.
+    pub(crate) limits: engine::ProgramLimits,
+    pub(crate) sampling: Option<PathBuf>,
+}
+
+impl Flags {
+    /// Reads the flag of `allowed` that `args[*i]` starts, if any, and
+    /// moves `i` past its words: whether there was one.
+    pub(crate) fn take(
+        &mut self,
+        args: &[OsString],
+        i: &mut usize,
+        allowed: &[Flag],
+    ) -> Result<bool, String> {
+        // Runs `$set` on the value of a flag `$parsed` found, then moves
+        // `i` past the flag's words.
+        macro_rules! read {
+            ($parsed:expr, |$v:pat_param| $set:expr) => {
+                if let Some(parsed) = $parsed {
+                    let ($v, used) = parsed?;
+                    $set;
+                    *i += used;
+                    return Ok(true);
+                }
+            };
+        }
+        let at = *i;
+        for flag in allowed {
+            match flag {
+                Flag::Format => read!(report::format_flag(args, at), |json| self.json = json),
+                Flag::Package => read!(disk::package_flag(args, at), |p| self.packages.push(p)),
+                Flag::Engine => read!(engine::engine_flag(args, at), |e| self.engine = Some(e)),
+                Flag::Jobs => read!(jobs_flag(args, at), |n| {
+                    set_jobs(n);
+                    self.jobs = Some(n);
+                }),
+                Flag::Cap => read!(caps::cap_flag(args, at), |cap| self.caps.push(cap)),
+                Flag::TimeLimit => read!(engine::time_limit_flag(args, at), |ms| {
+                    self.limits.wall_ms = Some(ms);
+                }),
+                Flag::CleanupLimit => read!(engine::cleanup_limit_flag(args, at), |ms| {
+                    self.limits.cleanup_ms = Some(ms);
+                }),
+                Flag::Sampling => read!(
+                    engine::sampling_flag(&args[at]).map(|r| r.map(|path| (path, 1))),
+                    |path| self.sampling = Some(path)
+                ),
+            }
+        }
+        Ok(false)
+    }
+
+    /// The engine `--engine` names, else `HD_ENGINE`'s, else this build's
+    /// default: the flag wins, and the variable is read only without it
+    /// (`cli.engine.select`).
+    pub(crate) fn engine_choice(&self) -> Result<engine::Choice, String> {
+        match self.engine {
+            Some(kind) => Ok(engine::Choice::named(kind)),
+            None => engine::Choice::from_env(),
+        }
+    }
+}
 
 /// `--jobs N` or `--jobs=N` at `args[i]` (`cli.jobs`): N, at least 1, and the
 /// words used. Every command that compiles or tests reads it here, so they
@@ -1150,53 +1209,23 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
         limits: engine::ProgramLimits::default(),
         sampling: None,
     };
-    let mut engine_flag = false;
+    let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
         if args[i] == "--" {
             w.program_args = args[i + 1..].to_vec();
             break;
         }
-        if let Some(format) = report::format_flag(args, i) {
-            let (json, used) = format?;
-            w.json = json;
-            i += used;
-            continue;
-        }
-        if let Some(cap) = caps::cap_flag(args, i) {
-            let (flag, used) = cap?;
-            w.caps.push(flag);
-            i += used;
-            continue;
-        }
-        if let Some(e) = engine::engine_flag(args, i) {
-            let (kind, used) = e?;
-            w.engine = engine::Choice::named(kind);
-            engine_flag = true;
-            i += used;
-            continue;
-        }
-        if let Some(limit) = engine::time_limit_flag(args, i) {
-            let (ms, used) = limit?;
-            w.limits.wall_ms = Some(ms);
-            i += used;
-            continue;
-        }
-        if let Some(limit) = engine::cleanup_limit_flag(args, i) {
-            let (ms, used) = limit?;
-            w.limits.cleanup_ms = Some(ms);
-            i += used;
-            continue;
-        }
-        if let Some(path) = engine::sampling_flag(&args[i]) {
-            w.sampling = Some(path?);
-            i += 1;
-            continue;
-        }
-        if let Some(jobs) = jobs_flag(args, i) {
-            let (n, used) = jobs?;
-            set_jobs(n);
-            i += used;
+        let shared = [
+            Flag::Format,
+            Flag::Cap,
+            Flag::Engine,
+            Flag::TimeLimit,
+            Flag::CleanupLimit,
+            Flag::Sampling,
+            Flag::Jobs,
+        ];
+        if flags.take(args, &mut i, &shared)? {
             continue;
         }
 
@@ -1214,11 +1243,8 @@ fn file_words(args: &[OsString]) -> Result<FileWords, String> {
         }
         i += 1;
     }
-    // The flag wins over `HD_ENGINE`: read the variable only when no
-    // flag is given (`cli.engine.select`).
-    if !engine_flag {
-        w.engine = engine::Choice::from_env()?;
-    }
+    w.engine = flags.engine_choice()?;
+    (w.json, w.caps, w.limits, w.sampling) = (flags.json, flags.caps, flags.limits, flags.sampling);
     Ok(w)
 }
 
@@ -1463,7 +1489,22 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
         limits: engine::ProgramLimits::default(),
         sampling: None,
     };
-    let mut engine_flag = false;
+    let mut flags = Flags::default();
+    // `hd run` alone runs the program, so it alone takes the run flags.
+    let shared: &[Flag] = if command == "run" {
+        &[
+            Flag::Format,
+            Flag::Package,
+            Flag::Engine,
+            Flag::Sampling,
+            Flag::Jobs,
+            Flag::Cap,
+            Flag::TimeLimit,
+            Flag::CleanupLimit,
+        ]
+    } else {
+        &[Flag::Format, Flag::Package, Flag::Engine, Flag::Jobs]
+    };
     let mut i = 0;
     while i < args.len() {
         if command == "run" && args[i] == "--" {
@@ -1477,61 +1518,7 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
             i += used;
             continue;
         }
-        if let Some(format) = report::format_flag(args, i) {
-            let (json, used) = format?;
-            w.json = json;
-            i += used;
-            continue;
-        }
-        if let Some(p) = disk::package_flag(args, i) {
-            let (name, used) = p?;
-            w.packages.push(name);
-            i += used;
-            continue;
-        }
-        if let Some(e) = engine::engine_flag(args, i) {
-            let (kind, used) = e?;
-            w.engine = engine::Choice::named(kind);
-            engine_flag = true;
-            i += used;
-            continue;
-        }
-        if command == "run"
-            && let Some(path) = engine::sampling_flag(&args[i])
-        {
-            w.sampling = Some(path?);
-            i += 1;
-            continue;
-        }
-        if let Some(jobs) = jobs_flag(args, i) {
-            let (n, used) = jobs?;
-            set_jobs(n);
-            i += used;
-            continue;
-        }
-
-        if command == "run"
-            && let Some(cap) = caps::cap_flag(args, i)
-        {
-            let (flag, used) = cap?;
-            w.caps.push(flag);
-            i += used;
-            continue;
-        }
-        if command == "run"
-            && let Some(limit) = engine::time_limit_flag(args, i)
-        {
-            let (ms, used) = limit?;
-            w.limits.wall_ms = Some(ms);
-            i += used;
-            continue;
-        }
-        if command == "run"
-            && let Some(limit) = engine::cleanup_limit_flag(args, i)
-        {
-            let (ms, used) = limit?;
-            w.limits.cleanup_ms = Some(ms);
-            i += used;
+        if flags.take(args, &mut i, shared)? {
             continue;
         }
         let text = args[i].to_string_lossy();
@@ -1544,11 +1531,9 @@ fn words(command: &str, args: &[OsString]) -> Result<Words, String> {
         }
         i += 1;
     }
-    // The flag wins over `HD_ENGINE`: read the variable only when no
-    // flag is given (`cli.engine.select`).
-    if !engine_flag {
-        w.engine = engine::Choice::from_env()?;
-    }
+    w.engine = flags.engine_choice()?;
+    (w.json, w.caps, w.packages) = (flags.json, flags.caps, flags.packages);
+    (w.limits, w.sampling) = (flags.limits, flags.sampling);
     Ok(w)
 }
 
@@ -1710,24 +1695,9 @@ fn workspace_member(
     name: Option<&str>,
     packages: &[String],
 ) -> Option<Result<PathBuf, String>> {
-    let members: Vec<(PathBuf, String)> = if packages.is_empty() {
-        let (ws, members) = disk::workspace_root(cwd)?;
-        members
-            .into_iter()
-            .map(|dir| {
-                let rel = dir
-                    .strip_prefix(&ws)
-                    .unwrap_or(&dir)
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                (dir, rel)
-            })
-            .collect()
-    } else {
-        match disk::select_members(cwd, packages) {
-            Ok(m) => m,
-            Err(e) => return Some(Err(e)),
-        }
+    let members = match disk::scope(cwd, packages) {
+        Ok(members) => members?,
+        Err(e) => return Some(Err(e)),
     };
     if let [(one, _)] = members.as_slice()
         && !packages.is_empty()

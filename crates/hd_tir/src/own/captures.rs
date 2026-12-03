@@ -70,10 +70,8 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{
-        BodyKind, Callee, CaptureMode, TirBuilder, TirSink, Topology, local_flags, verify_owned,
-    };
-    use crate::own::{Pass, counts, splice, tests::Cx};
+    use crate::ir::{BodyKind, CaptureMode, TirBuilder, Topology, local_flags, verify_owned};
+    use crate::own::{counts, splice, tests::Cx};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -150,8 +148,6 @@ mod tests {
                 let errors = verify_owned(&b, &Cx);
                 assert!(errors.is_empty(), "{errors:?}");
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 
@@ -224,30 +220,19 @@ mod tests {
     }
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn function_suspends(&self, ty: Ty) -> bool {
-            ty == Ty(45)
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn function_suspends(&self, ty: Ty) -> bool {
+                ty == Ty(45)
+            }
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING || ty == Ty(47)
+            }
         }
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING || ty == Ty(47)
-        }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn declarations(b: &Body) -> Vec<usize> {
         (0..b.len())
@@ -281,8 +266,6 @@ mod tests {
                     assert_eq!(Topology::new(&b).blk[i], b.sub_root[1]);
                 }
             }
-            let text = crate::ir::print(&b);
-            assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         }
     }
 

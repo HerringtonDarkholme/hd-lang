@@ -923,6 +923,20 @@ pub struct Func {
     pub inlined: Vec<(String, u32, u32)>,
 }
 
+/// `Func` methods that apply an `i32` binary operator to the stack's top
+/// and a constant.
+macro_rules! const_operand {
+    ($($name:ident => $op:ident),* $(,)?) => {
+        $(
+            #[doc = concat!("`", stringify!($op), "` of the stack's top and `k`.")]
+            pub fn $name(&mut self, k: i32) {
+                self.i32(k);
+                self.op(Instruction::$op);
+            }
+        )*
+    };
+}
+
 impl Func {
     #[must_use]
     fn new(symbols: Symbols, name: impl Into<String>, params: Vec<Val>, results: Vec<Val>) -> Self {
@@ -1311,6 +1325,60 @@ impl Func {
     /// An address or a length: the bits of `v` as an `i32` immediate.
     pub fn u32(&mut self, v: u32) {
         self.op(Instruction::I32Const(v.cast_signed()));
+    }
+
+    /// `local += by`.
+    pub fn bump(&mut self, local: u32, by: i32) {
+        self.get(local);
+        self.add(by);
+        self.set(local);
+    }
+
+    /// Emits `while i < n { body; i += 1 }` over the `i32` locals `i` and
+    /// `n`, compared unsigned. `body` must leave the stack as it found it
+    /// and must not branch to the loop's own labels.
+    pub fn while_lt(&mut self, i: u32, n: u32, body: impl FnOnce(&mut Self)) {
+        self.loop_until(
+            |f| {
+                f.get(i);
+                f.get(n);
+                f.op(Instruction::I32GeU);
+            },
+            |f| {
+                body(f);
+                f.bump(i, 1);
+            },
+        );
+    }
+
+    /// Emits `while x != 0 { body }` over the `i32` local `x`, under the
+    /// same conditions on `body` as [`Func::while_lt`].
+    pub fn while_nonzero(&mut self, x: u32, body: impl FnOnce(&mut Self)) {
+        self.loop_until(
+            |f| {
+                f.get(x);
+                f.op(Instruction::I32Eqz);
+            },
+            body,
+        );
+    }
+
+    /// The loop frame: a block around a loop that leaves when `exit`'s
+    /// condition holds, else runs `body` and repeats.
+    fn loop_until(&mut self, exit: impl FnOnce(&mut Self), body: impl FnOnce(&mut Self)) {
+        self.op(Instruction::Block(wasm_encoder::BlockType::Empty));
+        self.op(Instruction::Loop(wasm_encoder::BlockType::Empty));
+        exit(self);
+        self.op(Instruction::BrIf(1));
+        body(self);
+        self.op(Instruction::Br(0));
+        self.op(Instruction::End);
+        self.op(Instruction::End);
+    }
+
+    const_operand! {
+        add => I32Add, sub => I32Sub, and => I32And, or => I32Or, xor => I32Xor,
+        mul => I32Mul, shl => I32Shl, shr_u => I32ShrU,
     }
 
     pub fn get(&mut self, l: u32) {

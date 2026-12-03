@@ -1,40 +1,30 @@
 use super::verify_owned;
 use crate::ir::{
-    Body, BodyKind, Callee, ChoiceKind, Phase, Providers, Tag, TirBuilder, TirSink as _,
-    local_flags, sub_flags,
+    Body, BodyKind, Callee, ChoiceKind, Phase, Providers, Tag, TirBuilder, local_flags, sub_flags,
 };
 use hd_base::{DefId, NodeIdx, Symbol};
 use hd_types::{InternPool, ParamRef, Ty, TyData};
 
-use crate::own::Pass;
-
 /// The passes' facts with a pool, so the instance check runs.
 struct Pooled<'a>(&'a InternPool);
 
-crate::own::test_cx::own_cx!(Pooled<'_>, [temporary_owner_name, may_write, parts], {
-    fn counted(&self, _: Ty) -> bool {
-        false
-    }
-    fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
-    fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-        Pass::Lent
-    }
+crate::own::test_cx::own_cx!(
+    Pooled<'_>,
+    [temporary_owner_name, may_write, parts],
+    lent = [pass, pass_value, received, holds_coll],
+    {
+        fn counted(&self, _: Ty) -> bool {
+            false
+        }
 
-    fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-        Pass::Lent
+        fn pool(&self) -> Option<&InternPool> {
+            Some(self.0)
+        }
+        fn shown(&self, t: Ty) -> String {
+            format!("t{}", t.0)
+        }
     }
-    fn holds_coll(&self, _: Ty) -> bool {
-        false
-    }
-    fn pool(&self) -> Option<&InternPool> {
-        Some(self.0)
-    }
-    fn shown(&self, t: Ty) -> String {
-        format!("t{}", t.0)
-    }
-});
+);
 
 const F: DefId = DefId::from_raw(1);
 

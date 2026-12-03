@@ -395,9 +395,7 @@ fn changes(b: &Body, topo: &Topology, cx: &dyn OwnCx, last: &[u32]) -> Vec<bool>
                 }
             }
             Tag::Call => {
-                if crate::ir::Callee::from_words(b.record(b.data[i][0]))
-                    .is_none_or(|c| cx.may_write(&c))
-                {
+                if b.callee(i).is_none_or(|c| cx.may_write(&c)) {
                     indirect = u32_of(i);
                 }
             }
@@ -488,7 +486,7 @@ pub fn check_copy_reasons(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, Providers, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, Callee, Providers, TirBuilder, local_flags};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 

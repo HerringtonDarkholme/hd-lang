@@ -5,8 +5,8 @@
 use hd_base::{DefId, NotImplemented, StageResult};
 use hd_resolve::ItemData;
 use hd_tir::Body;
-use hd_tir::ir::{BlockMark, BodyKind, Callee, Providers, Ref, Tag, TirBuilder, TirSink};
-use hd_types::{AdtId, ParamRef, Prim, Ty, TyData};
+use hd_tir::ir::{BlockMark, BodyKind, Callee, Providers, Ref, Tag, TirBuilder};
+use hd_types::{AdtId, Prim, Ty, TyData};
 
 use super::{Cx, Gen, Handles, Mem, SYN, Shape, Target, Var};
 
@@ -28,11 +28,7 @@ pub fn target(cx: &Cx<'_, '_>, ty: Ty) -> Option<Target> {
     let args = pool.list_items(args);
     let item = cx.items.item(def)?;
     let shown = names.text(item.name).to_owned();
-    let sub = |t: Ty| {
-        pool.subst(t, &|p: ParamRef| {
-            (p.owner == def).then(|| args.get(usize::from(p.index)).copied())?
-        })
-    };
+    let sub = |t: Ty| pool.subst_owner(t, def, args);
     let member = |i: usize, f: &hd_resolve::Field| {
         let declared = names.text(f.name).to_owned();
         Mem {

@@ -231,21 +231,8 @@ impl Ck<'_, '_> {
                 );
             }
             // Not a primitive: `let mut` is the binding's own mode.
-            TyData::Never
-            | TyData::Poison
-            | TyData::Adt(..)
-            | TyData::Fn { .. }
-            | TyData::Closure { .. }
-            | TyData::TraitValue { .. }
-            | TyData::Opaque { .. }
-            | TyData::Param(_)
-            | TyData::Const(_)
-            | TyData::Assoc { .. }
-            | TyData::Ref { .. }
-            | TyData::Infer(_)
-            | TyData::Canon(_)
-            | TyData::Row(_)
-            | TyData::Context(_) => {}
+            TyData::Adt(..) | TyData::Ref { .. } | TyData::Infer(_) => {}
+            t => debug_assert!(t.is_inert(), "{t:?}"),
         }
         None
     }

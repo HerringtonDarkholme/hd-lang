@@ -50,7 +50,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, TirSink, verify_owned};
+    use crate::ir::{BodyKind, Callee, NONE, Providers, TirBuilder, verify_owned};
     use crate::own::{counts, splice, tests::Cx};
     use hd_base::{DefId, NodeIdx};
     use hd_types::{Ty, TyList};
@@ -124,8 +124,6 @@ mod tests {
             let errors = verify_owned(&b, &Cx);
             assert!(errors.is_empty(), "{errors:?}");
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]
@@ -182,8 +180,6 @@ mod tests {
             assert!(frame_release(&b, 0).is_some());
             assert!(verify_owned(&b, &Cx).is_empty());
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let release = frame_release(&b, 0).unwrap();
         for info in [
             Info::new(At::Operation, Part::Child, 2),

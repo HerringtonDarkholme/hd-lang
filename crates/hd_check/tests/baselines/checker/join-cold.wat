@@ -25,7 +25,7 @@
     block
       call $ready
       local.set $t0
-      i32.const 368 ;; &vtable[later#1]
+      i32.const 412 ;; &vtable[later#1]
       local.set $t1
       local.get $t1
       local.get $t0

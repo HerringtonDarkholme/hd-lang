@@ -209,8 +209,7 @@ fn n32(n: usize) -> u32 {
 /// it, so twice its slots. A capacity is 0 or at least 4 ([`CAP`]).
 fn groups(f: &mut Func, cap: u32) {
     f.get(cap);
-    f.i32(2);
-    f.op(I::I32ShrU);
+    f.shr_u(2);
 }
 
 /// The index's bytes per unit of capacity: a group of [`GROUP`] bytes per
@@ -253,8 +252,7 @@ fn entry_at(f: &mut Func, t: u32, cap: u32, e: u32, size: u32) {
 fn hash_of(f: &mut Func, t: u32, cap: u32, e: u32) {
     hashes(f, t, cap);
     f.get(e);
-    f.i32(4);
-    f.op(I::I32Mul);
+    f.mul(4);
     f.op(I::I32Add);
     f.op(I::I32Load(mem(HEAP, 0, 2)));
 }
@@ -316,25 +314,14 @@ fn each_live(f: &mut Func, t: u32, cap: u32, e: u32, body: &dyn Fn(&mut Func)) {
     f.set(used);
     f.i32(0);
     f.set(e);
-    f.op(I::Block(BlockType::Empty));
-    f.op(I::Loop(BlockType::Empty));
-    f.get(e);
-    f.get(used);
-    f.op(I::I32GeU);
-    f.op(I::BrIf(1));
-    hash_of(f, t, cap, e);
-    f.i32(0);
-    f.op(I::I32GeS);
-    f.op(I::If(BlockType::Empty));
-    body(f);
-    f.op(I::End);
-    f.get(e);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(e);
-    f.op(I::Br(0));
-    f.op(I::End);
-    f.op(I::End);
+    f.while_lt(e, used, |f| {
+        hash_of(f, t, cap, e);
+        f.i32(0);
+        f.op(I::I32GeS);
+        f.op(I::If(BlockType::Empty));
+        body(f);
+        f.op(I::End);
+    });
 }
 
 /// Loads the leaves `from..to` of the entry at the address on the stack
@@ -502,8 +489,7 @@ pub fn hash(m: &Module, key: &[Val], ops: &KeyOps) -> Func {
             f.call(Sym::Inst(*h));
         }
     }
-    f.i32(0x7FFF_FFFF);
-    f.op(I::I32And);
+    f.and(0x7FFF_FFFF);
     f
 }
 
@@ -541,19 +527,16 @@ fn find_body(f: &mut Func, m: &Module, entry: &Entry, ops: &KeyOps, probe: bool)
     f.op(I::Return);
     f.op(I::End);
     groups(f, cap);
-    f.i32(1);
-    f.op(I::I32Sub);
+    f.sub(1);
     f.set(gmask);
     f.get(1);
-    f.i32(0x7f);
-    f.op(I::I32And);
+    f.and(0x7f);
     f.op(I::I64ExtendI32U);
     f.op(I::I64Const(LSB));
     f.op(I::I64Mul);
     f.set(pattern);
     f.get(1);
-    f.i32(7);
-    f.op(I::I32ShrU);
+    f.shr_u(7);
     f.get(gmask);
     f.op(I::I32And);
     f.set(g);
@@ -624,24 +607,20 @@ fn find_body(f: &mut Func, m: &Module, entry: &Entry, ops: &KeyOps, probe: bool)
     f.op(I::I32Eqz);
     f.op(I::If(BlockType::Empty));
     f.get(g);
-    f.i32(3);
-    f.op(I::I32Shl);
+    f.shl(3);
     f.get(hits);
     f.op(I::I64Ctz);
     f.op(I::I32WrapI64);
-    f.i32(3);
-    f.op(I::I32ShrU);
+    f.shr_u(3);
     f.op(I::I32Add);
-    f.i32(-1);
-    f.op(I::I32Xor);
+    f.xor(-1);
     if probe {
         f.get(1);
     }
     f.op(I::Return);
     f.op(I::End);
     f.get(g);
-    f.i32(1);
-    f.op(I::I32Add);
+    f.add(1);
     f.get(gmask);
     f.op(I::I32And);
     f.set(g);
@@ -697,8 +676,7 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
         f.set(at);
         f.get(at);
         f.get(cap);
-        f.i32(2);
-        f.op(I::I32Shl);
+        f.shl(2);
         f.op(I::I32Add);
         f.set(entries);
         if strings {
@@ -712,8 +690,7 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
             f.get(2);
             f.get(3);
             f.op(I::I32Add);
-            f.i32(1);
-            f.op(I::I32Sub);
+            f.sub(1);
             f.op(I::I32Load8U(mem(HEAP, 0, 0)));
             f.set(last);
             f.op(I::End);
@@ -732,8 +709,7 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
         if strings {
             f.get(at);
             f.get(e);
-            f.i32(2);
-            f.op(I::I32Shl);
+            f.shl(2);
             f.op(I::I32Add);
             f.op(I::I32Load(mem(HEAP, 0, 2)));
             f.i32(-1);
@@ -764,8 +740,7 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
             f.get(stored[0]);
             f.get(3);
             f.op(I::I32Add);
-            f.i32(1);
-            f.op(I::I32Sub);
+            f.sub(1);
             f.op(I::I32Load8U(mem(HEAP, 0, 0)));
             f.get(last);
             f.op(I::I32Eq);
@@ -796,10 +771,7 @@ pub fn lookup(m: &Module, entry: &Entry, ops: &KeyOps, probe: bool) -> Func {
         if strings {
             f.op(I::End);
         }
-        f.get(e);
-        f.i32(1);
-        f.op(I::I32Add);
-        f.set(e);
+        f.bump(e, 1);
         f.op(I::Br(0));
         f.op(I::End);
         f.op(I::End);
@@ -897,10 +869,8 @@ fn group_slot(f: &mut Func, at: u32, bits: u32) {
     f.get(bits);
     f.op(I::I64Ctz);
     f.op(I::I32WrapI64);
-    f.i32(3);
-    f.op(I::I32ShrU);
-    f.i32(4);
-    f.op(I::I32Mul);
+    f.shr_u(3);
+    f.mul(4);
     f.op(I::I32Add);
 }
 
@@ -910,12 +880,10 @@ fn index_insert(f: &mut Func, t: u32, cap: u32, h: u32, e: u32) {
     let (gmask, g, p) = (f.local(Val::I32), f.local(Val::I32), f.local(Val::I32));
     let empty = f.local(Val::I64);
     groups(f, cap);
-    f.i32(1);
-    f.op(I::I32Sub);
+    f.sub(1);
     f.set(gmask);
     f.get(h);
-    f.i32(7);
-    f.op(I::I32ShrU);
+    f.shr_u(7);
     f.get(gmask);
     f.op(I::I32And);
     f.set(g);
@@ -935,8 +903,7 @@ fn index_insert(f: &mut Func, t: u32, cap: u32, h: u32, e: u32) {
     f.op(I::I32Eqz);
     f.op(I::BrIf(1));
     f.get(g);
-    f.i32(1);
-    f.op(I::I32Add);
+    f.add(1);
     f.get(gmask);
     f.op(I::I32And);
     f.set(g);
@@ -944,13 +911,11 @@ fn index_insert(f: &mut Func, t: u32, cap: u32, h: u32, e: u32) {
     f.op(I::End);
     f.op(I::End);
     f.get(g);
-    f.i32(3);
-    f.op(I::I32Shl);
+    f.shl(3);
     f.get(empty);
     f.op(I::I64Ctz);
     f.op(I::I32WrapI64);
-    f.i32(3);
-    f.op(I::I32ShrU);
+    f.shr_u(3);
     f.op(I::I32Add);
     f.set(p);
     set_slot(f, t, p, h, e);
@@ -963,27 +928,22 @@ fn set_slot(f: &mut Func, t: u32, p: u32, h: u32, e: u32) {
     let at = f.local(Val::I32);
     f.get(t);
     f.get(p);
-    f.i32(3);
-    f.op(I::I32ShrU);
+    f.shr_u(3);
     f.u32(GROUP);
     f.op(I::I32Mul);
     f.op(I::I32Add);
     f.set(at);
     f.get(at);
     f.get(p);
-    f.i32(7);
-    f.op(I::I32And);
+    f.and(7);
     f.op(I::I32Add);
     f.get(h);
-    f.i32(0x7f);
-    f.op(I::I32And);
+    f.and(0x7f);
     f.op(I::I32Store8(mem(HEAP, u64::from(INDEX), 0)));
     f.get(at);
     f.get(p);
-    f.i32(7);
-    f.op(I::I32And);
-    f.i32(4);
-    f.op(I::I32Mul);
+    f.and(7);
+    f.mul(4);
     f.op(I::I32Add);
     f.get(e);
     f.op(I::I32Store(mem(HEAP, u64::from(INDEX + 8), 2)));
@@ -1061,8 +1021,7 @@ pub fn put(m: &Module, entry: &Entry, _ops: &KeyOps) -> Func {
     f.set(e);
     hashes(&mut f, t, cap);
     f.get(e);
-    f.i32(4);
-    f.op(I::I32Mul);
+    f.mul(4);
     f.op(I::I32Add);
     f.get(1);
     f.op(I::I32Store(mem(HEAP, 0, 2)));
@@ -1075,8 +1034,7 @@ pub fn put(m: &Module, entry: &Entry, _ops: &KeyOps) -> Func {
     }
     let slot = f.local(Val::I32);
     f.get(e);
-    f.i32(1);
-    f.op(I::I32Add);
+    f.add(1);
     f.set(slot);
     f.get(grew);
     f.op(I::If(BlockType::Empty));
@@ -1084,16 +1042,14 @@ pub fn put(m: &Module, entry: &Entry, _ops: &KeyOps) -> Func {
     f.op(I::Else);
     let p = f.local(Val::I32);
     f.get(2);
-    f.i32(-1);
-    f.op(I::I32Xor);
+    f.xor(-1);
     f.set(p);
     set_slot(&mut f, t, p, 1, e);
     f.op(I::End);
     store_u32(&mut f, t, USED, &|f| f.get(slot));
     store_u32(&mut f, t, LIVE, &|f| {
         load_u32(f, t, LIVE);
-        f.i32(1);
-        f.op(I::I32Add);
+        f.add(1);
     });
     f.get(t);
     f
@@ -1120,15 +1076,13 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
     f.get(cap);
     f.set(ncap);
     load_u32(&mut f, t, LIVE);
-    f.i32(1);
-    f.op(I::I32Shl);
+    f.shl(1);
     f.get(cap);
     f.op(I::I32GeU);
     f.op(I::If(BlockType::Empty));
     f.i32(4);
     f.get(cap);
-    f.i32(1);
-    f.op(I::I32Shl);
+    f.shl(1);
     f.get(cap);
     f.i32(2);
     f.op(I::I32LtU);
@@ -1147,8 +1101,7 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
         f.set(h);
         hashes(f, nt, ncap);
         f.get(j);
-        f.i32(4);
-        f.op(I::I32Mul);
+        f.mul(4);
         f.op(I::I32Add);
         f.get(h);
         f.op(I::I32Store(mem(HEAP, 0, 2)));
@@ -1157,17 +1110,13 @@ pub fn grow(entry: &Entry, m: &Module) -> Func {
         f.u32(entry.size);
         f.push(crate::bulk::copy(HEAP, HEAP));
         index_insert(f, nt, ncap, h, j);
-        f.get(j);
-        f.i32(1);
-        f.op(I::I32Add);
-        f.set(j);
+        f.bump(j, 1);
     });
     store_u32(&mut f, nt, USED, &|f| f.get(j));
     store_u32(&mut f, nt, LIVE, &|f| f.get(j));
     store_u32(&mut f, nt, GROWN, &|f| {
         load_u32(f, t, GROWN);
-        f.i32(1);
-        f.op(I::I32Add);
+        f.add(1);
     });
     store_u32(&mut f, t, USED, &|f| f.i32(0));
     f.get(t);
@@ -1259,10 +1208,7 @@ pub fn slot_next(m: &Module) -> Func {
     f.i32(0);
     f.op(I::I32GeS);
     f.op(I::BrIf(1));
-    f.get(1);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(1);
+    f.bump(1, 1);
     f.op(I::Br(0));
     f.op(I::End);
     f.op(I::End);
@@ -1333,10 +1279,7 @@ pub fn step(m: &Module, entry: &Entry, item: &crate::layout::Flat) -> Func {
     }
     f.op(I::Br(2));
     f.op(I::End);
-    f.get(i);
-    f.i32(1);
-    f.op(I::I32Add);
-    f.set(i);
+    f.bump(i, 1);
     f.op(I::Br(0));
     f.op(I::End);
     f.op(I::End);
@@ -1363,7 +1306,6 @@ pub fn hash_address(f: &mut Func, t: u32, e: u32) {
     f.set(cap);
     hashes(f, t, cap);
     f.get(e);
-    f.i32(4);
-    f.op(I::I32Mul);
+    f.mul(4);
     f.op(I::I32Add);
 }

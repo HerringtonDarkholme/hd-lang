@@ -212,7 +212,7 @@ mod tests {
 #[cfg(test)]
 mod reference_source_tests {
     use super::super::{reference_sources, reference_values};
-    use crate::ir::{Body, BodyKind, Place, Tag, TirBuilder, TirSink, ref_word};
+    use crate::ir::{Body, BodyKind, Place, Tag, TirBuilder, ref_word};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 

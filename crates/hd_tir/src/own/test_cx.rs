@@ -2,7 +2,17 @@
 //! policy differences; production `OwnCx` implementations remain explicit.
 /// Delegate a test context's unchanged policies to its shared base.
 #[macro_export]
+/// `lent = [..]` lists policies that answer as a context whose calls only
+/// lend: `pass`, `pass_value` and `received` give `Pass::Lent`, and
+/// `may_write` and `holds_coll` give false.
 macro_rules! own_cx {
+    ($ty:ty, [$($method:ident),* $(,)?], lent = [$($lent:ident),* $(,)?], {$($overrides:item)*}) => {
+        impl $crate::own::OwnCx for $ty {
+            $($crate::own_cx!(@ $method, $crate::own::tests::Cx);)*
+            $($crate::own_cx!(@lent $lent);)*
+            $($overrides)*
+        }
+    };
     ($ty:ty, [$($method:ident),* $(,)?], {$($overrides:item)*}) => {
         $crate::own_cx!($ty, [$($method),*], $crate::own::tests::Cx, {$($overrides)*});
     };
@@ -10,6 +20,31 @@ macro_rules! own_cx {
         impl $crate::own::OwnCx for $ty {
             $($crate::own_cx!(@ $method, $base);)*
             $($overrides)*
+        }
+    };
+    (@lent pass) => {
+        fn pass(&self, _: &$crate::ir::Callee, _: usize, _: usize) -> $crate::own::Pass {
+            $crate::own::Pass::Lent
+        }
+    };
+    (@lent pass_value) => {
+        fn pass_value(&self, _: hd_types::Ty, _: usize, _: usize) -> $crate::own::Pass {
+            $crate::own::Pass::Lent
+        }
+    };
+    (@lent received) => {
+        fn received(&self, _: hd_base::DefId, _: usize, _: usize) -> $crate::own::Pass {
+            $crate::own::Pass::Lent
+        }
+    };
+    (@lent may_write) => {
+        fn may_write(&self, _: &$crate::ir::Callee) -> bool {
+            false
+        }
+    };
+    (@lent holds_coll) => {
+        fn holds_coll(&self, _: hd_types::Ty) -> bool {
+            false
         }
     };
     (@ temporary_owner_name, $base:expr) => {

@@ -12,8 +12,8 @@ use std::process::ExitCode;
 use hd_driver::{BuildProfile, Goal, Output};
 use hd_project::{Role, SourceSet as _, module_below, role_of};
 
-use crate::report::{self, Diag, Reporter};
-use crate::{build_goal_with, disk, fail, package_of_cwd};
+use crate::report::{Diag, Reporter};
+use crate::{Flag, Flags, build_goal_with, disk, fail, package_of_cwd};
 
 struct Options {
     json: bool,
@@ -33,18 +33,10 @@ fn options(args: &[OsString]) -> Result<Options, String> {
         packages: Vec::new(),
         name: None,
     };
+    let mut flags = Flags::default();
     let mut i = 0;
     while i < args.len() {
-        if let Some(format) = report::format_flag(args, i) {
-            let (json, used) = format?;
-            o.json = json;
-            i += used;
-            continue;
-        }
-        if let Some(p) = disk::package_flag(args, i) {
-            let (name, used) = p?;
-            o.packages.push(name);
-            i += used;
+        if flags.take(args, &mut i, &[Flag::Format, Flag::Package])? {
             continue;
         }
         let text = args[i].to_string_lossy();
@@ -65,6 +57,7 @@ fn options(args: &[OsString]) -> Result<Options, String> {
             _ => o.name = Some(text.into_owned()),
         }
     }
+    (o.json, o.packages) = (flags.json, flags.packages);
     Ok(o)
 }
 

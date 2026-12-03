@@ -13,9 +13,7 @@ use hd_diag::Code;
 use hd_intern::PathKind;
 use hd_resolve::{FnSig, HeadKind, Item, ItemData, Src};
 use hd_syntax::{NodeRef, SyntaxKind, TokenKind};
-use hd_tir::ir::{
-    Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, TirSink, local_flags,
-};
+use hd_tir::ir::{Callee, ChoiceKind, IntrinsicOp, NONE, PrimOp, Providers, Ref, Tag, local_flags};
 use hd_types::solver::{Answer, Evidence, Goal, PlanStep, TraitRef};
 use hd_types::{Inputs, ParamRef, Prim, Ty, TyData, TyList, VarKind, holds, with_assoc_args};
 
@@ -581,14 +579,12 @@ fn fn_bound_want(
         generic: generic.name,
         // Build the dependency map before substitution. The pool's ordinary
         // function substitution expands slots introduced by generic types.
-        ty: inst(pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[*input]),
-            result: *output,
-            row,
-            suspends: false,
-            inputs: Inputs::Tuple,
-            deps: pool.fn_deps_written(&[*input], *output, written),
-        })),
+        ty: inst(
+            pool.fn_ty(pool.list(&[*input]), *output, row)
+                .inputs(Inputs::Tuple)
+                .deps(pool.fn_deps_written(&[*input], *output, written))
+                .intern(),
+        ),
         read_only,
         scoped: false,
     })
@@ -607,14 +603,9 @@ fn fn_bound_want(
 fn blanket_fn_want(ck: &Ck, generic: &hd_resolve::Generic) -> Option<FnWant> {
     let pool = ck.pool();
     let known = &ck.cx.names.known;
-    let probe = pool.intern_ty(&TyData::Fn {
-        params: TyList::EMPTY,
-        result: Ty::VOID,
-        row: hd_types::RowId::EMPTY,
-        suspends: false,
-        inputs: Inputs::Fixed,
-        deps: hd_types::FnDeps::NONE,
-    });
+    let probe = pool
+        .fn_ty(TyList::EMPTY, Ty::VOID, hd_types::RowId::EMPTY)
+        .intern();
     generic.bounds.iter().find_map(|&b| {
         let (tr, _) = pool.trait_value(b)?;
         if tr == known.copy {
@@ -657,14 +648,10 @@ fn blanket_fn_want(ck: &Ck, generic: &hd_resolve::Generic) -> Option<FnWant> {
         let TyData::Row(row) = pool.get(row) else {
             return None;
         };
-        let ty = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[input]),
-            result: output,
-            row,
-            suspends: false,
-            inputs: Inputs::Tuple,
-            deps: hd_types::FnDeps::NONE,
-        });
+        let ty = pool
+            .fn_ty(pool.list(&[input]), output, row)
+            .inputs(Inputs::Tuple)
+            .intern();
         (!pool.has_param(ty)).then_some(FnWant {
             generic: generic.name,
             ty,
@@ -1628,7 +1615,7 @@ impl Ck<'_, '_> {
         let Some(ItemData::Newtype(inner, _)) = self.cx.lookup.item(def).map(|i| &i.data) else {
             return None;
         };
-        Some(subst_owner(pool, def, pool.list_items(args), *inner))
+        Some(pool.subst_owner(*inner, def, pool.list_items(args)))
     }
 
     /// The base type's constructor unwraps a newtype value `r` of type `t`
@@ -2271,14 +2258,10 @@ impl Ck<'_, '_> {
         let TyData::Row(row) = pool.get(*row) else {
             return Ok(None);
         };
-        let ft = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[*input]),
-            result: *output,
-            row,
-            suspends: false,
-            inputs: Inputs::Tuple,
-            deps: hd_types::FnDeps::NONE,
-        });
+        let ft = pool
+            .fn_ty(pool.list(&[*input]), *output, row)
+            .inputs(Inputs::Tuple)
+            .intern();
         Ok(Some((ft, only_mut)))
     }
 
@@ -2666,7 +2649,7 @@ impl Ck<'_, '_> {
                     && p.owner == def
                     && let Some(generic) = item.generics.get(p.index as usize)
                 {
-                    *want = fn_bound_want(self, generic, &|t| subst_owner(pool, def, type_args, t));
+                    *want = fn_bound_want(self, generic, &|t| pool.subst_owner(t, def, type_args));
                 }
             }
         }
@@ -3541,7 +3524,7 @@ impl Ck<'_, '_> {
                 let sig = self.with_result(def, sig.clone());
                 let mut vars = self.fresh_generics(&sig, explicit, n)?;
                 self.unsolvable_consts(&sig, def, explicit.len(), &mut vars, n);
-                let inst = |t: Ty| subst_owner(pool, def, &vars, t);
+                let inst = |t: Ty| pool.subst_owner(t, def, &vars);
                 let params: Vec<(Symbol, Ty)> =
                     sig.params.iter().map(|(s, t)| (*s, inst(*t))).collect();
                 if runner.is_some() {
@@ -3604,7 +3587,7 @@ impl Ck<'_, '_> {
                 }
                 self.default_owner = Some((def, pool.list(&vars), vec![]));
                 let inferred = inferred_formals(self, def, &sig, explicit, &params);
-                let inst = |x| subst_owner(pool, def, &vars, x);
+                let inst = |x| pool.subst_owner(x, def, &vars);
                 let closure_wants = fn_bound_formals(self, def, &sig, &params, &inst);
                 let formals = Formals {
                     params: &params,
@@ -3727,7 +3710,7 @@ impl Ck<'_, '_> {
                 let name = self.cx.names.text(item.name).to_owned();
                 let targs = self.ctor_args(item, explicit, n);
                 let t = pool.intern_ty(&TyData::Adt(AdtId::Declared(def), pool.list(&targs)));
-                let it = subst_owner(pool, def, &targs, inner);
+                let it = pool.subst_owner(inner, def, &targs);
                 let param = self.cx.names.syms.intern("$0");
                 let refs = self.constructor_args(
                     (t, None),
@@ -3984,14 +3967,10 @@ impl Ck<'_, '_> {
         let slots: usize = inputs.iter().map(|&ty| pool.ref_slots(ty)).sum();
         let origins: Vec<_> = (1..=u32::MAX).take(slots).collect();
         let deps = pool.fn_deps(&origins, &origins);
-        pool.intern_ty(&TyData::Fn {
-            params: pool.list(inputs),
-            result,
-            row: hd_types::RowId::EMPTY,
-            suspends: true,
-            inputs: Inputs::Fixed,
-            deps,
-        })
+        pool.fn_ty(pool.list(inputs), result, hd_types::RowId::EMPTY)
+            .suspends(true)
+            .deps(deps)
+            .intern()
     }
 
     /// The list form takes one spread of `List[Suspend[T]]` and no other
@@ -4473,7 +4452,7 @@ impl Ck<'_, '_> {
                 let fs = variants[i]
                     .fields
                     .iter()
-                    .map(|f| subst_owner(pool, def, type_items, f.ty))
+                    .map(|f| pool.subst_owner(f.ty, def, type_items))
                     .collect();
                 Some((u32::try_from(i).ok()?, fs))
             }
@@ -4629,14 +4608,10 @@ impl Ck<'_, '_> {
         } else {
             hd_types::FnDeps::NONE
         };
-        let ft = pool.intern_ty(&TyData::Fn {
-            params: pool.list(&[payload]),
-            result: t,
-            row: hd_types::RowId::EMPTY,
-            suspends: false,
-            inputs: hd_types::Inputs::Fixed,
-            deps,
-        });
+        let ft = pool
+            .fn_ty(pool.list(&[payload]), t, hd_types::RowId::EMPTY)
+            .deps(deps)
+            .intern();
         self.fit_expected(ft, want);
         // The enum's own type arguments are decided like a reference's.
         let targs = match pool.get(self.infer.resolve(pool, t)) {
@@ -4923,14 +4898,8 @@ impl Ck<'_, '_> {
             let explicit = std::mem::take(&mut self.method_targs);
             let mut vars = self.fresh_generics(&sig, &explicit, n)?;
             self.unsolvable_consts(&sig, method, explicit.len(), &mut vars, n);
-            let inst = |x: Ty| {
-                subst_owner(
-                    pool,
-                    method,
-                    &vars,
-                    subst_owner(pool, impl_def, &impl_args, x),
-                )
-            };
+            let inst =
+                |x: Ty| pool.subst_owner(pool.subst_owner(x, impl_def, &impl_args), method, &vars);
             let params: Vec<(Symbol, Ty)> =
                 sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
             let mut all = impl_args.clone();
@@ -5226,7 +5195,7 @@ impl Ck<'_, '_> {
             let traits = g
                 .bounds
                 .iter()
-                .filter_map(|b| pool.trait_value(subst_owner(pool, impl_def, impl_args, *b)));
+                .filter_map(|b| pool.trait_value(pool.subst_owner(*b, impl_def, impl_args)));
             for (trait_, args) in traits {
                 let tref = TraitRef {
                     trait_,
@@ -5588,7 +5557,7 @@ impl Ck<'_, '_> {
         let item = self.cx.lookup.item(impl_def)?;
         for (i, g) in item.generics.iter().enumerate() {
             for b in &g.bounds {
-                let b = subst_owner(pool, impl_def, vars, *b);
+                let b = pool.subst_owner(*b, impl_def, vars);
                 if let TyData::TraitValue { def: tr, args, .. } = pool.get(b) {
                     let ty = self.infer.resolve(pool, vars[i]);
                     let tref = TraitRef {
@@ -5627,7 +5596,7 @@ impl Ck<'_, '_> {
             let vars: Vec<Ty> = (0..n)
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect();
-            let head = subst_owner(pool, impl_def, &vars, self_ty);
+            let head = pool.subst_owner(self_ty, impl_def, &vars);
             let snap = self.infer.snapshot();
             if self.infer.unify(pool, head, t).is_ok()
                 && let Some((ty, bound)) = self.unmet_impl_bound(impl_def, &vars)
@@ -5705,7 +5674,7 @@ impl Ck<'_, '_> {
             let vars: Vec<Ty> = (0..n)
                 .map(|_| self.infer.fresh(pool, VarKind::General))
                 .collect();
-            let head = subst_owner(pool, impl_def, &vars, *self_ty);
+            let head = pool.subst_owner(*self_ty, impl_def, &vars);
             let snap = self.infer.snapshot();
             if self.infer.unify(pool, head, t).is_ok() {
                 // The impl's bounds must hold (`impl[T < Eq] List[T]`).
@@ -6347,12 +6316,7 @@ impl Ck<'_, '_> {
                 let mut vars = self.fresh_generics(&sig, &explicit, n)?;
                 self.unsolvable_consts(&sig, method, explicit.len(), &mut vars, n);
                 let inst = |x: Ty| {
-                    subst_owner(
-                        pool,
-                        method,
-                        &vars,
-                        subst_owner(pool, impl_def, &impl_args, x),
-                    )
+                    pool.subst_owner(pool.subst_owner(x, impl_def, &impl_args), method, &vars)
                 };
                 let params: Vec<(Symbol, Ty)> =
                     sig.params.iter().map(|(s, x)| (*s, inst(*x))).collect();
@@ -6675,7 +6639,7 @@ impl Ck<'_, '_> {
         let tv = targs.clone();
         let tl = pool.list(&tv);
         let inst = |x: Ty| {
-            let x = subst_owner(pool, method, &vars, x);
+            let x = pool.subst_owner(x, method, &vars);
             let x = pool.subst(x, &|p: ParamRef| {
                 if p.owner != trait_ {
                     return None;
@@ -7131,12 +7095,12 @@ impl Ck<'_, '_> {
             return;
         }
         let mut todo = vec![t];
-        let mut seen = Vec::new();
+        let mut seen = HashSet::default();
         while let Some(t) = todo.pop() {
-            if !pool.has_opaque(t) || seen.contains(&t) {
+            crate::work::scan_work(1);
+            if !pool.has_opaque(t) || !seen.insert(t) {
                 continue;
             }
-            seen.push(t);
             // An opaque type's arguments, not its bound, may hold another;
             // every other type holds them in its children.
             if let TyData::Opaque { bound, args, .. } = pool.get(t) {
@@ -7297,7 +7261,7 @@ impl Ck<'_, '_> {
             let impl_def = table.def[r];
             if let Some((_, b)) = table.assoc[r].iter().find(|(d, _)| *d == assoc) {
                 let ia = pool.list_items(impl_args);
-                let x = subst_owner(pool, impl_def, ia, *b);
+                let x = pool.subst_owner(*b, impl_def, ia);
                 return self.normalized(t, x);
             }
         }
@@ -7332,7 +7296,7 @@ impl Ck<'_, '_> {
                 && (0..ia.len())
                     .all(|i| !open(i) || !crate::trial::names_param(pool, *b, impl_def, i))
             {
-                let x = subst_owner(pool, impl_def, ia, *b);
+                let x = pool.subst_owner(*b, impl_def, ia);
                 return self.normalized(t, x);
             }
         }
@@ -7693,15 +7657,6 @@ fn bang_callee(callee: NodeRef<'_>, bang: bool) -> (NodeRef<'_>, bool) {
     } else {
         (callee, bang)
     }
-}
-
-/// Substitutes one owner's parameters.
-pub(crate) fn subst_owner(pool: hd_types::Types<'_>, owner: DefId, args: &[Ty], t: Ty) -> Ty {
-    pool.subst(t, &|p: ParamRef| {
-        (p.owner == owner)
-            .then(|| args.get(p.index as usize).copied())
-            .flatten()
-    })
 }
 
 /// The error at a call of a method with its own type parameter through a

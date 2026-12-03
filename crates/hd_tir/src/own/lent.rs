@@ -148,7 +148,7 @@ fn awaited_only(b: &Body, topo: &Topology, users: &[(u32, Role)], points: &mut V
 /// callee's cold frame.
 fn suspends(b: &Body, cx: &dyn OwnCx, i: usize) -> bool {
     matches!(
-        Callee::from_words(b.record(b.data[i][0])),
+        b.callee(i),
         Some(Callee::Item { def, .. }) if cx.suspending(def)
     )
 }

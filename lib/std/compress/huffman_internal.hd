@@ -1,0 +1,35 @@
+## Code helpers that DEFLATE's encoder and decoder share.
+
+# The order of the code length code lengths in a dynamic block header
+# (RFC 1951, section 3.2.7).
+pub fn code_order(index: usize) -> usize:
+    match index:
+        0 => 16
+        1 => 17
+        2 => 18
+        3 => 0
+        4 => 8
+        5 => 7
+        6 => 9
+        7 => 6
+        8 => 10
+        9 => 5
+        10 => 11
+        11 => 4
+        12 => 12
+        13 => 3
+        14 => 13
+        15 => 2
+        16 => 14
+        17 => 1
+        _ => 15
+
+# The low `count` bits of `code` in reverse order: DEFLATE sends a code's
+# bits most significant first into a stream read least significant first.
+pub fn reverse(code: u32, count: u32) -> u32:
+    let (result, rest, left) = (0u32, code, count)
+    while left > 0:
+        result = (result << 1) | (rest & 1)
+        rest = rest >> 1
+        left -= 1
+    result

@@ -14,7 +14,7 @@
 
 use hd_base::{NodeIdx, StageResult};
 use hd_syntax::{NodeRef, SyntaxKind};
-use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag, TirSink};
+use hd_tir::ir::{IntrinsicOp, NONE, Ref, Tag};
 use hd_types::{Prim, Ty};
 
 use crate::body::Ck;
@@ -227,11 +227,7 @@ impl Ck<'_, '_> {
         // The step's index, read before the position moves on.
         let index = self.b.get(pos_l, us, at);
         let p = self.b.get(pos_l, us, at);
-        let one = self.b.const_value(us, 1);
-        let next = self
-            .b
-            .prim(hd_tir::ir::PrimOp::Add as u32, &[p, one], us, at);
-        self.set_local(pos_l, next, at);
+        self.step_pos(pos_l, p, at);
         let place = Place {
             root: Root::Elem(lr, index, lt),
             path: vec![],
@@ -247,38 +243,9 @@ impl Ck<'_, '_> {
         } else {
             self.b.emit(Tag::Poison, NONE, NONE, rt, src.index())
         };
-        let mut binds = Vec::new();
-        let before = self.diags.len();
-        self.declare_pattern(pat, rt, &mut binds)?;
-        if self.diags.len() == before {
-            self.irrefutable_loop_pattern(pat, rt)?;
-        }
-        let ab = self.b.open_block();
-        body(self)?;
-        let arm = self.b.close_block(ab, None, Ty::VOID, at);
-        let rows = vec![crate::pat::Row {
-            pat: Some(pat),
-            wrap_some: false,
-            binds,
-            guard: None,
-            twins: Vec::new(),
-            arm: 0,
-        }];
-        let db = self.b.open_block();
-        self.decide(&rows, item, rt)?;
-        let dec = self.b.close_block(db, None, Ty::NEVER, at);
-        let rec = self.b.refs_record(&[dec, arm]);
-        self.b.emit(Tag::Match, item.0, rec, Ty::VOID, at);
-        self.scopes.pop();
-        self.loops.pop();
-        let then = self.b.close_block(tb, None, Ty::VOID, at);
-        let eb = self.b.open_block();
-        self.loop_exit(lp, loop_else, at, true)?;
-        let els = self.b.close_block(eb, None, Ty::VOID, at);
-        let rec = self.b.refs_record(&[then, els]);
-        self.b.emit(Tag::If, go.0, rec, Ty::VOID, at);
-        let lbody = self.b.close_block(lb, None, Ty::VOID, at);
-        let ty = result.unwrap_or(Ty::VOID);
-        Ok(Some((self.b.close_loop(lp, lbody, ty, at), ty)))
+        let (binds, arm) = self.loop_arm(pat, rt, at, body)?;
+        let rows = [crate::pat::Row::arm0(pat, binds)];
+        self.loop_match(&rows, (item, rt), &[arm], at)?;
+        self.loop_tail((lp, lb, tb), go, loop_else, at).map(Some)
     }
 }

@@ -1557,7 +1557,7 @@ pub fn adapter_call_body(
     args: TyList,
     target: &Target,
 ) -> StageResult<Body> {
-    use hd_tir::ir::{BodyKind, Providers, TirBuilder, TirSink, local_flags};
+    use hd_tir::ir::{BodyKind, Providers, TirBuilder, local_flags};
     let s = |t: Ty| subst(pool, env, item, args, t);
     let callee = match target {
         Target::Dyn => {
@@ -1955,10 +1955,10 @@ impl Cx<'_> {
                     types.extend(b.record(b.data[i][0]).chunks(2).map(|c| Ty(c[0])));
                     continue;
                 }
-                if !matches!(b.tags[i], Tag::Call | Tag::Await) {
+                if !b.tags[i].is_call() {
                     continue;
                 }
-                match Callee::from_words(b.record(b.data[i][0])) {
+                match b.callee(i) {
                     Some(Callee::Item { targs, .. }) => {
                         types.extend(pool.list_items(targs).iter().copied());
                     }
@@ -2009,7 +2009,7 @@ impl Cx<'_> {
                     _ => false,
                 }
             }
-            Tag::Call | Tag::Await => match Callee::from_words(body.record(body.data[i][0])) {
+            Tag::Call | Tag::Await => match body.callee(i) {
                 Some(Callee::TraitMethod { self_ty, targs, .. }) => {
                     pool.has_param(self_ty)
                         || pool.list_items(targs).iter().any(|t| pool.has_param(*t))
@@ -3561,7 +3561,7 @@ impl Cx<'_> {
                     }
                 }
                 Tag::Call | Tag::Await => {
-                    let Some(c) = Callee::from_words(body.record(a)) else {
+                    let Some(c) = body.callee(i) else {
                         return err("a malformed callee record");
                     };
                     let t = match c {

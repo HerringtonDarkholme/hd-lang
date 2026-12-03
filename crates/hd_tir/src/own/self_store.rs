@@ -24,9 +24,7 @@ use hd_base::SliceSort as _;
 
 use super::values::{self, Local};
 use super::{OwnCx, operands, splice};
-use crate::ir::{
-    Body, Callee, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, place, ref_word, u32_of,
-};
+use crate::ir::{Body, NONE, Proj, ReadMode, Ref, Root, Tag, Topology, place, ref_word, u32_of};
 
 /// What a place's chain of borrowed reads ends at, and all its steps.
 struct Resolved {
@@ -211,7 +209,7 @@ fn leaves(
         Tag::Read => b.data[i][1] != ReadMode::Move as u32,
         Tag::Ref => b.data[i][1] & ref_word::MUT == 0,
         Tag::Prim | Tag::NewStruct | Tag::CopyStruct | Tag::NewList | Tag::NewMap => true,
-        Tag::Call => Callee::from_words(b.record(b.data[i][0])).is_some_and(|c| !cx.may_write(&c)),
+        Tag::Call => b.callee(i).is_some_and(|c| !cx.may_write(&c)),
         Tag::IsUnique => {
             let check = f.resolve(b, topo, b.data[i][0], i);
             check.root == target.root

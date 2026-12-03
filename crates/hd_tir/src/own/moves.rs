@@ -67,9 +67,7 @@ use hd_base::SliceSort as _;
 use super::flow::{Backward, BitArena, Flow, backward};
 use super::frame::UseKind;
 use super::{Operand, OwnCx, Role, Tri, fill, operands, owned_value, splice, tracked};
-use crate::ir::{
-    Body, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, is_suspension, place, u32_of,
-};
+use crate::ir::{Body, NONE, PlaceView, Proj, ReadMode, Root, Tag, Topology, place, u32_of};
 use hd_types::Ty;
 
 /// A decision of [`Tables::decide`].
@@ -104,7 +102,7 @@ pub(crate) struct Tables {
     pub(super) holds: Vec<u32>,
     owns: Vec<bool>,
     /// Per sub-body: whether it holds a suspension point (known-null's
-    /// points, `is_suspension`).
+    /// points, `Tag::is_await`).
     susp_sub: Vec<bool>,
     /// The liveness walk's states, one bit per candidate.
     pub(super) back: Flow,
@@ -699,7 +697,7 @@ fn covers(b: &Body, a: u32, c: u32) -> bool {
 /// copy's root. Issue #828; own/a-reference-after-a-suspension-in-* guard it.
 fn suspending_subs(b: &Body, topo: &Topology, t: &mut Tables) {
     fill(&mut t.susp_sub, b.sub_root.len(), false);
-    for i in (0..u32_of(b.len())).filter(|&i| is_suspension(b.tags[i as usize])) {
+    for i in (0..u32_of(b.len())).filter(|&i| b.tags[i as usize].is_await()) {
         let x = topo.enclosing(i).last().unwrap_or(i) as usize;
         if topo.is_root[x] {
             t.susp_sub[topo.sub[x] as usize] = true;
@@ -1012,7 +1010,7 @@ fn take(b: &mut Body, topo: &Topology, t: &Tables, edits: &mut splice::Tables, i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, TirBuilder, local_flags};
     use hd_base::{DefId, NodeIdx, SubId, Symbol};
 
     fn loop_reads(width: usize, depth: usize) -> (Body, Vec<u32>, Vec<u32>) {

@@ -230,7 +230,7 @@ pub fn plan(
     work: &mut impl FnMut(usize),
 ) -> Boundary {
     use super::ParameterMode;
-    use crate::ir::{Callee, IntrinsicOp, NONE};
+    use crate::ir::{IntrinsicOp, NONE};
     let mut uses = ParameterUses::default();
     let mut consumers = Vec::new();
     super::consumers(b, topo, cx, &mut consumers);
@@ -243,7 +243,7 @@ pub fn plan(
             .map(|_| SubBoundary::default())
             .collect(),
     };
-    let any_await = b.tags.iter().any(|&t| crate::ir::is_suspension(t));
+    let any_await = b.tags.iter().any(|&t| t.is_await());
     for i in 0..b.len() {
         uses.observe(b, i, topo.sub[i], &mut || work(1));
         out.counts.observe(b, i);
@@ -277,8 +277,7 @@ pub fn plan(
             for &slice in b.record(b.data[i][1]) {
                 let s = slice as usize;
                 if b.tags.get(s) != Some(&Tag::Call)
-                    || !Callee::from_words(b.record(b.data[s][0]))
-                        .is_some_and(|c| cx.string_slice(&c))
+                    || !b.callee(s).is_some_and(|c| cx.string_slice(&c))
                 {
                     continue;
                 }
@@ -622,7 +621,7 @@ mod boundary_tests {
     use super::super::Reason;
     use super::*;
     use crate::ir::count::{At, Info, Part};
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags};
+    use crate::ir::{BodyKind, TirBuilder, local_flags};
     use hd_base::{DefId, LocalId, NodeIdx, SubId, Symbol};
 
     #[test]

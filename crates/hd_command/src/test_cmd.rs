@@ -29,7 +29,7 @@ use crate::affected;
 use crate::caps::CapFlag;
 use crate::engine::{CaseRun, HostCase, Panic, Snapshot, TestEnv, TestPrograms, TestSession};
 use crate::report::{self, Reporter};
-use crate::{HD_FAILURE, Wall, disk, fail};
+use crate::{Flag, Flags, HD_FAILURE, Wall, disk, fail};
 
 struct Options {
     file: Option<PathBuf>,
@@ -81,46 +81,21 @@ fn parse_with_engine(
         limits: crate::engine::ProgramLimits::default(),
         affected: false,
     };
+    let mut flags = Flags::default();
+    // `cli.cap.flag.commands`: the `--cap` flags join the test grant of
+    // each integration test program and doc test
+    // (`cli.test.env.grant.combined`); a unit test gets no provider.
+    let shared = [
+        Flag::Format,
+        Flag::Package,
+        Flag::Engine,
+        Flag::Jobs,
+        Flag::TimeLimit,
+        Flag::Cap,
+    ];
     let mut i = 0;
     while i < args.len() {
-        if let Some(format) = report::format_flag(args, i) {
-            let (json, used) = format?;
-            o.json = json;
-            i += used;
-            continue;
-        }
-        if let Some(p) = disk::package_flag(args, i) {
-            let (name, used) = p?;
-            o.packages.push(name);
-            i += used;
-            continue;
-        }
-        if let Some(engine) = crate::engine::engine_flag(args, i) {
-            let (kind, used) = engine?;
-            o.engine = kind;
-            i += used;
-            continue;
-        }
-        if let Some(jobs) = crate::jobs_flag(args, i) {
-            let (n, used) = jobs?;
-            o.jobs = n;
-            crate::set_jobs(n);
-            i += used;
-            continue;
-        }
-        if let Some(limit) = crate::engine::time_limit_flag(args, i) {
-            let (ms, used) = limit?;
-            o.limits.wall_ms = Some(ms);
-            i += used;
-            continue;
-        }
-        // `cli.cap.flag.commands`: the flags join the test grant of each
-        // integration test program and doc test (`cli.test.env.grant.combined`); a
-        // unit test gets no provider.
-        if let Some(cap) = crate::caps::cap_flag(args, i) {
-            let (flag, used) = cap?;
-            o.caps.push(flag);
-            i += used;
+        if flags.take(args, &mut i, &shared)? {
             continue;
         }
         let a = &args[i];
@@ -169,6 +144,9 @@ fn parse_with_engine(
             o.file = Some(PathBuf::from(a));
         }
     }
+    o.engine = flags.engine.unwrap_or(o.engine);
+    o.jobs = flags.jobs.unwrap_or(o.jobs);
+    (o.json, o.packages, o.caps, o.limits) = (flags.json, flags.packages, flags.caps, flags.limits);
     Ok(o)
 }
 
@@ -216,23 +194,10 @@ type Unit = (PathBuf, Option<String>, Option<String>, bool);
 fn units(file: Option<&Path>, packages: &[String]) -> Result<Vec<Unit>, String> {
     if file.is_none() {
         let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
-        if !packages.is_empty() {
-            return Ok(disk::select_members(&cwd, packages)?
-                .into_iter()
-                .map(|(dir, rel)| (dir, None, Some(rel), false))
-                .collect());
-        }
-        if let Some((ws, members)) = disk::workspace_root(&cwd) {
+        if let Some(members) = disk::scope(&cwd, packages)? {
             return Ok(members
                 .into_iter()
-                .map(|dir| {
-                    let member = dir
-                        .strip_prefix(&ws)
-                        .unwrap_or(&dir)
-                        .to_string_lossy()
-                        .replace('\\', "/");
-                    (dir, None, Some(member), false)
-                })
+                .map(|(dir, rel)| (dir, None, Some(rel), false))
                 .collect());
         }
     }

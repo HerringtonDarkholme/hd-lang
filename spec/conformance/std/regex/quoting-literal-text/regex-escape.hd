@@ -8,31 +8,8 @@ fn literal_pattern(text: string) -> Result[Regex, RegexError]:
 
 fn generated_text(bytes: List[u8]) -> string:
     alphabet := [
-        "a",
-        "é",
-        "λ",
-        "😀",
-        "\n",
-        "\t",
-        "\0",
-        "\\",
-        ".",
-        "+",
-        "*",
-        "?",
-        "(",
-        ")",
-        "|",
-        "[",
-        "]",
-        "{",
-        "}",
-        "^",
-        "\$",
-        "#",
-        "&",
-        "-",
-        "~",
+        "a", "é", "λ", "😀", "\n", "\t", "\0", "\\", ".", "+", "*", "?", "(", ")", "|", "[", "]",
+        "{", "}", "^", "\$", "#", "&", "-", "~",
     ]
     result := StringBuilder::new()
     for byte in bytes:

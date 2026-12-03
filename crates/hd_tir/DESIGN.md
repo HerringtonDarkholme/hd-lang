@@ -980,8 +980,8 @@ unwraps the newtype.
 ##### The Builder API
 
 ```rust
-/// What the checker calls (src/ir.rs). `TirBuilder` implements it.
-pub trait TirSink {
+/// What the checker calls (src/ir.rs).
+impl TirBuilder {
     fn konst(&mut self, index: u32) -> Ref;
     fn local(&mut self, ty: Ty, name: Symbol, flags: u8, syn: NodeIdx) -> LocalId;
     fn get(&mut self, l: LocalId, ty: Ty, syn: NodeIdx) -> Ref;
@@ -1015,12 +1015,8 @@ impl TirBuilder {
 
 - The builder is the only writer of TIR. An open block's instruction list
   lives on a scratch stack until the block closes.
-- **The checker is generic over `TirSink`**, as `Checker<B: TirSink>`, so
-  a discarding sink gives a no-emit mode (for the playground and
-  CLI `--fix` rounds) without a second code path.
-  Implementation differs: the checker holds a concrete `TirBuilder`
-  (`Ck::b`, `crates/hd_check/src/body.rs:165`), and there is no
-  discarding sink. Not judged.
+- The checker holds a concrete `TirBuilder` (`Ck::b`); there is no
+  builder trait and no discarding sink.
 - **Open literals.** Literal width is decided per connected literal
   class, so a literal may be emitted before its class binds. The checker
   pushes the constant with its class variable as its type
@@ -1142,9 +1138,9 @@ context-free record checks (host calls, intrinsic IDs, switch defaults and
 pending providers). Its switches
 always have defaults, call provider contexts are constructed from their rows,
 and trait evidence comes from the solver.
-The raw corruption corpus additionally checks contextual relationships with
-independent synthetic facts (`tests/support/context.rs`), including malformed
-switches, provider pairs and builtin evidence.
+Unit tests additionally check contextual relationships with independent
+synthetic facts (`tests/support/context.rs`): malformed switches, provider
+pairs and builtin evidence.
 Those test-only queries do not require a second checker-facing fact API.
 - **Partial checks.**
   - 1 and 20: only def-before-use.

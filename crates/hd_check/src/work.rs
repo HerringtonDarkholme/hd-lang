@@ -349,7 +349,8 @@ thread_local! {
 /// the impl methods a call's initialization
 /// facts reach (`crate::init`), the function and dispatch summaries
 /// cycle initialization scans (`crate::stages`), the nodes of a scope path
-/// (`crate::dep_results`), and the body scans and per-argument windows
+/// (`crate::dep_results`), the type nodes an opaque-bound walk pops
+/// (`Ck::add_opaque_bounds`), and the body scans and per-argument windows
 /// of a call's exclusivity check (`dep_results::constraints::exclusive`). Use the driver's serial executor to measure a
 /// whole build.
 pub fn count_scan_work<R>(run: impl FnOnce() -> R) -> (R, u64) {

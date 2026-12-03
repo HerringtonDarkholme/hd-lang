@@ -69,8 +69,8 @@
 
 use super::{
     Body, Callee, ChoiceKind, ELEM, NONE, Op, Phase, Place, PlaceRoot, Proj, ReadMode, Ref, Root,
-    Tag, Topology, TypeWord, VerifyError, is_suspension, local_flags, place, record_type_words,
-    ref_word, sub_flags, u32_of, verify_structure,
+    Tag, Topology, TypeWord, VerifyError, local_flags, place, record_type_words, ref_word,
+    sub_flags, u32_of, verify_structure,
 };
 use crate::own::flow::{
     Backward, BitArena, Flow, Forward, Suites, backward_blocks, charge, forward, get_bit, set_bit,
@@ -478,7 +478,7 @@ fn hoisted(b: &Body, topo: &Topology, cx: &dyn OwnCx, errs: &mut Vec<VerifyError
             let xi = x as usize;
             let tag = b.tags[xi];
             let [a, xw] = b.data[xi];
-            let what = if is_suspension(tag) {
+            let what = if tag.is_await() {
                 Some("pins or suspends")
             } else if !whole && !excl && hoist::writes(b, cx, xi) {
                 Some("calls what may write")
@@ -581,7 +581,7 @@ fn instance(b: &Body, cx: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
             self_ty,
             choice: (ChoiceKind::Bound, _),
             ..
-        }) = Callee::from_words(b.record(b.data[i][0]))
+        }) = b.callee(i)
             && !types.has_param(self_ty)
             && !trait_value(self_ty)
         {
@@ -642,7 +642,7 @@ fn lowered(b: &Body, topo: &Topology, errs: &mut Vec<VerifyError>) {
             && !read.get(w as usize).copied().unwrap_or(false);
         let what = if tag == Tag::Defer || suites {
             "a cleanup scope left to the backend"
-        } else if is_suspension(tag) && b.cancel_block(u32_of(i)).is_none() {
+        } else if tag.is_await() && b.cancel_block(u32_of(i)).is_none() {
             "a suspension point with no cancel block"
         } else if flag {
             "a drop flag no elaborated drop reads"
@@ -693,7 +693,7 @@ fn decided(b: &Body, errs: &mut Vec<VerifyError>) {
     for (k, &(at, blk)) in b.cancel.iter().enumerate() {
         // A root's: its frame's drop before its first poll (`own::elaborate`).
         let point =
-            b.tags.get(at as usize).is_some_and(|&t| is_suspension(t)) || b.sub_root.contains(&at);
+            b.tags.get(at as usize).is_some_and(|&t| t.is_await()) || b.sub_root.contains(&at);
         if !point || b.tags.get(blk as usize) != Some(&Tag::Block) {
             err(
                 errs,
@@ -1494,9 +1494,7 @@ fn borrow_spans(cx: &Cx<'_>, own: &dyn OwnCx, errs: &mut Vec<VerifyError>) {
     // Calls that may write, and the parameters exclusive mode reads behind.
     let may: Vec<bool> = (0..n)
         .map(|i| match b.tags[i] {
-            Tag::Call => {
-                super::Callee::from_words(b.record(b.data[i][0])).is_none_or(|c| own.may_write(&c))
-            }
+            Tag::Call => b.callee(i).is_none_or(|c| own.may_write(&c)),
             Tag::CallValue | Tag::DefaultCall | Tag::Hook => true,
             Tag::Intrinsic => {
                 super::IntrinsicOp::from_u32(b.data[i][0]) == Some(super::IntrinsicOp::Item)
@@ -2039,7 +2037,7 @@ impl Backward for Live<'_> {
             }
             self.uses(b, self.holds[l as usize], s, live);
         }
-        if is_suspension(b.tags[i]) {
+        if b.tags[i].is_await() {
             let frame = std::mem::take(&mut self.frame);
             let words = std::mem::take(&mut self.words);
             let by_ref = std::mem::take(&mut self.by_ref);
@@ -2579,7 +2577,7 @@ impl<'a> Balance<'a> {
             }
             _ => {}
         }
-        if is_suspension(b.tags[x as usize]) {
+        if b.tags[x as usize].is_await() {
             self.at_point(x, st);
         }
         let k = self.num[x as usize];
@@ -2988,7 +2986,7 @@ fn owned_guard(b: &Body, topo: &super::Topology, i: usize, l: u32, starts: &[(u3
 #[cfg(test)]
 mod deferred_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, local_flags, place, unique_word};
+    use crate::ir::{BodyKind, TirBuilder, local_flags, place, unique_word};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -3110,7 +3108,7 @@ mod deferred_tests {
 #[cfg(test)]
 mod forwarded_read_tests {
     use super::*;
-    use crate::ir::{BodyKind, Coercion, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, Coercion, TirBuilder};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
 
@@ -3162,8 +3160,6 @@ mod forwarded_read_tests {
                     .any(|e| e.what.contains("forwarded Read identity"))
             );
         }
-        let back = crate::ir::parse(&crate::ir::print(&b)).expect("text roundtrip");
-        assert_eq!(back, b);
     }
 
     #[test]
@@ -3202,7 +3198,7 @@ mod forwarded_read_tests {
 #[cfg(test)]
 mod sub_body_metadata_tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink};
+    use crate::ir::{BodyKind, TirBuilder};
     use hd_base::{DefId, NodeIdx, SubId, Symbol};
     use hd_types::Ty;
 

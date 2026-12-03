@@ -93,19 +93,8 @@ struct User:
 
 1. r[data.field.unique] Field names must be unique within the struct. Error: `duplicate-field`. The named parameters of an enum header, and the named payload parameters of one variant, are unique in the same way.
 2. r[data.field.typed] Every field has an explicit type.
-3. r[data.field.no-mut-modifier] Fields have no standalone `mut` modifier: `mut friend: User` is an error. Error: `mutable-field-modifier`.
-4. r[data.field.mut-type] `friend: *mut User` declares a field whose type grants mutable access through that reference.
-5. r[data.field.embedded-no-mut] An embedded field is written without `mut`: `Base` embeds `Base`, and `mut Base` is an error. Error: `mutable-field-modifier`.
-6. r[data.field.local-reference] A field holds a local reference only by writing a lifetime of its struct, as `src: &'src string` does in `struct Parser['src]` ([Lifetime Structs](13-values-and-references.md#lifetime-structs)).
-
-```text
-struct User:
-    mut name: string    # error: mutable-field-modifier
-    mut Base            # error: mutable-field-modifier
-    friend: *mut User   # valid: the type grants mutable access
-```
-
-> **Why.** Access to an embedded field already follows its container.
+3. r[data.field.mut-type] `friend: *mut User` declares a field whose type grants mutable access through that reference.
+4. r[data.field.local-reference] A field holds a local reference only by writing a lifetime of its struct, as `src: &'src string` does in `struct Parser['src]` ([Lifetime Structs](13-values-and-references.md#lifetime-structs)).
 
 ### Field Defaults
 
@@ -773,8 +762,6 @@ struct Forest:
 > **Why.** hd has no generalized algebraic data types. A typed request and
 > its response pair through a trait with an associated type, and a typed
 > interpreter uses a runtime value enum or a trait.
-
-See also: [Variant result types](02-grammar.md#r-grammar.enum.no-result-type).
 
 ## Matching Enums
 

@@ -14,7 +14,7 @@ pub enum TaskKind {                         // payloads: dense run IDs (file, un
     UnitIface(u32), HeaderCheck(u32),
     ModulePrep(u32), Body(u32), ModuleFinish(u32),
     Coherence, InitOrder(u32), PackageResult,
-    Ext(ExtTask),                           // Collect, Link, Precompile, RunCase(case)
+    Ext(ExtTask),                           // Collect, Link
 }
 struct TaskNode { kind, waiting_on: u32, successors: Vec<TaskId>, state, priority: u32, ready_seq: u64 }
 pub struct TaskGraph { nodes: Vec<TaskNode>, ready: ReadyQueue, seq: u64, finished: usize, work: u64 }
@@ -37,7 +37,7 @@ owns what each task does.
   `InitOrder` per unit, then `Collect` after them. `Collect` looks up
   the program's `link` entry; on a miss it collects the instances and
   adds one `ExtTask::Link`, which emits and links the whole module on one
-  thread. `Precompile` and `RunCase` are scheduled but do nothing.
+  thread.
   Planned, not built: one `Emit` task per unit group with a code-entry
   miss, the `codepack` cache unit (crates/hd_cache/DESIGN.md §5.4, #49
   point 4). An edge from a task that is already done counts as satisfied

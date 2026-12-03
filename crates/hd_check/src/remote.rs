@@ -7,7 +7,6 @@ use hd_base::{DefId, StageResult};
 use hd_diag::Code;
 use hd_resolve::{FnSig, ItemData, KnownItems, Lookup};
 use hd_syntax::NodeRef;
-use hd_tir::TirSink as _;
 use hd_tir::ir::{Ref, Tag};
 use hd_types::solver::TraitRef;
 use hd_types::{Ty, TyData, TyList, Types};

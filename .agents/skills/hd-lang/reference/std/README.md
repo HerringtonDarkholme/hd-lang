@@ -37,6 +37,7 @@ For a body or an edge case, read the std source
 | [`std.collections.view`](collections.view.md) | `ListView`, a read-only window on a run of a list's elements. |
 | [`std.compress`](compress.md) | DEFLATE data, raw or in its zlib or gzip container: whole buffers or streamed. |
 | [`std.compress.deflate`](compress.deflate.md) | The DEFLATE encoder (RFC 1951) behind `std.compress`. |
+| [`std.compress.huffman_internal`](compress.huffman_internal.md) | Code helpers that DEFLATE's encoder and decoder share. |
 | [`std.compress.inflate`](compress.inflate.md) | The DEFLATE decoder (RFC 1951) behind `std.compress`. |
 | [`std.console`](console.md) | The console: `println`, `eprintln`, standard input, and a recording provider for tests. |
 | [`std.contract`](contract.md) | Contracts: `require`, `ensure` and their guards. |
@@ -44,12 +45,14 @@ For a body or an edge case, read the std source
 | [`std.core`](core.md) | The core declarations that the primitives, `List`, `Map`, `Option` and `Result` name. |
 | [`std.crypto`](crypto.md) | Cryptography: digests, AES, authenticated ciphers and secure random bytes. |
 | [`std.crypto.aes`](crypto.aes.md) | The AES block cipher, in constant time. |
+| [`std.crypto.block_internal`](crypto.block_internal.md) | The block-hash framing that `std.crypto`'s digests share. |
 | [`std.crypto.cipher`](crypto.cipher.md) | Authenticated encryption over AES: AES-GCM. |
 | [`std.crypto.md5`](crypto.md5.md) | The MD5 digest of bytes, per RFC 1321. |
 | [`std.crypto.rand`](crypto.rand.md) | Secure random bytes from the host's `Random` provider. |
 | [`std.crypto.sha1`](crypto.sha1.md) | The SHA-1 digest of bytes, per FIPS 180-4. |
 | [`std.crypto.sha256`](crypto.sha256.md) | The SHA-256 hash of bytes, per FIPS 180-4. |
 | [`std.crypto.sha512`](crypto.sha512.md) | The SHA-512 hash of bytes, per FIPS 180-4. |
+| [`std.crypto.words_internal`](crypto.words_internal.md) | Word helpers that the hash functions share. |
 | [`std.encoding`](encoding.md) | Data formats: JSON, hex and base64, and the format-neutral serialization opt-in. |
 | [`std.encoding.base64`](encoding.base64.md) | Bytes as base64 text, and back. |
 | [`std.encoding.codec`](encoding.codec.md) | The parts the hex and base64 codecs share, such as `DecodeError`. |

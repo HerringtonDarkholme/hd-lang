@@ -1094,8 +1094,8 @@ pub fn content_hash(bytes: &[u8]) -> Hash128 {
 mod tests {
     use super::{map_ids, read_body, tir_hash, write_body};
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder, TirSink,
-        local_flags, map_body_types,
+        BodyKind, Callee, Place, PlaceRoot, Providers, ReadMode, Tag, TirBuilder, local_flags,
+        map_body_types,
     };
     use hd_base::NodeIdx;
     use hd_intern::{PathTable, ShardedInterner};

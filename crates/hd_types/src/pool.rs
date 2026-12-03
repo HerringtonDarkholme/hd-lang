@@ -431,6 +431,29 @@ impl TyData {
     pub fn sum(args: TyList) -> Self {
         Self::Adt(ANON_SUM, args)
     }
+
+    /// Whether the checker's structural walks over a type (binding
+    /// mutability, open tuple literals, containment, field values) pass
+    /// over it: it is no primitive, ADT, reference or inference variable.
+    /// Each walk handles those four or skips them by name.
+    #[must_use]
+    pub const fn is_inert(&self) -> bool {
+        match self {
+            Self::Never
+            | Self::Poison
+            | Self::Fn { .. }
+            | Self::Closure { .. }
+            | Self::TraitValue { .. }
+            | Self::Opaque { .. }
+            | Self::Param(_)
+            | Self::Const(_)
+            | Self::Assoc { .. }
+            | Self::Canon(_)
+            | Self::Row(_)
+            | Self::Context(_) => true,
+            Self::Prim(_) | Self::Adt(..) | Self::Ref { .. } | Self::Infer(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -882,6 +905,15 @@ impl LocalPool {
 pub trait TyMap {
     fn ty(&mut self, t: Ty) -> Ty;
     fn row(&mut self, r: RowId) -> RowId;
+    /// Whether a rebuilt function type keeps its dependency map as it is,
+    /// rather than renumbering it for the mapped parameters and result.
+    fn keeps_deps(&self) -> bool {
+        false
+    }
+    /// Whether the map failed: the rebuild then interns nothing.
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// A view of the types one piece of code can see: the global pool and,
@@ -1155,6 +1187,14 @@ impl InternPool {
     }
     pub fn subst(&self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
         self.types().subst(t, f)
+    }
+    #[must_use]
+    pub fn subst_owner(&self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
+        self.types().subst_owner(t, owner, args)
+    }
+    #[must_use]
+    pub fn generic_param(&self, owner: DefId, index: u16, row: bool) -> Ty {
+        self.types().generic_param(owner, index, row)
     }
     pub fn subst_row(&self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
         self.types().subst_row(r, f)
@@ -2192,12 +2232,13 @@ impl<'a> Types<'a> {
     /// members, a referent, parameters then result then row, a bound after
     /// its arguments, bindings after arguments, an associated type's base
     /// before its arguments. A leaf comes back as it is. Every walk that
-    /// rebuilds a type shares this one map. Cost: one call per child and
-    /// one intern.
-    pub fn map_children(self, t: Ty, m: &mut dyn TyMap) -> Ty {
-        let list = |m: &mut dyn TyMap, l: TyList| {
+    /// rebuilds a type shares this one map; after a map fails
+    /// ([`TyMap::failed`]) it interns nothing and gives `t` back. Cost: one
+    /// call per child and one intern.
+    pub fn map_children<M: TyMap + ?Sized>(self, t: Ty, m: &mut M) -> Ty {
+        let list = |m: &mut M, l: TyList| {
             let items: Vec<Ty> = self.list_items(l).iter().map(|&x| m.ty(x)).collect();
-            self.list(&items)
+            if m.failed() { l } else { self.list(&items) }
         };
         let data = match self.get(t) {
             TyData::Adt(def, args) => TyData::Adt(def, list(m, args)),
@@ -2258,10 +2299,14 @@ impl<'a> Types<'a> {
                 let params = list(m, params);
                 let result_before = result;
                 let result = m.ty(result);
-                let deps = self.instance_deps(
-                    (self.list_items(before), result_before, deps),
-                    (self.list_items(params), result),
-                );
+                let deps = if m.keeps_deps() {
+                    deps
+                } else {
+                    self.instance_deps(
+                        (self.list_items(before), result_before, deps),
+                        (self.list_items(params), result),
+                    )
+                };
                 TyData::Fn {
                     params,
                     result,
@@ -2307,6 +2352,9 @@ impl<'a> Types<'a> {
             | TyData::Infer(_)
             | TyData::Canon(_) => return t,
         };
+        if m.failed() {
+            return t;
+        }
         self.intern_ty(&data)
     }
 
@@ -2471,154 +2519,141 @@ impl<'a> Types<'a> {
     /// type's distinct nodes with a parameter, not its expansion as a tree:
     /// `(T, T)` nested n deep is n + 1 nodes, not 2^n leaves (#1886).
     pub fn subst(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>) -> Ty {
-        if !self.has_param(t) {
-            return t;
-        }
-        self.subst_in(t, f, &mut SubstMemo::new())
+        Subst::new(self, f).ty(t)
     }
 
-    fn subst_in(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>, memo: &mut SubstMemo) -> Ty {
-        if !self.has_param(t) {
-            return t;
-        }
-        if let TyData::Param(p) = self.get(t) {
-            return f(p).unwrap_or(t);
-        }
-        if let Some(done) = memo.get(t) {
-            return done;
-        }
-        crate::work::type_node();
-        let out = self.subst_node(t, f, memo);
-        memo.insert(t, out);
-        out
+    /// [`Self::subst`] of `owner`'s parameters by `args`, by index; a
+    /// parameter of another owner, or past `args`, stays.
+    #[must_use]
+    pub fn subst_owner(self, t: Ty, owner: DefId, args: &[Ty]) -> Ty {
+        self.subst(t, &|p| {
+            (p.owner == owner)
+                .then(|| args.get(usize::from(p.index)).copied())
+                .flatten()
+        })
     }
 
-    fn subst_node(self, t: Ty, f: &dyn Fn(ParamRef) -> Option<Ty>, memo: &mut SubstMemo) -> Ty {
-        let l = |x: TyList, memo: &mut SubstMemo| {
-            let items: Vec<Ty> = self
-                .list_items(x)
-                .iter()
-                .map(|&e| self.subst_in(e, f, memo))
-                .collect();
-            self.list(&items)
-        };
-        let d = match self.get(t) {
-            TyData::Opaque {
-                owner,
-                site,
-                borrows,
-                args,
-                bound,
-            } => TyData::Opaque {
-                owner,
-                site,
-                borrows,
-                args: l(args, memo),
-                bound: self.subst_in(bound, f, memo),
-            },
-            TyData::Closure {
-                item,
-                sub,
-                args,
-                sig,
-                captures,
-                writes,
-            } => TyData::Closure {
-                item,
-                sub,
-                args: l(args, memo),
-                sig: self.subst_in(sig, f, memo),
-                captures: l(captures, memo),
-                writes,
-            },
-            TyData::Adt(def, args) => TyData::Adt(def, l(args, memo)),
+    /// The function type from `params` to `result` with effect row `row`,
+    /// to finish and intern ([`FnTy`]).
+    pub fn fn_ty(self, params: TyList, result: Ty, row: RowId) -> FnTy<'a> {
+        FnTy {
+            pool: self,
+            params,
+            result,
+            row,
+            suspends: false,
+            inputs: Inputs::Fixed,
+            deps: FnDeps::NONE,
+        }
+    }
 
-            TyData::Ref {
-                inner,
-                mutable,
-                counted,
-            } => TyData::Ref {
-                inner: self.subst_in(inner, f, memo),
-                mutable,
-                counted,
-            },
-            TyData::Fn {
-                params,
-                result,
-                row,
-                suspends,
-                inputs,
-                deps,
-            } => {
-                let (ps, r) = (l(params, memo), self.subst_in(result, f, memo));
-                TyData::Fn {
-                    params: ps,
-                    result: r,
-                    row: self.subst_row_in(row, f, memo),
-                    suspends,
-                    inputs,
-                    deps: self.instance_deps(
-                        (self.list_items(params), result, deps),
-                        (self.list_items(ps), r),
-                    ),
-                }
-            }
-            TyData::Row(r) => TyData::Row(self.subst_row_in(r, f, memo)),
-            TyData::Context(r) => TyData::Context(self.subst_row_in(r, f, memo)),
-            TyData::TraitValue {
-                def,
-                args,
-                bindings,
-            } => TyData::TraitValue {
-                def,
-                args: l(args, memo),
-                bindings: bindings
-                    .into_iter()
-                    .map(|(d, b)| (d, self.subst_in(b, f, memo)))
-                    .collect(),
-            },
-            TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty,
-                args,
-            } => TyData::Assoc {
-                assoc,
-                trait_,
-                self_ty: self.subst_in(self_ty, f, memo),
-                args: l(args, memo),
-            },
-            other => other,
-        };
-        self.intern_ty(&d)
+    /// Generic parameter `index` of `owner`: a row parameter, as a row,
+    /// when `row`, else a type parameter.
+    #[must_use]
+    pub fn generic_param(self, owner: DefId, index: u16, row: bool) -> Ty {
+        self.intern_ty(&if row {
+            TyData::Row(self.row(&RowData {
+                keys: Vec::new(),
+                params: vec![RowParamRef { owner, index }],
+            }))
+        } else {
+            TyData::Param(ParamRef { owner, index })
+        })
     }
 
     /// Replaces declared parameters in a row: a row parameter maps through
     /// `f` like a type parameter of the same owner and index, and its
     /// argument (a `TyData::Row`, or a row variable) joins the keys.
     pub fn subst_row(self, r: RowId, f: &dyn Fn(ParamRef) -> Option<Ty>) -> RowId {
-        if self.row_meta(r) & meta::HAS_PARAM == 0 {
-            return r;
+        Subst::new(self, f).row(r)
+    }
+}
+
+/// A function type for [`Types::fn_ty`] to intern. Unless set, it does
+/// not suspend, takes one parameter per element ([`Inputs::Fixed`]) and
+/// has no dependency map.
+#[derive(Clone, Copy)]
+#[must_use]
+pub struct FnTy<'a> {
+    pool: Types<'a>,
+    params: TyList,
+    result: Ty,
+    row: RowId,
+    suspends: bool,
+    inputs: Inputs,
+    deps: FnDeps,
+}
+
+impl FnTy<'_> {
+    pub fn suspends(self, suspends: bool) -> Self {
+        Self { suspends, ..self }
+    }
+    pub fn inputs(self, inputs: Inputs) -> Self {
+        Self { inputs, ..self }
+    }
+    pub fn deps(self, deps: FnDeps) -> Self {
+        Self { deps, ..self }
+    }
+    #[must_use]
+    pub fn intern(self) -> Ty {
+        self.pool.intern_ty(&TyData::Fn {
+            params: self.params,
+            result: self.result,
+            row: self.row,
+            suspends: self.suspends,
+            inputs: self.inputs,
+            deps: self.deps,
+        })
+    }
+}
+
+/// One `subst` call: `f`, and its results by type id.
+struct Subst<'a, 'f> {
+    pool: Types<'a>,
+    f: &'f dyn Fn(ParamRef) -> Option<Ty>,
+    memo: SubstMemo,
+}
+
+impl<'a, 'f> Subst<'a, 'f> {
+    fn new(pool: Types<'a>, f: &'f dyn Fn(ParamRef) -> Option<Ty>) -> Self {
+        Subst {
+            pool,
+            f,
+            memo: SubstMemo::new(),
         }
-        self.subst_row_in(r, f, &mut SubstMemo::new())
+    }
+}
+
+impl TyMap for Subst<'_, '_> {
+    fn ty(&mut self, t: Ty) -> Ty {
+        let pool = self.pool;
+        if !pool.has_param(t) {
+            return t;
+        }
+        if let TyData::Param(p) = pool.get(t) {
+            return (self.f)(p).unwrap_or(t);
+        }
+        if let Some(done) = self.memo.get(t) {
+            return done;
+        }
+        crate::work::type_node();
+        let out = pool.map_children(t, self);
+        self.memo.insert(t, out);
+        out
     }
 
-    fn subst_row_in(
-        self,
-        r: RowId,
-        f: &dyn Fn(ParamRef) -> Option<Ty>,
-        memo: &mut SubstMemo,
-    ) -> RowId {
-        if self.row_meta(r) & meta::HAS_PARAM == 0 {
+    fn row(&mut self, r: RowId) -> RowId {
+        let pool = self.pool;
+        if pool.row_meta(r) & meta::HAS_PARAM == 0 {
             return r;
         }
-        let d = self.row_data(r);
+        let d = pool.row_data(r);
         let mut out = RowData {
-            keys: d.keys.iter().map(|k| self.subst_in(*k, f, memo)).collect(),
+            keys: d.keys.iter().map(|k| self.ty(*k)).collect(),
             params: Vec::new(),
         };
         for p in d.params {
-            match f(ParamRef {
+            match (self.f)(ParamRef {
                 owner: p.owner,
                 index: p.index,
             }) {
@@ -2626,7 +2661,7 @@ impl<'a> Types<'a> {
                 None => out.params.push(p),
             }
         }
-        self.row(&out)
+        pool.row(&out)
     }
 }
 

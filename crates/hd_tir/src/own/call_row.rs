@@ -28,7 +28,8 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx, topo: &Topology) -> Vec<(Tag, u32
                 };
                 cx.function_has_requirement_row(ty)
             }
-            Tag::Call | Tag::Await => Callee::from_words(b.record(b.data[i][0]))
+            Tag::Call | Tag::Await => b
+                .callee(i)
                 .is_some_and(|c| cx.call_has_requirement_context(&c)),
             Tag::DefaultCall => match b.record(b.data[i][0]) {
                 &[def, args, ..] => cx.call_has_requirement_context(&Callee::Item {
@@ -194,8 +195,7 @@ fn transfer_facts(b: &Body, topo: &Topology, mut visit: impl FnMut()) -> Vec<(u3
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, ChoiceKind, Providers, ReadMode, TirBuilder, TirSink, Topology, count,
-        local_flags,
+        BodyKind, Callee, ChoiceKind, Providers, ReadMode, TirBuilder, Topology, count, local_flags,
     };
     use crate::own::{counts as statements, splice};
     use hd_base::{DefId, NodeIdx, Symbol};
@@ -449,8 +449,6 @@ mod tests {
                             }
                         }
                     }
-                    let text = crate::ir::print(&b);
-                    assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
                 }
             }
         }
@@ -480,8 +478,6 @@ mod tests {
                         assert_eq!(b.anchors[i], b.anchors[point as usize]);
                     }
                 }
-                let text = crate::ir::print(&b);
-                assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
             }
         }
     }

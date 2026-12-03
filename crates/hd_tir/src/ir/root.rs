@@ -113,7 +113,7 @@ fn inert(b: &Body, i: usize) -> bool {
 /// such a call takes (`self.slot(i)`).
 fn pure_step(b: &Body, s: usize, pure: &dyn Fn(&Callee) -> bool) -> bool {
     match b.tags[s] {
-        Tag::Call => Callee::from_words(b.record(b.data[s][0])).is_some_and(|c| pure(&c)),
+        Tag::Call => b.callee(s).is_some_and(|c| pure(&c)),
         Tag::Ref => b.data[s][1] & super::ref_word::MUT == 0,
         _ => false,
     }

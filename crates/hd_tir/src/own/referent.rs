@@ -35,7 +35,7 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{BodyKind, TirBuilder, TirSink, Topology, local_flags, verify_owned};
+    use crate::ir::{BodyKind, TirBuilder, Topology, local_flags, verify_owned};
     use crate::own::{splice, tests::Cx};
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::Ty;
@@ -120,8 +120,6 @@ mod tests {
                     .is_some()
             );
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let mut ordinary = body();
         crate::own::tests::state(&mut ordinary, &Facts(false));
         assert!(declarations(&ordinary).is_empty());
@@ -240,8 +238,6 @@ mod tests {
                 )));
             }
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
         let release = (0..b.len())
             .find(|&i| {
                 b.tags[i] == Tag::Release

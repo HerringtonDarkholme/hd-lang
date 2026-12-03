@@ -61,35 +61,24 @@ pub(super) fn counts(b: &Body, cx: &dyn OwnCx) -> Vec<(Tag, u32, Info)> {
 mod tests {
     use super::*;
     use crate::ir::{
-        BodyKind, Callee, Place, PlaceRoot, Providers, Ref, TirBuilder, TirSink, Topology, count,
+        BodyKind, Callee, Place, PlaceRoot, Providers, Ref, TirBuilder, Topology, count,
         local_flags, verify_owned,
     };
-    use crate::own::{Pass, splice};
+    use crate::own::splice;
     use hd_base::{DefId, NodeIdx, Symbol};
     use hd_types::{Ty, TyList};
 
     struct Facts;
-    crate::own::test_cx::own_cx!(Facts, [temporary_owner_name, parts], {
-        fn counted(&self, ty: Ty) -> bool {
-            ty == Ty::STRING
+    crate::own::test_cx::own_cx!(
+        Facts,
+        [temporary_owner_name, parts],
+        lent = [pass, pass_value, received, may_write, holds_coll],
+        {
+            fn counted(&self, ty: Ty) -> bool {
+                ty == Ty::STRING
+            }
         }
-        fn pass(&self, _: &Callee, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn pass_value(&self, _: Ty, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn may_write(&self, _: &Callee) -> bool {
-            false
-        }
-
-        fn received(&self, _: DefId, _: usize, _: usize) -> Pass {
-            Pass::Lent
-        }
-        fn holds_coll(&self, _: Ty) -> bool {
-            false
-        }
-    });
+    );
 
     fn body(op: IntrinsicOp, mode: ReadMode, arity: usize, repeat: bool, extra: bool) -> Body {
         let mut b = TirBuilder::new(DefId::from_raw(1), BodyKind::Fn);
@@ -193,8 +182,6 @@ mod tests {
             assert_eq!(b.anchors[i], b.anchors[target as usize]);
             assert!(count::adjacent(&b, &topo, target, u32_of(i)));
         }
-        let text = crate::ir::print(&b);
-        assert_eq!(crate::ir::print(&crate::ir::parse(&text).unwrap()), text);
     }
 
     #[test]

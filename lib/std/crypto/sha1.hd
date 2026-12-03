@@ -5,8 +5,10 @@
 # serves checksums and names that other tools publish, as git's object
 # ids, never security.
 use std.crypto.{Digest}
+use std.crypto.block_internal.{BlockHash, BlockState}
 use std.io.{Write, IoError}
 use std.meta.inline
+use std.crypto.words_internal.{rotl, word_be as word}
 
 # The 20-byte SHA-1 digest of `bytes` (r-std-crypto.sha1).
 ## The 20-byte SHA-1 (FIPS 180-4) digest of `bytes`. Not for security: SHA-1 is broken for collisions.
@@ -16,97 +18,64 @@ pub fn sha1(bytes: List[u8]) -> Digest:
 
 type State = (u32, u32, u32, u32, u32)
 
-# The five state words, the partial block (fewer than 64 bytes between
-# calls) and the message length in bytes. A hasher is used as a box.
-## A SHA-1 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
-## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
-pub struct Sha1:
-    state: State
-    block: List[u8]
-    length: u64
+# The five state words; `BlockHash` keeps the partial block and the length.
+struct Sha1State:
+    words: State
 
-impl Sha1:
-    ## Returns a hasher that has seen no bytes, a new object that `update` changes.
-    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
-    pub fn new() -> *mut Sha1:
-        # FIPS 180-4, section 5.3.1.
-        box(
-            Sha1 {
-                state: (0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0),
-                block: [],
-                length: 0,
-            },
-        )
+impl BlockState for Sha1State:
+    # FIPS 180-4, section 5.3.1.
+    fn initial() -> Sha1State:
+        Sha1State { words: (0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0) }
 
-    ## Adds `bytes` to the message and returns the hasher, so calls chain.
-    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
-    pub fn update(*mut self, bytes: List[u8]) -> *mut Sha1:
-        self.absorb(bytes)
-        self
+    fn block_size() -> usize:
+        64
 
-    # Whole blocks compress straight from `bytes`; only a partial block is
-    # copied, so a call costs its blocks and at most 63 copied bytes. The
-    # state and the block change in locals and are stored once.
-    fn absorb(&mut self, bytes: List[u8]) -> void:
-        let state = self.state
-        let mut block = self.block
-        n := bytes.len()
-        let at: usize = 0
-        if block.len() > 0:
-            while at < n && block.len() < 64:
-                block.push(bytes[at])
-                at += 1
-            if block.len() == 64:
-                state = compress(state, block, 0)
-                block.clear()
-        while n - at >= 64:
-            state = compress(state, bytes, at)
-            at += 64
-        while at < n:
-            block.push(bytes[at])
-            at += 1
-        self.length = self.length.wrapping_add(u64(n))
-        self.block = block
-        self.state = state
+    fn little_endian() -> bool:
+        false
 
-    ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
-    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
-    pub fn finish(self) -> Digest:
-        # The partial block, a 1 bit, zeros up to 56 bytes past a multiple
-        # of 64, then the length in bits, high byte first (FIPS 180-4,
-        # section 5.1.1). At most two blocks.
-        let mut last = self.block
-        last.push(128)
-        while last.len() % 64 != 56:
-            last.push(0)
-        bits := self.length << 3
-        for index in 0..8:
-            last.push(u8(bits >> u32(56 - 8 * index)))
-        let state = self.state
-        let at: usize = 0
-        while at < last.len():
-            state = compress(state, last, at)
-            at += 64
+    fn compress(self, bytes: List[u8], at: usize) -> Sha1State:
+        Sha1State { words: compress(self.words, bytes, at) }
+
+    fn digest(self) -> List[u8]:
         let mut digest: List[u8] = []
-        let (a, b, c, d, e) = state
+        let (a, b, c, d, e) = self.words
         for word in [a, b, c, d, e]:
             digest.push(u8(word >> 24))
             digest.push(u8(word >> 16))
             digest.push(u8(word >> 8))
             digest.push(u8(word))
-        Digest { bytes: digest }
+        digest
+
+# A hasher is used as a box.
+## A SHA-1 computation fed in pieces: `update` adds bytes and `finish` returns the digest.
+## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+pub struct Sha1:
+    core: BlockHash[Sha1State]
+
+impl Sha1:
+    ## Returns a hasher that has seen no bytes, a new object that `update` changes.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn new() -> *mut Sha1:
+        box(Sha1 { core: BlockHash::new() })
+
+    ## Adds `bytes` to the message and returns the hasher, so calls chain.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn update(*mut self, bytes: List[u8]) -> *mut Sha1:
+        self.core.absorb(bytes)
+        self
+
+    ## Returns the digest of every byte added so far. The hasher is unchanged, so it can take more bytes.
+    ## See [std-crypto.sha1.hasher](../../../spec/std/crypto.md#r-std-crypto.sha1.hasher).
+    pub fn finish(self) -> Digest:
+        self.core.finish()
 
 # Go's `hash.Hash` is an `io.Writer`: so a hasher is a sink, and
 # `io.copy!(file, hasher)` hashes a file one chunk at a time. `write!`
 # never waits and never fails; it is `update`.
 impl Write for Sha1:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        self.absorb(bytes)
+        self.core.absorb(bytes)
         .Ok(())
-
-@inline(.Always)
-fn rotl(word: u32, count: u32) -> u32:
-    (word << count) | (word >> (32 - count))
 
 # One round (FIPS 180-4, section 6.1.2): the five words shift by one,
 # `b` rotates and only the new `a` is computed. Inlined, the tuple is five
@@ -137,15 +106,6 @@ fn parity(s: State, w: u32, k: u32) -> State:
 fn majority(s: State, w: u32) -> State:
     let (_, b, c, d, _) = s
     round(s, (b & c) | ((b | c) & d), w, 0x8f1bbcdc)
-
-@inline(.Always)
-fn word(bytes: List[u8], at: usize) -> u32:
-    (
-        (u32(bytes[at]) << 24)
-        | (u32(bytes[at + 1]) << 16)
-        | (u32(bytes[at + 2]) << 8)
-        | u32(bytes[at + 3])
-    )
 
 # The 64 bytes of `bytes` from `at` folded into `state`, as Go's
 # crypto/sha1/sha1block.go blockGeneric: a sixteen-word schedule that

@@ -54,8 +54,7 @@ use super::places::{Def, Defs, Key};
 use super::{Induction, Lists, Nest, Sets, Topology, scans};
 use hd_base::LocalId;
 use hd_tir::ir::{
-    Body, Callee, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place,
-    u32_of,
+    Body, IntrinsicOp, NONE, PlaceRoot, Proj, ReadMode, Ref, Tag, local_flags, place, u32_of,
 };
 use hd_types::Ty;
 
@@ -117,10 +116,7 @@ pub(super) fn run(b: &mut Body, cx: &dyn super::Cx) -> Result<(), String> {
     scans(2 * b.len());
     let mut awaits = vec![false; b.sub_root.len()];
     for i in 0..b.len() {
-        if matches!(
-            b.tags[i],
-            Tag::Await | Tag::AwaitValue | Tag::AwaitAll | Tag::AwaitRace
-        ) {
+        if b.tags[i].is_await() {
             awaits[topo.sub[i] as usize] = true;
         }
     }
@@ -326,8 +322,7 @@ impl Lists<'_> {
             Tag::Call => {
                 let s = u32_of(i);
                 !(self.calls_panic(s) || self.intrinsic(s).is_some_and(|n| PURE.contains(&&*n)))
-                    && Callee::from_words(b.record(b.data[i][0]))
-                        .is_none_or(|c| self.cx.call_writes(&c))
+                    && b.callee(i).is_none_or(|c| self.cx.call_writes(&c))
             }
             Tag::Intrinsic => !matches!(
                 IntrinsicOp::from_u32(b.data[i][0]),
