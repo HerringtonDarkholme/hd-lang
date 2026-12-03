@@ -25,7 +25,7 @@ use super::{
     Edit, Emitted, Func, Global, GlobalId, Import, Ins, Part, SigId, Static, Stored, Sym, SymId,
     Symbols, Unit,
 };
-use crate::op::{LabelListId, Op};
+use crate::op::LabelListId;
 use crate::rt::Helper;
 
 /// The writer of a unit: its bytes, and the types they name by index.

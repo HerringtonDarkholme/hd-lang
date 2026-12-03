@@ -4,10 +4,11 @@ use super::{
     BTreeMap, BTreeSet, BlockType, CallRes, CountAction, CountOrigin, Counted, Disc, Discr, Edit,
     Elem, Emitted, Enc, Flat, FrameSpill, Global, GlobalId, Hash128, Helper, HostArg, HostCounts,
     HostRes, Ieee32, Ieee64, Import, In, Ins, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject,
-    LTy, LabelListId, Leaf, Mem, MemArg, Niche, Op, Out, Part, Portion, PrimArg, Reader, Reason,
+    LTy, LabelListId, Leaf, Mem, MemArg, Niche, Out, Part, Portion, PrimArg, Reader, Reason,
     RefLayout, RefRead, Shim, ShimSyms, SigId, SlotCtx, Static, Stored, Sym, SymId, Symbols,
     TestGraph, Ty, TypeIdParts, Unit, ValType, Wire, decode, encode,
 };
+use crate::op::Op;
 use std::fmt::Debug;
 
 trait Sample {
