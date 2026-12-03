@@ -86,8 +86,6 @@ The back half's tasks are `TaskKind::Ext` tasks (crates/hd_sched/DESIGN.md §6.1
 pub enum ExtTask {   // hd_sched
     Collect,         // after the check entry of every module the program can reach
     Link,            // created by Collect: emits and links the program
-    Precompile,      // scheduled, no work yet
-    RunCase(u32),    // scheduled, no work yet
 }
 ```
 

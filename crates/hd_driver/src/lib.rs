@@ -4157,7 +4157,6 @@ impl Run<'_> {
             TaskKind::Parse(f) => {
                 self.parses(f as usize);
             }
-            TaskKind::Ext(ExtTask::Precompile | ExtTask::RunCase(_)) => {}
         }
         let mut c = lock(&self.counters);
         *c.tasks.entry(kind.name()).or_default() += 1;
