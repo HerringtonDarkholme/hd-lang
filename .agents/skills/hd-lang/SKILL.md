@@ -33,9 +33,15 @@ hd help                  # the commands; `hd help COMMAND` for one command's fla
    prints a `repro:` line that reruns just that case.
 5. **Finish**: `hd fmt`, then `hd lint`.
 
-Two tries at most per error. Then find out instead of guessing: a piped
-probe, the [std reference](reference/std/README.md), or `hd doc`
-([explore](reference/explore.md)).
+Two tries at most per error. Then find out instead of guessing: pipe a
+probe to `hd`, or look the name up, in this order:
+
+1. **The std pages**: grep [reference/std/](reference/std/README.md) for a name
+   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
+   is what `hd doc` prints for one std module.
+2. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
+   with `$STD` from the line in [explore](reference/explore.md#the-std-source).
+3. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
 
 ## What hd Is
 
@@ -82,7 +88,7 @@ loop or `if` another language would need.
 | For | Read |
 | --- | --- |
 | the everyday language, and what differs from Python, Rust, Go | [language.md](language.md) |
-| a std function for a job: text, collections, files, time, JSON, ... | [std.md](std.md); every item, one file per module: [reference/std/](reference/std/README.md) |
+| a std function for a job: text, collections, files, time, JSON, ... | [std.md](std.md); every item, one page per module: [reference/std/](reference/std/README.md) |
 | the `hd` command, its flags, and reading its output | [cli.md](cli.md) |
 | a diagnostic code | [diagnostics.md](reference/diagnostics.md) |
 | something hd can't do yet | [limitations.md](reference/limitations.md) |

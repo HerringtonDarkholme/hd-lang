@@ -38,33 +38,29 @@ line, which `--format json` leaves out ([JSON output](#json-output-for-scripts))
 2. **Fix the first error first.** Later ones are often follow-ons.
 3. **Look up the code** in [diagnostics](reference/diagnostics.md) when
    the message alone does not give the fix.
-4. **Two tries at most per error.** Then stop guessing and look the item
-   up with `hd doc` ([explore](reference/explore.md)).
+4. **Two tries at most per error.** Then stop guessing and look the name
+   up ([find out](#find-out-instead-of-guessing)).
 5. `hd check` in a package skips test code: add `--tests` while working.
 
 ## Find out instead of guessing
 
-- **Read signatures, not bodies.** Every hd signature names its inputs,
-  output, errors and effects. `hd doc std.text.split` prints one item,
-  `hd doc std.text` a module, `hd doc pkg.cart.total` your own code;
-  `--private` adds private items.
-- **`hd doc` needs a package.** For single-file work, make one probe
-  package once and run `hd doc` there:
+Look a name up in this order:
 
-  ```sh
-  hd new /tmp/hd-probe --lib --vcs none
-  cd /tmp/hd-probe && hd doc std.collections.map
-  ```
+1. **The std pages**: grep [reference/std/](reference/std/README.md) for a name
+   or a job word, as in `grep -n 'fn trim' reference/std/*.md`. Each page
+   is what `hd doc` prints for one std module.
+2. **The std source**, for bodies and edge cases: `grep -rn 'fn trim' "$STD"`,
+   with `$STD` from the line in [explore](reference/explore.md#the-std-source).
+3. **`hd doc NAME`** for your own package, inside it: `hd doc pkg.cart.total`.
 
-- **Probe a snippet** by piping it to `hd`; it runs as a script:
+Every hd signature names its inputs, output, errors and effects, so the
+page usually answers without the body.
 
-  ```sh
-  echo 'println("héllo".len())' | hd       # prints 6: len() counts bytes
-  ```
+To see what code does, pipe a probe to `hd`; it runs as a script:
 
-- **Look up a std name** in [reference/std/](reference/std/README.md), one
-  small file per module: open `reference/std/time.txt`, or search them all
-  with `grep -rh 'split' reference/std/`.
+```sh
+echo 'println("héllo".len())' | hd       # prints 6: len() counts bytes
+```
 
 ## Everyday commands
 
