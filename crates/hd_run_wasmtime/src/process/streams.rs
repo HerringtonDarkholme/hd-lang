@@ -3,7 +3,6 @@
 //! descriptor is inherited. In-memory named-child streams retain their bounded
 //! transport and use the streaming adapter, as Go os/exec does for non-file IO.
 
-#[cfg(unix)]
 use std::fs::File;
 use std::io;
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
@@ -82,6 +81,7 @@ impl Relays {
         let mut write = async_writer(write)?;
         self.0.push((
             true,
+            // cost: one relay task per routed stream; it copies each byte once.
             tokio::spawn(async move { tokio::io::copy(&mut source, &mut write).await }),
         ));
         Ok(read)
@@ -92,6 +92,7 @@ impl Relays {
         let mut read = async_reader(read)?;
         self.0.push((
             false,
+            // cost: one relay task per routed stream; it copies each byte once.
             tokio::spawn(async move {
                 use tokio::io::AsyncWriteExt;
                 let copied = tokio::io::copy(&mut read, &mut destination).await?;

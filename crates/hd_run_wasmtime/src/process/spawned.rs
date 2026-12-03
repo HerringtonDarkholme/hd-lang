@@ -200,6 +200,7 @@ fn register(host: &mut Host, prepared: Prepared) -> wasmtime::Result<Ret> {
             let runtime = crate::runtime::io::handle().map_err(Stop::Internal)?;
             let started = {
                 let _context = runtime.enter();
+                // cost: one named test child per spawn call, nothing scanned.
                 test_child::spawn(named, modes, host.deadline())
             };
             return match started {
