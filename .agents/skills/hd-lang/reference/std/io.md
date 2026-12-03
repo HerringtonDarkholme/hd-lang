@@ -20,6 +20,7 @@ Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered reade
 - [`Lines`](#Lines): The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
 - [`Split`](#Split): Byte records from a buffered reader; each record excludes its delimiter.
 - [`BufWriter`](#BufWriter): A shared buffered writer; register it with `using!` or explicitly flush pending bytes.
+- [`write_lines`](#write_lines): Writes strings verbatim, without adding endings or flushing; endings belong to the caller.
 - [`write_fmt`](#write_fmt): Writes a value's display text without implicitly flushing the sink.
 - [`stdout`](#stdout): The covering Console provider's exact-byte standard-output writer.
 - [`stderr`](#stderr): The covering Console provider's exact-byte standard-error writer.
@@ -405,6 +406,17 @@ pub fn read_line!(&mut self) -> Result[string?, IoError]
 Returns the next line with its line ending as read, `\n` or `\r\n`, or `.None` at the end of input.
 See [std-io.buf-reader.read-line](spec/std/io.md#r-std-io.buf-reader.read-line).
 
+<a id="BufReader.read_lines"></a>
+### `BufReader.read_lines`
+
+```hd
+pub fn read_lines!(&mut self) -> Result[List[string], IoError]
+```
+
+Collects the remaining lines with their endings kept; endings belong to the caller.
+Use `line.trim_end()` to remove trailing whitespace, including its ending.
+See [std-io.read-lines.decl](spec/std/io.md#r-std-io.read-lines.decl).
+
 <a id="BufReader.lines"></a>
 ### `BufReader.lines`
 
@@ -497,6 +509,20 @@ pub fn with_capacity(capacity: usize, inner: W) -> *mut BufWriter[W]
 
 Creates one shared writer with the chosen capacity; zero forwards nonempty writes directly.
 See [std-io.buf-writer.capacity](spec/std/io.md#r-std-io.buf-writer.capacity).
+
+<a id="write_lines"></a>
+## `write_lines`
+
+```hd
+pub fn write_lines![W < Write, I < Iterable[string]](
+    sink: &mut W,
+    lines: I,
+) -> Result[void, IoError]
+```
+
+Writes strings verbatim, without adding endings or flushing; endings belong to the caller.
+Use `line.trim_end()` to remove trailing whitespace before writing.
+See [std-io.write-lines.decl](spec/std/io.md#r-std-io.write-lines.decl).
 
 <a id="write_fmt"></a>
 ## `write_fmt`

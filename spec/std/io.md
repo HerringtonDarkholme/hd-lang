@@ -281,6 +281,28 @@ impl[R < Read] Split[R]:
 > **Why.** This is Rust's `BufRead::read_until` and `split` using hd's
 > owned byte results and the same error-cursor shape as `Lines`.
 
+## Collecting And Writing Lines
+
+Line endings belong to the caller: these helpers preserve them as written.
+To discard trailing whitespace, including endings, map each line with `line.trim_end()`.
+
+```text
+impl[R < Read] BufReader[R]:
+    pub fn read_lines!(&mut self) -> Result[List[string], IoError]
+
+pub fn write_lines![W < Write, I < Iterable[string]](sink: &mut W, lines: I) -> Result[void, IoError]
+```
+
+1. r[std-io.read-lines.decl] `BufReader.read_lines!()` collects the remaining lines in order, keeping their endings exactly as `read_line!` does.
+2. r[std-io.read-lines.endings] CRLF remains CRLF; a final line without an ending remains unterminated, and an empty source returns an empty list.
+3. r[std-io.read-lines.error] `read_lines!` returns the first line-read or UTF-8 error without restoring consumed input or reading another line.
+4. r[std-io.write-lines.decl] `write_lines!(sink, lines)` writes each string from an `Iterable[string]` verbatim and in order, without adding an ending or flushing.
+5. r[std-io.write-lines.error] `write_lines!` returns the first write error without requesting another iterator item or writing another string.
+6. r[std-io.lines.cost] Both helpers take linear work in bytes and lines; `read_lines!` retains its result, while `write_lines!` retains only the current encoded string.
+
+> **Why.** Collection follows hd's existing `Lines` behavior; verbatim
+> writing follows Python's `writelines`, with hd's typed errors and suspension.
+
 ## Buffered Writing
 
 `BufWriter` shares one output buffer behind a counted handle.

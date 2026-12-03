@@ -1,0 +1,116 @@
+# test: line helpers preserve caller-owned endings and stream Iterable strings without flushing
+# Spec std/io: std-io.read-lines.decl, std-io.read-lines.endings, std-io.read-lines.error, std-io.write-lines.decl, std-io.write-lines.error, std-io.lines.cost.
+use std.io.{Read, Write, Cursor, BufReader, IoError, write_lines}
+use std.iter.{Iterable, Iterator}
+use std.testing.{assert, assert_equal}
+
+struct Recorded:
+    writes: List[List[u8]] = []
+    flushes: usize = 0
+    fail_at: usize? = .None
+
+impl Write for Recorded:
+    fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
+        if self.fail_at == .Some(self.writes.len()):
+            return .Err(IoError.Closed)
+        self.writes.push(bytes)
+        .Ok(())
+
+    fn flush!(&mut self) -> Result[void, IoError]:
+        self.flushes += 1
+        .Ok(())
+
+struct Rows:
+    values: List[string]
+    at: usize = 0
+    yielded: *mut List[string]
+
+impl Iterator[string] for Rows:
+    fn next(&mut self) -> string?:
+        let .Some(value) = self.values.get(self.at) else:
+            return .None
+        self.at += 1
+        self.yielded.push(value)
+        .Some(value)
+
+impl Iterable[string] for Rows:
+    type IntoIter = Rows
+
+    fn iter(self) -> Rows:
+        self
+
+struct ReadScript:
+    steps: List[Result[List[u8], IoError]]
+    calls: *mut usize
+    at: usize = 0
+
+impl Read for ReadScript:
+    fn read!(&mut self, max: usize) -> Result[List[u8], IoError]:
+        *self.calls += 1
+        if max == 0 || self.at == self.steps.len():
+            return .Ok([])
+        step := self.steps[self.at]
+        self.at += 1
+        step
+
+tests:
+    it("collects CRLF, LF and an unterminated last line exactly"):
+        for capacity in [1, 2, 5, 8192]:
+            let mut reader = BufReader::with_capacity(
+                capacity,
+                Cursor::new("a\r\nb\n\nlast".to_utf8()),
+            )
+            assert_equal(reader.read_lines!(), .Ok(["a\r\n", "b\n", "\n", "last"]))
+            assert_equal(reader.read_lines!(), .Ok([]))
+        let mut reader = BufReader::new(Cursor::new([]))
+        assert_equal(reader.read_lines!(), .Ok([]))
+
+    it("collects from the current buffered position and preserves later EOF"):
+        let mut reader = BufReader::with_capacity(4, Cursor::new("ab\nc\nlast".to_utf8()))
+        assert_equal(reader.read!(1), .Ok("a".to_utf8()))
+        assert_equal(reader.read_lines!(), .Ok(["b\n", "c\n", "last"]))
+        assert_equal(reader.read_line!(), .Ok(.None))
+
+    it("invalid UTF-8 is returned and the remaining source can still be read"):
+        let mut reader = BufReader::new(Cursor::new([65, 10, 255, 10, 66, 10]))
+        assert_equal(reader.read_lines!(), .Err(IoError.InvalidUtf8))
+        assert_equal(reader.read_lines!(), .Ok(["B\n"]))
+
+    it("a read failure stops collection without requesting another chunk"):
+        let calls: *mut usize = box(0)
+        source := ReadScript {
+            steps: [.Ok([65, 10]), .Err(.TimedOut("later")), .Ok([66, 10])],
+            calls,
+        }
+        let mut reader = BufReader::new(source)
+        assert_equal(reader.read_lines!(), .Err(IoError.TimedOut("later")))
+        assert_equal(*calls, 2)
+        assert_equal(reader.read_line!(), .Ok(.Some("B\n")))
+        assert_equal(*calls, 3)
+
+    it("writes strings verbatim including empty strings, NUL and Unicode"):
+        let mut output = Recorded {}
+        rows := ["a", "\r\n", "", "é😀", "\u{0}"]
+        assert_equal(write_lines!(&mut output, rows), .Ok(()))
+        assert_equal(output.writes, rows.map(fn(line): line.to_utf8()))
+        assert_equal(output.flushes, 0)
+        let empty_rows: List[string] = []
+        assert_equal(write_lines!(&mut output, empty_rows), .Ok(()))
+        assert_equal(output.writes.len(), 5)
+
+    it("consumes arbitrary Iterable strings lazily and stops at the first failed write"):
+        let yielded: *mut List[string] = box([])
+        rows := Rows { values: ["a", "b", "must not be requested"], yielded }
+        assert(yielded.is_empty())
+        let mut output = Recorded { fail_at: .Some(1) }
+        assert_equal(write_lines!(&mut output, rows), .Err(IoError.Closed))
+        assert_equal(*yielded, ["a", "b"])
+        assert_equal(output.writes, ["a".to_utf8()])
+        assert_equal(output.flushes, 0)
+
+    it("caller-controlled trimming and writing do not invent separators"):
+        let mut reader = BufReader::new(Cursor::new("a\r\nb\n".to_utf8()))
+        trimmed := reader.read_lines!().unwrap().map(fn(line): line.trim_end())
+        let mut output = Cursor::new([])
+        assert_equal(write_lines!(&mut output, trimmed), .Ok(()))
+        assert_equal(output.into_inner(), "ab".to_utf8())

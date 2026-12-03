@@ -2,6 +2,7 @@
 
 use std.sync.AsyncMutex
 use std.ops.AsyncDisposable
+use std.iter.Iterable
 
 # std.io: `Read`, the trait of every byte source read in chunks, `Write`, the
 # trait of every byte sink, their error `IoError`, `Cursor`, the in-memory
@@ -418,6 +419,19 @@ impl[R < Read] BufReader[R]:
             .Ok(text) => .Ok(.Some(text))
             .Err(_) => .Err(IoError.InvalidUtf8)
 
+    ## Collects the remaining lines with their endings kept; endings belong to the caller.
+    ## Use `line.trim_end()` to remove trailing whitespace, including its ending.
+    ## See [std-io.read-lines.decl](../../spec/std/io.md#r-std-io.read-lines.decl).
+    pub fn read_lines!(&mut self) -> Result[List[string], IoError]:
+        let mut result: List[string] = []
+        # cost: one read_line! per line plus EOF, O(bytes + lines) work
+        # and retained output; errors stop without another source call.
+        while true:
+            match self.read_line!()?:
+                .Some(line) => result.push(line)
+                .None => break
+        .Ok(result)
+
     ## Returns the cursor over the remaining lines, each with its line ending, as `read_line!` reads them.
     ## See [std-io.buf-reader.lines](../../spec/std/io.md#r-std-io.buf-reader.lines).
     pub fn lines(self) -> Lines[R]:
@@ -582,6 +596,19 @@ impl[W < Write] Write for *mut W:
 
     fn flush!(&mut self) -> Result[void, IoError]:
         (*self).flush!()
+
+## Writes strings verbatim, without adding endings or flushing; endings belong to the caller.
+## Use `line.trim_end()` to remove trailing whitespace before writing.
+## See [std-io.write-lines.decl](../../spec/std/io.md#r-std-io.write-lines.decl).
+pub fn write_lines![W < Write, I < Iterable[string]](
+    sink: &mut W,
+    lines: I,
+) -> Result[void, IoError]:
+    # cost: one iterator step and write per string, O(bytes + lines);
+    # only the current string's UTF-8 bytes are held, with no eager collection.
+    for line in lines:
+        sink.write!(line.to_utf8())?
+    .Ok(())
 
 # Display's existing API builds owned text. Cost: O(formatted bytes), then
 # one sink write; no new formatting syntax or synchronous I/O adapter.
