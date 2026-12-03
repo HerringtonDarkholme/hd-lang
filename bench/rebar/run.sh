@@ -50,5 +50,8 @@ engines='^(rust/regex|pcre2|go/regexp|javascript/v8|hd/wasmtime|hd/node)$'
 benches='^(curated/|imported/regex-redux)'
 (cd "$rebar" && cargo build --release --quiet)
 "$rebar/target/release/rebar" build --dir "$rebar/benchmarks" -e "$engines"
-"$rebar/target/release/rebar" measure --dir "$rebar/benchmarks" -e "$engines" -f "$benches" --timeout 120s > "$csv"
+# One second per benchmark and engine, half a second of warmup: a whole
+# run fits in ten minutes.
+"$rebar/target/release/rebar" measure --dir "$rebar/benchmarks" -e "$engines" -f "$benches" \
+    --max-time 1s --max-warmup-time 500ms --timeout 120s > "$csv"
 node "$root/bench/rebar/report.ts" "$csv"
