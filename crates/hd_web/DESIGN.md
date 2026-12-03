@@ -41,7 +41,7 @@ calls compile but fail at run time.
 LTO with abort-on-panic deletes everything after a panicking call, so an
 `Instant::now()` that slips into the browser path produces a tiny wasm
 rather than a build error. The size gate in
-`scripts/test-web-compiler.ts` has a floor as well as a ceiling to catch
+`website/test/web-compiler-smoke.ts` has a floor as well as a ceiling to catch
 that shrink.
 
 ## 2. How Std Reaches the Compiler
@@ -203,7 +203,7 @@ browser must support the emitted multi-memory and multi-value features.
 ## 4. Cost Model
 
 - **Size.** The compiler wasm is gated by
-  `scripts/test-web-compiler.ts` (a gzip ceiling and a raw floor);
+  `website/test/web-compiler-smoke.ts` (a gzip ceiling and a raw floor);
   that script records each raise and its cause. The owner selected all-z
   with fat LTO plus pinned Binaryen 132.0.0 `-O1 --duplicate-function-elimination`
   on 2026-11-30. Before std extraction, the combination reduced gzip

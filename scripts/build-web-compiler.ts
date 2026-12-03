@@ -27,7 +27,7 @@
 // -Oz saved less gzip than -O1 on the measured mixed-profile module.
 //
 // A Node script rather than a shell one: it measures gzip with node:zlib on
-// every platform, and the smoke test (test-web-compiler.ts) imports its
+// every platform, and the smoke test (website/test/web-compiler-smoke.ts) imports its
 // paths.
 
 import { execFileSync } from "node:child_process";

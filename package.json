@@ -20,7 +20,7 @@
     "test:ui": "node --test --experimental-strip-types 'website/test/*.test.ts' 'website/playground/test/**/*.test.ts'",
     "fuzz:programs": "bash scripts/hd-tools.sh fuzz-programs",
     "metrics": "node --experimental-strip-types bench/metrics/run.ts",
-    "test:web-compiler": "pnpm run -s build:web-compiler && node scripts/test-web-compiler.ts",
+    "test:web-compiler": "pnpm run -s build:web-compiler && node website/test/web-compiler-smoke.ts",
     "spec": "bash scripts/hd-tools.sh spec",
     "website:build": "node --experimental-strip-types website/build.ts",
     "website:dev": "node --experimental-strip-types website/serve.ts",

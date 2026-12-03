@@ -1,4 +1,4 @@
-import { readCompilerStd } from "../website/src/std-assets.ts";
+import { readCompilerStd } from "../src/std-assets.ts";
 // Smoke test of the playground's compiler wasm (crates/hd_web/DESIGN.md §7, W3).
 // Loads website/playground/assets/hd_web.wasm (build-web-compiler.ts writes
 // it), compiles a conformance fixture through the four exports (the
@@ -14,7 +14,7 @@ import {
   compilerImports,
   instantiateCompiler,
   initializeStd,
-} from "../website/playground/src/compiler-host.ts";
+} from "../playground/src/compiler-host.ts";
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -32,12 +32,12 @@ import {
   encodeReplStart,
   encodeRequest,
   type CompilerExports,
-} from "../website/playground/src/compiler-wire.ts";
-import { COMPILER_WASM, WAT_WASM, formatBytes, sizes } from "./build-web-compiler.ts";
-import { createWatPrinter } from "../website/playground/src/wat-printer.ts";
-import { createNodeSession } from "../host/node-session.ts";
+} from "../playground/src/compiler-wire.ts";
+import { COMPILER_WASM, WAT_WASM, formatBytes, sizes } from "../../scripts/build-web-compiler.ts";
+import { createWatPrinter } from "../playground/src/wat-printer.ts";
+import { createNodeSession } from "../../host/node-session.ts";
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const FIXTURE = join(
   root,
   "spec",
