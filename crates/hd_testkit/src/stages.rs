@@ -958,7 +958,9 @@ fn std_with_case(p: &Program) -> hd_project::MemorySources {
                 let mut text = String::with_capacity(added.len() + 1 + original.len());
                 text.push_str(added);
                 text.push('\n');
-                text.push_str(&demote_module_doc(&String::from_utf8_lossy(&original)));
+                text.push_str(&crate::demote_module_doc(&String::from_utf8_lossy(
+                    &original,
+                )));
                 std.insert(path, &text);
             }
         }
@@ -966,32 +968,6 @@ fn std_with_case(p: &Program) -> hd_project::MemorySources {
         std.insert(own::STD_CASE, &p.text);
     }
     std
-}
-
-/// `text` with its module documentation (`lex.doc.module`: the leading
-/// `##` lines and the blank line after them) made plain `#` comments of
-/// the same length. The case goes before the module, where that block
-/// would document nothing (`doc-comment-without-target`).
-fn demote_module_doc(text: &str) -> String {
-    let block = text
-        .split_inclusive('\n')
-        .take_while(|line| line.starts_with("##"))
-        .map(str::len)
-        .sum::<usize>();
-    let blank = text[block..]
-        .split_inclusive('\n')
-        .next()
-        .is_some_and(|line| line.trim().is_empty());
-    if block == 0 || !blank {
-        return text.to_owned();
-    }
-    let mut out = String::with_capacity(text.len());
-    for line in text[..block].split_inclusive('\n') {
-        out.push_str("# ");
-        out.push_str(&line[2..]);
-    }
-    out.push_str(&text[block..]);
-    out
 }
 
 /// The `diagnostics` view's build of `p` as `build`, from `src`: the

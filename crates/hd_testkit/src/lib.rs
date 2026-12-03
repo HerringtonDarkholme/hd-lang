@@ -328,4 +328,4 @@ mod tests {
 }
 
 mod stdlib;
-pub use stdlib::{engine_file, engine_wasm, std_library, std_sources};
+pub use stdlib::{demote_module_doc, engine_file, engine_wasm, std_library, std_sources};

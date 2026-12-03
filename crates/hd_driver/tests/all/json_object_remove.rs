@@ -4,7 +4,7 @@ use hd_sched::SerialOrder;
 
 #[test]
 fn ordered_object_removal_has_linear_work_for_unique_and_duplicate_keys() -> Result<(), String> {
-    let json = include_str!("../../../../lib/std/encoding/json.hd");
+    let json = &hd_testkit::demote_module_doc(include_str!("../../../../lib/std/encoding/json.hd"));
     let scan = "        for entry in self.entries:";
     let start = json
         .find("    fn compact(&mut self)")

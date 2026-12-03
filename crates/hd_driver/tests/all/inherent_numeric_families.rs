@@ -23,6 +23,7 @@ fn comparisons(width: usize, leading_copy: bool) -> Result<u64, String> {
         .read("num.hd")
         .ok_or("supplied std.num is missing")?;
     let numeric = std::str::from_utf8(&numeric).map_err(|error| error.to_string())?;
+    let numeric = hd_testkit::demote_module_doc(numeric);
     sources.insert("num.hd", &format!("{family}\n{numeric}"));
     sources.insert("rt_tests/stage_case.hd", &source);
     let store = hd_cache::MemoryStore::default();
