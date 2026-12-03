@@ -1307,6 +1307,38 @@ struct RuntimeStats {
 static RUNTIME_STATS: Mutex<BTreeMap<&str, RuntimeStats>> = Mutex::new(BTreeMap::new());
 static WASMTIME_DIFFS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// The engine differences of compare mode whose case (each difference's
+/// first line) no known failure lists.
+fn unexpected_differences(diffs: &[String], listed: &BTreeSet<&str>) -> Vec<String> {
+    diffs
+        .iter()
+        .filter(|d| {
+            let case = d.lines().next().unwrap_or_default();
+            let case = case.split(" test outcomes").next().unwrap_or(case);
+            !listed.contains(case)
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn engine_differences_fail_the_comparison_unless_listed() {
+    let status = "std/fs/a.hd\n  node     Some(3) out \"\" err \"panic\"\n  wasmtime Some(0) out \"ok\" err \"\"".to_owned();
+    let output =
+        "lang/b.hd\n  node     Some(0) out \"x\" err \"\"\n  wasmtime Some(0) out \"y\" err \"\""
+            .to_owned();
+    let tests =
+        "std/c.hd test outcomes (timing excluded)\n  node     [..]\n  wasmtime [..]".to_owned();
+    let diffs = vec![status, output.clone(), tests];
+    // A failed Node run, an output mismatch and a test-result mismatch each fail.
+    assert_eq!(unexpected_differences(&diffs, &BTreeSet::new()), diffs);
+    // A known failure's difference is accounted for there, not here.
+    let listed: BTreeSet<&str> = ["std/fs/a.hd", "std/c.hd"].into_iter().collect();
+    assert_eq!(unexpected_differences(&diffs, &listed), vec![output]);
+    // Equal results record no difference, so they pass.
+    assert!(unexpected_differences(&[], &BTreeSet::new()).is_empty());
+}
+
 /// Per target, each noted module's digest by case and run.
 static WASM_DIGESTS: Mutex<BTreeMap<&str, BTreeMap<String, String>>> = Mutex::new(BTreeMap::new());
 
@@ -3273,6 +3305,16 @@ fn specification_conformance_passes_except_known_failures() {
         })
         .map(|row| row.path.as_str())
         .collect();
+    // A case whose engines disagree fails the comparison (#2610), unless a
+    // known failure lists it: a run judged by Wasmtime alone must not pass
+    // a Node failure.
+    let listed: BTreeSet<&str> = known.iter().map(|row| row.path.as_str()).collect();
+    let differing = unexpected_differences(&WASMTIME_DIFFS.lock().expect("diffs lock"), &listed);
+    assert!(
+        differing.is_empty(),
+        "the engines differ on cases no known failure lists:\n{}",
+        differing.join("\n")
+    );
     let crashes: Vec<_> = cases
         .iter()
         .zip(&results)
