@@ -13,6 +13,7 @@
 // attached to end (std-process.child.wait), so a full untaken pipe cannot
 // stall the child. cost: one control call per spawn, kill, take or
 // release, and one operation per pipe chunk or wait.
+import { ioError } from "./node-io.ts";
 import { spawn } from "node:child_process";
 import { closeSync, openSync } from "node:fs";
 import { constants } from "node:os";
@@ -42,7 +43,7 @@ export type SpawnControl =
   | { op: "child_take"; child: number; stream: "stdin" | "stdout" | "stderr" }
   | { op: "child_read_start"; child: number; stream: "stdout" | "stderr"; max: number }
   | { op: "child_write_start"; child: number; bytes: Uint8Array }
-  | { op: "child_wait_start"; child: number };
+  | { op: "child_wait_start" | "child_try_wait"; child: number };
 
 // An operation's state, in the worker's table: `result` is set once.
 export interface Pending {
@@ -112,7 +113,7 @@ const serveReaders = (pipe: Pipe): void => {
     } else if (pipe.failed) {
       state.result = {
         ok: false,
-        error: { tag: "Other", message: `read: ${pipe.failed.message}` },
+        error: ioError(pipe.failed, `read: ${pipe.failed.message}`),
       };
     } else {
       state.result = { ok: true, value: new Uint8Array(0) };
@@ -308,7 +309,7 @@ const writeStart: Handler = (request, spawned, started) => {
   } else {
     stdin.write(request.bytes, (error) => {
       state.result = error
-        ? { ok: false, error: { tag: "Other", message: `write: ${error.message}` } }
+        ? { ok: false, error: ioError(error, `write: ${error.message}`) }
         : { ok: true, value: null };
     });
   }
@@ -329,6 +330,11 @@ const waitStart: Handler = (_request, spawned, started) => {
 };
 
 const handlers: Record<string, Handler> = {
+  // One cached status lookup; no stdin close, output drain, or handle removal.
+  child_try_wait: (_request, spawned) =>
+    spawned
+      ? { ok: true, value: spawned.exit?.status ?? null }
+      : { ok: false, error: { tag: "Other", message: "the child was released" } },
   child_kill: (_request, spawned) => {
     if (spawned) {
       killGroup(spawned);

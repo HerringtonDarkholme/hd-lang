@@ -1,0 +1,73 @@
+# test: polling a child preserves its pipes and status for a later consuming wait
+# Spec std/process Child Processes: std-process.child.try-wait, std-process.child.try-wait-status, std-process.child.try-wait-pipes, std-process.child.try-wait-then-wait, std-process.child.try-wait-provider, std-process.scripted.try-wait.
+use std.io.{Read, Write}
+use std.process.{Child, ChildEnd, Command, Process, ProcessOutput, ScriptedChild, ScriptedProcess}
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+tests:
+    use std.testing.assert_equal
+
+    it("running polls leave input open, pipes available, and the child owned"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("tool", ScriptedChild { runs_until_killed: true, stdout: "out" })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("tool").input(.Piped).stdout(.Piped))
+            assert_equal(child.try_wait!(), .Ok(.None), reason="still running")
+            assert_equal(child.try_wait!(), .Ok(.None), reason="still running on a second poll")
+            let mut input = child.take_stdin().expect("poll did not take stdin")
+            input.write!("hello".to_utf8()).expect("poll did not close stdin")
+            let mut output = child.take_stdout().expect("poll did not take stdout")
+            assert_equal(output.read!(3), .Ok("out".to_utf8()), reason="poll did not drain output")
+            assert_equal(
+                processes.spawned()[0].ended,
+                ChildEnd.Running,
+                reason="poll did not consume",
+            )
+            child.kill()
+            assert_equal(child.try_wait!(), .Ok(.Some(137)), reason="killed status")
+            assert_equal(child.try_wait!(), .Ok(.Some(137)), reason="remembered killed status")
+            ended := child.wait!().expect("wait after poll")
+            assert_equal((ended.status, ended.signal), (137, .Some(9)), reason="same killed result")
+        assert_equal(processes.spawned()[0].stdin, "hello", reason="stdin remained writable")
+
+    it("zero and nonzero statuses repeat and leave output for wait"):
+        for code in [0i32, 7]:
+            processes := ScriptedProcess::new()
+            processes.reply_spawn(
+                "tool",
+                ScriptedChild { stdout: "out", stderr: "err", status: code },
+            )
+            $.with(Process=processes):
+                let mut child = started!(Command::new("tool").stdout(.Piped).stderr(.Piped))
+                assert_equal(child.try_wait!(), .Ok(.Some(code)), reason="exited")
+                child.kill()
+                assert_equal(
+                    child.try_wait!(),
+                    .Ok(.Some(code)),
+                    reason="repeat survives a late kill",
+                )
+                assert_equal(
+                    child.wait!(),
+                    .Ok(
+                        ProcessOutput {
+                            stdout: "out",
+                            stderr: "err",
+                            status: code,
+                            program: "tool",
+                        },
+                    ),
+                    reason="wait still collects output",
+                )
+            assert_equal(processes.spawned()[0].ended, ChildEnd.Waited, reason="only wait consumes")
+
+    it("dropping after a running poll still releases the child"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("tool", ScriptedChild { runs_until_killed: true })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("tool"))
+            assert_equal(child.try_wait!(), .Ok(.None), reason="running")
+        assert_equal(processes.spawned()[0].ended, ChildEnd.Dropped, reason="drop remains active")

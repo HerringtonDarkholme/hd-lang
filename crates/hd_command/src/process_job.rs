@@ -2,6 +2,7 @@
 //! stdin or a private socket; EOF on the control stream cancels the child.
 //! Windows assigns the suspended child to its Job before resuming it.
 
+use std::borrow::Cow;
 use std::io::{self, BufRead as _, Write as _};
 use std::process::{ExitCode, Stdio};
 
@@ -118,7 +119,11 @@ async fn drain<R: AsyncRead + Unpin>(stream: Option<R>) -> io::Result<Vec<u8>> {
     }
 }
 
-async fn complete(child: &mut dyn ChildWrapper, input: &[u8]) -> io::Result<Value> {
+async fn complete(
+    child: &mut dyn ChildWrapper,
+    input: &[u8],
+    capture_bytes: bool,
+) -> io::Result<Value> {
     let (stdin, stdout, stderr) = (
         child.stdin().take(),
         child.stdout().take(),
@@ -130,11 +135,18 @@ async fn complete(child: &mut dyn ChildWrapper, input: &[u8]) -> io::Result<Valu
     // Never start JobObject::wait here: its blocking completion-port wait
     // cannot be cancelled and could consume the abort path's notification.
     let status = child.inner_mut().wait().await?;
-    Ok(json!({"ok": {
-        "stdout": String::from_utf8_lossy(&stdout),
-        "stderr": String::from_utf8_lossy(&stderr),
-        "status": exit_status(status),
-    }}))
+    let status = exit_status(status);
+    // Both modes share the same spawn, pipe draining and cancellation path.
+    // cost: encode each captured byte once; text alone performs UTF-8 decoding.
+    Ok(if capture_bytes {
+        json!({"ok": {"stdout": stdout, "stderr": stderr, "status": status}})
+    } else {
+        json!({"ok": {
+            "stdout": String::from_utf8_lossy(&stdout),
+            "stderr": String::from_utf8_lossy(&stderr),
+            "status": status,
+        }})
+    })
 }
 
 async fn execute(
@@ -144,7 +156,24 @@ async fn execute(
     if cancel.try_recv().is_ok() {
         return Ok(None);
     }
-    let input = request["input"].as_str().ok_or_else(|| invalid("input"))?;
+    let input: Cow<'_, [u8]> = if let Some(text) = request["input"].as_str() {
+        Cow::Borrowed(text.as_bytes())
+    } else {
+        let bytes = request["input"]
+            .as_array()
+            .ok_or_else(|| invalid("input"))?;
+        Cow::Owned(
+            bytes
+                .iter()
+                .map(|byte| {
+                    byte.as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or_else(|| invalid("input byte"))
+                })
+                .collect::<io::Result<Vec<u8>>>()?,
+        )
+    };
+    let capture_bytes = request["capture_bytes"].as_bool().unwrap_or(false);
     let mut wrapped = CommandWrap::from(command(request)?);
     #[cfg(windows)]
     wrapped.wrap(JobObject);
@@ -168,7 +197,7 @@ async fn execute(
     let result = tokio::select! {
         biased;
         _ = &mut cancel => None,
-        result = complete(child.as_mut(), input.as_bytes()) => Some(result),
+        result = complete(child.as_mut(), &input, capture_bytes) => Some(result),
     };
     match result {
         Some(Ok(value)) => Ok(Some(value)),

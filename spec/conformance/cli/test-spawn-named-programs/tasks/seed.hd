@@ -1,2 +1,6 @@
-pub fn main() -> void $ Console:
+use std.cli.{Args, args}
+use std.process.ExitCode
+
+pub fn main() -> ExitCode $ Args + Console:
     println("seeded")
+    ExitCode(if args().is_empty(): 0 else: 7)

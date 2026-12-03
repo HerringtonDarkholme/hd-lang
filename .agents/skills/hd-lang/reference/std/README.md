@@ -44,7 +44,7 @@ include another module in subsequent regenerations.
 | `std.collections.list` | [collections.list.txt](collections.list.txt) | 61 | `before`, `counts`, `ListDrain`, `list_reserve`, `List` |
 | `std.collections.map` | [collections.map.txt](collections.map.txt) | 16 | `MapKeys`, `MapValues`, `MapDrain`, `Map` |
 | `std.collections.set` | [collections.set.txt](collections.set.txt) | 12 | `Set`, `SetIter`, `Union`, `Intersection` |
-| `std.console` | [console.txt](console.txt) | 24 | `Console`, `ConsoleInput`, `read_line`, `read_all`, `MemoryConsole`, `println`, `print`, `eprintln`, ... |
+| `std.console` | [console.txt](console.txt) | 28 | `Console`, `ConsoleInput`, `read_line`, `read_all`, `MemoryConsole`, `println`, `print`, `eprintln`, ... |
 | `std.contract` | [contract.txt](contract.txt) | 4 | `EnsureGuard`, `ensure`, `require` |
 | `std.convert` | [convert.txt](convert.txt) | 3 | `From`, `TryFrom`, `CharTryFromError` |
 | `std.crypto` | [crypto.txt](crypto.txt) | 2 | `Digest` |
@@ -59,9 +59,9 @@ include another module in subsequent regenerations.
 | `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
 | `std.fs` | [fs.txt](fs.txt) | 63 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `OpenOptions`, ... |
 | `std.hash` | [hash.txt](hash.txt) | 11 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32`, `Hash`, `Hasher` |
-| `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
+| `std.host` | [host.txt](host.txt) | 24 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `vars`, `env_as`, `env_decode`, ... |
 | `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
-| `std.io` | [io.txt](io.txt) | 42 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `ReadAt`, `read_to_end`, `read_exact`, ... |
+| `std.io` | [io.txt](io.txt) | 44 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `ReadAt`, `read_to_end`, `read_exact`, ... |
 | `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
 | `std.meta` | [meta.txt](meta.txt) | 72 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
 | `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
@@ -70,7 +70,7 @@ include another module in subsequent regenerations.
 | `std.path` | [path.txt](path.txt) | 25 | `Dialect`, `Path`, `absolute`, `main_separator`, `is_separator`, `Component`, `Components`, `Ancestors` |
 | `std.path.posix` | [path.posix.txt](path.posix.txt) | 19 | `MAIN_SEPARATOR`, `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, ... |
 | `std.path.windows` | [path.windows.txt](path.windows.txt) | 19 | `MAIN_SEPARATOR`, `is_separator`, `components`, `ancestors`, `starts_with`, `ends_with`, `file_prefix`, `with_file_name`, ... |
-| `std.process` | [process.txt](process.txt) | 67 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
+| `std.process` | [process.txt](process.txt) | 77 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessOutputBytes`, `ProcessError`, `Stdio`, `Command`, `Process`, ... |
 | `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
 | `std.regex` | [regex.txt](regex.txt) | 32 | `escape`, `Regex`, `Match`, `Captures`, `RegexError`, `Replacer`, `Matches`, `CaptureMatches`, ... |
 | `std.result` | [result.txt](result.txt) | 16 | `Result` |

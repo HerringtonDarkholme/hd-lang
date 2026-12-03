@@ -59,6 +59,7 @@ pub(crate) fn call(
         Id::ArgsList => Ret::value(&caller.data().args),
         Id::EnvGet => env::get(caller, params)?,
         Id::EnvNames => env::names(caller),
+        Id::EnvVars => env::vars(caller),
         _ => return Err(crate::host::misrouted(method)),
     })
 }

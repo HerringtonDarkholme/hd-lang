@@ -33,7 +33,9 @@ type ProcessChild = Box<dyn ChildWrapper>;
 #[cfg(not(windows))]
 type ProcessChild = Child;
 
-use crate::abi::{Command as Call, ProcessError, ProcessOutput, Stdio as OutputDestination};
+use crate::abi::{
+    Command as Call, ProcessError, ProcessOutput, ProcessOutputBytes, Stdio as OutputDestination,
+};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::runtime::reactor::Done;
 
@@ -113,7 +115,7 @@ pub fn start(bytes: &[u8], grants: &Grants, cwd: Option<&Path>) -> wasmtime::Res
         program: call.program.clone().into(),
         name: call.program,
         argv: call.args,
-        input: call.stdin.into_bytes(),
+        input: call.stdin_bytes.unwrap_or_else(|| call.stdin.into_bytes()),
         env: call.env,
         env_cleared: call.env_cleared,
         cwd: dir,
@@ -234,13 +236,35 @@ pub fn finish(ran: Ran) -> Enc {
             signal,
             program: ran.name,
         })),
-        Err(err) => failed(match crate::runtime::native_io::error_kind(&err) {
-            io::ErrorKind::NotFound => ProcessError::NotFound { program: ran.name },
-            io::ErrorKind::PermissionDenied => ProcessError::PermissionDenied { program: ran.name },
-            _ => ProcessError::Other {
-                message: format!("cannot run {:?}: {err}", ran.name),
-            },
-        }),
+        Err(err) => failed(run_error(ran.name, &err)),
+    }
+}
+
+/// The same collected bytes as `finish`, without UTF-8 decoding or re-encoding.
+/// cost: encode each output byte once, using the existing process task.
+#[must_use]
+pub fn finish_bytes(ran: Ran) -> Enc {
+    match ran.result {
+        Ok((stdout, stderr, status, signal)) => {
+            encode(&Ok::<_, ProcessError>(ProcessOutputBytes {
+                stdout,
+                stderr,
+                status,
+                signal,
+                program: ran.name,
+            }))
+        }
+        Err(error) => encode(&Err::<ProcessOutputBytes, _>(run_error(ran.name, &error))),
+    }
+}
+
+fn run_error(program: String, error: &io::Error) -> ProcessError {
+    match crate::runtime::native_io::error_kind(error) {
+        io::ErrorKind::NotFound => ProcessError::NotFound { program },
+        io::ErrorKind::PermissionDenied => ProcessError::PermissionDenied { program },
+        _ => ProcessError::Other {
+            message: format!("cannot run {program:?}: {error}"),
+        },
     }
 }
 
@@ -576,6 +600,7 @@ pub(crate) struct Group {
     #[cfg(unix)]
     foreground: Option<hd_run::foreground::Foreground>,
     child: Option<ProcessChild>,
+    completed: Option<(i32, Option<i32>)>,
     tree: Tree,
 }
 
@@ -586,6 +611,7 @@ impl Group {
             #[cfg(unix)]
             foreground: None,
             child: Some(child),
+            completed: None,
             tree,
         }
     }
@@ -597,17 +623,47 @@ impl Group {
         }
     }
 
+    /// Rust/Tokio `try_wait` semantics: one nonblocking OS poll, cached after
+    /// exit. Pipes are owned separately and remain untouched. Releasing the
+    /// process tree here also prevents killing a reused process-group id.
+    /// cost: O(1) per poll, no work proportional to buffered output.
+    pub(crate) fn try_wait(&mut self) -> io::Result<Option<(i32, Option<i32>)>> {
+        if let Some(status) = self.completed {
+            return Ok(Some(status));
+        }
+        let Some(child) = &mut self.child else {
+            return Err(io::Error::other("the child was already reaped"));
+        };
+        #[cfg(windows)]
+        let status = child.inner_mut().try_wait()?;
+        #[cfg(not(windows))]
+        let status = child.try_wait()?;
+        let Some(status) = status else {
+            return Ok(None);
+        };
+        let status = status_value(status);
+        self.completed = Some(status);
+        self.child = None;
+        self.tree.release();
+        Ok(Some(status))
+    }
+
     /// Waits for the child to exit and reaps it: its status, 128 plus the
     /// signal number for a child a signal ended, and that signal.
     /// Descendants still running are left running.
     async fn reap(&mut self) -> io::Result<(i32, Option<i32>)> {
+        if let Some(status) = self.completed {
+            return Ok(status);
+        }
         let Some(child) = &mut self.child else {
             return Err(io::Error::other("the child was already reaped"));
         };
         let status = wait_child(child).await?;
         self.child = None;
         self.tree.release();
-        Ok(status_value(status))
+        let status = status_value(status);
+        self.completed = Some(status);
+        Ok(status)
     }
 }
 

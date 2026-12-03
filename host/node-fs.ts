@@ -17,6 +17,7 @@ import {
   temporaryRoot,
   writeAll,
 } from "./node-files.ts";
+import { ioError } from "./node-io.ts";
 import { Err, Ok } from "./wire.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
@@ -306,7 +307,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         try {
           return Ok(readOpen(open.fd, max >>> 0));
         } catch (error) {
-          return Err({ tag: "Other", message: `read: ${(error as Error).message}` });
+          return Err(ioError(error, `read: ${(error as Error).message}`));
         }
       },
       // std-fs.open.read-at: at most `max` bytes from `offset` with
@@ -327,7 +328,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         try {
           return Ok(readOpenAt(open.fd, BigInt(offset), max >>> 0));
         } catch (error) {
-          return Err({ tag: "Other", message: `read_at: ${(error as Error).message}` });
+          return Err(ioError(error, `read_at: ${(error as Error).message}`));
         }
       },
       "File.size": (file: number) => {
@@ -341,7 +342,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         try {
           return Ok(fstatSync(open.fd, { bigint: true }).size);
         } catch (error) {
-          return Err({ tag: "Other", message: `size: ${(error as Error).message}` });
+          return Err(ioError(error, `size: ${(error as Error).message}`));
         }
       },
       "File.write": (file: number, bytes: Uint8Array) => {
@@ -361,7 +362,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           writeAll(open.fd, bytes);
           return Ok(undefined);
         } catch (error) {
-          return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+          return Err(ioError(error, `write: ${(error as Error).message}`));
         }
       },
       "File.flush": (file: number) => (files.has(file) ? Ok(undefined) : Err({ tag: "Closed" })),
@@ -417,7 +418,7 @@ function writerMethods(
         writeAll(open.fd, bytes);
         return Ok(undefined);
       } catch (error) {
-        return Err({ tag: "Other", message: `write: ${(error as Error).message}` });
+        return Err(ioError(error, `write: ${(error as Error).message}`));
       }
     },
     // A write returns once the OS has its bytes, so there is nothing to

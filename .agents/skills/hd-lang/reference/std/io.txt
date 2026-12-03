@@ -43,3 +43,5 @@ std.io.BufWriter  pub struct BufWriter[W < Write]: # private fields omitted  -- 
 std.io.BufWriter.new  pub fn new(inner: W) -> *mut BufWriter[W]  -- Creates one shared writer with an 8 KiB buffer.
 std.io.BufWriter.with_capacity  pub fn with_capacity(capacity: usize, inner: W) -> *mut BufWriter[W]  -- Creates one shared writer with the chosen capacity; zero forwards nonempty writes directly.
 std.io.write_fmt  pub fn write_fmt![W < Write, T < Display](sink: &mut W, value: T) -> Result[void, IoError]  -- Writes a value's display text without implicitly flushing the sink.
+std.io.stdout  pub fn stdout() -> *mut dyn Write $ Console  -- The covering Console provider's exact-byte standard-output writer.
+std.io.stderr  pub fn stderr() -> *mut dyn Write $ Console  -- The covering Console provider's exact-byte standard-error writer.

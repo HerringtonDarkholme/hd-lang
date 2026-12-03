@@ -2,10 +2,17 @@
 # Spec 10 Console: write_sync takes &mut self, so Console is a mutable requirement trait
 # and printing code still writes $ Console.
 
+use std.io as console_io
 struct MemoryConsole:
     lines: List[string]
 
 impl Console for MemoryConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.lines.push(text)
         .Ok(())

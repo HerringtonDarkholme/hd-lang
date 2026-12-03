@@ -3,6 +3,8 @@
     { "key": "Console", "std": "std.console.Console", "methods": [
       { "name": "write_sync", "wait": "never", "resource": null, "params": ["string"], "result": "Result[void, ConsoleError]" },
       { "name": "write_error_sync", "wait": "never", "resource": null, "params": ["string"], "result": "Result[void, ConsoleError]" },
+      { "name": "stdout", "wait": "never", "resource": null, "params": [], "result": "Write" },
+      { "name": "stderr", "wait": "never", "resource": null, "params": [], "result": "Write" },
       { "name": "is_terminal", "wait": "never", "resource": null, "params": ["ConsoleStream"], "result": "bool" },
       { "name": "terminal_size", "wait": "never", "resource": null, "params": ["ConsoleStream"], "result": "Result[TerminalSize?, ConsoleError]" }
     ]},
@@ -64,9 +66,11 @@
     ]},
     { "key": "Process", "std": "std.process.Process", "methods": [
       { "name": "run", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ProcessOutput, ProcessError]" },
+      { "name": "output_bytes", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ProcessOutputBytes, ProcessError]" },
       { "name": "status", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[i32, ProcessError]" },
       { "name": "spawn", "wait": "may", "resource": "program", "params": ["Command"], "result": "Result[ChildProcess, ProcessError]" },
-      { "name": "which", "wait": "may", "resource": "program", "params": ["string"], "result": "Result[Path?, ProcessError]" }
+      { "name": "which", "wait": "may", "resource": "program", "params": ["string"], "result": "Result[Path?, ProcessError]" },
+      { "name": "id", "wait": "never", "resource": null, "params": [], "result": "i32" }
     ]},
     { "key": "Sys", "std": "std.host.Sys", "methods": [
       { "name": "os", "wait": "never", "resource": "sys-name", "params": [], "result": "Result[string, HostError]" },
@@ -82,7 +86,8 @@
     ]},
     { "key": "Env", "std": "std.host.Env", "methods": [
       { "name": "get", "wait": "never", "resource": "env-name", "params": ["string"], "result": "string?" },
-      { "name": "names", "wait": "never", "resource": null, "params": [], "result": "List[string]" }
+      { "name": "names", "wait": "never", "resource": null, "params": [], "result": "List[string]" },
+      { "name": "vars", "wait": "never", "resource": null, "params": [], "result": "List[(string, string)]" }
     ]},
     { "key": "Args", "std": "std.cli.Args", "methods": [
       { "name": "program", "wait": "never", "resource": null, "params": [], "result": "string" },
@@ -112,6 +117,10 @@
     ]}
   ],
   "handles": [
+    { "key": "Console", "std": "std.io.Write", "methods": [
+      { "name": "Write.write", "wait": "may", "resource": null, "params": ["i32", "List[u8]"], "result": "Result[void, IoError]" },
+      { "name": "Write.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" }
+    ]},
     { "key": "FsRead", "std": "std.fs.File", "methods": [
       { "name": "File.read", "wait": "may", "resource": null, "params": ["i32", "i32"], "result": "Result[List[u8], IoError]" },
       { "name": "File.read_at", "wait": "may", "resource": null, "params": ["i32", "i64", "i32"], "result": "Result[List[u8], IoError]" },
@@ -129,6 +138,7 @@
       { "name": "ChildProcess.id", "wait": "never", "resource": null, "params": ["i32"], "result": "i32" },
       { "name": "ChildProcess.kill", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
       { "name": "ChildProcess.wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[ProcessOutput, ProcessError]" },
+      { "name": "ChildProcess.try_wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[i32?, ProcessError]" },
       { "name": "ChildProcess.take_stdin", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildStdin?" },
       { "name": "ChildProcess.take_stdout", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildOutput?" },
       { "name": "ChildProcess.take_stderr", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildOutput?" },
@@ -182,7 +192,7 @@
     "ChildOutput": { "kind": "handle" },
     "ChildProcess": { "kind": "handle" },
     "ChildStdin": { "kind": "handle" },
-    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string?)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }, { "name": "stdout", "type": "Stdio?" }, { "name": "stderr", "type": "Stdio?" }, { "name": "input", "type": "Stdio?" }, { "name": "env_cleared", "type": "bool" }] },
+    "Command": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "program", "type": "string" }, { "name": "args", "type": "List[string]" }, { "name": "env", "type": "List[(string, string?)]" }, { "name": "current_dir", "type": "Path?" }, { "name": "stdin", "type": "string" }, { "name": "stdout", "type": "Stdio?" }, { "name": "stderr", "type": "Stdio?" }, { "name": "input", "type": "Stdio?" }, { "name": "env_cleared", "type": "bool" }, { "name": "stdin_bytes", "type": "List[u8]?" }] },
     "ConsoleError": { "kind": "enum", "module": "lib/std/console.hd", "generics": [], "variants": [
       { "name": "Closed", "fields": [] },
       { "name": "NotGranted", "fields": [{ "name": "stream", "type": "ConsoleStream" }] },
@@ -303,6 +313,7 @@
       { "name": "OutputNotGranted", "fields": [{ "name": "path", "type": "string" }] }
     ] },
     "ProcessOutput": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "string" }, { "name": "stderr", "type": "string" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
+    "ProcessOutputBytes": { "kind": "data", "module": "lib/std/process.hd", "generics": [], "fields": [{ "name": "stdout", "type": "List[u8]" }, { "name": "stderr", "type": "List[u8]" }, { "name": "status", "type": "i32" }, { "name": "signal", "type": "i32?" }, { "name": "program", "type": "string" }] },
     "PropertyReport": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "keep", "type": "bool" }, { "name": "failed", "type": "bool" }, { "name": "run", "type": "usize?" }, { "name": "panicked", "type": "bool" }, { "name": "stderr", "type": "string" }, { "name": "input", "type": "string?" }, { "name": "skipped", "type": "string?" }, { "name": "failure", "type": "string?" }, { "name": "notice", "type": "string?" }, { "name": "regression", "type": "string?" }, { "name": "shrink", "type": "string?" }] },
     "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "string?" }, { "name": "expect_panic", "type": "string?" }, { "name": "classes", "type": "string" }, { "name": "strict", "type": "bool" }] },
     "RunRequest": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "fresh", "type": "bool" }, { "name": "keep", "type": "bool" }, { "name": "fallback", "type": "PropertyReport?" }] },
@@ -341,6 +352,7 @@
     ] },
     "WireIdentity": { "kind": "data", "module": "lib/std/http.hd", "generics": [], "fields": [{ "name": "certificate_chain", "type": "string" }, { "name": "private_key", "type": "string" }] },
     "WireRequest": { "kind": "data", "module": "lib/std/http.hd", "generics": [], "fields": [{ "name": "method", "type": "Method" }, { "name": "url", "type": "string" }, { "name": "headers", "type": "List[(string, string)]" }, { "name": "body", "type": "List[u8]" }, { "name": "redirects", "type": "usize" }, { "name": "dns_servers", "type": "List[string]?" }, { "name": "tls_roots", "type": "List[string]" }, { "name": "tls_identity", "type": "WireIdentity?" }, { "name": "connect_timeout", "type": "Duration?" }, { "name": "tls_handshake_timeout", "type": "Duration?" }, { "name": "response_header_timeout", "type": "Duration?" }, { "name": "body_read_timeout", "type": "Duration?" }] },
-    "WireResponse": { "kind": "data", "module": "lib/std/http.hd", "generics": [], "fields": [{ "name": "status", "type": "u16" }, { "name": "headers", "type": "List[(string, string)]" }, { "name": "body", "type": "List[u8]" }, { "name": "url", "type": "string" }] }
+    "WireResponse": { "kind": "data", "module": "lib/std/http.hd", "generics": [], "fields": [{ "name": "status", "type": "u16" }, { "name": "headers", "type": "List[(string, string)]" }, { "name": "body", "type": "List[u8]" }, { "name": "url", "type": "string" }] },
+    "Write": { "kind": "handle" }
   }
 }

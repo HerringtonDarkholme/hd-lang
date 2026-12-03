@@ -6,6 +6,9 @@ struct ScriptedProcess:
     outputs: Map[string, ProcessOutput]
 
 impl Process for ScriptedProcess:
+    fn id(&self) -> u32:
+        0
+
     fn spawn!(&mut self, command: Command) -> Result[*mut dyn ChildProcess, ProcessError]:
         .Err(.Other("this provider starts no children"))
 

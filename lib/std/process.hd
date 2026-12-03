@@ -57,6 +57,16 @@ pub struct ProcessOutput:
     ## See [module.process.output-program](../../spec/lang/10-modules.md#r-module.process.output-program).
     pub program: string = ""
 
+## A captured process result whose output bytes have not been decoded as UTF-8.
+## See [std-process.output-bytes.decl](../../spec/std/process.md#r-std-process.output-bytes.decl).
+@derive(Debug, Eq)
+pub struct ProcessOutputBytes:
+    pub stdout: List[u8] = []
+    pub stderr: List[u8] = []
+    pub status: i32 = 0
+    pub signal: i32? = .None
+    pub program: string = ""
+
 impl ProcessOutput:
     ## Returns the complete output on zero status, or Exited carrying it on nonzero status.
     ## See [std-process.output.ok](../../spec/std/process.md#r-std-process.output.ok).
@@ -130,11 +140,30 @@ pub struct Command:
     ## Whether this command starts without inheriting the caller's environment.
     ## See [std-process.command.env-clear](../../spec/std/process.md#r-std-process.command.env-clear).
     pub env_cleared: bool = false
+    ## Raw input overrides `stdin` when present; either setter clears the other kind.
+    ## See [std-process.command.stdin-bytes](../../spec/std/process.md#r-std-process.command.stdin-bytes).
+    pub stdin_bytes: List[u8]? = .None
 
 ## The host capability to start a program, and wait for it to exit.
 ## See [module.process.decl-struct](../../spec/lang/10-modules.md#r-module.process.decl-struct).
 pub trait Process:
+    ## The current process id, or the id supplied by a deterministic provider.
+    ## See [std-process.current-id.method](../../spec/std/process.md#r-std-process.current-id.method).
+    fn id(&self) -> u32
     fn run!(&mut self, command: Command) -> Result[ProcessOutput, ProcessError]
+    ## The compatibility default encodes a text provider's output; hosts capture bytes directly.
+    ## See [std-process.output-bytes.provider](../../spec/std/process.md#r-std-process.output-bytes.provider).
+    fn output_bytes!(&mut self, command: Command) -> Result[ProcessOutputBytes, ProcessError]:
+        output := self.run!(command)?
+        .Ok(
+            ProcessOutputBytes {
+                stdout: output.stdout.to_utf8(),
+                stderr: output.stderr.to_utf8(),
+                status: output.status,
+                signal: output.signal,
+                program: output.program,
+            },
+        )
     fn status!(&mut self, command: Command) -> Result[i32, ProcessError]
     ## Resolves without starting; the compatibility default has no known program.
     ## See [std-process.which.default](../../spec/std/process.md#r-std-process.which.default).
@@ -150,6 +179,7 @@ pub trait ChildProcess:
     fn id(&mut self) -> u32
     fn kill(&mut self) -> void
     fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]
+    fn try_wait!(&mut self) -> Result[i32?, ProcessError]
     fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?
     fn take_stdout(&mut self) -> (*mut dyn ChildOutput)?
     fn take_stderr(&mut self) -> (*mut dyn ChildOutput)?
@@ -202,6 +232,11 @@ impl Child:
     pub fn kill(&mut self) -> void:
         self.control.kill()
 
+    ## Polls exit status without closing input, collecting output, or consuming the child.
+    ## See [std-process.child.try-wait](../../spec/std/process.md#r-std-process.child.try-wait).
+    pub fn try_wait!(&mut self) -> Result[i32?, ProcessError]:
+        self.control.try_wait!()
+
     # The provider ends the child; the drop that follows only releases it.
     ## Closes standard input, reads each pipe still attached to its end, waits for the exit, and returns the output.
     ## See [std-process.child.wait](../../spec/std/process.md#r-std-process.child.wait).
@@ -245,6 +280,14 @@ impl Command:
         self.env.push((name, .Some(value)))
         self
 
+    ## Appends each environment setting in order and returns the same command reference.
+    ## See [std-process.command.envs](../../spec/std/process.md#r-std-process.command.envs).
+    pub fn envs(*mut self, values: List[(string, string)]) -> *mut Command:
+        # cost: O(values.len()) amortized appends; no scan of prior edits.
+        for (name, value) in values:
+            self.env.push((name, .Some(value)))
+        self
+
     ## Removes a child environment variable, including an inherited value.
     ## See [std-process.command.env-remove](../../spec/std/process.md#r-std-process.command.env-remove).
     pub fn env_remove(*mut self, name: string) -> *mut Command:
@@ -268,6 +311,14 @@ impl Command:
     ## See [std-process.command.stdin-ref](../../spec/std/process.md#r-std-process.command.stdin-ref).
     pub fn stdin(*mut self, text: string) -> *mut Command:
         self.stdin = text
+        self.stdin_bytes = .None
+        self
+
+    ## Sets raw standard input, superseding the previous text or byte input.
+    ## See [std-process.command.stdin-bytes](../../spec/std/process.md#r-std-process.command.stdin-bytes).
+    pub fn stdin_bytes(*mut self, bytes: List[u8]) -> *mut Command:
+        self.stdin_bytes = .Some(bytes)
+        self.stdin = ""
         self
 
     ## Sets the child's output destination and returns this command.
@@ -287,6 +338,11 @@ impl Command:
     pub fn run!(self) -> Result[ProcessOutput, ProcessError] $ Process:
         process := $.use(Process)
         process.run!(self)
+
+    ## Captures stdout and stderr exactly as bytes, preserving all other command behavior.
+    ## See [std-process.output-bytes.command](../../spec/std/process.md#r-std-process.output-bytes.command).
+    pub fn output_bytes!(self) -> Result[ProcessOutputBytes, ProcessError] $ Process:
+        $.use(Process).output_bytes!(self)
 
     ## Sets where `spawn!` connects the child's standard input and returns this command.
     ## See [std-process.command.input](../../spec/std/process.md#r-std-process.command.input).
@@ -311,6 +367,11 @@ impl Command:
 pub fn status!(command: Command) -> Result[i32, ProcessError] $ Process:
     command.status!()
 
+## Returns the current process id through the covering Process provider.
+## See [std-process.current-id.helper](../../spec/std/process.md#r-std-process.current-id.helper).
+pub fn id() -> u32 $ Process:
+    $.use(Process).id()
+
 ## Resolves a program through the covering Process provider without starting it.
 ## See [std-process.which.helper](../../spec/std/process.md#r-std-process.which.helper).
 pub fn which!(name: string) -> Result[Path?, ProcessError] $ Process:
@@ -327,6 +388,9 @@ pub fn run!(command: Command) -> Result[ProcessOutput, ProcessError] $ Process:
 ## The deterministic `Process` provider: it answers each program from queued results and records each command, with no host access.
 ## See [std-process.scripted.decl](../../spec/std/process.md#r-std-process.scripted.decl).
 pub struct ScriptedProcess:
+    ## The deterministic id returned by this provider; zero by default.
+    ## See [std-process.current-id.scripted](../../spec/std/process.md#r-std-process.current-id.scripted).
+    pub process_id: u32 = 0
     answers: Map[string, List[Result[ProcessOutput, ProcessError]]]
     served: Map[string, usize]
     seen: List[Command]
@@ -381,6 +445,7 @@ struct FakeChild:
     stdout_taken: bool = false
     stderr_taken: bool = false
     killed: bool = false
+    completed: bool = false
 
 # A scripted output pipe: the scripted bytes, as a `Cursor` reads them,
 # then the end; a fake cannot wait, so a server's pipe ends there too.
@@ -421,9 +486,17 @@ impl ChildProcess for FakeChild:
         self.id
 
     fn kill(&mut self) -> void:
-        if self.record.ended == ChildEnd.Running:
+        if !self.completed && self.record.ended == ChildEnd.Running:
             self.killed = true
             self.record.ended = ChildEnd.Killed
+
+    fn try_wait!(&mut self) -> Result[i32?, ProcessError]:
+        if self.killed:
+            return .Ok(.Some(137))
+        if self.script.runs_until_killed:
+            return .Ok(.None)
+        self.completed = true
+        .Ok(.Some(self.script.status))
 
     # A killed child reads as SIGKILL; a server that was not killed would
     # never exit, so its wait is an error rather than a hang.
@@ -539,6 +612,9 @@ impl ScriptedProcess:
 # Records the command and serves the queued answer
 # (r-std-process.scripted.answer-program, r-std-process.scripted.unqueued).
 impl Process for ScriptedProcess:
+    fn id(&self) -> u32:
+        self.process_id
+
     fn which!(&mut self, name: string) -> Result[Path?, ProcessError]:
         self.lookup_seen.push(name)
         match self.lookup_answers.get(name):

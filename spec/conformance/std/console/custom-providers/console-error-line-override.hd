@@ -1,10 +1,17 @@
 # test: a Console provider that overrides write_error_sync keeps error lines apart from ordinary lines
 # Spec 10 Console: module.console.write-error-sync.raw, module.console.write-sync-ref.mutable.
+use std.io as console_io
 struct SplitConsole:
     lines: List[string]
     errors: List[string]
 
 impl Console for SplitConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.lines.push(text)
         .Ok(())

@@ -1,10 +1,17 @@
 # test: print panics when a provider returns a console failure
 # Spec std/console: std-console.print.error.
+use std.io as console_io
 use std.console.print
 
 struct Failed: pass
 
 impl Console for Failed:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         .Err(ConsoleError.Other(1))
 

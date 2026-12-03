@@ -1,0 +1,50 @@
+# test: byte capture adapts text providers and input setters preserve the last selected kind
+# Spec std/process Raw Process Output: std-process.output-bytes.decl, std-process.output-bytes.command, std-process.output-bytes.provider, std-process.command.stdin-bytes, std-process.command.stdin-last-setter, std-process.command.stdin-bytes-field.
+use std.process.{Command, Process, ProcessOutput, ProcessOutputBytes, ScriptedProcess}
+
+tests:
+    it("the byte result has empty defaults and keeps value equality"):
+        output := ProcessOutputBytes {}
+        assert_equal(
+            (output.stdout, output.stderr, output.status, output.signal, output.program),
+            ([], [], 0i32, .None, ""),
+        )
+        assert_equal(output, ProcessOutputBytes {})
+
+    it("the last stdin setter wins and retains command identity"):
+        command := Command::new("tool")
+        assert(command.stdin("text") is command)
+        assert_equal(command.stdin_bytes, .None)
+        assert(command.stdin_bytes([0u8, 255, 128]) is command)
+        assert_equal((command.stdin, command.stdin_bytes), ("", .Some([0u8, 255, 128])))
+        assert(command.stdin("last") is command)
+        assert_equal((command.stdin, command.stdin_bytes), ("last", .None))
+        _ := command.stdin_bytes([])
+        assert_equal(command.stdin_bytes, .Some([]))
+
+    it("a text-only provider uses the compatibility body and keeps status and signal"):
+        provider := ScriptedProcess::new()
+        provider.reply(
+            "tool",
+            .Ok(ProcessOutput { stdout: "é\0", stderr: "err", status: 137, signal: .Some(9) }),
+        )
+        command := Command::new("tool").stdin_bytes([0u8, 255])
+        $.with(Process=provider):
+            assert_equal(
+                command.output_bytes!(),
+                .Ok(
+                    ProcessOutputBytes {
+                        stdout: "é\0".to_utf8(),
+                        stderr: "err".to_utf8(),
+                        status: 137,
+                        signal: .Some(9),
+                        program: "tool",
+                    },
+                ),
+            )
+        assert_equal(provider.received()[0].stdin_bytes, .Some([0u8, 255]))
+
+    it("byte capture keeps provider errors"):
+        provider := ScriptedProcess::new()
+        $.with(Process=provider):
+            assert(Command::new("missing").output_bytes!().is_err())

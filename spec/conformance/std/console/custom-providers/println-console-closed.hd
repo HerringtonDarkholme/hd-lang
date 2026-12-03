@@ -2,10 +2,17 @@
 # Spec 10 Console: module.console.println-error.category, module.console.error.coded-variants, module.console.println-std, module.console.println-panics.
 # Spec 10 Console: module.console.println-write-error.single, .println-error.category, and .error.closed.
 
+use std.io as console_io
 struct ClosedConsole:
     attempts: List[string]
 
 impl Console for ClosedConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.attempts.push(text)
         .Err(ConsoleError.Closed)

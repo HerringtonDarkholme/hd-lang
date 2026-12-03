@@ -25,19 +25,31 @@ pub(crate) fn call(
     caller: &mut Caller<'_, Host>,
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
+    if method.id == Id::ProcessId {
+        // cost: one current-process query, with no command/child allocation.
+        return Ok(Ret::int(i64::from(std::process::id())));
+    }
     if method.id == Id::ProcessWhich {
         return lookup::call(finish, caller, params);
     }
-    if method.id != Id::ProcessRun && method.id != Id::ProcessStatus {
+    if !matches!(
+        method.id,
+        Id::ProcessRun | Id::ProcessStatus | Id::ProcessOutputBytes
+    ) {
         if method.id == Id::ProcessSpawn {
             return spawned::start(finish, caller, params);
         }
         return spawned::call(method.id, finish, caller, params);
     }
     let inherit = method.id == Id::ProcessStatus;
+    let capture_bytes = method.id == Id::ProcessOutputBytes;
     if finish {
         return Ok(match finished(caller, params)? {
-            Done::Process(ran) => Ret::encoded(native::finish(ran)),
+            Done::Process(ran) => Ret::encoded(if capture_bytes {
+                native::finish_bytes(ran)
+            } else {
+                native::finish(ran)
+            }),
             // A test child that ran into the time limit ends the case.
             Done::Child(None) => return Err(Stop::TimeLimit.into()),
             Done::Child(Some(encoded)) if inherit => {
@@ -64,7 +76,11 @@ pub(crate) fn call(
             )? {
                 test_child::Start::Ready(e) => Ret::ready(e),
                 test_child::Start::Run(run) => {
-                    pending(host.reactor.offload(run.wait()), test_child::not_run)
+                    if capture_bytes {
+                        pending(host.reactor.offload(run.wait_bytes()), test_child::not_run)
+                    } else {
+                        pending(host.reactor.offload(run.wait()), test_child::not_run)
+                    }
                 }
                 test_child::Start::Process(mut request) => {
                     request.inherit = inherit;

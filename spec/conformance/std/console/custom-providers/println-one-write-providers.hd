@@ -1,6 +1,7 @@
 # test: println converts Display once and delivers each line in one raw chunk.
 # Spec 10 Console: module.console.println-one-write-sync.
 
+use std.io as console_io
 use std.text.StringBuilder
 
 let conversions: usize = 0
@@ -22,6 +23,12 @@ struct RecordingConsole:
     chunks: List[string]
 
 impl Console for RecordingConsole:
+    fn stdout(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
+    fn stderr(&mut self) -> *mut dyn console_io.Write:
+        box(console_io.Cursor::new([]))
+
     fn write_sync(&mut self, text: string) -> Result[void, ConsoleError]:
         self.chunks.push(text)
         .Ok(())

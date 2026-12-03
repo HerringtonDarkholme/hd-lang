@@ -13,8 +13,9 @@ use std::io::IsTerminal as _;
 use wasmtime::{Caller, Val};
 
 use crate::abi::{ConsoleError, ConsoleStream, HostMethod, Id, IoError, StdinHandle, TerminalSize};
-use crate::codec::{Dec, Wire};
+use crate::codec::{Dec, Wire, encode};
 use crate::host::{Host, OutputError, Ret, Stop, bytes, count_arg, handle, int_arg};
+use crate::runtime::native_io::io_error;
 use crate::runtime::reactor::{Stream, Work};
 
 /// The number of standard input's one handle (`ConsoleInput.stdin`).
@@ -29,6 +30,42 @@ pub(crate) fn call(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     Ok(match method.id {
+        Id::ConsoleStdout | Id::ConsoleStderr => {
+            let number = if method.id == Id::ConsoleStdout { 1 } else { 2 };
+            Ret::value(&crate::codec::Handle(number))
+        }
+        Id::ConsoleWriteWrite | Id::ConsoleWriteFlush => {
+            let number = int_arg(params, 0)?;
+            let (to, subject) = match number {
+                1 => (Stream::Out, "stdout"),
+                2 => (Stream::Err, "stderr"),
+                _ => return Err(Stop::Contract("invalid console writer handle".into()).into()),
+            };
+            if !caller.data().grants.allows("Console") {
+                return Ret::ready(encode(&Err::<(), _>(IoError::NotGranted {
+                    subject: subject.into(),
+                })));
+            }
+            let data = if method.id == Id::ConsoleWriteWrite {
+                let encoded = bytes(caller, int_arg(params, 1)?)?;
+                Vec::<u8>::dec(&mut Dec::new(&encoded))?
+            } else {
+                Vec::new()
+            };
+            // The ordered console writer flushes even an empty chunk. This
+            // shares ordering and error propagation with existing text writes.
+            let result = caller
+                .data_mut()
+                .write_console(to, data)
+                .map_err(|error| match error {
+                    OutputError::Closed => IoError::Closed,
+                    OutputError::Other(code) => io_error(
+                        &std::io::Error::from_raw_os_error(code),
+                        format!("{subject} write error {code}"),
+                    ),
+                });
+            Ret::ready(encode(&result))?
+        }
         Id::ConsoleTerminalSize => {
             let data = bytes(caller, int_arg(params, 0)?)?;
             let stream = ConsoleStream::dec(&mut Dec::new(&data))?;
@@ -105,9 +142,10 @@ pub(crate) fn call(
                 // empty at the end, or the host read error's code.
                 Id::ConsoleInputStdinHandleRead => {
                     Ret::value(&line.map(Option::unwrap_or_default).map_err(|code| {
-                        IoError::Other {
-                            message: format!("standard input read error {code}"),
-                        }
+                        io_error(
+                            &std::io::Error::from_raw_os_error(code),
+                            format!("standard input read error {code}"),
+                        )
                     }))
                 }
                 // `Result[string, ConsoleError]`: all the rest, or the host

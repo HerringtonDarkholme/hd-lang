@@ -250,6 +250,7 @@ function processHost(testContext: TestContext, method = "run", env: Dynamic = {}
         env_cleared: false,
         current_dir: null,
         stdin: "",
+        stdin_bytes: null,
         stdout: null,
         stderr: null,
         input: null,
@@ -365,6 +366,7 @@ test(
       env_cleared: false,
       current_dir: null,
       stdin: "",
+      stdin_bytes: null,
       stdout: null,
       stderr: null,
       input: null,
@@ -615,5 +617,61 @@ test(
     assert.equal(result.value.stdout, '{"path":false,"only":"child"}');
     assert.equal(result.value.status, 0);
     assert.equal(process.env.PATH, before);
+  },
+);
+
+test(
+  "Windows launcher protocol carries raw input and output bytes",
+  { skip: process.platform === "win32", timeout: 10000 },
+  async (context) => {
+    const { helper, start, call } = windowsWorker(context);
+    const launcher = helper(
+      `require('node:readline').createInterface({input:process.stdin}).once('line',line=>{const request=JSON.parse(line);process.stdout.write(JSON.stringify({ok:{stdout:request.input,stderr:[255,0,128],status:7}})+'\\n');process.exit(0)})`,
+    );
+    const input = Uint8Array.from([0, 255, 128, 195, 169]);
+    const operation = start({ launcher, input, capture_bytes: true });
+    let result: Dynamic;
+    await context.waitFor(
+      () => {
+        result = call({ op: "wait_poll", operation });
+        assert.equal(result.pending, undefined);
+      },
+      { timeout: 5000 },
+    );
+    assert.deepEqual(result.ok.stdout, input);
+    assert.deepEqual(result.ok.stderr, Uint8Array.from([255, 0, 128]));
+    assert.equal(result.ok.status, 7);
+    call({ op: "wait_finish", operation });
+  },
+);
+
+test(
+  "Windows launcher protocol captures bytes through the real native helper",
+  { skip: process.platform === "win32" || !process.env.HD_PROCESS_LAUNCHER, timeout: 10000 },
+  async (context) => {
+    const { start, call } = windowsWorker(context);
+    const input = Uint8Array.from([0, 255, 128, 195, 169]);
+    const operation = start({
+      launcher: process.env.HD_PROCESS_LAUNCHER,
+      input,
+      capture_bytes: true,
+      env: process.env,
+      args: [
+        "-e",
+        "process.stdin.on('data',b=>process.stdout.write(b));process.stdin.on('end',()=>{process.stderr.write(Buffer.from([255,0,128]));process.exitCode=7})",
+      ],
+    });
+    let result: Dynamic;
+    await context.waitFor(
+      () => {
+        result = call({ op: "wait_poll", operation });
+        assert.equal(result.pending, undefined);
+      },
+      { timeout: 5000 },
+    );
+    assert.deepEqual(result.ok.stdout, input);
+    assert.deepEqual(result.ok.stderr, Uint8Array.from([255, 0, 128]));
+    assert.equal(result.ok.status, 7);
+    call({ op: "wait_finish", operation });
   },
 );
