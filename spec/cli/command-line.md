@@ -1516,37 +1516,38 @@ hd fmt --check          # writes nothing; lists each file that would change
 8. r[cli.fmt.canonical] Output depends only on syntax, comments, and authored sibling blank lines, not authored spacing or wrapping.
 9. r[cli.fmt.fixed-style] The standard layout uses 100 columns and four-space indentation, with no style settings.
 10. r[cli.fmt.width.fit] A syntactic group stays flat when its canonical line fits 100 columns, counting each Unicode scalar value as one column, and breaks otherwise.
-11. r[cli.fmt.width.elements] An overlong struct literal, call, parameter list, or list literal places one element per line.
-12. r[cli.fmt.width.comma-groups] Other comma-delimited groups use the same layout, including tuples, maps, use groups, generic parameters, and type arguments.
-13. r[cli.fmt.width.indent] A broken group's elements are indented four spaces beyond the line holding its opening delimiter.
-14. r[cli.fmt.width.close] A broken group's closing delimiter starts a separate line at the opening line's indentation.
-15. r[cli.fmt.width.signature] An overlong function signature breaks its parameter list before breaking its result type.
-16. r[cli.fmt.width.binary-continuation] A broken binary chain uses parentheses only in positions that require them for line continuation.
-17. r[cli.fmt.width.binary-delimited] A broken binary chain inside brackets, braces, or a call's positional or named argument places its operands on separate lines without adding parentheses.
-18. r[cli.fmt.width.binary-operands] A broken binary chain places one operand per line, with the operator before each later operand.
-19. r[cli.fmt.width.protected] Comment and string literal text remains as written, even when it exceeds the width.
-20. r[cli.fmt.width.trailing-comma] A comma-delimited group written one element per line ends its last element with a comma, unless that element ends in a suite.
-21. r[cli.fmt.width.flat-comma] A trailing comma that is not required by the syntax is absent when its group stays flat.
-22. r[cli.fmt.spacing] Formatting normalizes spacing around keywords, assignments, binary operators, commas, colons, and nonempty flat record braces.
-23. r[cli.fmt.spacing.equal] Value-level named arguments, named fields in patterns, such as `.Sub(left=l, right=r)`, and provider bindings have no spaces around `=`, while type-level bindings and every other `=` have one space on each side.
-24. r[cli.fmt.suite.vertical] Function bodies and statement suites stay on lines below their headers.
-25. r[cli.fmt.suite.value] Match arms, closures, and value-position `if` expressions stay inline only when their complete canonical form fits.
-26. r[cli.fmt.suite.if-value] A tail `if` with `else` is a value unless its function declares `-> void`; an omitted result type counts as a value.
-27. r[cli.fmt.suite.if-statement] An `if` without `else`, or a tail `if` in a `-> void` function, is a statement.
-28. r[cli.fmt.suite.final-comma] In a broken comma-delimited group whose final element ends in a suite, no comma follows that element.
-29. r[cli.fmt.suite.next-comma] In a broken comma-delimited group, the comma after an element that ends in a multi-line suite starts the next element's line, as `, next`, so no comma stands alone on a line.
-30. r[cli.fmt.suite.hugged-closure] A call whose only suite-holding argument is a closure with a multi-line body keeps its arguments on the call's line, and the body is indented four spaces beyond that line.
-31. r[cli.fmt.suite.hugged-close] In such a call, the closing parenthesis starts its own line at the call line's indentation when the closure is last; otherwise `, `, the remaining arguments and the parenthesis follow the body.
-32. r[cli.fmt.comments] Formatting preserves comment bytes and whether each comment is inline or standalone.
-33. r[cli.fmt.comments.width] An inline comment does not make its preceding canonical code group break.
-34. r[cli.fmt.parentheses] Formatting preserves parentheses except obsolete continuation wrappers in noncallee value and suite-header positions.
-35. r[cli.fmt.parentheses.callee] Formatting preserves parentheses around a call target.
-36. r[cli.fmt.chain] A broken postfix chain keeps its first complete call as the head, then places each remaining dot segment on a leading-dot line.
-37. r[cli.fmt.chain.header] A broken chain in a suite header has one complete continuation wrapper before its colon.
-38. r[cli.fmt.pipe] A broken pipe chain keeps its head unparenthesized and places each pipe step on a leading-`|>` line.
-39. r[cli.fmt.blank-lines] Formatting keeps at most one authored blank line between sibling statements.
-40. r[cli.fmt.line-endings] Generated layout uses LF and exactly one final newline, while an empty file remains empty.
-41. r[cli.fmt.width.unbreakable] An unbreakable token or syntax form may exceed 100 columns.
+11. r[cli.fmt.width.elements] An overlong struct literal, call, parameter list, or list literal places one element per line, except as `cli.fmt.width.fill` says.
+12. r[cli.fmt.width.fill] An overlong list literal of short literals fills its lines instead, as rustfmt does. Each element is a literal or a negated number of at most 10 columns, and no comment stands between the brackets. An element after the first stays on the current line when it and its comma fit 100 columns; otherwise it starts the next line.
+13. r[cli.fmt.width.comma-groups] Other comma-delimited groups use the same layout, including tuples, maps, use groups, generic parameters, and type arguments.
+14. r[cli.fmt.width.indent] A broken group's elements are indented four spaces beyond the line holding its opening delimiter.
+15. r[cli.fmt.width.close] A broken group's closing delimiter starts a separate line at the opening line's indentation.
+16. r[cli.fmt.width.signature] An overlong function signature breaks its parameter list before breaking its result type.
+17. r[cli.fmt.width.binary-continuation] A broken binary chain uses parentheses only in positions that require them for line continuation.
+18. r[cli.fmt.width.binary-delimited] A broken binary chain inside brackets, braces, or a call's positional or named argument places its operands on separate lines without adding parentheses.
+19. r[cli.fmt.width.binary-operands] A broken binary chain places one operand per line, with the operator before each later operand.
+20. r[cli.fmt.width.protected] Comment and string literal text remains as written, even when it exceeds the width.
+21. r[cli.fmt.width.trailing-comma] A comma-delimited group written one element per line ends its last element with a comma, unless that element ends in a suite.
+22. r[cli.fmt.width.flat-comma] A trailing comma that is not required by the syntax is absent when its group stays flat.
+23. r[cli.fmt.spacing] Formatting normalizes spacing around keywords, assignments, binary operators, commas, colons, and nonempty flat record braces.
+24. r[cli.fmt.spacing.equal] Value-level named arguments, named fields in patterns, such as `.Sub(left=l, right=r)`, and provider bindings have no spaces around `=`, while type-level bindings and every other `=` have one space on each side.
+25. r[cli.fmt.suite.vertical] Function bodies and statement suites stay on lines below their headers.
+26. r[cli.fmt.suite.value] Match arms, closures, and value-position `if` expressions stay inline only when their complete canonical form fits.
+27. r[cli.fmt.suite.if-value] A tail `if` with `else` is a value unless its function declares `-> void`; an omitted result type counts as a value.
+28. r[cli.fmt.suite.if-statement] An `if` without `else`, or a tail `if` in a `-> void` function, is a statement.
+29. r[cli.fmt.suite.final-comma] In a broken comma-delimited group whose final element ends in a suite, no comma follows that element.
+30. r[cli.fmt.suite.next-comma] In a broken comma-delimited group, the comma after an element that ends in a multi-line suite starts the next element's line, as `, next`, so no comma stands alone on a line.
+31. r[cli.fmt.suite.hugged-closure] A call whose only suite-holding argument is a closure with a multi-line body keeps its arguments on the call's line, and the body is indented four spaces beyond that line.
+32. r[cli.fmt.suite.hugged-close] In such a call, the closing parenthesis starts its own line at the call line's indentation when the closure is last; otherwise `, `, the remaining arguments and the parenthesis follow the body.
+33. r[cli.fmt.comments] Formatting preserves comment bytes and whether each comment is inline or standalone.
+34. r[cli.fmt.comments.width] An inline comment does not make its preceding canonical code group break.
+35. r[cli.fmt.parentheses] Formatting preserves parentheses except obsolete continuation wrappers in noncallee value and suite-header positions.
+36. r[cli.fmt.parentheses.callee] Formatting preserves parentheses around a call target.
+37. r[cli.fmt.chain] A broken postfix chain keeps its first complete call as the head, then places each remaining dot segment on a leading-dot line.
+38. r[cli.fmt.chain.header] A broken chain in a suite header has one complete continuation wrapper before its colon.
+39. r[cli.fmt.pipe] A broken pipe chain keeps its head unparenthesized and places each pipe step on a leading-`|>` line.
+40. r[cli.fmt.blank-lines] Formatting keeps at most one authored blank line between sibling statements.
+41. r[cli.fmt.line-endings] Generated layout uses LF and exactly one final newline, while an empty file remains empty.
+42. r[cli.fmt.width.unbreakable] An unbreakable token or syntax form may exceed 100 columns.
 
 > **Why.** Formatting around a syntax error could rewrite code that the
 > parser misread, so the file waits until it parses.

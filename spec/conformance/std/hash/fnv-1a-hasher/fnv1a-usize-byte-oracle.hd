@@ -23,18 +23,7 @@ fn scattered(index: usize) -> usize:
 tests:
     it("hashes byte, sign-bit and maximum boundaries"):
         let edges: List[usize] = [
-            0,
-            1,
-            2,
-            254,
-            255,
-            256,
-            257,
-            65535,
-            65536,
-            2147483647,
-            2147483648,
-            4294967294,
+            0, 1, 2, 254, 255, 256, 257, 65535, 65536, 2147483647, 2147483648, 4294967294,
             4294967295,
         ]
         for value in edges:

@@ -130,29 +130,8 @@ impl Deserializer for Script:
 # map, followed by one word `skip` must leave.
 fn script(fail_at: usize) -> Script:
     words := [
-        "map",
-        "more",
-        "list",
-        "more",
-        "null",
-        "more",
-        "bool",
-        "more",
-        "int",
-        "more",
-        "uint",
-        "more",
-        "float",
-        "more",
-        "text",
-        "end",
-        "more",
-        "list",
-        "end",
-        "more",
-        "map",
-        "end",
-        "end",
+        "map", "more", "list", "more", "null", "more", "bool", "more", "int", "more", "uint",
+        "more", "float", "more", "text", "end", "more", "list", "end", "more", "map", "end", "end",
         "left",
     ]
     Script { words: words, at: 0, calls: 0, fail_at: fail_at }
