@@ -1,5 +1,7 @@
 ## Word helpers that the hash functions share.
 
+use std.meta.inline
+
 # A left rotation of a 32-bit word.
 @inline(.Always)
 pub fn rotl(word: u32, count: u32) -> u32:
