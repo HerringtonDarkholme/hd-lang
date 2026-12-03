@@ -1,0 +1,26 @@
+use pkg.doc_files.invocation_directory
+use pkg.rebar_report.report
+use std.cli.{Args, args}
+use std.console.{eprintln, print}
+use std.fs.{FsRead, read_text}
+use std.host.Env
+use std.path.Path
+use std.process.ExitCode
+
+pub fn main!() -> ExitCode $ Args + Console + FsRead + Env:
+    let .Some(file) = args().get(0) else:
+        eprintln("usage: bash scripts/hd-tools.sh rebar-report MEASUREMENTS.csv")
+        return ExitCode(2)
+    path := invocation_directory().join(string(Path(file)))
+    result := read_text!(path)
+        .map_err(fn(error): "$error")
+        .and_then(fn(text: string):
+            report(text).map_err(fn(error): "$error")
+        )
+    match result:
+        .Ok(text) =>
+            print(text)
+            ExitCode(0)
+        .Err(error) =>
+            eprintln(error)
+            ExitCode(1)

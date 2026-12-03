@@ -1,0 +1,381 @@
+use pkg.doc_files.ToolError
+use pkg.numbers.number_label
+use pkg.spec_compare.trim
+use std.num.Integer
+use std.text.StringBuilder
+
+ENGINES := ["rust/regex", "hd/wasmtime", "hd/node", "go/regexp", "pcre2", "javascript/v8"]
+
+# The reference splits records before decoding quoted fields; keep that grammar.
+pub fn fields(line: string) -> List[string]:
+    let mut out: List[string] = []
+    let at = 0
+    while at <= line.len():
+        if at < line.len() && line[at] == 34u8:
+            value := StringBuilder::new()
+            at += 1
+            while at < line.len():
+                if line[at] == 34u8:
+                    if at + 1 >= line.len() || line[at + 1] != 34u8:
+                        break
+                    value.push("\"")
+                    at += 2
+                else:
+                    start := at
+                    while at < line.len() && line[at] != 34u8:
+                        at += 1
+                    value.push(line.slice(start, at))
+            out.push(value.build())
+            at += 2
+        else:
+            start := at
+            while at < line.len() && line[at] != 44u8:
+                at += 1
+            out.push(line.slice(start, at))
+            at += 1
+    out
+
+fn fixed(value: f64, places: usize) -> string:
+    if !value.is_finite() || value.abs() >= 1e21:
+        return number_label(value)
+    if value == 0.0:
+        return 0.0.to_fixed(places)
+    bits := value.abs().to_bits()
+    exponent := i32((bits >> 52) & 0x7ff)
+    mantissa := (bits & 0xfffffffffffff) | (if exponent == 0: 0 else: 0x10000000000000)
+    power := if exponent == 0: -1074 else: exponent - 1075
+    # ECMA-262 toFixed breaks exact ties away from zero; host formatting may
+    # choose even. m*2^e*10^p is halfway iff v2(m)+e+p == -1.
+    if i32(mantissa.trailing_zeros()) + power + i32(places) == -1:
+        magnitude := f64::from_bits(bits + 1)
+        return (if value < 0.0: -magnitude else: magnitude).to_fixed(places)
+    value.to_fixed(places)
+
+# Exact finite binary64 decimal coefficient and scale, following the decimal
+# multiprecision fallback in Go strconv/decimal.go. Base 1e9 limbs replace
+# Go's individual digits; 53 mantissa bits and exponent [-1074, 971] bound
+# all work/storage. Products stay below 1e9 * 5^13 < 2^61.
+fn coefficient(value: f64) -> (string, i32):
+    bits := value.to_bits()
+    exponent := i32((bits >> 52) & 0x7ff)
+    mantissa := (bits & 0xfffffffffffff) | (if exponent == 0: 0 else: 0x10000000000000)
+    power := if exponent == 0: -1074 else: exponent - 1075
+    base := 1000000000u64
+    let mut words = [mantissa % base]
+    if mantissa >= base:
+        words.push(mantissa / base)
+    let remaining = if power < 0: -power else: power
+    while remaining > 0:
+        maximum := if power < 0: +13 else: +29
+        step := if remaining < maximum: remaining else: maximum
+        multiplier := if power < 0: 5u64.pow(u32(step)) else: 2u64.pow(u32(step))
+        let carry = 0u64
+        for index in 0..words.len():
+            product := words[index] * multiplier + carry
+            words[index] = product % base
+            carry = product / base
+        while carry != 0:
+            words.push(carry % base)
+            carry /= base
+        remaining -= step
+    out := StringBuilder::new()
+    let index = words.len()
+    while index > 0:
+        index -= 1
+        word := words[index]
+        text := "$word"
+        if index + 1 != words.len():
+            zeros := "0".repeat(9 - text.len())
+            out.push(zeros)
+        out.push(text)
+    (out.build(), if power < 0: power else: +0)
+
+# Number.toPrecision(3): round the exact decimal once, away at a tie.
+# This also handles subnormals without requesting >100 to_fixed places.
+pub fn precision3(value: f64) -> string:
+    if !value.is_finite():
+        return number_label(value)
+    if value == 0.0:
+        return "0.00"
+    if value < 0.0:
+        rest := precision3(-value)
+        return "-$rest"
+    let (decimal, scale) = coefficient(value)
+    let exponent = i32(decimal.len()) + scale - 1
+    leading := if decimal.len() < 3:
+        decimal + "0".repeat(3 - decimal.len())
+    else:
+        decimal.slice(0, 3)
+    let prefix = leading.parse::[usize]().expect("decimal prefix")
+    if decimal.len() > 3 && decimal[3] >= 53u8:
+        prefix += 1
+    if prefix == 1000:
+        prefix = 100
+        exponent += 1
+    digits := "$prefix"
+    if exponent < -6 || exponent >= 3:
+        head := digits.slice(0, 1)
+        tail := digits.slice(1, 3)
+        sign := if exponent >= 0: "+" else: ""
+        return "$head.$tail" + "e$sign$exponent"
+    if exponent < 0:
+        zeros := "0".repeat(usize(-exponent - 1))
+        return "0.$zeros$digits"
+    point := usize(exponent + 1)
+    if point == 3:
+        return digits
+    head := digits.slice(0, point)
+    tail := digits.slice(point, 3)
+    "$head.$tail"
+
+fn show(ns: f64) -> string:
+    for (unit, scale) in [("s", 1e9), ("ms", 1e6), ("us", 1e3)]:
+        if ns >= scale:
+            value := precision3(ns / scale)
+            return "$value $unit"
+    value := precision3(ns)
+    "$value ns"
+
+fn nanos(text: string) -> Result[f64, ToolError]:
+    for (unit, scale) in [("ns", 1.0), ("us", 1e3), ("ms", 1e6), ("s", 1e9)]:
+        if text.ends_with(unit):
+            number := text.slice(0, text.len() - unit.len())
+            if (
+                !number.is_empty()
+                && number.bytes().all(fn(b): (b >= 48u8 && b <= 57u8) || b == 46u8)
+            ):
+                return .Ok(number.parse::[f64]().unwrap_or(0.0 / 0.0) * scale)
+    .Err(.Host("unreadable duration '$text'"))
+
+struct Bench:
+    name: string
+    times: Map[string, f64] = {}
+
+fn ratio(bench: &Bench, engine: string) -> f64:
+    (
+        bench.times.get(engine).unwrap_or(0.0 / 0.0)
+        / bench.times.get("rust/regex").unwrap_or(0.0 / 0.0)
+    )
+
+pub fn report(csv: string) -> Result[string, ToolError]:
+    lines := [for line in trim(csv).split("\n") => line]
+    header := fields(lines[0])
+    let mut columns: Map[string, usize] = {}
+    for index in 0..header.len():
+        if !columns.contains_key(header[index]):
+            columns[header[index]] = index
+    let mut indices: Map[string, usize] = {}
+    let mut benches: List[Bench] = []
+    let mut errors: List[string] = []
+    # Cost: O(CSV bytes + B log B + output bytes), fixed six engine columns,
+    # one mutable map per benchmark. Sorting preserves first-seen order at ties.
+    for line in lines.slice(1, lines.len()):
+        row := fields(line)
+        bench := row.get(columns.get("name").unwrap_or(row.len())).unwrap_or("undefined")
+        engine := row.get(columns.get("engine").unwrap_or(row.len())).unwrap_or("undefined")
+        err := row.get(columns.get("err").unwrap_or(row.len())).unwrap_or("undefined")
+        if err != "":
+            errors.push("- $bench on $engine: $err")
+            continue
+        index := match indices.get(bench):
+            .Some(index) => index
+            .None =>
+                index := benches.len()
+                indices[bench] = index
+                benches.push(Bench { name: bench })
+                index
+        median := row.get(columns.get("median").unwrap_or(row.len())).unwrap_or("undefined")
+        benches[index].times[engine] = nanos(median)?
+    let mut ranked = benches.filter(
+        fn(bench):
+            (
+                bench.times.contains_key("rust/regex")
+                && (bench.times.contains_key("hd/wasmtime") || bench.times.contains_key("hd/node"))
+            )
+    )
+    ranked.sort_by(fn(left, right):
+        l := ratio(left, "hd/wasmtime")
+        r := ratio(right, "hd/wasmtime")
+        difference := (
+            (if r.is_nan() || r == 0.0: 0.0 else: r)
+            - (if l.is_nan() || l == 0.0: 0.0 else: l)
+        )
+        difference.partial_cmp(&0.0).unwrap_or(.Equal)
+    )
+    out := StringBuilder::new()
+    others := ENGINES.slice(1, ENGINES.len())
+    headings := others.join(" | ")
+    separators := [for _ in others => "---:"].join(" | ")
+    out.push("| benchmark | Rust regex | $headings |\n| --- | ---: | $separators |\n")
+    for bench in &ranked:
+        let mut cells: List[string] = []
+        for engine in others:
+            if bench.times.contains_key(engine):
+                value := fixed(ratio(bench, engine), 2)
+                cells.push("$value×")
+            else:
+                cells.push("-")
+        name := bench.name
+        rust := show(bench.times.get("rust/regex").unwrap_or(0.0 / 0.0))
+        values := cells.join(" | ")
+        out.push("| $name | $rust | $values |\n")
+    out.push(
+        "\nGeometric mean of the ratio to Rust regex, over the benchmarks each engine ran:\n\n",
+    )
+    for engine in others:
+        let sum = 0.0
+        let count = 0
+        for bench in &ranked:
+            if bench.times.contains_key(engine):
+                sum += ratio(bench, engine).ln()
+                count += 1
+        if count > 0:
+            mean := fixed((sum / f64(count)).exp(), 2)
+            out.push("- $engine: $mean× over $count\n")
+    if !errors.is_empty():
+        messages := errors.join("\n")
+        out.push("\nErrors (an hd error is a wrong count or a crash):\n\n$messages\n")
+    .Ok(out.build())
+
+tests:
+    it("rebar report: quoted CSV fields preserve commas and escaped quotes"):
+        assert_equal(fields("a,\"b,c\",\"d\"\"e\","), ["a", "b,c", "d\"e", ""])
+
+    it("rebar report: significant precision preserves ties, carries and exponent boundaries"):
+        for (value, expected) in [
+            (0.0, "0.00"),
+            (1.0, "1.00"),
+            (1.005, "1.00"),
+            (1.015, "1.01"),
+            (1.125, "1.13"),
+            (2.675, "2.67"),
+            (999.9, "1.00e+3"),
+            (1004.9, "1.00e+3"),
+            (1005.0, "1.01e+3"),
+            (0.000001, "0.00000100"),
+            (0.0000001, "1.00e-7"),
+            (1e23, "1.00e+23"),
+        ]:
+            assert_equal(precision3(value), expected, reason="$value")
+
+    it("rebar report: fixed decimal ties match JavaScript"):
+        assert_equal(fixed(0.125, 2), "0.13")
+        assert_equal(fixed(-0.125, 2), "-0.13")
+        assert_equal(fixed(2.675, 2), "2.67")
+
+    it("rebar report: reference-derived CSV preserves overwrite, ranking, ties and errors"):
+        csv := """name,engine,err,median
+"quoted,bench",rust/regex,,1.125us
+"quoted,bench",hd/wasmtime,,2.675us
+"quoted,bench",hd/node,,3.375us
+"quoted,bench",go/regexp,,.001s
+tied,rust/regex,,1.125us
+tied,hd/wasmtime,,2.675us
+node-only,rust/regex,,1005ns
+node-only,hd/node,,12345ns
+unranked,javascript/v8,,1ms
+failed,hd/node,"wrong ""count"", expected 2",
+"quoted,bench",hd/node,,4.5us
+"""
+        expected := """| benchmark | Rust regex | hd/wasmtime | hd/node | go/regexp | pcre2 | javascript/v8 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| quoted,bench | 1.13 us | 2.38× | 4.00× | 888.89× | - | - |
+| tied | 1.13 us | 2.38× | - | - | - | - |
+| node-only | 1.00 us | - | 12.28× | - | - | - |
+
+Geometric mean of the ratio to Rust regex, over the benchmarks each engine ran:
+
+- hd/wasmtime: 2.38× over 2
+- hd/node: 7.01× over 2
+- go/regexp: 888.89× over 1
+
+Errors (an hd error is a wrong count or a crash):
+
+- failed on hd/node: wrong "count", expected 2
+"""
+        assert_equal(report(csv).expect("valid report"), expected)
+
+    it("rebar report: binary64 formatting agrees with the JavaScript reference"):
+        for (value, significant, decimal) in [
+            (0.0, "0.00", "0.00"),
+            (1.0, "1.00", "1.00"),
+            (1.005, "1.00", "1.00"),
+            (1.015, "1.01", "1.01"),
+            (1.125, "1.13", "1.13"),
+            (2.675, "2.67", "2.67"),
+            (999.9, "1.00e+3", "999.90"),
+            (1004.9, "1.00e+3", "1004.90"),
+            (1005.0, "1.01e+3", "1005.00"),
+            (0.000001, "0.00000100", "0.00"),
+            (1e-7, "1.00e-7", "0.00"),
+            (5e-324, "4.94e-324", "0.00"),
+            (1.7976931348623157e+308, "1.80e+308", "1.7976931348623157e+308"),
+            (1e+21, "1.00e+21", "1e+21"),
+            (1e+23, "1.00e+23", "1e+23"),
+            (1.838639451725799e-92, "1.84e-92", "0.00"),
+            (9.084938291167941e+48, "9.08e+48", "9.084938291167941e+48"),
+            (1.7257423766123035e-279, "1.73e-279", "0.00"),
+            (2.6778909169587644e+164, "2.68e+164", "2.6778909169587644e+164"),
+            (2.832911260854019e+29, "2.83e+29", "2.832911260854019e+29"),
+            (3.404283677272497e-288, "3.40e-288", "0.00"),
+            (5.393859848927963e+266, "5.39e+266", "5.393859848927963e+266"),
+            (2.611040628554583e+117, "2.61e+117", "2.611040628554583e+117"),
+            (1.549197886606312e-250, "1.55e-250", "0.00"),
+            (2.3560094091984846e-241, "2.36e-241", "0.00"),
+            (4.8976830634895363e+173, "4.90e+173", "4.8976830634895363e+173"),
+            (4.727729718970044e-37, "4.73e-37", "0.00"),
+            (7.84046789284113e+260, "7.84e+260", "7.84046789284113e+260"),
+            (5.074274142550697e-35, "5.07e-35", "0.00"),
+            (3.8474773167913083e+304, "3.85e+304", "3.8474773167913083e+304"),
+            (4.85473395791945e-16, "4.85e-16", "0.00"),
+            (2.5110431046370852e-216, "2.51e-216", "0.00"),
+            (1.8136979596815955e+132, "1.81e+132", "1.8136979596815955e+132"),
+            (196241.89847497747, "1.96e+5", "196241.90"),
+            (5.2664852351984844e+219, "5.27e+219", "5.2664852351984844e+219"),
+            (1.8897079234047594e-57, "1.89e-57", "0.00"),
+            (2.6869706031560697e-122, "2.69e-122", "0.00"),
+            (1.557529638364818e-256, "1.56e-256", "0.00"),
+            (7.2319881056703685e-301, "7.23e-301", "0.00"),
+            (3.0800133924936872e+81, "3.08e+81", "3.0800133924936872e+81"),
+            (2.678335062300151e+219, "2.68e+219", "2.678335062300151e+219"),
+            (6.05594838659739e+270, "6.06e+270", "6.05594838659739e+270"),
+            (1.40491750692601e+28, "1.40e+28", "1.40491750692601e+28"),
+            (1.121236397969704e+47, "1.12e+47", "1.121236397969704e+47"),
+            (2.872186791538027e+275, "2.87e+275", "2.872186791538027e+275"),
+            (1.174892873459945e-74, "1.17e-74", "0.00"),
+            (6.809017782312399e-32, "6.81e-32", "0.00"),
+            (2.695158453050163e-244, "2.70e-244", "0.00"),
+            (3.588106010271807e+78, "3.59e+78", "3.588106010271807e+78"),
+            (3.2761370805218615e+89, "3.28e+89", "3.2761370805218615e+89"),
+            (4.412576076230184e-263, "4.41e-263", "0.00"),
+            (1348.6596039712763, "1.35e+3", "1348.66"),
+            (6.227501220073862e+22, "6.23e+22", "6.227501220073862e+22"),
+            (2.2879544639715102e-99, "2.29e-99", "0.00"),
+            (2.0435605821657462e+236, "2.04e+236", "2.0435605821657462e+236"),
+            (2.440325844232788e-151, "2.44e-151", "0.00"),
+            (2.8624758428302e+300, "2.86e+300", "2.8624758428302e+300"),
+            (3.4016817084376002e+249, "3.40e+249", "3.4016817084376002e+249"),
+            (6.252123921797031e+307, "6.25e+307", "6.252123921797031e+307"),
+            (2.2251498974838465e+204, "2.23e+204", "2.2251498974838465e+204"),
+            (1.814626771485747e-49, "1.81e-49", "0.00"),
+            (4.733102515223168e+95, "4.73e+95", "4.733102515223168e+95"),
+            (2.653101557681945e-191, "2.65e-191", "0.00"),
+            (1.8265324877553238e+72, "1.83e+72", "1.8265324877553238e+72"),
+            (7.961271497104303e-17, "7.96e-17", "0.00"),
+            (6.7434774644453e-274, "6.74e-274", "0.00"),
+            (23368.057942107098, "2.34e+4", "23368.06"),
+            (8.230616019922692e+251, "8.23e+251", "8.230616019922692e+251"),
+            (5.814808444531666e+117, "5.81e+117", "5.814808444531666e+117"),
+            (7750.265691328495, "7.75e+3", "7750.27"),
+            (9.666302801791479e-299, "9.67e-299", "0.00"),
+            (2.5664533534510914e-222, "2.57e-222", "0.00"),
+            (1.458102874269058e+80, "1.46e+80", "1.458102874269058e+80"),
+            (1.6536507233274227e-235, "1.65e-235", "0.00"),
+            (2.844305662864655e-146, "2.84e-146", "0.00"),
+            (4.5965703101435727e+272, "4.60e+272", "4.5965703101435727e+272"),
+            (5.72045838247068e-282, "5.72e-282", "0.00"),
+            (1.03201279808757e+147, "1.03e+147", "1.03201279808757e+147"),
+            (1.0885166434228e+44, "1.09e+44", "1.0885166434228e+44"),
+        ]:
+            assert_equal(precision3(value), significant, reason="$value")
+            assert_equal(fixed(value, 2), decimal, reason="$value")

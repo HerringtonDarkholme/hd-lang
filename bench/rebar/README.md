@@ -15,6 +15,14 @@ It clones rebar at a pinned commit into the given folder, adds the
 `rebar measure`, keeps the CSV beside the clone (`hd.csv`), and prints the
 table: each benchmark's median as a ratio to Rust `regex`, ranked by the
 hd/Wasmtime ratio, then each engine's geometric mean and every error.
+
+The report itself runs as the existing hd tools package's task; to read an
+already collected CSV without building or measuring engines:
+
+```sh
+bash scripts/hd-tools.sh rebar-report /tmp/rebar/hd.csv
+```
+
 Each benchmark runs one second per engine after half a second of warmup,
 so a whole run takes about seven minutes.
 

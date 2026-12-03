@@ -19,6 +19,7 @@ bash scripts/hd-tools.sh check-host-sources
 bash scripts/hd-tools.sh check-typescript-sources
 bash scripts/hd-tools.sh check-cost
 bash scripts/hd-tools.sh count-audit target/count-audit/cases.jsonl
+bash scripts/hd-tools.sh rebar-report /path/to/measurements.csv
 bash scripts/hd-tools.sh count-operations --compiler /absolute/path/to/count_ops
 bash scripts/hd-tools.sh check-bench-packages --hd /absolute/path/to/compiler
 bash scripts/hd-tools.sh check-metrics-fixtures --hd /absolute/path/to/compiler
