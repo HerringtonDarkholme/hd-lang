@@ -1,0 +1,63 @@
+# test: escape_debug is Debug's string body; escape_default matches Rust's str::escape_default
+# Spec std/text: std-text.escape.debug, std-text.escape.default, std-text.escape.default.hex, std-text.escape.empty.
+use std.testing.{assert_equal, it_prop}
+
+# An independent per-scalar model of Rust's `char::escape_default`.
+fn model_default(text: string) -> string:
+    let mut parts: List[string] = []
+    for c in text.chars():
+        point := c.to_u32()
+        if c == '\t':
+            parts.push("\\t")
+        else if c == '\r':
+            parts.push("\\r")
+        else if c == '\n':
+            parts.push("\\n")
+        else if c == '\'' || c == '"' || c == '\\':
+            parts.push("\\${c}")
+        else if point >= 32 && point <= 126:
+            parts.push("${c}")
+        else:
+            parts.push("\\u{" + "${point:x}" + "}")
+    parts.join("")
+
+fn debug_body(text: string) -> string:
+    shown := debug(text)
+    shown.slice(1, shown.len() - 1)
+
+tests:
+    it("escape_debug is the Debug text without its quotes"):
+        assert_equal("".escape_debug(), "")
+        assert_equal("plain".escape_debug(), "plain")
+        assert_equal("a\tb\$".escape_debug(), "a\\tb\\\$")
+        assert_equal("q'\"\\".escape_debug(), "q'\\\"\\\\")
+        assert_equal("\u{0}\u{1}\u{1f}\u{7f}".escape_debug(), "\\0\\u{01}\\u{1f}\\u{7f}")
+        assert_equal("é\u{85}🦀".escape_debug(), "é\u{85}🦀")
+        for text in ["", "x", "\n\n", "a\r\nb", "\$\$", "é\t", "\\\"", "run\u{1b}[0m"]:
+            assert_equal(text.escape_debug(), debug_body(text))
+
+    it("escape_default matches Rust's escapes, probed with rustc"):
+        assert_equal("".escape_default(), "")
+        assert_equal("plain ~".escape_default(), "plain ~")
+        assert_equal("tab\there".escape_default(), "tab\\there")
+        assert_equal("a\r\nb".escape_default(), "a\\r\\nb")
+        assert_equal("q'\"\\".escape_default(), "q\\'\\\"\\\\")
+        assert_equal("\u{0}".escape_default(), "\\u{0}")
+        assert_equal("\u{1}\u{1f}\u{7f}".escape_default(), "\\u{1}\\u{1f}\\u{7f}")
+        assert_equal("\$x".escape_default(), "\$x")
+        assert_equal("é".escape_default(), "\\u{e9}")
+        assert_equal("\u{85}".escape_default(), "\\u{85}")
+        assert_equal("🦀".escape_default(), "\\u{1f980}")
+        assert_equal("\u{10ffff}".escape_default(), "\\u{10ffff}")
+        assert_equal("\u{fffd}x".escape_default(), "\\u{fffd}x")
+
+    it("escape_default covers every ASCII byte and each UTF-8 width"):
+        ascii := string::from_utf8([for byte in 0..128 => u8(byte)]).unwrap()
+        assert_equal(ascii.escape_default(), model_default(ascii))
+        for text in ["\u{7f}\u{80}", "\u{7ff}\u{800}", "\u{ffff}\u{10000}", "a\u{0}b", "\u{1}"]:
+            assert_equal(text.escape_default(), model_default(text))
+
+    it_prop("escape_default agrees with the per-scalar model", cases=200, prop=fn!(text: string):
+        assert_equal(text.escape_default(), model_default(text))
+        assert_equal(text.escape_debug(), debug_body(text))
+    )

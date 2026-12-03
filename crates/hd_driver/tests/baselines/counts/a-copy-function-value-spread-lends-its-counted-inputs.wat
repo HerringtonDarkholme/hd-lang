@@ -3,7 +3,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"spread[(List[string], usize)]" (param $callback i32) (param $arguments.0 i32) (param $arguments.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |     callback(arguments...)
     block
@@ -41,7 +41,7 @@
 (module
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"spread[(List[string], usize)]" (param $callback i32) (param $arguments.0 i32) (param $arguments.1 i32) (result i32) (local $t1 i32) (local $t0 i32)
     ;; 15 |     callback(arguments...)
     block
@@ -80,7 +80,7 @@
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "tracing" (global $tracing (mut i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 14 funcref))
+  (import "fixture" "table0" (table $table0 13 funcref))
   (func $"spread[(List[string], usize)]" (param $callback i32) (param $arguments.0 i32) (param $arguments.1 i32) (result i32)
     ;; 15 |     callback(arguments...)
     local.get $callback

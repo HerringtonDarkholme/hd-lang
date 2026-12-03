@@ -10,7 +10,7 @@ use std.meta.Location
 use std.ops.Tuple
 use std.num.Integer
 use std.meta.{Structure, UnionType, Walker, Variant, Field}
-use std.rt.{string_from_bytes, string_prefix, char_scalar, TextSink, bytes_index_set, bytes_at}
+use std.rt.{string_from_bytes, string_prefix, char_scalar, TextSink}
 use std.rt.{Ptr, new_string, string_bytes}
 use std.text.StringBuilder
 
@@ -654,69 +654,17 @@ impl Debug for bool:
 
 # Keep handwritten Debug: implement the builtin scalar protocol, which has no derivable declaration.
 impl Debug for char:
+    # A character escapes its own quote and leaves `"` and `$` alone; every
+    # other escape is the string body's (r-std-format.debug.source.string).
     fn debug(&self, out: *mut DebugWriter) -> void:
-        out.write("'" + escape_scalar(char_scalar(*self), '\'') + "'")
+        c := *self
+        body := if c == '\'': "\\'" else if c == '"' || c == '$': "${c}" else: "${c}".escape_debug()
+        out.write("'" + body + "'")
 
 # Keep handwritten Debug: implement the builtin scalar protocol, which has no derivable declaration.
 impl Debug for string:
     fn debug(&self, out: *mut DebugWriter) -> void:
-        out.write("\"" + escape_text(out.cut(*self)) + "\"")
-
-# Preserve runs of ordinary string text as slices; allocate fragments only
-# for source escapes (r-std-format.debug.source.string). Character literals
-# use escape_scalar directly with their own quote delimiter.
-fn escape_text(text: string) -> string:
-    let mut pieces: List[string] = []
-    let start: usize = 0
-    # Controls, quote and dollar in word 0; backslash and DEL in word 1.
-    let at = bytes_index_set(text, 0, 0x0000_0014_FFFF_FFFF, 0x8000_0000_1000_0000, 0, 0)
-    while at < text.len():
-        if start < at:
-            pieces.push(text.slice(start, at))
-        pieces.push(escape_scalar(u32(bytes_at(text, at)), '"'))
-        start = at + 1
-        at = start
-        if at < text.len():
-            byte := bytes_at(text, at)
-            # Consume an escape run directly; search only across ordinary text.
-            if byte >= 32 && byte != 34 && byte != 36 && byte != 92 && byte != 127:
-                at = bytes_index_set(
-                    text,
-                    at + 1,
-                    0x0000_0014_FFFF_FFFF,
-                    0x8000_0000_1000_0000,
-                    0,
-                    0,
-                )
-    if start == 0:
-        return text
-    if start < text.len():
-        pieces.push(text.slice(start, text.len()))
-    pieces.join("")
-
-fn escape_scalar(scalar: u32, quote: char) -> string:
-    if scalar == char_scalar(quote):
-        return "\\" + scalar_text(i32(scalar))
-    if scalar == char_scalar('\\'):
-        return "\\\\"
-    if scalar == char_scalar('\n'):
-        return "\\n"
-    if scalar == char_scalar('\r'):
-        return "\\r"
-    if scalar == char_scalar('\t'):
-        return "\\t"
-    if scalar == char_scalar('\0'):
-        return "\\0"
-    if scalar == char_scalar('$') && quote == '"':
-        return "\\$"
-    if scalar < 32 || scalar == 127:
-        return "\\u{" + format_int(scalar / 16) + hex_digit(scalar % 16) + "}"
-    scalar_text(i32(scalar))
-
-fn hex_digit(digit: u32) -> string:
-    if digit < 10:
-        return format_int(digit)
-    scalar_text(i32(87 + digit))
+        out.write("\"" + out.cut(*self).escape_debug() + "\"")
 
 # Keep handwritten Debug: render logical entries as collection syntax rather than storage fields.
 impl[T < Debug] Debug for List[T]:

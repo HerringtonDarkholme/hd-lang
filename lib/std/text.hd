@@ -43,6 +43,7 @@ use std.rt.{
     char_width,
     write_char_sized,
     utf8_valid_len,
+    bytes_index_set,
 }
 
 # The standard raw-text prefix (spec/std/text.md#r-std-text.prefix.std.r.reference-values):
@@ -342,6 +343,77 @@ impl string:
                     return false
             at += 1
         true
+
+    # `Debug`'s string body, so `debug` and this method share one escaper:
+    # runs of ordinary text stay slices and only escapes allocate
+    # (r-std-format.debug.source.string). Non-ASCII text is never escaped.
+    ## Returns the text as `Debug` writes it, without the outer quotes.
+    ## Example: `"tab\there".escape_debug() == "tab\\there"`.
+    ## See [std-text.escape.debug](../../spec/std/text.md#r-std-text.escape.debug).
+    pub fn escape_debug(self) -> string:
+        let mut pieces: List[string] = []
+        let start: usize = 0
+        # Controls, quote and dollar in word 0; backslash and DEL in word 1.
+        let at = bytes_index_set(self, 0, 0x0000_0014_FFFF_FFFF, 0x8000_0000_1000_0000, 0, 0)
+        while at < bytes_len(self):
+            if start < at:
+                pieces.push(bytes_slice(self, start, at))
+            pieces.push(debug_escape(bytes_at(self, at)))
+            start = at + 1
+            at = start
+            if at < bytes_len(self):
+                byte := bytes_at(self, at)
+                # Consume an escape run directly; search only across ordinary text.
+                if byte >= 32 && byte != 34 && byte != 36 && byte != 92 && byte != 127:
+                    at = bytes_index_set(
+                        self,
+                        at + 1,
+                        0x0000_0014_FFFF_FFFF,
+                        0x8000_0000_1000_0000,
+                        0,
+                        0,
+                    )
+        if start == 0:
+            return self
+        if start < bytes_len(self):
+            pieces.push(bytes_slice(self, start, bytes_len(self)))
+        pieces.join("")
+
+    # Rust's `str::escape_default`. One set search finds the next byte to
+    # escape, so plain runs copy in bulk; text with nothing to escape is
+    # returned as is. cost: O(input bytes), one output buffer.
+    ## Escapes everything outside printable ASCII, Rust's `escape_default`: `\t`, `\r`, `\n`, `\'`, `\"` and `\\`, other scalars as `\u{hex}`.
+    ## Example: `"é\n".escape_default() == "\\u{e9}\\n"`.
+    ## See [std-text.escape.default](../../spec/std/text.md#r-std-text.escape.default).
+    pub fn escape_default(self) -> string:
+        size := bytes_len(self)
+        let at = next_default_escape(self, 0)
+        if at == size:
+            return self
+        let mut out = TextBuffer::new()
+        let start: usize = 0
+        while at < size:
+            if start < at:
+                out.append_text(bytes_slice(self, start, at))
+            byte := bytes_at(self, at)
+            start = at + 1
+            if byte == 9:
+                out.append_text("\\t")
+            else if byte == 10:
+                out.append_text("\\n")
+            else if byte == 13:
+                out.append_text("\\r")
+            else if byte == 34 || byte == 39 || byte == 92:
+                out.push_byte(92)
+                out.push_byte(byte)
+            else:
+                if byte >= 128:
+                    start = scalar_end(self, at)
+                push_unicode_escape(&mut out, u32(scalar_at(self, at)))
+            at = next_default_escape(self, start)
+        if start < size:
+            out.append_text(bytes_slice(self, start, size))
+        out.take_text()
 
     # The string whose UTF-8 encoding is `bytes`, or where they are not
     # valid UTF-8 (spec/lang/04-type-system.md#r-types.string.from-bytes).
@@ -1253,6 +1325,56 @@ fn scalar_at(text: string, start: usize) -> i32:
         point = point * 64 + i32(bytes_at(text, start + index)) - 128
         index = index + 1
     point
+
+# The escape of an ASCII byte that `escape_debug` stops at, as `Debug`
+# writes it inside double quotes.
+fn debug_escape(byte: u8) -> string:
+    if byte == 92:
+        return "\\\\"
+    if byte == 34:
+        return "\\\""
+    if byte == 36:
+        return "\\$"
+    if byte == 10:
+        return "\\n"
+    if byte == 13:
+        return "\\r"
+    if byte == 9:
+        return "\\t"
+    if byte == 0:
+        return "\\0"
+    "\\u{" + hex_text(u32(byte / 16)) + hex_text(u32(byte % 16)) + "}"
+
+# The first byte at or after `from` that `escape_default` escapes: the
+# controls and both quotes in word 0, backslash and DEL in word 1, and
+# every non-ASCII lead and continuation byte in words 2 and 3.
+fn next_default_escape(text: string, from: usize) -> usize:
+    bytes_index_set(
+        text,
+        from,
+        0x0000_0084_FFFF_FFFF,
+        0x8000_0000_1000_0000,
+        0xFFFF_FFFF_FFFF_FFFF,
+        0xFFFF_FFFF_FFFF_FFFF,
+    )
+
+# Appends `\u{hex}` for `point`, in lowercase with no leading zeros.
+fn push_unicode_escape(out: &mut TextBuffer, point: u32) -> void:
+    out.append_text("\\u{")
+    let shift: u32 = 20
+    while shift > 0 && (point >> shift) == 0:
+        shift -= 4
+    while true:
+        digit := u8((point >> shift) & 15)
+        out.push_byte(if digit < 10: 48 + digit else: 87 + digit)
+        if shift == 0:
+            break
+        shift -= 4
+    out.push_byte(125)
+
+# The lowercase hexadecimal digit of `digit`, below 16.
+fn hex_text(digit: u32) -> string:
+    "0123456789abcdef".slice(usize(digit), usize(digit) + 1)
 
 # The Unicode White_Space property.
 @inline

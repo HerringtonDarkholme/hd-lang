@@ -210,7 +210,7 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 212 ;; &"windows: size must be positive"
+      i32.const 246 ;; &"windows: size must be positive"
       i32.const 30
       i32.const 24
       call_indirect $table0 (param i32 i32)
@@ -269,7 +269,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t1
@@ -818,7 +818,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 1476 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 1500 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
@@ -1515,7 +1515,7 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 880 ;; &"chunks: size must be positive"
+      i32.const 904 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 24
       call_indirect $table0 (param i32 i32)
@@ -1597,7 +1597,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t1
@@ -1983,7 +1983,7 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 218 ;; &"windows: size must be positive"
+      i32.const 252 ;; &"windows: size must be positive"
       i32.const 30
       i32.const 24
       call_indirect $table0 (param i32 i32)
@@ -2042,7 +2042,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t1
@@ -2595,7 +2595,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 2020 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 2036 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
@@ -3304,7 +3304,7 @@
     local.get $t0
     i32.eqz
     if
-      i32.const 1224 ;; &"chunks: size must be positive"
+      i32.const 1240 ;; &"chunks: size must be positive"
       i32.const 29
       i32.const 24
       call_indirect $table0 (param i32 i32)
@@ -3386,7 +3386,7 @@
         i32.eq
         if
           local.get $t8
-          i32.const 30
+          i32.const 29
           call_indirect $table0 (param i32) (result i32)
           local.tee $t8
           local.set $t1

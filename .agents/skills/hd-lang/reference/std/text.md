@@ -432,6 +432,28 @@ pub fn eq_ignore_ascii_case(&self, other: string) -> bool
 Compares bytes after folding ASCII letters, with non-ASCII bytes unchanged.
 See [std-text.ascii.eq](spec/std/text.md#r-std-text.ascii.eq).
 
+<a id="string.escape_debug"></a>
+### `string.escape_debug`
+
+```hd
+pub fn escape_debug(self) -> string
+```
+
+Returns the text as `Debug` writes it, without the outer quotes.
+Example: `"tab\there".escape_debug() == "tab\\there"`.
+See [std-text.escape.debug](spec/std/text.md#r-std-text.escape.debug).
+
+<a id="string.escape_default"></a>
+### `string.escape_default`
+
+```hd
+pub fn escape_default(self) -> string
+```
+
+Escapes everything outside printable ASCII, Rust's `escape_default`: `\t`, `\r`, `\n`, `\'`, `\"` and `\\`, other scalars as `\u{hex}`.
+Example: `"é\n".escape_default() == "\\u{e9}\\n"`.
+See [std-text.escape.default](spec/std/text.md#r-std-text.escape.default).
+
 <a id="string.from_utf8"></a>
 ### `string.from_utf8`
 

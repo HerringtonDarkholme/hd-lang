@@ -475,3 +475,31 @@ fn first_name(text: string) -> string:
 
 > **Why.** Rust's bounded match-and-append algorithm limits edits without changing the literal pattern model.
 > Both replacement operations share one searcher and one assembly implementation.
+
+## Escaping
+
+`escape_debug` and `escape_default` return a string's text with special characters written as escapes.
+
+| Call | Result |
+| --- | --- |
+| `"a\tb$".escape_debug()` | `a\tb\$` |
+| `"é\u{1}".escape_debug()` | `é\u{01}` |
+| `"it's é".escape_default()` | `it\'s \u{e9}` |
+| `"\0~".escape_default()` | `\u{0}~` |
+
+1. r[std-text.escape.debug] `string.escape_debug(self) -> string` returns the text that `Debug` writes for the string, without its two enclosing quotes.
+2. r[std-text.escape.default] `string.escape_default(self) -> string` writes each scalar value of the text in order, with the escapes in the table below.
+3. r[std-text.escape.default.hex] A `\u{…}` escape writes the scalar value in lowercase hexadecimal with no leading zeros, so NUL is `\u{0}`.
+4. r[std-text.escape.empty] Both methods return an empty string for an empty string, and the text unchanged when it holds nothing to escape.
+
+| Scalar value | `escape_default` writes |
+| --- | --- |
+| tab, carriage return, line feed | `\t`, `\r`, `\n` |
+| `'`, `"`, `\` | a backslash, then the character |
+| any other value from U+0020 to U+007E | the character itself |
+| every other value, including NUL, DEL and all non-ASCII | `\u{…}` |
+
+> **Why.** These are Rust's `str::escape_debug` and `str::escape_default`, returning a `string` instead of an iterator.
+> `escape_debug` shares `Debug`'s escaper, so the two cannot drift; `escape_default` gives pure-ASCII output for logs and protocols.
+
+See also: [`std-format.debug.source.string`](format.md#r-std-format.debug.source.string).

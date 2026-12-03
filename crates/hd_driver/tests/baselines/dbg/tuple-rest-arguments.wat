@@ -4,7 +4,7 @@
   (import "fixture" "dbg[(List[string]...)]" (func $"dbg[(List[string]...)]" (param i32 i32 i32)))
   (import "fixture" "rt:release_ref" (func $rt:release_ref (param i32)))
   (import "fixture" "heap" (memory $heap 129))
-  (import "fixture" "table0" (table $table0 18 funcref))
+  (import "fixture" "table0" (table $table0 17 funcref))
   (func $function_value#1 (param $env i32) (param $t0 i32) (param $ctx i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     local.get $t0
@@ -15,7 +15,7 @@
       i32.const 0
       local.set $t0
       local.get $env
-      i32.const 100 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
+      i32.const 140 ;; &"1\u{1f}8\u{1f}48\u{1f}main.hd"
       i32.const 14
       call $"dbg[(List[string]...)]"
       local.get $t0
@@ -30,7 +30,7 @@
       i32.const 0
       local.set $values
       local.get $t0
-      i32.const 114 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
+      i32.const 154 ;; &"1\u{1f}5\u{1f}5\u{1f}main.hd"
       i32.const 13
       call $"dbg[(List[string]...)]"
       local.get $values
@@ -40,7 +40,7 @@
   (func $function_value (param $values i32) (local $show i32) (local $t0 i32)
     ;; 8 |     let show: fn((List[string]...,)) -> void = dbg
     block
-      i32.const 752 ;; &vtable[function_value#1]
+      i32.const 776 ;; &vtable[function_value#1]
       local.set $show
     ;; 9 |     show(values)
       local.get $show
