@@ -1448,6 +1448,7 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
                 known: true,
             },
             leaves: None,
+            table: None,
             params: vec![Val::I64, Val::F64],
             results: vec![Val::I32],
             own: vec![

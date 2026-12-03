@@ -547,6 +547,10 @@ pub struct Collected {
     /// Traits whose tables can come from a host provider or returned handle.
     /// Recorded by the existing boundary walk, including supertraits.
     pub host_traits: HashSet<DefId>,
+    /// The called default bodies a host handle's table may link, at `Self`
+    /// = the handle's trait value, by method and that trait value
+    /// (`Cx::note_host_defaults`).
+    pub host_defaults: HashMap<(DefId, Ty), CallTarget>,
     /// Per instance: the hash of what its code reads besides its own TIR:
     /// callees' representation summaries and signatures (walking skeleton,
     /// SK-3) and the layouts of its types; each code key holds it.
@@ -1446,6 +1450,9 @@ struct Cx<'a> {
     /// The slots built tables leave unresolved, by method, until a call
     /// through a trait value names it ([`Cx::note_dyn`]).
     pending: HashMap<DefId, Vec<PendingSlot>>,
+    /// The default methods of host handle trees, by method, each with its
+    /// body's instance arguments, until a call names it ([`Cx::note_dyn`]).
+    host_pending: HashMap<DefId, Vec<TyList>>,
     /// Per scanned instance, each trait whose table layout its code may
     /// read: a trait value type among its values, its row keys, or the
     /// row keys of a function value it holds ([`Cx::fold_slot_facts`]).
@@ -2326,13 +2333,18 @@ impl Cx<'_> {
                 self.env
                     .row_keys(*def, *args)
                     .into_iter()
-                    .map(|key| (key, false)),
+                    .map(|key| (key, false, false)),
             );
         }
-        while let Some((key, package)) = keys.pop() {
+        // A provider's, a supertrait's or a returned handle's key: only a
+        // handle's table links its tree's default bodies.
+        while let Some((key, package, handle)) = keys.pop() {
             if let Some(bridge) = self.env.host_bridge(key) {
-                keys.push((bridge.wire, package));
+                keys.push((bridge.wire, package, handle));
                 continue;
+            }
+            if handle {
+                self.note_host_defaults(key);
             }
             let TyData::TraitValue {
                 def: trait_,
@@ -2353,7 +2365,8 @@ impl Cx<'_> {
                     .collect::<Vec<_>>(),
             );
             for &parent in self.env.decls().supertraits(trait_) {
-                keys.push((subst(self.pool, self.env, trait_, full, parent), package));
+                let parent = subst(self.pool, self.env, trait_, full, parent);
+                keys.push((parent, package, false));
             }
             for m in self.env.trait_methods(trait_) {
                 let params = self.env.params(m).unwrap_or_default();
@@ -2369,17 +2382,49 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// Records the default methods of host handle `handle`'s trait and of
+    /// every supertrait instance it reaches, each an ordinary body at
+    /// `Self` = `handle` that dispatches through the handle's own table,
+    /// as rustc's vtable entry for a default method is its instance at the
+    /// implementing type (`rustc_trait_selection::traits::vtable`). It runs
+    /// before the scan, so no call has named one yet. Cost: one visit per
+    /// trait instance of the tree.
+    fn note_host_defaults(&mut self, handle: Ty) {
+        let (pool, env) = (self.pool, self.env);
+        let mut seen = HashSet::default();
+        let mut todo = vec![handle];
+        while let Some(at) = todo.pop() {
+            let TyData::TraitValue { def, args, .. } = pool.get(at) else {
+                continue;
+            };
+            if !seen.insert(at) {
+                continue;
+            }
+            let full = pool.list(
+                &std::iter::once(handle)
+                    .chain(pool.list_items(args).iter().copied())
+                    .collect::<Vec<_>>(),
+            );
+            for m in slot_methods(env, def) {
+                if env.has_body(m) {
+                    self.host_pending.entry(m).or_default().push(full);
+                }
+            }
+            todo.extend(dyn_graph::direct_supers(pool, env, def, args, handle));
+        }
+    }
+
     /// Records the host codec a private-field type in a boundary value
     /// needs: `encode` when `out` (the value leaves hd), `decode`
     /// otherwise. A public wrapper still needs the
     /// codecs of the private types inside it. The trait values inside it
-    /// go to `handles`.
+    /// go to `handles`, each a returned handle's key.
     fn note_boundary_value(
         &mut self,
         ty: Ty,
         out: bool,
         package: bool,
-        handles: &mut Vec<(Ty, bool)>,
+        handles: &mut Vec<(Ty, bool, bool)>,
     ) -> StageResult<()> {
         let mut todo = vec![ty];
         let mut seen = HashSet::default();
@@ -2433,7 +2478,7 @@ impl Cx<'_> {
                     }
                 }
 
-                TyData::TraitValue { .. } => handles.push((ty, package)),
+                TyData::TraitValue { .. } => handles.push((ty, package, true)),
                 _ => {}
             }
         }
@@ -2862,6 +2907,10 @@ impl Cx<'_> {
             work::dyn_slot(1);
             let t = self.slot_target(m, &at)?;
             self.out.vtables[at.vtable.0].slots[at.slot] = Some(t);
+        }
+        for args in self.host_pending.remove(&m).unwrap_or_default() {
+            let t = self.target(m, args, InstId::NONE)?;
+            (self.out.host_defaults).insert((m, self.pool.list_items(args)[0]), t);
         }
         Ok(())
     }
@@ -4281,6 +4330,7 @@ fn collect_roots(
         drop_checked: HashSet::default(),
         vtables: HashMap::default(),
         pending: HashMap::default(),
+        host_pending: HashMap::default(),
         slot_users: Vec::new(),
         table_users: Vec::new(),
         crossings: Vec::new(),

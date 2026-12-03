@@ -1484,17 +1484,18 @@ fn handle_vtable(
     }
     let reserved = m.vtable_reserve();
     m.handle_vtables.insert(memo, reserved.index());
-    let built = handle_vtable_slots(input, m, trait_, host)?;
+    let built = handle_vtable_slots(input, m, trait_, host, reserved.index())?;
     Ok(reserved.fill(m, built))
 }
 
-/// The vtable [`handle_vtable`] reserves for `trait_`: built, and then
-/// moved into the reserved index.
+/// The vtable [`handle_vtable`] reserves for `trait_` at `table`: built,
+/// and then moved into the reserved index.
 fn handle_vtable_slots(
     input: &Input<'_>,
     m: &mut Module,
     trait_: DefId,
     host: HandleHost<'_>,
+    table: usize,
 ) -> StageResult<usize> {
     let tp = (input.path)(trait_);
     let package = matches!(host, HandleHost::Profile(a) if a.package);
@@ -1525,13 +1526,17 @@ fn handle_vtable_slots(
             .into_iter()
             .any(|method| input.collected.calls_dyn(method));
     // ruled out: a bridge's wire is a trait value (`ProgramEnv::host_bridge`).
-    let trait_ = bridge.map_or(trait_, |b| input.pool.trait_value_parts(b.wire).0);
+    let (trait_, handle) = bridge.map_or((trait_, key), |b| {
+        (input.pool.trait_value_parts(b.wire).0, b.wire)
+    });
     let mut methods = Vec::new();
     // A C provider's handle trait: its table, recorded with the module.
     let c = package.then(|| (input.package_c)(trait_)).flatten();
     let tree = HandleTree {
         input,
         target: trait_,
+        handle,
+        table,
         key: &tname,
         host,
         enabled,
@@ -1565,6 +1570,10 @@ fn handle_vtable_slots(
 struct HandleTree<'a, 'i> {
     input: &'a Input<'i>,
     target: DefId,
+    /// The target's trait value, `Self` of the default bodies the tree
+    /// links ([`hd_mono::Collected::host_defaults`]), and its vtable.
+    handle: Ty,
+    table: usize,
     key: &'a str,
     host: HandleHost<'a>,
     /// Whether called methods get host slots; otherwise every slot traps.
@@ -1645,7 +1654,7 @@ impl HandleTree<'_, '_> {
         let slots = self.slots(m, owner, arguments)?;
         if let Some(methods) = methods {
             for method in input.env.trait_methods(owner) {
-                if self.enabled && input.collected.calls_dyn(method) {
+                if self.enabled && input.collected.calls_dyn(method) && !self.links_body(method) {
                     add_package_method(
                         methods,
                         package_method(input, method, self.target, owner, arguments)?,
@@ -1678,6 +1687,23 @@ impl HandleTree<'_, '_> {
         })
     }
 
+    /// Whether `method`'s slot is its trait's default body at `Self` = the
+    /// handle (`trait.decl.default`), as `Read.read_exact!` of a `File`:
+    /// a default the host has no member for. An abstract method is a host
+    /// call, and so is a default the host overrides, as `File.flush`.
+    fn links_body(&self, method: DefId) -> bool {
+        let mp = (self.input.path)(method);
+        let member = mp.rsplit(['.', '/']).next().unwrap_or("");
+        self.input.env.has_body(method)
+            && match self.host {
+                HandleHost::Abi(abi) => {
+                    let full = format!("{}.{member}", self.key);
+                    !abi.methods.iter().any(|x| x.name == full)
+                }
+                HandleHost::Profile(_) => self.c.as_ref().is_none_or(|c| !c.contains_key(member)),
+            }
+    }
+
     /// The slots of `owner`'s part of the handle's vtable, one per method
     /// that keeps one (`hd_mono::Collected::slots`).
     fn slots(
@@ -1693,8 +1719,19 @@ impl HandleTree<'_, '_> {
         for method in input.collected.slots(env, owner) {
             let mp = (input.path)(method);
             let member = mp.rsplit(['.', '/']).next().unwrap_or("");
+            let called = self.enabled && input.collected.calls_dyn(method);
+            if called && self.links_body(method) {
+                // ruled out: hd_mono's `note_host_defaults` collects each
+                // called default body of every returned handle's tree.
+                let t = &input.collected.host_defaults[&(method, self.handle)];
+                let at = (hd_mono::SlotRecv::Payload, self.handle);
+                let table = Some(self.table);
+                let slot = crate::emit::slot_call(input, m, (method, t), at, None, None, table);
+                slots.push(slot?);
+                continue;
+            }
             let inner = match self.host {
-                _ if !self.enabled || !input.collected.calls_dyn(method) => None,
+                _ if !called => None,
                 HandleHost::Abi(abi) => {
                     let full = format!("{}.{member}", self.key);
                     let hm = abi.methods.iter().find(|x| x.name == full);

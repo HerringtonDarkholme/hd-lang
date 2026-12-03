@@ -1036,7 +1036,10 @@ impl Handle {
 
 #[cfg(test)]
 mod tests {
-    use super::{HANDLES, Handle, RUNNERS, TABLE, imports_of, is_known_import};
+    use super::{
+        HANDLES, Handle, HostMethod, HostTrait, RUNNERS, S, Scalar, TABLE, V, Wait, imports_of,
+        is_known_import, m,
+    };
 
     #[test]
     fn waiting_methods_import_a_start_finish_pair() {
@@ -1088,7 +1091,7 @@ mod tests {
                 let method = m.name.rsplit('.').next().unwrap_or(m.name);
                 let inherited = supers
                     .iter()
-                    .any(|(sup, sup_text)| declared(sup_text, sup).any(|d| d == method));
+                    .any(|(sup, sup_text)| declared(sup_text, sup).any(|(d, _)| d == method));
                 assert!(
                     text.contains(&format!("fn {method}")) || inherited,
                     "{}.{} missing",
@@ -1099,7 +1102,7 @@ mod tests {
             // And the other way: every method the std trait declares has
             // its row, which rt::host_vtable and boundary's handle slots
             // read for each slot.
-            for method in declared(&text, name) {
+            for (method, _) in declared(&text, name) {
                 assert!(
                     t.methods
                         .iter()
@@ -1109,8 +1112,8 @@ mod tests {
                 );
             }
         }
-        // A handle's supertraits' methods are its host methods too, each a
-        // `<Trait>.<method>` row (boundary's `HandleTree::slots`).
+        // A handle's supertraits' abstract methods are its host methods
+        // too, each a `<Trait>.<method>` row (boundary's `HandleTree::slots`).
         for t in HANDLES {
             let (module, name) = t.std_path.rsplit_once('.').expect("path");
             let file = std.join(format!(
@@ -1118,17 +1121,57 @@ mod tests {
                 module.trim_start_matches("std.").replace('.', "/")
             ));
             let text = std::fs::read_to_string(&file).expect("std file");
-            for (sup, text) in supertraits(&std, &text, name) {
-                for method in declared(&text, &sup) {
-                    let row = format!("{name}.{method}");
-                    assert!(
-                        t.methods.iter().any(|m| m.name == row),
-                        "{}'s inherited {row} has no ABI row",
-                        t.std_path
-                    );
-                }
-            }
+            let missing = missing_inherited_rows(t, name, &supertraits(&std, &text, name));
+            assert!(
+                missing.is_empty(),
+                "{}'s inherited {missing:?} have no ABI row",
+                t.std_path
+            );
         }
+    }
+
+    /// The rows `<name>.<method>` handle `t` lacks for the methods its
+    /// supertraits `supers` (each with its std source) leave abstract. A
+    /// method with a default body links that body unless the host has a
+    /// row of its own for it, as `File.flush` over `Write.flush!`
+    /// (`trait.decl.default`, boundary's `HandleTree::links_body`).
+    fn missing_inherited_rows(
+        t: &HostTrait,
+        name: &str,
+        supers: &[(String, String)],
+    ) -> Vec<String> {
+        supers
+            .iter()
+            .flat_map(|(sup, text)| declared(text, sup))
+            .filter(|&(_, default)| !default)
+            .map(|(method, _)| format!("{name}.{method}"))
+            .filter(|row| !t.methods.iter().any(|m| m.name == *row))
+            .collect()
+    }
+
+    #[test]
+    fn an_inherited_default_needs_no_row_and_an_abstract_method_does() {
+        // The host overrides `close!`, a default.
+        static ROWS: [HostMethod; 2] = [
+            m(
+                "Pipe.pull",
+                &[S(Scalar::I32)],
+                S(Scalar::I32),
+                Wait::May,
+                None,
+            ),
+            m("Pipe.close", &[S(Scalar::I32)], V, Wait::May, None),
+        ];
+        let std = include_str!("../tests/fixtures/inherited_defaults.hd");
+        let supers = [("Source".to_owned(), std.to_owned())];
+        let pipe = |methods| HostTrait {
+            key: "Pipe",
+            std_path: "std.x.Pipe",
+            methods,
+        };
+        let missing = missing_inherited_rows(&pipe(&[]), "Pipe", &supers);
+        assert_eq!(missing, ["Pipe.pull"]);
+        assert!(missing_inherited_rows(&pipe(&ROWS), "Pipe", &supers).is_empty());
     }
 
     /// The direct supertraits of trait `name` in std source `text`, each
@@ -1160,21 +1203,32 @@ mod tests {
             .collect()
     }
 
-    /// The methods trait `name` declares in std source `text`.
-    fn declared<'t>(text: &'t str, name: &str) -> impl Iterator<Item = &'t str> {
+    /// The methods trait `name` declares in std source `text`, each with
+    /// whether it has a default body: its signature, which may wrap, ends
+    /// in `:`.
+    fn declared<'t>(text: &'t str, name: &str) -> impl Iterator<Item = (&'t str, bool)> {
         let body = [":", "[", " <"]
             .iter()
             .find_map(|end| text.split_once(&format!("pub trait {name}{end}")))
             .map_or("", |(_, rest)| rest);
-        body.lines()
-            .skip(1)
+        let lines: Vec<&str> = (body.lines().skip(1))
             .take_while(|l| l.is_empty() || l.starts_with(' ') || l.starts_with('#'))
-            .filter_map(|l| l.strip_prefix("    fn "))
-            .map(|l| {
-                l.split(['(', '['])
-                    .next()
-                    .unwrap_or(l)
-                    .trim_end_matches('!')
-            })
+            .collect();
+        (0..lines.len()).filter_map(move |k| {
+            let l = lines[k].strip_prefix("    fn ")?;
+            let name = l
+                .split(['(', '['])
+                .next()
+                .unwrap_or(l)
+                .trim_end_matches('!');
+            // A wrapped signature's last line closes its parameter list at
+            // the method's indent.
+            let last = if l.trim_end().ends_with('(') {
+                (lines[k..].iter()).find(|s| s.starts_with("    )"))?
+            } else {
+                lines[k]
+            };
+            Some((name, last.trim_end().ends_with(':')))
+        })
     }
 }
