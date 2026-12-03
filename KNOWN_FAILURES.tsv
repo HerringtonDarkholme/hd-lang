@@ -1,1 +1,2 @@
 path	issue	engine	reason
+cli/fmt-wrapped-headers	#2607		hd fmt leaves a suite level with the line that holds its colon when a let-else chain, a header pipe or a trailing-block call wraps, so the output does not parse
