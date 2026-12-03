@@ -514,7 +514,7 @@ fn of_at(
                 );
                 if env.vector(def).is_some() {
                     // gap: #875: a vector's boundary form waits for its
-                    // serialization (SIMD.md, Appendix E).
+                    // serialization (the SIMD record's Appendix E, git history at d07db5771).
                     return Err(hd_base::NotImplemented::new(
                         hd_base::Stage::Emit,
                         "a `std.simd` vector at the host boundary",

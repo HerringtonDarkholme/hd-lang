@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
-# SIMD stage 3 (docs/future-work/SIMD.md, Appendix E): every operation of
+# SIMD stage 3 (SIMD record, Appendix E, git d07db5771): every operation of
 # `std.simd` on random integer lanes, each lane type at every lane count,
 # checked against a scalar oracle: plain code over a list of the lanes,
 # written apart from the reference bodies. Every offset and tail of a

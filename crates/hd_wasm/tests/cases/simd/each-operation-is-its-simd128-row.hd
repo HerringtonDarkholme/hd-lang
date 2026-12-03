@@ -1,6 +1,6 @@
 # @dump: wat
 # @build: release
-# SIMD stage 4 (docs/future-work/SIMD.md, "What A Target Lacks"): the
+# SIMD stage 4 (SIMD record at git d07db5771, "What A Target Lacks"): the
 # Wasm column of the probe table. An operation SIMD128 has is its one
 # instruction: `+`, shifts with a count taken modulo the lane width,
 # unsigned compares below 64 bits, `simd_min`, `saturating_add`,

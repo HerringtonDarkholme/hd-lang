@@ -2129,7 +2129,7 @@ impl Cx<'_> {
         // a run-time `panic("intrinsic")` instead of a build error. A
         // `std.simd` intrinsic is the exception: a call is its `Vector`
         // operation, and its body, which a function value of it reaches, is
-        // its reference body (SIMD.md, "The Intrinsic Vocabulary").
+        // its reference body (docs/compiler/lowering-catalog.md, SIMD "TIR").
         if self.env.intrinsic(def).as_deref() == Some("simd_bitcast") {
             bitcast_size(self.pool, self.pool.list_items(args))?;
         }

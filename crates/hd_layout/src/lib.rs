@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! `hd_layout`: target-independent layouts and the type facts read from
 //! them, shared by the ownership passes and every backend
-//! (`docs/future-work/BACKEND_NEUTRAL_TIR.md`, step 1), as rustc's
+//! (the backend-neutral TIR record (git history at 1586da9d4), step 1), as rustc's
 //! `rustc_abi` serves `rustc_codegen_llvm` and `rustc_codegen_cranelift`.
 //! A backend maps a [`Val`] to its own value type, as rustc's backends map
 //! a `Primitive`.

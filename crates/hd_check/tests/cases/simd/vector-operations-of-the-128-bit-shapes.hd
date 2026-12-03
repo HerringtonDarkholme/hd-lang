@@ -1,6 +1,6 @@
 # @dump: tir
-# The width-changing operations, for the 128-bit shapes only (SIMD.md,
-# question 3).
+# The width-changing operations, for the 128-bit shapes only (the SIMD record's
+# question 3, git history at d07db5771).
 use std.simd.Simd
 
 fn adler(v: Simd[u8, 16], weights: Simd[i16, 8]) -> (Simd[u32, 4], Simd[i32, 4]):

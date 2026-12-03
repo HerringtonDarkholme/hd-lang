@@ -1,4 +1,4 @@
-//! Per-type count shims (step 4b of `docs/future-work/BACKEND_NEUTRAL_TIR.md`):
+//! Per-type count shims (step 4b of the backend-neutral TIR record (git history at 1586da9d4)):
 //! the retain or the release of a value of one type, as a TIR body that a
 //! backend lowers as it lowers any body. rustc's `drop_glue::<T>`
 //! (`-Zdump-mir`) is the model: one body per type, a `switchInt` on the

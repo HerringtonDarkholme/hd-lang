@@ -1,5 +1,5 @@
 //! `std-simd.from-fn.constant` and `std-simd.from-list.constant`
-//! (docs/future-work/SIMD.md): at decode, a `Simd::from_fn` call whose
+//! (docs/compiler/lowering-catalog.md, SIMD): at decode, a `Simd::from_fn` call whose
 //! closure only computes from the lane index, and a `Simd::from_list` call
 //! of a list literal of build-time constants, become a constant vector, in
 //! every build. Every other `std.simd` operation stays its `Vector`

@@ -1,6 +1,6 @@
 # @dump: stdout
 # @build: dev | checked | release | wasmtime dev | wasmtime checked | wasmtime release
-# SIMD stage 8 (docs/future-work/SIMD.md, Appendix E): every operation of
+# SIMD stage 8 (SIMD record, Appendix E, git d07db5771): every operation of
 # `std.simd` on float lanes, `f32` and `f64` at every lane count, checked
 # against the scalar float methods lane by lane. Lanes are random bits,
 # random ordinary values, or one time in three an edge: NaNs with and

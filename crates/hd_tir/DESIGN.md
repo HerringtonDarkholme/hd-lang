@@ -634,7 +634,7 @@ is readonly; `Read [@g]` has the binding's type.
 | `CallValue` | a: function value, b: `[arguments, providers]` | the function type's result |
 | `Is` | a: left, b: right | `bool`. Only on two operands whose types implement `AnyRef` (`&T`, `&mut T`, an `AnyRef` type parameter), or on trait values and `Any`. `is` on a struct, list, map, enum, optional, `Result`, tuple, primitive, string or function value is `identity-requires-references` before TIR ([`expr.is.value-operand`](../../spec/lang/05-expressions.md#r-expr.is.value-operand)); codegen lowers it by layout (crates/hd_wasm/DESIGN.md §15.2) |
 | `Intrinsic` | a: intrinsic, b: `[type arguments, arguments]` | the intrinsic's declared result |
-| `Vector` | a: `VecOp`, b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead (docs/future-work/SIMD.md, "The Intrinsic Vocabulary") |
+| `Vector` | a: `VecOp`, b: `[operands]`, the `std.simd` intrinsic's arguments in order, the receiver first | the intrinsic's result: a vector, a mask, a lane, or a scalar of a mask reader. A lane-wise vector operation is a `Prim` instead ([lowering catalog](../../docs/compiler/lowering-catalog.md#simdt-n-and-maskt-n), SIMD "TIR") |
 | `DefaultCall` | a: `[default body DefId, type arguments]`, b: `[earlier argument values, providers]` | the parameter's or field's type, substituted. One per omitted argument, per call |
 | `Coerce` | a: value, b: `[kind, evidence or NONE]` | the target type in `ty`; the kinds are in the table below |
 

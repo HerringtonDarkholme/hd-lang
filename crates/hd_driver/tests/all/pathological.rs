@@ -6135,7 +6135,7 @@ fn const_inference_inputs_are_scanned_once_at_width_thousand_depth_twenty() {
     });
 }
 
-// SIMD stage 4 (docs/future-work/SIMD.md, Cost): `simd_legalize` adds
+// SIMD stage 4 (the SIMD record's Cost, git history at d07db5771): `simd_legalize` adds
 // a fixed count of instructions per vector operation, `P * P` piece
 // swizzles for `swizzle_dyn`: the body's count grows by the same amount
 // with each operation.

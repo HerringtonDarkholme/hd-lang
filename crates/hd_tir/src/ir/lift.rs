@@ -1,5 +1,5 @@
 //! Generic local functions lifted as Swift lifts them (step 3b of
-//! `docs/future-work/BACKEND_NEUTRAL_TIR.md`, Appendix B, "Verified").
+//! the backend-neutral TIR record (git history at 1586da9d4), Appendix B, "Verified").
 //! `swiftc -emit-silgen` shows one SIL function per generic local
 //! function, typed by the enclosing parameters plus its own, its captures
 //! as parameters (a mutated one boxed), and calls as direct `apply`s at
