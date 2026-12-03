@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs rebar's curated set and regex-redux on std.regex (bench/rebar) and on
-# Rust regex, PCRE2, Go and V8, then prints the table (report.ts).
+# Rust regex, PCRE2, Go and V8, then prints the table (the hd rebar-report task).
 # usage: bash bench/rebar/run.sh [REBAR_DIR] [CSV]
 # HD names a compiler built with `--features wasmtime` whose adjacent
 # lib/std is today's (default target/release/hd); HD_CACHE is passed through.
@@ -54,4 +54,4 @@ benches='^(curated/|imported/regex-redux)'
 # run fits in ten minutes.
 "$rebar/target/release/rebar" measure --dir "$rebar/benchmarks" -e "$engines" -f "$benches" \
     --max-time 1s --max-warmup-time 500ms --timeout 120s > "$csv"
-node "$root/bench/rebar/report.ts" "$csv"
+HD="$hd" bash "$root/scripts/hd-tools.sh" rebar-report "$csv"
