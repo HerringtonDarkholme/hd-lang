@@ -1,0 +1,14 @@
+# @dump: own stdout
+# @build: dev | release
+# expected: the loop builds; `rest = after` moves the payload into `rest`
+# and nothing reads `rest` after a drop (#2574, invariant 23)
+fn parse(raw: string) -> usize:
+    let rest = raw
+    while !rest.is_empty():
+        let .Some((key, after)) = rest.split_once(":") else:
+            panic("no key")
+        rest = after
+    0
+
+pub fn main() -> void $ Console:
+    println(parse("a:bb:ccc"))
