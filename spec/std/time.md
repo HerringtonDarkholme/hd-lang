@@ -792,3 +792,11 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 > **Why.** Public calendar fields can describe malformed records.
 > The arithmetic key and field tie-breakers give every record a total order without a validity split.
 > Calendar fractions remain explicit fields; runtime time still has millisecond precision.
+
+## Floating-point Seconds
+
+1. r[std-time.duration.as-secs-f64] `Duration.as_secs_f64(self) -> f64` returns the duration in seconds, including its millisecond fraction.
+2. r[std-time.duration.as-secs-f64.conversion] The result converts the stored milliseconds to `f64` and divides by `1000.0`, with ordinary floating-point rounding.
+
+> **Why.** The accessor exposes existing millisecond precision as seconds,
+> without changing Duration's representation or introducing finer clock units.

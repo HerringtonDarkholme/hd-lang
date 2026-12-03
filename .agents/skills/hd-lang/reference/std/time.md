@@ -103,6 +103,16 @@ pub fn abs_diff(self, rhs: Duration) -> Duration
 The nonnegative distance between two durations.
 See [std-time.duration.abs-diff](spec/std/time.md#r-std-time.duration.abs-diff).
 
+<a id="Duration.as_secs_f64"></a>
+### `Duration.as_secs_f64`
+
+```hd
+pub fn as_secs_f64(self) -> f64
+```
+
+The duration in floating-point seconds, including its millisecond fraction.
+See [std-time.duration.as-secs-f64](spec/std/time.md#r-std-time.duration.as-secs-f64).
+
 <a id="Duration.div_duration"></a>
 ### `Duration.div_duration`
 

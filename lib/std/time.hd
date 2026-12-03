@@ -75,6 +75,11 @@ impl Duration:
                 rhs.millis - self.millis
         }
 
+    ## The duration in floating-point seconds, including its millisecond fraction.
+    ## See [std-time.duration.as-secs-f64](../../spec/std/time.md#r-std-time.duration.as-secs-f64).
+    pub fn as_secs_f64(self) -> f64:
+        f64(self.millis) / 1000.0
+
     ## The floating-point ratio of two durations, including IEEE zero-divisor results.
     ## See [std-time.duration.div-duration](../../spec/std/time.md#r-std-time.duration.div-duration).
     pub fn div_duration(self, rhs: Duration) -> f64:
