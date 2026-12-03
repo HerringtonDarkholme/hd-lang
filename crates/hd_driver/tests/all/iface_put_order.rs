@@ -7,9 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use hd_base::Hash128;
 use hd_cache::{CacheStore, EntryKind, MemoryStore, decode_entry};
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// A memory store that records the section count of each `iface` write.
 #[derive(Default)]
@@ -39,14 +38,7 @@ fn a_unit_writes_its_interface_before_the_read_list_that_keys_it() {
     let mut src = MemorySources::default();
     src.insert("main.hd", include_str!("programs/iface_put_order/main.hd"));
     let store = Recording::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let out = build(&host, "app", &Goal::Analyze);
     assert!(out.diags.is_empty(), "{}", out.render());
     let puts = store.iface_puts.lock().expect("puts");

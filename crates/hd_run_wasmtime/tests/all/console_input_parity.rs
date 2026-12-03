@@ -239,20 +239,13 @@ const SIBLING_TEST: &str =
 const SIBLING_PROGRAM: &str = "HD_813_CONSOLE_SIBLING_PROGRAM";
 
 fn compile_fixture(source: &str) -> Vec<u8> {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
+
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "console-pending",

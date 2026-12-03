@@ -948,9 +948,8 @@ fn udp_ipv4_socket_to_numeric_ipv6_reports_the_native_error() {
 /// reach that same socket, and report Closed after disposal/close.
 #[test]
 fn local_address_reports_the_bound_address_and_a_closed_handle_is_closed() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
 
     let scratch = Scratch::new();
     // Keep competitors bound through BOTH engine runs. A bind/drop handoff
@@ -1016,14 +1015,7 @@ pub fn main!() -> Result[void, NetError] $ Net + Console:
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "local-address",
@@ -1221,9 +1213,8 @@ fn zero_bound_accept_returns_peer_connection_queued_before_the_probe() {
 #[cfg(unix)]
 #[test]
 fn a_manual_clock_deadline_cancels_a_pending_loopback_connect() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
 
     let scratch = Scratch::new();
     let full = FullListener::new();
@@ -1251,14 +1242,7 @@ pub fn main!() -> void $ Console + Net:
     let mut sources = MemorySources::default();
     sources.insert("main.hd", &source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "pending-connect",
@@ -1374,9 +1358,9 @@ impl Write for ReleaseOnTick {
 /// only after a blocked write would therefore prevent the release marker.
 #[test]
 fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
-    use hd_sched::SerialOrder;
+
     use std::process::Stdio;
     use std::sync::mpsc;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -1415,14 +1399,7 @@ fn net_backpressured_write_keeps_a_sibling_running_on_both_engines() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,
             "pending-write",

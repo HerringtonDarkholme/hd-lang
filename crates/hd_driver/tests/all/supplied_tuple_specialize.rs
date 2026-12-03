@@ -2,9 +2,8 @@
 //! borrowed operand lifetimes, custom walker effects and enum checks.
 
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, Host, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const SOURCE: &str = include_str!("programs/supplied_tuple_specialize/source.hd");
 
@@ -44,12 +43,8 @@ fn tuple_comparisons_keep_owners_walker_effects_and_unordered_results()
     sources.insert("main.hd", &source);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
         render_tir: &["app/main/wide_effect", "app/main/ordered"],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
+        ..hd_testkit::serial_host(&sources, &store)
     };
     for level in [OptLevel::Dev, OptLevel::Optimized] {
         for checked in [false, true] {
@@ -115,12 +110,8 @@ fn tuple_effect_summaries_borrow_small_and_shared_wide_operands() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
             render_tir: &["app/main/ordered"],
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let out = build_packages(
             &host,
@@ -157,17 +148,13 @@ fn existing_read_only_string_helpers_keep_their_effects() {
     sources.insert("main.hd", source);
     let store = MemoryStore::default();
     let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
         render_tir: &[
             "std/encoding.serde/member_name",
             "std/encoding.serde/case_name",
             "std/text/concat_all",
             "app/main/impl Reader.name",
         ],
+        ..hd_testkit::serial_host(&sources, &store)
     };
     let out = build_packages(
         &host,
@@ -201,14 +188,7 @@ fn wide_tuple_comparisons_build_with_linear_place_verifier_work() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &text);
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-            render_tir: &[],
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let (out, work) = hd_tir::work::count_empty_place_work(|| {
             build_packages(
                 &host,

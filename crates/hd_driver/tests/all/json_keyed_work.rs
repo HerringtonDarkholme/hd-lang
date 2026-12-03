@@ -1,8 +1,7 @@
 //! `decode`'s key loop names each key's member in O(key bytes): a 64-field
 //! struct whose keys come shuffled costs the same key comparisons per
 //! document at n and 10n documents (#1809).
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Packages, build_packages};
 
 const FIELDS: usize = 64;
 
@@ -73,14 +72,7 @@ pub fn main() -> void $ Console:
     sources.insert("encoding/json.hd", &instrumented);
     sources.insert("rt_tests/json_keyed_work.hd", &program);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "std",

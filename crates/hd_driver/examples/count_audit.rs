@@ -6,7 +6,7 @@
 #[cfg(feature = "checked-report")]
 fn main() {
     use hd_base::SliceSort as _;
-    use hd_driver::{Executor, Goal, Host, NoClock, Packages};
+    use hd_driver::{Goal, Packages};
     use hd_project::MemorySources;
     use std::{io::Write as _, process::Stdio};
     let mut programs: Vec<_> = std::env::args().skip(1).collect();
@@ -30,14 +30,7 @@ fn main() {
             "main.hd",
             &std::fs::read_to_string(&program).expect("program source"),
         );
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let out = hd_driver::build_packages(
             &host,
             "audit",

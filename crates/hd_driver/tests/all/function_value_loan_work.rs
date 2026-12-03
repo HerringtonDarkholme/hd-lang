@@ -2,9 +2,8 @@
 //! one argument index per call, including a generic owning body specialized
 //! to a borrowing concrete type. Width and alias depth must not multiply it.
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::fmt::Write as _;
 
 fn source(width: usize, depth: usize) -> String {
@@ -53,14 +52,7 @@ fn measure(source: &str) -> u64 {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let (out, work) = hd_wasm::work::count_loan_queries(|| {
         build(
             &host,
@@ -140,14 +132,7 @@ fn checked_cells_share_one_body_census() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = crate::warm_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let (out, count) = hd_wasm::work::count_shared_censuses(|| {
             hd_driver::build_packages(
                 &host,

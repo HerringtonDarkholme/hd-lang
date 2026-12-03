@@ -3,11 +3,8 @@
 //! default features, so ordinary workspace runs cannot exercise this build.
 use hd_base::Stage;
 use hd_cache::MemoryStore;
-use hd_driver::{
-    Executor, Goal, Host, HostPackage, NoClock, Packages, build_packages, host_artifacts,
-};
+use hd_driver::{Goal, Host, HostPackage, Packages, build_packages, host_artifacts};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 #[test]
 #[ignore = "run this target alone so other workspace roots do not enable driver defaults"]
@@ -19,12 +16,8 @@ fn a_thin_client_keeps_host_contracts_without_generating_glue() {
     );
     let store = MemoryStore::default();
     let host = Host {
-        std: crate::std_fixture::std(),
-        sources: &files,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
         render_tir: &["app.*"],
+        ..Host::serial(crate::std_fixture::std(), &files, &store)
     };
     let packages = Packages {
         host_packages: vec![HostPackage {
@@ -74,14 +67,7 @@ fn an_unavailable_fixture_reports_its_missing_feature() {
     let mut files = MemorySources::default();
     files.insert("src/main.hd", "fn value() -> i32: 7\n");
     let store = MemoryStore::default();
-    let host = Host {
-        std: crate::std_fixture::std(),
-        sources: &files,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-        render_tir: &[],
-    };
+    let host = Host::serial(crate::std_fixture::std(), &files, &store);
     let out = build_packages(
         &host,
         "app",
@@ -104,14 +90,7 @@ fn an_unavailable_checked_build_reports_its_missing_feature() {
     let mut files = MemorySources::default();
     files.insert("src/main.hd", "fn main() -> void:\n    println(\"hi\")\n");
     let store = MemoryStore::default();
-    let host = Host {
-        std: crate::std_fixture::std(),
-        sources: &files,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-        render_tir: &[],
-    };
+    let host = Host::serial(crate::std_fixture::std(), &files, &store);
     for packages in [
         Packages {
             checked: true,

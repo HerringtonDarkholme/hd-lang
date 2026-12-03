@@ -4,7 +4,7 @@
 //! `hd_base::limits::FILE_SIZE` bytes is one `file-too-large`.
 
 use hd_base::limits::{FILE_SIZE, MATCH_WORK};
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use std::fmt::Write as _;
 
@@ -47,12 +47,8 @@ fn codes(text: &str) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     out.diags
@@ -120,12 +116,8 @@ fn codes_with_fuel(text: &str, fuel: u64) -> Vec<String> {
     src.insert("main.hd", text);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor: Executor::Pool(2),
+        ..hd_testkit::serial_host(&src, &store)
     };
     let packages = hd_driver::Packages {
         body_fuel: Some(fuel),
@@ -190,14 +182,7 @@ fn a_match_with_two_arms_per_column_costs_polynomial_work() {
         let mut src = MemorySources::default();
         src.insert("main.hd", &two_arms_per_column(width));
         let store = crate::warm_store();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&src, &store);
         let (out, checks) =
             hd_check::work::count_item_body_checks(|| build(&host, "app", &Goal::Analyze));
         let codes: Vec<_> = out.diags.code.iter().map(|c| c.as_str()).collect();

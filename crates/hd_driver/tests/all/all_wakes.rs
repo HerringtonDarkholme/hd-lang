@@ -6,9 +6,8 @@
 
 #![cfg(feature = "wasmtime")]
 
-use hd_driver::{EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{EngineTarget, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// Children in the `join!`.
 const WIDE: usize = 30;
@@ -42,14 +41,7 @@ fn polls(main: &str, checked: bool) -> (usize, String) {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         checked,
         target: EngineTarget::Wasmtime,

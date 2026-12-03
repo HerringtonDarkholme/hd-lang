@@ -1634,8 +1634,8 @@ mod stamp_tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use hd_driver::{Executor, Goal, Host, NoClock, build_packages};
-    use hd_sched::SerialOrder;
+    use hd_driver::{Goal, build_packages};
+
     use hd_testkit::Scratch;
 
     /// A disk set that counts the files read through it.
@@ -1668,14 +1668,7 @@ mod stamp_tests {
             disk: program.sources.clone(),
             reads: AtomicUsize::new(0),
         };
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, store);
         let out = build_packages(&host, &package, &packages, &Goal::Analyze);
         assert!(out.diags.is_empty(), "{}", out.render());
         assert!(!out.entry_capabilities.is_empty(), "main's `Console` row");

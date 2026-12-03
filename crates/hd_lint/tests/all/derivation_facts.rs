@@ -1,9 +1,7 @@
 use hd_base::SliceSort as _;
 use hd_cache::MemoryStore;
 use hd_diag::{Code, Severity};
-use hd_driver::{
-    Executor, Goal, Host, NoClock, Packages, build_packages, build_packages_with_analysis,
-};
+use hd_driver::{Executor, Goal, Host, Packages, build_packages, build_packages_with_analysis};
 use hd_lint::{ANALYZER, Level, Policy};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
@@ -22,12 +20,8 @@ fn warm_interface_and_check_hits_do_not_lose_or_cache_derivation_findings() {
     let store = MemoryStore::default();
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&sources, &store)
         };
         for analyze in [false, true, true, false] {
             let out = if analyze {
@@ -68,14 +62,7 @@ fn selected_file_closure_collects_root_modules_but_not_dependencies_or_unreached
     let mut remote = MemorySources::default();
     remote.insert("src/lib.hd", &annotated);
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for selected in [true, false, true] {
         let out = build_packages_with_analysis(
             &host,
@@ -122,14 +109,7 @@ fn cached_unit_facts_include_sibling_derive_identities() {
     sources.insert("src/lib.hd", original);
     sources.insert("src/helper.hd", include_str!("programs/derived_other.hd"));
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for analyze in [false, true, true] {
         let packages = Packages {
             check_roots: Some(vec!["src/lib.hd".to_owned()]),
@@ -169,12 +149,8 @@ fn registered_module_and_derivation_findings_share_warm_checks() {
     for executor in [Executor::Serial(SerialOrder::Priority), Executor::Pool(4)] {
         let store = MemoryStore::default();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&sources, &store)
         };
         for analyze in [false, true, true, false] {
             let out = if analyze {

@@ -11,9 +11,8 @@
 
 use hd_cache::MemoryStore;
 use hd_diag::Code;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// The `(code, line, column)` of each error, in source order.
 fn errors(out: &Output) -> Vec<(Code, usize, usize)> {
@@ -37,14 +36,7 @@ fn a_warm_cache_reports_the_same_errors() {
     let mut src = MemorySources::default();
     src.insert("main.hd", include_str!("programs/entry_point/main_i32.hd"));
     let run = |store: &MemoryStore| {
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&src, store);
         build_packages(&host, "app", &Packages::default(), &Goal::Analyze)
     };
     let cold = errors(&run(&store));
@@ -60,14 +52,7 @@ fn naming_an_executable_changes_the_cached_check() {
     src.insert("src/lib.hd", include_str!("programs/entry_point/lib.hd"));
     src.insert("src/tool.hd", include_str!("programs/entry_point/tool.hd"));
     let run = |entries: Vec<String>| {
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &src,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&src, &store);
         let packages = Packages {
             entries,
             ..Packages::default()

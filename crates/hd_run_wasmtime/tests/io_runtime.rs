@@ -5,11 +5,10 @@
 #[path = "support/hd_source.rs"]
 mod hd_source;
 
-use hd_driver::{Executor, Goal, Host, NoClock};
+use hd_driver::Goal;
 use hd_project::MemorySources;
 use hd_run::{Grants, HostSetup, Limits};
 use hd_run_wasmtime::{EngineConfig, io_started, run_captured};
-use hd_sched::SerialOrder;
 
 #[test]
 fn hello_starts_no_io_runtime() {
@@ -50,14 +49,7 @@ fn run_main(source: &str) -> hd_run_wasmtime::Captured {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let built = hd_driver::build(
         &host,
         "hello",

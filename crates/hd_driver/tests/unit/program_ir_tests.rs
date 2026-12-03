@@ -26,14 +26,7 @@ fn checked_source(source: &str, name: &str) -> Checked {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = warm_std_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(&host, "ir_program", &Packages::default(), &Goal::Analyze);
     assert!(!out.diags.has_errors(), "{}", out.render());
     let module = out

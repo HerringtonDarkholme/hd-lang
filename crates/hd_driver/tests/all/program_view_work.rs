@@ -5,9 +5,8 @@
 use std::fmt::Write as _;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// `k` units of one module each, three functions a module, and a
 /// `main` that calls every module's `run`: the unit reads and the bodies
@@ -31,14 +30,7 @@ fn view_work(k: usize) -> (usize, usize) {
     main += "    println(\"$s\")\n";
     src.insert("main.hd", &main);
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

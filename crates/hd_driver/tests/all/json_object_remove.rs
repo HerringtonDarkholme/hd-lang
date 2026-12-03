@@ -1,6 +1,5 @@
 //! Exercise stable removal and count actual allocations and compaction work.
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
-use hd_sched::SerialOrder;
+use hd_driver::{Goal, Packages, build_packages};
 
 #[test]
 fn ordered_object_removal_has_linear_work_for_unique_and_duplicate_keys() -> Result<(), String> {
@@ -89,14 +88,7 @@ pub fn compaction_steps_for_test() -> usize: object_compaction_steps
         include_str!("json_object_remove.hd"),
     );
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for level in [hd_driver::OptLevel::Dev, hd_driver::OptLevel::Optimized] {
         let out = build_packages(
             &host,

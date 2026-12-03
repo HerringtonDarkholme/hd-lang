@@ -29,9 +29,8 @@ use std::path::{Path, PathBuf};
 
 use hd_base::SliceSort as _;
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 struct Module {
     part: &'static str,
@@ -251,14 +250,7 @@ fn build(store: &MemoryStore, m: &Module, origins: bool) -> hd_driver::Output {
     for (name, text) in &m.files {
         sources.insert(name, text);
     }
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, store);
     let dev = std::env::var_os("HD_CORPUS_DEV").is_some();
     let packages = Packages {
         build_profile: if dev {

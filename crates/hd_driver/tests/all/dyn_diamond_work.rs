@@ -3,10 +3,9 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_mono::work::DynWork;
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// A chain of `depth` diamonds plus `width` siblings sharing its top.
 /// `Target` is deliberately last, after every route through the diamonds.
@@ -107,14 +106,7 @@ fn work_and_wasm(source: &str) -> (DynWork, Vec<u8>) {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Program {
         entry: "main".into(),
     };
@@ -217,14 +209,7 @@ fn reps_of(source: &str) -> Vec<(String, hd_base::Hash128)> {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let goal = Goal::Program {
         entry: "main".into(),
     };

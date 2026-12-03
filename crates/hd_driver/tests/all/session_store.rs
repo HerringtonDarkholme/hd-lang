@@ -3,23 +3,15 @@
 //! second build in the same overlay hits what the first one wrote.
 
 use hd_cache::{CacheStore, MemoryStore, OverlayStore};
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const MAIN: &str = include_str!("programs/session_store/main.hd");
 
 fn build(store: &dyn CacheStore) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", MAIN);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let out = build_packages(
         &host,
         "app",

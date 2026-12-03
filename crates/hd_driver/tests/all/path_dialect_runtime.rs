@@ -1,6 +1,5 @@
 //! Work-count oracle for the lazy immutable runtime path fact.
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
-use hd_sched::SerialOrder;
+use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
 use std::io::Write as _;
 use std::process::Stdio;
 
@@ -59,14 +58,7 @@ fn path_dialect_is_queried_once_and_unused_code_queries_nothing()
                 };
                 let mut sources = hd_testkit::std_sources();
                 sources.insert("rt_tests/stage_case.hd", &source);
-                let host = Host {
-                    std: hd_testkit::std_library(),
-                    sources: &sources,
-                    store: &store,
-                    clock: &NoClock,
-                    render_tir: &[],
-                    executor: Executor::Serial(SerialOrder::Priority),
-                };
+                let host = hd_testkit::serial_host(&sources, &store);
                 let out = hd_driver::build_packages(
                     &host,
                     "std",
@@ -173,14 +165,7 @@ fn path_methods_follow_the_runtime_fact_without_capability_imports()
     let mut sources = hd_project::MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        render_tir: &[],
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for target in [hd_base::EngineTarget::V8, hd_base::EngineTarget::Wasmtime] {
         for level in [OptLevel::Dev, OptLevel::Optimized] {
             let out = hd_driver::build_packages(

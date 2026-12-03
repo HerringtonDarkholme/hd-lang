@@ -3,12 +3,8 @@
 use std::collections::BTreeSet;
 
 use hd_cache::MemoryStore;
-use hd_driver::{
-    EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output, Packages, PositionPool,
-    build_packages,
-};
+use hd_driver::{EngineTarget, Goal, OptLevel, Output, Packages, PositionPool, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn compile(
     store: &MemoryStore,
@@ -39,14 +35,7 @@ fn compile_goal(
 ) -> Output {
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, store);
     let packages = Packages {
         target,
         level,

@@ -1468,11 +1468,11 @@ fn filesystem_remove_nonempty_directory_keeps_native_context() {
 #[cfg(unix)]
 #[test]
 fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
-    use hd_driver::{Executor, Goal, Host, NoClock};
+    use hd_driver::Goal;
     use hd_project::MemorySources;
     use hd_run::{Grants, HostSetup, Limits, Outcome};
     use hd_run_wasmtime::{EngineConfig, HostIo};
-    use hd_sched::SerialOrder;
+
     use std::io::Read;
     use std::process::{Command, Stdio};
     use std::sync::{Arc, Mutex, mpsc};
@@ -1520,14 +1520,7 @@ fn filesystem_fifo_read_keeps_a_sibling_running_on_both_engines() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
         let store = hd_cache::MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let built = hd_driver::build(
             &host,
             "pending-fifo",

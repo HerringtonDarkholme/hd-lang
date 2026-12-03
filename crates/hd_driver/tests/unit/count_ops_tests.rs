@@ -14,14 +14,7 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() {
     ] {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", &source);
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let out = build_packages(
             &host,
             "gate",
@@ -56,14 +49,7 @@ fn an_extra_owner_in_a_hot_loop_is_a_gate_regression() {
         }
     }
     sources.insert("main.hd", include_str!("programs/count-gate-comparator.hd"));
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let out = build_packages(
         &host,
         "gate-comparator",
@@ -143,14 +129,7 @@ fn the_checked_report_changes_only_a_build_that_asks_for_it() {
     let store = crate::support::warm_std_store();
     let mut sources = MemorySources::default();
     sources.insert("main.hd", text);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let build = |checked: bool, report: bool| {
         let out = build_packages(
             &host,

@@ -786,12 +786,9 @@ fn build_on(
 ) -> Output {
     let wall = WallClock(Instant::now());
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources,
-        store,
         clock: if timings() { &wall } else { &NoClock },
         executor,
+        ..hd_testkit::serial_host(sources, store)
     };
     let packages = Packages {
         host_packages: fixture

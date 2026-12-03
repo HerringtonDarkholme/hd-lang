@@ -22,11 +22,10 @@ use hd_base::SliceSort as _;
 use hd_cache::MemoryStore;
 use hd_driver::diagnostics::{Diag, from_output};
 use hd_driver::{
-    BuildProfile, Counters, EngineTarget, Executor, Host, NoClock, OptLevel, Packages, TestCase,
-    build_packages, test_programs,
+    BuildProfile, Counters, EngineTarget, Host, OptLevel, Packages, TestCase, build_packages,
+    test_programs,
 };
 use hd_project::{MemorySources, Root, in_program, module_below, repl_file, repl_input};
-use hd_sched::SerialOrder;
 
 pub mod wire;
 
@@ -169,14 +168,7 @@ impl Session {
     /// (`scripts/build-web-compiler.ts`).
     pub fn engine(&self) -> Result<std::sync::Arc<[u8]>, String> {
         let none = MemorySources::default();
-        hd_driver::engine_wasm(&Host {
-            std: &self.std,
-            render_tir: &[],
-            sources: &none,
-            store: &self.store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        })
+        hd_driver::engine_wasm(&Host::serial(&self.std, &none, &self.store))
     }
 
     #[must_use]
@@ -253,14 +245,7 @@ impl Session {
         };
         let mut built = Vec::new();
         for (file, sources, goal) in &builds {
-            let host = Host {
-                std: &self.std,
-                render_tir: &[],
-                sources,
-                store: &self.store,
-                clock: &NoClock,
-                executor: Executor::Serial(SerialOrder::Priority),
-            };
+            let host = Host::serial(&self.std, sources, &self.store);
             let out = build_packages(&host, PACKAGE, &packages, goal);
             note_built(&out);
             for d in from_output(&out, None) {
@@ -401,14 +386,7 @@ impl Session {
         repl.last = number;
         let file = repl_file(number);
         repl.sources.insert(&file, text);
-        let host = Host {
-            std: &self.std,
-            render_tir: &[],
-            sources: &repl.sources,
-            store: &self.store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = Host::serial(&self.std, &repl.sources, &self.store);
         let base = hd_driver::Session::linked();
         let packages = Packages {
             build_profile: BuildProfile::Checked,

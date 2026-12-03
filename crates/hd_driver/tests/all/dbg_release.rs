@@ -6,11 +6,8 @@
 
 use hd_cache::MemoryStore;
 use hd_diag::Code;
-use hd_driver::{
-    BuildProfile, Dependency, Executor, Goal, Host, NoClock, Output, Packages, build_packages,
-};
+use hd_driver::{BuildProfile, Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const MAIN: &str = include_str!("programs/dbg_release/main.hd");
 
@@ -33,14 +30,7 @@ fn build_with_debug_code(
     code: &str,
 ) -> Output {
     let (root, money) = (sources("src/main.hd", MAIN), sources("src/lib.hd", code));
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &root,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&root, store);
     let packages = Packages {
         requires: vec![("money".to_owned(), 1)],
         deps: vec![Dependency {

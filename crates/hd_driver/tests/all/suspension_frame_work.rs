@@ -3,11 +3,8 @@
 
 use std::fmt::Write as _;
 
-use hd_driver::{
-    EngineTarget, Executor, Goal, Host, NoClock, OptLevel, Output, Packages, build_packages,
-};
+use hd_driver::{EngineTarget, Goal, OptLevel, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 fn program(points: usize, all_live: bool, depth: usize, pending: bool) -> String {
     let mut text =
@@ -63,14 +60,7 @@ fn compile(source: &str, target: EngineTarget, checked: bool, level: OptLevel) -
     let mut sources = MemorySources::default();
     sources.insert("main.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let packages = Packages {
         target,
         checked,

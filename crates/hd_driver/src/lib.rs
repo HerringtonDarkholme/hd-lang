@@ -278,6 +278,27 @@ pub struct Host<'a> {
     pub executor: Executor,
 }
 
+impl<'a> Host<'a> {
+    /// A host that renders no bodies, reads no clock and runs the graph
+    /// serially in priority order: what tests, the web compiler and
+    /// [`analyze_package`] build on, varying a field with `..`.
+    #[must_use]
+    pub fn serial(
+        std: &'a StandardLibrary,
+        sources: &'a dyn SourceSet,
+        store: &'a dyn CacheStore,
+    ) -> Self {
+        Host {
+            std,
+            render_tir: &[],
+            sources,
+            store,
+            clock: &NoClock,
+            executor: Executor::Serial(SerialOrder::Priority),
+        }
+    }
+}
+
 /// A scenario's held call (issue #56): the suspending function whose
 /// polls the build stubs, so the driver owns an unfinished root.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -3956,14 +3977,7 @@ pub fn analyze_package(
     std: &StandardLibrary,
 ) -> PipelineReport {
     let store = MemoryStore::default();
-    let host = Host {
-        std,
-        render_tir: &[],
-        sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = Host::serial(std, sources, &store);
     build(&host, package, &Goal::Analyze).report
 }
 

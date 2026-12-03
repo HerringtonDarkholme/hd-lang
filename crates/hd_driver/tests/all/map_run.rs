@@ -8,23 +8,15 @@ use std::path::Path;
 
 use hd_testkit::Scratch;
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 /// The module of `main`, built as a program.
 fn wasm_of(main: &str) -> Vec<u8> {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let out = build(
         &host,
         "app",

@@ -603,21 +603,14 @@ fn version_prints_without_building_or_opening_a_cache() -> Result<(), Box<dyn st
 #[test]
 fn compiled_path_dialect_fact_runs_through_wasm_cli_preflight()
 -> Result<(), Box<dyn std::error::Error>> {
-    use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages};
+    use hd_driver::{BuildProfile, Goal, OptLevel, Packages};
     let source = include_str!(
         "../../../hd_driver/tests/cases/intrinsics/host-path-dialect-is-a-lazy-fact.hd"
     );
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/command_path_fact.hd", source);
     let store = hd_cache::MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        render_tir: &[],
-        executor: Executor::Serial(hd_sched::SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let root = cache("runtime-path-fact-preflight");
     std::fs::create_dir_all(&root)?;
     let engines = [

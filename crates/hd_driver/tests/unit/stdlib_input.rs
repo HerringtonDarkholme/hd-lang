@@ -60,14 +60,7 @@ fn cold_and_warm_builds_never_read_unreached_std_sources() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("stdlib_input.hd"));
         let store = hd_cache::MemoryStore::default();
-        let host = hd_driver::Host {
-            std: &std,
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &hd_driver::NoClock,
-            executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_driver::Host::serial(&std, &sources, &store);
         for _ in 0..2 {
             let out = hd_driver::build(
                 &host,

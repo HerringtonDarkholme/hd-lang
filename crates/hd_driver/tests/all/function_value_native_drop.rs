@@ -2,22 +2,13 @@
 
 #[test]
 fn native_callback_inputs_transfer_hooks_and_conditional_fields_once() -> Result<(), String> {
-    use hd_driver::{
-        BuildProfile, Executor, Goal, Host, NoClock, OptLevel, Packages, build_packages,
-    };
-    use hd_sched::SerialOrder;
+    use hd_driver::{BuildProfile, Goal, OptLevel, Packages, build_packages};
+
     let source = include_str!("../cases/counts/function-value-native-argument-transfer.hd");
     let mut sources = hd_testkit::std_sources();
     sources.insert("rt_tests/stage_case.hd", source);
     let store = crate::warm_store();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        sources: &sources,
-        store: &store,
-        render_tir: &[],
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     for (level, checked) in [
         (OptLevel::Dev, false),
         (OptLevel::Dev, true),

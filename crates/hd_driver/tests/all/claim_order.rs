@@ -7,7 +7,7 @@ use std::thread::ThreadId;
 
 use hd_base::{Hash128, HashMap};
 use hd_cache::{CacheStore, EntryKind, MemoryStore};
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -94,12 +94,8 @@ fn a_worker_publishes_its_check_before_waiting_for_an_unrelated_module() {
         sources.insert("main.hd", include_str!("programs/claim_order/main.hd"));
         let store = Claims::default();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let out = build(
             &host,
@@ -136,12 +132,8 @@ fn a_rejected_parse_abandons_its_claim_before_the_next_query() {
             ..Claims::default()
         };
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor,
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let out = build(&host, "app", &Goal::Analyze);
         assert!(out.diags.has_errors(), "the rejected-input path must run");
@@ -212,12 +204,8 @@ fn a_computation_that_stops_before_its_put_ends_its_claim() {
             stop,
         };
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor: Executor::Serial(SerialOrder::Fifo),
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             build(&host, "app", &Goal::Analyze)

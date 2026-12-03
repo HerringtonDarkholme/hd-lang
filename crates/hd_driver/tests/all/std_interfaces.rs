@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use hd_base::Stage;
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, build, build_packages};
+use hd_driver::{Executor, Goal, Host, Output, Packages, build, build_packages};
 use hd_intern::{PathTable, ShardedInterner};
 use hd_project::MemorySources;
 use hd_resolve::{ItemData, Names, decode_items, encode_items};
@@ -18,12 +18,8 @@ use hd_types::InternPool;
 
 fn run_with(src: &MemorySources, store: &MemoryStore, order: SerialOrder) -> Output {
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: src,
-        store,
-        clock: &NoClock,
         executor: Executor::Serial(order),
+        ..hd_testkit::serial_host(src, store)
     };
     build(
         &host,
@@ -289,14 +285,7 @@ fn every_program_shares_stds_check_entries_under_one_profile() {
         let mut sources = MemorySources::default();
         sources.insert("main.hd", include_str!("programs/std_interfaces/one.hd"));
         let store = MemoryStore::default();
-        let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
-            executor: Executor::Serial(SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let packages = Packages {
             profile,
             ..Packages::default()
@@ -416,12 +405,8 @@ fn unreachable_std_growth_does_not_expand_parsing_or_checking() {
         }
         let store = MemoryStore::default();
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &NoClock,
             executor: Executor::Serial(SerialOrder::Shuffled(7)),
+            ..hd_testkit::serial_host(&sources, &store)
         };
         let (out, hint_work) = hd_resolve::work::count_hint_work(|| {
             build_packages(

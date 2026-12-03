@@ -7,7 +7,7 @@
 //! A misplaced impl is left out of the program, so no closure holds an
 //! unowned row; the solver's own tests cover that mechanism.
 
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Executor, Goal, Host, build};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
@@ -36,12 +36,8 @@ fn analyze(executor: Executor, a_first: bool) -> String {
     crate::add_facades(&mut src);
     let store = crate::warm_store();
     let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
         executor,
+        ..hd_testkit::serial_host(&src, &store)
     };
     let out = build(&host, "app", &Goal::Analyze);
     out.render().replace("z/main.hd", "a/main.hd")

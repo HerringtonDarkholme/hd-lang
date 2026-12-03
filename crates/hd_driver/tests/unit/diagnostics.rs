@@ -119,14 +119,7 @@ mod tests {
         let mut sources = MemorySources::default();
         sources.insert("param.hd", include_str!("programs/diagnostics/param.hd"));
         let store = crate::support::warm_std_store();
-        let host = hd_driver::Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store: &store,
-            clock: &hd_driver::NoClock,
-            executor: hd_driver::Executor::Serial(hd_sched::SerialOrder::Priority),
-        };
+        let host = hd_testkit::serial_host(&sources, &store);
         let mut out = hd_driver::build(&host, "app", &hd_driver::Goal::Analyze);
         assert!(!out.diags.has_errors(), "{}", out.render());
         let file = out.files.iter().position(|f| f == "<std>/ops.hd").unwrap();

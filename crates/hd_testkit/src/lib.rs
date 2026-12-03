@@ -218,7 +218,7 @@ mod tests {
 
     use super::determinism_matrix;
     use hd_cache::MemoryStore;
-    use hd_driver::{Executor, Goal, Host, NoClock, build};
+    use hd_driver::{Executor, Goal, Host, build};
     use hd_project::MemorySources;
 
     fn sample(dir: &str) -> MemorySources {
@@ -256,12 +256,8 @@ mod tests {
         executor: Executor,
     ) -> Vec<u8> {
         let host = Host {
-            std: crate::std_library(),
-            render_tir: &[],
-            sources: src,
-            store,
-            clock: &NoClock,
             executor,
+            ..crate::serial_host(src, store)
         };
         let out = build(
             &host,
@@ -328,4 +324,6 @@ mod tests {
 }
 
 mod stdlib;
-pub use stdlib::{demote_module_doc, engine_file, engine_wasm, std_library, std_sources};
+pub use stdlib::{
+    demote_module_doc, engine_file, engine_wasm, serial_host, std_library, std_sources,
+};

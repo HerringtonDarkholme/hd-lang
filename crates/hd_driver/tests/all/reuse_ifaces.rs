@@ -4,21 +4,14 @@
 //! whose key moved is read as usual.
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Output, Packages, Reuse, build_packages};
+use hd_driver::{Executor, Goal, Host, Output, Packages, Reuse, build_packages};
 use hd_project::MemorySources;
 use hd_sched::SerialOrder;
 
 fn build(main: &str, store: &MemoryStore, goal: &Goal, reuse: Option<&Reuse>) -> Output {
     let mut src = MemorySources::default();
     src.insert("main.hd", main);
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, store);
     let packages = Packages {
         reuse,
         ..Packages::default()
@@ -133,12 +126,8 @@ fn facade_redirects_refresh_private_import_fixes_in_both_directions() -> Result<
             sources.insert(path, text);
         }
         let host = Host {
-            std: hd_testkit::std_library(),
-            render_tir: &[],
-            sources: &sources,
-            store,
-            clock: &NoClock,
             executor: Executor::Serial(order),
+            ..hd_testkit::serial_host(&sources, store)
         };
         Ok(hd_driver::build(&host, "facade_fix_cache", &Goal::Analyze))
     }

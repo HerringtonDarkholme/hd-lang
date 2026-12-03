@@ -5,9 +5,8 @@
 //! declarations stay apart, and their cached outputs never mix.
 
 use hd_cache::MemoryStore;
-use hd_driver::{Dependency, Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{Dependency, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 
 const MAIN: &str = include_str!("programs/same_name_packages/main.hd");
 
@@ -34,14 +33,7 @@ fn root(main: &str) -> MemorySources {
 
 /// `app` with `deps`, each by its key, name `money` and identity.
 fn run(store: &MemoryStore, main: &MemorySources, deps: &[(&str, &str, &MemorySources)]) -> Output {
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: main,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(main, store);
     let packages = Packages {
         requires: deps
             .iter()

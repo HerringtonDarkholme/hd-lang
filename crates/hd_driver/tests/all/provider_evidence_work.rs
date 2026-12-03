@@ -1,8 +1,7 @@
 //! Checked supplier evidence is indexed once per whole key and run, not
 //! per call, lexical nesting level, closure or named function body.
-use hd_driver::{Executor, Goal, Host, NoClock, build};
+use hd_driver::{Goal, build};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use std::fmt::Write as _;
 
 fn source(width: usize, depth: usize, graph: usize, bodies: bool) -> String {
@@ -63,14 +62,7 @@ fn measure(text: &str, emit: bool) -> u64 {
         "main.hd",
         "pub fn main() -> void $ Console:\n    println(+0)\n",
     );
-    let bootstrap_host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &bootstrap_sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let bootstrap_host = hd_testkit::serial_host(&bootstrap_sources, &store);
     let bootstrap = build(
         &bootstrap_host,
         "app",
@@ -80,14 +72,7 @@ fn measure(text: &str, emit: bool) -> u64 {
     );
     assert!(!bootstrap.diags.has_errors(), "{}", bootstrap.render());
     assert!(bootstrap.wasm.is_some());
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &sources,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&sources, &store);
     let goal = if emit {
         Goal::Program {
             entry: "main".into(),

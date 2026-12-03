@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use hd_cache::MemoryStore;
-use hd_driver::{Executor, Goal, Host, NoClock, Packages, build_packages};
+use hd_driver::{Goal, Packages, build_packages};
 use hd_project::{MemorySources, SourceSet};
-use hd_sched::SerialOrder;
 
 use super::{DocFile, Module, Named, Package, lookup, page_stem, render, summary};
 
@@ -82,14 +81,7 @@ fn built(sources: &[(&str, &str)]) -> (Ifaces, Scopes) {
         src.insert(path, text);
     }
     let store = MemoryStore::default();
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: &src,
-        store: &store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(&src, &store);
     let packages = Packages {
         doc_scopes: true,
         ..Packages::default()

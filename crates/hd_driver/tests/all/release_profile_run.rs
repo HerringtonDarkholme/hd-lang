@@ -15,9 +15,8 @@ use std::path::Path;
 use std::process::Output as Run;
 
 use hd_cache::MemoryStore;
-use hd_driver::{BuildProfile, Executor, Goal, Host, NoClock, Output, Packages, build_packages};
+use hd_driver::{BuildProfile, Goal, Output, Packages, build_packages};
 use hd_project::MemorySources;
-use hd_sched::SerialOrder;
 use hd_testkit::Scratch;
 
 fn build_in(
@@ -26,14 +25,7 @@ fn build_in(
     goal: &Goal,
     profile: BuildProfile,
 ) -> Output {
-    let host = Host {
-        std: hd_testkit::std_library(),
-        render_tir: &[],
-        sources: src,
-        store,
-        clock: &NoClock,
-        executor: Executor::Serial(SerialOrder::Priority),
-    };
+    let host = hd_testkit::serial_host(src, store);
     let packages = Packages {
         build_profile: profile,
         ..Packages::default()
