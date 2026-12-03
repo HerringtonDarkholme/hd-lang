@@ -248,11 +248,6 @@ impl DiskStore {
         self
     }
 
-    #[must_use]
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
     /// A legacy/private entry's path; ordinary data is addressed by the
     /// packed index, so a logical data entry has no independent file path.
     #[must_use]

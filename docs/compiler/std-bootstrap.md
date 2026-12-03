@@ -48,7 +48,7 @@ Numeric primitives use `std.num`, and `char` and `string` use `std.text`.
 
 ### Compiler-Supplied Names Outside The Prelude
 
-`hd_resolve::seed::SEEDED` lists the modules with seeded items. Each is an
+The modules below have seeded items. Each is an
 ordinary interface item of its module; a source declaration of the same name
 wins.
 

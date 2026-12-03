@@ -16,7 +16,7 @@ mod layout;
 pub mod node_host;
 mod own;
 mod wat;
-pub use wat::{wat, wat_for};
+pub use wat::wat_for;
 
 use hd_base::SliceSort as _;
 use hd_driver::{Executor, Goal, Host, NoClock, PositionPool};

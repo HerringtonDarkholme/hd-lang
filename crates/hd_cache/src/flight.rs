@@ -97,12 +97,6 @@ impl<S: CacheStore> SingleFlight<S> {
         }
     }
 
-    /// The inner store.
-    #[must_use]
-    pub fn inner(&self) -> &S {
-        &self.inner
-    }
-
     /// A build's view of the store, which owns the keys the build misses
     /// until it writes them or drops.
     #[must_use]

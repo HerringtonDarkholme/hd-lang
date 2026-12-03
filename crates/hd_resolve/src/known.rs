@@ -102,15 +102,6 @@ pub fn item_modules() -> &'static [String] {
     &MODULES
 }
 
-/// The modules with compiler-supplied declarations, in seed order.
-pub const SEEDED_MODULES: &[&str] = &[
-    CORE_MODULE,
-    TASK_MODULE,
-    OPS_MODULE,
-    META_MODULE,
-    TESTING_MODULE,
-];
-
 /// The std items and modules the compiler gives meaning to.
 #[derive(Clone, Debug)]
 pub struct KnownItems {
