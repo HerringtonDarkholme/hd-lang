@@ -339,15 +339,17 @@ if (data && "port" in data) {
     const fd = result.value as number;
     parentPort!.postMessage(Ok(null));
     parentPort!.on("message", (request: HandleRequest) => {
-      parentPort!.postMessage(
-        "max" in request
-          ? readSpecial(fd, request.max)
-          : "bytes" in request
-            ? writeSpecial(fd, request.bytes)
-            : "method" in request
-              ? controlOpen(fd, request.method, request.length, request.times)
-              : metadataOpen(fd, request.metadataPath),
-      );
+      let result;
+      if ("max" in request) {
+        result = readSpecial(fd, request.max);
+      } else if ("bytes" in request) {
+        result = writeSpecial(fd, request.bytes);
+      } else if ("method" in request) {
+        result = controlOpen(fd, request.method, request.length, request.times);
+      } else {
+        result = metadataOpen(fd, request.metadataPath);
+      }
+      parentPort!.postMessage(result);
     });
   }
 } else {

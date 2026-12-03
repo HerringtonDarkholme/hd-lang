@@ -29,6 +29,10 @@ import type { FileControl, FileTimesInput } from "./node-files.ts";
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
 
+type FileAccess = { readable: boolean; writable: boolean; append: boolean };
+type OpenFile = ({ fd: number } | { special: number }) &
+  FileAccess & { at: bigint; path: string; kind?: string };
+
 const { closeSync, fstatSync, statSync } = process.getBuiltinModule("node:fs");
 const { resolve, sep } = process.getBuiltinModule("node:path");
 
@@ -151,36 +155,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
   // OS reuses the descriptor (std-fs.open.dispose-access). A regular file's
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
-  type FileAccess = { readable: boolean; writable: boolean; append: boolean };
-  type OpenFile = ({ fd: number } | { special: number }) &
-    FileAccess & { at: bigint; path: string; kind?: string };
   const files = new Map<number, OpenFile>();
-  const control = (
-    file: number,
-    method: FileControl,
-    length = 0n,
-    times?: FileTimesInput,
-  ): Dynamic => {
-    flush();
-    const open = files.get(file);
-    if (open === undefined) {
-      return Err({ tag: "Closed" });
-    }
-    if (!open.writable) {
-      return Err({ tag: "Other", message: "file was not opened for writing" });
-    }
-    if ("special" in open) {
-      const started = fsClient.call({
-        op: "file_control_start",
-        file: open.special,
-        method,
-        length,
-        times,
-      });
-      return waitFile(fsClient, started);
-    }
-    return controlOpen(open.fd, method, length, times);
-  };
 
   let nextFile = 1;
   const issue = (
@@ -342,167 +317,213 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
         const opened = reads.open(path);
         return opened.ok === true ? issue({ fd: opened.value }, undefined, path) : opened;
       },
-      "File.read": (file: number, max: number) => {
-        flush();
-        const open = files.get(file);
-        if (open === undefined) {
-          return Err({ tag: "Closed" });
+      ...fileMethods(files, { flush, fsClient }),
+    },
+  };
+}
+
+// File handles share one registry and logical cursor; constructing the methods
+// does constant work once per provider, with one lookup per call.
+function fileMethods(
+  files: Map<number, OpenFile>,
+  { flush, fsClient }: DynamicRecord,
+): DynamicRecord {
+  const control = (
+    file: number,
+    method: FileControl,
+    length = 0n,
+    times?: FileTimesInput,
+  ): Dynamic => {
+    flush();
+    const open = files.get(file);
+    if (open === undefined) {
+      return Err({ tag: "Closed" });
+    }
+    if (!open.writable) {
+      return Err({ tag: "Other", message: "file was not opened for writing" });
+    }
+    if ("special" in open) {
+      const started = fsClient.call({
+        op: "file_control_start",
+        file: open.special,
+        method,
+        length,
+        times,
+      });
+      return waitFile(fsClient, started);
+    }
+    return controlOpen(open.fd, method, length, times);
+  };
+
+  return {
+    "File.read": (file: number, max: number) => {
+      flush();
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if (!open.readable) {
+        return Err({ tag: "Other", message: "file was not opened for reading" });
+      }
+      if ("special" in open) {
+        // std-fs.open.special-file: the read waits off this thread.
+        const started = fsClient.call({ op: "read_start", file: open.special, max });
+        return waitFile(fsClient, started);
+      }
+      try {
+        return Ok(readOpen(open.fd, max >>> 0, open));
+      } catch (error) {
+        return Err(ioError(error, `read: ${(error as Error).message}`));
+      }
+    },
+    // std-fs.open.read-at: at most `max` bytes from `offset` with
+    // positioned reads, so the file's position stays. A special file
+    // has no offsets; its error comes back at once.
+    "File.read_at": (file: number, offset: Dynamic, max: number) => {
+      flush();
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if (!open.readable) {
+        return Err({ tag: "Other", message: "file was not opened for reading" });
+      }
+      if ("special" in open) {
+        return Err({ tag: "Other", message: "read_at: not a regular file" });
+      }
+      try {
+        return Ok(readOpenAt(open.fd, BigInt.asUintN(64, BigInt(offset)), max >>> 0));
+      } catch (error) {
+        return Err(ioError(error, `read_at: ${(error as Error).message}`));
+      }
+    },
+    "File.size": (file: number) => {
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if ("special" in open) {
+        return Err({ tag: "Other", message: "size: not a regular file" });
+      }
+      try {
+        return Ok(fstatSync(open.fd, { bigint: true }).size);
+      } catch (error) {
+        return Err(ioError(error, `size: ${(error as Error).message}`));
+      }
+    },
+    "File.write": (file: number, bytes: Uint8Array) => {
+      flush();
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if (!open.writable) {
+        return Err({ tag: "Other", message: "file was not opened for writing" });
+      }
+      if ("special" in open) {
+        const started = fsClient.call({ op: "write_start", file: open.special, bytes });
+        return waitFile(fsClient, started);
+      }
+      try {
+        writeOpen(open.fd, bytes, open);
+        return Ok(undefined);
+      } catch (error) {
+        return Err(ioError(error, `write: ${(error as Error).message}`));
+      }
+    },
+    "File.seek": (file: number, from: Dynamic) => {
+      flush();
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if ("special" in open) {
+        return waitFile(
+          fsClient,
+          fsClient.call({
+            op: "file_metadata_start",
+            file: open.special,
+            path: open.path,
+          }),
+          (metadata: Dynamic) =>
+            metadata.ok
+              ? Err({
+                  tag: "Other",
+                  message: `seek requires a regular File, got ${metadata.value.kind.tag}`,
+                })
+              : metadata,
+        );
+      }
+      try {
+        if (open.kind === undefined) {
+          open.kind = entryKind(fstatSync(open.fd, { bigint: true }));
         }
-        if (!open.readable) {
-          return Err({ tag: "Other", message: "file was not opened for reading" });
+        const kind = open.kind;
+        if (kind !== "File") {
+          return Err({ tag: "Other", message: `seek requires a regular File, got ${kind}` });
         }
-        if ("special" in open) {
-          // std-fs.open.special-file: the read waits off this thread.
-          const started = fsClient.call({ op: "read_start", file: open.special, max });
-          return waitFile(fsClient, started);
+        let target: bigint;
+        switch (from.tag) {
+          case "Start":
+            target = BigInt(from.position);
+            break;
+          case "End":
+            target = fstatSync(open.fd, { bigint: true }).size + BigInt(from.offset);
+            break;
+          case "Current":
+            target = open.at + BigInt(from.offset);
+            break;
+          default:
+            throw new TypeError("invalid seek origin");
         }
-        try {
-          return Ok(readOpen(open.fd, max >>> 0, open));
-        } catch (error) {
-          return Err(ioError(error, `read: ${(error as Error).message}`));
+        // OS file offsets are signed 64-bit; reject without losing bits.
+        if (target < 0n || BigInt.asIntN(64, target) !== target) {
+          throw new RangeError("seek position is outside the host file offset range");
         }
-      },
-      // std-fs.open.read-at: at most `max` bytes from `offset` with
-      // positioned reads, so the file's position stays. A special file
-      // has no offsets; its error comes back at once.
-      "File.read_at": (file: number, offset: Dynamic, max: number) => {
-        flush();
-        const open = files.get(file);
-        if (open === undefined) {
-          return Err({ tag: "Closed" });
-        }
-        if (!open.readable) {
-          return Err({ tag: "Other", message: "file was not opened for reading" });
-        }
-        if ("special" in open) {
-          return Err({ tag: "Other", message: "read_at: not a regular file" });
-        }
-        try {
-          return Ok(readOpenAt(open.fd, BigInt.asUintN(64, BigInt(offset)), max >>> 0));
-        } catch (error) {
-          return Err(ioError(error, `read_at: ${(error as Error).message}`));
-        }
-      },
-      "File.size": (file: number) => {
-        const open = files.get(file);
-        if (open === undefined) {
-          return Err({ tag: "Closed" });
-        }
-        if ("special" in open) {
-          return Err({ tag: "Other", message: "size: not a regular file" });
-        }
-        try {
-          return Ok(fstatSync(open.fd, { bigint: true }).size);
-        } catch (error) {
-          return Err(ioError(error, `size: ${(error as Error).message}`));
-        }
-      },
-      "File.write": (file: number, bytes: Uint8Array) => {
-        flush();
-        const open = files.get(file);
-        if (open === undefined) {
-          return Err({ tag: "Closed" });
-        }
-        if (!open.writable) {
-          return Err({ tag: "Other", message: "file was not opened for writing" });
-        }
-        if ("special" in open) {
-          const started = fsClient.call({ op: "write_start", file: open.special, bytes });
-          return waitFile(fsClient, started);
-        }
-        try {
-          writeOpen(open.fd, bytes, open);
-          return Ok(undefined);
-        } catch (error) {
-          return Err(ioError(error, `write: ${(error as Error).message}`));
-        }
-      },
-      "File.seek": (file: number, from: Dynamic) => {
-        flush();
-        const open = files.get(file);
-        if (open === undefined) return Err({ tag: "Closed" });
-        if ("special" in open) {
-          return waitFile(
-            fsClient,
-            fsClient.call({
-              op: "file_metadata_start",
-              file: open.special,
-              path: open.path,
-            }),
-            (metadata: Dynamic) =>
-              metadata.ok
-                ? Err({
-                    tag: "Other",
-                    message: `seek requires a regular File, got ${metadata.value.kind.tag}`,
-                  })
-                : metadata,
-          );
-        }
-        try {
-          const kind = (open.kind ??= entryKind(fstatSync(open.fd, { bigint: true })));
-          if (kind !== "File")
-            return Err({ tag: "Other", message: `seek requires a regular File, got ${kind}` });
-          let target: bigint;
-          switch (from.tag) {
-            case "Start":
-              target = BigInt(from.position);
-              break;
-            case "End":
-              target = fstatSync(open.fd, { bigint: true }).size + BigInt(from.offset);
-              break;
-            case "Current":
-              target = open.at + BigInt(from.offset);
-              break;
-            default:
-              throw new TypeError("invalid seek origin");
-          }
-          // OS file offsets are signed 64-bit; reject without losing bits.
-          if (target < 0n || BigInt.asIntN(64, target) !== target) {
-            throw new RangeError("seek position is outside the host file offset range");
-          }
-          open.at = target;
-          return Ok(target);
-        } catch (error) {
-          return Err(ioError(error, `seek: ${(error as Error).message}`));
-        }
-      },
-      "File.metadata": (file: number) => {
-        const open = files.get(file);
-        if (open === undefined) return Err({ tag: "Closed" });
-        if ("special" in open) {
-          return waitFile(
-            fsClient,
-            fsClient.call({
-              op: "file_metadata_start",
-              file: open.special,
-              path: open.path,
-            }),
-          );
-        }
-        return metadataOpen(open.fd, open.path);
-      },
-      "File.set_times": (file: number, times: FileTimesInput) =>
-        control(file, "set_times", 0n, times),
-      "File.set_len": (file: number, length: bigint) =>
-        control(file, "set_len", BigInt.asUintN(64, length)),
-      "File.sync_all": (file: number) => control(file, "sync_all"),
-      "File.sync_data": (file: number) => control(file, "sync_data"),
-      "File.flush": (file: number) => (files.has(file) ? Ok(undefined) : Err({ tag: "Closed" })),
-      // `dispose!` closes an open file; disposing a closed one does
-      // nothing. A special file's pending reads answer `Closed`.
-      "File.dispose": (file: number) => {
-        const open = files.get(file);
-        if (open === undefined) {
-          return;
-        }
-        files.delete(file);
-        if ("special" in open) {
-          // A release, so it runs past the run's deadline too.
-          fsClient.cancel({ op: "file_dispose", file: open.special });
-        } else {
-          closeSync(open.fd);
-        }
-      },
+        open.at = target;
+        return Ok(target);
+      } catch (error) {
+        return Err(ioError(error, `seek: ${(error as Error).message}`));
+      }
+    },
+    "File.metadata": (file: number) => {
+      const open = files.get(file);
+      if (open === undefined) {
+        return Err({ tag: "Closed" });
+      }
+      if ("special" in open) {
+        return waitFile(
+          fsClient,
+          fsClient.call({
+            op: "file_metadata_start",
+            file: open.special,
+            path: open.path,
+          }),
+        );
+      }
+      return metadataOpen(open.fd, open.path);
+    },
+    "File.set_times": (file: number, times: FileTimesInput) =>
+      control(file, "set_times", 0n, times),
+    "File.set_len": (file: number, length: bigint) =>
+      control(file, "set_len", BigInt.asUintN(64, length)),
+    "File.sync_all": (file: number) => control(file, "sync_all"),
+    "File.sync_data": (file: number) => control(file, "sync_data"),
+    "File.flush": (file: number) => (files.has(file) ? Ok(undefined) : Err({ tag: "Closed" })),
+    // `dispose!` closes an open file; disposing a closed one does
+    // nothing. A special file's pending reads answer `Closed`.
+    "File.dispose": (file: number) => {
+      const open = files.get(file);
+      if (open === undefined) {
+        return;
+      }
+      files.delete(file);
+      if ("special" in open) {
+        // A release, so it runs past the run's deadline too.
+        fsClient.cancel({ op: "file_dispose", file: open.special });
+      } else {
+        closeSync(open.fd);
+      }
     },
   };
 }

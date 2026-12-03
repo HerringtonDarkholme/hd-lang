@@ -324,7 +324,9 @@ const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
 // bit is not exposed by Node. Ambiguous values stay unknown, never ctime.
 const nativeBirthtime = ["win32", "darwin", "freebsd", "netbsd"].includes(process.platform);
 const creationTime = (st: BigIntStats): { millis: bigint } | null => {
-  if (!nativeBirthtime && (st.birthtimeNs === 0n || st.birthtimeNs === st.ctimeNs)) return null;
+  if (!nativeBirthtime && (st.birthtimeNs === 0n || st.birthtimeNs === st.ctimeNs)) {
+    return null;
+  }
   return timestamp(st.birthtimeNs);
 };
 
@@ -449,7 +451,9 @@ export const readOpen = (fd: number, max: number, position?: FilePosition): Uint
     // No byte can exist beyond the largest signed OS offset. Clamp the
     // request before Node validates position + length, preserving EOF.
     const remaining = position ? 9_223_372_036_854_775_807n - position.at : BigInt(READ_CHUNK);
-    if (remaining === 0n) break;
+    if (remaining === 0n) {
+      break;
+    }
     const size = Math.min(left, READ_CHUNK, Number(remaining));
     const chunk = Buffer.allocUnsafe(size);
     const count = readSync(fd, chunk, 0, chunk.length, position?.at ?? null);
@@ -458,7 +462,9 @@ export const readOpen = (fd: number, max: number, position?: FilePosition): Uint
     }
     parts.push(chunk.subarray(0, count));
     left -= count;
-    if (position) position.at += BigInt(count);
+    if (position) {
+      position.at += BigInt(count);
+    }
   }
   return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
 };
@@ -533,7 +539,9 @@ export const writeOpen = (fd: number, bytes: Uint8Array, position: FilePosition)
       bytes.length - written,
       position.append ? null : at,
     );
-    if (count === 0) throw new Error("write made no progress");
+    if (count === 0) {
+      throw new Error("write made no progress");
+    }
     written += count;
     position.at = position.append
       ? fstatSync(fd, { bigint: true }).size
@@ -558,7 +566,9 @@ export interface FileTimesInput {
 // 64-bit decomposition; no magnitude-dependent loop or arbitrary limit.
 const timeBits = new DataView(new ArrayBuffer(8));
 function doubleMillis(seconds: number): bigint {
-  if (seconds === 0) return 0n;
+  if (seconds === 0) {
+    return 0n;
+  }
   timeBits.setFloat64(0, seconds);
   const raw = timeBits.getBigUint64(0);
   const mantissa = (raw & ((1n << 52n) - 1n)) | (1n << 52n);
@@ -573,7 +583,9 @@ export function fileTimeSeconds(millis: bigint): string {
   timeBits.setFloat64(0, nominal);
   // One representable step away from zero avoids truncating an exact
   // requested millisecond into the preceding bucket in libuv.
-  if (nominal !== 0) timeBits.setBigUint64(0, timeBits.getBigUint64(0) + 1n);
+  if (nominal !== 0) {
+    timeBits.setBigUint64(0, timeBits.getBigUint64(0) + 1n);
+  }
   const seconds = timeBits.getFloat64(0);
   if (!Number.isFinite(seconds) || doubleMillis(seconds) !== millis) {
     throw new RangeError("timestamp cannot be represented by the Node filesystem API");
@@ -583,7 +595,9 @@ export function fileTimeSeconds(millis: bigint): string {
 }
 
 function setOpenTimes(fd: number, times: FileTimesInput): void {
-  if (times.accessed === null && times.modified === null) return;
+  if (times.accessed === null && times.modified === null) {
+    return;
+  }
   const previous =
     times.accessed === null || times.modified === null ? fstatSync(fd, { bigint: true }) : null;
   const accessed = fileTimeSeconds(times.accessed?.millis ?? previous!.atimeNs / 1_000_000n);
@@ -604,7 +618,9 @@ export const controlOpen = (
   try {
     switch (method) {
       case "set_times":
-        if (times === undefined) throw new TypeError("missing FileTimes");
+        if (times === undefined) {
+          throw new TypeError("missing FileTimes");
+        }
         setOpenTimes(fd, times);
         break;
       case "set_len": {
