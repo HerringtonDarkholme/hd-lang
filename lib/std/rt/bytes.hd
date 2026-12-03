@@ -133,7 +133,60 @@ impl ByteBuffer for TextBuffer:
         copy_bytes(string_bytes(out).address, self.buffer.at(0).address, self.len)
         out
 
+# Editing follows Rust String: keep initialized UTF-8 bytes and capacity,
+# and move only the suffix on insertion. No string snapshot is constructed.
 impl TextBuffer:
+    fn is_boundary(&self, index: usize) -> bool:
+        if index == self.len:
+            return true
+        if index > self.len:
+            return false
+        byte := load_u8(self.buffer.at(index).address)
+        byte < 128 || byte >= 192
+
+    pub fn truncate(&mut self, length: usize) -> void:
+        if length >= self.len:
+            return
+        if !self.is_boundary(length):
+            panic_with("index-out-of-bounds", "StringBuilder.truncate requires a scalar boundary")
+        self.len = length
+
+    pub fn clear(&mut self) -> void:
+        self.len = 0
+
+    pub fn pop(&mut self) -> char?:
+        if self.len == 0:
+            return .None
+        let start = self.len - 1
+        while start > 0:
+            byte := load_u8(self.buffer.at(start).address)
+            if byte < 128 || byte >= 192:
+                break
+            start -= 1
+        lead := load_u8(self.buffer.at(start).address)
+        let point = u32(lead)
+        if lead >= 192:
+            let mask: u8 = if lead < 224: 31 else if lead < 240: 15 else: 7
+            point = u32(lead & mask)
+            for index in start + 1..self.len:
+                point = point * 64 + u32(load_u8(self.buffer.at(index).address) & 63)
+        # Ruled out: the initialized TextBuffer prefix is valid UTF-8, as
+        # required by take_text; a final scalar has at most four bytes.
+        let .Some(value) = char_from_scalar(point) else:
+            panic("invalid UTF-8 in StringBuilder")
+        self.len = start
+        .Some(value)
+
+    pub fn insert(&mut self, index: usize, value: char) -> void:
+        if !self.is_boundary(index):
+            panic_with("index-out-of-bounds", "StringBuilder.insert requires a scalar boundary")
+        width := char_width(value)
+        _ := self.spare(width)
+        start := self.buffer.at(0)
+        copy_bytes(start.address + index + width, start.address + index, self.len - index)
+        write_char_sized(value, start.offset(index))
+        self.advance(width)
+
     @inline(.Never)
     fn grow_bytes(&mut self, additional: usize) -> void:
         minimum := collection_capacity_sum(self.len, additional)

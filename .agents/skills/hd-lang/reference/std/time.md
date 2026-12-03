@@ -114,6 +114,16 @@ pub fn abs_diff(self, rhs: Duration) -> Duration
 The nonnegative distance between two durations.
 See [std-time.duration.abs-diff](spec/std/time.md#r-std-time.duration.abs-diff).
 
+<a id="Duration.as_secs_f64"></a>
+### `Duration.as_secs_f64`
+
+```hd
+pub fn as_secs_f64(self) -> f64
+```
+
+The duration in floating-point seconds, including its millisecond fraction.
+See [std-time.duration.as-secs-f64](spec/std/time.md#r-std-time.duration.as-secs-f64).
+
 <a id="Duration.div_duration"></a>
 ### `Duration.div_duration`
 
@@ -411,6 +421,62 @@ pub fn to_iso8601(self) -> string
 The date as ISO 8601 text, as `2026-10-17`.
 See [std-time.date.iso8601](spec/std/time.md#r-std-time.date.iso8601).
 
+<a id="Date.from_ordinal"></a>
+### `Date.from_ordinal`
+
+```hd
+pub fn from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]
+```
+
+The date of day `ordinal` of `year`, where January 1 is day 1.
+
+Example `doc std.time.Date.from_ordinal[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{Date, TimeError}
+
+assert_equal(Date::from_ordinal(2024, 60), .Ok(Date { year: 2024, month: 2, day: 29 }))
+assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal")))
+```
+See [std-time.date.from-ordinal](spec/std/time.md#r-std-time.date.from-ordinal).
+
+<a id="Date.weekday"></a>
+### `Date.weekday`
+
+```hd
+pub fn weekday(self) -> Weekday
+```
+
+The weekday of this date, with Monday first; panics when the date does not exist.
+
+Example `doc std.time.Date.weekday[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{Date, Weekday}
+
+assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
+```
+See [std-time.date.weekday](spec/std/time.md#r-std-time.date.weekday).
+
+<a id="Date.iso_week"></a>
+### `Date.iso_week`
+
+```hd
+pub fn iso_week(self) -> (i64, u8)
+```
+
+The ISO 8601 week-numbering year and week, from 1 to 53; panics when the date does not exist.
+
+Example `doc std.time.Date.iso_week[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.Date
+
+assert_equal(Date { year: 2021, month: 1, day: 3 }.iso_week(), (2020, 53))
+assert_equal(Date { year: 2019, month: 12, day: 30 }.iso_week(), (2020, 1))
+```
+See [std-time.date.iso-week](spec/std/time.md#r-std-time.date.iso-week).
+
 <a id="UtcOffset"></a>
 ## `UtcOffset`
 
@@ -517,6 +583,106 @@ pub fn day_of_year(self) -> u16
 
 The ordinal day of the year, starting at one.
 See [std-time.datetime.day-of-year](spec/std/time.md#r-std-time.datetime.day-of-year).
+
+<a id="DateTime.to_offset"></a>
+### `DateTime.to_offset`
+
+```hd
+pub fn to_offset(self, offset: UtcOffset) -> Result[DateTime, TimeError]
+```
+
+The same instant at another fixed offset, with the nanosecond kept and no zone name.
+
+Example `doc std.time.DateTime.to_offset[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.{DateTime, UtcOffset}
+
+start := DateTime::parse("2026-12-31T23:30:00-0500", "%FT%T%z").unwrap()
+moved := start.to_offset(UtcOffset::from_seconds(3600).unwrap()).unwrap()
+assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
+```
+See [std-time.datetime.to-offset](spec/std/time.md#r-std-time.datetime.to-offset).
+
+<a id="DateTime.to_utc"></a>
+### `DateTime.to_utc`
+
+```hd
+pub fn to_utc(self) -> Result[DateTime, TimeError]
+```
+
+The same instant in UTC, with the nanosecond kept and no zone name.
+
+Example `doc std.time.DateTime.to_utc[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2026-01-01T00:30:00+0100", "%FT%T%z").unwrap()
+assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+0000")
+```
+See [std-time.datetime.to-utc](spec/std/time.md#r-std-time.datetime.to-utc).
+
+<a id="DateTime.add_days"></a>
+### `DateTime.add_days`
+
+```hd
+pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]
+```
+
+Moves the local calendar date by `days`, keeping the clock, offset and zone name.
+
+Example `doc std.time.DateTime.add_days[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2024-02-28 09:00", "%F %R").unwrap()
+assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
+assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
+```
+See [std-time.datetime.add-days](spec/std/time.md#r-std-time.datetime.add-days).
+
+<a id="DateTime.add_months"></a>
+### `DateTime.add_months`
+
+```hd
+pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]
+```
+
+Moves the local calendar month by `months`, using the month's last day when the day does not exist.
+
+Example `doc std.time.DateTime.add_months[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2024-01-31 09:00", "%F %R").unwrap()
+assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
+assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
+```
+See [std-time.datetime.add-months](spec/std/time.md#r-std-time.datetime.add-months).
+
+<a id="DateTime.days_until"></a>
+### `DateTime.days_until`
+
+```hd
+pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]
+```
+
+The calendar days from this local date to `other`'s, ignoring clocks and offsets.
+It counts calendar days, not elapsed time: 23:59 to the next day's 00:00 is one day.
+
+Example `doc std.time.DateTime.days_until[0]`:
+```hd
+use std.testing.assert_equal
+use std.time.DateTime
+
+start := DateTime::parse("2026-12-31 23:59", "%F %R").unwrap()
+assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwrap()), .Ok(1))
+assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
+```
+See [std-time.datetime.days-until](spec/std/time.md#r-std-time.datetime.days-until).
 
 <a id="DateTime.format"></a>
 ### `DateTime.format`

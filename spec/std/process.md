@@ -370,3 +370,18 @@ tests:
 7. r[std-process.command.stdin-last-setter] `stdin(text)` clears `stdin_bytes`; the last text or byte setter supplies input to text and byte capture.
 8. r[std-process.command.stdin-bytes-field] A command with `stdin_bytes = .Some(bytes)` supplies those bytes; otherwise it supplies the UTF-8 bytes of `stdin`.
 9. r[std-process.command.stdin-stream-operations] `status!` and `spawn!` ignore both stored input forms and keep their existing inherited or configured input stream behavior.
+
+## Requested Termination
+
+1. r[std-process.child.terminate] `Child.terminate(&mut self) -> void` requests termination of the child's process group and returns without waiting.
+2. r[std-process.child.terminate-unix] On Unix, termination sends `SIGTERM`, which the child may handle; `kill` continues to send uncatchable `SIGKILL`.
+3. r[std-process.child.terminate-windows] On Windows, termination forcibly ends the owned process tree, as `kill` does, because Windows has no catchable `SIGTERM`.
+4. r[std-process.child.terminate-live] Requesting termination does not consume the child or its pipes, and later `try_wait!` and `wait!` report its actual completion.
+5. r[std-process.child.terminate-completed] Requesting termination after completion has been observed does nothing and never targets a reused process identifier.
+6. r[std-process.child.terminate-provider] `ChildProcess` includes `terminate(&mut self) -> void`; `Child.terminate` delegates to that provider method.
+7. r[std-process.child.terminate-scripted] `ScriptedProcess` models an unhandled termination as `ChildEnd.Killed`, with signal 15 on Unix and signal 9 on Windows.
+8. r[std-process.child.terminate-isolated] A named test child owns its signal waits independently of its parent and siblings, including when the host embeds its execution.
+
+> **Why.** A termination request permits orderly shutdown on Unix without
+> weakening the existing kill and drop guarantees. Embedded test children
+> use the same signal broker with separate ownership, matching separate processes.

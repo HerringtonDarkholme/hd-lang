@@ -52,6 +52,9 @@ pub struct Entry:
     pub name: string
     pub changed: Timestamp? = .None
     pub file_id: FileId? = .None
+    pub accessed: Timestamp? = .None
+    pub created: Timestamp? = .None
+    pub readonly: bool = false
 ```
 
 1. r[std-fs.types.classified-entry-metadata] `std.fs` declares `FsError`, `EntryKind`, and `Entry` as above. `Entry` is a struct value: a copy is independent of the entry it was copied from. Code imports them, as in `use std.fs.{Entry, FsError}`.
@@ -88,6 +91,16 @@ pub struct Entry:
 31. r[std-fs.entry.special-kinds] FIFO pipes, sockets, block devices, and character devices have kinds `Fifo`, `Socket`, `BlockDevice`, and `CharDevice`, respectively.
 32. r[std-fs.entry.other-kind] `EntryKind.Other` denotes a kind this platform reports that none of the other variants name.
 33. r[std-fs.entry.kind-hash] `EntryKind` implements `Hash`, consistent with its `Eq`.
+34. r[std-fs.entry.accessed] `Entry.accessed` is the last access time as a `Timestamp?`, defaulting to `.None`.
+35. r[std-fs.entry.accessed-host] Host providers report the access time from the same metadata query, or `.None` when unavailable or unrepresentable.
+36. r[std-fs.entry.readonly] `Entry.readonly` reports the metadata's read-only flag, defaulting to `false` for manually constructed entries.
+37. r[std-fs.entry.readonly-mode] On Unix and MemoryFs, read-only means no write permission bit is set; Windows uses the read-only attribute.
+38. r[std-fs.entry.readonly-access] Read-only metadata is not an access check and does not guarantee that an attempted write will fail.
+39. r[std-fs.memory.accessed-default] MemoryFs defaults access time to `.None` and records explicitly supplied file times without a host clock.
+40. r[std-fs.entry.created] `Entry.created` is the creation time as a `Timestamp?`, defaulting to `.None`.
+41. r[std-fs.entry.created-source] Providers report creation time only when it is identifiable as a birth time and representable as a `Timestamp`.
+42. r[std-fs.entry.created-unknown] An unavailable or ambiguous birth time is `.None`; modification and metadata-change times never substitute for it.
+43. r[std-fs.memory.created-none] MemoryFs reports `.None` for creation time without inventing a clock value.
 
 > **Why.** `NotGranted` and `PermissionDenied` have different fixes: a
 > flag or an `hd.toml` entry for the first, file modes for the second.
@@ -138,6 +151,7 @@ pub trait FsWrite:
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
@@ -376,16 +390,25 @@ fn first_bytes!(path: Path) -> Result[List[u8], FsError] $ FsRead:
 ```
 
 ```text
-use std.io.{Read, ReadAt, Write}
+use std.fs.{Entry, FileTimes, FsError, FsRead}
+use std.io.{IoError, Read, ReadAt, Seek, Write}
 use std.ops.AsyncDisposable
+use std.path.Path
+use std.time.Timestamp
 
-pub trait File < Read & ReadAt & Write & AsyncDisposable
+pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]
+    fn sync_all!(&mut self) -> Result[void, IoError]
+    fn sync_data!(&mut self) -> Result[void, IoError]
+    fn metadata!(&self) -> Result[Entry, IoError]
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
+    fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]
 
 pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead
 ```
 
 1. r[std-fs.open.decl] `std.fs` declares `pub fn open!(path: Path) -> Result[*mut dyn File, FsError] $ FsRead`, which returns `open!(path)` of the covering `FsRead` provider without changing it. Code imports it, as in `use std.fs.open`.
-2. r[std-fs.open.access-handle] `std.fs` declares `File < Read & ReadAt & Write & AsyncDisposable`, whose counted references share one open file.
+2. r[std-fs.open.seek-access-handle] `std.fs` declares `File < Read & ReadAt & Write & Seek & AsyncDisposable`, whose counted references share one open file.
 3. r[std-fs.open.errors] `open!` reports what `read_bytes!` of the same path reports: `NotGranted` outside the grant, `NotFound`, `PermissionDenied`, and `IsADirectory` for a directory.
 4. r[std-fs.open.chunks] Each `read!(max)` of a host `File` returns the file's next bytes, at most `max`, with one host call. A regular file's chunk is `max` bytes, or all that are left when fewer.
 5. r[std-fs.open.read-at] Each `read_at!(offset, max)` of a host `File` returns the file's bytes from `offset`, at most `max`, fewer only at the end, with one host call. The host uses positioned reads, `pread` on POSIX, which leave the position of `read!` where it was. `size!` returns the file's length with one host call. On a special file both return `.Err(IoError.Other(message))`.
@@ -736,3 +759,83 @@ fn save!() -> Result[Path, FsError] $ FsWrite:
     write_text!(dir.path.join("output"), "complete")?
     .Ok(dir.keep())
 ```
+
+
+## File Length And Storage Synchronization
+
+An open writable file can change length and synchronize its storage.
+These operations act on the handle, including after its path is renamed.
+
+1. r[std-fs.file.set-len] `File.set_len!(length: u64) -> Result[void, IoError]` changes the file length without moving its cursor.
+2. r[std-fs.file.set-len-content] Shrinking discards trailing bytes; extending supplies zero bytes in the new range.
+3. r[std-fs.file.set-len-range] A length the provider cannot represent returns an error without changing the file.
+4. r[std-fs.file.sync-all] `File.sync_all!() -> Result[void, IoError]` synchronizes file data and metadata with its storage device.
+5. r[std-fs.file.sync-data] `File.sync_data!() -> Result[void, IoError]` synchronizes file data and metadata needed to read it, permitting other metadata to remain buffered.
+6. r[std-fs.file.control-access] Length and synchronization methods return an error on a handle not opened for writing, and `Closed` after disposal.
+7. r[std-fs.memory.file-control] MemoryFs synchronizes without host I/O and changes length on the open inode, preserving independent value snapshots.
+8. r[std-fs.memory.file-control-time] A MemoryFs length change clears its scripted modification time, as a write does.
+
+> **Why.** These are Rust's `File` length and synchronization methods;
+> `flush!` alone does not request durable storage.
+
+
+## Seeking And Handle Metadata
+
+`File` implements `Seek`; aliases share one logical byte position.
+Metadata describes the opened file even when its original path changes.
+
+1. r[std-fs.file.seek] `File` implements `std.io.Seek`, including `seek!`, `rewind!`, and `stream_position!`.
+2. r[std-fs.file.seek-position] Successful seeks can position past the end without changing length; a later read at or past the end returns no bytes.
+3. r[std-fs.file.seek-errors] An invalid negative or unrepresentable position returns an error; a closed handle returns `Closed`.
+4. r[std-fs.file.metadata] `File.metadata!(&self) -> Result[Entry, IoError]` reads the open handle's metadata without changing its position.
+5. r[std-fs.file.metadata-name] Handle metadata retains the original open path and name, even after rename or unlink.
+6. r[std-fs.file.metadata-handle] Size, times, kind, permissions, and identity describe the opened file, rather than a replacement at the original path.
+7. r[std-fs.file.metadata-closed] Metadata on a disposed handle returns `Closed`, including through another alias.
+8. r[std-fs.file.seek-regular] Seeking succeeds only on `EntryKind.File`; other entry kinds return an `IoError` naming their kind when a seek is called.
+
+> **Why.** This is Rust's handle metadata and seeking, with one `Entry`
+> type shared by path and handle queries. Node uses positioned I/O for
+> its logical cursor because its filesystem API does not expose `lseek`.
+
+
+## Selecting File Times
+
+`FileTimes` changes selected timestamps and preserves every unset field.
+
+```text
+pub struct FileTimes:
+    pass
+
+impl FileTimes:
+    pub fn new() -> FileTimes
+    pub fn set_accessed(self, time: Timestamp) -> FileTimes
+    pub fn set_modified(self, time: Timestamp) -> FileTimes
+```
+
+1. r[std-fs.file-times.decl] `FileTimes::new()` returns a value with no timestamp selected; its setters return values selecting the supplied `Timestamp`.
+2. r[std-fs.file-times.set] `File.set_times!(times: FileTimes) -> Result[void, IoError]` changes each selected file time without moving its position.
+3. r[std-fs.file-times.unset] Each unset field preserves its observable timestamp; an empty `FileTimes` changes nothing.
+4. r[std-fs.file-times.modified] `File.set_modified!(time: Timestamp)` delegates to `set_times!` with only modification time selected.
+5. r[std-fs.file-times.access] Setting file times requires a writable handle; a disposed handle returns `Closed`.
+6. r[std-fs.file-times.precision] Timestamp conversion preserves signed whole milliseconds when the host and filesystem can represent them.
+7. r[std-fs.file-times.range] A timestamp the host cannot represent returns an `IoError` before the adapter changes any selected field.
+8. r[std-fs.memory.file-times] MemoryFs applies supplied timestamps to the open inode without a `Clock`, preserving independent snapshots.
+
+
+## Read-Only Metadata Mutation
+
+1. r[std-fs.write.set-readonly] `set_readonly!(path: Path, readonly: bool) -> Result[void, FsError]` delegates to the covering `FsWrite`, requiring no `FsRead` provider.
+2. r[std-fs.write.set-readonly-mode] Setting read-only clears every Unix write bit; clearing it sets every write bit, preserving other permission bits and using Windows' read-only attribute.
+3. r[std-fs.write.set-readonly-provider] Hosts read and change permission metadata in one host call; MemoryFs records the resulting permission bits.
+
+## Temporary Files
+
+1. r[std-fs.temp-file.decl] `temp_file!(prefix: string) -> Result[TempFile, FsError]` creates a fresh named read/write file using the covering `FsWrite` provider's temporary storage.
+2. r[std-fs.temp-file.cleanup] `TempFile` exposes `path: Path` and `file: *mut dyn File`, implementing `AsyncDisposable` to close the file before removing its temporary storage.
+3. r[std-fs.temp-file.aliases] Copies share cleanup state; disposal closes aliases of the original file and repeated disposal does nothing.
+4. r[std-fs.temp-file.provider] Cleanup uses the creating provider even when disposal occurs under a different provider scope.
+5. r[std-fs.temp-file.original] Editing the public path or file fields cannot redirect cleanup away from the original acquired resources.
+6. r[std-fs.temp-file.errors] Constructor failure cleans acquired storage; cleanup also runs when a guarded body exits with an error.
+
+> **Why.** The guard reuses `TempDir` storage and existing open-file
+> ownership. It adds no temporary-file host primitive or persistence API.

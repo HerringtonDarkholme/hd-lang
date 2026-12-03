@@ -7,14 +7,17 @@ Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the 
 - [`FileId`](#FileId): An opaque filesystem identity for equality and hashing, when a provider can report one.
 - [`Entry`](#Entry): The value that describes one file system entry.
 - [`FsRead`](#FsRead): The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
+- [`FileTimes`](#FileTimes): Selects which file timestamps to change; unset fields are preserved.
 - [`File`](#File): A closable file with selected read/write access; aliases share its cursor and close state.
 - [`open`](#open): Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
 - [`OpenOptions`](#OpenOptions): Options for opening one read/write file through `FsWrite`.
-- [`FsWrite`](#FsWrite): The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
+- [`FsWrite`](#FsWrite): The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 - [`FileWriter`](#FileWriter): A file opened for writing: a `Write` sink and a closable handle that a `using!` binding disposes.
 - [`create`](#create): Creates the file at `path`, or empties it, and opens it for writing in chunks, through the covering `FsWrite` provider.
 - [`TempDir`](#TempDir): A fresh temporary directory whose original tree is removed by `using!`.
 - [`temp_dir`](#temp_dir): Atomically creates a fresh directory under the provider's temporary root.
+- [`TempFile`](#TempFile): A named temporary file; disposal closes its original handle and removes its temporary storage.
+- [`temp_file`](#temp_file): Creates a fresh named read/write temporary file through the current provider.
 - [`remove_dir_all`](#remove_dir_all): Removes a tree through the covering filesystem provider without following links.
 - [`read_text`](#read_text): Returns the whole content of the file at `path` as a string.
 - [`write_text`](#write_text): Creates the file at `path`, or replaces its whole content.
@@ -37,6 +40,7 @@ Files: the host capabilities `FsRead` and `FsWrite`, `FsError`, `File`, and the 
 - [`write_atomic`](#write_atomic): Writes `bytes` to a sibling staging file, then renames it over `path`, so a reader sees the whole old file or the whole new one.
 - [`symlink`](#symlink): Creates the symlink `link`, which names `target`, as Rust's `unix::fs::symlink(target, link)`.
 - [`hard_link`](#hard_link): Creates another filesystem name for `original`, sharing its identity and stored content.
+- [`set_readonly`](#set_readonly): Changes read-only metadata through FsWrite alone, preserving other permission bits.
 - [`set_permissions`](#set_permissions): Sets the permission bits of the entry at `path`, following symlinks, as `chmod` does; `mode` holds permission bits only.
 - [`canonicalize`](#canonicalize): Returns the absolute path of `path` with every symlink, `.` and `..` resolved, as `realpath` does.
 - [`walk`](#walk): Returns every entry below `root`, depth first, each directory's entries ordered by path text and a directory before its contents.
@@ -103,6 +107,9 @@ pub struct Entry:
     pub name: string
     pub changed: Timestamp? = .None
     pub file_id: FileId? = .None
+    pub accessed: Timestamp? = .None
+    pub created: Timestamp? = .None
+    pub readonly: bool = false
 ```
 
 The value that describes one file system entry.
@@ -188,6 +195,36 @@ pub file_id: FileId? = .None
 The identity of this entry, absent when its provider cannot report one.
 See [std-fs.entry.file-id](spec/std/fs.md#r-std-fs.entry.file-id).
 
+<a id="Entry.accessed"></a>
+### `Entry.accessed`
+
+```hd
+pub accessed: Timestamp? = .None
+```
+
+The last access time, when the provider can report it.
+See [std-fs.entry.accessed](spec/std/fs.md#r-std-fs.entry.accessed).
+
+<a id="Entry.created"></a>
+### `Entry.created`
+
+```hd
+pub created: Timestamp? = .None
+```
+
+The creation time, absent when the provider cannot identify a true birth time.
+See [std-fs.entry.created](spec/std/fs.md#r-std-fs.entry.created).
+
+<a id="Entry.readonly"></a>
+### `Entry.readonly`
+
+```hd
+pub readonly: bool = false
+```
+
+Whether metadata marks the entry read-only; this is not an access preflight.
+See [std-fs.entry.readonly](spec/std/fs.md#r-std-fs.entry.readonly).
+
 <a id="FsRead"></a>
 ## `FsRead`
 
@@ -206,15 +243,113 @@ pub trait FsRead:
 The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 See [std-fs.read.decl](spec/std/fs.md#r-std-fs.read.decl).
 
+<a id="FileTimes"></a>
+## `FileTimes`
+
+```hd
+pub struct FileTimes:
+    # private fields omitted
+```
+
+Selects which file timestamps to change; unset fields are preserved.
+See [std-fs.file-times.decl](spec/std/fs.md#r-std-fs.file-times.decl).
+
+<a id="FileTimes.new"></a>
+### `FileTimes.new`
+
+```hd
+pub fn new() -> FileTimes
+```
+
+<a id="FileTimes.set_accessed"></a>
+### `FileTimes.set_accessed`
+
+```hd
+pub fn set_accessed(self, time: Timestamp) -> FileTimes
+```
+
+<a id="FileTimes.set_modified"></a>
+### `FileTimes.set_modified`
+
+```hd
+pub fn set_modified(self, time: Timestamp) -> FileTimes
+```
+
 <a id="File"></a>
 ## `File`
 
 ```hd
-pub trait File < Read & ReadAt & Write & AsyncDisposable
+pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]
+    fn sync_all!(&mut self) -> Result[void, IoError]
+    fn sync_data!(&mut self) -> Result[void, IoError]
+    fn metadata!(&self) -> Result[Entry, IoError]
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
+    fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]
 ```
 
 A closable file with selected read/write access; aliases share its cursor and close state.
-See [std-fs.open.access-handle](spec/std/fs.md#r-std-fs.open.access-handle).
+See [std-fs.open.seek-access-handle](spec/std/fs.md#r-std-fs.open.seek-access-handle).
+
+<a id="File.set_len"></a>
+### `File.set_len`
+
+```hd
+fn set_len!(&mut self, length: u64) -> Result[void, IoError]
+```
+
+Changes the byte length without moving the file's cursor.
+See [std-fs.file.set-len](spec/std/fs.md#r-std-fs.file.set-len).
+
+<a id="File.sync_all"></a>
+### `File.sync_all`
+
+```hd
+fn sync_all!(&mut self) -> Result[void, IoError]
+```
+
+Synchronizes file data and metadata with its storage device.
+See [std-fs.file.sync-all](spec/std/fs.md#r-std-fs.file.sync-all).
+
+<a id="File.sync_data"></a>
+### `File.sync_data`
+
+```hd
+fn sync_data!(&mut self) -> Result[void, IoError]
+```
+
+Synchronizes file data, permitting metadata that is not needed for reading to remain buffered.
+See [std-fs.file.sync-data](spec/std/fs.md#r-std-fs.file.sync-data).
+
+<a id="File.metadata"></a>
+### `File.metadata`
+
+```hd
+fn metadata!(&self) -> Result[Entry, IoError]
+```
+
+Reads handle metadata; path and name retain the original open spelling.
+See [std-fs.file.metadata](spec/std/fs.md#r-std-fs.file.metadata).
+
+<a id="File.set_times"></a>
+### `File.set_times`
+
+```hd
+fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
+```
+
+Changes selected timestamps on a writable handle.
+See [std-fs.file-times.set](spec/std/fs.md#r-std-fs.file-times.set).
+
+<a id="File.set_modified"></a>
+### `File.set_modified`
+
+```hd
+fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]
+```
+
+Changes only modification time, preserving access time.
+See [std-fs.file-times.modified](spec/std/fs.md#r-std-fs.file-times.modified).
 
 <a id="open"></a>
 ## `open`
@@ -340,10 +475,11 @@ pub trait FsWrite:
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]
     fn create!(&mut self, path: Path) -> Result[(*mut dyn FileWriter)?, FsError]
 ```
 
-The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
+The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 See [std-fs.write.open-options-methods](spec/std/fs.md#r-std-fs.write.open-options-methods).
 
 <a id="FsWrite.open_options"></a>
@@ -355,6 +491,16 @@ fn open_options!(*mut self, path: Path, options: OpenOptions) -> Result[*mut dyn
 
 Opens with selected flags, retaining this provider as the handle owner.
 See [std-fs.options.provider](spec/std/fs.md#r-std-fs.options.provider).
+
+<a id="FsWrite.set_readonly"></a>
+### `FsWrite.set_readonly`
+
+```hd
+fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]
+```
+
+Changes read-only state while preserving every other permission bit.
+See [std-fs.write.set-readonly](spec/std/fs.md#r-std-fs.write.set-readonly).
 
 <a id="FileWriter"></a>
 ## `FileWriter`
@@ -414,6 +560,29 @@ pub fn temp_dir!(prefix: string) -> Result[TempDir, FsError] $ FsWrite
 ```
 
 Atomically creates a fresh directory under the provider's temporary root.
+
+<a id="TempFile"></a>
+## `TempFile`
+
+```hd
+pub struct TempFile:
+    pub path: Path
+    pub file: *mut dyn File
+    # private fields omitted
+```
+
+A named temporary file; disposal closes its original handle and removes its temporary storage.
+See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
+
+<a id="temp_file"></a>
+## `temp_file`
+
+```hd
+pub fn temp_file!(prefix: string) -> Result[TempFile, FsError] $ FsWrite
+```
+
+Creates a fresh named read/write temporary file through the current provider.
+See [std-fs.temp-file.decl](spec/std/fs.md#r-std-fs.temp-file.decl).
 
 <a id="remove_dir_all"></a>
 ## `remove_dir_all`
@@ -639,6 +808,16 @@ pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite
 
 Creates another filesystem name for `original`, sharing its identity and stored content.
 See [std-fs.write.hard-link](spec/std/fs.md#r-std-fs.write.hard-link).
+
+<a id="set_readonly"></a>
+## `set_readonly`
+
+```hd
+pub fn set_readonly!(path: Path, readonly: bool) -> Result[void, FsError] $ FsWrite
+```
+
+Changes read-only metadata through FsWrite alone, preserving other permission bits.
+See [std-fs.write.set-readonly](spec/std/fs.md#r-std-fs.write.set-readonly).
 
 <a id="set_permissions"></a>
 ## `set_permissions`

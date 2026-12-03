@@ -3,6 +3,9 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   existsSync,
+  openSync,
+  closeSync,
+  fstatSync,
   mkdirSync,
   statSync,
   lstatSync,
@@ -15,7 +18,15 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { entry, byteOrder, fileOperations, resolvePath, temporaryRoot } from "./node-files.ts";
+import {
+  entry,
+  byteOrder,
+  controlOpen,
+  fileTimeSeconds,
+  fileOperations,
+  resolvePath,
+  temporaryRoot,
+} from "./node-files.ts";
 import { fixture, netHost, positivePid, signalProcess } from "./node-test-support.ts";
 import { FileId } from "./gen/abi.ts";
 import { Dec, Enc, Err, Ok } from "./wire.ts";
@@ -908,4 +919,57 @@ test("strict filesystem operations check grants before changing namespace", (tes
   assert.equal(existsSync(join(outside, "new")), false);
   assert.equal(existsSync(join(outside, "keep")), true);
   assert.equal(existsSync(empty), true);
+});
+
+test("creation metadata never substitutes ctime or an ambiguous fallback", () => {
+  const metadata = statSync(fileURLToPath(import.meta.url), { bigint: true });
+  const native = ["win32", "darwin", "freebsd", "netbsd"].includes(process.platform);
+  for (const [birth, changed, expected] of [
+    [42_000_000n, 99_000_000n, { millis: 42n }],
+    [42_000_000n, 42_000_000n, native ? { millis: 42n } : null],
+    [0n, 99_000_000n, native ? { millis: 0n } : null],
+    [undefined, 99_000_000n, null],
+    [9_223_372_036_854_775_808_000_000n, 99_000_000n, null],
+  ] as const) {
+    const value = entry("file", {
+      ...metadata,
+      birthtimeNs: birth,
+      ctimeNs: changed,
+      isFile: () => true,
+    } as unknown as typeof metadata);
+    assert.deepEqual(value.created, expected);
+  }
+});
+
+test("file time conversion keeps whole milliseconds and rejects loss before changing either field", (context) => {
+  const root = fixture(context, { file: "seed" });
+  const fd = openSync(join(root, "file"), "r+");
+  context.after(() => closeSync(fd));
+  for (const millis of [0n, 1n, 1230n, -1n, -1230n, 1_700_000_000_123n]) {
+    assert.equal(typeof fileTimeSeconds(millis), "string");
+    assert.deepEqual(
+      controlOpen(fd, "set_times", 0n, {
+        accessed: { millis },
+        modified: { millis },
+      }),
+      Ok(undefined),
+    );
+    const current = fstatSync(fd, { bigint: true });
+    assert.equal(current.atimeNs / 1_000_000n, millis);
+    assert.equal(current.mtimeNs / 1_000_000n, millis);
+  }
+  for (const invalid of [9_223_372_036_854_775_807n, -9_223_372_036_854_775_808n]) {
+    assert.throws(() => fileTimeSeconds(invalid), RangeError);
+    for (const accessedInvalid of [false, true]) {
+      const before = fstatSync(fd, { bigint: true });
+      const result = controlOpen(fd, "set_times", 0n, {
+        accessed: { millis: accessedInvalid ? invalid : 42n },
+        modified: { millis: accessedInvalid ? 42n : invalid },
+      });
+      assert.equal(result.ok, false);
+      const after = fstatSync(fd, { bigint: true });
+      assert.equal(after.atimeNs, before.atimeNs);
+      assert.equal(after.mtimeNs, before.mtimeNs);
+    }
+  }
 });

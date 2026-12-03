@@ -157,7 +157,7 @@ fn a_fifo_create_waits_for_a_reader_and_opens_it_for_writing() {
             .unwrap();
         text
     });
-    let Done::Opened(Ok(mut file), _) = runtime.block_on(creating.run()) else {
+    let Done::Opened(Ok(mut file), ..) = runtime.block_on(creating.run()) else {
         panic!("create of a FIFO did not open it");
     };
     file.write_all(b"into the pipe").unwrap();

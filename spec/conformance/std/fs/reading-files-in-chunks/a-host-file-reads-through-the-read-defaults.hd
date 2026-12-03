@@ -1,6 +1,6 @@
 # fixture-test-layout: integration
 # test: a host File and a host File erased to dyn Read run Read's default read_exact!, read_to_end! and read_to_string! over the host's read!, while File's own flush! stays the host's
-# Spec std/fs Reading Files In Chunks: std-fs.open.access-handle, std-fs.open.dispose-access, std-io.exact.decl, std-io.exact.short, std-io.read.text, std-io.read.adapters.erased.
+# Spec std/fs Reading Files In Chunks: std-fs.open.seek-access-handle, std-fs.open.dispose-access, std-io.exact.decl, std-io.exact.short, std-io.read.text, std-io.read.adapters.erased.
 use std.fs.{OpenOptions, open, write_bytes}
 use std.io.{IoError, Read, Write}
 use std.testing.{assert_equal, temp_dir}

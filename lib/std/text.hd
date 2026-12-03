@@ -586,6 +586,63 @@ impl string:
     pub fn split(self, separator: string) -> Split:
         Split { text: self, finder: split_searcher(separator), at: 0, finished: false }
 
+    ## Splits from the end, preserving the same empty-separator scalar convention as split.
+    ## See [std-text.rsplit.decl](../../spec/std/text.md#r-std-text.rsplit.decl).
+    pub fn rsplit(self, separator: string) -> RSplit:
+        RSplit {
+            text: self,
+            finder: reverse_split_searcher(separator),
+            end: bytes_len(self),
+            finished: false,
+        }
+
+    ## Returns at most n pieces from the end; the final piece holds the remaining prefix.
+    ## See [std-text.rsplitn.decl](../../spec/std/text.md#r-std-text.rsplitn.decl).
+    pub fn rsplitn(self, separator: string, n: usize) -> List[string]:
+        let mut pieces: List[string] = []
+        if n == 0:
+            return pieces
+        let mut source = self.rsplit(separator)
+        while pieces.len() + 1 < n:
+            match source.next():
+                .Some(piece) =>
+                    pieces.push(piece)
+                    if source.finished:
+                        return pieces
+                .None => return pieces
+        if separator.is_empty() && source.end == 0:
+            return pieces
+        pieces.push(bytes_slice(self, 0, source.end))
+        pieces
+
+    ## Splits around the last occurrence of a literal separator.
+    ## See [std-text.rsplit-once.decl](../../spec/std/text.md#r-std-text.rsplit-once.decl).
+    pub fn rsplit_once(self, separator: string) -> (string, string)?:
+        match byte_rfind(self, separator):
+            .Some(found) =>
+                .Some(
+                    (
+                        bytes_slice(self, 0, found),
+                        bytes_slice(self, found + bytes_len(separator), bytes_len(self)),
+                    ),
+                )
+            .None => .None
+
+    ## Splits in source order, omitting the final empty piece.
+    ## See [std-text.split-terminator.decl](../../spec/std/text.md#r-std-text.split-terminator.decl).
+    pub fn split_terminator(self, separator: string) -> SplitTerminator:
+        SplitTerminator { pieces: self.split(separator) }
+
+    ## Returns non-overlapping literal matches in source order.
+    ## See [std-text.matches.decl](../../spec/std/text.md#r-std-text.matches.decl).
+    pub fn matches(self, needle: string) -> Matches:
+        Matches { indices: self.match_indices(needle) }
+
+    ## Returns byte offsets and views of non-overlapping literal matches.
+    ## See [std-text.match-indices.decl](../../spec/std/text.md#r-std-text.match-indices.decl).
+    pub fn match_indices(self, needle: string) -> MatchIndices:
+        MatchIndices { text: self, finder: searcher(needle), at: 0, finished: false }
+
     # Replaces non-overlapping matches from left to right. An empty `old`
     # inserts `replacement` at every scalar boundary.
     ## Returns the string with each occurrence of `old` replaced by `replacement`.
@@ -626,6 +683,21 @@ impl string:
             else:
                 trimming = false
         bytes_slice(self, 0, end)
+
+    ## Removes any scalar in chars from both ends, returning a shared view.
+    ## See [std-text.trim-matches.decl](../../spec/std/text.md#r-std-text.trim-matches.decl).
+    pub fn trim_matches(self, chars: string) -> string:
+        trim_charset(self, chars, true, true)
+
+    ## Removes any scalar in chars from the start.
+    ## See [std-text.trim-matches.start](../../spec/std/text.md#r-std-text.trim-matches.start).
+    pub fn trim_start_matches(self, chars: string) -> string:
+        trim_charset(self, chars, true, false)
+
+    ## Removes any scalar in chars from the end.
+    ## See [std-text.trim-matches.end](../../spec/std/text.md#r-std-text.trim-matches.end).
+    pub fn trim_end_matches(self, chars: string) -> string:
+        trim_charset(self, chars, false, true)
 
     ## Returns the string in lowercase.
     ## See [std-text.string.lower](../../spec/std/text.md#r-std-text.string.lower).
@@ -713,6 +785,17 @@ impl string:
     pub fn pad_end(self, width: usize, fill: char = ' ') -> string:
         size := scalar_count(self)
         if width <= size: self else: self + "$fill".repeat(width - size)
+
+    ## Centers the string to width scalars; an odd extra fill goes on the right.
+    ## See [std-text.pad.center](../../spec/std/text.md#r-std-text.pad.center).
+    pub fn pad_center(self, width: usize, fill: char = ' ') -> string:
+        size := scalar_count(self)
+        if width <= size:
+            return self
+        padding := width - size
+        before := padding / 2
+        unit := "$fill"
+        concat_all([unit.repeat(before), self, unit.repeat(padding - before)])
 
     # Non-overlapping matches from left to right. An empty needle matches
     # at every scalar boundary, so it counts the scalars plus one.
@@ -876,6 +959,26 @@ impl StringBuilder:
     pub fn reserve(&mut self, count: usize) -> void:
         _ := self.bytes.spare(count)
 
+    ## Removes bytes after a scalar boundary, retaining capacity; a larger length changes nothing.
+    ## See [std-text.builder.truncate](../../spec/std/text.md#r-std-text.builder.truncate).
+    pub fn truncate(&mut self, length: usize) -> void:
+        self.bytes.truncate(length)
+
+    ## Removes and returns the last scalar, or none when empty, retaining capacity.
+    ## See [std-text.builder.pop](../../spec/std/text.md#r-std-text.builder.pop).
+    pub fn pop(&mut self) -> char?:
+        self.bytes.pop()
+
+    ## Inserts a scalar at a byte boundary, shifting the suffix once.
+    ## See [std-text.builder.insert](../../spec/std/text.md#r-std-text.builder.insert).
+    pub fn insert(&mut self, index: usize, value: char) -> void:
+        self.bytes.insert(index, value)
+
+    ## Empties the builder while retaining its allocated capacity.
+    ## See [std-text.builder.clear](../../spec/std/text.md#r-std-text.builder.clear).
+    pub fn clear(&mut self) -> void:
+        self.bytes.clear()
+
     ## Returns every text pushed since the builder was made or last built, in push order, joined with nothing between, and empties the builder.
     ## See [std-text.builder.build-local](../../spec/std/text.md#r-std-text.builder.build-local).
     pub fn build(&mut self) -> string:
@@ -902,18 +1005,19 @@ fn bytes_match(text: string, needle: string, start: usize) -> bool:
 fn byte_find(text: string, needle: string, from: usize) -> usize?:
     search_from(searcher(needle), text, from)
 
-# The byte position of the last `needle`, by Knuth-Morris-Pratt over both
-# strings read backwards: O(n + m) time, O(m) space. `fail[i]` is the
-# length of the longest proper border of the reversed needle's first
-# `i + 1` bytes.
-fn byte_rfind(text: string, needle: string) -> usize?:
+# Reverse KMP stores one failure table per separator, shared by rfind and
+# reverse split cursors. Across a traversal each text byte is scanned once
+# amortized: O(text bytes + separator bytes) time, O(separator bytes) space.
+struct ReverseSearcher:
+    needle: string
+    fail: List[usize]
+
+fn reverse_searcher(needle: string) -> ReverseSearcher:
     size := bytes_len(needle)
-    end := bytes_len(text)
-    if size > end:
-        return .None
+    let mut fail: List[usize] = []
     if size == 0:
-        return .Some(end)
-    let mut fail: List[usize] = [0]
+        return ReverseSearcher { needle, fail }
+    fail.push(0)
     let matched: usize = 0
     let index: usize = 1
     while index < size:
@@ -923,21 +1027,39 @@ fn byte_rfind(text: string, needle: string) -> usize?:
         ):
             matched = fail[matched - 1]
         if bytes_at(needle, size - 1 - index) == bytes_at(needle, size - 1 - matched):
-            matched = matched + 1
+            matched += 1
         fail.push(matched)
-        index = index + 1
-    matched = 0
+        index += 1
+    ReverseSearcher { needle, fail }
+
+fn search_before(finder: &ReverseSearcher, text: string, end: usize) -> usize?:
+    size := bytes_len(finder.needle)
+    if size > end:
+        return .None
+    if size == 0:
+        return .Some(end)
+    let matched: usize = 0
     let at: usize = 0
     while at < end:
         byte := bytes_at(text, end - 1 - at)
-        while matched > 0 && byte != bytes_at(needle, size - 1 - matched):
-            matched = fail[matched - 1]
-        if byte == bytes_at(needle, size - 1 - matched):
-            matched = matched + 1
-        at = at + 1
+        while matched > 0 && byte != bytes_at(finder.needle, size - 1 - matched):
+            matched = finder.fail[matched - 1]
+        if byte == bytes_at(finder.needle, size - 1 - matched):
+            matched += 1
+        at += 1
         if matched == size:
             return .Some(end - at)
     .None
+
+fn byte_rfind(text: string, needle: string) -> usize?:
+    size := bytes_len(needle)
+    end := bytes_len(text)
+    if size > end:
+        return .None
+    if size == 0:
+        return .Some(end)
+    finder := reverse_searcher(needle)
+    search_before(&finder, text, end)
 
 # Every substring search goes through a Searcher: Two-Way (Crochemore and
 # Perrin 1991), as Rust's `str::find` and glibc's `memmem`. The needle is
@@ -1015,6 +1137,113 @@ impl Iterator[string] for Split:
             .None =>
                 self.finished = true
                 .Some(bytes_slice(self.text, self.at, size))
+
+enum ReverseSplitSearcher:
+    Empty
+    Byte(value: u8)
+    Text(finder: ReverseSearcher)
+
+fn reverse_split_searcher(separator: string) -> ReverseSplitSearcher:
+    size := bytes_len(separator)
+    if size == 0:
+        return .Empty
+    if size == 1:
+        return .Byte(bytes_at(separator, 0))
+    .Text(reverse_searcher(separator))
+
+## A lazy cursor over pieces from the end of a string.
+## See [std-text.rsplit.decl](../../spec/std/text.md#r-std-text.rsplit.decl).
+pub struct RSplit:
+    text: string
+    finder: ReverseSplitSearcher
+    end: usize
+    finished: bool
+
+impl Iterator[string] for RSplit:
+    fn next(&mut self) -> string?:
+        if self.finished:
+            return .None
+        width := match self.finder:
+            .Empty => 0
+            .Byte(_) => 1
+            .Text(finder) => bytes_len(finder.needle)
+        if width == 0:
+            if self.end == 0:
+                self.finished = true
+                return .None
+            start := scalar_start(self.text, self.end)
+            piece := bytes_slice(self.text, start, self.end)
+            self.end = start
+            return .Some(piece)
+        let found: usize? = .None
+        match self.finder:
+            .Empty => pass
+            .Byte(value) =>
+                let at = self.end
+                while at > 0:
+                    at -= 1
+                    if bytes_at(self.text, at) == value:
+                        found = .Some(at)
+                        break
+            .Text(finder) => found = search_before(&finder, self.text, self.end)
+        match found:
+            .Some(found) =>
+                piece := bytes_slice(self.text, found + width, self.end)
+                self.end = found
+                .Some(piece)
+            .None =>
+                self.finished = true
+                .Some(bytes_slice(self.text, 0, self.end))
+
+## A split cursor that omits its final empty piece.
+## See [std-text.split-terminator.decl](../../spec/std/text.md#r-std-text.split-terminator.decl).
+pub struct SplitTerminator:
+    pieces: Split
+
+impl Iterator[string] for SplitTerminator:
+    fn next(&mut self) -> string?:
+        piece := self.pieces.next()?
+        if self.pieces.finished && piece.is_empty():
+            return .None
+        .Some(piece)
+
+## A lazy cursor over literal match byte offsets and source views.
+## See [std-text.match-indices.decl](../../spec/std/text.md#r-std-text.match-indices.decl).
+pub struct MatchIndices:
+    text: string
+    finder: Searcher
+    at: usize
+    finished: bool
+
+impl Iterator[(usize, string)] for MatchIndices:
+    fn next(&mut self) -> (usize, string)?:
+        if self.finished:
+            return .None
+        width := bytes_len(self.finder.needle)
+        if width == 0:
+            at := self.at
+            if at == bytes_len(self.text):
+                self.finished = true
+            else:
+                self.at = scalar_end(self.text, at)
+            return .Some((at, bytes_slice(self.text, at, at)))
+        match search_from(self.finder, self.text, self.at):
+            .Some(at) =>
+                self.at = at + width
+                .Some((at, bytes_slice(self.text, at, self.at)))
+            .None =>
+                self.finished = true
+                .None
+
+## A lazy cursor over non-overlapping literal source views.
+## See [std-text.matches.decl](../../spec/std/text.md#r-std-text.matches.decl).
+pub struct Matches:
+    indices: MatchIndices
+
+impl Iterator[string] for Matches:
+    fn next(&mut self) -> string?:
+        found := self.indices.next()?
+        .Some(found._1)
 
 ## A lazy cursor over the lines from `string.lines`.
 ## See [std-text.string.lines.iterator](../../spec/std/text.md#r-std-text.string.lines.iterator).
@@ -1231,6 +1460,30 @@ fn plain_windows(finder: Searcher, text: string, from: usize, stop: usize) -> Wi
                 else:
                     return .Found(position)
     if position + size > end: .Missing else: .Resume(position)
+
+# Rust's character-set pattern semantics, with a hash index rather than
+# scanning the entire supplied set for every scalar. Expected O(set bytes +
+# removed bytes), O(distinct set scalars) space; both ends share the index.
+fn trim_charset(text: string, chars: string, front: bool, back: bool) -> string:
+    if text.is_empty() || chars.is_empty():
+        return text
+    let mut members: Map[i32, bool] = {}
+    let at: usize = 0
+    while at < bytes_len(chars):
+        members[scalar_at(chars, at)] = true
+        at = scalar_end(chars, at)
+    let start: usize = 0
+    let end = bytes_len(text)
+    if front:
+        while start < end && members.contains_key(scalar_at(text, start)):
+            start = scalar_end(text, start)
+    if back:
+        while end > start:
+            previous := scalar_start(text, end)
+            if !members.contains_key(scalar_at(text, previous)):
+                break
+            end = previous
+    bytes_slice(text, start, end)
 
 # The number of scalars in `text`.
 fn scalar_count(text: string) -> usize:

@@ -1,6 +1,6 @@
 # fixture-test-layout: integration
 # test: read_at! of a host File and a MemoryFs File returns the bytes from any offset with one call and leaves read!'s position; size! is the length; both fail once disposed
-# Spec std/fs Reading Files In Chunks: std-fs.open.read-at, std-fs.open.access-handle, std-fs.open.dispose-access,
+# Spec std/fs Reading Files In Chunks: std-fs.open.read-at, std-fs.open.seek-access-handle, std-fs.open.dispose-access,
 # std-fs.open.default; std IO: std-io.read-at.bytes, std-io.read-at.size.
 use std.fs.{FsRead, FsWrite, MemoryFs, open, write_bytes}
 use std.io.{IoError, Read, ReadAt}

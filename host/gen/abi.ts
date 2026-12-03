@@ -180,8 +180,15 @@ export const Entry = data({
   name: str,
   changed: option(Timestamp),
   file_id: option(FileId),
+  accessed: option(Timestamp),
+  created: option(Timestamp),
+  readonly: boolean,
 });
 export const File = handle;
+export const FileTimes = data({
+  accessed: option(Timestamp),
+  modified: option(Timestamp),
+});
 export const FileWriter = handle;
 export const FsError = variants({
   NotFound: { path: Path },
@@ -261,6 +268,11 @@ export const ProcessOutputBytes = data({
   status: signed,
   signal: option(signed),
   program: str,
+});
+export const SeekFrom = variants({
+  Start: { position: unsigned64 },
+  End: { offset: signed64 },
+  Current: { offset: signed64 },
 });
 export const Signal = variants({
   Interrupt: {},
@@ -363,6 +375,12 @@ export const METHODS = {
     "File.size": method("may", null, ["i32"], result(unsigned64, IoError)),
     "File.write": method("may", null, ["i32", bytes], result(unit, IoError)),
     "File.flush": method("may", null, ["i32"], result(unit, IoError)),
+    "File.set_len": method("may", null, ["i32", "i64"], result(unit, IoError)),
+    "File.sync_all": method("may", null, ["i32"], result(unit, IoError)),
+    "File.sync_data": method("may", null, ["i32"], result(unit, IoError)),
+    "File.seek": method("may", null, ["i32", SeekFrom], result(unsigned64, IoError)),
+    "File.metadata": method("may", null, ["i32"], result(Entry, IoError)),
+    "File.set_times": method("may", null, ["i32", FileTimes], result(unit, IoError)),
     "File.dispose": method("may", null, ["i32"], "void"),
   },
   "hd:FsWrite": {
@@ -381,6 +399,7 @@ export const METHODS = {
     copy: method("may", "path", [Path, Path], result(unit, FsError)),
     symlink: method("may", "path", [Path, Path], result(unit, FsError)),
     hard_link: method("may", "path", [Path, Path], result(unit, FsError)),
+    set_readonly: method("may", "path", [Path, boolean], result(unit, FsError)),
     set_permissions: method("may", "path", [Path, unsigned], result(unit, FsError)),
     open_options: method("may", "path", [Path, OpenOptions], result(File, FsError)),
     create: method("may", "path", [Path], result(option(FileWriter), FsError)),
@@ -461,6 +480,7 @@ export const METHODS = {
     id: method("never", null, [], "i32"),
     "ChildProcess.id": method("never", null, ["i32"], "i32"),
     "ChildProcess.kill": method("never", null, ["i32"], "void"),
+    "ChildProcess.terminate": method("never", null, ["i32"], "void"),
     "ChildProcess.wait": method("may", null, ["i32"], result(ProcessOutput, ProcessError)),
     "ChildProcess.try_wait": method("may", null, ["i32"], result(option(signed), ProcessError)),
     "ChildProcess.take_stdin": method("never", null, ["i32"], option(ChildStdin)),

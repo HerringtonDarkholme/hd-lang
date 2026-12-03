@@ -3,7 +3,7 @@
 # Spec std/fs File Opening Options: std-fs.options.decl, std-fs.options.builder, std-fs.options.provider,
 # std-fs.options.exclusive-link, std-fs.options.parent, std-fs.options.position,
 # std-fs.options.overwrite, std-fs.options.append, std-fs.options.empty-write, std-fs.options.read-at,
-# std-fs.options.disabled, std-fs.options.flush, std-fs.options.identity, std-fs.open.access-handle, std-fs.open.dispose-access.
+# std-fs.options.disabled, std-fs.options.flush, std-fs.options.identity, std-fs.open.seek-access-handle, std-fs.open.dispose-access.
 use std.fs
 use std.fs.{FsError, FsRead, FsWrite, MemoryFs, OpenOptions}
 use std.io.{Read, ReadAt, Write}

@@ -1,0 +1,10 @@
+# test: Date.iso_week panics with explicit-panic on a month outside 1 through 12
+# Spec std/time Date Helpers: std-time.date.helpers.invalid.
+use std.time.Date
+
+fn week_of(date: Date) -> (i64, u8):
+    date.iso_week() # panic: explicit-panic
+
+tests:
+    it("panics on month 13"):
+        _ := week_of(Date { year: 2026, month: 13, day: 1 })

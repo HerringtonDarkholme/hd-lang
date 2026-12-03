@@ -1,0 +1,85 @@
+# test: Date.from_ordinal, weekday and iso_week agree with the calendar at leap years, ISO year boundaries and the i32 year ends
+# Spec std/time Date Helpers: std-time.date.from-ordinal, std-time.date.from-ordinal.invalid, std-time.date.weekday, std-time.date.iso-week, std-time.date.iso-week.year.
+use std.testing.assert_equal
+use std.time.{Date, DateTime, TimeError, UtcOffset, Weekday}
+
+fn on(year: i32, month: i32, day: i32) -> Date:
+    Date { year, month, day }
+
+fn at_midnight(date: Date) -> DateTime:
+    DateTime {
+        year: date.year,
+        month: u8(date.month),
+        day: u8(date.day),
+        hour: 0,
+        minute: 0,
+        second: 0,
+        nanosecond: 0,
+        offset: UtcOffset::utc(),
+    }
+
+tests:
+    it("from_ordinal counts from January 1 and knows each year's length"):
+        assert_equal(Date::from_ordinal(2026, 1), .Ok(on(2026, 1, 1)))
+        assert_equal(Date::from_ordinal(2024, 60), .Ok(on(2024, 2, 29)))
+        assert_equal(Date::from_ordinal(2023, 60), .Ok(on(2023, 3, 1)))
+        assert_equal(Date::from_ordinal(2024, 366), .Ok(on(2024, 12, 31)))
+        assert_equal(Date::from_ordinal(2000, 366), .Ok(on(2000, 12, 31)))
+        assert_equal(Date::from_ordinal(1900, 365), .Ok(on(1900, 12, 31)))
+        assert_equal(Date::from_ordinal(0, 366), .Ok(on(0, 12, 31)))
+        assert_equal(Date::from_ordinal(-2147483648, 1), .Ok(on(-2147483648, 1, 1)))
+        assert_equal(Date::from_ordinal(-2147483648, 366), .Ok(on(-2147483648, 12, 31)))
+        assert_equal(Date::from_ordinal(2147483647, 365), .Ok(on(2147483647, 12, 31)))
+
+    it("from_ordinal rejects day 0 and days past the year's end"):
+        for (year, ordinal) in [
+            (2026i32, 0u16),
+            (2023, 366),
+            (1900, 366),
+            (2024, 367),
+            (2147483647, 366),
+            (2026, 65535),
+        ]:
+            assert_equal(Date::from_ordinal(year, ordinal), .Err(TimeError.InvalidField("ordinal")))
+
+    it("from_ordinal inverts day_of_year over a leap year"):
+        for ordinal in 1u16..=366:
+            date := Date::from_ordinal(2024, ordinal).expect("in 2024")
+            assert_equal(at_midnight(date).day_of_year(), ordinal)
+
+    it("weekday and iso_week cross the ISO year boundaries from Dec 29 to Jan 3"):
+        cases := [
+            (on(2019, 12, 29), Weekday.Sunday, (2019i64, 52u8)),
+            (on(2019, 12, 30), Weekday.Monday, (2020, 1)),
+            (on(2020, 1, 3), Weekday.Friday, (2020, 1)),
+            (on(2020, 12, 29), Weekday.Tuesday, (2020, 53)),
+            (on(2021, 1, 1), Weekday.Friday, (2020, 53)),
+            (on(2021, 1, 3), Weekday.Sunday, (2020, 53)),
+            (on(2021, 12, 31), Weekday.Friday, (2021, 52)),
+            (on(2022, 1, 2), Weekday.Sunday, (2021, 52)),
+            (on(2022, 1, 3), Weekday.Monday, (2022, 1)),
+            (on(2026, 12, 31), Weekday.Thursday, (2026, 53)),
+            (on(2027, 1, 3), Weekday.Sunday, (2026, 53)),
+            (on(2027, 12, 29), Weekday.Wednesday, (2027, 52)),
+            (on(2028, 1, 1), Weekday.Saturday, (2027, 52)),
+            (on(2028, 1, 3), Weekday.Monday, (2028, 1)),
+            (on(2004, 12, 31), Weekday.Friday, (2004, 53)),
+            (on(2010, 1, 3), Weekday.Sunday, (2009, 53)),
+        ]
+        for (date, weekday, week) in cases:
+            assert_equal(date.weekday(), weekday)
+            assert_equal(date.iso_week(), week)
+            assert_equal(at_midnight(date).weekday(), weekday, reason="DateTime agrees")
+            padding := if week._1 < 10: "0" else: ""
+            assert_equal(
+                at_midnight(date).format("%G-%V"),
+                "${week._0}-$padding${week._1}",
+                reason="%G-%V agrees",
+            )
+
+    it("iso_week widens the ISO year past the i32 year ends"):
+        assert_equal(on(-2147483648, 1, 1).weekday(), Weekday.Tuesday)
+        assert_equal(on(-2147483648, 1, 1).iso_week(), (-2147483648, 1))
+        assert_equal(on(2147483647, 12, 31).weekday(), Weekday.Tuesday)
+        assert_equal(on(2147483647, 12, 31).iso_week(), (2147483648, 1))
+        assert_equal(on(2147483647, 12, 27).iso_week(), (2147483647, 52))

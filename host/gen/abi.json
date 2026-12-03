@@ -44,6 +44,7 @@
       { "name": "copy", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "symlink", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
       { "name": "hard_link", "wait": "may", "resource": "path", "params": ["Path", "Path"], "result": "Result[void, FsError]" },
+      { "name": "set_readonly", "wait": "may", "resource": "path", "params": ["Path", "bool"], "result": "Result[void, FsError]" },
       { "name": "set_permissions", "wait": "may", "resource": "path", "params": ["Path", "u32"], "result": "Result[void, FsError]" },
       { "name": "open_options", "wait": "may", "resource": "path", "params": ["Path", "OpenOptions"], "result": "Result[File, FsError]" },
       { "name": "create", "wait": "may", "resource": "path", "params": ["Path"], "result": "Result[FileWriter?, FsError]" }
@@ -127,6 +128,12 @@
       { "name": "File.size", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[u64, IoError]" },
       { "name": "File.write", "wait": "may", "resource": null, "params": ["i32", "List[u8]"], "result": "Result[void, IoError]" },
       { "name": "File.flush", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
+      { "name": "File.set_len", "wait": "may", "resource": null, "params": ["i32", "i64"], "result": "Result[void, IoError]" },
+      { "name": "File.sync_all", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
+      { "name": "File.sync_data", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[void, IoError]" },
+      { "name": "File.seek", "wait": "may", "resource": null, "params": ["i32", "SeekFrom"], "result": "Result[u64, IoError]" },
+      { "name": "File.metadata", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[Entry, IoError]" },
+      { "name": "File.set_times", "wait": "may", "resource": null, "params": ["i32", "FileTimes"], "result": "Result[void, IoError]" },
       { "name": "File.dispose", "wait": "may", "resource": null, "params": ["i32"], "result": "void" }
     ]},
     { "key": "FsWrite", "std": "std.fs.FileWriter", "methods": [
@@ -137,6 +144,7 @@
     { "key": "Process", "std": "std.process.ChildProcess", "methods": [
       { "name": "ChildProcess.id", "wait": "never", "resource": null, "params": ["i32"], "result": "i32" },
       { "name": "ChildProcess.kill", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
+      { "name": "ChildProcess.terminate", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
       { "name": "ChildProcess.wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[ProcessOutput, ProcessError]" },
       { "name": "ChildProcess.try_wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[i32?, ProcessError]" },
       { "name": "ChildProcess.take_stdin", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildStdin?" },
@@ -221,7 +229,7 @@
       { "name": "Batch", "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "count", "type": "usize" }] },
       { "name": "Report", "fields": [{ "name": "report", "type": "PropertyReport" }] }
     ] },
-    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }, { "name": "file_id", "type": "FileId?" }] },
+    "Entry": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "path", "type": "Path" }, { "name": "kind", "type": "EntryKind" }, { "name": "size", "type": "u64" }, { "name": "modified", "type": "Timestamp?" }, { "name": "mode", "type": "u32?" }, { "name": "name", "type": "string" }, { "name": "changed", "type": "Timestamp?" }, { "name": "file_id", "type": "FileId?" }, { "name": "accessed", "type": "Timestamp?" }, { "name": "created", "type": "Timestamp?" }, { "name": "readonly", "type": "bool" }] },
     "EntryKind": { "kind": "enum", "module": "lib/std/fs.hd", "generics": [], "variants": [
       { "name": "File", "fields": [] },
       { "name": "Directory", "fields": [] },
@@ -234,6 +242,7 @@
     ] },
     "File": { "kind": "handle" },
     "FileId": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "volume", "type": "u64" }, { "name": "index", "type": "u64" }] },
+    "FileTimes": { "kind": "data", "module": "lib/std/fs.hd", "generics": [], "fields": [{ "name": "accessed", "type": "Timestamp?" }, { "name": "modified", "type": "Timestamp?" }] },
     "FileWriter": { "kind": "handle" },
     "FormError": { "kind": "enum", "module": "lib/std/url_internal.hd", "generics": [], "variants": [
       { "name": "Unsupported", "fields": [{ "name": "field", "type": "string" }] },
@@ -317,6 +326,11 @@
     "PropertyReport": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "keep", "type": "bool" }, { "name": "failed", "type": "bool" }, { "name": "run", "type": "usize?" }, { "name": "panicked", "type": "bool" }, { "name": "stderr", "type": "string" }, { "name": "input", "type": "string?" }, { "name": "skipped", "type": "string?" }, { "name": "failure", "type": "string?" }, { "name": "notice", "type": "string?" }, { "name": "regression", "type": "string?" }, { "name": "shrink", "type": "string?" }] },
     "PropertySpec": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "cases", "type": "usize" }, { "name": "shrink", "type": "usize" }, { "name": "examples", "type": "usize" }, { "name": "seed", "type": "i64" }, { "name": "saved", "type": "string?" }, { "name": "expect_panic", "type": "string?" }, { "name": "classes", "type": "string" }, { "name": "strict", "type": "bool" }] },
     "RunRequest": { "kind": "data", "module": "lib/std/testing/engine.hd", "generics": [], "fields": [{ "name": "request", "type": "CaseRequest" }, { "name": "fresh", "type": "bool" }, { "name": "keep", "type": "bool" }, { "name": "fallback", "type": "PropertyReport?" }] },
+    "SeekFrom": { "kind": "enum", "module": "lib/std/io.hd", "generics": [], "variants": [
+      { "name": "Start", "fields": [{ "name": "position", "type": "u64" }] },
+      { "name": "End", "fields": [{ "name": "offset", "type": "i64" }] },
+      { "name": "Current", "fields": [{ "name": "offset", "type": "i64" }] }
+    ] },
     "Signal": { "kind": "enum", "module": "lib/std/host.hd", "generics": [], "variants": [
       { "name": "Interrupt", "fields": [] },
       { "name": "Terminate", "fields": [] },

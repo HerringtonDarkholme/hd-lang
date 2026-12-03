@@ -1,6 +1,6 @@
 # test: Duration::from_secs_f64 rounds the exact binary value to whole milliseconds, ties to even
-# Spec std/time Float Seconds: std-time.duration.from-secs-f64, std-time.duration.from-secs-f64.rounding,
-# std-time.duration.from-secs-f64.zero.
+# Spec std/time Floating-point Seconds: std-time.duration.from-secs-f64, std-time.duration.from-secs-f64.rounding,
+# std-time.duration.from-secs-f64.zero, std-time.duration.as-secs-f64.
 use std.time.Duration
 
 fn ms(secs: f64) -> i64:
@@ -51,6 +51,11 @@ tests:
         n := raw % 1099511627776
         assert_equal(ms(f64(n)), i64(n) * 1000)
         assert_equal(ms(f64(n) / 1000.0), i64(n))
+    )
+
+    it_prop("as_secs_f64 then from_secs_f64 gives the duration back", cases=200, prop=fn!(raw: u64):
+        duration := Duration::milliseconds(i64(raw % 1099511627776))
+        assert_equal(Duration::from_secs_f64(duration.as_secs_f64()), duration)
     )
 
     it_prop("rounding never decreases as the float grows", cases=200, prop=fn!(raw: u64):

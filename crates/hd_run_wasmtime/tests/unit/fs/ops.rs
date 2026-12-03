@@ -241,7 +241,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn lists_byte_order_and_reports_symlink_and_directory_sizes() {
+        use hd_run_wasmtime::internals::abi::{Entry, EntryKind, FsError};
         use hd_run_wasmtime::internals::codec::Dec;
+        use hd_run_wasmtime::internals::codec::Wire;
         use std::os::unix::fs::symlink;
         let dir = temp_dir();
         fs::write(text_path(&dir, "é"), "hello").unwrap();
@@ -250,33 +252,36 @@ mod tests {
         symlink("é", text_path(&dir, "link")).unwrap();
         let path = dir.to_string_lossy();
         let actual = invoke("list_dir", &path, None);
-        let mut d = Dec::new(actual.done());
-        assert_eq!(d.leb().unwrap(), 0);
-        assert_eq!(d.leb().unwrap(), 4);
-        for (name, kind, size) in [("a", 1, 0), ("link", 2, 2), ("z", 0, 1), ("é", 0, 5)] {
-            assert_eq!(d.str().unwrap(), format!("{path}/{name}"));
-            assert_eq!(d.leb().unwrap(), kind);
-            assert_eq!(d.leb().unwrap(), size);
-            assert_eq!(d.leb().unwrap(), 1);
-            let _: i64 = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
-            let _: Option<u32> = hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
-            assert_eq!(d.str().unwrap(), name);
-            let changed: Option<hd_run_wasmtime::internals::abi::Timestamp> =
-                hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
-            assert!(changed.is_some());
-            let id: Option<hd_run_wasmtime::internals::abi::FileId> =
-                hd_run_wasmtime::internals::codec::Wire::dec(&mut d).unwrap();
-            assert!(id.is_some());
+        let entries = Result::<Vec<Entry>, FsError>::dec(&mut Dec::new(actual.done()))
+            .unwrap()
+            .unwrap();
+        assert_eq!(entries.len(), 4);
+        for (entry, (name, kind, size)) in entries.iter().zip([
+            ("a", EntryKind::Directory, 0),
+            ("link", EntryKind::Symlink, 2),
+            ("z", EntryKind::File, 1),
+            ("é", EntryKind::File, 5),
+        ]) {
+            assert_eq!(entry.path.0, format!("{path}/{name}"));
+            assert_eq!(entry.name, name);
+            assert_eq!(entry.kind, kind);
+            assert_eq!(entry.size, size);
+            assert!(entry.modified.is_some());
+            assert!(entry.mode.is_some());
+            assert!(entry.changed.is_some());
+            assert!(entry.file_id.is_some());
+            assert!(entry.accessed.is_some());
         }
         let link = text_path(&dir, "link");
-        let mut expected = Enc::default();
-        expected.leb(0).leb(1).str(&link).leb(2).leb(2);
-        crate::fs::test_support::modified(&mut expected, &link);
-        crate::fs::test_support::mode(&mut expected, &link);
-        expected.str("link");
-        crate::fs::test_support::changed(&mut expected, &link);
-        crate::fs::test_support::file_id(&mut expected, &link);
-        assert_eq!(invoke("lstat", &link, None).done(), expected.done());
+        let actual = invoke("lstat", &link, None);
+        let entry = Result::<Option<Entry>, FsError>::dec(&mut Dec::new(actual.done()))
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(entry.path.0, link);
+        assert_eq!(entry.name, "link");
+        assert_eq!(entry.kind, EntryKind::Symlink);
+        assert_eq!(entry.size, 2);
         assert_eq!(invoke("remove", &link, None).done(), &[0]);
         assert!(fs::metadata(text_path(&dir, "é")).is_ok());
         let dangling = text_path(&dir, "dangling");

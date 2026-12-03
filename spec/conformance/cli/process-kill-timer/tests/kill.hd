@@ -1,0 +1,25 @@
+use std.io.BufReader
+use std.process.{Command, Process}
+use std.testing.assert_equal
+use std.time.{Clock, sleep}
+it("kill wakes a child blocked on a timer"):
+    let mut child = match Command::new("idle").stdout(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+    out := child.take_stdout().expect("stdout")
+    let mut lines = BufReader::new(out).lines()
+    assert_equal(lines.next!(), .Some(.Ok("ready\n")))
+    child.kill()
+    output := child.wait!().expect("killed child")
+    assert_equal((output.status, output.signal), (137, .Some(9)))
+
+it("late kill preserves an observed completed child"):
+    let mut child = match Command::new("finished").stdout(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+    while child.try_wait!().expect("poll").is_none():
+        sleep!(1ms)
+    child.kill()
+    child.kill()
+    output := child.wait!().expect("completed child")
+    assert_equal((output.status, output.signal, output.stdout), (0, .None, "ready\n"))

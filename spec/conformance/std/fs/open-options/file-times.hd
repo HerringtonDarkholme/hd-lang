@@ -1,0 +1,64 @@
+# fixture-test-layout: integration
+# test: file times preserve unset fields, signed milliseconds, cursor and MemoryFs snapshots
+# Spec std/fs: std-fs.file-times.decl, std-fs.file-times.set, std-fs.file-times.unset, std-fs.file-times.modified, std-fs.file-times.access, std-fs.file-times.precision, std-fs.file-times.range, std-fs.memory.file-times.
+use std.fs.{FileTimes, FsRead, FsWrite, MemoryFs, OpenOptions, open, stat}
+use std.io.{IoError, Seek, Write}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert, assert_equal, temp_dir}
+use std.time.Timestamp
+
+fn exercise!(path: Path) -> void $ FsRead + FsWrite:
+    using! file = OpenOptions::new().read(true).write(true).create(true).open!(path).unwrap()
+    file.write!("seed".to_utf8()).unwrap()
+    accessed := Timestamp::from_unix_milliseconds(1230)
+    file.set_times!(FileTimes::new().set_accessed(accessed)).unwrap()
+    assert_equal(file.metadata!().unwrap().accessed, .Some(accessed))
+    for millis in [0i64, 1, 1230, -1, -1230, 1700000000123]:
+        modified := Timestamp::from_unix_milliseconds(millis)
+        file.set_modified!(modified).unwrap()
+        current := file.metadata!().unwrap()
+        assert_equal(current.accessed, .Some(accessed))
+        assert_equal(current.modified, .Some(modified))
+        assert_equal(file.stream_position!(), .Ok(4u64))
+    before := file.metadata!().unwrap()
+    file.set_times!(FileTimes::new()).unwrap()
+    assert_equal(file.metadata!().unwrap(), before)
+    let combined = FileTimes::new().set_accessed(Timestamp::from_unix_milliseconds(4000))
+    snapshot := combined
+    combined = combined.set_modified(Timestamp::from_unix_milliseconds(5000))
+    file.set_times!(combined).unwrap()
+    assert_equal(file.metadata!().unwrap().modified, .Some(Timestamp::from_unix_milliseconds(5000)))
+    file.set_times!(snapshot).unwrap()
+    assert_equal(file.metadata!().unwrap().modified, .Some(Timestamp::from_unix_milliseconds(5000)))
+    assert_equal(file.metadata!().unwrap().accessed, .Some(Timestamp::from_unix_milliseconds(4000)))
+    file.dispose!()
+    assert_equal(file.set_modified!(accessed), .Err(IoError.Closed))
+    using! reader = open!(path).unwrap()
+    assert(reader.set_times!(FileTimes::new().set_modified(accessed)).is_err())
+
+it("FileTimes match on both hosts and both MemoryFs dialects"):
+    exercise!(temp_dir().join("file"))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(join(root, "file"))
+
+it("MemoryFs timestamp mutations retain snapshots and update current inode metadata"):
+    files := MemoryFs::new()
+    files.write_bytes!(Path("file"), [1]).unwrap()
+    snapshot := *files
+    $.with(FsRead=files, FsWrite=files):
+        using! file = OpenOptions::new().write(true).open!(Path("file")).unwrap()
+        time := Timestamp::from_unix_milliseconds(-1230)
+        file.set_times!(FileTimes::new().set_accessed(time).set_modified(time)).unwrap()
+        row := stat!(Path("file")).unwrap().unwrap()
+        assert_equal(row.accessed, .Some(time))
+        assert_equal(row.modified, .Some(time))
+        assert_equal(snapshot.stat!(Path("file")).unwrap().unwrap().accessed, .None)
+        assert_equal(snapshot.stat!(Path("file")).unwrap().unwrap().modified, .None)
