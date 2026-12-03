@@ -1,0 +1,31 @@
+# @dump: own
+# A `*mut` part taken out of a cell local through `&mut` holds its own
+# count, so it lives on no storage of the owner: the owner moves into the
+# consuming call, and the part is read after the next suspension
+# (#2613). The non-copyable owner's read is a move, never a copy.
+use std.collections.UniqList
+use std.time.{Clock, sleep}
+
+trait Source:
+    fn next(&mut self) -> i32
+
+struct Owner:
+    part: (*mut dyn Source)?
+    log: UniqList[string]
+
+impl Owner:
+    fn take(&mut self) -> (*mut dyn Source)?:
+        part := self.part
+        self.part = .None
+        part
+
+    fn finish!(self) -> void $ Clock:
+        sleep!(1ms)
+
+# subject
+fn read_after_finish!(owner: Owner) -> i32 $ Clock:
+    let mut owner = owner
+    source := owner.take().expect("part")
+    owner.finish!()
+    sleep!(1ms)
+    source.next()

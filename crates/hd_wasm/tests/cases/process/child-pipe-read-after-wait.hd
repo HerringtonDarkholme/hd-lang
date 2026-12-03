@@ -1,0 +1,20 @@
+# @dump: wat
+# @build: dev | checked
+# expected: builds; `wait!` consumes the child and the taken pipe's reader suspends after it without copying the `Child` (#2613)
+use std.io.{BufReader, Read}
+use std.process.{Child, Command, Process}
+
+fn started!() -> Child $ Process:
+    match Command::new("").stdout(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+# subject
+pub fn read_after_wait!() -> void $ Process:
+    let mut child = started!()
+    pipe := child.take_stdout().expect("pipe")
+    let mut reader = BufReader::new(pipe)
+    _ := reader.read_line!()
+    child.kill()
+    _ := child.wait!()
+    _ := reader.read_line!()
