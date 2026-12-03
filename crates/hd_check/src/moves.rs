@@ -503,62 +503,16 @@ impl Forward for Walk<'_> {
                     s.set(st, k, true);
                 }
             }
-            Tag::ItemRef
-            | Tag::ProviderGet
-            | Tag::Hole
-            | Tag::Poison
-            | Tag::Prim
-            | Tag::Vector
-            | Tag::And
-            | Tag::Or
-            | Tag::Call
-            | Tag::CallValue
-            | Tag::Is
-            | Tag::Intrinsic
-            | Tag::DefaultCall
-            | Tag::Coerce
-            | Tag::Await
-            | Tag::AwaitValue
-            | Tag::AwaitAll
-            | Tag::AwaitRace
-            | Tag::Hook
+            Tag::Intrinsic
             | Tag::NewStruct
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
             | Tag::NewList
             | Tag::NewMap
-            | Tag::Closure
-            | Tag::RefDyn
-            | Tag::RefIdentity
-            | Tag::Drop
-            | Tag::IsUnique
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Box
             | Tag::With
-            | Tag::ContextNew
-            | Tag::Block
-            | Tag::Scope
-            | Tag::Defer
-            | Tag::If
-            | Tag::Loop
-            | Tag::Break
-            | Tag::Continue
-            | Tag::Return
-            | Tag::Unreachable
-            | Tag::Match
-            | Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::Guard
-            | Tag::ToArm
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::MakeUnique
-            | Tag::LoanBegin
-            | Tag::LoanClose
-            | Tag::OwnLoans => {}
+            | Tag::ContextNew => {}
+            tag => debug_assert!(tag.is_inert(), "{tag:?}"),
         }
     }
 

@@ -66,7 +66,9 @@ impl Ref {
 }
 
 macro_rules! tags {
-    ($( $tag:ident = $code:literal : $a:ident, $b:ident ;)*) => {
+    (@inert inert) => { true };
+    (@inert flows) => { false };
+    ($( $tag:ident = $code:literal : $a:ident, $b:ident, $walk:ident ;)*) => {
         /// The instruction catalog (§4.13.11, "Instruction Catalog").
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
         #[repr(u8)]
@@ -96,6 +98,15 @@ macro_rules! tags {
             pub const fn operands(self) -> (Op, Op) {
                 match self { $(Tag::$tag => (Op::$a, Op::$b),)* }
             }
+            /// Whether the checker's binding walks (moves, result
+            /// dependencies and their constraints) pass over this tag. A
+            /// `flows` tag names a place, or builds an aggregate, a context
+            /// or an intrinsic's value from its operands; a walk handles
+            /// each one or skips it by name.
+            #[must_use]
+            pub const fn is_inert(self) -> bool {
+                match self { $(Tag::$tag => tags!(@inert $walk),)* }
+            }
         }
     };
 }
@@ -120,82 +131,82 @@ pub enum Op {
 
 tags! {
     // values: a local or a top-level binding is read with `Read`
-    ItemRef = 0: Meta, Record;
-    ProviderGet = 1: Meta, None;
-    Hole = 2: Meta, None;
-    Poison = 3: None, None;
+    ItemRef = 0: Meta, Record, inert;
+    ProviderGet = 1: Meta, None, inert;
+    Hole = 2: Meta, None, inert;
+    Poison = 3: None, None, inert;
     // operators and calls
-    Prim = 4: Meta, Values;
-    And = 5: Value, Block;
-    Or = 6: Value, Block;
-    Call = 7: Record, Values;
-    CallValue = 8: Value, Values;
-    Is = 10: Value, Value;
-    Intrinsic = 12: Meta, Record;
-    DefaultCall = 13: Record, Values;
-    Coerce = 14: Value, Record;
+    Prim = 4: Meta, Values, inert;
+    And = 5: Value, Block, inert;
+    Or = 6: Value, Block, inert;
+    Call = 7: Record, Values, inert;
+    CallValue = 8: Value, Values, inert;
+    Is = 10: Value, Value, inert;
+    Intrinsic = 12: Meta, Record, flows;
+    DefaultCall = 13: Record, Values, inert;
+    Coerce = 14: Value, Record, inert;
     // suspension and hooks
-    Await = 15: Record, Values;
-    AwaitValue = 16: Value, Values;
-    AwaitAll = 17: None, Values;
-    AwaitRace = 18: Value, None;
-    Hook = 19: Meta, Meta;
+    Await = 15: Record, Values, inert;
+    AwaitValue = 16: Value, Values, inert;
+    AwaitAll = 17: None, Values, inert;
+    AwaitRace = 18: Value, None, inert;
+    Hook = 19: Meta, Meta, inert;
     // data and closures
-    NewStruct = 20: None, Values;
-    CopyStruct = 21: Value, Record;
-    NewVariant = 22: Meta, Values;
-    NewTuple = 23: Value, Values;
-    NewList = 24: Record, Record;
-    NewMap = 25: None, Values;
-    Closure = 26: Meta, Record;
+    NewStruct = 20: None, Values, flows;
+    CopyStruct = 21: Value, Record, flows;
+    NewVariant = 22: Meta, Values, flows;
+    NewTuple = 23: Value, Values, flows;
+    NewList = 24: Record, Record, flows;
+    NewMap = 25: None, Values, flows;
+    Closure = 26: Meta, Record, inert;
     // references (`crates/hd_tir/DESIGN.md` §4.13.11, "References"): a
     // reference converted to a trait value reference, which its block
     // builds, and a reference's identity
-    RefDyn = 27: Block, None;
-    RefIdentity = 28: Value, None;
+    RefDyn = 27: Block, None, inert;
+    RefIdentity = 28: Value, None, inert;
     // places (`crates/hd_tir/DESIGN.md` §4.13.11, "Places"): a is a place
     // word
-    Read = 29: Place, Meta;
-    Store = 30: Place, Value;
-    Ref = 31: Place, Meta;
+    Read = 29: Place, Meta, flows;
+    Store = 30: Place, Value, flows;
+    Ref = 31: Place, Meta, flows;
     // ownership (`docs/compiler/tir-v2.md`, "Ownership statements"): the
     // ownership passes write these after decoding, never the checker; a
     // is a place word. `FlagSet` and `FlagClear` set and clear the drop
     // flag local in b of the move path in a (`own::drop_flags`). `Box`
     // makes local a's cell where its scope starts, b a [`box_word`].
-    Drop = 32: Place, None;
-    IsUnique = 33: Place, Meta;
-    FlagSet = 34: Place, Meta;
-    FlagClear = 35: Place, Meta;
-    Box = 36: Meta, Meta;
+    Drop = 32: Place, None, inert;
+    IsUnique = 33: Place, Meta, inert;
+    FlagSet = 34: Place, Meta, inert;
+    FlagClear = 35: Place, Meta, inert;
+    Box = 36: Meta, Meta, inert;
     // providers
-    With = 37: Record, Block;
-    ContextNew = 38: Record, None;
+    With = 37: Record, Block, flows;
+    ContextNew = 38: Record, None, flows;
     // control flow and cleanup
-    Block = 40: Record, Value;
-    Scope = 41: Block, Blocks;
-    Defer = 42: Meta, None;
-    If = 43: Value, Blocks;
-    Loop = 44: Block, Block;
-    Break = 45: Label, Value;
-    Continue = 46: Label, None;
-    Return = 47: Value, Meta;
-    Unreachable = 48: None, None;
+    Block = 40: Record, Value, inert;
+    Scope = 41: Block, Blocks, inert;
+    Defer = 42: Meta, None, inert;
+    If = 43: Value, Blocks, inert;
+    Loop = 44: Block, Block, inert;
+    Break = 45: Label, Value, inert;
+    Continue = 46: Label, None, inert;
+    Return = 47: Value, Meta, inert;
+    Unreachable = 48: None, None, inert;
     // matching
-    Match = 49: Value, Blocks;
-    SwitchTag = 50: Value, Record;
-    SwitchInt = 51: Value, Record;
-    Guard = 54: Block, Blocks;
-    ToArm = 55: Meta, None;
+    Match = 49: Value, Blocks, inert;
+    SwitchTag = 50: Value, Record, inert;
+    SwitchInt = 51: Value, Record, inert;
+    Guard = 54: Block, Blocks, inert;
+    ToArm = 55: Meta, None, inert;
     // ownership: a pointer loan's end, at the last use of a reference that
     // counts nothing; a is the holder's place word. The compiler build key
     // keeps the cached encoding paired with its instruction catalog.
-    LoanEnd = 56: Place, None;
+    LoanEnd = 56: Place, None, inert;
     // Counts: target instruction identity plus one shared descriptor.
-    Retain = 57: Inst, Record;
-    Release = 58: Inst, Record;
+    Retain = 57: Inst, Record, inert;
+    Release = 58: Inst, Record, inert;
     // A deferred operation's uniqueness action, with the same descriptor.
-    MakeUnique = 59: Inst, Record;
+    MakeUnique = 59: Inst, Record, inert;
     // Run-time pointer loans (`docs/compiler/ownership.md`, "Pointer
     // Loans"), which the checker places from its lifetime regions:
     // `LoanBegin` takes the loans of site a (a `Ref` or a lent argument),
@@ -203,17 +214,17 @@ tags! {
     // as a use; b a [`loan_word`];
     // `LoanClose` ends the loans of the `LoanBegin` a names, after the
     // last use of every value and local whose region holds them.
-    LoanBegin = 60: Inst, Meta;
-    LoanClose = 61: Inst, None;
+    LoanBegin = 60: Inst, Meta, inert;
+    LoanClose = 61: Inst, None, inert;
     // `OwnLoans` uses the own-loan counter local its place a names
     // ([`loan_word::COUNTER_SHIFT`]) where a loan through its pointer
     // begins or closes or an access through it is checked, so the passes
     // keep the counter, and a suspending body's frame, until then.
-    OwnLoans = 62: Place, None;
+    OwnLoans = 62: Place, None, inert;
     // A `std.simd` vector operation (docs/compiler/lowering-catalog.md, SIMD
     // "TIR"): a is its [`VecOp`], b its operands. A
     // lane-wise operation is a `Prim` on vector operands instead.
-    Vector = 63: Meta, Values;
+    Vector = 63: Meta, Values, inert;
 }
 
 /// The operations of the `Vector` tag (the `Meta` word of a `Vector`

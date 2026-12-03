@@ -186,21 +186,8 @@ impl<'a> ProjectionCycles<'a> {
 
                     // References, functions and trait values end containment;
                     // unresolved projections and parameters have no known fields.
-                    TyData::Prim(_)
-                    | TyData::Never
-                    | TyData::Poison
-                    | TyData::Fn { .. }
-                    | TyData::Closure { .. }
-                    | TyData::TraitValue { .. }
-                    | TyData::Opaque { .. }
-                    | TyData::Param(_)
-                    | TyData::Const(_)
-                    | TyData::Assoc { .. }
-                    | TyData::Ref { .. }
-                    | TyData::Infer(_)
-                    | TyData::Canon(_)
-                    | TyData::Row(_)
-                    | TyData::Context(_) => {}
+                    TyData::Prim(_) | TyData::Ref { .. } | TyData::Infer(_) => {}
+                    t => debug_assert!(t.is_inert(), "{t:?}"),
                 }
                 crate::work::scan_work(1 + children.len());
                 children

@@ -431,6 +431,29 @@ impl TyData {
     pub fn sum(args: TyList) -> Self {
         Self::Adt(ANON_SUM, args)
     }
+
+    /// Whether the checker's structural walks over a type (binding
+    /// mutability, open tuple literals, containment, field values) pass
+    /// over it: it is no primitive, ADT, reference or inference variable.
+    /// Each walk handles those four or skips them by name.
+    #[must_use]
+    pub const fn is_inert(&self) -> bool {
+        match self {
+            Self::Never
+            | Self::Poison
+            | Self::Fn { .. }
+            | Self::Closure { .. }
+            | Self::TraitValue { .. }
+            | Self::Opaque { .. }
+            | Self::Param(_)
+            | Self::Const(_)
+            | Self::Assoc { .. }
+            | Self::Canon(_)
+            | Self::Row(_)
+            | Self::Context(_) => true,
+            Self::Prim(_) | Self::Adt(..) | Self::Ref { .. } | Self::Infer(_) => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

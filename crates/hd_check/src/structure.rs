@@ -873,21 +873,8 @@ impl<'a, 'c> SelfRefs<'a, 'c> {
                             );
                         }
                     }
-                    TyData::Adt(..)
-                    | TyData::Prim(_)
-                    | TyData::Never
-                    | TyData::Poison
-                    | TyData::Fn { .. }
-                    | TyData::Closure { .. }
-                    | TyData::TraitValue { .. }
-                    | TyData::Opaque { .. }
-                    | TyData::Param(_)
-                    | TyData::Const(_)
-                    | TyData::Assoc { .. }
-                    | TyData::Infer(_)
-                    | TyData::Canon(_)
-                    | TyData::Row(_)
-                    | TyData::Context(_) => {}
+                    TyData::Adt(..) | TyData::Prim(_) | TyData::Infer(_) => {}
+                    t => debug_assert!(t.is_inert(), "{t:?}"),
                 },
                 RefNode::Fields(def) => match self.cx.lookup.item(def).map(|it| &it.data) {
                     Some(ItemData::Struct(fields, _)) => stack.extend(

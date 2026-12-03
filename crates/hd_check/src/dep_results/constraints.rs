@@ -1185,55 +1185,8 @@ impl Gen<'_, '_> {
                 parts(&|w| w == Word::Provider, Category::Provider, true);
             }
 
-            Tag::ItemRef
-            | Tag::ProviderGet
-            | Tag::Hole
-            | Tag::Poison
-            | Tag::Prim
-            | Tag::Vector
-            | Tag::And
-            | Tag::Or
-            | Tag::Call
-            | Tag::CallValue
-            | Tag::Is
-            | Tag::DefaultCall
-            | Tag::Coerce
-            | Tag::Await
-            | Tag::AwaitValue
-            | Tag::AwaitAll
-            | Tag::AwaitRace
-            | Tag::Hook
-            | Tag::Closure
-            | Tag::RefDyn
-            | Tag::RefIdentity
-            | Tag::Read
-            | Tag::Ref
-            | Tag::Drop
-            | Tag::IsUnique
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Box
-            | Tag::Block
-            | Tag::Scope
-            | Tag::Defer
-            | Tag::If
-            | Tag::Loop
-            | Tag::Break
-            | Tag::Continue
-            | Tag::Return
-            | Tag::Unreachable
-            | Tag::Match
-            | Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::Guard
-            | Tag::ToArm
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::MakeUnique
-            | Tag::LoanBegin
-            | Tag::LoanClose
-            | Tag::OwnLoans => {}
+            Tag::Read | Tag::Ref => {}
+            tag => debug_assert!(tag.is_inert(), "{tag:?}"),
         }
         for (v, cat, held) in kept {
             let at = self.node(v);

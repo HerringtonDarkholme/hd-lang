@@ -4966,61 +4966,15 @@ impl Ck<'_, '_> {
                                 .is_some_and(|&t| holds_local_ref(pool, t))
                     });
                 }
-                Tag::ItemRef
-                | Tag::ProviderGet
-                | Tag::Hole
-                | Tag::Poison
-                | Tag::Prim
-                | Tag::Vector
-                | Tag::And
-                | Tag::Or
-                | Tag::Call
-                | Tag::CallValue
-                | Tag::Is
-                | Tag::DefaultCall
-                | Tag::Coerce
-                | Tag::Await
-                | Tag::AwaitValue
-                | Tag::AwaitAll
-                | Tag::AwaitRace
-                | Tag::Hook
-                | Tag::CopyStruct
+                Tag::CopyStruct
                 | Tag::NewTuple
                 | Tag::NewList
                 | Tag::NewMap
-                | Tag::Closure
-                | Tag::RefDyn
-                | Tag::RefIdentity
                 | Tag::Read
                 | Tag::Ref
-                | Tag::Drop
-                | Tag::IsUnique
-                | Tag::FlagSet
-                | Tag::FlagClear
-                | Tag::Box
                 | Tag::With
-                | Tag::ContextNew
-                | Tag::Block
-                | Tag::Scope
-                | Tag::Defer
-                | Tag::If
-                | Tag::Loop
-                | Tag::Break
-                | Tag::Continue
-                | Tag::Return
-                | Tag::Unreachable
-                | Tag::Match
-                | Tag::SwitchTag
-                | Tag::SwitchInt
-                | Tag::Guard
-                | Tag::ToArm
-                | Tag::LoanEnd
-                | Tag::Retain
-                | Tag::Release
-                | Tag::MakeUnique
-                | Tag::LoanBegin
-                | Tag::LoanClose
-                | Tag::OwnLoans => {}
+                | Tag::ContextNew => {}
+                tag => debug_assert!(tag.is_inert(), "{tag:?}"),
             }
         }
         // The arguments a call's result holds, for the backend's run-time
@@ -5817,63 +5771,19 @@ fn returned(b: &Body, root: u32) -> Vec<u32> {
         match b.tags[i as usize] {
             Tag::Return => out.push(b.data[i as usize][0]),
             Tag::Closure => continue,
-            Tag::ItemRef
-            | Tag::ProviderGet
-            | Tag::Hole
-            | Tag::Poison
-            | Tag::Prim
-            | Tag::Vector
-            | Tag::And
-            | Tag::Or
-            | Tag::Call
-            | Tag::CallValue
-            | Tag::Is
-            | Tag::Intrinsic
-            | Tag::DefaultCall
-            | Tag::Coerce
-            | Tag::Await
-            | Tag::AwaitValue
-            | Tag::AwaitAll
-            | Tag::AwaitRace
-            | Tag::Hook
+            Tag::Intrinsic
             | Tag::NewStruct
             | Tag::CopyStruct
             | Tag::NewVariant
             | Tag::NewTuple
             | Tag::NewList
             | Tag::NewMap
-            | Tag::RefDyn
-            | Tag::RefIdentity
             | Tag::Read
             | Tag::Store
             | Tag::Ref
-            | Tag::Drop
-            | Tag::IsUnique
-            | Tag::FlagSet
-            | Tag::FlagClear
-            | Tag::Box
             | Tag::With
-            | Tag::ContextNew
-            | Tag::Block
-            | Tag::Scope
-            | Tag::Defer
-            | Tag::If
-            | Tag::Loop
-            | Tag::Break
-            | Tag::Continue
-            | Tag::Unreachable
-            | Tag::Match
-            | Tag::SwitchTag
-            | Tag::SwitchInt
-            | Tag::Guard
-            | Tag::ToArm
-            | Tag::LoanEnd
-            | Tag::Retain
-            | Tag::Release
-            | Tag::MakeUnique
-            | Tag::LoanBegin
-            | Tag::LoanClose
-            | Tag::OwnLoans => {}
+            | Tag::ContextNew => {}
+            tag => debug_assert!(tag.is_inert(), "{tag:?}"),
         }
         if i == root && b.tags[i as usize] == Tag::Block {
             out.push(b.data[i as usize][1]);
