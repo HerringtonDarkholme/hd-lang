@@ -1,0 +1,16 @@
+# cli.fmt.meaning: a header whose expression wraps keeps its suite parseable.
+# A let-else chain takes the header wrapper (cli.fmt.chain.header); after a
+# pipe or a trailing-block call the suite sits one level past its colon line.
+run: hd check inputs/headers.hd
+run: hd fmt --check inputs/headers.hd
+exit: 1
+stdout: inputs/headers.hd
+run: hd fmt inputs/headers.hd
+same-text: inputs/headers.hd want/headers.hd
+run: hd check inputs/headers.hd
+run: hd fmt --check inputs/headers.hd
+stdout-json: []
+run: hd fmt inputs/headers.hd
+same-text: inputs/headers.hd want/headers.hd
+run: hd inputs/headers.hd
+stdout: wrapped headers ok

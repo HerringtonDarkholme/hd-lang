@@ -1,0 +1,185 @@
+use std.encoding.json.parse
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.testing.assert_equal
+
+fn read_metadata!() -> Result[void, string] $ FsRead:
+    metadata := Path("metadata.json")
+    let .Object(fields) = (
+        parse(read_text!(metadata).map_err(fn(error): "$error")?)
+            .map_err(fn(error): "$error")?
+    ) else:
+        return .Err("metadata is not an object")
+    .Ok(())
+
+enum Shape:
+    Circle(i32)
+    Square(i32)
+
+struct Meter:
+    value: i32
+
+impl Meter:
+    fn add_a_rather_long_amount(self, amount: i32) -> Meter:
+        Meter { value: self.value + amount }
+    fn shape_or_error(self) -> Result[Shape, string]:
+        if self.value > 0: .Ok(.Circle(self.value)) else: .Err("empty meter")
+    fn bounds(self) -> (i32?, i32):
+        (if self.value > 0: .Some(self.value) else: .None, self.value + 1)
+    fn exceeds_threshold(self, threshold: i32) -> bool:
+        self.value > threshold
+    fn values(self) -> List[i32]:
+        [self.value]
+    fn run_block(self, body: fn() -> i32) -> i32:
+        body() + self.value
+
+fn double_the_given_number(x: i32) -> i32:
+    x * 2
+fn positive_or_none_for(x: i32) -> i32?:
+    if x > 0: .Some(x) else: .None
+fn is_positive_number(x: i32) -> bool:
+    x > 0
+fn listed_number(x: i32) -> List[i32]:
+    [x]
+
+fn enum_radius(meter: Meter) -> Result[i32, string]:
+    let .Circle(radius) = (
+        meter.add_a_rather_long_amount(1000)
+            .add_a_rather_long_amount(2000)
+            .shape_or_error()?
+    ) else:
+        return .Err("not a circle")
+    .Ok(radius)
+
+fn tuple_bounds(meter: Meter) -> i32:
+    let (.Some(low), high) = (
+        meter.add_a_rather_long_amount(1000)
+            .add_a_rather_long_amount(2000)
+            .bounds()
+    ) else:
+        return 0
+    low + high
+
+fn piped_let(start: i32) -> i32:
+    let .Some(value) = start
+        |> double_the_given_number
+        |> double_the_given_number
+        |> positive_or_none_for else:
+            return 0
+    value
+
+fn chained_headers(meter: Meter) -> i32:
+    if (
+        meter.add_a_rather_long_amount(1000)
+            .add_a_rather_long_amount(2000)
+            .exceeds_threshold(1000000)
+    ):
+        return 1
+    else if (
+        meter.add_a_rather_long_amount(3000)
+            .add_a_rather_long_amount(4000)
+            .exceeds_threshold(1000000)
+    ):
+        return 2
+    while (
+        meter.add_a_rather_long_amount(1000)
+            .add_a_rather_long_amount(2000)
+            .exceeds_threshold(1000000)
+    ):
+        return 3
+    for item in (
+        meter.add_a_rather_long_amount(1000)
+            .add_a_rather_long_amount(20000)
+            .add_a_rather_long_amount(0)
+            .values()
+    ):
+        match (
+            meter.add_a_rather_long_amount(1000)
+                .add_a_rather_long_amount(2000)
+                .add_a_rather_long_amount(0)
+                .shape_or_error()
+        ):
+            .Ok(_) => return item
+            .Err(_) => return 0
+    0
+
+fn piped_headers(start: i32) -> i32:
+    if start
+        |> double_the_given_number
+        |> double_the_given_number
+        |> double_the_given_number
+        |> is_positive_number:
+            # the suite sits one level past the line that holds its colon
+            return 1
+            # a comment after the suite's last statement
+    else if (
+        start |> double_the_given_number |> double_the_given_number |> double_the_given_number
+        < 0
+    ):
+        return 2
+    while start
+        |> double_the_given_number
+        |> double_the_given_number
+        |> double_the_given_number
+        |> is_positive_number:
+            return 3
+    for item in start
+        |> double_the_given_number
+        |> double_the_given_number
+        |> double_the_given_number
+        |> listed_number:
+            return item
+    match start
+        |> double_the_given_number
+        |> double_the_given_number
+        |> double_the_given_number
+        |> double_the_given_number:
+            0 => 4
+            _ => 5
+
+fn nested_suites(values: List[i32]) -> i32:
+    for value in values:
+        let .Some(kept) = value
+            |> double_the_given_number
+            |> double_the_given_number
+            |> positive_or_none_for else:
+                continue
+        if kept
+            |> double_the_given_number
+            |> double_the_given_number
+            |> double_the_given_number
+            |> is_positive_number:
+                return kept
+    0
+
+fn trailing_blocks(meter: Meter) -> i32:
+    meter.add_a_rather_long_amount(1000)
+        .add_a_rather_long_amount(2000)
+        .add_a_rather_long_amount(1)
+        .run_block():
+            0
+    total := meter.add_a_rather_long_amount(1000)
+        .add_a_rather_long_amount(2000)
+        .add_a_rather_long_amount(1)
+        .run_block():
+            1
+    return meter.add_a_rather_long_amount(1000)
+        .add_a_rather_long_amount(2000)
+        .add_a_rather_long_amount(1)
+        .run_block():
+            total
+
+pub fn main() -> void $ Console:
+    assert_equal(enum_radius(Meter { value: 1 }), .Ok(3001), reason="enum pattern")
+    assert_equal(enum_radius(Meter { value: -5000 }), .Err("empty meter"), reason="propagation")
+    assert_equal(tuple_bounds(Meter { value: 1 }), 6003, reason="tuple pattern")
+    assert_equal(tuple_bounds(Meter { value: -5000 }), 0, reason="tuple else")
+    assert_equal(piped_let(3), 12, reason="piped let")
+    assert_equal(piped_let(-3), 0, reason="piped else")
+    assert_equal(chained_headers(Meter { value: 1 }), 21001, reason="chained headers")
+    assert_equal(piped_headers(1), 1, reason="piped if")
+    assert_equal(piped_headers(-1), 2, reason="piped else if")
+    assert_equal(piped_headers(0), 0, reason="piped for")
+    assert_equal(nested_suites([-1, 0, 5]), 20, reason="nested suites")
+    assert_equal(trailing_blocks(Meter { value: 1 }), 6005, reason="trailing blocks")
+    println("wrapped headers ok")

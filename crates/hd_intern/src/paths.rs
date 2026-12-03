@@ -44,14 +44,6 @@ impl PathKind {
     }
 }
 
-/// An impl segment: its head's normalized text hash plus an ordinal among
-/// identical heads in the module.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct ImplSeg {
-    pub head: Hash128,
-    pub ordinal: u16,
-}
-
 const SHARDS: usize = 64;
 
 /// One dedup shard on its own cache lines, as the type pool's are (#1802

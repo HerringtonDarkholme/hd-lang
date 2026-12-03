@@ -24,6 +24,11 @@ pub(crate) enum Command {
     EndIndent,
     StartConditionalIndent,
     EndConditionalIndent,
+    /// A suite body: four spaces beyond the line holding its header, which
+    /// is the line the layout rule measures the body against
+    /// (`lex.nested.reference`), even when the header ends a continuation.
+    StartSuite,
+    EndSuite,
     StartFlat,
     EndFlat,
     SoftLine(&'static str),
@@ -67,6 +72,11 @@ struct Printer<'s> {
     output: String,
     column: usize,
     indent: usize,
+    /// The indentation the current line started at.
+    line_indent: usize,
+    /// What each open suite added to `indent`, innermost last. Plain
+    /// indents only add and remove four, so the difference undoes it.
+    suites: Vec<usize>,
     line_start: bool,
     modes: Vec<bool>,
     preserve_line_end: bool,
@@ -155,6 +165,8 @@ impl<'s> Printer<'s> {
             output: String::with_capacity(source.len()),
             column: 0,
             indent: 0,
+            line_indent: 0,
+            suites: Vec::new(),
             line_start: true,
             modes: Vec::new(),
             preserve_line_end: false,
@@ -196,6 +208,15 @@ impl<'s> Printer<'s> {
                     if !self.modes.last().copied().unwrap_or(false) {
                         self.indent = self.indent.saturating_sub(4);
                     }
+                }
+                Command::StartSuite => {
+                    let body = self.line_indent + 4;
+                    self.suites.push(body.wrapping_sub(self.indent));
+                    self.indent = body;
+                }
+                Command::EndSuite => {
+                    let added = self.suites.pop().unwrap_or(0);
+                    self.indent = self.indent.wrapping_sub(added);
                 }
                 Command::StartFlat => self.modes.push(true),
                 Command::EndFlat => {
@@ -333,6 +354,8 @@ impl<'s> Printer<'s> {
                 | Command::EndIndent
                 | Command::StartConditionalIndent
                 | Command::EndConditionalIndent
+                | Command::StartSuite
+                | Command::EndSuite
                 | Command::StartFlat
                 | Command::EndFlat => {}
             }
@@ -375,6 +398,8 @@ impl<'s> Printer<'s> {
                 | Command::EndIndent
                 | Command::StartConditionalIndent
                 | Command::EndConditionalIndent
+                | Command::StartSuite
+                | Command::EndSuite
                 | Command::StartFlat
                 | Command::EndFlat => 0,
             };
@@ -416,6 +441,7 @@ impl<'s> Printer<'s> {
                 left -= run;
             }
             self.column = self.indent;
+            self.line_indent = self.indent;
             self.line_start = false;
         }
     }
@@ -505,6 +531,28 @@ mod tests {
             C::EndGroup,
         ]);
         assert_eq!(broken.print().0, format!("{long}\n    tail\n"));
+    }
+
+    #[test]
+    fn a_suite_is_indented_past_the_line_holding_its_header() {
+        // A continuation indent that closed before the header's colon
+        // still decides the body's column (`lex.nested.reference`).
+        let source = "head.tail:bodynext";
+        let mut document = Document::new(source);
+        document.commands.extend([
+            C::Text(0..4),
+            C::StartIndent,
+            C::HardLine,
+            C::Text(4..10),
+            C::EndIndent,
+            C::StartSuite,
+            C::HardLine,
+            C::Text(10..14),
+            C::EndSuite,
+            C::HardLine,
+            C::Text(14..18),
+        ]);
+        assert_eq!(document.print().0, "head\n    .tail:\n        body\nnext\n");
     }
 
     #[test]

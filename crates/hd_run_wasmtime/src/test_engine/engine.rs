@@ -207,18 +207,10 @@ pub(crate) enum NamedCode {
 }
 
 impl NamedProgram {
-    pub fn compile(
-        config: EngineConfig,
-        name: String,
-        wasm: &[u8],
-        grants: Grants,
-    ) -> Result<Self, String> {
-        Self::compile_with_c(config, name, wasm, grants, Vec::new())
-    }
-
-    /// [`NamedProgram::compile`] with `c`, the libraries the invoker
-    /// selected for the child's C-bound root traits, which each run of the
-    /// child binds before its guest starts (`cli.host.c.create`).
+    /// Compiles `wasm` as the child `name` with `grants` and `c`, the
+    /// libraries the invoker selected for the child's C-bound root traits,
+    /// which each run of the child binds before its guest starts
+    /// (`cli.host.c.create`).
     pub fn compile_with_c(
         config: EngineConfig,
         name: String,

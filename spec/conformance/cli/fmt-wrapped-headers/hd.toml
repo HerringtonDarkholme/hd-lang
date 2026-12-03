@@ -1,0 +1,5 @@
+[package]
+name = "fmt_wrapped_headers"
+
+[capabilities]
+Console = true
