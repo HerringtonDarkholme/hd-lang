@@ -545,7 +545,7 @@ mod tests {
         );
         b.truncate(mark);
         assert_eq!(b.labels(0), a.labels(0));
-        assert!(b.labels(1).is_empty());
+        assert_eq!(b.labels(1), []);
         assert!(
             b.render_compact(&|_| "x.hd:2:1".into())
                 .contains("note: x.hd:2:1: other implementation")
@@ -557,7 +557,7 @@ mod tests {
         let mut filtered = DiagBuf::default();
         filtered.append_if(&b, &|_| false);
         assert!(filtered.is_empty());
-        assert!(filtered.labels(0).is_empty());
+        assert_eq!(filtered.labels(0), []);
     }
 
     #[test]

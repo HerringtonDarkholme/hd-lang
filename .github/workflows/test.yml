@@ -778,9 +778,12 @@ jobs:
           - os: macos-latest
             cargo-config: ""
     runs-on: ${{ matrix.os }}
-    # A green run takes 9 to 13 minutes. A hung test held this job for its
-    # full 30 minutes (run 46247631554), so a hang now stops at 20.
-    timeout-minutes: 20
+    # A green run takes 9 to 13 minutes with a warm cache. A hung test held
+    # this job for its full 30 minutes (run 46247631554), so a hang stops at
+    # 25. Only main writes sccache, so a branch that changes the toolchain or
+    # dependencies builds cold (about 12 minutes, run 46992705909), and 20
+    # minutes cut its tests off.
+    timeout-minutes: 25
     steps:
       - name: Check out
         uses: actions/checkout@v5

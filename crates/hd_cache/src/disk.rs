@@ -1436,7 +1436,7 @@ mod packed {
         let mut entries = Entries::new();
         let mut previous = None;
         count!(rows_visited, bytes.len() / ROW);
-        for row in bytes.chunks_exact(ROW) {
+        for row in bytes.as_chunks::<ROW>().0 {
             let key = (u16_at(row, 0), u128_at(row, 2));
             if !EntryKind::ALL
                 .iter()
@@ -1647,7 +1647,9 @@ mod packed {
             return Err(invalid("invalid cache pack table"));
         }
         Ok(bytes[HEADER..]
-            .chunks_exact(TABLE_ROW)
+            .as_chunks::<TABLE_ROW>()
+            .0
+            .iter()
             .map(|row| (u128_at(row, 0), u64_at(row, 16)))
             .collect())
     }
@@ -1694,7 +1696,9 @@ mod packed {
             return Err(invalid("invalid cache pack footer"));
         }
         bytes
-            .chunks_exact(FOOT_ROW)
+            .as_chunks::<FOOT_ROW>()
+            .0
+            .iter()
             .map(|row| {
                 let (offset, len) = (u64_at(row, 18), u64_at(row, 26));
                 if offset.checked_add(len).is_none_or(|end| end > start) {
@@ -2152,7 +2156,7 @@ mod packed {
         count!(rows_visited, n);
         let mut changes = Changes::new();
         let mask = (1_u128 << segment.level) - 1;
-        for raw in ops.chunks_exact(OP) {
+        for raw in ops.as_chunks::<OP>().0 {
             match Op::decode(raw) {
                 Some(Op::Set(key, loc)) if key.1 & mask == u128::from(bucket) => {
                     changes.insert(key, Some(loc));
@@ -2790,8 +2794,10 @@ mod packed {
                 break;
             }
             let Some(batch) = body
-                .chunks_exact(OP)
-                .map(Op::decode)
+                .as_chunks::<OP>()
+                .0
+                .iter()
+                .map(|raw| Op::decode(raw))
                 .collect::<Option<Vec<_>>>()
             else {
                 break;
@@ -6423,7 +6429,7 @@ mod packed {
                     // about 8,800.
                     let changed = REPLACED + ADDED;
                     let index = REPLACED + 160 * ADDED;
-                    let log = u128::from(u128::BITS - index.leading_zeros());
+                    let log = u128::from(index.bit_width());
                     assert!(
                         u128::from(late[4]) <= changed * log * 100,
                         "rows per command past {changed} x log2 {log}: {late:?}"

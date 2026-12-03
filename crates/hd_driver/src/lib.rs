@@ -12869,7 +12869,9 @@ impl hd_wasm::UnitStore for DevUnits<'_, '_, '_> {
             return None;
         };
         let reads = reads
-            .chunks_exact(32)
+            .as_chunks::<32>()
+            .0
+            .iter()
             .map(|row| {
                 let k = u128::from_le_bytes(row[..16].try_into().ok()?);
                 let c = u128::from_le_bytes(row[16..].try_into().ok()?);
@@ -14518,7 +14520,9 @@ impl Env<'_> {
                         return false;
                     }
                     body.record(body.data[owner as usize][0])
-                        .chunks_exact(2)
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
                         .any(|pair| {
                             let provided = self.low(Ty(pair[0]));
                             match pool.get(provided) {

@@ -107,7 +107,10 @@ impl Em<'_, '_, '_> {
             let mut pairs = hd_base::HashMap::default();
             if let Providers::Pairs(range) = providers {
                 let start = range.start as usize;
-                for pair in self.b.extra[start..start + range.len as usize].chunks_exact(2) {
+                for pair in self.b.extra[start..start + range.len as usize]
+                    .as_chunks::<2>()
+                    .0
+                {
                     pairs.entry(Ty(pair[0])).or_insert(pair[1]);
                 }
             }
@@ -393,7 +396,7 @@ impl Em<'_, '_, '_> {
         // Visit each pair and each spread entry once. Later entries replace
         // earlier ones, matching the context's nearest-provider rule.
         let mut sources = hd_base::HashMap::default();
-        for (j, pair) in pairs.chunks_exact(2).enumerate() {
+        for (j, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
             let key = Ty(pair[0]);
             if matches!(self.pool().get(key), TyData::Context(_)) {
                 for (at, key) in self.context_keys(key).into_iter().enumerate() {
@@ -450,7 +453,7 @@ impl Em<'_, '_, '_> {
         }
         // ContextNew consumes direct entries even when a later entry
         // shadows them. A spread stays borrowed from its source context.
-        for (pair, j) in pairs.chunks_exact(2).zip(0u32..) {
+        for (pair, j) in pairs.as_chunks::<2>().0.iter().zip(0u32..) {
             if !used[j as usize] && self.take(pair[1]) {
                 let end = self.operation_count(i, Tag::Release, Part::Operand(j));
                 // ruled out: own::context states each direct entry's conditional end.

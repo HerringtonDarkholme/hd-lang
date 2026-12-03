@@ -102,8 +102,10 @@ impl SessionInfo {
                 return Err("truncated session manifest".into());
             }
             let words: Vec<_> = data
-                .chunks_exact(4)
-                .map(|b| u32::from_le_bytes(b.try_into().expect("four bytes")))
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes(*b))
                 .collect();
             if words[0] != 1 || words[4] as usize != words.len() - 5 {
                 return Err("unsupported session manifest".into());

@@ -830,8 +830,8 @@ pub fn dispatch_Values(provider: &mut dyn std::any::Any, method: usize, args: &[
             Ok(hd_run_wasmtime::native::Answer::Ready(enc.into_bytes()))
         }
         4 => {
-            let value = provider.stop().map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            match value {}
+            let Err(error) = provider.stop().map_err(hd_run_wasmtime::native::Failure::Threw);
+            Err(error)
         }
         _ => Err(hd_run_wasmtime::native::wire::unknown_method(method).into()),
     }

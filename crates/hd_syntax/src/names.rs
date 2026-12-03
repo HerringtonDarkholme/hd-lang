@@ -21,11 +21,10 @@ pub fn top_level_names(text: &str) -> Vec<String> {
     // of a line outside brackets, up to the next one.
     let mut heads = Vec::new();
     let mut depth = 0usize;
-    for i in 0..tokens.len() {
+    for (i, &kind) in tokens.kind.iter().enumerate() {
         if depth == 0 && col0(i) {
             heads.push(i);
         }
-        let kind = tokens.kind[i];
         if kind.is_open_delimiter() || kind == T::StrHead {
             depth += 1;
         } else if kind.is_close_delimiter() || kind == T::StrTail {

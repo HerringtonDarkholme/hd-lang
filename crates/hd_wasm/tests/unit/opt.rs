@@ -284,7 +284,7 @@ mod origin_tests {
                     "{width} x {depth}: {work} visits / {n} instructions"
                 );
                 assert_eq!(f.body.len(), 2 * width);
-                for chunk in f.body.chunks_exact(2) {
+                for chunk in f.body.as_chunks::<2>().0 {
                     assert!(matches!(chunk, [Ins::Op(I::LocalGet(0)), Ins::Op(I::Drop)]));
                 }
                 let origins = spans(&f);
@@ -1073,7 +1073,7 @@ mod origin_tests {
                     .iter()
                     .all(|i| matches!(i, Ins::Op(I::LocalGet(0))))
             );
-            assert!(f.body[depth..].chunks_exact(2).all(|pair| matches!(pair, [Ins::Op(I::I32Const(9)), Ins::Op(I::I32Store(m))] if m.offset == 4)));
+            assert!(f.body[depth..].as_chunks::<2>().0.iter().all(|pair| matches!(pair, [Ins::Op(I::I32Const(9)), Ins::Op(I::I32Store(m))] if m.offset == 4)));
             eprintln!("scheduling nested stores {depth}: {visits} visits for {n} instructions");
         }
     }
@@ -1993,7 +1993,7 @@ mod origin_tests {
                     .copied()
                     .collect();
                 assert_eq!(retained.len(), 2 * width);
-                for pair in retained.chunks_exact(2) {
+                for pair in retained.as_chunks::<2>().0 {
                     assert!(matches!(pair, [Ins::Op(I::I32Const(42)), Ins::Call(_, _)]));
                 }
                 let actual_origins: Vec<_> = f
@@ -2067,8 +2067,11 @@ mod origin_tests {
                     assert_eq!(dead.len(), f.body.len());
                     // Each tee is read by its following get. Only the last
                     // repeat's trailing get has no later read of that local.
-                    for (repeat, accesses) in
-                        dead[depth..dead.len() - depth].chunks_exact(7).enumerate()
+                    for (repeat, accesses) in dead[depth..dead.len() - depth]
+                        .as_chunks::<7>()
+                        .0
+                        .iter()
+                        .enumerate()
                     {
                         assert!(!accesses[3]);
                         assert_eq!(accesses[5], repeat % repeats == repeats - 1);
@@ -2116,7 +2119,7 @@ mod origin_tests {
                 Some(k) => ends[labels[k]] + 1,
             };
             match &body[i] {
-                Ins::Op(I::If(_)) => vec![i + 1, elses[i].map_or(ends[i], |e| e) + 1],
+                Ins::Op(I::If(_)) => vec![i + 1, elses[i].unwrap_or(ends[i]) + 1],
                 Ins::Op(I::Else) => vec![ends[*labels.last().unwrap()] + 1],
                 Ins::Op(I::Br(d)) => vec![target(*d)],
                 Ins::Op(I::BrIf(d)) => vec![i + 1, target(*d)],

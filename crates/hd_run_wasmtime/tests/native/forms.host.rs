@@ -479,8 +479,8 @@ pub fn dispatch_Surface(provider: &mut dyn std::any::Any, method: usize, args: &
             }, handles)
         }
         1 => {
-            let value = provider.r#type().map_err(hd_run_wasmtime::native::Failure::Threw)?;
-            match value {}
+            let Err(error) = provider.r#type().map_err(hd_run_wasmtime::native::Failure::Threw);
+            Err(error)
         }
         2 => {
             hd_run_wasmtime::native::wire::answer(provider.halt(hd_run_wasmtime::native::CallContext::new()), |value: std::convert::Infallible, _: &mut hd_run_wasmtime::native::Handles| match value {}, handles)
