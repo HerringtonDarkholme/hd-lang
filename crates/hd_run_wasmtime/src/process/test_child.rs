@@ -94,7 +94,7 @@ const PIPE: usize = 1 << 16;
 pub(crate) struct Running {
     /// Set to interrupt the child: its host checks it at every host call,
     /// in its waits and at epoch ticks, so the thread ends promptly.
-    stop: Arc<AtomicBool>,
+    stop: crate::HostInterrupt,
     pipes: Arc<Pipes>,
     result: oneshot::Receiver<Ended>,
     completed: Option<Ended>,
@@ -132,7 +132,7 @@ impl ChildRun {
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.running.stop)
+        Arc::clone(&self.running.stop.flag)
     }
 }
 
@@ -324,7 +324,7 @@ impl Running {
     /// Cancels the instance and closes its pipes, without waiting.
     pub(crate) fn kill(&self) {
         self.pipes.killed.store(true, Ordering::SeqCst);
-        self.stop.store(true, Ordering::SeqCst);
+        self.stop.request();
         self.pipes.close();
     }
 
@@ -482,14 +482,14 @@ fn launch(
     deadline: Option<Instant>,
     pipes: Arc<Pipes>,
 ) -> Result<Running, Enc> {
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = crate::HostInterrupt::new();
     let (sender, result) = oneshot::channel();
-    let (interrupt, ends) = (Arc::clone(&stop), Arc::clone(&pipes));
+    let (interrupt, ends) = (stop.clone(), Arc::clone(&pipes));
     std::thread::Builder::new()
         .name("hd-test-process".into())
         .stack_size(crate::thread_stack(&named.engine.config))
         .spawn(move || {
-            let ended = run(*named, io, deadline, interrupt);
+            let ended = run(*named, io, deadline, &interrupt);
             ends.close();
             let killed = ends.killed.load(Ordering::SeqCst);
             // The waiting task may be gone: its abort dropped the result.
@@ -547,7 +547,12 @@ fn output_as(
 /// Runs the child to its end on the current thread. `interrupt` stops
 /// it: its host checks the flag at every host call, in its waits and at
 /// epoch ticks.
-fn run(child: Named, io: HostIo, deadline: Option<Instant>, interrupt: Arc<AtomicBool>) -> Ended {
+fn run(
+    child: Named,
+    io: HostIo,
+    deadline: Option<Instant>,
+    interrupt: &crate::HostInterrupt,
+) -> Ended {
     let name = child.name;
     let result = {
         let mut host = Host::new(io, child.args, name.clone(), child.grants, None);
@@ -560,7 +565,14 @@ fn run(child: Named, io: HostIo, deadline: Option<Instant>, interrupt: Arc<Atomi
         });
         // A named child uses the ordinary Process provider, not test names.
         host.set_deadline(deadline);
-        host.interrupt = Some(interrupt);
+        host.interrupt = Some(Arc::clone(&interrupt.flag));
+        *interrupt
+            .waker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host.reactor.waker());
+        if interrupt.flag.load(Ordering::Relaxed) {
+            interrupt.request();
+        }
         match child
             .engine
             .instantiate_host(&child.module, host)

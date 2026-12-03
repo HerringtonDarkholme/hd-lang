@@ -1,0 +1,9 @@
+[package]
+name = "process-kill-timer"
+
+[capabilities]
+Clock = true
+Console = true
+
+[dev-capabilities]
+Process = true
