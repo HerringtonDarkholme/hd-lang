@@ -39,7 +39,7 @@ export interface SpawnRequest {
 
 export type SpawnControl =
   | SpawnRequest
-  | { op: "child_kill" | "child_release" | "child_close_stdin"; child: number }
+  | { op: "child_kill" | "child_terminate" | "child_release" | "child_close_stdin"; child: number }
   | { op: "child_take"; child: number; stream: "stdin" | "stdout" | "stderr" }
   | { op: "child_read_start"; child: number; stream: "stdout" | "stderr"; max: number }
   | { op: "child_write_start"; child: number; bytes: Uint8Array }
@@ -193,8 +193,8 @@ const stdioOf = (
   return fd;
 };
 
-// Kills the child's group; on Windows, where Node starts no group, the child.
-const killGroup = (spawned: Spawned): void => {
+// Signals the owned group; on Windows both operations use forced termination.
+const signalGroup = (spawned: Spawned, signal: NodeJS.Signals): void => {
   const { child } = spawned;
   if (spawned.exit !== null || !child.pid) {
     return;
@@ -203,12 +203,14 @@ const killGroup = (spawned: Spawned): void => {
     if (process.platform === "win32") {
       child.kill("SIGKILL");
     } else {
-      process.kill(-child.pid, "SIGKILL");
+      process.kill(-child.pid, signal);
     }
   } catch {
     // Already gone.
   }
 };
+
+const killGroup = (spawned: Spawned): void => signalGroup(spawned, "SIGKILL");
 
 const start = (request: SpawnRequest): unknown => {
   const opened: number[] = [];
@@ -338,6 +340,12 @@ const handlers: Record<string, Handler> = {
   child_kill: (_request, spawned) => {
     if (spawned) {
       killGroup(spawned);
+    }
+    return { ok: null };
+  },
+  child_terminate: (_request, spawned) => {
+    if (spawned) {
+      signalGroup(spawned, "SIGTERM");
     }
     return { ok: null };
   },

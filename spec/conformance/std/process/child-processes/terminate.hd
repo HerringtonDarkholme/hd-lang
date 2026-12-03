@@ -1,0 +1,40 @@
+# test: scripted termination is distinct from kill and preserves completed status
+# Spec std/process: std-process.child.terminate, std-process.child.terminate-live, std-process.child.terminate-completed, std-process.child.terminate-provider, std-process.child.terminate-scripted.
+use std.path.main_separator
+use std.process.{Child, ChildEnd, Command, Process, ScriptedChild, ScriptedProcess}
+
+fn started!(command: *mut Command) -> Child $ Process:
+    match command.spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+tests:
+    use std.testing.assert_equal
+
+    it("unhandled termination has its own signal and keeps the pipes available"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("server", ScriptedChild { runs_until_killed: true, stdout: "out" })
+        signal := if main_separator() == '\\': 9i32 else: 15i32
+        $.with(Process=processes):
+            let mut child = started!(Command::new("server").stdout(.Piped))
+            child.terminate()
+            child.terminate()
+            assert_equal(child.try_wait!(), .Ok(.Some(128 + signal)))
+            output := child.wait!().expect("wait")
+            assert_equal(
+                (output.status, output.signal, output.stdout),
+                (128 + signal, .Some(signal), "out"),
+            )
+        assert_equal(processes.spawned()[0].ended, ChildEnd.Killed)
+
+    it("termination after an observed exit preserves its status"):
+        processes := ScriptedProcess::new()
+        processes.reply_spawn("tool", ScriptedChild { status: 7, stdout: "saved" })
+        $.with(Process=processes):
+            let mut child = started!(Command::new("tool").stdout(.Piped))
+            assert_equal(child.try_wait!(), .Ok(.Some(7)))
+            child.terminate()
+            assert_equal(child.try_wait!(), .Ok(.Some(7)))
+            output := child.wait!().expect("wait")
+            assert_equal((output.status, output.signal, output.stdout), (7, .None, "saved"))
+        assert_equal(processes.spawned()[0].ended, ChildEnd.Waited)

@@ -144,6 +144,7 @@
     { "key": "Process", "std": "std.process.ChildProcess", "methods": [
       { "name": "ChildProcess.id", "wait": "never", "resource": null, "params": ["i32"], "result": "i32" },
       { "name": "ChildProcess.kill", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
+      { "name": "ChildProcess.terminate", "wait": "never", "resource": null, "params": ["i32"], "result": "void" },
       { "name": "ChildProcess.wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[ProcessOutput, ProcessError]" },
       { "name": "ChildProcess.try_wait", "wait": "may", "resource": null, "params": ["i32"], "result": "Result[i32?, ProcessError]" },
       { "name": "ChildProcess.take_stdin", "wait": "never", "resource": null, "params": ["i32"], "result": "ChildStdin?" },

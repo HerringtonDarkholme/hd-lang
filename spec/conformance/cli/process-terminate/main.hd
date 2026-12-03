@@ -1,0 +1,36 @@
+use std.host.{Signal, Signals, Sys}
+use std.io.BufReader
+use std.task.race
+use std.process.{Command, Process}
+use std.testing.{assert, assert_equal}
+
+fn real_child!() -> bool $ Sys + Process:
+    on_windows := $.use(Sys).os().expect("OS") == "windows"
+    executable := $.use(Sys).current_exe().expect("hd executable")
+    name := if on_windows: "idle" else: "handler"
+    let mut child = match Command::new("$executable").args(["run", name]).stdout(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+    out := child.take_stdout().expect("stdout")
+    let mut lines = BufReader::new(out).lines()
+    assert_equal(lines.next!(), .Some(.Ok("ready\n")))
+    child.terminate()
+    if !on_windows:
+        assert_equal(lines.next!(), .Some(.Ok("handled\n")))
+    output := child.wait!().expect("OS process completion")
+    if on_windows:
+        assert(output.status != 0)
+    else:
+        assert_equal((output.status, output.signal), (0, .None))
+    false
+
+fn parent_signal!() -> bool $ Signals:
+    $.use(Signals).wait!(Signal.Terminate)
+    true
+
+pub fn main!() -> void $ Sys + Process + Signals + Console:
+    if $.use(Sys).os().expect("OS") == "windows":
+        assert_equal(real_child!(), false)
+    else:
+        assert_equal(race!(parent_signal(), real_child()), false)
+    println("real process checked")

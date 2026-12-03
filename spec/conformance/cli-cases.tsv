@@ -443,4 +443,5 @@ thread-stop-holding-a-lock	cli.file.run,cli.exit.program
 thread-block-on-waits	cli.file.run,cli.exit.success
 runtime-skip	cli.json.test.result.fields,cli.test.report.ignored,cli.test.report.summary
 fs-open-options	cli.file.run,cli.cap.flag.value
+process-terminate	cli.test.process,cli.host.default-profile.granted
 process-kill-timer	cli.test.process

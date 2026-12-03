@@ -256,6 +256,8 @@ pub struct Reactor {
     /// every pending operation.
     ready: Vec<(i128, i32)>,
     pub inbox: Arc<Inbox>,
+    /// Embedded named children own signals independently of the host OS process.
+    pub(crate) signal_domain: Option<hd_run::signals::Domain>,
     /// Standard input, until the reader thread takes it.
     input: Option<Box<dyn BufRead + Send>>,
     /// Asks the reader thread for one more chunk.
@@ -281,6 +283,7 @@ impl Reactor {
             timers: BTreeSet::new(),
             ready: Vec::new(),
             inbox: Arc::default(),
+            signal_domain: None,
             at_end: input.is_none(),
             input,
             requests: None,
@@ -339,7 +342,10 @@ impl Reactor {
             inbox: Arc::clone(&self.inbox),
             handle: self.next_handle,
         };
-        let subscription = hd_run::signals::wait(kind, move || wake.wake())?;
+        let subscription = match &self.signal_domain {
+            Some(domain) => domain.wait(kind, move || wake.wake()),
+            None => hd_run::signals::wait(kind, move || wake.wake())?,
+        };
         Ok(self.start(
             None,
             Work::Signal {

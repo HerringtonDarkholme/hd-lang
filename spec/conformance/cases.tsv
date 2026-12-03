@@ -7892,6 +7892,7 @@ std/text/joining-and-building/string-builder-insert-interior.hd	runtime	panic:in
 std/text/joining-and-building/string-builder-insert-outside.hd	runtime	panic:index-out-of-bounds	std/text.md#r-std-text.builder.insert-boundary
 std/text/splitting-and-padding/reverse-and-matches.hd	runtime	accept	std/text.md#r-std-text.rsplit.decl
 std/text/splitting-and-padding/charset-and-center.hd	runtime	accept	std/text.md#r-std-text.trim-matches.decl
+std/process/child-processes/terminate.hd	runtime	accept	std/process.md#r-std-process.child.terminate
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

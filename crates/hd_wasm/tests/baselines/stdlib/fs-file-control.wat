@@ -115,7 +115,7 @@
     end
     local.get $t2
     local.get $t5
-    i32.const 6848 ;; &vtable[std/fs/impl MemoryOpenState #4.set_len#1]
+    i32.const 6888 ;; &vtable[std/fs/impl MemoryOpenState #4.set_len#1]
     call $"impl[T < ?Copy, E < ?Copy] Result[T, E].map_err[usize, std.num.TryFromIntError, std.io.IoError]"
     local.set $t2
     local.set $t1

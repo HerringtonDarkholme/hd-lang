@@ -480,6 +480,7 @@ export const METHODS = {
     id: method("never", null, [], "i32"),
     "ChildProcess.id": method("never", null, ["i32"], "i32"),
     "ChildProcess.kill": method("never", null, ["i32"], "void"),
+    "ChildProcess.terminate": method("never", null, ["i32"], "void"),
     "ChildProcess.wait": method("may", null, ["i32"], result(ProcessOutput, ProcessError)),
     "ChildProcess.try_wait": method("may", null, ["i32"], result(option(signed), ProcessError)),
     "ChildProcess.take_stdin": method("never", null, ["i32"], option(ChildStdin)),

@@ -124,6 +124,12 @@ export function spawnProvider({ processClient, prepare }: DynamicRecord): Dynami
         processClient.call({ op: "child_kill", child: child.worker });
       }
     },
+    "ChildProcess.terminate": (number: number) => {
+      const child = children.get(number);
+      if (child) {
+        processClient.call({ op: "child_terminate", child: child.worker });
+      }
+    },
     // std-process.child.wait: the worker closes the input and drains the
     // pipes still attached before it answers.
     "ChildProcess.try_wait": (number: number) => {

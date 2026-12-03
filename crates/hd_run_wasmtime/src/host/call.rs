@@ -117,6 +117,7 @@ fn host(
         | Id::ProcessWhich
         | Id::ProcessChildProcessId
         | Id::ProcessChildProcessKill
+        | Id::ProcessChildProcessTerminate
         | Id::ProcessChildProcessWait
         | Id::ProcessChildProcessTryWait
         | Id::ProcessChildProcessTakeStdin

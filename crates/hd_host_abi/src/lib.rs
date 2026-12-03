@@ -785,6 +785,13 @@ pub static HANDLES: &[HostTrait] = &[
             ),
             m("ChildProcess.kill", &[S(Scalar::I32)], V, Wait::Never, None),
             m(
+                "ChildProcess.terminate",
+                &[S(Scalar::I32)],
+                V,
+                Wait::Never,
+                None,
+            ),
+            m(
                 "ChildProcess.wait",
                 &[S(Scalar::I32)],
                 B("Result[ProcessOutput, ProcessError]"),

@@ -179,6 +179,51 @@ impl Broker {
     }
 }
 
+/// An embedded child has its own signal ownership, just as an OS child does.
+/// Reuse the same broker instead of registering its waits with the host process.
+/// This registry/domain split follows Tokio's signal Registry and Globals.
+#[derive(Clone)]
+pub struct Domain(Arc<DomainState>);
+
+struct DomainState {
+    broker: Arc<Broker>,
+    // These leases ensure an unhandled event reaches the child's default
+    // action, never the containing OS process's default action.
+    _defaults: [Subscription; 3],
+}
+
+impl Domain {
+    /// Creates an isolated owner with a default action for unhandled signals.
+    /// cost: three portable signal kinds, independent of existing domains.
+    #[must_use]
+    pub fn new(default: impl Fn(Kind) + Send + Sync + 'static) -> Self {
+        let broker = Arc::new(Broker::new());
+        let default: Handler = Arc::new(default);
+        let defaults =
+            Kind::ALL.map(|kind| broker.subscribe(kind, Callback::Fallback(Arc::clone(&default))));
+        Self(Arc::new(DomainState {
+            broker,
+            _defaults: defaults,
+        }))
+    }
+
+    /// Completes current matching waits on the next domain notification.
+    /// cost: O(log L) in this domain's live listeners, with no global scan.
+    #[must_use]
+    pub fn wait(&self, kind: Kind, callback: impl FnOnce() + Send + 'static) -> Subscription {
+        self.0
+            .broker
+            .subscribe(kind, Callback::Wait(Box::new(callback)))
+    }
+
+    /// Delivers only to this child. Unclaimed kinds run its default action.
+    /// cost: O(L) in live listeners of this kind, independent of other domains
+    /// and cancelled historical registrations. Callbacks run outside the lock.
+    pub fn deliver(&self, kind: Kind) {
+        self.0.broker.deliver(kind);
+    }
+}
+
 fn shared() -> Result<Arc<Broker>, String> {
     static BROKER: OnceLock<Result<Arc<Broker>, String>> = OnceLock::new();
     BROKER
@@ -282,6 +327,65 @@ fn persistent(
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn isolated_domains_deliver_only_to_their_live_matching_waits() {
+        let defaults = Arc::new(AtomicUsize::new(0));
+        let wakes = Arc::new(AtomicUsize::new(0));
+        let domains: Vec<_> = (0..20)
+            .map(|_| {
+                let count = Arc::clone(&defaults);
+                Domain::new(move |_| {
+                    count.fetch_add(1, Ordering::SeqCst);
+                })
+            })
+            .collect();
+        let mut leases = Vec::new();
+        for domain in &domains {
+            for _ in 0..1000 {
+                let count = Arc::clone(&wakes);
+                leases.push(domain.wait(Kind::Terminate, move || {
+                    count.fetch_add(1, Ordering::SeqCst);
+                }));
+            }
+        }
+        let before = domains[7].0.broker.probes.load(Ordering::SeqCst);
+        let untouched = domains[6].0.broker.probes.load(Ordering::SeqCst);
+        domains[7].deliver(Kind::Terminate);
+        assert_eq!(
+            domains[7].0.broker.probes.load(Ordering::SeqCst) - before,
+            1001
+        );
+        assert_eq!(domains[6].0.broker.probes.load(Ordering::SeqCst), untouched);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1000);
+        assert_eq!(defaults.load(Ordering::SeqCst), 0);
+        domains[7].deliver(Kind::Terminate);
+        assert_eq!(defaults.load(Ordering::SeqCst), 1);
+        domains[8].deliver(Kind::Interrupt);
+        assert_eq!(defaults.load(Ordering::SeqCst), 2);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1000);
+        drop(leases);
+        domains[8].deliver(Kind::Terminate);
+        assert_eq!(wakes.load(Ordering::SeqCst), 1000);
+        assert_eq!(defaults.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn isolated_domain_clones_share_signal_ownership() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&calls);
+        let domain = Domain::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+        });
+        let cloned = domain.clone();
+        let subscription = cloned.wait(Kind::Terminate, || {});
+        drop(domain);
+        cloned.deliver(Kind::Terminate);
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        drop(subscription);
+        cloned.deliver(Kind::Terminate);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn one_delivery_wakes_matching_waits_without_cancelling_the_entry() {

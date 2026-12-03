@@ -291,6 +291,15 @@ fn child(id: Id, host: &mut Host, number: u32) -> wasmtime::Result<Ret> {
             }
             Ok(Ret::void())
         }
+        Id::ProcessChildProcessTerminate => {
+            if let Some(run) = &mut child.run {
+                match run {
+                    Run::Process(group) => group.terminate(),
+                    Run::Instance(running) => running.terminate(),
+                }
+            }
+            Ok(Ret::void())
+        }
         Id::ProcessChildProcessTakeStdin => {
             let pipe = child.stdin.take();
             let issued = issue(
