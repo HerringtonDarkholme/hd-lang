@@ -279,14 +279,14 @@ fn progress_columns() -> Result[u16, ConsoleError] $ Console:
 5. r[std-console.terminal.size-type] `TerminalSize` is a value with public `columns: u16` and `rows: u16` fields, implementing `Eq` and `Debug`.
 6. r[std-console.terminal.size] `terminal_size(stream: ConsoleStream) -> Result[TerminalSize?, ConsoleError] $ Console` calls the covering provider's `terminal_size(&self, stream)` method.
 7. r[std-console.terminal.size-default] The default method returns `.Ok(.None)`, so existing custom consoles need no new method body.
-8. r[std-console.terminal.size-host] A host queries the named stream's current terminal dimensions without reading input, changing descriptor flags, or borrowing another stream's dimensions.
+8. r[std-console.terminal.size-host] A host queries the named stream's terminal dimensions without reading input, changing descriptor flags, or borrowing another stream's dimensions. The Node host answers best effort through Node's public TTY API, and may keep reporting the size of its first query after a resize.
 9. r[std-console.terminal.size-absence] A host with a non-terminal stream or zero/unavailable dimensions returns `.Ok(.None)`; the browser has no terminal dimensions.
 10. r[std-console.terminal.size-error] A failed host query returns `ConsoleError.Other(code)` with its signed host error code; provider errors propagate unchanged.
 11. r[std-console.terminal.size-grant] The host checks the existing boolean `Console` grant before the query; a refusal names the supplied stream in `NotGranted`.
 12. r[std-console.terminal.size-sync] The query never suspends, changes terminal mode, or creates a resize subscription or user-owned resource.
 13. r[std-console.terminal.size-memory] `MemoryConsole` exposes independent public `stdout_size`, `stderr_size`, and `stdin_size` fields of type `TerminalSize?`, initially `.None`.
 14. r[std-console.terminal.size-memory-answer] Its method returns the selected field in `.Ok`, without accessing the host.
-15. r[std-console.terminal.size-cost] A size query has constant cost and retains no per-query resource; unused operations perform no query or native binding initialization.
+15. r[std-console.terminal.size-cost] A size query has constant cost and retains no per-query resource; unused operations perform no query.
 
 ## Standard Output Bytes
 

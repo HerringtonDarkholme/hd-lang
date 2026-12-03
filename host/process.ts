@@ -786,7 +786,11 @@ function startRunSearch(request: ProcessStartRequest): { ok: number } {
       let outputs: OutputStdio | undefined;
       let routing: RoutedStdio | undefined;
       const routed = [request.stdout, request.stderr].some(
-        (to) => to?.tag === "Descriptor" || to?.tag === "ChildPipe" || to?.tag === "SpecialFile",
+        (to) =>
+          to?.tag === "Descriptor" ||
+          to?.tag === "Positioned" ||
+          to?.tag === "ChildPipe" ||
+          to?.tag === "SpecialFile",
       );
       if (routed) {
         routing = await routedStdio([null, request.stdout, request.stderr]);

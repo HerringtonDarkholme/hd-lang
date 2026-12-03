@@ -7,6 +7,10 @@ import type { MessagePort } from "node:worker_threads";
 export const STALE_STDIO = "stdio source is closed or already moved";
 export type StdioResource =
   | { tag: "Descriptor"; fd: number }
+  // A regular file whose logical cursor is past 0: relayed from `at` with
+  // positioned IO, since Node has no public way to move a descriptor's
+  // OS cursor before a child inherits it.
+  | { tag: "Positioned"; fd: number; at: number }
   | { tag: "ChildPipe"; pipe: number; stream: "stdin" | "stdout" | "stderr" }
   | { tag: "SpecialFile"; file: number };
 
@@ -53,7 +57,7 @@ export class StdioSources {
       }
       disposed = true;
       for (const source of claimed.values()) {
-        if (source.tag === "Descriptor") {
+        if (source.tag === "Descriptor" || source.tag === "Positioned") {
           closeSync(source.fd);
         }
         if (source.tag === "SpecialFile" && !keepSpecial) {

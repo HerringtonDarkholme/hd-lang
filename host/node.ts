@@ -11,7 +11,7 @@
 import { StdioSources } from "./stdio-sources.ts";
 import { ioError } from "./node-io.ts";
 import { childEnvironment as editedEnvironment } from "./process-env.ts";
-import { isatty } from "node:tty";
+import { isatty, WriteStream } from "node:tty";
 import { sysProvider } from "./node-sys.ts";
 import { signalSource } from "./signals.ts";
 import { receiveReply } from "./worker-control.ts";
@@ -46,8 +46,6 @@ type DynamicRecord = Record<string, Dynamic>;
 export interface HostEnv extends CoreEnv {
   /** A file descriptor, or `null` for a closed standard input. */
   stdin?: number | null;
-  /** Explicit native binding for direct host tests; shipped runs use the sibling addon. */
-  consoleAddonPath?: string;
   /** Native launcher fact for Sys, inherited Process groups, and Windows Jobs. */
   processLauncher?: string;
   tempDir?: string;
@@ -1241,7 +1239,10 @@ export const nodeLayer = {
     };
     let platform: Dynamic;
     const get = () => (platform ??= initialize());
-    let terminalQuery: ((fd: number) => number) | undefined;
+    // One public tty handle per terminal fd, made on its first size query and
+    // kept for the process: libuv reopens the terminal for it, so the shared
+    // descriptor's flags never change, and closing it would close the fd.
+    let terminals: Map<number, WriteStream> | undefined;
     const traits: DynamicRecord = {
       "hd:Console": {
         terminal_size: (stream: { tag: string }) => {
@@ -1265,16 +1266,21 @@ export const nodeLayer = {
           if (!isatty(fd)) {
             return Ok(null);
           }
-          if (!terminalQuery) {
-            const require = process.getBuiltinModule("node:module").createRequire(import.meta.url);
-            terminalQuery = require(env.consoleAddonPath ?? "./console-size.node").terminal_size;
+          // cost: one ioctl per query through Node's public tty handle.
+          let columns: number, rows: number;
+          try {
+            terminals ??= new Map();
+            let terminal = terminals.get(fd);
+            if (!terminal) {
+              terminal = new WriteStream(fd);
+              terminal.unref();
+              terminals.set(fd, terminal);
+            }
+            [columns, rows] = terminal.getWindowSize();
+          } catch (error) {
+            const errno = (error as { errno?: number }).errno;
+            return Err({ tag: "Other", code: typeof errno === "number" ? errno : -1 });
           }
-          const result = terminalQuery!(fd);
-          if (result < 0) {
-            return Err({ tag: "Other", code: -result | 0 });
-          }
-          const columns = result % 65536,
-            rows = Math.floor(result / 65536);
           return Ok(columns === 0 || rows === 0 ? null : { columns, rows });
         },
         // Worker stdio wrappers have no isTTY; query the inherited OS fd.

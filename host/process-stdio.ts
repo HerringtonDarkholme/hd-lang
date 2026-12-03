@@ -65,6 +65,7 @@ export async function outputStdio(
       }
       case "Descriptor":
         return to.fd;
+      case "Positioned":
       case "ChildPipe":
       case "SpecialFile":
         throw new Error("stdio source was not prepared");
