@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/time/impl DateTime.add_days
+# @helper: std/time/impl DateTime.add_months
+# @helper: std/time/impl DateTime.days_until
+# expected: each call validates, moves a day or month index with one checked addition, and converts back once; no loop over days, months or years.
+use std.time.{DateTime, TimeError}
+
+pub fn later(value: DateTime, days: i64) -> Result[DateTime, TimeError]:
+    # subject
+    value.add_days(days)
+
+pub fn billed(value: DateTime, months: i64) -> Result[DateTime, TimeError]:
+    value.add_months(months)
+
+pub fn distance(from: DateTime, to: DateTime) -> Result[i64, TimeError]:
+    from.days_until(to)

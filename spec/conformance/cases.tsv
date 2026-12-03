@@ -7894,6 +7894,11 @@ std/text/splitting-and-padding/reverse-and-matches.hd	runtime	accept	std/text.md
 std/text/splitting-and-padding/charset-and-center.hd	runtime	accept	std/text.md#r-std-text.trim-matches.decl
 std/time/floating-point-seconds/duration-as-secs-f64.hd	runtime	accept	std/time.md#r-std-time.duration.as-secs-f64
 std/process/child-processes/terminate.hd	runtime	accept	std/process.md#r-std-process.child.terminate
+std/time/offset-conversion/to-offset.hd	runtime	accept	std/time.md#r-std-time.datetime.to-offset
+std/time/calendar-arithmetic/add-and-until.hd	runtime	accept	std/time.md#r-std-time.datetime.add-months.clamp
+std/time/date-helpers/ordinal-weekday-iso-week.hd	runtime	accept	std/time.md#r-std-time.date.iso-week
+std/time/date-helpers/weekday-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
+std/time/date-helpers/iso-week-invalid-date.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.date.helpers.invalid
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-call.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path
 lang/references/pointer-loans/expr/pointer-loan-expr-ref-local-write-through-generic.hd	runtime	accept	lang/13-values-and-references.md#r-ref.excl.alias.untracked-path

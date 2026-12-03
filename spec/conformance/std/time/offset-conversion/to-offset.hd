@@ -1,0 +1,122 @@
+# test: offset conversion keeps the instant and the nanosecond, clears the zone name, and checks the i32 year range
+# Spec std/time Offset Conversion: std-time.datetime.to-offset, std-time.datetime.to-utc, std-time.datetime.to-offset.zone, std-time.datetime.to-offset.invalid, std-time.datetime.to-offset.range.
+use std.testing.assert_equal
+use std.time.{DateTime, Timestamp, UtcOffset, TimeError}
+
+fn calendar(
+    year: i32,
+    month: u8 = 1,
+    day: u8 = 1,
+    hour: u8 = 0,
+    minute: u8 = 0,
+    second: u8 = 0,
+    nanosecond: u32 = 0,
+    offset: i32 = 0,
+    zone: string? = .None,
+) -> DateTime:
+    DateTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        nanosecond,
+        offset: UtcOffset { seconds: offset },
+        zone,
+    }
+
+fn at(seconds: i32) -> UtcOffset:
+    UtcOffset::from_seconds(seconds).expect("offset")
+
+tests:
+    it("crosses the year boundary in both directions and keeps the fraction"):
+        start := calendar(
+            2026,
+            month=12,
+            day=31,
+            hour=23,
+            minute=30,
+            nanosecond=123456789,
+            offset=-3600,
+        )
+        assert_equal(start.to_utc(), .Ok(calendar(2027, minute=30, nanosecond=123456789)))
+        assert_equal(
+            calendar(2026).to_offset(at(-86399)),
+            .Ok(calendar(2025, month=12, day=31, second=1, offset=-86399)),
+        )
+        assert_equal(
+            calendar(2026, month=12, day=31, hour=10).to_offset(at(86399)),
+            .Ok(calendar(2027, hour=9, minute=59, second=59, offset=86399)),
+        )
+
+    it("keeps the instant across every pair of offsets and leap days"):
+        offsets := [-86399i32, -19815, -3600, -1, 0, 1, 3600, 19815, 86399]
+        for text in [
+            "2024-02-29 00:00:00",
+            "2024-03-01 23:59:59",
+            "1969-12-31 23:59:59",
+            "2000-01-01 00:00:00",
+        ]:
+            for from in offsets:
+                base := DateTime::parse(text, "%F %T").expect("valid")
+                start := DateTime { ...base, nanosecond: 999999999, offset: at(from) }
+                for to in offsets:
+                    moved := start.to_offset(at(to)).expect("in range")
+                    assert_equal(moved.offset, at(to))
+                    assert_equal(moved.nanosecond, 999999999)
+                    assert_equal(
+                        moved.to_timestamp(),
+                        start.to_timestamp(),
+                        reason="the instant is kept",
+                    )
+                    assert_equal(
+                        moved.to_offset(at(from)),
+                        .Ok(start),
+                        reason="the conversion inverts",
+                    )
+
+    it("clears the zone name even at the same offset"):
+        named := calendar(2026, hour=12, zone=.Some("UTC"))
+        assert_equal(named.to_utc(), .Ok(calendar(2026, hour=12)))
+        assert_equal(named.to_offset(at(0)).map(fn(value): value.zone), .Ok(.None))
+
+    it("rejects an invalid record or target offset"):
+        assert_equal(calendar(2026, month=13).to_utc(), .Err(.InvalidField("month")))
+        assert_equal(calendar(2023, month=2, day=29).to_utc(), .Err(.InvalidField("day")))
+        assert_equal(calendar(2026, offset=86400).to_utc(), .Err(.InvalidField("offset")))
+        assert_equal(
+            calendar(2026).to_offset(UtcOffset { seconds: -86400 }),
+            .Err(.InvalidField("offset")),
+        )
+
+    it("reaches both ends of the i32 year range and no further"):
+        last := calendar(
+            2147483647,
+            month=12,
+            day=31,
+            hour=22,
+            minute=59,
+            second=59,
+            nanosecond=999999999,
+            offset=-3600,
+        )
+        assert_equal(
+            last.to_utc(),
+            .Ok(
+                calendar(
+                    2147483647,
+                    month=12,
+                    day=31,
+                    hour=23,
+                    minute=59,
+                    second=59,
+                    nanosecond=999999999,
+                ),
+            ),
+        )
+        past := calendar(2147483647, month=12, day=31, hour=23, offset=-3600)
+        assert_equal(past.to_utc(), .Err(TimeError.OutOfRange))
+        first := calendar(-2147483648)
+        assert_equal(first.to_offset(at(3600)), .Ok(calendar(-2147483648, hour=1, offset=3600)))
+        assert_equal(first.to_offset(at(-1)), .Err(TimeError.OutOfRange))

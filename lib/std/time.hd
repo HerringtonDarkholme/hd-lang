@@ -472,6 +472,65 @@ impl Date:
             + zero_padded(i64(self.day), 2)
         )
 
+    # One leap-year test and one Hinnant conversion within the year.
+    ## The date of day `ordinal` of `year`, where January 1 is day 1.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.{Date, TimeError}
+    ##
+    ## assert_equal(Date::from_ordinal(2024, 60), .Ok(Date { year: 2024, month: 2, day: 29 }))
+    ## assert_equal(Date::from_ordinal(2023, 366), .Err(TimeError.InvalidField("ordinal")))
+    ## ```
+    ## See [std-time.date.from-ordinal](../../spec/std/time.md#r-std-time.date.from-ordinal).
+    pub fn from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]:
+        length := 337 + days_in_month(i64(year), 2)
+        if ordinal < 1 || i64(ordinal) > length:
+            return .Err(.InvalidField("ordinal"))
+        .Ok(civil_from_days(days_from_civil(i64(year), 1, 1) + i64(ordinal) - 1))
+
+    ## The weekday of this date, with Monday first; panics when the date does not exist.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.{Date, Weekday}
+    ##
+    ## assert_equal(Date { year: 2026, month: 12, day: 3 }.weekday(), Weekday.Thursday)
+    ## ```
+    ## See [std-time.date.weekday](../../spec/std/time.md#r-std-time.date.weekday).
+    pub fn weekday(self) -> Weekday:
+        weekday_of(self.valid_day())
+
+    # The ISO year is widened: the first and last days of the i32 year
+    # range can belong to an ISO year outside it.
+    ## The ISO 8601 week-numbering year and week, from 1 to 53; panics when the date does not exist.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.Date
+    ##
+    ## assert_equal(Date { year: 2021, month: 1, day: 3 }.iso_week(), (2020, 53))
+    ## assert_equal(Date { year: 2019, month: 12, day: 30 }.iso_week(), (2020, 1))
+    ## ```
+    ## See [std-time.date.iso-week](../../spec/std/time.md#r-std-time.date.iso-week).
+    pub fn iso_week(self) -> (i64, u8):
+        let (year, week) = iso_year_week(i64(self.year), self.valid_day())
+        (year, u8(week))
+
+    # Validation precedes Hinnant's arithmetic: the conversion deliberately
+    # accepts no overflowing month or day to normalize into another date.
+    fn calendar_day(self) -> i64?:
+        if self.month < 1 || self.month > 12:
+            return .None
+        if self.day < 1 || i64(self.day) > days_in_month(i64(self.year), i64(self.month)):
+            return .None
+        .Some(days_from_civil(i64(self.year), i64(self.month), i64(self.day)))
+
+    fn valid_day(self) -> i64:
+        match self.calendar_day():
+            .Some(day) => day
+            .None => panic("invalid Date calendar date")
+
 ## A fixed number of seconds east of UTC.
 ## See [std-time.offset.decl](../../spec/std/time.md#r-std-time.offset.decl).
 @derive(Debug, Eq, Hash)
@@ -542,14 +601,7 @@ impl DateTime:
         day := match self.calendar_day():
             .Some(day) => day
             .None => panic("invalid DateTime calendar date")
-        match positive_remainder(day + 3, 7):
-            0 => .Monday
-            1 => .Tuesday
-            2 => .Wednesday
-            3 => .Thursday
-            4 => .Friday
-            5 => .Saturday
-            _ => .Sunday
+        weekday_of(day)
 
     ## The ordinal day of the year, starting at one.
     ## See [std-time.datetime.day-of-year](../../spec/std/time.md#r-std-time.datetime.day-of-year).
@@ -558,6 +610,120 @@ impl DateTime:
             .Some(day) => day
             .None => panic("invalid DateTime calendar date")
         u16(day - days_from_civil(i64(self.year), 1, 1) + 1)
+
+    # One day split and one civil conversion: the local seconds of the day
+    # move by the offset difference, less than two days either way.
+    ## The same instant at another fixed offset, with the nanosecond kept and no zone name.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.{DateTime, UtcOffset}
+    ##
+    ## start := DateTime::parse("2026-12-31T23:30:00-0500", "%FT%T%z").unwrap()
+    ## moved := start.to_offset(UtcOffset::from_seconds(3600).unwrap()).unwrap()
+    ## assert_equal(moved.format("%FT%T%z"), "2027-01-01T05:30:00+0100")
+    ## ```
+    ## See [std-time.datetime.to-offset](../../spec/std/time.md#r-std-time.datetime.to-offset).
+    pub fn to_offset(self, offset: UtcOffset) -> Result[DateTime, TimeError]:
+        self.validate()?
+        target := UtcOffset::from_seconds(offset.seconds)?
+        day := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
+        clock := (
+            i64(self.hour) * 3600
+            + i64(self.minute) * 60
+            + i64(self.second)
+            - i64(self.offset.seconds)
+            + i64(target.seconds)
+        )
+        date := date_in_year_range(day + clock / 86400 - (if clock % 86400 < 0: 1 else: 0))?
+        remainder := positive_remainder(clock, 86400)
+        .Ok(
+            DateTime {
+                year: date.year,
+                month: u8(date.month),
+                day: u8(date.day),
+                hour: u8(remainder / 3600),
+                minute: u8(remainder / 60 % 60),
+                second: u8(remainder % 60),
+                nanosecond: self.nanosecond,
+                offset: target,
+            },
+        )
+
+    ## The same instant in UTC, with the nanosecond kept and no zone name.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2026-01-01T00:30:00+0100", "%FT%T%z").unwrap()
+    ## assert_equal(start.to_utc().unwrap().format("%FT%T%z"), "2025-12-31T23:30:00+0000")
+    ## ```
+    ## See [std-time.datetime.to-utc](../../spec/std/time.md#r-std-time.datetime.to-utc).
+    pub fn to_utc(self) -> Result[DateTime, TimeError]:
+        self.to_offset(UtcOffset::utc())
+
+    # Constant work: a checked move of the day number and one civil
+    # conversion back, never a walk over days, months or years.
+    ## Moves the local calendar date by `days`, keeping the clock, offset and zone name.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2024-02-28 09:00", "%F %R").unwrap()
+    ## assert_equal(start.add_days(1).unwrap().format("%F %R"), "2024-02-29 09:00")
+    ## assert_equal(start.add_days(-59).unwrap().format("%F %R"), "2023-12-31 09:00")
+    ## ```
+    ## See [std-time.datetime.add-days](../../spec/std/time.md#r-std-time.datetime.add-days).
+    pub fn add_days(self, days: i64) -> Result[DateTime, TimeError]:
+        self.validate()?
+        start := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
+        date := date_in_year_range(start.checked_add(days).ok_or(TimeError.OutOfRange)?)?
+        .Ok(DateTime { ...self, year: date.year, month: u8(date.month), day: u8(date.day) })
+
+    # Months count from year 0's January, so a move is one checked addition
+    # and one floor division by 12; the day then clamps to the month's end.
+    ## Moves the local calendar month by `months`, using the month's last day when the day does not exist.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2024-01-31 09:00", "%F %R").unwrap()
+    ## assert_equal(start.add_months(1).unwrap().format("%F"), "2024-02-29")
+    ## assert_equal(start.add_months(-2).unwrap().format("%F"), "2023-11-30")
+    ## ```
+    ## See [std-time.datetime.add-months](../../spec/std/time.md#r-std-time.datetime.add-months).
+    pub fn add_months(self, months: i64) -> Result[DateTime, TimeError]:
+        self.validate()?
+        start := i64(self.year) * 12 + i64(self.month) - 1
+        index := start.checked_add(months).ok_or(TimeError.OutOfRange)?
+        year := index / 12 - (if index % 12 < 0: 1 else: 0)
+        if year < -2147483648 || year > 2147483647:
+            return .Err(.OutOfRange)
+        month := positive_remainder(index, 12) + 1
+        last := days_in_month(year, month)
+        day := if i64(self.day) > last: last else: i64(self.day)
+        .Ok(DateTime { ...self, year: i32(year), month: u8(month), day: u8(day) })
+
+    ## The calendar days from this local date to `other`'s, ignoring clocks and offsets.
+    ## It counts calendar days, not elapsed time: 23:59 to the next day's 00:00 is one day.
+    ##
+    ## ```hd
+    ## use std.testing.assert_equal
+    ## use std.time.DateTime
+    ##
+    ## start := DateTime::parse("2026-12-31 23:59", "%F %R").unwrap()
+    ## assert_equal(start.days_until(DateTime::parse("2027-01-01 00:00", "%F %R").unwrap()), .Ok(1))
+    ## assert_equal(start.days_until(DateTime::parse("2026-12-01 12:00", "%F %R").unwrap()), .Ok(-30))
+    ## ```
+    ## See [std-time.datetime.days-until](../../spec/std/time.md#r-std-time.datetime.days-until).
+    pub fn days_until(self, other: DateTime) -> Result[i64, TimeError]:
+        self.validate()?
+        other.validate()?
+        from := days_from_civil(i64(self.year), i64(self.month), i64(self.day))
+        .Ok(days_from_civil(i64(other.year), i64(other.month), i64(other.day)) - from)
 
     ## Formats these fields using the fixed C-locale strftime directives.
     ## See [std-time.format.strftime](../../spec/std/time.md#r-std-time.format.strftime).
@@ -584,14 +750,9 @@ impl DateTime:
             return .Err(.InvalidField("offset"))
         .Ok(())
 
-    # Validation precedes Hinnant's arithmetic: the conversion deliberately
-    # accepts no overflowing month or day to normalize into another date.
+    # The day number of the local date, by `Date.calendar_day`'s validation.
     fn calendar_day(self) -> i64?:
-        if self.month < 1 || self.month > 12:
-            return .None
-        if self.day < 1 || i64(self.day) > days_in_month(i64(self.year), i64(self.month)):
-            return .None
-        .Some(days_from_civil(i64(self.year), i64(self.month), i64(self.day)))
+        Date { year: self.year, month: i32(self.month), day: i32(self.day) }.calendar_day()
 
 # Constant-width calendar arithmetic, followed by short-circuit lexicographic
 # comparison. The full i32 year range fits i64 seconds, even for malformed
@@ -712,17 +873,35 @@ fn iso_weeks(year: i64) -> i64:
     leap := year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
     if january == 3 || (january == 2 && leap): 53 else: 52
 
-fn iso_year_week(value: DateTime) -> (i64, i64):
-    day := days_from_civil(i64(value.year), i64(value.month), i64(value.day))
-    ordinal := day - days_from_civil(i64(value.year), 1, 1) + 1
+# `day` is the Hinnant day number of a valid date in `year`.
+fn iso_year_week(year: i64, day: i64) -> (i64, i64):
+    ordinal := day - days_from_civil(year, 1, 1) + 1
     weekday := positive_remainder(day + 3, 7)
     week := (ordinal - weekday + 9) / 7
     if week < 1:
-        year := i64(value.year) - 1
-        return (year, iso_weeks(year))
-    if week > iso_weeks(i64(value.year)):
-        return (i64(value.year) + 1, 1)
-    (i64(value.year), week)
+        return (year - 1, iso_weeks(year - 1))
+    if week > iso_weeks(year):
+        return (year + 1, 1)
+    (year, week)
+
+# Day 0, 1970-01-01, was a Thursday.
+fn weekday_of(day: i64) -> Weekday:
+    match positive_remainder(day + 3, 7):
+        0 => .Monday
+        1 => .Tuesday
+        2 => .Wednesday
+        3 => .Thursday
+        4 => .Friday
+        5 => .Saturday
+        _ => .Sunday
+
+# The civil date of a day number, or `OutOfRange` when its year leaves
+# `i32`. The bounds are Hinnant's day numbers of -2147483648-01-01 and
+# 2147483647-12-31, written out so the check is two comparisons.
+fn date_in_year_range(day: i64) -> Result[Date, TimeError]:
+    if day < -784353015833 || day > 784351576776:
+        return .Err(.OutOfRange)
+    .Ok(civil_from_days(day))
 
 fn expanded_year(year: i64) -> string:
     if year < 0: "-" + zero_padded(-year, 4) else: zero_padded(year, 4)
@@ -743,8 +922,8 @@ fn format_datetime(value: DateTime, layout: string) -> string:
     day := days_from_civil(i64(value.year), i64(value.month), i64(value.day))
     weekday := positive_remainder(day + 3, 7)
     ordinal := day - days_from_civil(i64(value.year), 1, 1) + 1
-    let (iso_year, iso_week) = iso_year_week(value)
     year := i64(value.year)
+    let (iso_year, iso_week) = iso_year_week(year, day)
     hour := i64(value.hour)
     twelve := if hour % 12 == 0: 12 else: hour % 12
     out := StringBuilder::new()
