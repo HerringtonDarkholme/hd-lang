@@ -14,6 +14,10 @@ std.io.ByRef  pub struct ByRef[R < Read]: # private fields omitted  -- A forward
 std.io.DynRead  pub struct DynRead: # private fields omitted  -- A forwarding reader retaining an erased counted cursor.
 std.io.Write  pub trait Write: fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError] fn flush!(&mut self) -> Result[void, IoError]  -- A sink of bytes: `write!` writes every byte of `bytes` or fails, waiting while the sink is full.
 std.io.Write.flush  fn flush!(&mut self) -> Result[void, IoError]  -- Waits until every byte written so far has reached the sink; a sink that keeps no buffer returns at once.
+std.io.Empty  pub struct Empty  -- An always-exhausted reader that also discards every byte written.
+std.io.empty  pub fn empty() -> Empty  -- Returns a state-free reader that is always at EOF.
+std.io.Sink  pub struct Sink  -- A state-free writer that discards every byte written.
+std.io.sink  pub fn sink() -> Sink  -- Returns a writer that accepts bytes without retaining them.
 std.io.ReadAt  pub trait ReadAt: fn read_at!(&self, offset: u64, max: usize) -> Result[List[u8], IoError] fn size!(&self) -> Result[u64, IoError]  -- A source read at any offset: `read_at!` returns at most `max` bytes from `offset`, fewer only at the end, and changes no position; `size!` is the number of bytes it holds.
 std.io.read_to_end  pub fn read_to_end![R < Read](source: &mut R) -> Result[List[u8], IoError]  -- Reads `source` to its end and returns every byte it read.
 std.io.read_exact  pub fn read_exact![R < Read](source: &mut R, count: usize) -> Result[List[u8], IoError]  -- Reads exactly `count` bytes without reading past them, retrying interruptions.

@@ -1,0 +1,58 @@
+# test: empty readers and discard sinks compose with byte stream adapters without host capabilities
+# Spec std/io: std-io.empty.decl, std-io.empty.read, std-io.empty.write, std-io.sink.decl, std-io.sink.write, std-io.empty-sink.flush, std-io.empty-sink.cost.
+use std.io.{Read, Write, Cursor, BufReader, BufWriter, IoError, empty, sink, copy}
+use std.num.Integer
+use std.testing.assert_equal
+
+tests:
+    it("empty reads immediately reach EOF for every requested count"):
+        let mut source = empty()
+        for count in [0, 1, 65536, usize::max_value()]:
+            assert_equal(source.read!(count), .Ok([]))
+            assert_equal(source.read!(count), .Ok([]))
+        assert_equal(source.read_to_end!(), .Ok([]))
+        assert_equal(source.read_to_string!(), .Ok(""))
+        assert_equal(source.read_exact!(0), .Ok([]))
+        assert_equal(source.read_exact!(1), .Err(IoError.UnexpectedEof))
+
+    it("empty writes and discard writes accept arbitrary bytes and retain no state"):
+        bytes := [0u8, 255, 128, 65]
+        let mut source = empty()
+        let mut target = sink()
+        for _ in 0..3:
+            assert_equal(source.write!(bytes), .Ok(()))
+            assert_equal(target.write!(bytes), .Ok(()))
+            assert_equal(source.read!(1), .Ok([]))
+            assert_equal(source.flush!(), .Ok(()))
+            assert_equal(target.flush!(), .Ok(()))
+        assert_equal(source.write!([]), .Ok(()))
+        assert_equal(target.write!([]), .Ok(()))
+        assert_equal(bytes, [0u8, 255, 128, 65])
+
+    it("copy reaches the empty source immediately and drains a real source into the sink"):
+        let mut source = empty()
+        let mut target = sink()
+        assert_equal(copy!(&mut source, &mut target), .Ok(0u64))
+        let mut bytes = Cursor::new([1, 2, 3])
+        assert_equal(copy!(&mut bytes, &mut target), .Ok(3u64))
+        assert_equal(bytes.position(), 3)
+
+    it("reader and writer adapters work with state-free endpoints"):
+        let mut joined = empty().chain(Cursor::new([4, 5])).take(1)
+        assert_equal(joined.read_to_end!(), .Ok([4u8]))
+        let mut buffered = BufReader::new(empty())
+        assert_equal(buffered.read_line!(), .Ok(.None))
+        using! output = BufWriter::new(sink())
+        assert_equal(output.write!([1, 2]), .Ok(()))
+        assert_equal(output.flush!(), .Ok(()))
+
+    it("counted erased endpoints preserve the same read and write contracts"):
+        source := box(empty())
+        let reader: *mut dyn Read = source
+        let writer: *mut dyn Write = source
+        assert_equal(writer.write!([255]), .Ok(()))
+        assert_equal(writer.flush!(), .Ok(()))
+        assert_equal(reader.read!(10), .Ok([]))
+        let discard: *mut dyn Write = box(sink())
+        assert_equal(discard.write!([0, 255]), .Ok(()))
+        assert_equal(discard.flush!(), .Ok(()))

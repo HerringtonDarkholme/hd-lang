@@ -61,7 +61,7 @@ include another module in subsequent regenerations.
 | `std.hash` | [hash.txt](hash.txt) | 11 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32`, `Hash`, `Hasher` |
 | `std.host` | [host.txt](host.txt) | 24 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `vars`, `env_as`, `env_decode`, ... |
 | `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
-| `std.io` | [io.txt](io.txt) | 44 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `ReadAt`, `read_to_end`, `read_exact`, ... |
+| `std.io` | [io.txt](io.txt) | 48 | `IoError`, `Read`, `ByRef`, `DynRead`, `Write`, `Empty`, `empty`, `Sink`, ... |
 | `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
 | `std.meta` | [meta.txt](meta.txt) | 72 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
 | `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
