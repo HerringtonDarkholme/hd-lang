@@ -1978,7 +1978,7 @@ fn fold_vars<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
 /// [`fold_vars`] of one node no memo answered.
 fn fold_node<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty, E> {
     crate::work::type_node();
-    let d = match (pool.get(t), &mut leaves.kind) {
+    match (pool.get(t), &mut leaves.kind) {
         (TyData::Infer(v), LeafKind::Infer(f)) => return f(v),
         (TyData::Infer(v), LeafKind::Number(vars, _)) => {
             let i = vars.map.iter().position(|w| *w == v).unwrap_or_else(|| {
@@ -1988,100 +1988,58 @@ fn fold_node<E>(pool: Types<'_>, t: Ty, leaves: &mut Leaves<'_, E>) -> Result<Ty
             return Ok(pool.intern_ty(&TyData::Canon(u8::try_from(i).unwrap_or(u8::MAX))));
         }
         (TyData::Canon(i), LeafKind::Canon(f)) => return f(t, i),
-        (d, _) => d,
+        _ => {}
+    }
+    let mut fold = Fold {
+        pool,
+        leaves,
+        err: None,
     };
-    let d = match d {
-        TyData::Adt(def, args) => TyData::Adt(def, fold_list(pool, args, leaves)?),
-        TyData::Opaque {
-            owner,
-            site,
-            borrows,
-            args,
-            bound,
-        } => TyData::Opaque {
-            owner,
-            site,
-            borrows,
-            args: fold_list(pool, args, leaves)?,
-            bound: fold_vars(pool, bound, leaves)?,
-        },
-        TyData::Closure {
-            item,
-            sub,
-            args,
-            sig,
-            captures,
-            writes,
-        } => TyData::Closure {
-            item,
-            sub,
-            args: fold_list(pool, args, leaves)?,
-            sig: fold_vars(pool, sig, leaves)?,
-            captures: fold_list(pool, captures, leaves)?,
-            writes,
-        },
-
-        TyData::Ref {
-            inner,
-            mutable,
-            counted,
-        } => TyData::Ref {
-            inner: fold_vars(pool, inner, leaves)?,
-            mutable,
-            counted,
-        },
-        TyData::Fn {
-            params,
-            result,
-            row,
-            suspends,
-            inputs,
-            deps,
-        } => TyData::Fn {
-            params: fold_list(pool, params, leaves)?,
-            result: fold_vars(pool, result, leaves)?,
-            row: fold_row(pool, row, leaves)?,
-            suspends,
-            inputs,
-            deps,
-        },
-        TyData::TraitValue {
-            def,
-            args,
-            bindings,
-        } => TyData::TraitValue {
-            def,
-            args: fold_list(pool, args, leaves)?,
-            bindings: bindings
-                .into_iter()
-                .map(|(k, b)| Ok((k, fold_vars(pool, b, leaves)?)))
-                .collect::<Result<Vec<_>, E>>()?,
-        },
-        TyData::Assoc {
-            assoc,
-            trait_,
-            self_ty,
-            args,
-        } => TyData::Assoc {
-            assoc,
-            trait_,
-            self_ty: fold_vars(pool, self_ty, leaves)?,
-            args: fold_list(pool, args, leaves)?,
-        },
-        TyData::Row(r) => TyData::Row(fold_row(pool, r, leaves)?),
-        TyData::Context(r) => TyData::Context(fold_row(pool, r, leaves)?),
-        // ruled out: a leaf form holds no variable, so `fold_vars`'s `in_ty` check returned it.
-        leaf @ (TyData::Prim(_)
-        | TyData::Never
-        | TyData::Poison
-        | TyData::Param(_)
-        | TyData::Const(_)
-        | TyData::Infer(_)
-        | TyData::Canon(_)) => leaf,
-    };
-    let r = pool.intern_ty(&d);
+    let r = pool.map_children(t, &mut fold);
+    if let Some(e) = fold.err {
+        return Err(e);
+    }
     leaves.memo.insert(t, r);
     Ok(r)
+}
+
+/// [`fold_vars`] over a node's children, as a [`crate::TyMap`]: the first
+/// error a replacement gives stops it, and a function type keeps its
+/// dependency map.
+struct Fold<'l, 'f, 'p, E> {
+    pool: Types<'p>,
+    leaves: &'l mut Leaves<'f, E>,
+    err: Option<E>,
+}
+
+impl<E> crate::TyMap for Fold<'_, '_, '_, E> {
+    fn ty(&mut self, t: Ty) -> Ty {
+        if self.err.is_some() {
+            return t;
+        }
+        fold_vars(self.pool, t, self.leaves).unwrap_or_else(|e| {
+            self.err = Some(e);
+            t
+        })
+    }
+
+    fn row(&mut self, r: crate::pool::RowId) -> crate::pool::RowId {
+        if self.err.is_some() {
+            return r;
+        }
+        fold_row(self.pool, r, self.leaves).unwrap_or_else(|e| {
+            self.err = Some(e);
+            r
+        })
+    }
+
+    fn keeps_deps(&self) -> bool {
+        true
+    }
+
+    fn failed(&self) -> bool {
+        self.err.is_some()
+    }
 }
 
 fn fold_list<E>(pool: Types<'_>, l: TyList, leaves: &mut Leaves<'_, E>) -> Result<TyList, E> {
