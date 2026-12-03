@@ -1048,15 +1048,7 @@ pub const RUNTIME_IMPORTS: &[(&str, &str)] = &[
 /// The host primitives, imports of module `hd:prim`: the std intrinsics
 /// whose body is the host's (the `hd_resolve::intrinsics` table lists every
 /// intrinsic, and the linear backend's `host_prim` lowers these).
-pub const PRIMITIVES: &[&str] = &[
-    "format_f64",
-    "format_f32",
-    "format_f64_fixed",
-    "string_lower",
-    "string_upper",
-    "parse_f64",
-    "snapshot_update",
-];
+pub const PRIMITIVES: &[&str] = &["string_lower", "string_upper", "snapshot_update"];
 
 /// A Wasm import: module and name fields.
 #[derive(Clone, Debug, PartialEq, Eq)]

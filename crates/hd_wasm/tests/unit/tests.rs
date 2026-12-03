@@ -1381,7 +1381,7 @@ fn a_constant_operand_range_matches_the_exact_result() {
 /// helper ABI, including structured boundaries and dispatch adapters.
 #[test]
 fn ungenerated_helper_shapes_match_their_constructed_functions() {
-    use hd_wasm::testing::rt::{HostCounts, PrimArg, RefLayout, RefRead};
+    use hd_wasm::testing::rt::{HostCounts, RefLayout, RefRead};
     use hd_wasm::testing::task::{HostArg, HostRes};
     let check = |helper: Helper| {
         let actual = hd_wasm::testing::rt::helper(&helper, &mut Module::default());
@@ -1569,18 +1569,11 @@ fn ungenerated_helper_shapes_match_their_constructed_functions() {
     for helper in [
         Helper::HostPrim {
             name: "string_upper".into(),
-            args: vec![PrimArg::Str],
             result: None,
         },
         Helper::HostPrim {
-            name: "parse_f64".into(),
-            args: vec![PrimArg::Str],
-            result: Some(Val::F64),
-        },
-        Helper::HostPrim {
-            name: "format_f64_fixed".into(),
-            args: vec![PrimArg::Scalar(Val::F64), PrimArg::Scalar(Val::I32)],
-            result: None,
+            name: "snapshot_update".into(),
+            result: Some(Val::I32),
         },
     ] {
         check(helper);

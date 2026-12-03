@@ -36,9 +36,9 @@ const SHARED_JOURNAL = [
   "ff01ffa078210505020109d4d55f5a040606020209808040a50630f80307",
   "05090501010082bed05c0608010420244a1407090102478c5744080a0103",
   "de127569010b2102db1edfbd0872f61b8e9b61920d252825655451d8e889",
-  "b2b73d5204d3aa0ec02dd6a29313020c2a020768643a7072696d0a666f72",
-  "6d61745f66363408000000000000044006000000000000e03f03302e35e9",
-  "c75caf080d0200006fb0bc07",
+  "b2b73d5204d3aa0ec02dd6a29313020c26020868643a50726f6265057363",
+  "616c6508000000000000044006000000000000e03f03302e359c69a50908",
+  "0d0200006fb0bc07",
 ].join("");
 
 // journal_tests.rs `SHARED_XXH3`: a prefix of each length class.
@@ -115,8 +115,8 @@ function everyRowKind(): Recorder {
   const half = callArgs([2.5], ["f64"], null);
   const bits = new DataView(new Float64Array([0.5]).buffer).getBigUint64(0, true);
   recorder.call({
-    module: "hd:prim",
-    name: "format_f64",
+    module: "hd:Probe",
+    name: "scale",
     request: half,
     value: { tag: 2, v: bits },
     result: text("0.5"),
@@ -130,8 +130,8 @@ test("archived chunks join without losing method identities or recorded results"
   const second = new Recorder(1 << 20, seven());
   second.input(3, "later()", text("later module"));
   second.call({
-    module: "hd:prim",
-    name: "format_f64",
+    module: "hd:Probe",
+    name: "scale",
     request: new Uint8Array(),
     value: int(17),
     result: text("retained reply"),

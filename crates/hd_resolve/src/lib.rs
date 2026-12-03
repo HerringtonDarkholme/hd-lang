@@ -29,6 +29,7 @@ pub mod seed;
 pub mod variance;
 pub mod view;
 pub mod work;
+pub mod written;
 
 pub use generic_scope::{Entry as GenericScopeEntry, Scoped as GenericScope};
 pub use header::Universe;

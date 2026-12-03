@@ -1,0 +1,26 @@
+# @dump: diagnostics
+# One lowerer reads header and body types: each pair reports alike.
+fn header_param[T](value: T[Nope]) -> void:
+    pass
+fn body_param[T](value: T) -> void:
+    let copy: T[Nope] = value
+fn header_builtin(value: i32[Nope]) -> void:
+    pass
+fn body_builtin() -> void:
+    let value: i32[Nope] = 1
+fn header_row[$ R](value: R) -> void $ R:
+    pass
+fn body_row[$ R]() -> void $ R:
+    let value: R = 1
+fn header_unknown(value: Missing[Nope]) -> void:
+    pass
+fn body_unknown() -> void:
+    let value: Missing[Nope] = 1
+fn header_self(value: Self) -> void:
+    pass
+fn body_self() -> void:
+    let value: Self = 1
+fn header_const[N < const i32](value: &dyn N) -> void:
+    pass
+fn body_const[N < const i32]() -> void:
+    let value: &dyn N = &1

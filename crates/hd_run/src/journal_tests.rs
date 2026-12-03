@@ -76,8 +76,8 @@ fn every_row_kind() -> Recorder {
     put_float_arg(&mut half, 2.5f64.to_bits());
     r.call(
         1,
-        "hd:prim",
-        "format_f64",
+        "hd:Probe",
+        "scale",
         &half,
         Value::F64(0.5f64.to_bits()),
         Some(b"0.5"),
@@ -158,8 +158,8 @@ fn recorded_rows_decode_in_order() {
                 module
             },
             call(
-                "hd:prim",
-                "format_f64",
+                "hd:Probe",
+                "scale",
                 Request::Args(2.5f64.to_bits().to_le_bytes().to_vec()),
                 Value::F64(0.5f64.to_bits()),
                 Some(b"0.5".to_vec())
@@ -238,9 +238,9 @@ const SHARED_JOURNAL: &str = concat!(
     "ff01ffa078210505020109d4d55f5a040606020209808040a50630f80307",
     "05090501010082bed05c0608010420244a1407090102478c5744080a0103",
     "de127569010b2102db1edfbd0872f61b8e9b61920d252825655451d8e889",
-    "b2b73d5204d3aa0ec02dd6a29313020c2a020768643a7072696d0a666f72",
-    "6d61745f66363408000000000000044006000000000000e03f03302e35e9",
-    "c75caf080d0200006fb0bc07",
+    "b2b73d5204d3aa0ec02dd6a29313020c26020868643a50726f6265057363",
+    "616c6508000000000000044006000000000000e03f03302e359c69a50908",
+    "0d0200006fb0bc07",
 );
 
 const SHARED_XXH3: [(usize, &str); 25] = [

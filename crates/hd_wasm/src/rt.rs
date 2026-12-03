@@ -533,14 +533,13 @@ pub enum Helper {
     /// `bytes_mismatch`, the offset of the first differing byte, else the
     /// shorter length (#428). [`Helper::StrEq`] calls it.
     BytesMismatch,
-    /// `(args) -> result`: the `hd:prim` import `name` (spec/std/README.md,
-    /// "Standard library primitives"). A string argument goes in the
+    /// `(text) -> result`: the `hd:prim` import `name` (spec/std/README.md,
+    /// "Standard library primitives"). The string argument goes in the
     /// exchange buffer, its length the import's parameter; a string result
-    /// comes back there, in the host codec, and is copied into a new
-    /// buffer.
+    /// (`result` none) comes back there, in the host codec, and is copied
+    /// into a new buffer, and a scalar result is the import's own.
     HostPrim {
         name: String,
-        args: Vec<PrimArg>,
         result: Option<Val>,
     },
     /// The forbidden-context check of `block_on`
@@ -1391,14 +1390,6 @@ pub fn empty_buffer(m: &mut Module) -> u32 {
     let at = m.static_bytes(&bytes, 8) + HEADER;
     m.label_static(at, "empty-buffer");
     at
-}
-
-/// How a host primitive's argument crosses: a string, or a scalar as
-/// itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum PrimArg {
-    Str,
-    Scalar(Val),
 }
 
 /// Defines the entry exports of `input.entry` in `m`.
@@ -2697,15 +2688,7 @@ pub fn arity(helper: &Helper) -> (usize, usize) {
         H::StrEq | H::BytesIndex | H::BytesMismatch => (4, 1),
         H::BytesIndexSet(set) => (if set.is_some() { 3 } else { 7 }, 1),
         H::BytesIndexPair => (6, 1),
-        H::HostPrim { args, result, .. } => (
-            args.iter()
-                .map(|arg| match arg {
-                    PrimArg::Str => 2,
-                    PrimArg::Scalar(_) => 1,
-                })
-                .sum(),
-            if result.is_some() { 1 } else { 2 },
-        ),
+        H::HostPrim { result, .. } => (2, if result.is_some() { 1 } else { 2 }),
         H::HostCold { args, .. } => (1 + arguments(args), 1),
         H::HostPoll { res, .. } => (1, 1 + host_result(res)),
         H::HostDrive {
@@ -3217,7 +3200,7 @@ pub fn helper(h: &Helper, m: &mut Module) -> Func {
             f.raw = Some(crate::scan::mismatch_code());
             f
         }
-        Helper::HostPrim { name, args, result } => host_prim(m, name, args, *result),
+        Helper::HostPrim { name, result } => host_prim(m, name, *result),
         Helper::FmtInt { signed } => fmt_int(m, *signed),
         Helper::ForbidCheck => {
             let mut f = m.func("rt:forbid_check", vec![], vec![]);
@@ -3446,37 +3429,16 @@ fn str_eq(m: &Module) -> Func {
 /// length and then its bytes, and answers the encoding's length, so the
 /// bytes are what follows the prefix: the bytes up to the first without
 /// its high bit.
-fn host_prim(m: &Module, name: &str, args: &[PrimArg], result: Option<Val>) -> Func {
-    let mut params = Vec::new();
-    let mut imports = Vec::new();
-    for a in args {
-        match a {
-            PrimArg::Str => {
-                params.extend([Val::I32, Val::I32]);
-                imports.push(Val::I32);
-            }
-            PrimArg::Scalar(v) => {
-                params.push(*v);
-                imports.push(*v);
-            }
-        }
-    }
+fn host_prim(m: &Module, name: &str, result: Option<Val>) -> Func {
     let results = match result {
         Some(v) => vec![v],
         None => vec![Val::I32, Val::I32],
     };
-    let mut f = m.func(format!("rt:prim/{name}"), params, results);
-    let mut p = 0;
-    for a in args {
-        f.get(p);
-        p += 1;
-        if *a == PrimArg::Str {
-            f.get(p);
-            p += 1;
-            f.helper(Helper::ToBuf);
-        }
-    }
-    let import = Import::new("hd:prim", name, &imports, &[result.unwrap_or(Val::I32)]);
+    let mut f = m.func(format!("rt:prim/{name}"), vec![Val::I32, Val::I32], results);
+    f.get(0);
+    f.get(1);
+    f.helper(Helper::ToBuf);
+    let import = Import::new("hd:prim", name, &[Val::I32], &[result.unwrap_or(Val::I32)]);
     f.call(Sym::Import(import));
     if result.is_some() {
         return f;

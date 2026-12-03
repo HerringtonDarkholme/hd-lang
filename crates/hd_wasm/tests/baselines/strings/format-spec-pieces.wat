@@ -266,7 +266,8 @@
 )
 == @build: release
 (module
-  (import "fixture" "impl StringBuilder #2.fixed_text" (func $"impl StringBuilder #2.fixed_text" (param f64 i32) (result i32 i32)))
+  (import "fixture" "impl StringBuilder #2.spec_precision" (func $"impl StringBuilder #2.spec_precision" (param i32) (result i32)))
+  (import "fixture" "impl f64 #3.to_fixed" (func $"impl f64 #3.to_fixed" (param f64 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder #2.char_prefix" (func $"impl StringBuilder #2.char_prefix" (param i32 i32 i32) (result i32 i32)))
   (import "fixture" "impl StringBuilder #2.int_len" (func $"impl StringBuilder #2.int_len" (param i64 i32 i32 i32) (result i32)))
   (import "fixture" "rt:str" (func $rt:str (param i32) (result i32)))
@@ -276,7 +277,8 @@
     ;; 11 |     "${x:.2}"
     local.get $x
     i32.const 2
-    call $"impl StringBuilder #2.fixed_text"
+    call $"impl StringBuilder #2.spec_precision"
+    call $"impl f64 #3.to_fixed"
   )
   (func $cut (param $s.0 i32) (param $s.1 i32) (result i32 i32)
     ;; 14 |     "${s:.3}"

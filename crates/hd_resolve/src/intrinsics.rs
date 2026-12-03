@@ -152,9 +152,6 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
     ("facts_of", &[s(1, &[Any], Named("Facts"))]),
     ("fn_call", &[s(0, &[REF, Any], Any)]),
     ("fn_mut_call", &[s(0, &[REF_MUT, Any], Any)]),
-    ("format_f32", &[s(0, &[F32], STR)]),
-    ("format_f64", &[s(0, &[F64], STR)]),
-    ("format_f64_fixed", &[s(0, &[F64, USIZE], STR)]),
     (
         "format_int",
         &[
@@ -228,7 +225,6 @@ pub static INTRINSICS: &[(&str, &[Shape])] = &[
         "panic",
         &[s(0, &[STR, STR], VOID), s(0, &[STR, STR], NEVER)],
     ),
-    ("parse_f64", &[s(0, &[STR], F64)]),
     ("path_is_windows", &[s(0, &[], BOOL)]),
     ("ptr_align_of", &[s(1, &[], USIZE)]),
     ("ptr_mut", &[raw(0b1, 0, &[PTR], REF_MUT)]),

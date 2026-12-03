@@ -35,6 +35,7 @@ app/main/Pair.structure handle 0#1
 std/text/replace_text#0
 std/encoding.json/push_escaped#0
 std/rt.alloc/release#0
+std/float_text_internal/shortest#0
 std/rt.alloc/block_of#0
 std/encoding.json/impl Serializer for JsonWriter.member#0
 app/main/main#0
@@ -42,6 +43,7 @@ std/meta/impl Facts.find#0 [std.encoding.serde.SkipNone[i64]]
 std/rt.alloc/full#0
 std/rt.alloc/move_table#0
 std/encoding.serde/Serialize.is_absent#0 [i64]
+std/float_text_internal/pow5#0
 std/encoding.json/impl Iterator[(string, Json)] for JsonObjectIter.next#0
 std/rt.bytes/impl TextRoom.take_text#0
 std/rt.bytes/impl TextSink for TextRoom.append_signed#0
@@ -49,6 +51,7 @@ std/encoding.json/render#0
 std/core/impl[T < ?Copy & Eq] Eq for T?.eq#0 [usize]
 std/encoding.json/enum_tagging#0
 std/encoding.json/impl TextWriter.name_next#0
+std/float_text_internal/f64_text#0
 std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.SkipNone[i64]]
 std/encoding.json/impl JsonWriter.open#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.TextWriter]
@@ -61,6 +64,8 @@ std/rt.alloc/unlink#0
 app/main/derive Serialize for Pair.serialize#0 [std.encoding.json.JsonWriter]
 std/meta/impl[HdS < ?Copy, HdF < ?Copy] FieldRecord[HdS, HdF].fact#0 [app.main.Pair, i64, std.encoding.serde.Skip]
 std/rt.alloc/retain#0
+std/float_text_internal/display#0
+std/float_text_internal/pow5_divides#0
 std/rt.cycle/sweep#0
 std/encoding.json/impl JsonObject.take_metadata#0
 std/iter/impl[T] Iterator[T] for ListIter[T].next#0 [std.encoding.json.ObjectEntry]
@@ -75,6 +80,7 @@ std/rt.alloc/claim#0
 app/main/derive Serialize for Pair.regular#0
 std/text/searcher#0
 std/meta/impl Facts.find#0 [std.encoding.serde.Rename]
+std/float_text_internal/mul_wide#0
 std/encoding.json/impl Serializer for TextWriter.end_data#0
 std/rt.hash/hash_integer#0
 app/main/Pair.structure handle 0 0#1
@@ -91,6 +97,7 @@ std/encoding.json/impl JsonWriter.close#0
 std/rt.bytes/impl TextRoom.grow#0
 std/rt.alloc/extend#0
 std/encoding.serde/uppercase_name#0
+std/float_text_internal/mul_shift#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 app/main/Pair.structure handle 0 1#0
 std/collections.list/impl[T] List[T].pop#0 [std.encoding.json.ObjectEntry]
@@ -118,13 +125,14 @@ std/rt.bytes/concat_all#0
 std/encoding.json/impl Serializer for TextWriter.end_map#0
 std/encoding.serde/joined_name#0
 std/rt.cycle/collection_due#0
-std/format/impl Display for f64.to_string#0
 std/rt.hash/rotate_right#0
 std/format/Display.write#0 [std.encoding.json.Json]
 std/text/search_from#0
 std/text/impl StringBuilder.build#0
+std/float_text_internal/put_digits#0
 std/encoding.json/impl Serializer for TextWriter.end_variant#0
 std/rt.cycle/mark#0
+std/float_text_internal/put_zeros#0
 std/encoding.json/impl Serializer for TextWriter.member#0
 std/encoding.json/impl TextWriter.add_key#0
 std/encoding.json/key_print#0
@@ -168,7 +176,6 @@ std/rt.alloc/release_value#0 [std.encoding.json.Json]
 std/rt.alloc/retain_value#0 [std.encoding.json.Json]
 rt:memory_copy/0/0
 rt:memory_copy/0/1
-rt:memory_copy/1/0
 rt:memory_fill/0/0
 rt:entry_init
 rt:entry_poll
@@ -275,7 +282,6 @@ rt:str_append
 rt:fmt_u64
 rt:fmt_i64
 rt:str_eq
-rt:prim/format_f64
 rt:hd:Console/write_sync
 rt:leb_get
 rt:dec#0

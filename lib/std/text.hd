@@ -19,6 +19,7 @@ use std.num.{Integer, ParseNumberError}
 use std.rt.TextBuffer
 use std.rt.{new_string, string_bytes, copy, load_u64, store_u8, Ptr}
 use std.meta.inline
+use std.float_text_internal.parse_decimal
 use std.rt.{
     bytes_len,
     bytes_at,
@@ -2249,8 +2250,8 @@ impl Parse for f32:
 # Float parsing (spec/std/num.md#float-parsing), in the grammar of Rust's
 # `str::parse::<f64>`. The sign, the grammar, and the words `nan`, `inf`,
 # and `infinity` are read here, so every error and its position are std's.
-# The host hook only rounds an unsigned decimal number, and has no error
-# signal (r-std-num.parse-f64.hook.total).
+# `parse_decimal` (std.float_text_internal) then rounds the unsigned
+# decimal number, which has no error left to report.
 fn read_float64(text: string) -> Result[f64, ParseNumberError]:
     size := text.len()
     if size == 0:
@@ -2272,7 +2273,7 @@ fn read_float64(text: string) -> Result[f64, ParseNumberError]:
             .Some(position) => return .Err(ParseNumberError.InvalidDigit(position))
             .None => pass
         # The sign is one ASCII byte, so the unsigned text starts at byte 1.
-        magnitude = round_decimal(if start == 0: text else: text.slice(1, size))
+        magnitude = parse_decimal(if start == 0: text else: text.slice(1, size))
     if negative: .Ok(-magnitude) else: .Ok(magnitude)
 
 # Where the bytes of `text` from `start` first break a decimal number
@@ -2326,13 +2327,6 @@ fn after_digits(text: string, at: usize) -> usize:
     while index < text.len() && text[index] >= 48 && text[index] <= 57:
         index = index + 1
     index
-
-# The correctly rounded `f64` of an unsigned decimal number, ties to
-# even: positive infinity past the range and `0.0` below it. Callers pass
-# only text in the grammar (spec/std/README.md#standard-library-primitives).
-@intrinsic("parse_f64")
-fn round_decimal(text: string) -> f64:
-    panic("intrinsic")
 
 impl StringBuilder:
     # A format spec's pieces (r-expr.interp.spec.lowering). The checker

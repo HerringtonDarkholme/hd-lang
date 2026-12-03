@@ -428,7 +428,7 @@ fn ratio(text: string) -> f64:
 4. r[std-num.parse-f64.exponent] An exponent is `e` or `E`, an optional `+` or `-`, and one or more digits.
 5. r[std-num.parse-f64.special] A special word is `nan`, `inf`, or `infinity`, with each letter in either case.
 6. r[std-num.parse-f64.excluded] So whitespace, `_` separators, hex digits, a type suffix, and a `,` decimal mark are not accepted.
-7. r[std-num.parse-f64.decimal-value] A decimal number gives `.Ok` of the value that the [`parse_f64` primitive](README.md#standard-library-primitives) returns for it. That is the nearest `f64`, with a tie rounded to the even one.
+7. r[std-num.parse-f64.decimal-value] A decimal number gives `.Ok` of the `f64` nearest its decimal value, with a tie rounded to the one with an even significand.
 8. r[std-num.parse-f64.sign] A leading `-` negates the value, so `-0` gives `-0.0`. A leading `+` changes nothing.
 9. r[std-num.parse-f64.range] So a value past the finite `f64` range gives an infinity, and a value too small for the smallest subnormal gives a zero. Each keeps the text's sign.
 10. r[std-num.parse-f64.special-value] `nan` gives a NaN, and `inf` and `infinity` give positive infinity, negated by a leading `-`.
@@ -437,8 +437,6 @@ fn ratio(text: string) -> f64:
 13. r[std-num.parse-f64.text-end] Text that ends before the grammar is complete gives `InvalidDigit` at the text's length in characters. So a lone `-` gives `InvalidDigit(1)` and `in` gives `InvalidDigit(2)`.
 14. r[std-num.parse.float64-no-out-of-range] `f64` parsing never gives `OutOfRange`.
 15. r[std-num.parse.float64-round-trip] For every `f64` value `x`, `x.to_string().parse::[f64]()` gives `.Ok` of `x`: the same value with the same sign, or a NaN when `x` is a NaN.
-16. r[std-num.parse-f64.hook] `lib/std` checks the grammar and reads the sign and the special words itself. It calls the primitive only with an unsigned decimal number.
-17. r[std-num.parse-f64.hook.total] The primitive has no error or refusal signal, so `lib/std` gives its value as returned, an infinity or a zero included.
 
 | Text | `text.parse::[f64]()` gives |
 | --- | --- |
@@ -467,8 +465,7 @@ fn ratio(text: string) -> f64:
 
 > **Why.** The grammar is Rust's `str::parse::<f64>`, so every text that
 > `Display` writes parses back, `NaN`, `inf`, and `-0.0` included. Correct
-> rounding is what Rust and `serde_json` give. It needs big-number
-> arithmetic, so the host supplies it, as it supplies `format_f64`.
+> rounding is what Rust and `serde_json` give.
 
 > **Note.** `std.encoding.json` checks its own grammar, that of RFC 8259, before it
 > calls `text.parse::[f64]()`. So JSON text still rejects `NaN`, `+1`, `.5`, and
@@ -500,7 +497,6 @@ fn seconds(elapsed: f64) -> string:
 5. r[std-num.to-fixed.sign] The text starts with `-` exactly when `self` has its sign bit set, so `(-0.0).to_fixed(1)` is `"-0.0"` and `(-0.001).to_fixed(2)` is `"-0.00"`.
 6. r[std-num.to-fixed.special] A NaN gives `NaN`, and the infinities give `inf` and `-inf`, the text that [`types.display.special`](../lang/04-type-system.md#r-types.display.special) gives.
 7. r[std-num.to-fixed.digits-max] A `digits` above 100 panics. Panic: `explicit-panic`.
-8. r[std-num.to-fixed.hook] `lib/std` checks `digits`, and the [`format_f64_fixed` primitive](README.md#standard-library-primitives) writes the text.
 
 | Call | Result |
 | --- | --- |
@@ -513,8 +509,7 @@ fn seconds(elapsed: f64) -> string:
 
 > **Why.** Python's `f"{x:.2f}"` rounds the exact binary value, ties to
 > even, and keeps the sign of a negative zero, as these rules do.
-> JavaScript's `toFixed` rounds a tie away from zero and drops that sign. Correct rounding of up to 100 digits needs big-number
-> arithmetic, so the host supplies it, as it supplies `format_f64`.
+> JavaScript's `toFixed` rounds a tie away from zero and drops that sign.
 
 See also: [Numeric Display](../lang/04-type-system.md#numeric-display), [Float Parsing](#float-parsing).
 

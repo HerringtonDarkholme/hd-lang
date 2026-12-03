@@ -3889,8 +3889,9 @@ impl Ck<'_, '_> {
         self.check_literal_visible(def, n);
         // A local type's parameters from around it come first
         // (`names.local-type.refs`); none is written.
-        let mut targs = self.with_outer_args(item, &[]).into_owned();
-        self.report_untaken_outer(item, &targs, name_node);
+        let span = self.cx.src.span(name_node);
+        let mut targs =
+            hd_resolve::written::with_outer_args(self, def, &[], Some(span)).unwrap_or_default();
         let taken = targs.len();
         for (i, t) in targ_nodes.iter().enumerate() {
             targs.push(self.explicit_slot_arg(path_node, *t, item.generics.get(taken + i), i)?);

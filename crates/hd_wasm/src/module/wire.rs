@@ -486,7 +486,7 @@ wire_enum!(Helper {
         78 => BytesIndex,
         79 => BytesIndexPair,
         80 => BytesMismatch,
-        82 => HostPrim { name, args, result },
+        82 => HostPrim { name, result },
         83 => ForbidCheck,
         84 => HostCold { module, method, args, area, counts, res },
         85 => HostPoll { blocking, module, method, args, area, res },
@@ -630,8 +630,7 @@ wire_enum!(Ins {
 
 use crate::boundary::{CallRes, LCodec, LEnum, LHandle, LList, LMap, LNamed, LObject, LTy};
 use crate::rt::{
-    Counted, Elem, HostCounts, PrimArg, RefLayout, RefRead, ShimSyms, Skip, SlotCtx, TestGraph,
-    TypeIdParts,
+    Counted, Elem, HostCounts, RefLayout, RefRead, ShimSyms, Skip, SlotCtx, TestGraph, TypeIdParts,
 };
 use crate::task::{FrameSpill, HostArg, HostRes};
 use crate::views::{CountAction, CountOrigin};
@@ -795,10 +794,6 @@ wire_enum!(Counted {
     2 => Coll { index },
     3 => Optional { index, known },
     4 => Shims(a),
-});
-wire_enum!(PrimArg {
-    0 => Str,
-    1 => Scalar(a),
 });
 wire_enum!(crate::map::KeyOps {
     0 => I32(a),

@@ -1,15 +1,14 @@
 //! The runtime imports, which no host trait owns: `hd:rt`'s `block`,
 //! `abort`, `stderr`, `stdout`, `panic`, `fact`, `hash_seed`,
-//! `thread_spawn` and `thread_watch`, and the `hd:prim` primitives,
-//! whose text and float work is `prim.rs`.
+//! `thread_spawn` and `thread_watch`, and the `hd:prim` primitives: case
+//! mapping and the snapshot update hook.
 
 use wasmtime::{Caller, Val};
 
 use super::kind::{Prim, Rt};
 use super::link::deadlock;
-use super::reply::{Ret, complete, float_arg, handle, int_arg, text};
+use super::reply::{Ret, complete, handle, int_arg, text};
 use super::{Control, Host, Stop};
-use crate::prim;
 
 /// The method of a task's wait for a thread among the reactor's native
 /// calls: no package interface has this index.
@@ -123,27 +122,15 @@ pub(super) fn prim(
     params: &[Val],
 ) -> wasmtime::Result<Ret> {
     Ok(match import {
-        Prim::FormatF64 => Ret::value(&prim::shortest_f64(float_arg(params, 0)?)),
-        Prim::FormatF32 => {
-            let s = match params.first() {
-                Some(Val::F32(bits)) => prim::shortest_f32(f32::from_bits(*bits)),
-                _ => return Err(Stop::Contract("format_f32 takes an f32".into()).into()),
-            };
-            Ret::value(&s)
-        }
-        Prim::FormatFixed => {
-            let value = float_arg(params, 0)?;
-            let places = u32::try_from(int_arg(params, 1)?)
-                .map_err(|_| Stop::Internal("format_f64_fixed: digits out of range".into()))?;
-            let s = prim::fixed(value, places);
-            Ret::value(&s)
-        }
         Prim::Lower | Prim::Upper => {
             let t = text(caller, int_arg(params, 0)?)?;
+            // Unicode Default Case Conversion with full mappings
+            // (std-text.string.lower): `ß` gives `SS`, and the final sigma
+            // goes by its context.
             let s = if matches!(import, Prim::Lower) {
-                prim::lower(&t)
+                t.to_lowercase()
             } else {
-                prim::upper(&t)
+                t.to_uppercase()
             };
             Ret::value(&s)
         }
@@ -157,18 +144,6 @@ pub(super) fn prim(
                 .as_ref()
                 .is_some_and(|state| state.record_snapshot(t));
             Ret::int(i64::from(recorded))
-        }
-        Prim::ParseF64 => {
-            let t = text(caller, int_arg(params, 0)?)?;
-            match prim::parse(&t) {
-                Some(v) => Ret::float(v),
-                None => {
-                    return Err(Stop::Internal(format!(
-                        "parse_f64: text outside the grammar: {t}"
-                    ))
-                    .into());
-                }
-            }
         }
     })
 }
