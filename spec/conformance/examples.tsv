@@ -1463,3 +1463,4 @@ std/text.md	12	complete	-
 std/console.md	14	complete	std/console/custom-providers/println-recording-provider.hd
 std/io.md	16	type-fragment	-
 std/io.md	17	complete	-
+std/fs.md	20	type-fragment	-

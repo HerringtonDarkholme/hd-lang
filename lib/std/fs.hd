@@ -5,9 +5,10 @@
 # (spec/std/fs.md). The default profile binds the host's file system
 # (src/commands/default-profile.ts).
 use std.contract.require
+use std.convert.TryFrom
 use std.encoding.{Deserialize, Serialize}
 use std.format.DebugWriter
-use std.io.{IoError, Read, ReadAt, Write}
+use std.io.{Cursor, IoError, Read, ReadAt, Seek, SeekFrom, Write}
 use std.ops.AsyncDisposable
 use std.num.Integer
 use std.path.{Dialect, Path}
@@ -93,6 +94,15 @@ pub struct Entry:
     ## The identity of this entry, absent when its provider cannot report one.
     ## See [std-fs.entry.file-id](../../spec/std/fs.md#r-std-fs.entry.file-id).
     pub file_id: FileId? = .None
+    ## The last access time, when the provider can report it.
+    ## See [std-fs.entry.accessed](../../spec/std/fs.md#r-std-fs.entry.accessed).
+    pub accessed: Timestamp? = .None
+    ## The creation time, absent when the provider cannot identify a true birth time.
+    ## See [std-fs.entry.created](../../spec/std/fs.md#r-std-fs.entry.created).
+    pub created: Timestamp? = .None
+    ## Whether metadata marks the entry read-only; this is not an access preflight.
+    ## See [std-fs.entry.readonly](../../spec/std/fs.md#r-std-fs.entry.readonly).
+    pub readonly: bool = false
 
 ## The host capability to read from the file system: `read_bytes!`, `read_text!`, `list_dir!`, `stat!`, `lstat!`, `read_link!`, `canonicalize!`, and `open!`.
 ## See [std-fs.read.decl](../../spec/std/fs.md#r-std-fs.read.decl).
@@ -117,21 +127,72 @@ pub trait FsRead:
     fn open!(self, path: Path) -> Result[*mut dyn File, FsError]:
         bytes := self.read_bytes!(path)?
         # Boxed because the returned handle outlives this call.
-        .Ok(box(MemoryFile { bytes: bytes, at: 0, closed: false }))
+        .Ok(
+            box(
+                MemoryFile {
+                    bytes: bytes,
+                    at: 0,
+                    closed: false,
+                    path: path,
+                    name: path.file_name().unwrap_or(""),
+                },
+            ),
+        )
 
 # The host's files are host handles (hd_host_abi::HANDLES): each method,
 # `dispose!` among them, is one host call with the handle's number.
 # `read_at!` is one host call too: `pread` on a POSIX host, a positioned
 # read on Windows and Node (r-std-fs.open.read-at).
+## Selects which file timestamps to change; unset fields are preserved.
+## See [std-fs.file-times.decl](../../spec/std/fs.md#r-std-fs.file-times.decl).
+@derive(Debug, Serialize)
+pub struct FileTimes:
+    accessed: Timestamp? = .None
+    modified: Timestamp? = .None
+
+impl FileTimes:
+    pub fn new() -> FileTimes:
+        FileTimes {}
+    pub fn set_accessed(self, time: Timestamp) -> FileTimes:
+        FileTimes { ...self, accessed: .Some(time) }
+    pub fn set_modified(self, time: Timestamp) -> FileTimes:
+        FileTimes { ...self, modified: .Some(time) }
+
 ## A closable file with selected read/write access; aliases share its cursor and close state.
-## See [std-fs.open.access-handle](../../spec/std/fs.md#r-std-fs.open.access-handle).
-pub trait File < Read & ReadAt & Write & AsyncDisposable
+## See [std-fs.open.seek-access-handle](../../spec/std/fs.md#r-std-fs.open.seek-access-handle).
+pub trait File < Read & ReadAt & Write & Seek & AsyncDisposable:
+    ## Changes the byte length without moving the file's cursor.
+    ## See [std-fs.file.set-len](../../spec/std/fs.md#r-std-fs.file.set-len).
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]
+
+    ## Synchronizes file data and metadata with its storage device.
+    ## See [std-fs.file.sync-all](../../spec/std/fs.md#r-std-fs.file.sync-all).
+    fn sync_all!(&mut self) -> Result[void, IoError]
+
+    ## Synchronizes file data, permitting metadata that is not needed for reading to remain buffered.
+    ## See [std-fs.file.sync-data](../../spec/std/fs.md#r-std-fs.file.sync-data).
+    fn sync_data!(&mut self) -> Result[void, IoError]
+
+    ## Reads handle metadata; path and name retain the original open spelling.
+    ## See [std-fs.file.metadata](../../spec/std/fs.md#r-std-fs.file.metadata).
+    fn metadata!(&self) -> Result[Entry, IoError]
+
+    ## Changes selected timestamps on a writable handle.
+    ## See [std-fs.file-times.set](../../spec/std/fs.md#r-std-fs.file-times.set).
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]
+
+    ## Changes only modification time, preserving access time.
+    ## See [std-fs.file-times.modified](../../spec/std/fs.md#r-std-fs.file-times.modified).
+    fn set_modified!(&mut self, time: Timestamp) -> Result[void, IoError]:
+        self.set_times!(FileTimes::new().set_modified(time))
 
 # The default `open!`'s file: its bytes, read as a `Cursor` reads them,
 # until it is disposed. cost: O(the chunk) per read, as `Cursor`'s.
 struct MemoryFile:
     bytes: List[u8]
-    at: usize
+    at: u64
+    path: Path
+    name: string
     closed: bool
     directory: bool = false
 
@@ -142,9 +203,12 @@ impl Read for MemoryFile:
         if self.directory:
             return .Err(.Other("read: is a directory"))
         size := self.bytes.len()
-        end := if size - self.at < max: size else: self.at + max
-        chunk := self.bytes.slice(self.at, end)
-        self.at = end
+        if self.at >= u64(size):
+            return .Ok([])
+        start := usize(self.at)
+        end := if size - start < max: size else: start + max
+        chunk := self.bytes.slice(start, end)
+        self.at = u64(end)
         .Ok(chunk)
 
 # The bytes from `offset`, as `Cursor`'s `read_at!` slices them.
@@ -177,7 +241,48 @@ impl Write for MemoryFile:
     fn flush!(&mut self) -> Result[void, IoError]:
         if self.closed: .Err(.Closed) else: .Ok(())
 
-impl File for MemoryFile
+# Reuse Cursor's checked signed displacement arithmetic without allocating
+# a payload. The temporary Cursor uses the static empty byte buffer.
+fn memory_seek!(position: u64, length: u64, from: SeekFrom) -> Result[u64, IoError]:
+    let mut cursor = Cursor::new([])
+    match from:
+        .Start(target) => .Ok(target)
+        .End(offset) =>
+            cursor.set_position(length)
+            cursor.seek!(.Current(offset))
+        .Current(offset) =>
+            cursor.set_position(position)
+            cursor.seek!(.Current(offset))
+
+impl Seek for MemoryFile:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        if self.closed:
+            return .Err(.Closed)
+        if self.directory:
+            return .Err(.Other("seek requires a regular File, got Directory"))
+        self.at = memory_seek!(self.at, u64(self.bytes.len()), from)?
+        .Ok(self.at)
+
+impl File for MemoryFile:
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        if self.closed: .Err(.Closed) else: .Err(.Other("file was not opened for writing"))
+    fn metadata!(&self) -> Result[Entry, IoError]:
+        if self.closed:
+            return .Err(.Closed)
+        .Ok(
+            Entry {
+                path: self.path,
+                name: self.name,
+                kind: if self.directory: .Directory else: .File,
+                size: u64(self.bytes.len()),
+            }
+        )
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        if self.closed: .Err(.Closed) else: .Err(.Other("file was not opened for writing"))
+    fn sync_all!(&mut self) -> Result[void, IoError]:
+        if self.closed: .Err(.Closed) else: .Err(.Other("file was not opened for writing"))
+    fn sync_data!(&mut self) -> Result[void, IoError]:
+        self.sync_all!()
 
 ## Opens the file at `path` for reading in chunks, through the covering `FsRead` provider.
 ## See [std-fs.open.decl](../../spec/std/fs.md#r-std-fs.open.decl).
@@ -257,7 +362,7 @@ impl OpenOptions:
             return .Err(.Other("append and truncate require create_new"))
         .Ok(())
 
-## The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, and `create!`.
+## The host capability to change the file system: `open_options!`, `write_bytes!`, `write_text!`, `append_text!`, `append_bytes!`, `create_dir_all!`, `create_dir!`, `remove_file!`, `remove_dir!`, `remove!`, `rename!`, `copy!`, `create_temp_dir!`, `remove_dir_all!`, `symlink!`, `hard_link!`, `set_permissions!`, `set_readonly!`, and `create!`.
 ## See [std-fs.write.open-options-methods](../../spec/std/fs.md#r-std-fs.write.open-options-methods).
 pub trait FsWrite:
     ## Opens with selected flags, retaining this provider as the handle owner.
@@ -279,6 +384,9 @@ pub trait FsWrite:
     fn symlink!(&mut self, target: Path, link: Path) -> Result[void, FsError]
     fn hard_link!(&mut self, original: Path, link: Path) -> Result[void, FsError]
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]
+    ## Changes read-only state while preserving every other permission bit.
+    ## See [std-fs.write.set-readonly](../../spec/std/fs.md#r-std-fs.write.set-readonly).
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]
 
     # The legacy create default empties the file and answers `.None`,
     # including on MemoryFs; `create!` then writes each chunk
@@ -604,6 +712,11 @@ pub fn hard_link!(original: Path, link: Path) -> Result[void, FsError] $ FsWrite
     files := $.use(FsWrite)
     files.hard_link!(original, link)
 
+## Changes read-only metadata through FsWrite alone, preserving other permission bits.
+## See [std-fs.write.set-readonly](../../spec/std/fs.md#r-std-fs.write.set-readonly).
+pub fn set_readonly!(path: Path, readonly: bool) -> Result[void, FsError] $ FsWrite:
+    $.use(FsWrite).set_readonly!(path, readonly)
+
 ## Sets the permission bits of the entry at `path`, following symlinks, as `chmod` does; `mode` holds permission bits only.
 ## See [std-fs.write.set-permissions](../../spec/std/fs.md#r-std-fs.write.set-permissions).
 pub fn set_permissions!(path: Path, mode: u32) -> Result[void, FsError] $ FsWrite:
@@ -839,6 +952,7 @@ struct StoredFile:
     file_id: FileId
     names: usize = 1
     modified: Timestamp? = .None
+    accessed: Timestamp? = .None
     mode: u32 = 0o644
 
 # Stable open-inode slots point to immutable record versions. Namespace maps
@@ -884,7 +998,9 @@ struct MemoryOpenState:
     readable: bool
     writable: bool
     append: bool
-    at: usize = 0
+    path: Path
+    name: string
+    at: u64 = 0
 
 impl MemoryOpenState:
     fn data(&self) -> Result[*StoredFile, IoError]:
@@ -912,11 +1028,12 @@ impl MemoryOpenState:
         if !self.readable:
             return .Err(.Other("file was not opened for reading"))
         size := data.bytes.len()
-        if self.at >= size:
+        if self.at >= u64(size):
             return .Ok([])
-        count := if max < size - self.at: max else: size - self.at
-        result := data.bytes.slice(self.at, self.at + count)
-        self.at += count
+        start := usize(self.at)
+        count := if max < size - start: max else: size - start
+        result := data.bytes.slice(start, start + count)
+        self.at += u64(count)
         .Ok(result)
 
 impl MemoryOpenState:
@@ -935,17 +1052,34 @@ impl MemoryOpenState:
 
 impl MemoryOpenState:
     fn write!(&mut self, bytes: List[u8]) -> Result[void, IoError]:
-        _ := self.data()?
+        data := self.data()?
         if !self.writable:
             return .Err(.Other("file was not opened for writing"))
         if bytes.is_empty():
             return .Ok(())
+        position := if self.append: u64(data.bytes.len()) else: self.at
+        next := position.checked_add(u64(bytes.len())).ok_or(IoError.Other("file offset overflow"))?
+        end := usize::try_from(next)
+            .map_err(fn(_error): IoError.Other("file offset exceeds the target address space"))?
+        # Ruled out: position <= next, and next was checked to fit usize.
+        start := usize(position)
+        self.edit(fn(data):
+            if end > data.bytes.len():
+                data.bytes.resize(end, 0)
+            for index in 0..bytes.len():
+                data.bytes[start + index] = bytes[index]
+            data.modified = .None
+        )?
+        self.at = next
+        .Ok(())
+
+    # One record publication per mutation; live names follow the inode slot,
+    # while value snapshots retain their old record and normal List COW.
+    fn edit(&mut self, body: fn(&mut StoredFile) -> void) -> Result[void, IoError]:
+        old := self.data()?
         slot := self.slot.unwrap()
-        start := if self.append: slot.data.unwrap().bytes.len() else: self.at
-        end := start.checked_add(bytes.len()).ok_or(IoError.Other("file offset overflow"))?
         files := self.files.unwrap()
         opened := self.opened.unwrap()
-        old := slot.data.unwrap()
         named := match (files.opened, files.records.get(self.id)):
             (.Some(owner), .Some(current)) =>
                 rt.address_of(&*owner) == rt.address_of(&*opened) && same_record(current, old)
@@ -953,19 +1087,67 @@ impl MemoryOpenState:
         if named:
             _ := files.records.remove(self.id)
         slot.data = .None
-        # Last use drops old before the byte mutation. A surviving snapshot
-        # keeps it and lets List's normal copy-on-write preserve its bytes.
         let mut data = *old
-        if end > data.bytes.len():
-            data.bytes.resize(end, 0)
-        for index in 0..bytes.len():
-            data.bytes[start + index] = bytes[index]
-        data.modified = .None
+        body(&mut data)
         let stored: *StoredFile = box(data)
         if named:
             files.records[self.id] = stored
         slot.data = .Some(stored)
-        self.at = end
+        .Ok(())
+
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        _ := self.data()?
+        if !self.writable:
+            return .Err(.Other("file was not opened for writing"))
+        size := usize::try_from(length)
+            .map_err(fn(_error): IoError.Other("file length exceeds the target address space"))?
+        self.edit(fn(data):
+            data.bytes.resize(size, 0)
+            data.modified = .None
+        )
+
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        data := self.data()?
+        if data.kind != .File:
+            return .Err(.Other("seek requires a regular File, got ${debug(data.kind)}"))
+        self.at = memory_seek!(self.at, u64(data.bytes.len()), from)?
+        .Ok(self.at)
+
+    fn metadata!(&self) -> Result[Entry, IoError]:
+        data := self.data()?
+        .Ok(
+            Entry {
+                path: self.path,
+                name: self.name,
+                kind: data.kind,
+                size: u64(data.bytes.len()),
+                modified: data.modified,
+                accessed: data.accessed,
+                mode: .Some(data.mode),
+                readonly: data.mode & 0o222 == 0,
+                file_id: .Some(data.file_id),
+            },
+        )
+
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        _ := self.data()?
+        if !self.writable:
+            return .Err(.Other("file was not opened for writing"))
+        if times.accessed.is_none() && times.modified.is_none():
+            return .Ok(())
+        self.edit(fn(data):
+            match times.accessed:
+                .Some(time) => data.accessed = .Some(time)
+                .None => pass
+            match times.modified:
+                .Some(time) => data.modified = .Some(time)
+                .None => pass
+        )
+
+    fn sync!(&self) -> Result[void, IoError]:
+        _ := self.data()?
+        if !self.writable:
+            return .Err(.Other("file was not opened for writing"))
         .Ok(())
 
     fn flush!(&mut self) -> Result[void, IoError]:
@@ -1004,7 +1186,21 @@ impl AsyncDisposable for MemoryOpenFile:
     fn dispose!(&mut self) -> void:
         self.state.close()
 
-impl File for MemoryOpenFile
+impl Seek for MemoryOpenFile:
+    fn seek!(&mut self, from: SeekFrom) -> Result[u64, IoError]:
+        self.state.seek!(from)
+
+impl File for MemoryOpenFile:
+    fn set_times!(&mut self, times: FileTimes) -> Result[void, IoError]:
+        self.state.set_times!(times)
+    fn metadata!(&self) -> Result[Entry, IoError]:
+        self.state.metadata!()
+    fn set_len!(&mut self, length: u64) -> Result[void, IoError]:
+        self.state.set_len!(length)
+    fn sync_all!(&mut self) -> Result[void, IoError]:
+        self.state.sync!()
+    fn sync_data!(&mut self) -> Result[void, IoError]:
+        self.state.sync!()
 
 # Lexical keys only: no host access, symlinks or parent-component resolution.
 fn memory_key(path: Path) -> string:
@@ -1229,7 +1425,9 @@ impl MemoryFs:
                         kind: file.kind,
                         size: u64(file.bytes.len()),
                         modified: file.modified,
+                        accessed: file.accessed,
                         mode: .Some(file.mode),
+                        readonly: file.mode & 0o222 == 0,
                         file_id: .Some(file.file_id),
                     },
                 )
@@ -1243,6 +1441,7 @@ impl MemoryFs:
                             size: 0,
                             modified: self.modified.get(key),
                             mode: .Some(self.modes.get(key).unwrap_or(0o755)),
+                            readonly: self.modes.get(key).unwrap_or(0o755) & 0o222 == 0,
                             file_id: self.ids.get(key),
                         },
                     )
@@ -1495,7 +1694,18 @@ impl FsWrite for MemoryFs:
         if self.dir_at(key):
             if options.writable():
                 return .Err(.IsADirectory(path))
-            return .Ok(box(MemoryFile { bytes: [], at: 0, closed: false, directory: true }))
+            return .Ok(
+                box(
+                    MemoryFile {
+                        bytes: [],
+                        at: 0,
+                        closed: false,
+                        directory: true,
+                        path: path,
+                        name: self.name(path),
+                    },
+                ),
+            )
         let id = match self.files.get(key):
             .Some(id) => id
             .None =>
@@ -1529,6 +1739,8 @@ impl FsWrite for MemoryFs:
                 readable: options.read_access,
                 writable: options.writable(),
                 append: options.append_access,
+                path: path,
+                name: self.name(path),
             },
         )
         .Ok(box(MemoryOpenFile { state }))
@@ -1684,6 +1896,14 @@ impl FsWrite for MemoryFs:
 
     # Follows symlinks, as `chmod` does; the bits are kept as given
     # (r-std-fs.memory.modes).
+    fn set_readonly!(&mut self, path: Path, readonly: bool) -> Result[void, FsError]:
+        key := self.resolve(path, true)?
+        entry := self.entry_at(key, path).ok_or(FsError.NotFound(path))?
+        # Ruled out: MemoryFs always supplies mode bits on its entries.
+        mode := entry.mode.unwrap()
+        next := if readonly: mode & 0o7555 else: mode | 0o222
+        self.set_permissions!(path, next)
+
     fn set_permissions!(&mut self, path: Path, mode: u32) -> Result[void, FsError]:
         key := self.resolve(path, true)?
         if self.file_at(key).is_none() && !self.dir_at(key):

@@ -431,6 +431,9 @@ pub struct Entry {
     pub name: String,
     pub changed: Option<Timestamp>,
     pub file_id: Option<FileId>,
+    pub accessed: Option<Timestamp>,
+    pub created: Option<Timestamp>,
+    pub readonly: bool,
 }
 
 impl Wire for Entry {
@@ -443,6 +446,9 @@ impl Wire for Entry {
         self.name.enc(e);
         self.changed.enc(e);
         self.file_id.enc(e);
+        self.accessed.enc(e);
+        self.created.enc(e);
+        self.readonly.enc(e);
     }
     fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
         Ok(Self {
@@ -454,6 +460,9 @@ impl Wire for Entry {
             name: Wire::dec(d)?,
             changed: Wire::dec(d)?,
             file_id: Wire::dec(d)?,
+            accessed: Wire::dec(d)?,
+            created: Wire::dec(d)?,
+            readonly: Wire::dec(d)?,
         })
     }
 }
@@ -533,6 +542,26 @@ impl Wire for FileId {
         Ok(Self {
             volume: Wire::dec(d)?,
             index: Wire::dec(d)?,
+        })
+    }
+}
+
+/// `FileTimes` of `lib/std/fs.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileTimes {
+    pub accessed: Option<Timestamp>,
+    pub modified: Option<Timestamp>,
+}
+
+impl Wire for FileTimes {
+    fn enc(&self, e: &mut Enc) {
+        self.accessed.enc(e);
+        self.modified.enc(e);
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(Self {
+            accessed: Wire::dec(d)?,
+            modified: Wire::dec(d)?,
         })
     }
 }
@@ -1323,6 +1352,46 @@ impl Wire for RunRequest {
     }
 }
 
+/// `SeekFrom` of `lib/std/io.hd`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeekFrom {
+    Start { position: u64 },
+    End { offset: i64 },
+    Current { offset: i64 },
+}
+
+impl Wire for SeekFrom {
+    fn enc(&self, e: &mut Enc) {
+        match self {
+            Self::Start { position } => {
+                e.leb(0);
+                position.enc(e);
+            }
+            Self::End { offset } => {
+                e.leb(1);
+                offset.enc(e);
+            }
+            Self::Current { offset } => {
+                e.leb(2);
+                offset.enc(e);
+            }
+        }
+    }
+    fn dec(d: &mut Dec<'_>) -> wasmtime::Result<Self> {
+        Ok(match d.tag(3)? {
+            0 => Self::Start {
+                position: Wire::dec(d)?,
+            },
+            1 => Self::End {
+                offset: Wire::dec(d)?,
+            },
+            _ => Self::Current {
+                offset: Wire::dec(d)?,
+            },
+        })
+    }
+}
+
 /// `Signal` of `lib/std/host.hd`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Signal {
@@ -1697,6 +1766,7 @@ pub enum Id {
     FsWriteCopy,
     FsWriteSymlink,
     FsWriteHardLink,
+    FsWriteSetReadonly,
     FsWriteSetPermissions,
     FsWriteOpenOptions,
     FsWriteCreate,
@@ -1746,6 +1816,12 @@ pub enum Id {
     FsReadFileSize,
     FsReadFileWrite,
     FsReadFileFlush,
+    FsReadFileSetLen,
+    FsReadFileSyncAll,
+    FsReadFileSyncData,
+    FsReadFileSeek,
+    FsReadFileMetadata,
+    FsReadFileSetTimes,
     FsReadFileDispose,
     FsWriteFileWriterWrite,
     FsWriteFileWriterFlush,
@@ -2114,6 +2190,15 @@ pub static METHODS: &[HostMethod] = &[
         wait: Wait::May,
         resource: Some(ResourceArg::Path),
         params: &[Codec::Buffer("Path"), Codec::Buffer("Path")],
+        result: Codec::Buffer("Result[void, FsError]"),
+    },
+    HostMethod {
+        id: Id::FsWriteSetReadonly,
+        module: "hd:FsWrite",
+        name: "set_readonly",
+        wait: Wait::May,
+        resource: Some(ResourceArg::Path),
+        params: &[Codec::Buffer("Path"), Codec::Buffer("bool")],
         result: Codec::Buffer("Result[void, FsError]"),
     },
     HostMethod {
@@ -2563,6 +2648,60 @@ pub static METHODS: &[HostMethod] = &[
         wait: Wait::May,
         resource: None,
         params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSetLen,
+        module: "hd:FsRead",
+        name: "File.set_len",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I64)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSyncAll,
+        module: "hd:FsRead",
+        name: "File.sync_all",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSyncData,
+        module: "hd:FsRead",
+        name: "File.sync_data",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[void, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSeek,
+        module: "hd:FsRead",
+        name: "File.seek",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("SeekFrom")],
+        result: Codec::Buffer("Result[u64, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileMetadata,
+        module: "hd:FsRead",
+        name: "File.metadata",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32)],
+        result: Codec::Buffer("Result[Entry, IoError]"),
+    },
+    HostMethod {
+        id: Id::FsReadFileSetTimes,
+        module: "hd:FsRead",
+        name: "File.set_times",
+        wait: Wait::May,
+        resource: None,
+        params: &[Codec::Scalar(Scalar::I32), Codec::Buffer("FileTimes")],
         result: Codec::Buffer("Result[void, IoError]"),
     },
     HostMethod {

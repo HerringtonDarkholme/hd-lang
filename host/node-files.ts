@@ -15,6 +15,10 @@ const {
   constants,
   existsSync,
   fstatSync,
+  ftruncateSync,
+  futimesSync,
+  fsyncSync,
+  fdatasyncSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -315,8 +319,16 @@ const timestamp = (nanos: bigint | undefined): { millis: bigint } | null => {
     : { millis };
 };
 
-// An Entry's change time is ctime, never birthtime.
-export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
+// libuv reports a native birth time on these platforms. Its fallback on
+// other platforms can be ctime or epoch, and Linux statx's availability
+// bit is not exposed by Node. Ambiguous values stay unknown, never ctime.
+const nativeBirthtime = ["win32", "darwin", "freebsd", "netbsd"].includes(process.platform);
+const creationTime = (st: BigIntStats): { millis: bigint } | null => {
+  if (!nativeBirthtime && (st.birthtimeNs === 0n || st.birthtimeNs === st.ctimeNs)) return null;
+  return timestamp(st.birthtimeNs);
+};
+
+export const entryKind = (st: BigIntStats): string => {
   let kind = "Other";
   if (st.isFile()) {
     kind = "File";
@@ -333,11 +345,20 @@ export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
   } else if (st.isCharacterDevice()) {
     kind = "CharDevice";
   }
+  return kind;
+};
+
+// An Entry's change time is ctime, never birthtime.
+export const entry = (path: string, st: BigIntStats, name = basename(path)) => {
+  const kind = entryKind(st);
   return {
     path,
     kind: { tag: kind },
     size: kind === "Directory" ? 0n : st.size,
     modified: timestamp(st.mtimeNs),
+    accessed: timestamp(st.atimeNs),
+    created: creationTime(st),
+    readonly: (st.mode & 0o222n) === 0n,
     mode: modeBits(st, kind === "Directory"),
     name,
     changed: process.platform === "win32" ? null : timestamp(st.ctimeNs),
@@ -416,17 +437,28 @@ const READ_CHUNK = 65536;
 // all that are left when fewer, as the Rust host reads a regular file.
 // cost: one host call per chunk, ceil(n / READ_CHUNK) `readSync` calls,
 // and O(n) memory for the n bytes read.
-export const readOpen = (fd: number, max: number): Uint8Array => {
+export interface FilePosition {
+  at: bigint;
+  append: boolean;
+}
+
+export const readOpen = (fd: number, max: number, position?: FilePosition): Uint8Array => {
   const parts: Buffer[] = [];
   let left = max;
   while (left > 0) {
-    const chunk = Buffer.allocUnsafe(Math.min(left, READ_CHUNK));
-    const count = readSync(fd, chunk, 0, chunk.length, null);
+    // No byte can exist beyond the largest signed OS offset. Clamp the
+    // request before Node validates position + length, preserving EOF.
+    const remaining = position ? 9_223_372_036_854_775_807n - position.at : BigInt(READ_CHUNK);
+    if (remaining === 0n) break;
+    const size = Math.min(left, READ_CHUNK, Number(remaining));
+    const chunk = Buffer.allocUnsafe(size);
+    const count = readSync(fd, chunk, 0, chunk.length, position?.at ?? null);
     if (count === 0) {
       break;
     }
     parts.push(chunk.subarray(0, count));
     left -= count;
+    if (position) position.at += BigInt(count);
   }
   return parts.length === 1 ? parts[0]! : Buffer.concat(parts);
 };
@@ -481,6 +513,118 @@ export const writeAll = (fd: number, bytes: Uint8Array): void => {
   let written = 0;
   while (written < bytes.length) {
     written += writeSync(fd, bytes, written, bytes.length - written);
+  }
+};
+
+// Positioned writes share one logical cursor with reads and seeks. Append
+// descriptors retain the OS append flag; querying their end is necessary
+// because Node exposes no lseek/current-position query.
+export const writeOpen = (fd: number, bytes: Uint8Array, position: FilePosition): void => {
+  let written = 0;
+  while (written < bytes.length) {
+    const at = Number(position.at);
+    if (!position.append && BigInt(at) !== position.at) {
+      throw new RangeError("file position cannot be represented by the Node filesystem API");
+    }
+    const count = writeSync(
+      fd,
+      bytes,
+      written,
+      bytes.length - written,
+      position.append ? null : at,
+    );
+    if (count === 0) throw new Error("write made no progress");
+    written += count;
+    position.at = position.append
+      ? fstatSync(fd, { bigint: true }).size
+      : position.at + BigInt(count);
+  }
+};
+
+export const metadataOpen = (fd: number, path: string) => {
+  try {
+    return Ok(entry(path, fstatSync(fd, { bigint: true })));
+  } catch (error) {
+    return Err(ioError(error, `metadata: ${(error as Error).message}`));
+  }
+};
+
+export interface FileTimesInput {
+  accessed: { millis: bigint } | null;
+  modified: { millis: bigint } | null;
+}
+
+// Validate the exact IEEE-754 value's whole-millisecond bucket. Fixed
+// 64-bit decomposition; no magnitude-dependent loop or arbitrary limit.
+const timeBits = new DataView(new ArrayBuffer(8));
+function doubleMillis(seconds: number): bigint {
+  if (seconds === 0) return 0n;
+  timeBits.setFloat64(0, seconds);
+  const raw = timeBits.getBigUint64(0);
+  const mantissa = (raw & ((1n << 52n) - 1n)) | (1n << 52n);
+  const shift = Number((raw >> 52n) & 2047n) - 1075;
+  const scaled = mantissa * 1000n;
+  const magnitude = shift >= 0 ? scaled << BigInt(shift) : scaled >> BigInt(-shift);
+  return raw >> 63n ? -magnitude : magnitude;
+}
+
+export function fileTimeSeconds(millis: bigint): string {
+  const nominal = Number(millis) / 1000;
+  timeBits.setFloat64(0, nominal);
+  // One representable step away from zero avoids truncating an exact
+  // requested millisecond into the preceding bucket in libuv.
+  if (nominal !== 0) timeBits.setBigUint64(0, timeBits.getBigUint64(0) + 1n);
+  const seconds = timeBits.getFloat64(0);
+  if (!Number.isFinite(seconds) || doubleMillis(seconds) !== millis) {
+    throw new RangeError("timestamp cannot be represented by the Node filesystem API");
+  }
+  // Numeric strings bypass Node's negative-number => current-time path.
+  return String(seconds);
+}
+
+function setOpenTimes(fd: number, times: FileTimesInput): void {
+  if (times.accessed === null && times.modified === null) return;
+  const previous =
+    times.accessed === null || times.modified === null ? fstatSync(fd, { bigint: true }) : null;
+  const accessed = fileTimeSeconds(times.accessed?.millis ?? previous!.atimeNs / 1_000_000n);
+  const modified = fileTimeSeconds(times.modified?.millis ?? previous!.mtimeNs / 1_000_000n);
+  futimesSync(fd, accessed, modified);
+}
+
+export type FileControl = "set_len" | "sync_all" | "sync_data" | "set_times";
+
+// Rust File's length/sync operations. No content read, temporary buffer or
+// lossy integer conversion; the Node API reports its own platform limits.
+export const controlOpen = (
+  fd: number,
+  method: FileControl,
+  length = 0n,
+  times?: FileTimesInput,
+) => {
+  try {
+    switch (method) {
+      case "set_times":
+        if (times === undefined) throw new TypeError("missing FileTimes");
+        setOpenTimes(fd, times);
+        break;
+      case "set_len": {
+        const size = Number(length);
+        if (BigInt(size) !== length) {
+          throw new RangeError("file length cannot be represented by the Node filesystem API");
+        }
+        ftruncateSync(fd, size);
+        break;
+      }
+      case "sync_all":
+        fsyncSync(fd);
+        break;
+      case "sync_data":
+        fdatasyncSync(fd);
+        break;
+    }
+    return Ok(undefined);
+  } catch (error) {
+    return Err(ioError(error, `${method}: ${(error as Error).message}`));
   }
 };
 
@@ -615,6 +759,13 @@ export const fileOperations = {
     // exist; on Windows Node picks a directory link for a directory.
     symlink: (target: string, link: string) => Ok(opening(link, () => symlinkSync(target, link))),
     hard_link: (original: string, link: string) => Ok(linkSync(original, link)),
+    set_readonly: (path: string, readonly: boolean) =>
+      Ok(
+        opening(path, () => {
+          const mode = statSync(path, { bigint: true }).mode & 0o7777n;
+          chmodSync(path, Number(readonly ? mode & ~0o222n : mode | 0o222n));
+        }),
+      ),
     // std-fs.write.set-permissions: `chmod`, which follows a link; Node
     // on Windows changes only the read-only attribute, by `0o200`.
     set_permissions: (path: string, mode: number) => Ok(opening(path, () => chmodSync(path, mode))),

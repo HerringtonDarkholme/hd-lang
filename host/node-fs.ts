@@ -7,6 +7,9 @@ import { pendingOperation } from "./core.ts";
 import { METHODS, Path } from "./gen/abi.ts";
 import {
   beforeDotDot,
+  controlOpen,
+  entryKind,
+  metadataOpen,
   fileOperation,
   fileOperations,
   fsErr,
@@ -16,9 +19,12 @@ import {
   resolvePath,
   temporaryRoot,
   writeAll,
+  writeOpen,
 } from "./node-files.ts";
 import { ioError } from "./node-io.ts";
 import { Err, Ok } from "./wire.ts";
+
+import type { FileControl, FileTimesInput } from "./node-files.ts";
 
 type Dynamic = ReturnType<typeof JSON.parse>;
 type DynamicRecord = Record<string, Dynamic>;
@@ -145,20 +151,59 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
   // OS reuses the descriptor (std-fs.open.dispose-access). A regular file's
   // descriptor is this thread's; a special file is the file worker's
   // number for it.
-  type FileAccess = { readable: boolean; writable: boolean };
-  type OpenFile = ({ fd: number } | { special: number }) & FileAccess;
+  type FileAccess = { readable: boolean; writable: boolean; append: boolean };
+  type OpenFile = ({ fd: number } | { special: number }) &
+    FileAccess & { at: bigint; path: string; kind?: string };
   const files = new Map<number, OpenFile>();
+  const control = (
+    file: number,
+    method: FileControl,
+    length = 0n,
+    times?: FileTimesInput,
+  ): Dynamic => {
+    flush();
+    const open = files.get(file);
+    if (open === undefined) {
+      return Err({ tag: "Closed" });
+    }
+    if (!open.writable) {
+      return Err({ tag: "Other", message: "file was not opened for writing" });
+    }
+    if ("special" in open) {
+      const started = fsClient.call({
+        op: "file_control_start",
+        file: open.special,
+        method,
+        length,
+        times,
+      });
+      return waitFile(fsClient, started);
+    }
+    return controlOpen(open.fd, method, length, times);
+  };
+
   let nextFile = 1;
   const issue = (
     file: { fd: number } | { special: number },
-    access: FileAccess = { readable: true, writable: false },
+    access: FileAccess = { readable: true, writable: false, append: false },
+    path = "",
   ): Dynamic => {
-    files.set(nextFile, { ...file, ...access });
+    let kind: string | undefined;
+    if ("fd" in file) {
+      // Successful classification is immutable for the open inode. An
+      // initial stat error is retried at seek time rather than cached.
+      try {
+        kind = entryKind(fstatSync(file.fd, { bigint: true }));
+      } catch {
+        /* retry on seek */
+      }
+    }
+    files.set(nextFile, { ...file, ...access, path, at: 0n, kind });
     return Ok(nextFile++);
   };
   // A special file's handle is issued when the program takes its open.
-  const openedSpecial = (opened: Dynamic): Dynamic =>
-    opened.ok ? issue({ special: opened.value }) : opened;
+  const openedSpecial = (opened: Dynamic, path: string): Dynamic =>
+    opened.ok ? issue({ special: opened.value }, undefined, path) : opened;
   // A file open for writing: `create`'s descriptor, which
   // `FileWriter.dispose` closes. Its numbers come from the same counter as
   // a read file's, so neither trait's call ever reaches the other's file.
@@ -235,10 +280,15 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
                           {
                             readable: args[1].read_access,
                             writable: args[1].write_access || args[1].append_access,
+                            append: args[1].append_access,
                           },
+                          args[0],
                         )
                       : result
-                : { open: openedSpecial, create: createdSpecial }[name];
+                : {
+                    open: (result: Dynamic) => openedSpecial(result, args[0]),
+                    create: createdSpecial,
+                  }[name];
             return waitFile(fsClient, started, issued);
           }
           if (module === "hd:FsRead" && typeof kinds[0] === "number") {
@@ -268,7 +318,9 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
               {
                 readable: options.read_access,
                 writable: options.write_access || options.append_access,
+                append: options.append_access,
               },
+              path,
             )
           : opened;
       },
@@ -288,7 +340,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
       // the file worker, and `openedSpecial` issues its handle.
       open: (path: string) => {
         const opened = reads.open(path);
-        return opened.ok === true ? issue({ fd: opened.value }) : opened;
+        return opened.ok === true ? issue({ fd: opened.value }, undefined, path) : opened;
       },
       "File.read": (file: number, max: number) => {
         flush();
@@ -305,7 +357,7 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           return waitFile(fsClient, started);
         }
         try {
-          return Ok(readOpen(open.fd, max >>> 0));
+          return Ok(readOpen(open.fd, max >>> 0, open));
         } catch (error) {
           return Err(ioError(error, `read: ${(error as Error).message}`));
         }
@@ -359,12 +411,82 @@ export function fsProviders({ grant, flush, fsClient, st }: DynamicRecord): Dyna
           return waitFile(fsClient, started);
         }
         try {
-          writeAll(open.fd, bytes);
+          writeOpen(open.fd, bytes, open);
           return Ok(undefined);
         } catch (error) {
           return Err(ioError(error, `write: ${(error as Error).message}`));
         }
       },
+      "File.seek": (file: number, from: Dynamic) => {
+        flush();
+        const open = files.get(file);
+        if (open === undefined) return Err({ tag: "Closed" });
+        if ("special" in open) {
+          return waitFile(
+            fsClient,
+            fsClient.call({
+              op: "file_metadata_start",
+              file: open.special,
+              path: open.path,
+            }),
+            (metadata: Dynamic) =>
+              metadata.ok
+                ? Err({
+                    tag: "Other",
+                    message: `seek requires a regular File, got ${metadata.value.kind.tag}`,
+                  })
+                : metadata,
+          );
+        }
+        try {
+          const kind = (open.kind ??= entryKind(fstatSync(open.fd, { bigint: true })));
+          if (kind !== "File")
+            return Err({ tag: "Other", message: `seek requires a regular File, got ${kind}` });
+          let target: bigint;
+          switch (from.tag) {
+            case "Start":
+              target = BigInt(from.position);
+              break;
+            case "End":
+              target = fstatSync(open.fd, { bigint: true }).size + BigInt(from.offset);
+              break;
+            case "Current":
+              target = open.at + BigInt(from.offset);
+              break;
+            default:
+              throw new TypeError("invalid seek origin");
+          }
+          // OS file offsets are signed 64-bit; reject without losing bits.
+          if (target < 0n || BigInt.asIntN(64, target) !== target) {
+            throw new RangeError("seek position is outside the host file offset range");
+          }
+          open.at = target;
+          return Ok(target);
+        } catch (error) {
+          return Err(ioError(error, `seek: ${(error as Error).message}`));
+        }
+      },
+      "File.metadata": (file: number) => {
+        const open = files.get(file);
+        if (open === undefined) return Err({ tag: "Closed" });
+        if ("special" in open) {
+          return waitFile(
+            fsClient,
+            fsClient.call({
+              op: "file_metadata_start",
+              file: open.special,
+              path: open.path,
+            }),
+          );
+        }
+        return metadataOpen(open.fd, open.path);
+      },
+      "File.set_times": (file: number, times: FileTimesInput) =>
+        control(file, "set_times", 0n, times),
+      "File.set_len": (file: number, length: bigint) =>
+        control(file, "set_len", BigInt.asUintN(64, length)),
+      "File.sync_all": (file: number) => control(file, "sync_all"),
+      "File.sync_data": (file: number) => control(file, "sync_data"),
       "File.flush": (file: number) => (files.has(file) ? Ok(undefined) : Err({ tag: "Closed" })),
       // `dispose!` closes an open file; disposing a closed one does
       // nothing. A special file's pending reads answer `Closed`.

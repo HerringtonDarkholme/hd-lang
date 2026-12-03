@@ -10,8 +10,10 @@ std/path_posix_internal/parent#0
 std/path/Dialect.structure handle 0#1
 std/fs/memory_key#0
 std/rt.cycle/scan#0
+std/path_posix_internal/file_name#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
+std/fs/StoredFile.accessed#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
@@ -92,6 +94,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
+std/path/impl Path.file_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/path/Dialect.structure handle 0#0
 std/iter/impl[T] FromIterator[T] for List[T].from_iter#0 [string, std.text.Split]
@@ -135,6 +138,7 @@ std/fs/impl MemoryFs.file_above#0
 std/collections.list/impl[T] List[T].last#0 [string]
 std/path_windows_internal/component_end#0
 std/format/Display.write#0 [std.path.Path]
+std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0
 std/fs/same_record#0
 std/path/Dialect.structure handle 1#1
@@ -192,13 +196,14 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-2
+rt:new/class-3
 rt:new/class-4
-rt:new/class-6
+rt:new/class-5#0
+rt:new/class-5#1
 rt:alloc_class/1
-rt:alloc_class/2
+rt:alloc_class/3
 rt:alloc_class/4
-rt:alloc_class/6
+rt:alloc_class/5
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -212,6 +217,7 @@ rt:drop#0
 rt:drop#1
 rt:drop#2
 rt:drop#3
+rt:drop#4
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -273,6 +279,7 @@ rt:dec#2
 rt:dec#3
 rt:frame
 rt:poll_check
+rt:path_is_windows
 == @build: release
 std/console/println#0 [string]
 std/rt.cycle/compact#0
@@ -284,8 +291,10 @@ std/path_posix_internal/parent#0
 std/path/Dialect.structure handle 0#1
 std/fs/memory_key#0
 std/rt.cycle/scan#0
+std/path_posix_internal/file_name#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
+std/fs/StoredFile.accessed#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
@@ -357,6 +366,7 @@ std/rt.alloc/alloc#0
 std/rt.alloc/extend#0
 std/text/impl string.slice#0
 std/fs/impl AsyncDisposable for MemoryFile.dispose#0
+std/path/impl Path.file_name#0
 std/rt.memory/impl[T < ?Copy] Drop for Buffer[T].drop#0 [u8]
 std/fs/impl MemoryFs.edit_record#0
 std/path/Dialect.structure handle 0#0
@@ -400,6 +410,7 @@ std/rt.hash/hash_bytes#0
 std/fs/impl MemoryFs.file_above#0
 std/collections.list/impl[T] List[T].last#0 [string]
 std/path_windows_internal/component_end#0
+std/path_windows_internal/file_name#0
 std/rt.cycle/visit#0
 std/fs/same_record#0
 std/path/Dialect.structure handle 1#1
@@ -454,13 +465,14 @@ rt:panic_with
 rt:to_buf
 rt:new
 rt:new/class-1
-rt:new/class-2
+rt:new/class-3
 rt:new/class-4
-rt:new/class-6
+rt:new/class-5#0
+rt:new/class-5#1
 rt:alloc_class/1
-rt:alloc_class/2
+rt:alloc_class/3
 rt:alloc_class/4
-rt:alloc_class/6
+rt:alloc_class/5
 rt:free_class
 rt:free_class_loaded
 rt:str
@@ -475,6 +487,7 @@ rt:drop#0
 rt:drop#1
 rt:drop#2
 rt:drop#3
+rt:drop#4
 rt:list_buf#0
 rt:list_buf#1
 rt:list_buf#2
@@ -536,3 +549,4 @@ rt:dec#2
 rt:dec#3
 rt:frame
 rt:poll_check
+rt:path_is_windows

@@ -1,0 +1,112 @@
+# fixture-test-layout: integration
+# test: file seek and handle metadata preserve cursor, append mode and original open names across renames
+# Spec std/fs: std-fs.file.seek, std-fs.file.seek-position, std-fs.file.seek-errors, std-fs.file.metadata, std-fs.file.metadata-name, std-fs.file.metadata-handle, std-fs.file.metadata-closed.
+use std.fs.{FsRead, FsWrite, MemoryFs, OpenOptions, open, remove_file, rename, stat, write_bytes}
+use std.io.{BufReader, IoError, Read, ReadAt, Seek, Write}
+use std.ops.AsyncDisposable
+use std.path.Path
+use std.path.posix
+use std.path.windows
+use std.testing.{assert, assert_equal, temp_dir}
+use std.num.Integer
+
+fn exercise!(path: Path, renamed: Path) -> void $ FsRead + FsWrite:
+    using! file = OpenOptions::new().read(true).write(true).create(true).open!(path).unwrap()
+    assert_equal(file.write!([1, 2, 3, 4]), .Ok(()))
+    first := file.metadata!().unwrap()
+    assert_equal(first.path, path)
+    assert_equal(first.name, "file")
+    assert_equal(first.size, 4u64)
+    assert(first.file_id.is_some())
+    assert_equal(file.seek!(.Start(1)), .Ok(1u64))
+    assert_equal(file.read!(2), .Ok([2u8, 3]))
+    assert_equal(file.stream_position!(), .Ok(3u64))
+    assert_equal(file.read_at!(0, 1), .Ok([1u8]))
+    assert_equal(file.stream_position!(), .Ok(3u64))
+    assert_equal(file.seek!(.Current(-1)), .Ok(2u64))
+    assert_equal(file.seek!(.End(-1)), .Ok(3u64))
+    assert_equal(file.read!(1), .Ok([4u8]))
+    assert_equal(file.rewind!(), .Ok(()))
+    let mut buffered = BufReader::with_capacity(3, file)
+    assert_equal(buffered.read!(1), .Ok([1u8]))
+    assert_equal(buffered.stream_position!(), .Ok(1u64))
+    assert_equal(buffered.seek!(.Start(2)), .Ok(2u64))
+    assert_equal(buffered.read!(1), .Ok([3u8]))
+    assert_equal(file.seek!(.Start(7)), .Ok(7u64))
+    assert_equal(file.write!([9]), .Ok(()))
+    assert_equal(file.read_at!(0, 20), .Ok([1u8, 2, 3, 4, 0, 0, 0, 9]))
+    alias := file
+    rename!(path, renamed).unwrap()
+    assert_equal(alias.rewind!(), .Ok(()))
+    assert_equal(alias.write!([5]), .Ok(()))
+    assert_equal(alias.set_len!(3), .Ok(()))
+    metadata := file.metadata!().unwrap()
+    assert_equal(metadata.path, path)
+    assert_equal(metadata.name, "file")
+    assert_equal(metadata.size, 3u64)
+    assert_equal(metadata.file_id, first.file_id)
+    assert_equal(stat!(renamed).unwrap().unwrap().file_id, metadata.file_id)
+    assert_equal(file.stream_position!(), .Ok(1u64))
+    assert_equal(file.read_at!(0, 10), .Ok([5u8, 2, 3]))
+    # A replacement pathname must not change metadata of the old handle.
+    write_bytes!(path, [42, 43]).unwrap()
+    assert_equal(file.metadata!().unwrap().size, 3u64)
+    assert_equal(file.metadata!().unwrap().file_id, first.file_id)
+    assert(stat!(path).unwrap().unwrap().file_id != first.file_id)
+    assert(file.seek!(.Current(i64::min_value())).is_err())
+    assert_equal(file.stream_position!(), .Ok(1u64))
+    # A host may reject an unrepresentable extreme; if it accepts it,
+    # EOF must not allocate from that offset or change the logical cursor.
+    match file.seek!(.Start(u64(i64::max_value()))):
+        .Ok(position) =>
+            assert_equal(position, u64(i64::max_value()))
+            assert_equal(file.read!(1), .Ok([]))
+            assert_equal(file.stream_position!(), .Ok(position))
+        .Err(_) => pass
+    alias.dispose!()
+    assert_equal(file.seek!(.Start(0)), .Err(IoError.Closed))
+    assert_equal(file.stream_position!(), .Err(IoError.Closed))
+    assert_equal(file.metadata!(), .Err(IoError.Closed))
+    using! reader = open!(renamed).unwrap()
+    assert_equal(reader.seek!(.End(-1)), .Ok(2u64))
+    assert_equal(reader.read!(1), .Ok([3u8]))
+    assert_equal(reader.metadata!().unwrap().size, 3u64)
+    remove_file!(renamed).unwrap()
+    assert_equal(reader.metadata!().unwrap().path, renamed)
+    assert_equal(reader.metadata!().unwrap().size, 3u64)
+    assert_equal(reader.rewind!(), .Ok(()))
+    assert_equal(reader.read_to_end!(), .Ok([5u8, 2, 3]))
+
+fn append!(path: Path) -> void $ FsRead + FsWrite:
+    write_bytes!(path, [1, 2, 3, 4]).unwrap()
+    using! file = OpenOptions::new().read(true).append(true).open!(path).unwrap()
+    assert_equal(file.stream_position!(), .Ok(0u64))
+    assert_equal(file.seek!(.Start(1)), .Ok(1u64))
+    assert_equal(file.read!(1), .Ok([2u8]))
+    assert_equal(file.write!([9]), .Ok(()))
+    assert_equal(file.stream_position!(), .Ok(5u64))
+    assert_equal(file.seek!(.Start(0)), .Ok(0u64))
+    assert_equal(file.read!(2), .Ok([1u8, 2]))
+    assert_equal(file.set_len!(2), .Ok(()))
+    assert_equal(file.stream_position!(), .Ok(2u64))
+    assert_equal(file.write!([8]), .Ok(()))
+    assert_equal(file.stream_position!(), .Ok(3u64))
+    assert_equal(file.seek!(.Start(20)), .Ok(20u64))
+    assert_equal(file.write!([]), .Ok(()))
+    assert_equal(file.stream_position!(), .Ok(20u64))
+    assert_equal(file.write!([7]), .Ok(()))
+    assert_equal(file.stream_position!(), .Ok(4u64))
+    assert_equal(file.read_at!(0, 10), .Ok([1u8, 2, 8, 7]))
+
+it("File seek and metadata work on the host and both MemoryFs dialects"):
+    root := temp_dir()
+    exercise!(root.join("file"), root.join("renamed"))
+    append!(root.join("append"))
+    for is_windows in [false, true]:
+        join := if is_windows: windows.join else: posix.join
+        files := if is_windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        root := if is_windows: Path("C:/root") else: Path("/root")
+        files.create_dir_all!(root).unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            exercise!(join(root, "file"), join(root, "renamed"))
+            append!(join(root, "append"))

@@ -15,6 +15,7 @@ std/fs/impl FsRead for MemoryFs.read_text#0
 std/rt.cycle/scan#0
 std/rt.alloc/init_classes#0
 std/path/Dialect.structure handle 1#0
+std/fs/StoredFile.accessed#0
 std/rt.hash/hash_bytes_short#0
 std/rt.cycle/drain#0
 std/path_parts_internal/impl Cursor.next_span#0
@@ -194,9 +195,11 @@ rt:to_buf
 rt:new
 rt:new/class-1
 rt:new/class-4
+rt:new/class-5
 rt:new/class-6
 rt:alloc_class/1
 rt:alloc_class/4
+rt:alloc_class/5
 rt:alloc_class/6
 rt:free_class
 rt:free_class_loaded

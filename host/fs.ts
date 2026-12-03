@@ -23,8 +23,8 @@ import { serve, notifyResult } from "./worker-control.ts";
 import type { Flag } from "./worker-control.ts";
 import { fork } from "node:child_process";
 import { parentPort, Worker, workerData } from "node:worker_threads";
-import { fileOperation, readSpecial, writeAll } from "./node-files.ts";
-import type { FileJob } from "./node-files.ts";
+import { controlOpen, fileOperation, metadataOpen, readSpecial, writeAll } from "./node-files.ts";
+import type { FileControl, FileJob, FileTimesInput } from "./node-files.ts";
 import { ioError } from "./node-io.ts";
 import { Err, Ok } from "./wire.ts";
 import type { ChildProcess, Serializable } from "node:child_process";
@@ -61,6 +61,14 @@ type FileControlRequest =
   | ({ op: "wait_start" } & FileJob)
   | { op: "read_start"; file: number; max: number }
   | { op: "write_start"; file: number; bytes: Uint8Array }
+  | {
+      op: "file_control_start";
+      file: number;
+      method: FileControl;
+      length: bigint;
+      times?: FileTimesInput;
+    }
+  | { op: "file_metadata_start"; file: number; path: string }
   | { op: "file_dispose"; file: number }
   | { op: "wait_poll" | "wait_finish" | "wait_abort"; operation: number }
   | { op: "close" };
@@ -72,6 +80,11 @@ interface ControlWorkerData {
 }
 
 type SpecialJob = FileJob | { fd: number };
+type HandleRequest =
+  | { max: number }
+  | { bytes: Uint8Array }
+  | { method: FileControl; length: bigint; times?: FileTimesInput }
+  | { metadataPath: string };
 interface JobWorkerData {
   job: SpecialJob;
 }
@@ -210,7 +223,7 @@ if (data && "port" in data) {
   // One read of at most `max` bytes, or one write of `bytes`, which the
   // file's child makes after the requests sent before it.
   // cost: one IPC message each way.
-  const read = (number: number, request: { max: number } | { bytes: Uint8Array }): ReadState => {
+  const read = (number: number, request: HandleRequest): ReadState => {
     const state: ReadState = { result: null, file: number, aborted: false };
     const file = files.get(number);
     if (!file) {
@@ -271,6 +284,16 @@ if (data && "port" in data) {
         return started(read(request.file, { max: request.max }));
       case "write_start":
         return started(read(request.file, { bytes: request.bytes }));
+      case "file_control_start":
+        return started(
+          read(request.file, {
+            method: request.method,
+            length: request.length,
+            times: request.times,
+          }),
+        );
+      case "file_metadata_start":
+        return started(read(request.file, { metadataPath: request.path }));
       case "file_dispose":
         dispose(request.file);
         return { ok: null };
@@ -315,9 +338,15 @@ if (data && "port" in data) {
     // at a time, until the process ends.
     const fd = result.value as number;
     parentPort!.postMessage(Ok(null));
-    parentPort!.on("message", (request: { max: number } | { bytes: Uint8Array }) => {
+    parentPort!.on("message", (request: HandleRequest) => {
       parentPort!.postMessage(
-        "max" in request ? readSpecial(fd, request.max) : writeSpecial(fd, request.bytes),
+        "max" in request
+          ? readSpecial(fd, request.max)
+          : "bytes" in request
+            ? writeSpecial(fd, request.bytes)
+            : "method" in request
+              ? controlOpen(fd, request.method, request.length, request.times)
+              : metadataOpen(fd, request.metadataPath),
       );
     });
   }

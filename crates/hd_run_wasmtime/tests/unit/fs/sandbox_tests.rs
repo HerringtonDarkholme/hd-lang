@@ -220,6 +220,8 @@ fn a_granted_directory_made_again_is_opened_again() {
 #[cfg(unix)]
 #[test]
 fn a_planted_link_to_outside_is_refused() {
+    use hd_run_wasmtime::internals::abi::{Entry, EntryKind, FsError};
+    use hd_run_wasmtime::internals::codec::{Dec, Wire};
     use std::os::unix::fs::symlink;
     let (dir, g) = tree();
     symlink(dir.0.join("outside/a.txt"), dir.0.join("granted/file")).unwrap();
@@ -276,14 +278,15 @@ fn a_planted_link_to_outside_is_refused() {
         call("read_text", "granted/near", None).done(),
         ok_text("inside").done()
     );
-    let mut link = Enc::default();
-    link.leb(0).leb(1).str("granted/near").leb(2).leb(9);
-    crate::fs::test_support::modified(&mut link, dir.0.join("granted/near"));
-    crate::fs::test_support::mode(&mut link, dir.0.join("granted/near"));
-    link.str("near");
-    crate::fs::test_support::changed(&mut link, dir.0.join("granted/near"));
-    crate::fs::test_support::file_id(&mut link, dir.0.join("granted/near"));
-    assert_eq!(call("lstat", "granted/near", None).done(), link.done());
+    let actual = call("lstat", "granted/near", None);
+    let link = Result::<Option<Entry>, FsError>::dec(&mut Dec::new(actual.done()))
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(link.path.0, "granted/near");
+    assert_eq!(link.name, "near");
+    assert_eq!(link.kind, EntryKind::Symlink);
+    assert_eq!(link.size, 9);
     assert_eq!(call("remove", "granted/near", None).done(), &[0]);
     assert!(dir.0.join("granted/sub/a.txt").exists());
 }

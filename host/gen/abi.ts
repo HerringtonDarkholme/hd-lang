@@ -179,8 +179,15 @@ export const Entry = data({
   name: str,
   changed: option(Timestamp),
   file_id: option(FileId),
+  accessed: option(Timestamp),
+  created: option(Timestamp),
+  readonly: boolean,
 });
 export const File = handle;
+export const FileTimes = data({
+  accessed: option(Timestamp),
+  modified: option(Timestamp),
+});
 export const FileWriter = handle;
 export const FsError = variants({
   NotFound: { path: Path },
@@ -260,6 +267,11 @@ export const ProcessOutputBytes = data({
   status: signed,
   signal: option(signed),
   program: str,
+});
+export const SeekFrom = variants({
+  Start: { position: unsigned64 },
+  End: { offset: signed64 },
+  Current: { offset: signed64 },
 });
 export const Signal = variants({
   Interrupt: {},
@@ -497,6 +509,42 @@ export const METHODS = {
       params: ["i32"],
       result: result(unit, IoError),
     },
+    "File.set_len": {
+      wait: "may",
+      resource: null,
+      params: ["i32", "i64"],
+      result: result(unit, IoError),
+    },
+    "File.sync_all": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "File.sync_data": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(unit, IoError),
+    },
+    "File.seek": {
+      wait: "may",
+      resource: null,
+      params: ["i32", SeekFrom],
+      result: result(unsigned64, IoError),
+    },
+    "File.metadata": {
+      wait: "may",
+      resource: null,
+      params: ["i32"],
+      result: result(Entry, IoError),
+    },
+    "File.set_times": {
+      wait: "may",
+      resource: null,
+      params: ["i32", FileTimes],
+      result: result(unit, IoError),
+    },
     "File.dispose": {
       wait: "may",
       resource: null,
@@ -593,6 +641,12 @@ export const METHODS = {
       wait: "may",
       resource: "path",
       params: [Path, Path],
+      result: result(unit, FsError),
+    },
+    set_readonly: {
+      wait: "may",
+      resource: "path",
+      params: [Path, boolean],
       result: result(unit, FsError),
     },
     set_permissions: {

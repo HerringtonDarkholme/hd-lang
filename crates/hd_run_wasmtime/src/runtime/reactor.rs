@@ -70,6 +70,7 @@ pub enum Done {
     Opened(
         Result<std::fs::File, crate::codec::Enc>,
         crate::fs::file::Access,
+        String,
     ),
     /// `File.read` of a special file: the bytes read.
     Read(std::io::Result<Vec<u8>>),

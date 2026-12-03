@@ -33,12 +33,12 @@
 //! write is one host call and `write_all`'s system calls for its chunk.
 //! A dispose is O(the instance's pending operations), as a socket's is.
 
-use std::io::{Read as _, Write as _};
+use std::io::{Read as _, Seek as _, Write as _};
 use std::sync::Arc;
 
 use wasmtime::{Caller, Val};
 
-use crate::abi::{File, FileWriter, FsError, Id, IoError};
+use crate::abi::{EntryKind, File, FileTimes, FileWriter, FsError, Id, IoError, SeekFrom};
 use crate::codec::{Dec, Enc, Wire, encode};
 use crate::host::offload::{finished, not_completed, pending};
 use crate::host::{Host, Ret, Stop, bytes, count_arg, int_arg};
@@ -80,6 +80,8 @@ const SPECIAL_CHUNK: usize = crate::net::CHUNK;
 
 /// An open file and whether it is special.
 struct Open {
+    path: String,
+    kind: Option<EntryKind>,
     file: Arc<std::fs::File>,
     special: bool,
     readable: bool,
@@ -93,12 +95,21 @@ pub(crate) fn issue(
     opened: Result<std::fs::File, Enc>,
     special: bool,
     access: Access,
+    path: String,
 ) -> Enc {
     let file = match opened {
         Ok(file) => file,
         Err(encoded) => return encoded,
     };
+    // An inode's kind is immutable. Cache successful classification, not
+    // errors, so seek rejects non-files at call time without another stat.
+    let kind = file
+        .metadata()
+        .ok()
+        .map(|m| super::sandbox::Stat::from(m).kind);
     let value = Box::new(Open {
+        path,
+        kind,
         file: Arc::new(file),
         special,
         readable: matches!(access, Access::Read | Access::Options { read: true, .. }),
@@ -149,6 +160,18 @@ pub(crate) fn call(
         }
         _ => Vec::new(),
     };
+    let seek_from = if id == Id::FsReadFileSeek {
+        let encoded = bytes(caller, int_arg(params, 1)?)?;
+        Some(SeekFrom::dec(&mut Dec::new(&encoded))?)
+    } else {
+        None
+    };
+    let times = if id == Id::FsReadFileSetTimes {
+        let encoded = bytes(caller, int_arg(params, 1)?)?;
+        Some(FileTimes::dec(&mut Dec::new(&encoded))?)
+    } else {
+        None
+    };
     let host = caller.data_mut();
     // A number that is not live was disposed: only unchecked code makes
     // one this instance never issued. Disposing it again does nothing.
@@ -169,6 +192,72 @@ pub(crate) fn call(
     let Some(open) = open else {
         return Ret::ready(encode(&Err::<Vec<u8>, _>(IoError::Closed)));
     };
+    if let Some(times) = times {
+        if !open.writable {
+            return Ret::ready(encode(&Err::<(), _>(IoError::Other {
+                message: "file was not opened for writing".into(),
+            })));
+        }
+        let result = set_times(&open.file, times);
+        return Ret::ready(encode(
+            &result.map_err(|error| io_error(&error, error.to_string())),
+        ));
+    }
+    if let Some(from) = seek_from {
+        let kind = match &open.kind {
+            Some(kind) => kind.clone(),
+            None => match open.file.metadata() {
+                Ok(metadata) => super::sandbox::Stat::from(metadata).kind,
+                Err(error) => {
+                    return Ret::ready(encode(&Err::<u64, _>(io_error(&error, error.to_string()))));
+                }
+            },
+        };
+        if !matches!(kind, EntryKind::File) {
+            return Ret::ready(encode(&Err::<u64, _>(IoError::Other {
+                message: format!("seek requires a regular File, got {kind:?}"),
+            })));
+        }
+        let from = match from {
+            SeekFrom::Start { position } => std::io::SeekFrom::Start(position),
+            SeekFrom::End { offset } => std::io::SeekFrom::End(offset),
+            SeekFrom::Current { offset } => std::io::SeekFrom::Current(offset),
+        };
+        let result = (&*open.file).seek(from);
+        return Ret::ready(encode(
+            &result.map_err(|error| io_error(&error, error.to_string())),
+        ));
+    }
+    if id == Id::FsReadFileMetadata {
+        // cap-primitives queries this open handle directly and supplies
+        // Windows identity too; no pathname lookup, reopen or fd clone.
+        let result = cap_std::fs::Metadata::from_file(&open.file)
+            .map(super::sandbox::Stat::from)
+            .map(|stat| super::api::entry(&open.path, &stat));
+        return Ret::ready(encode(
+            &result.map_err(|error| io_error(&error, error.to_string())),
+        ));
+    }
+    if matches!(
+        id,
+        Id::FsReadFileSetLen | Id::FsReadFileSyncAll | Id::FsReadFileSyncData
+    ) {
+        if !open.writable {
+            return Ret::ready(encode(&Err::<(), _>(IoError::Other {
+                message: "file was not opened for writing".into(),
+            })));
+        }
+        let result = match id {
+            // Scalar i64 carries the complete u64 wire bit pattern.
+            Id::FsReadFileSetLen => open.file.set_len(int_arg(params, 1)?.cast_unsigned()),
+            Id::FsReadFileSyncAll => open.file.sync_all(),
+            Id::FsReadFileSyncData => open.file.sync_data(),
+            _ => unreachable!("ruled out: the enclosing matches admits only these methods"),
+        };
+        return Ret::ready(encode(
+            &result.map_err(|error| io_error(&error, error.to_string())),
+        ));
+    }
     if matches!(id, Id::FsWriteFileWriterFlush | Id::FsReadFileFlush) {
         return Ret::ready(encode(&Ok::<(), IoError>(())));
     }
@@ -336,4 +425,35 @@ fn positioned(file: &std::fs::File, buffer: &mut [u8], at: u64) -> std::io::Resu
 /// `Result[List[u8], IoError]` of a read.
 fn chunk(read: std::io::Result<Vec<u8>>) -> Enc {
     encode(&read.map_err(|error| io_error(&error, format!("read: {error}"))))
+}
+
+// Rust FileTimes preserves each unset field. Whole milliseconds are
+// converted with checked SystemTime arithmetic, including i64::MIN.
+fn set_times(file: &std::fs::File, times: FileTimes) -> std::io::Result<()> {
+    fn time(millis: i64) -> std::io::Result<std::time::SystemTime> {
+        let delta = std::time::Duration::from_millis(millis.unsigned_abs());
+        let epoch = std::time::UNIX_EPOCH;
+        (if millis >= 0 {
+            epoch.checked_add(delta)
+        } else {
+            epoch.checked_sub(delta)
+        })
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "timestamp exceeds the host time range",
+            )
+        })
+    }
+    if times.accessed.is_none() && times.modified.is_none() {
+        return Ok(());
+    }
+    let mut selected = std::fs::FileTimes::new();
+    if let Some(stamp) = times.accessed {
+        selected = selected.set_accessed(time(stamp.millis)?);
+    }
+    if let Some(stamp) = times.modified {
+        selected = selected.set_modified(time(stamp.millis)?);
+    }
+    file.set_times(selected)
 }
