@@ -1,0 +1,10 @@
+# test: Duration::from_secs_f64 panics with integer-overflow on infinity input
+# Spec std/time Float Seconds: std-time.duration.from-secs-f64.overflow.
+use std.time.Duration
+
+fn convert(secs: f64) -> Duration:
+    Duration::from_secs_f64(secs) # panic: integer-overflow
+
+tests:
+    it("panics on infinity input"):
+        _ := convert(1.0 / 0.0)

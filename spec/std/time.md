@@ -35,7 +35,7 @@ The constructors and the `timeout` option's behavior are described here:
 
 1. r[std-time.suffix.std.duration] A `std.time.Duration` is a whole number of milliseconds, held in an `i64`.
 2. r[std-time.duration.non-negative] A `Duration` is never negative: no call builds one below zero, and `Duration` holds zero milliseconds at the least. It is modeled on Rust's `std::time::Duration`.
-3. r[std-time.duration.api-checked] The public API of `Duration` is `Duration::milliseconds(n: i64)`, `Duration::seconds(n: i64)`, `d.as_milliseconds() -> i64`, `d.checked_sub(rhs: Duration) -> Duration?`, and `d.saturating_sub(rhs: Duration) -> Duration`, with the additional methods in [Checked Arithmetic And Scaling](#checked-arithmetic-and-scaling).
+3. r[std-time.duration.api-checked] The public API of `Duration` is `Duration::milliseconds(n: i64)`, `Duration::seconds(n: i64)`, `d.as_milliseconds() -> i64`, `d.checked_sub(rhs: Duration) -> Duration?`, and `d.saturating_sub(rhs: Duration) -> Duration`, with the additional methods in [Checked Arithmetic And Scaling](#checked-arithmetic-and-scaling) and [Float Seconds](#float-seconds).
 4. r[std-time.duration.negative-count] `Duration::milliseconds(n)` and `Duration::seconds(n)` with a negative `n` panic at run time, in every build. Panic: `explicit-panic`.
 5. r[std-time.duration.seconds-overflow] `Duration::seconds(n)` whose milliseconds do not fit in `i64` panics at run time, in every build, as in `Duration::seconds(9223372036854776)`. Panic: `integer-overflow`.
 6. r[std-time.duration.no-neg] `Duration` does not implement `std.ops.Neg`, so `-5s`, which is `-(5s)`, is rejected by the type check: `type-mismatch`.
@@ -769,6 +769,29 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 
 > **Why.** Rust's `Duration` uses `u32` scaling and checked operations.
 > hd keeps its millisecond representation, including truncation after scalar division.
+
+## Float Seconds
+
+`Duration::from_secs_f64` converts a count of seconds held in an `f64` to the nearest whole milliseconds.
+
+| `secs` | Result |
+| --- | --- |
+| `1.5` | 1500 ms |
+| `0.0625`, exactly 62.5 ms | 62 ms, the even neighbour |
+| `0.1875`, exactly 187.5 ms | 188 ms, the even neighbour |
+| `0.0005`, just above 0.5 ms in binary | 1 ms |
+| `-0.0` | 0 ms |
+| `-1e-300`, `NaN` | a panic |
+
+1. r[std-time.duration.from-secs-f64] `Duration::from_secs_f64(secs: f64) -> Duration` returns the duration nearest to `secs` seconds, in whole milliseconds.
+2. r[std-time.duration.from-secs-f64.rounding] Rounding reads the exact binary value of `secs`, and a value exactly halfway between two counts takes the even count.
+3. r[std-time.duration.from-secs-f64.zero] Both zeros, and every positive value below half a millisecond, give a zero duration.
+4. r[std-time.duration.from-secs-f64.negative] A `secs` below zero panics, including negative infinity and a value that would round to zero. Panic: `explicit-panic`.
+5. r[std-time.duration.from-secs-f64.nan] A NaN `secs` panics. Panic: `explicit-panic`.
+6. r[std-time.duration.from-secs-f64.overflow] Positive infinity, and a `secs` whose rounded milliseconds exceed `i64::MAX`, panic. Panic: `integer-overflow`.
+
+> **Why.** It is Rust's `Duration::from_secs_f64`, with Rust's panics, rounded to hd's milliseconds.
+> Rounding the exact value once, by integer arithmetic on the float's bits, avoids the double rounding of `secs * 1000.0`.
 
 ## Checked Time-point Arithmetic
 

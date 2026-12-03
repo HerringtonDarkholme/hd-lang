@@ -1,0 +1,10 @@
+# test: Duration::from_secs_f64 panics with explicit-panic on nan input
+# Spec std/time Float Seconds: std-time.duration.from-secs-f64.nan.
+use std.time.Duration
+
+fn convert(secs: f64) -> Duration:
+    Duration::from_secs_f64(secs) # panic: explicit-panic
+
+tests:
+    it("panics on nan input"):
+        _ := convert(0.0 / 0.0)

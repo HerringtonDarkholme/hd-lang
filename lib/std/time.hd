@@ -45,6 +45,41 @@ impl Duration:
             panic("Duration::seconds with a negative count: ${count}")
         Duration { millis: unit_millis(count, 1000) }
 
+    # Rust's `Duration::from_secs_f64`, rounded to hd's whole milliseconds.
+    # The f64 is exactly mantissa × 2^scale, with the mantissa below 2^53,
+    # so mantissa × 1000 stays below 2^63: one integer product and one
+    # shift give the exactly rounded count. `secs * 1000.0` would round
+    # twice. cost: O(1), integer operations only.
+    ## Returns the duration nearest to `secs` seconds in whole milliseconds, a tie going to the even count; a negative, NaN or too large `secs` panics.
+    ## Example: `Duration::from_secs_f64(1.5)` is 1500 ms, and `Duration::from_secs_f64(0.0625)` is 62 ms.
+    ## See [std-time.duration.from-secs-f64](../../spec/std/time.md#r-std-time.duration.from-secs-f64).
+    pub fn from_secs_f64(secs: f64) -> Duration:
+        bits := secs.to_bits()
+        exponent := i64((bits >> 52) & 0x7ff)
+        fraction := bits & 0x000f_ffff_ffff_ffff
+        if exponent == 0x7ff && fraction != 0:
+            panic("Duration::from_secs_f64 with NaN")
+        if bits >> 63 == 1 && bits != 0x8000_0000_0000_0000:
+            panic("Duration::from_secs_f64 with a negative value: ${secs}")
+        if exponent == 0x7ff:
+            panic_with("integer-overflow", "Duration::from_secs_f64 with an infinite value")
+        mantissa := if exponent == 0: fraction else: fraction | 0x0010_0000_0000_0000
+        scale := if exponent == 0: -1074 else: exponent - 1075
+        product := mantissa * 1000
+        if scale >= 0:
+            let limit: u64 = 0x7fff_ffff_ffff_ffff
+            if scale >= 63 || product > limit >> u64(scale):
+                panic_with("integer-overflow", "Duration::from_secs_f64 overflows: ${secs}")
+            return Duration { millis: i64(product << u64(scale)) }
+        shift := u64(-scale)
+        if shift >= 64:
+            return Duration { millis: 0 }
+        whole := product >> shift
+        rest := product & ((1u64 << shift) - 1)
+        half := 1u64 << (shift - 1)
+        rounded := if rest > half || (rest == half && whole & 1 == 1): whole + 1 else: whole
+        Duration { millis: i64(rounded) }
+
     ## Adds two durations, returning none when their milliseconds overflow.
     ## See [std-time.duration.checked-add](../../spec/std/time.md#r-std-time.duration.checked-add).
     pub fn checked_add(self, rhs: Duration) -> Duration?:

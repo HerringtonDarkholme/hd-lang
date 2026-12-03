@@ -3547,6 +3547,12 @@ std/time/duration/duration-arithmetic.hd	runtime	accept	std/time.md#duration-ari
 std/time/duration/duration-add-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.add-overflow
 std/time/duration/duration-sub-underflow.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.duration.sub.underflow
 std/time/duration/duration-negative-count.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.duration.negative-count
+std/time/duration/from-secs-f64.hd	runtime	accept	std/time.md#r-std-time.duration.from-secs-f64
+std/time/duration/from-secs-f64-negative.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.duration.from-secs-f64.negative
+std/time/duration/from-secs-f64-negative-infinity.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.duration.from-secs-f64.negative
+std/time/duration/from-secs-f64-nan.hd	runtime	panic:explicit-panic	std/time.md#r-std-time.duration.from-secs-f64.nan
+std/time/duration/from-secs-f64-infinity.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.from-secs-f64.overflow
+std/time/duration/from-secs-f64-too-large.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.from-secs-f64.overflow
 std/time/duration/duration-seconds-overflow.hd	runtime	panic:integer-overflow	std/time.md#r-std-time.duration.seconds-overflow
 std/time/duration/duration-sub.hd	runtime	accept	std/time.md#r-std-time.duration.checked-sub
 std/time/duration/duration-negation.hd	type	reject:type-mismatch	std/time.md#r-std-time.duration.no-neg

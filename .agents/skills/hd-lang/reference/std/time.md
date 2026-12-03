@@ -53,6 +53,17 @@ pub fn seconds(count: i64) -> Duration
 Returns a `Duration` of that many seconds. A negative count panics.
 See [std-time.duration.negative-count](spec/std/time.md#r-std-time.duration.negative-count).
 
+<a id="Duration.from_secs_f64"></a>
+### `Duration.from_secs_f64`
+
+```hd
+pub fn from_secs_f64(secs: f64) -> Duration
+```
+
+Returns the duration nearest to `secs` seconds in whole milliseconds, a tie going to the even count; a negative, NaN or too large `secs` panics.
+Example: `Duration::from_secs_f64(1.5)` is 1500 ms, and `Duration::from_secs_f64(0.0625)` is 62 ms.
+See [std-time.duration.from-secs-f64](spec/std/time.md#r-std-time.duration.from-secs-f64).
+
 <a id="Duration.checked_add"></a>
 ### `Duration.checked_add`
 
