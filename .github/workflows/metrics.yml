@@ -35,13 +35,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Set up hd tools
+        uses: HerringtonDarkholme/setup-hd@v1
+        with:
+          version: v0.0.7
+
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2.9.2
 
       - name: Build the shipped compiler
         run: |
           # The `dist` profile is the shipped binary (Cargo.toml): stripped, ThinLTO.
-          cargo build --profile dist -p hd_command --features dist
+          cargo build --profile dist -p hd_command --features dist --message-format=json-render-diagnostics > target-dist-build.json
+          # A shipped hd reads std from `lib/std` beside it (no std in the
+          # binary since 2026-12-01), so package that tree as the release
+          # archive does. Without it every metric that runs hd failed with
+          # "std source directory target/dist/lib/std is missing".
+          HD=hd bash scripts/hd-tools.sh std-assets native target-dist-build.json target/dist/lib/std
           # The `scale` metric's node-kind coverage dumps trees with it.
           cargo build --release -p hd_syntax --example parse_check
 
