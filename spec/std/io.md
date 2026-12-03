@@ -102,6 +102,27 @@ tests:
 > caller loop. `copy!` is Go's `io.Copy`.
 
 
+## Empty Sources And Discard Sinks
+
+These values provide deterministic I/O endpoints without a host capability.
+
+```text
+pub fn empty() -> Empty
+pub fn sink() -> Sink
+```
+
+1. r[std-io.empty.decl] `empty() -> Empty` returns a value implementing `Read`, `Write` and `Debug` with no host requirement.
+2. r[std-io.empty.read] Every `Empty.read!(max)` returns `.Ok([])`, including zero and nonzero requests.
+3. r[std-io.empty.write] Every `Empty.write!(bytes)` returns `.Ok(())` without inspecting or retaining the bytes.
+4. r[std-io.sink.decl] `sink() -> Sink` returns a value implementing `Write` and `Debug` with no host requirement.
+5. r[std-io.sink.write] Every `Sink.write!(bytes)` returns `.Ok(())` without inspecting or retaining the bytes.
+6. r[std-io.empty-sink.flush] `Empty.flush!()` and `Sink.flush!()` return `.Ok(())` without waiting.
+7. r[std-io.empty-sink.cost] Constructing these values and calling their read, write or flush methods takes constant work and keeps no buffer.
+
+> **Why.** These are Rust's `std::io::empty` and `std::io::sink`, adapted
+> to hd's owned read chunks and all-or-error `Write` contract.
+
+
 ## Exact Reads And Reader Adapters
 
 Reader helpers return owned bytes or text; adapters retain an owned reader.

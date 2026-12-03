@@ -1,0 +1,27 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/io/impl Read for Empty.read
+# @helper: std/io/impl Write for Sink.write
+# @helper: std/io/impl Write for Empty.write
+# expected: the constructors and primitive endpoint bodies need no host call, allocation or byte scan; EOF uses the static empty buffer.
+use std.io.{Read, Write, IoError, Sink, empty, sink}
+
+pub fn eof!(maximum: usize) -> Result[List[u8], IoError]:
+    let mut source = empty()
+    source.read!(maximum)
+
+pub fn discard!(bytes: List[u8]) -> Result[void, IoError]:
+    let mut target = sink()
+    target.write!(bytes)
+
+pub fn empty_write!(bytes: List[u8]) -> Result[void, IoError]:
+    let mut target = empty()
+    target.write!(bytes)
+
+pub fn flush!() -> Result[void, IoError]:
+    let mut target = sink()
+    target.flush!()
+
+pub fn construct() -> Sink:
+    # subject
+    sink()
