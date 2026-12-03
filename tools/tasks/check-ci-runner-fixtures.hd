@@ -1,0 +1,158 @@
+# Test-only output uses PASS/SKIP dispositions rather than Node TAP presentation.
+use std.cli.{Args, Cli}
+use std.console.eprintln
+use std.fs.{
+    FsRead,
+    FsWrite,
+    create_dir_all,
+    list_dir,
+    read_text,
+    set_permissions,
+    stat,
+    temp_dir,
+    write_text,
+}
+use std.host.{Env, Sys, env}
+use std.path.Path
+use std.process.{Command, ExitCode, Process}
+use std.regex.Regex
+use std.testing.{assert, assert_equal}
+
+@derive(Cli)
+struct Options:
+    ## Run one fixture: arguments, early-kill, deadline, external-signal, or group-kill.
+    pub only: string? = .None
+
+struct Outcome:
+    status: i32
+    output: string
+    signals: string
+
+fn exists!(path: Path) -> bool $ FsRead:
+    match stat!(path):
+        .Ok(entry) => entry.is_some()
+        .Err(_) => false
+
+fn matches(text: string, expression: string) -> bool:
+    Regex::new(expression).expect("fixture regex").is_match(text)
+
+fn run!(
+    script: Path,
+    os: string,
+    body: string,
+    limit: string = "10",
+) -> Outcome $ FsRead + FsWrite + Process:
+    using! directory = temp_dir!("hd-ci-tests-").expect("fixture directory")
+    root := directory.path
+    for path in ["target", "crates/hd_command", "crates/hd_run_wasmtime"]:
+        create_dir_all!(root.join(path)).expect("fixture directories")
+    for (name, contents) in [
+        ("probe child", "#!/usr/bin/env bash\n${body}\n"),
+        ("next", "#!/usr/bin/env bash\nprintf \"next binary\\n\"\n"),
+    ]:
+        path := root.join("target").join(name)
+        write_text!(path, contents).expect("fixture executable")
+        set_permissions!(path, 493u32).expect("executable permissions")
+    write_text!(
+        root.join("target/ci-tests.tsv"),
+        "crates/hd_command\tall\ttarget/probe child\ncrates/hd_run_wasmtime\tall\ttarget/next\n",
+    )
+        .expect("binary manifest")
+    # cost: one bounded runner per fixture, over only its own fresh diagnostics.
+    result := Command::new("timeout")
+        .args(["20s", "bash", string(script), "^crates/", "an argument with spaces", "--exact"])
+        .current_dir(root)
+        .env("CI_TEST_LIMIT", limit)
+        .run!()
+        .expect("runner starts")
+    output := result.stdout + result.stderr
+    assert(result.status != 124, reason="fixture exceeded its 20-second outer timeout: $output")
+    resources := root.join("target/ci-resources/hd_command-all")
+    if os == "linux" && exists!(Path("/usr/bin/time")):
+        assert(
+            read_text!(resources.join("time.txt"))
+                .expect("resource time")
+                .contains("Maximum resident set size"),
+        )
+        for phase in ["before", "after"]:
+            assert(
+                read_text!(resources.join("memory-$phase.txt"))
+                    .expect("resource memory")
+                    .contains("cgroup:"),
+            )
+    let mut signals: List[string] = []
+    if exists!(resources):
+        for entry in list_dir!(resources).expect("resource directory"):
+            name := entry.path.file_name().unwrap_or("")
+            if name.starts_with("signals-") && name.ends_with(".txt"):
+                signals.push(read_text!(entry.path).expect("signal diagnostics"))
+    Outcome { status: result.status, output, signals: signals.join("\n") }
+
+fn fixture!(script: Path, os: string, name: string) -> void $ FsRead + FsWrite + Process:
+    if name == "arguments":
+        actual := run!(script, os, "printf \"argument=<%s>\\n\" \"$@\"")
+        assert_equal(actual.status, 0, reason=actual.output)
+        assert(actual.output.contains("argument=<an argument with spaces>\nargument=<--exact>"))
+        assert(actual.output.contains("next binary"))
+    else if name == "early-kill":
+        actual := run!(script, os, "kill -KILL \"$$\"")
+        assert_equal(actual.status, 1, reason=actual.output)
+        assert(actual.output.contains("crates/hd_command all was killed by signal 9"))
+        assert(!actual.output.contains("ran over"))
+        assert(actual.output.contains("next binary"))
+    else if name == "deadline":
+        actual := run!(script, os, "sleep 5", "1")
+        assert_equal(actual.status, 1, reason=actual.output)
+        assert(actual.output.contains("crates/hd_command all ran over 1 s and was stopped"))
+        assert(!actual.output.contains("was killed by signal"))
+        assert(actual.output.contains("next binary"))
+    else if name == "external-signal":
+        actual := run!(script, os, "trap \"\" USR1; kill -USR1 \"\$PPID\"; sleep 15", "30")
+        assert_equal(actual.status, 1, reason=actual.output)
+        assert(matches(actual.output, "sending signal (?:SIG)?USR1 to command"))
+        assert(actual.output.contains("crates/hd_command all was killed by signal 9"))
+        assert(!actual.output.contains("ran over"))
+        assert(actual.output.contains("next binary"))
+    else:
+        actual := run!(script, os, "kill -KILL 0")
+        assert_equal(actual.status, 1, reason=actual.output)
+        assert(actual.output.contains("crates/hd_command all was killed by signal 9"))
+        assert(actual.output.contains("next binary"))
+        assert(matches(actual.signals, "kill\\(0(?:<[^>]+>)?, SIGKILL(?:\\)| <unfinished)"))
+        assert(matches(actual.signals, "setpgid\\(0, 0\\)"))
+
+fn run_cases!(only: string?) -> ExitCode $ Console + Env + Sys + FsRead + FsWrite + Process:
+    names := ["arguments", "early-kill", "deadline", "external-signal", "group-kill"]
+    if (name := only).is_some() && !names.contains(&name.unwrap_or("")):
+        eprintln("unknown CI runner fixture: ${name.unwrap_or("")}")
+        return ExitCode(2)
+    # The launcher already supplies the root; direct task runs start in tools/.
+    root := Path(env("HD_TOOLS_ROOT").unwrap_or(".."))
+    os := $.use(Sys).os().expect("host OS")
+    script := root.join("scripts/ci-tests.sh")
+    let passed: usize = 0
+    let skipped: usize = 0
+    for name in names:
+        if only.is_some() && only != .Some(name):
+            continue
+        available := if name != "group-kill" || os != "linux":
+            false
+        else:
+            match Command::new("timeout").args(["5s", "strace", "--version"]).run!():
+                .Ok(result) => result.status == 0
+                .Err(_) => false
+        if os == "windows" || (name == "group-kill" && !available):
+            println("SKIP $name")
+            skipped += 1
+            continue
+        fixture!(script, os, name)
+        println("PASS $name")
+        passed += 1
+    println("CI runner fixtures: $passed passed, $skipped skipped")
+    ExitCode(0)
+
+pub fn main!() -> ExitCode $ Args + Console + Env + Sys + FsRead + FsWrite + Process:
+    options := match Options::parse_args():
+        .Ok(options) => options
+        .Err(error) => return error.exit()
+    run_cases!(options.only)
