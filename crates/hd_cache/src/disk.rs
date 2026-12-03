@@ -248,6 +248,13 @@ impl DiskStore {
         self
     }
 
+    /// The store's directory. The Windows code cache checks its owner and
+    /// DACL (`hd_run_wasmtime::code_cache`, `cfg(windows)`).
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// A legacy/private entry's path; ordinary data is addressed by the
     /// packed index, so a logical data entry has no independent file path.
     #[must_use]
