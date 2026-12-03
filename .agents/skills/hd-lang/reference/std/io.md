@@ -18,6 +18,7 @@ Byte streams: the traits `Read` and `Write`, `IoError`, `Cursor`, buffered reade
 - [`Cursor`](#Cursor): The `Read` source and `Write` sink over bytes in memory: each `read!` returns the next bytes, at most `max`, then an empty list; each `write!` writes at the position.
 - [`BufReader`](#BufReader): A `Read` source with a buffer: it reads `inner` a chunk at a time and hands out lines, line endings kept, or bytes.
 - [`Lines`](#Lines): The lines of a `BufReader`, each with its line ending: `next!` returns the next one, or `.None` at the end of input.
+- [`Split`](#Split): Byte records from a buffered reader; each record excludes its delimiter.
 - [`BufWriter`](#BufWriter): A shared buffered writer; register it with `using!` or explicitly flush pending bytes.
 - [`write_fmt`](#write_fmt): Writes a value's display text without implicitly flushing the sink.
 - [`stdout`](#stdout): The covering Console provider's exact-byte standard-output writer.
@@ -374,6 +375,26 @@ pub fn with_capacity(capacity: usize, inner: R) -> BufReader[R]
 Returns a reader over `inner` that reads at most `capacity` bytes at a time.
 See [std-io.buf-reader.capacity](spec/std/io.md#r-std-io.buf-reader.capacity).
 
+<a id="BufReader.read_until"></a>
+### `BufReader.read_until`
+
+```hd
+pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]
+```
+
+Reads through the next delimiter byte, including it; an empty result means EOF.
+See [std-io.buf-reader.read-until](spec/std/io.md#r-std-io.buf-reader.read-until).
+
+<a id="BufReader.split"></a>
+### `BufReader.split`
+
+```hd
+pub fn split(self, byte: u8) -> Split[R]
+```
+
+Returns an owned cursor over byte records with their delimiters removed.
+See [std-io.buf-reader.split](spec/std/io.md#r-std-io.buf-reader.split).
+
 <a id="BufReader.read_line"></a>
 ### `BufReader.read_line`
 
@@ -424,6 +445,27 @@ pub fn next!(&mut self) -> Result[string, IoError]?
 
 Returns the next line, its failure, or `.None` at the end of input.
 See [std-io.buf-reader.lines](spec/std/io.md#r-std-io.buf-reader.lines).
+
+<a id="Split"></a>
+## `Split`
+
+```hd
+pub struct Split[R < Read]:
+    # private fields omitted
+```
+
+Byte records from a buffered reader; each record excludes its delimiter.
+See [std-io.buf-reader.split](spec/std/io.md#r-std-io.buf-reader.split).
+
+<a id="Split.next"></a>
+### `Split.next`
+
+```hd
+pub fn next!(&mut self) -> Result[List[u8], IoError]?
+```
+
+Returns the next record, a read error, or None at EOF.
+See [std-io.buf-reader.split-next](spec/std/io.md#r-std-io.buf-reader.split-next).
 
 <a id="BufWriter"></a>
 ## `BufWriter`

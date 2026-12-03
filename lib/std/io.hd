@@ -368,23 +368,49 @@ impl[R < Read] BufReader[R]:
         self.at = 0
         .Ok(self.buffer.len() > 0)
 
+    # Shared byte scan/copy for line and delimiter reads. Each consumed
+    # buffer byte is scanned once, with linear copying and no prefix rescans.
+    fn drain_until(&mut self, byte: u8, output: &mut List[u8]) -> bool:
+        size := self.buffer.len()
+        let end = self.at
+        while end < size && self.buffer[end] != byte:
+            end += 1
+        found := end < size
+        stop := if found: end + 1 else: size
+        if output.len() == 0 && found:
+            *output = self.buffer.slice(self.at, stop)
+        else:
+            output.extend(self.buffer.slice(self.at, stop))
+        self.at = stop
+        found
+
+    ## Reads through the next delimiter byte, including it; an empty result means EOF.
+    ## See [std-io.buf-reader.read-until](../../spec/std/io.md#r-std-io.buf-reader.read-until).
+    pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]:
+        let mut output: List[u8] = []
+        # cost: O(bytes + refills + interruptions), bounded by this record;
+        # each successful refill is consumed or reaches the delimiter.
+        while true:
+            match self.fill!():
+                .Err(.Interrupted(_)) => continue
+                .Err(error) => return .Err(error)
+                .Ok(false) => break
+                .Ok(true) =>
+                    if self.drain_until(byte, &mut output):
+                        break
+        .Ok(output)
+
+    ## Returns an owned cursor over byte records with their delimiters removed.
+    ## See [std-io.buf-reader.split](../../spec/std/io.md#r-std-io.buf-reader.split).
+    pub fn split(self, byte: u8) -> Split[R]:
+        Split { reader: self, byte }
+
     ## Returns the next line with its line ending as read, `\n` or `\r\n`, or `.None` at the end of input.
     ## See [std-io.buf-reader.read-line](../../spec/std/io.md#r-std-io.buf-reader.read-line).
     pub fn read_line!(&mut self) -> Result[string?, IoError]:
         let mut line: List[u8] = []
         while self.fill!()?:
-            size := self.buffer.len()
-            let end = self.at
-            while end < size && self.buffer[end] != 10:
-                end = end + 1
-            found := end < size
-            stop := if found: end + 1 else: size
-            if line.len() == 0 && found:
-                line = self.buffer.slice(self.at, stop)
-            else:
-                line.extend(self.buffer.slice(self.at, stop))
-            self.at = stop
-            if found:
+            if self.drain_until(10, &mut line):
                 break
         if line.len() == 0:
             return .Ok(.None)
@@ -432,6 +458,26 @@ impl[R < Read] Lines[R]:
             .Ok(.Some(line)) => .Some(.Ok(line))
             .Ok(.None) => .None
             .Err(error) => .Some(.Err(error))
+
+## Byte records from a buffered reader; each record excludes its delimiter.
+## See [std-io.buf-reader.split](../../spec/std/io.md#r-std-io.buf-reader.split).
+pub struct Split[R < Read]:
+    reader: BufReader[R]
+    byte: u8
+
+impl[R < Read] Split[R]:
+    ## Returns the next record, a read error, or None at EOF.
+    ## See [std-io.buf-reader.split-next](../../spec/std/io.md#r-std-io.buf-reader.split-next).
+    pub fn next!(&mut self) -> Result[List[u8], IoError]?:
+        match self.reader.read_until!(self.byte):
+            .Err(error) => .Some(.Err(error))
+            .Ok(bytes) =>
+                if bytes.is_empty():
+                    return .None
+                let mut output = bytes
+                if output[output.len() - 1] == self.byte:
+                    _ := output.pop()
+                .Some(.Ok(output))
 
 # The shared facade retains one async-locked buffer. Copies, including a value
 # read through its counted reference, never duplicate pending bytes.

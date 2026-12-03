@@ -7864,6 +7864,7 @@ std/fs/copying-files/copy-permissions.hd	runtime	accept	std/fs.md#r-std-fs.copy.
 std/fs/open-options/memory-files.hd	runtime	accept	std/fs.md#r-std-fs.options.memory-snapshot
 std/fs/open-options/host-and-memory.hd	runtime	accept	std/fs.md#r-std-fs.options.provider
 std/fs/open-options/flag-matrix.hd	runtime	accept	std/fs.md#r-std-fs.options.access-required
+std/io/delimiter-reading/records.hd	runtime	accept	std/io.md#r-std-io.buf-reader.read-until
 std/io/reading-adapters/exact-and-adapters.hd	runtime	accept	std/io.md#r-std-io.read.adapters-decl
 std/io/buffered-writing/shared-buffer.hd	runtime	accept	std/io.md#r-std-io.buf-writer.decl
 std/time/checked-arithmetic-and-order/values.hd	runtime	accept	std/time.md#r-std-time.duration.checked-add

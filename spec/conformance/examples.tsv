@@ -1450,11 +1450,12 @@ std/fs.md	5	complete	std/fs/copying-trees/copy-tree.hd
 std/iter.md	17	complete	std/iter/range-stepping/range-step-by.hd
 std/fs.md	14	complete	-
 std/io.md	5	complete	-
-std/io.md	11	complete	-
 std/io.md	12	complete	-
+std/io.md	13	complete	-
 std/time.md	19	complete	-
 std/path.md	5	complete	-
 std/path.md	6	complete	-
 std/text.md	11	complete	-
 std/text.md	12	complete	-
 std/console.md	14	complete	std/console/custom-providers/println-recording-provider.hd
+std/io.md	11	type-fragment	-

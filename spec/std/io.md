@@ -254,6 +254,33 @@ pub struct Lines[R < Read]
 See also: [Reading Files In Chunks](fs.md#reading-files-in-chunks),
 [Standard Input Bytes](console.md#standard-input-bytes).
 
+## Delimiter Reads
+
+`BufReader` reads arbitrary byte records without decoding UTF-8.
+
+```text
+impl[R < Read] BufReader[R]:
+    pub fn read_until!(&mut self, byte: u8) -> Result[List[u8], IoError]
+    pub fn split(self, byte: u8) -> Split[R]
+
+pub struct Split[R < Read]
+
+impl[R < Read] Split[R]:
+    pub fn next!(&mut self) -> Result[List[u8], IoError]?
+```
+
+1. r[std-io.buf-reader.read-until] `read_until!(byte)` returns bytes through the next occurrence of `byte`, including the delimiter, or the remaining bytes at EOF.
+2. r[std-io.buf-reader.read-until-eof] An empty result means EOF; arbitrary bytes, including invalid UTF-8, are preserved.
+3. r[std-io.buf-reader.read-until-errors] `read_until!` retries `Interrupted` and returns another read error; already consumed bytes are not restored.
+4. r[std-io.buf-reader.split] `split(byte)` returns an owned `Split[R]` cursor without reading its source.
+5. r[std-io.buf-reader.split-next] `Split.next!` returns `.Some(.Ok(record))` with the delimiter removed, `.Some(.Err(error))` on failure, or `.None` at EOF.
+6. r[std-io.buf-reader.split-empty] Consecutive delimiters yield empty records; an empty source or EOF immediately after a final delimiter yields no additional record.
+7. r[std-io.buf-reader.delimiter-position] Delimiter and line reads share the buffered position; neither consumes bytes beyond the returned record except into the existing buffer.
+8. r[std-io.buf-reader.delimiter-cost] Delimiter reads scan each consumed byte once and take linear work in bytes, refills and interruptions, retaining only the current record and reader buffer.
+
+> **Why.** This is Rust's `BufRead::read_until` and `split` using hd's
+> owned byte results and the same error-cursor shape as `Lines`.
+
 ## Buffered Writing
 
 `BufWriter` shares one output buffer behind a counted handle.
