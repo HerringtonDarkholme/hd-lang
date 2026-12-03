@@ -125,7 +125,7 @@
   (func $nested (result i32) (local $t0 i32)
     ;; 31 |     fn(value: string) -> string:
     block
-      i32.const 236 ;; &vtable[nested#1]
+      i32.const 276 ;; &vtable[nested#1]
       local.set $t0
     end
     local.get $t0

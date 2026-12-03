@@ -98,7 +98,7 @@
       i32.const 0
       local.set $t0
       local.get $value.1
-      i32.const 740 ;; &vtable[rt:type_id]
+      i32.const 780 ;; &vtable[rt:type_id]
       local.set $t0
       local.set $erased.0
       i32.const 0
@@ -127,7 +127,7 @@
       i32.const 0
       local.set $t0
       local.get $t1
-      i32.const 744 ;; &vtable[rt:type_id]
+      i32.const 784 ;; &vtable[rt:type_id]
       local.set $t0
       local.set $erased.0
       i32.const 0

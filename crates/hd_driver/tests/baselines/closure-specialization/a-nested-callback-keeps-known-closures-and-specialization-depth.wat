@@ -248,7 +248,7 @@
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $t0 i32)
     ;; 24 |     println(outer(fn() -> i32: +7))
     block
-      i32.const 640 ;; &vtable[main#1]
+      i32.const 680 ;; &vtable[main#1]
       local.set $t0
       local.get $t0
       call $outer

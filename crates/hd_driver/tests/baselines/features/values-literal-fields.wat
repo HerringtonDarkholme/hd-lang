@@ -43,7 +43,7 @@
   )
   (func $shelf (result i32)
     ;; 20 |     Shelf { items: START }
-    i32.const 392
+    i32.const 432
   )
   (func $main (param $provider0 i32) (param $provider0.vtable i32) (local $i i32) (local $h i32) (local $t0 i32) (local $t1 i32) (local $t2 i64) (local $value'1 i64) (local $t3 i32) (local $value'2 i64) (local $t4 i32) (local $value'3 i64) (local $t5 i32) (local $t7 i32) (local $t6 i32)
     ;; 31 |     let mut h = histogram()
@@ -126,7 +126,7 @@
     i32.add
     local.tee $t1
     ;; 34 |     let mut s = shelf()
-    i32.const 392
+    i32.const 432
     i32.store $heap
     ;; 35 |     s.put(9)
     local.get $t1
@@ -226,14 +226,14 @@
     i32.add
     local.set $t1
     i32.const 0
-    i32.const 392
+    i32.const 432
     i32.load $heap offset=4
     i32.ge_u
     if
       call $rt:panic'2
       unreachable
     end
-    i32.const 392
+    i32.const 432
     i64.load $heap offset=16
     local.tee $value'2
     local.tee $value'3

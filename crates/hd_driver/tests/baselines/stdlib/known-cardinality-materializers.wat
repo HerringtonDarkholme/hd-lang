@@ -818,7 +818,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 1436 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 1476 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
@@ -2595,7 +2595,7 @@
       i32.const 1
       i32.store $heap offset=28
       local.get $t3
-      i32.const 1976 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
+      i32.const 2020 ;; &vtable[std/collections.list/impl[T] List[T].sorted_by_key#1]
       call $"impl[T < ?Copy] UniqList[T].sort_by[(i32, usize), std.collections.list.sorted_by_key#closure1]"
       local.get $t3
       call $"finish_sorted_list[(i32, usize)]"
