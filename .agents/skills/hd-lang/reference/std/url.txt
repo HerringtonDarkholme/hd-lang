@@ -13,3 +13,4 @@ std.url.Url.query_as  pub fn query_as[T < Deserialize](&self) -> Result[T, FormE
 std.url.Url.set_query_as  pub fn set_query_as[T < Serialize](&mut self, value: T) -> void
 std.url.Url.param  pub fn param(&self, name: string) -> string?
 std.url.Url.add_param  pub fn add_param[T < Display](&mut self, name: string, value: T) -> void
+std.url.UrlComponent  pub enum UrlComponent: Path PathSegment Query Fragment  -- The URI context whose permitted delimiters the text encoder retains.

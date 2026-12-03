@@ -1,0 +1,48 @@
+# A `pub use` is listed under its module with a link to the declaring
+# item, and no signature or doc: grouped, aliased (`make as build`), and
+# chained (`pkg.mid` passes on `pkg.deep.Deep`). A re-exported name finds
+# the declaring item's section, a member through it too, and the
+# declared name is no name of the re-exporting module.
+run: hd doc --out site
+same-text: site/pkg.md want/pkg.md.txt
+same-text: site/mid.md want/mid.md.txt
+run: hd doc pkg.build
+stdout: ## `make`
+stdout:
+stdout: ```hd
+stdout: pub fn make() -> Thing
+stdout: ```
+stdout:
+stdout: Makes a thing called `thing`.
+run: hd doc pkg.Chained
+stdout: ## `Deep`
+stdout:
+stdout: ```hd
+stdout: pub struct Deep:
+stdout:     pub depth: i32
+stdout: ```
+stdout:
+stdout: The end of a re-export chain.
+run: hd doc pkg.Thing.new
+stdout: ### `Thing.new`
+stdout:
+stdout: ```hd
+stdout: pub fn new(name: string) -> Thing
+stdout: ```
+stdout:
+stdout: Makes a thing from its name.
+run: hd doc pkg.Deep
+exit: 101
+run: hd doc std.url.UrlComponent
+stdout: ```hd
+stdout: pub enum UrlComponent:
+stdout:     Path
+stdout:     PathSegment
+stdout:     Query
+stdout:     Fragment
+stdout: ```
+stdout:
+stdout: The URI context whose permitted delimiters the text encoder retains.
+stdout:
+stdout: Reference: [std.url.UrlComponent](spec/std/url.md)
+run: hd doc std.hash.Hash

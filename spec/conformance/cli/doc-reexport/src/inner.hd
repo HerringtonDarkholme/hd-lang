@@ -1,0 +1,14 @@
+## Where the things are declared.
+
+## A thing for sale.
+pub struct Thing:
+    pub name: string
+
+impl Thing:
+    ## Makes a thing from its name.
+    pub fn new(name: string) -> Thing:
+        Thing { name: name }
+
+## Makes a thing called `thing`.
+pub fn make() -> Thing:
+    Thing.new("thing")

@@ -11,6 +11,7 @@ description = "Documentation extraction and rendering, behind `hd doc` (hd compi
 [dependencies]
 hd_base = { workspace = true }
 hd_intern = { workspace = true }
+hd_project = { workspace = true }
 hd_resolve = { workspace = true }
 hd_syntax = { workspace = true }
 hd_types = { workspace = true }
@@ -22,5 +23,4 @@ workspace = true
 hd_testkit = { path = "../hd_testkit" }
 hd_cache = { path = "../hd_cache" }
 hd_driver = { path = "../hd_driver" }
-hd_project = { path = "../hd_project" }
 hd_sched = { path = "../hd_sched" }

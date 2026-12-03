@@ -1,0 +1,5 @@
+# Re-exports that loop are a check error, so `hd doc` ends with it and
+# writes no page.
+run: hd doc --out site
+exit: 101
+no-file: site/pkg.md

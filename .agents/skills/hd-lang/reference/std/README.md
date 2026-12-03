@@ -38,7 +38,7 @@ include another module in subsequent regenerations.
 | --- | --- | ---: | --- |
 | `std.arena` | [arena.txt](arena.txt) | 4 | `Arena` |
 | `std.cli` | [cli.txt](cli.txt) | 28 | `ArgKind`, `Arg`, `ArgParser`, `Parsed`, `CliError`, `Cli`, `Short`, `short`, ... |
-| `std.cmp` | [cmp.txt](cmp.txt) | 14 | `Ordering`, `PartialOrd`, `Ord`, `min`, `max`, `clamp`, `Reverse`, `Id`, ... |
+| `std.cmp` | [cmp.txt](cmp.txt) | 15 | `Ordering`, `PartialOrd`, `Ord`, `min`, `max`, `clamp`, `Reverse`, `Id`, ... |
 | `std.collections.deque` | [collections.deque.txt](collections.deque.txt) | 13 | `Deque`, `DequeIter` |
 | `std.collections.heap` | [collections.heap.txt](collections.heap.txt) | 8 | `Heap` |
 | `std.collections.list` | [collections.list.txt](collections.list.txt) | 61 | `before`, `counts`, `ListDrain`, `list_reserve`, `List` |
@@ -58,14 +58,14 @@ include another module in subsequent regenerations.
 | `std.error` | [error.txt](error.txt) | 6 | `Error`, `ErrorReport`, `report_of`, `message` |
 | `std.format` | [format.txt](format.txt) | 24 | `Display`, `Debug`, `DebugWriter`, `DebugStruct`, `DebugTuple`, `DebugList`, `DebugMap`, `debug`, ... |
 | `std.fs` | [fs.txt](fs.txt) | 63 | `FsError`, `EntryKind`, `FileId`, `Entry`, `FsRead`, `File`, `open`, `OpenOptions`, ... |
-| `std.hash` | [hash.txt](hash.txt) | 9 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32` |
+| `std.hash` | [hash.txt](hash.txt) | 11 | `Fnv1a`, `hash_of`, `DefaultHasher`, `crc32`, `adler32`, `Hash`, `Hasher` |
 | `std.host` | [host.txt](host.txt) | 19 | `Signal`, `Signals`, `ScriptedSignals`, `Env`, `env`, `env_as`, `env_decode`, `HostError`, ... |
-| `std.http` | [http.txt](http.txt) | 108 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
+| `std.http` | [http.txt](http.txt) | 109 | `HttpStatus`, `HeaderName`, `HeaderError`, `Body`, `BodyError`, `Headers`, `MultipartPart`, `Multipart`, ... |
 | `std.iter` | [iter.txt](iter.txt) | 57 | `Iterator`, `ByRef`, `Peekable`, `Sum`, `Product`, `DynIterator`, `FromFn`, `from_fn`, ... |
-| `std.meta` | [meta.txt](meta.txt) | 68 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
+| `std.meta` | [meta.txt](meta.txt) | 72 | `Marker`, `Send`, `Sync`, `Wire`, `facts_of`, `Target`, `Annotate`, `annotate`, ... |
 | `std.net` | [net.txt](net.txt) | 39 | `NetError`, `Net`, `lookup`, `connect`, `listen`, `bind_udp`, `TcpStream`, `TcpListener`, ... |
 | `std.num` | [num.txt](num.txt) | 138 | `Num`, `Integer`, `Float`, `ParseNumberError`, `TryFromIntError`, `N`, `i8`, `i16`, ... |
-| `std.ops` | [ops.txt](ops.txt) | 58 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
+| `std.ops` | [ops.txt](ops.txt) | 59 | `NumSuffix`, `num_suffix`, `StrPrefix`, `str_prefix`, `Template`, `Add`, `Sub`, `Mul`, ... |
 | `std.path` | [path.txt](path.txt) | 13 | `Dialect`, `Path`, `absolute` |
 | `std.process` | [process.txt](process.txt) | 67 | `ExitCode`, `Termination`, `ProcessOutput`, `ProcessError`, `Stdio`, `Command`, `Process`, `ChildProcess`, ... |
 | `std.random` | [random.txt](random.txt) | 14 | `Random`, `fill`, `SeededRandom`, `Rng`, `rng` |
@@ -73,9 +73,9 @@ include another module in subsequent regenerations.
 | `std.result` | [result.txt](result.txt) | 16 | `Result` |
 | `std.sync` | [sync.txt](sync.txt) | 61 | `Arc`, `Weak`, `LoadOrdering`, `StoreOrdering`, `UpdateOrdering`, `AtomicValue`, `AtomicInt`, `Atomic`, ... |
 | `std.task` | [task.txt](task.txt) | 33 | `Layer`, `apply`, `race`, `BlockOn`, `block_on`, `CleanupEnd`, `Backoff`, `TimedOut`, ... |
-| `std.testing` | [testing.txt](testing.txt) | 30 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
+| `std.testing` | [testing.txt](testing.txt) | 32 | `TestRunner`, `CaseRequest`, `TestExecution`, `Choices`, `Arbitrary`, `it_each`, `it_prop`, `it_prop_with`, ... |
 | `std.text` | [text.txt](text.txt) | 66 | `r`, `interpolate`, `EscapeError`, `process_escapes`, `Utf8Error`, `Parse`, `ParseBoolError`, `ParseCharError`, ... |
 | `std.thread` | [thread.txt](thread.txt) | 6 | `Scope`, `Handle`, `scope`, `background` |
 | `std.time` | [time.txt](time.txt) | 48 | `Duration`, `ms`, `s`, `minutes`, `h`, `Clock`, `now`, `monotonic`, ... |
-| `std.url` | [url.txt](url.txt) | 12 | `UrlError`, `encode_component`, `decode_component`, `Url` |
+| `std.url` | [url.txt](url.txt) | 13 | `UrlError`, `encode_component`, `decode_component`, `Url`, `UrlComponent` |
 | `std.validate` | [validate.txt](validate.txt) | 41 | `PathStep`, `Problem`, `Violation`, `ValidationError`, `ValidationContext`, `Validate`, `Rule`, `HasLength`, ... |

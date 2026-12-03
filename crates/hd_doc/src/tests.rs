@@ -109,10 +109,10 @@ fn std_modules() -> Vec<(String, Arc<str>)> {
             if entry.path == hd_driver::ENTRY_PATH {
                 return None;
             }
-            Some((
-                entry.path.strip_suffix(".hd")?.replace('/', "."),
-                sources.text(&entry.path)?,
-            ))
+            // As `hd doc` reads it: `collections/mod.hd` is `collections`.
+            let path = entry.path.strip_suffix(".hd")?;
+            let path = path.strip_suffix("/mod").unwrap_or(path);
+            Some((path.replace('/', "."), sources.text(&entry.path)?))
         })
         .collect()
 }
@@ -590,4 +590,206 @@ fn a_private_name_links_when_private_items_are_documented() {
     assert!(pkg.contains("Sums a [`helper`](#helper) result"), "{pkg}");
     let names: Vec<&str> = out.broken.iter().map(|b| b.name.as_str()).collect();
     assert_eq!(names, ["nothing"]);
+}
+
+/// A package of modules by path, with std, and no interfaces.
+fn reexport_index(modules: &[Module<'_>], check: impl FnOnce(&crate::exports::Exports<'_>)) {
+    let std = std_modules();
+    let std = std_of(&std);
+    let p = Package {
+        name: "shop",
+        root: "shop",
+        modules,
+        ifaces: &[],
+        private: false,
+        scopes: &[],
+        deps: &[("json".to_owned(), "json".to_owned())],
+        std: &std,
+    };
+    check(&crate::exports::Exports::new(&p));
+}
+
+#[test]
+fn the_reexport_index_follows_groups_aliases_single_uses_and_chains() {
+    let item = |module: &str, name: &str| Some((module.to_owned(), name.to_owned()));
+    let module = |path, text| Module { path, text };
+    let modules = [
+        module("", include_str!("../tests/fixtures/reexport/lib.hd")),
+        module("inner", include_str!("../tests/fixtures/reexport/inner.hd")),
+        module("mid", include_str!("../tests/fixtures/reexport/mid.hd")),
+        module("deep", include_str!("../tests/fixtures/reexport/deep.hd")),
+        module("a", include_str!("../tests/fixtures/reexport/a.hd")),
+        module("b", include_str!("../tests/fixtures/reexport/b.hd")),
+    ];
+    reexport_index(&modules, |ex| {
+        assert_eq!(ex.resolve("shop", "Thing"), item("shop.inner", "Thing"));
+        assert_eq!(ex.resolve("shop", "build"), item("shop.inner", "make"));
+        assert_eq!(ex.resolve("shop", "make"), None);
+        // A single use with an alias, then a chain through `mid`.
+        assert_eq!(ex.resolve("shop", "Chained"), item("shop.deep", "Deep"));
+        // A module is no item.
+        assert_eq!(ex.resolve("shop", "inner"), None);
+        // A loop ends, with no target.
+        assert_eq!(ex.resolve("shop", "Loop"), None);
+        assert_eq!(ex.resolve("shop.a", "Loop"), None);
+        let listed: Vec<(String, String, String, bool)> = ex.items("shop");
+        let listed: Vec<(&str, &str, &str, bool)> = listed
+            .iter()
+            .map(|(p, m, n, f)| (p.as_str(), m.as_str(), n.as_str(), *f))
+            .collect();
+        // The module re-export and the loop are no items; a dependency's
+        // item is listed as written.
+        assert_eq!(
+            listed,
+            [
+                ("Thing", "shop.inner", "Thing", true),
+                ("build", "shop.inner", "make", true),
+                ("Chained", "shop.deep", "Deep", true),
+                ("parse", "json", "parse", false),
+            ]
+        );
+    });
+}
+
+#[test]
+fn a_long_reexport_chain_resolves_without_recursion() {
+    // 2000 modules, each passing `Deep` on to the next: the walk is a loop.
+    let n = 2000;
+    let texts: Vec<(String, String)> = (0..n)
+        .map(|k| {
+            let text = if k + 1 == n {
+                include_str!("../tests/fixtures/reexport/deep.hd").to_owned()
+            } else {
+                format!("pub use pkg.m{}.{{Deep}}\n", k + 1)
+            };
+            (format!("m{k}"), text)
+        })
+        .collect();
+    let modules: Vec<Module<'_>> = texts
+        .iter()
+        .map(|(path, text)| Module { path, text })
+        .collect();
+    reexport_index(&modules, |ex| {
+        assert_eq!(
+            ex.resolve("shop.m0", "Deep"),
+            Some((format!("shop.m{}", n - 1), "Deep".to_owned()))
+        );
+    });
+}
+
+#[test]
+fn std_names_follow_pub_use_not_child_modules() {
+    // The declaring item's signature, under the public name.
+    let url = name(false, "std.url.UrlComponent").unwrap();
+    assert_eq!(
+        url.lines().nth(1),
+        Some(["pub enum", "UrlComponent:"].join(" ").as_str())
+    );
+    assert!(url.contains("Reference: [std.url.UrlComponent]("), "{url}");
+    let hash = name(false, "std.hash.Hash").unwrap();
+    assert!(
+        hash.lines()
+            .nth(1)
+            .is_some_and(|l| l.starts_with("pub trait")),
+        "{hash}"
+    );
+    assert!(hash.contains("Reference: [std.hash.Hash]("), "{hash}");
+    // A member of a re-exported type, under its public path.
+    let write = name(false, "std.hash.Hasher.write_i32").unwrap();
+    assert!(write.contains("fn write_i32("), "{write}");
+    assert!(write.contains("[std.hash.Hasher.write_i32]("), "{write}");
+    // A chain: std.meta re-exports std.rt's re-export of std.rt.hint.
+    assert!(
+        name(false, "std.meta.inline")
+            .unwrap()
+            .contains("pub fn inline(")
+    );
+    // A child module's items are no items of its parent.
+    // `collections/list.hd` declares `list_reserve` and `std.collections`
+    // does not re-export it.
+    let list = name(false, "std.collections.list_reserve").unwrap_err();
+    assert!(!list.iter().any(|n| n.contains("list_reserve")), "{list:?}");
+    assert!(name(false, "std.collections.list.list_reserve").is_ok());
+    assert!(name(false, "std.path.posix.join").is_ok());
+    // Candidates are the module's own names and its re-exports, never the
+    // declaring module's.
+    let missing = name(false, "std.hash.nothing").unwrap_err();
+    assert!(
+        missing.contains(&"std.hash.Hasher".to_owned()),
+        "{missing:?}"
+    );
+    assert!(
+        !missing.iter().any(|n| n.starts_with("std.hash.Copy")),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn a_std_module_page_lists_its_reexports() {
+    let page = name(false, "std.hash").unwrap();
+    assert!(
+        page.contains("- [`Hash`](spec/std/hash.md): re-export of `std.core.Hash`\n"),
+        "{page}"
+    );
+    assert!(!page.contains("## `Hash`"), "{page}");
+    // A module re-export is no item.
+    let path = name(false, "std.path").unwrap();
+    assert!(!path.contains("`posix`"), "{path}");
+}
+
+const REEXPORT_LIB: &str = "\
+## See [`Thing`], [`pkg.Renamed`] and [`std.url.UrlComponent`].
+
+pub use pkg.inner.{Thing, Thing as Renamed}
+";
+
+const REEXPORT_INNER: &str = "\
+## A thing.
+pub struct Thing:
+    pub n: i32
+";
+
+#[test]
+fn links_and_pages_follow_reexports() {
+    let sources = [
+        ("src/lib.hd", REEXPORT_LIB),
+        ("src/inner.hd", REEXPORT_INNER),
+    ];
+    let (ifaces, scopes) = built(&sources);
+    let modules = [
+        Module {
+            path: "",
+            text: REEXPORT_LIB,
+        },
+        Module {
+            path: "inner",
+            text: REEXPORT_INNER,
+        },
+    ];
+    let std = std_modules();
+    let std = std_of(&std);
+    let out = render(&Package {
+        name: "shop",
+        root: "shop",
+        modules: &modules,
+        ifaces: &ifaces,
+        private: false,
+        scopes: &scopes,
+        deps: &[],
+        std: &std,
+    });
+    let pkg = file(&out.files, "pkg.md");
+    assert!(
+        pkg.contains("[`Thing`](inner.md#Thing), [`pkg.Renamed`](inner.md#Thing)"),
+        "{pkg}"
+    );
+    assert!(
+        pkg.contains("[`std.url.UrlComponent`](spec/std/url.md)"),
+        "{pkg}"
+    );
+    assert!(
+        pkg.contains("- [`Renamed`](inner.md#Thing): re-export of `pkg.inner.Thing`\n"),
+        "{pkg}"
+    );
+    assert!(out.broken.is_empty(), "{:?}", out.broken);
 }

@@ -1,0 +1,18 @@
+# Module `pkg`
+
+The shop's public face: its names come from the modules below.
+
+- [`count`](#count): Counts the things.
+- [`Thing`](inner.md#Thing): re-export of `pkg.inner.Thing`
+- [`build`](inner.md#make): re-export of `pkg.inner.make`
+- [`Chained`](deep.md#Deep): re-export of `pkg.deep.Deep`
+
+<a id="count"></a>
+## `count`
+
+```hd
+pub fn count() -> i32
+```
+
+Counts the things.
+

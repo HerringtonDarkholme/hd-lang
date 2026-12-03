@@ -1,0 +1,4 @@
+pub struct Thing:
+    pub n: i32
+
+pub fn make() -> i32: 1

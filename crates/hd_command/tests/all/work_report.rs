@@ -243,7 +243,7 @@ fn a_std_name_in_a_warm_package_costs_a_warm_check_and_the_page() {
         assert!(check(&dir, &work).status.success());
         assert!(check(&dir, &work).status.success());
         let checked = counter(&std::fs::read_to_string(&work).expect("report"), "hashes");
-        let out = doc(&dir, &work, "std.collections.List");
+        let out = doc(&dir, &work, "std.collections.list.List");
         assert!(
             out.status.success(),
             "{}",

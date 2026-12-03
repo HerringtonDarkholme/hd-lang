@@ -1,0 +1,6 @@
+# Module `mid`
+
+Passes `Deep` on.
+
+- [`Deep`](deep.md#Deep): re-export of `pkg.deep.Deep`
+

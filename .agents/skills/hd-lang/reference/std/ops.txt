@@ -59,3 +59,4 @@ std.ops.FnMut  pub trait FnMut[I < ?Copy & Tuple, O < ?Copy, $ R = $()]: fn call
 std.ops.FnMut.call_mut  fn call_mut(&mut self, args: I) -> O $ R  -- Calls this function with the parameter tuple `args`; the call may change its captures.
 std.ops.Fn  pub trait Fn[I < ?Copy & Tuple, O < ?Copy, $ R = $()] < FnMut[I, O, $ R]: fn call(&self, args: I) -> O $ R  -- The static-dispatch trait for a function value that changes none of its captures; it extends `FnMut`.
 std.ops.Fn.call  fn call(&self, args: I) -> O $ R  -- Calls this function with the parameter tuple `args`.
+std.ops.Copy  pub trait Copy  -- Marks a type whose values copy.

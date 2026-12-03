@@ -1,0 +1,2 @@
+pub struct Deep:
+    pub d: i32
