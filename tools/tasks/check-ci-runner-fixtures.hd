@@ -1,3 +1,4 @@
+# Test-only output uses PASS/SKIP dispositions rather than Node TAP presentation.
 use std.cli.{Args, Cli}
 use std.console.eprintln
 use std.fs.{
