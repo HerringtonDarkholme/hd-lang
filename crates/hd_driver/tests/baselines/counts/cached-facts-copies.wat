@@ -61,7 +61,7 @@
     i32.store $heap offset=16
     local.get $t1
     ;; 35 |     name = [Mark { label: "mark" }]
-    i32.const 532 ;; &vtable[rt:type_id]
+    i32.const 576 ;; &vtable[rt:type_id]
     ;; 31 | struct Record:
     i32.store $heap offset=20
     local.get $t1

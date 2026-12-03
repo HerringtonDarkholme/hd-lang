@@ -951,7 +951,7 @@
               end
             end
             local.get $t4
-            i32.const 360 ;; &vtable[]
+            i32.const 404 ;; &vtable[]
             local.set $t6
             local.set $t3
             i32.const 8

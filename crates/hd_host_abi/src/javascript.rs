@@ -405,7 +405,7 @@ console.log('generated glue ok');
             quoted(&glue),
             quoted(&c.interfaces[0].methods[0].name)
         );
-        let mut child = hd_testkit::node::command()
+        let mut child = hd_node::command()
             .args(["--input-type=module"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

@@ -121,7 +121,7 @@
     ;; 40 |     walk(root, &mut total)
     local.get $root
     local.get $total
-    i32.const 356 ;; &vtable[rt:dyn_slot]
+    i32.const 396 ;; &vtable[rt:dyn_slot]
     call $walk
     ;; 39 |     let mut total = Total { sum: 0 }
     local.get $t0
