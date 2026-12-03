@@ -1,0 +1,119 @@
+# test: calendar arithmetic clamps to the month's end, handles leap years and negative amounts, stops at the i32 year ends, and counts local calendar days
+# Spec std/time Calendar Arithmetic: std-time.datetime.add-days, std-time.datetime.add-months, std-time.datetime.add-months.clamp, std-time.datetime.add.range, std-time.datetime.days-until, std-time.datetime.days-until.local, std-time.datetime.calendar-invalid.
+use std.testing.assert_equal
+use std.time.{DateTime, UtcOffset, TimeError}
+
+fn calendar(
+    year: i32,
+    month: u8 = 1,
+    day: u8 = 1,
+    hour: u8 = 0,
+    minute: u8 = 0,
+    second: u8 = 0,
+    nanosecond: u32 = 0,
+    offset: i32 = 0,
+    zone: string? = .None,
+) -> DateTime:
+    DateTime {
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+        nanosecond,
+        offset: UtcOffset { seconds: offset },
+        zone,
+    }
+
+fn date(year: i32, month: u8, day: u8) -> DateTime:
+    calendar(year, month=month, day=day)
+
+tests:
+    it("add_months clamps the day to the month's end, in leap and common years"):
+        assert_equal(date(2024, 1, 31).add_months(1), .Ok(date(2024, 2, 29)))
+        assert_equal(date(2023, 1, 31).add_months(1), .Ok(date(2023, 2, 28)))
+        assert_equal(date(1900, 1, 31).add_months(1), .Ok(date(1900, 2, 28)))
+        assert_equal(date(2000, 1, 31).add_months(1), .Ok(date(2000, 2, 29)))
+        assert_equal(date(2024, 3, 31).add_months(1), .Ok(date(2024, 4, 30)))
+        assert_equal(date(2024, 2, 29).add_months(12), .Ok(date(2025, 2, 28)))
+        assert_equal(date(2024, 2, 29).add_months(48), .Ok(date(2028, 2, 29)))
+        assert_equal(date(2024, 1, 15).add_months(0), .Ok(date(2024, 1, 15)))
+
+    it("negative amounts move back across year boundaries"):
+        assert_equal(date(2024, 3, 31).add_months(-1), .Ok(date(2024, 2, 29)))
+        assert_equal(date(2024, 1, 31).add_months(-13), .Ok(date(2022, 12, 31)))
+        assert_equal(date(2000, 2, 29).add_months(-1200), .Ok(date(1900, 2, 28)))
+        assert_equal(date(1, 1, 1).add_months(-1), .Ok(date(0, 12, 1)))
+        assert_equal(date(0, 1, 1).add_months(-13), .Ok(date(-2, 12, 1)))
+        assert_equal(date(2024, 3, 1).add_days(-1), .Ok(date(2024, 2, 29)))
+        assert_equal(date(2023, 3, 1).add_days(-1), .Ok(date(2023, 2, 28)))
+        assert_equal(date(2000, 1, 1).add_days(-36525), .Ok(date(1899, 12, 31)))
+
+    it("add_days crosses leap days and keeps every other field"):
+        assert_equal(date(2024, 2, 28).add_days(1), .Ok(date(2024, 2, 29)))
+        assert_equal(date(2023, 2, 28).add_days(1), .Ok(date(2023, 3, 1)))
+        assert_equal(date(2024, 12, 31).add_days(1), .Ok(date(2025, 1, 1)))
+        assert_equal(date(1970, 1, 1).add_days(0), .Ok(date(1970, 1, 1)))
+        start := calendar(
+            2026,
+            month=12,
+            day=31,
+            hour=23,
+            minute=59,
+            second=58,
+            nanosecond=7,
+            offset=-3600,
+            zone=.Some("Q"),
+        )
+        moved := start.add_days(1).expect("in range")
+        assert_equal(moved, DateTime { ...start, year: 2027, month: 1, day: 1 })
+        assert_equal(moved.add_days(-1), .Ok(start))
+        assert_equal(start.add_months(2), .Ok(DateTime { ...start, year: 2027, month: 2, day: 28 }))
+
+    it("both stop at the ends of the i32 year range"):
+        last := date(2147483647, 12, 31)
+        first := date(-2147483648, 1, 1)
+        assert_equal(date(2147483647, 12, 30).add_days(1), .Ok(last))
+        assert_equal(last.add_days(1), .Err(TimeError.OutOfRange))
+        assert_equal(first.add_days(-1), .Err(TimeError.OutOfRange))
+        assert_equal(first.add_days(1568704592609), .Ok(last))
+        assert_equal(last.add_days(-1568704592609), .Ok(first))
+        assert_equal(date(2147483647, 1, 31).add_months(11), .Ok(last))
+        assert_equal(last.add_months(1), .Err(TimeError.OutOfRange))
+        assert_equal(first.add_months(-1), .Err(TimeError.OutOfRange))
+        assert_equal(first.days_until(last), .Ok(1568704592609))
+        assert_equal(last.days_until(first), .Ok(-1568704592609))
+
+    it("amounts at the i64 ends are out of range, never a panic"):
+        for amount in [9223372036854775807i64, -9223372036854775807i64 - 1]:
+            for start in [date(2147483647, 12, 31), date(1970, 1, 1), date(-2147483648, 1, 1)]:
+                assert_equal(start.add_days(amount), .Err(TimeError.OutOfRange))
+                assert_equal(start.add_months(amount), .Err(TimeError.OutOfRange))
+
+    it("days_until counts local calendar dates, ignoring clocks and offsets"):
+        west := calendar(2026, month=12, day=31, hour=23, offset=-3600)
+        east := calendar(2027, hour=1, offset=3600)
+        assert_equal(west.to_utc(), east.to_utc(), reason="the same instant")
+        assert_equal(west.days_until(east), .Ok(1))
+        assert_equal(east.days_until(west), .Ok(-1))
+        assert_equal(
+            calendar(2026, hour=23, minute=59).days_until(calendar(2026, offset=86399)),
+            .Ok(0),
+        )
+        assert_equal(date(2024, 2, 28).days_until(date(2024, 3, 1)), .Ok(2))
+        assert_equal(date(2023, 2, 28).days_until(date(2023, 3, 1)), .Ok(1))
+
+    it("an invalid field of either record is an error"):
+        bad := calendar(2026, month=2, day=30)
+        assert_equal(bad.add_days(1), .Err(.InvalidField("day")))
+        assert_equal(bad.add_months(1), .Err(.InvalidField("day")))
+        assert_equal(calendar(2026, hour=24).add_days(0), .Err(.InvalidField("hour")))
+        assert_equal(
+            date(2026, 1, 1).days_until(calendar(2026, month=0)),
+            .Err(.InvalidField("month")),
+        )
+        assert_equal(
+            calendar(2026, offset=-86400).days_until(date(2026, 1, 1)),
+            .Err(.InvalidField("offset")),
+        )

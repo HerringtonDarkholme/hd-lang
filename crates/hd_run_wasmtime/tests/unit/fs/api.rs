@@ -49,7 +49,7 @@ mod tests {
             let grants = Grants::with_limits([(denied.into(), Limit::Deny)]);
             assert!(matches!(
                 open(read, write, false, false, &grants),
-                Start::Opened(Ok(_), _)
+                Start::Opened(Ok(_), ..)
             ));
         }
         // Both scopes cover the target; exercise either relative scope as narrower.
@@ -65,7 +65,7 @@ mod tests {
             let grants = Grants::with_limits([("FsRead".into(), read), ("FsWrite".into(), write)]);
             assert!(matches!(
                 open(true, true, false, false, &grants),
-                Start::Opened(Ok(_), _)
+                Start::Opened(Ok(_), ..)
             ));
         }
     }

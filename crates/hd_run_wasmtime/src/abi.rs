@@ -155,6 +155,9 @@ wire_struct! {
         pub name: String,
         pub changed: Option<Timestamp>,
         pub file_id: Option<FileId>,
+        pub accessed: Option<Timestamp>,
+        pub created: Option<Timestamp>,
+        pub readonly: bool,
     }
 }
 
@@ -180,6 +183,14 @@ wire_struct! {
     pub struct FileId {
         pub volume: u64,
         pub index: u64,
+    }
+}
+
+wire_struct! {
+    /// `FileTimes` of `lib/std/fs.hd`.
+    pub struct FileTimes {
+        pub accessed: Option<Timestamp>,
+        pub modified: Option<Timestamp>,
     }
 }
 
@@ -374,6 +385,15 @@ wire_struct! {
 }
 
 wire_enum! {
+    /// `SeekFrom` of `lib/std/io.hd`.
+    pub enum SeekFrom {
+        0 => Start { position: u64 },
+        1 => End { offset: i64 },
+        2 => Current { offset: i64 },
+    }
+}
+
+wire_enum! {
     /// `Signal` of `lib/std/host.hd`.
     pub enum Signal {
         0 => Interrupt,
@@ -516,6 +536,7 @@ pub enum Id {
     FsWriteCopy,
     FsWriteSymlink,
     FsWriteHardLink,
+    FsWriteSetReadonly,
     FsWriteSetPermissions,
     FsWriteOpenOptions,
     FsWriteCreate,
@@ -565,12 +586,19 @@ pub enum Id {
     FsReadFileSize,
     FsReadFileWrite,
     FsReadFileFlush,
+    FsReadFileSetLen,
+    FsReadFileSyncAll,
+    FsReadFileSyncData,
+    FsReadFileSeek,
+    FsReadFileMetadata,
+    FsReadFileSetTimes,
     FsReadFileDispose,
     FsWriteFileWriterWrite,
     FsWriteFileWriterFlush,
     FsWriteFileWriterDispose,
     ProcessChildProcessId,
     ProcessChildProcessKill,
+    ProcessChildProcessTerminate,
     ProcessChildProcessWait,
     ProcessChildProcessTryWait,
     ProcessChildProcessTakeStdin,
@@ -714,6 +742,8 @@ pub static METHODS: &[HostMethod] = &[
         &[Codec::Buffer("Path"), Codec::Buffer("Path")], Codec::Buffer("Result[void, FsError]")),
     HostMethod::new(Id::FsWriteHardLink, "hd:FsWrite", "hard_link", Wait::May, Some(ResourceArg::Path),
         &[Codec::Buffer("Path"), Codec::Buffer("Path")], Codec::Buffer("Result[void, FsError]")),
+    HostMethod::new(Id::FsWriteSetReadonly, "hd:FsWrite", "set_readonly", Wait::May, Some(ResourceArg::Path),
+        &[Codec::Buffer("Path"), Codec::Buffer("bool")], Codec::Buffer("Result[void, FsError]")),
     HostMethod::new(Id::FsWriteSetPermissions, "hd:FsWrite", "set_permissions", Wait::May, Some(ResourceArg::Path),
         &[Codec::Buffer("Path"), Codec::Buffer("u32")], Codec::Buffer("Result[void, FsError]")),
     HostMethod::new(Id::FsWriteOpenOptions, "hd:FsWrite", "open_options", Wait::May, Some(ResourceArg::Path),
@@ -812,6 +842,18 @@ pub static METHODS: &[HostMethod] = &[
         &[Codec::Scalar(Scalar::I32), Codec::Buffer("List[u8]")], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::FsReadFileFlush, "hd:FsRead", "File.flush", Wait::May, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[void, IoError]")),
+    HostMethod::new(Id::FsReadFileSetLen, "hd:FsRead", "File.set_len", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Scalar(Scalar::I64)], Codec::Buffer("Result[void, IoError]")),
+    HostMethod::new(Id::FsReadFileSyncAll, "hd:FsRead", "File.sync_all", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[void, IoError]")),
+    HostMethod::new(Id::FsReadFileSyncData, "hd:FsRead", "File.sync_data", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[void, IoError]")),
+    HostMethod::new(Id::FsReadFileSeek, "hd:FsRead", "File.seek", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("SeekFrom")], Codec::Buffer("Result[u64, IoError]")),
+    HostMethod::new(Id::FsReadFileMetadata, "hd:FsRead", "File.metadata", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[Entry, IoError]")),
+    HostMethod::new(Id::FsReadFileSetTimes, "hd:FsRead", "File.set_times", Wait::May, None,
+        &[Codec::Scalar(Scalar::I32), Codec::Buffer("FileTimes")], Codec::Buffer("Result[void, IoError]")),
     HostMethod::new(Id::FsReadFileDispose, "hd:FsRead", "File.dispose", Wait::May, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Void),
     HostMethod::new(Id::FsWriteFileWriterWrite, "hd:FsWrite", "FileWriter.write", Wait::May, None,
@@ -823,6 +865,8 @@ pub static METHODS: &[HostMethod] = &[
     HostMethod::new(Id::ProcessChildProcessId, "hd:Process", "ChildProcess.id", Wait::Never, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Scalar(Scalar::I32)),
     HostMethod::new(Id::ProcessChildProcessKill, "hd:Process", "ChildProcess.kill", Wait::Never, None,
+        &[Codec::Scalar(Scalar::I32)], Codec::Void),
+    HostMethod::new(Id::ProcessChildProcessTerminate, "hd:Process", "ChildProcess.terminate", Wait::Never, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Void),
     HostMethod::new(Id::ProcessChildProcessWait, "hd:Process", "ChildProcess.wait", Wait::May, None,
         &[Codec::Scalar(Scalar::I32)], Codec::Buffer("Result[ProcessOutput, ProcessError]")),

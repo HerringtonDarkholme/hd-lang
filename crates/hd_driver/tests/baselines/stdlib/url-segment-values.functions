@@ -33,6 +33,7 @@ std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
 std/rt.alloc/block_of#0
 app/main/main#0
+std/text/search_before#0
 std/rt.alloc/full#0
 std/rt.checked/known_payload#0
 std/url/error Display for UrlError.to_string#0
@@ -114,6 +115,7 @@ std/rt.checked/hold#0
 std/text/scalar_end#0
 std/rt.checked/release_known_acyclic#0
 std/text/impl Iterator[string] for Split.next#0
+std/text/reverse_searcher#0
 std/url/header_ascii_lower#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
@@ -133,6 +135,7 @@ std/rt.checked/release_acyclic#0
 std/rt.cycle/init.init#0
 std/result/impl[T < ?Copy, E < ?Copy] Result[T, E].map_err#0 [string, usize, std.url.UrlError]
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
 std/rt.alloc/release_value#0 [std.text.Split]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
@@ -182,7 +185,6 @@ rt:release_ref#0
 rt:release_drain
 rt:retain_known
 rt:release_ref#1
-rt:release_fresh
 rt:retain_coll
 rt:retain_fields
 rt:drop#0
@@ -249,6 +251,7 @@ std/url_internal/url_ipv6#0
 std/url_internal/url_invalid_message#0
 std/rt.alloc/block_of#0
 app/main/main#0
+std/text/search_before#0
 std/url/error Display for UrlError.to_string#0
 std/rt.alloc/full#0
 std/url_internal/url_decode_component#0
@@ -327,6 +330,7 @@ std/rt.checked/hold#0
 std/text/scalar_end#0
 std/rt.checked/release_known_acyclic#0
 std/text/impl Iterator[string] for Split.next#0
+std/text/reverse_searcher#0
 std/text/bytes_match#0
 std/rt.checked/init.init#0
 std/text/impl string.from_utf8#0
@@ -340,6 +344,7 @@ std/rt.alloc/take#0
 std/rt.checked/release_acyclic#0
 std/rt.cycle/init.init#0
 std/text/plain_windows#0
+std/rt.alloc/release_value#0 [std.text.ReverseSearcher]
 std/rt.alloc/release_value#0 [Result[std.url.Url, std.url.UrlError]]
 std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.url_internal.FormError?]
@@ -382,7 +387,6 @@ rt:str
 rt:release_ref#0
 rt:release_drain
 rt:release_ref#1
-rt:release_fresh
 rt:retain_coll
 rt:retain_fields
 rt:release_spilled

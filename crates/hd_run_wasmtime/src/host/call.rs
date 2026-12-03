@@ -79,6 +79,12 @@ fn host(
         | Id::FsReadFileReadAt
         | Id::FsReadFileSize
         | Id::FsReadFileWrite
+        | Id::FsReadFileSeek
+        | Id::FsReadFileMetadata
+        | Id::FsReadFileSetTimes
+        | Id::FsReadFileSetLen
+        | Id::FsReadFileSyncAll
+        | Id::FsReadFileSyncData
         | Id::FsReadFileFlush
         | Id::FsReadFileDispose
         | Id::FsWriteWriteBytes
@@ -98,6 +104,7 @@ fn host(
         | Id::FsWriteOpenOptions
         | Id::FsWriteSymlink
         | Id::FsWriteHardLink
+        | Id::FsWriteSetReadonly
         | Id::FsWriteSetPermissions
         | Id::FsWriteFileWriterWrite
         | Id::FsWriteFileWriterFlush
@@ -110,6 +117,7 @@ fn host(
         | Id::ProcessWhich
         | Id::ProcessChildProcessId
         | Id::ProcessChildProcessKill
+        | Id::ProcessChildProcessTerminate
         | Id::ProcessChildProcessWait
         | Id::ProcessChildProcessTryWait
         | Id::ProcessChildProcessTakeStdin

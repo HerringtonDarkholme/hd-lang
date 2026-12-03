@@ -14,6 +14,9 @@ ordinary hd over the language tier:
 - `ManualClock`, the deterministic `Clock` provider;
 - the UTC `Date` and fixed-offset `DateTime` of a `Timestamp`, RFC 3339
   and ISO 8601 text, strftime layouts, and time parse errors;
+- the conversion of a `DateTime` to another fixed offset, and its calendar
+  arithmetic;
+- the ordinal, weekday, and ISO week of a `Date`;
 - the serialization opt-in of `Duration`, `Timestamp`, and `Instant`.
 
 The language tier keeps the suffix mechanism
@@ -408,8 +411,8 @@ pub struct Date:
 | `-62167219200000` | 0000-01-01 |
 
 > **Note.** The fields are public, so a literal may hold a day that does
-> not exist, such as month 13. Only `date()` promises a real day, and no
-> `std` function takes a `Date`.
+> not exist, such as month 13. Only `date()` and `Date::from_ordinal` promise
+> a real day, and the [Date Helpers](#date-helpers) panic on one that does not exist.
 
 > **Why.** The proleptic Gregorian calendar with a year 0 is the one ISO
 > 8601 and RFC 3339 use. So a date needs no table of calendar reforms.
@@ -792,3 +795,92 @@ fn earlier(first: DateTime, second: DateTime) -> bool:
 > **Why.** Public calendar fields can describe malformed records.
 > The arithmetic key and field tie-breakers give every record a total order without a validity split.
 > Calendar fractions remain explicit fields; runtime time still has millisecond precision.
+
+## Floating-point Seconds
+
+1. r[std-time.duration.as-secs-f64] `Duration.as_secs_f64(self) -> f64` returns the duration in seconds, including its millisecond fraction.
+2. r[std-time.duration.as-secs-f64.conversion] The result converts the stored milliseconds to `f64` and divides by `1000.0`, with ordinary floating-point rounding.
+
+> **Why.** The accessor exposes existing millisecond precision as seconds,
+> without changing Duration's representation or introducing finer clock units.
+
+## Offset Conversion
+
+`to_offset` gives the same instant at another fixed offset, and `to_utc` gives it at offset zero.
+
+```text
+use std.time.{DateTime, TimeError, UtcOffset}
+
+fn in_tokyo(value: DateTime) -> Result[DateTime, TimeError]:
+    value.to_offset(UtcOffset::from_seconds(32400)?)  # 2027-01-01T08:30:00+0900 for 2026-12-31T23:30:00Z
+```
+
+1. r[std-time.datetime.to-offset] `DateTime.to_offset(offset: UtcOffset) -> Result[DateTime, TimeError]` returns the fields of the same instant at `offset`, keeping `nanosecond`.
+2. r[std-time.datetime.to-utc] `DateTime.to_utc() -> Result[DateTime, TimeError]` is `to_offset(UtcOffset::utc())`.
+3. r[std-time.datetime.to-offset.zone] The result's `zone` is `.None`, even when `offset` equals the source offset.
+4. r[std-time.datetime.to-offset.invalid] An invalid source field returns the `InvalidField` of [`std-time.datetime.invalid-field`](#r-std-time.datetime.invalid-field). An invalid target offset returns `InvalidField("offset")`.
+5. r[std-time.datetime.to-offset.range] A result whose year lies outside `i32` returns `TimeError.OutOfRange`.
+
+> **Why.** Without a time-zone database, a zone name describes only the source offset, so a converted value drops it.
+> Rust's chrono `with_timezone` and Python's `astimezone` keep the instant the same way.
+
+## Calendar Arithmetic
+
+`add_days` and `add_months` move a `DateTime`'s local calendar date, and `days_until` counts the calendar days between two dates.
+
+```text
+use std.time.{DateTime, TimeError}
+
+fn next_billing(last: DateTime) -> Result[DateTime, TimeError]:
+    last.add_months(1)  # 2024-02-29 for 2024-01-31
+```
+
+1. r[std-time.datetime.add-days] `DateTime.add_days(days: i64) -> Result[DateTime, TimeError]` moves the calendar date by `days`, which may be negative. The clock fields, `nanosecond`, `offset`, and `zone` stay the same.
+2. r[std-time.datetime.add-months] `DateTime.add_months(months: i64) -> Result[DateTime, TimeError]` moves the year and month by `months`, which may be negative. The other fields stay the same, except the day of [`std-time.datetime.add-months.clamp`](#r-std-time.datetime.add-months.clamp).
+3. r[std-time.datetime.add-months.clamp] When the new month has fewer days than `day`, the result's day is the month's last day.
+4. r[std-time.datetime.add.range] A result year outside `i32` returns `TimeError.OutOfRange`, and so does an amount whose arithmetic overflows `i64`.
+5. r[std-time.datetime.days-until] `DateTime.days_until(other: DateTime) -> Result[i64, TimeError]` returns the number of days from `self`'s calendar date to `other`'s, negative when `other` is earlier.
+6. r[std-time.datetime.days-until.local] `days_until` reads only the local date fields, ignoring the clock fields and both offsets. It is a calendar-day distance, not an elapsed duration.
+7. r[std-time.datetime.calendar-invalid] An invalid field of `self`, or of `other` for `days_until`, returns the `InvalidField` of [`std-time.datetime.invalid-field`](#r-std-time.datetime.invalid-field).
+
+| Start | Call | Result |
+| --- | --- | --- |
+| 2024-01-31 | `add_months(1)` | 2024-02-29 |
+| 2023-01-31 | `add_months(1)` | 2023-02-28 |
+| 2024-03-31 | `add_months(-1)` | 2024-02-29 |
+| 2024-02-29 | `add_months(12)` | 2025-02-28 |
+| 2024-02-28 | `add_days(1)` | 2024-02-29 |
+| 2147483647-12-31 | `add_days(1)` | `OutOfRange` |
+| 2026-12-31T23:00-01:00 | `days_until(2027-01-01T01:00+01:00)` | `1`, though both are the same instant |
+
+> **Why.** Clamping is what chrono's `checked_add_months` and jiff's `Date::checked_add` do, so a monthly date never skips a short month.
+> `days_until` reads as jiff's `until`: `a.days_until(b)` is `b` minus `a`, as Python's `(b - a).days` is.
+
+## Date Helpers
+
+`Date::from_ordinal` makes a date from a day of the year, and `weekday` and `iso_week` describe a date.
+
+```text
+use std.time.Date
+
+fn week_label(date: Date) -> string:
+    let (year, week) = date.iso_week()
+    "$year-W$week"  # "2020-W53" for 2021-01-03
+```
+
+1. r[std-time.date.from-ordinal] `Date::from_ordinal(year: i32, ordinal: u16) -> Result[Date, TimeError]` returns day `ordinal` of `year`, where January 1 is day 1.
+2. r[std-time.date.from-ordinal.invalid] An `ordinal` of 0, or past the year's 365 or 366 days, returns `InvalidField("ordinal")`.
+3. r[std-time.date.weekday] `Date.weekday() -> Weekday` returns the weekday of the date.
+4. r[std-time.date.iso-week] `Date.iso_week() -> (i64, u8)` returns the ISO 8601 week-numbering year and week, 1 through 53. Week 1 is the Monday-first week that holds the year's first Thursday.
+5. r[std-time.date.iso-week.year] The ISO year is an `i64` because it can be one more or one less than `year` near January 1, past either end of `i32`.
+6. r[std-time.date.helpers.invalid] `weekday` and `iso_week` panic when the date does not exist. Panic: `explicit-panic`.
+
+| Date | `weekday()` | `iso_week()` |
+| --- | --- | --- |
+| 2019-12-30 | `Monday` | `(2020, 1)` |
+| 2021-01-03 | `Sunday` | `(2020, 53)` |
+| 2026-12-31 | `Thursday` | `(2026, 53)` |
+| 2147483647-12-31 | `Tuesday` | `(2147483648, 1)` |
+
+> **Why.** `DateTime` already had a weekday and the ISO week of `%G` and `%V`, and a `Date` alone has the same calendar facts.
+> Rust's chrono offers `NaiveDate::from_yo_opt`, `weekday`, and `iso_week` on a date with no clock.

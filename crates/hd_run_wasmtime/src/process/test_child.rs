@@ -16,7 +16,7 @@ use std::io::{self, BufReader, Cursor, Read, Write};
 use std::path::PathBuf;
 use std::pin::pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::task::Poll;
 use std::time::Instant;
 
@@ -78,9 +78,6 @@ pub(crate) struct Named {
 /// time-limit trap).
 type Ended = Option<Result<(i32, Option<i32>), String>>;
 
-/// What the Node host reports for a child its kill ended (`SIGKILL`).
-const KILLED: (i32, Option<i32>) = (128 + 9, Some(9));
-
 /// The bytes an in-memory pipe holds before a write waits, as an OS pipe
 /// holds on Linux and macOS: a child that writes more than the program
 /// reads blocks, as an OS child does.
@@ -94,7 +91,9 @@ const PIPE: usize = 1 << 16;
 pub(crate) struct Running {
     /// Set to interrupt the child: its host checks it at every host call,
     /// in its waits and at epoch ticks, so the thread ends promptly.
-    stop: Arc<AtomicBool>,
+    stop: crate::HostInterrupt,
+    #[cfg(unix)]
+    signals: hd_run::signals::Domain,
     pipes: Arc<Pipes>,
     result: oneshot::Receiver<Ended>,
     completed: Option<Ended>,
@@ -132,7 +131,7 @@ impl ChildRun {
     #[cfg(feature = "testing")]
     #[must_use]
     pub fn stop_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.running.stop)
+        Arc::clone(&self.running.stop.flag)
     }
 }
 
@@ -323,9 +322,16 @@ pub(crate) struct Spawned {
 impl Running {
     /// Cancels the instance and closes its pipes, without waiting.
     pub(crate) fn kill(&self) {
-        self.pipes.killed.store(true, Ordering::SeqCst);
-        self.stop.store(true, Ordering::SeqCst);
-        self.pipes.close();
+        stop_child(&self.stop, &self.pipes, 9);
+    }
+
+    /// Unix permits a registered Terminate waiter to handle this notification;
+    /// Windows `TerminateProcess` has the same hard-stop behavior as kill.
+    pub(crate) fn terminate(&self) {
+        #[cfg(unix)]
+        self.signals.deliver(hd_run::signals::Kind::Terminate);
+        #[cfg(not(unix))]
+        self.kill();
     }
 
     /// Polls the thread result without touching its pipes; cache the terminal
@@ -394,11 +400,26 @@ impl Drop for Running {
     }
 }
 
+// cost: one atomic transition, independent of child code and pipe contents.
+// The first terminal action wins; a completed child cannot be signalled again.
+fn stop_child(stop: &crate::HostInterrupt, pipes: &Pipes, signal: i32) {
+    if pipes
+        .exit_signal
+        .compare_exchange(0, signal, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        stop.request();
+        pipes.close();
+    }
+}
+
 /// What ends a child instance's pipes: its kill, or its end.
 #[derive(Default)]
 pub(crate) struct Pipes {
     closed: AtomicBool,
-    killed: AtomicBool,
+    // 0 while running; positive for a default-action signal; -1 after natural
+    // completion. One compare/exchange orders completion against termination.
+    exit_signal: AtomicI32,
     woken: Notify,
 }
 
@@ -463,7 +484,7 @@ struct Gated(Box<dyn Write + Send>, Arc<Pipes>);
 
 impl Write for Gated {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if self.1.killed.load(Ordering::SeqCst) {
+        if self.1.exit_signal.load(Ordering::SeqCst) > 0 {
             return Ok(bytes.len());
         }
         self.0.write(bytes)
@@ -482,21 +503,50 @@ fn launch(
     deadline: Option<Instant>,
     pipes: Arc<Pipes>,
 ) -> Result<Running, Enc> {
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = crate::HostInterrupt::new();
+    let cancel = stop.clone();
+    let cancelled_pipes = Arc::clone(&pipes);
+    let signals = hd_run::signals::Domain::new(move |kind| {
+        #[cfg(unix)]
+        let signal = kind.os_number();
+        #[cfg(not(unix))]
+        let signal = {
+            // This platform only has the existing forced-kill status.
+            let _ = kind;
+            9
+        };
+        stop_child(&cancel, &cancelled_pipes, signal);
+    });
+    let child_signals = signals.clone();
     let (sender, result) = oneshot::channel();
-    let (interrupt, ends) = (Arc::clone(&stop), Arc::clone(&pipes));
+    let (interrupt, ends) = (stop.clone(), Arc::clone(&pipes));
     std::thread::Builder::new()
         .name("hd-test-process".into())
         .stack_size(crate::thread_stack(&named.engine.config))
         .spawn(move || {
-            let ended = run(*named, io, deadline, interrupt);
+            let ended = run(*named, io, deadline, &interrupt, child_signals);
+            let signal =
+                match ends
+                    .exit_signal
+                    .compare_exchange(0, -1, Ordering::SeqCst, Ordering::SeqCst)
+                {
+                    Ok(_) => 0,
+                    Err(signal) => signal,
+                };
             ends.close();
-            let killed = ends.killed.load(Ordering::SeqCst);
             // The waiting task may be gone: its abort dropped the result.
-            let _ = sender.send(ended.map(|ended| if killed { Ok(KILLED) } else { ended }));
+            let _ = sender.send(ended.map(|ended| {
+                if signal > 0 {
+                    Ok((128 + signal, Some(signal)))
+                } else {
+                    ended
+                }
+            }));
         })
         .map(|_| Running {
             stop,
+            #[cfg(unix)]
+            signals,
             pipes,
             result,
             completed: None,
@@ -547,10 +597,17 @@ fn output_as(
 /// Runs the child to its end on the current thread. `interrupt` stops
 /// it: its host checks the flag at every host call, in its waits and at
 /// epoch ticks.
-fn run(child: Named, io: HostIo, deadline: Option<Instant>, interrupt: Arc<AtomicBool>) -> Ended {
+fn run(
+    child: Named,
+    io: HostIo,
+    deadline: Option<Instant>,
+    interrupt: &crate::HostInterrupt,
+    signals: hd_run::signals::Domain,
+) -> Ended {
     let name = child.name;
     let result = {
         let mut host = Host::new(io, child.args, name.clone(), child.grants, None);
+        host.reactor.signal_domain = Some(signals);
         host.env_overlay = child.env;
         host.c_libraries = child.c;
         host.environment = Some(TestEnvironment {
@@ -560,7 +617,14 @@ fn run(child: Named, io: HostIo, deadline: Option<Instant>, interrupt: Arc<Atomi
         });
         // A named child uses the ordinary Process provider, not test names.
         host.set_deadline(deadline);
-        host.interrupt = Some(interrupt);
+        host.interrupt = Some(Arc::clone(&interrupt.flag));
+        *interrupt
+            .waker
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(host.reactor.waker());
+        if interrupt.flag.load(Ordering::Relaxed) {
+            interrupt.request();
+        }
         match child
             .engine
             .instantiate_host(&child.module, host)

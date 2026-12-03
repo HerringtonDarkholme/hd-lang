@@ -623,6 +623,13 @@ impl Group {
         }
     }
 
+    /// Requests termination without waiting; a reaped leader is never signalled.
+    pub(crate) fn terminate(&mut self) {
+        if let Some(child) = &mut self.child {
+            self.tree.terminate(child);
+        }
+    }
+
     /// Rust/Tokio `try_wait` semantics: one nonblocking OS poll, cached after
     /// exit. Pipes are owned separately and remain untouched. Releasing the
     /// process tree here also prevents killing a reused process-group id.
@@ -727,6 +734,13 @@ impl Tree {
         }
     }
 
+    /// Unix termination is catchable SIGTERM to the same owned process group.
+    fn terminate(&mut self, _child: &mut Child) {
+        if let Some(pgid) = self.0 {
+            let _ = rustix::process::kill_process_group(pgid, rustix::process::Signal::TERM);
+        }
+    }
+
     /// The leader is reaped: its ID may be reused, so never signal it again.
     fn release(&mut self) {
         self.0 = None;
@@ -750,6 +764,12 @@ impl Tree {
         let _ = child.start_kill();
     }
 
+    // Windows has no catchable SIGTERM: the existing Job termination owns
+    // the whole tree and uses TerminateProcess/TerminateJobObject.
+    fn terminate(&mut self, child: &mut ProcessChild) {
+        self.kill(child);
+    }
+
     #[expect(clippy::unused_self, reason = "shared process-tree interface")]
     fn release(&mut self) {}
 }
@@ -766,6 +786,10 @@ impl Tree {
 
     fn kill(&mut self, child: &mut Child) {
         let _ = child.start_kill();
+    }
+
+    fn terminate(&mut self, child: &mut Child) {
+        self.kill(child);
     }
 
     fn release(&mut self) {}

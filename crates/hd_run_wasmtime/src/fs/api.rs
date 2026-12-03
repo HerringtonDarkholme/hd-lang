@@ -45,7 +45,7 @@ pub enum Start {
     Run(Box<Job>),
     /// `open` or `create` of a regular file or a directory, run inline:
     /// the file, or the encoded error, and what it was opened for.
-    Opened(Result<std::fs::File, Enc>, Access),
+    Opened(Result<std::fs::File, Enc>, Access, String),
 }
 
 /// A call on a special file, ready to run off the program thread.
@@ -72,12 +72,18 @@ impl Job {
     /// cancelled write may have happened (`std-fs.cancel.write`).
     pub async fn run(self: Box<Self>) -> Done {
         if let Some(access) = self.access() {
+            let path = self.path.clone();
             return match tokio::task::spawn_blocking(move || self.opened(None)).await {
-                Ok(Some(opened)) => Done::Opened(opened, access),
-                Ok(None) => Done::Opened(Err(error_text("the open ran past a deadline")), access),
+                Ok(Some(opened)) => Done::Opened(opened, access, path),
+                Ok(None) => Done::Opened(
+                    Err(error_text("the open ran past a deadline")),
+                    access,
+                    path,
+                ),
                 Err(error) => Done::Opened(
                     Err(error_text(&format!("the open failed: {error}"))),
                     access,
+                    path,
                 ),
             };
         }
@@ -317,6 +323,11 @@ pub fn start(
     if method == "canonicalize" {
         return Ok(Start::Ready(canonicalize(&path, key, grants, cwd)));
     }
+    let readonly = if method == "set_readonly" {
+        Some(bool::dec(&mut d)?)
+    } else {
+        None
+    };
     let mode = if method == "set_permissions" {
         Some(u32::dec(&mut d)?)
     } else {
@@ -443,6 +454,12 @@ pub fn start(
         },
         None => None,
     };
+    if let Some(readonly) = readonly {
+        return Ok(Start::Ready(match place.set_readonly(readonly) {
+            Ok(()) => ok(()),
+            Err(err) => failure(&path, method, &path, &Failure::new("chmod", err)),
+        }));
+    }
     if let Some(mode) = mode {
         return Ok(Start::Ready(match place.set_permissions(mode) {
             Ok(()) => ok(()),
@@ -480,7 +497,7 @@ pub fn start(
     }
     if let Some(access) = job.access() {
         return match job.opened(deadline) {
-            Some(opened) => Ok(Start::Opened(opened, access)),
+            Some(opened) => Ok(Start::Opened(opened, access, job.path)),
             None => Err(crate::host::Stop::TimeLimit.into()),
         };
     }
@@ -572,14 +589,14 @@ pub fn call_until_at(
     Ok(
         match start(key, method, bytes, grants, &sandbox, deadline, cwd)? {
             Start::Ready(encoded)
-            | Start::Opened(Err(encoded), _)
+            | Start::Opened(Err(encoded), ..)
             | Start::Removed { encoded, .. } => encoded,
             // The direct API test wrapper retains no resource, as for File.
             Start::Temporary(directory) => ok(crate::abi::Path(
                 directory.path.to_string_lossy().into_owned(),
             )),
             // A test's call registers no handle: the file closes here.
-            Start::Opened(Ok(_), _) => ok(crate::codec::Handle(0)),
+            Start::Opened(Ok(_), ..) => ok(crate::codec::Handle(0)),
             Start::Run(job) => job.run_blocking(),
         },
     )
@@ -715,6 +732,9 @@ pub(crate) fn named_entry(path: &str, name: String, st: &Stat) -> Entry {
         kind: st.kind.clone(),
         size: if st.dir { 0 } else { st.len },
         modified: st.modified.map(|millis| abi::Timestamp { millis }),
+        accessed: st.accessed.map(|millis| abi::Timestamp { millis }),
+        created: st.created.map(|millis| abi::Timestamp { millis }),
+        readonly: st.readonly,
         changed: st.changed.map(|millis| abi::Timestamp { millis }),
         mode: Some(st.mode),
         name,

@@ -362,6 +362,13 @@ pub static TABLE: &[HostTrait] = &[
                 Some(ResourceArg::Path),
             ),
             m(
+                "set_readonly",
+                &[B("Path"), B("bool")],
+                B("Result[void, FsError]"),
+                Wait::May,
+                Some(ResourceArg::Path),
+            ),
+            m(
                 "set_permissions",
                 &[B("Path"), B("u32")],
                 B("Result[void, FsError]"),
@@ -699,6 +706,48 @@ pub static HANDLES: &[HostTrait] = &[
                 Wait::May,
                 None,
             ),
+            m(
+                "File.set_len",
+                &[S(Scalar::I32), S(Scalar::I64)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "File.sync_all",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "File.sync_data",
+                &[S(Scalar::I32)],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "File.seek",
+                &[S(Scalar::I32), B("SeekFrom")],
+                B("Result[u64, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "File.metadata",
+                &[S(Scalar::I32)],
+                B("Result[Entry, IoError]"),
+                Wait::May,
+                None,
+            ),
+            m(
+                "File.set_times",
+                &[S(Scalar::I32), B("FileTimes")],
+                B("Result[void, IoError]"),
+                Wait::May,
+                None,
+            ),
             m("File.dispose", &[S(Scalar::I32)], V, Wait::May, None),
         ],
     },
@@ -735,6 +784,13 @@ pub static HANDLES: &[HostTrait] = &[
                 None,
             ),
             m("ChildProcess.kill", &[S(Scalar::I32)], V, Wait::Never, None),
+            m(
+                "ChildProcess.terminate",
+                &[S(Scalar::I32)],
+                V,
+                Wait::Never,
+                None,
+            ),
             m(
                 "ChildProcess.wait",
                 &[S(Scalar::I32)],
@@ -1136,10 +1192,10 @@ mod tests {
                     m.name
                 );
             }
-            // And the other way: every method the std trait declares has
-            // its row, which rt::host_vtable and boundary's handle slots
-            // read for each slot.
-            for (method, _) in declared(&text, name) {
+            // Every abstract method needs a host row. A local default,
+            // like an inherited one, links its hd body without a row
+            // unless the host explicitly overrides it.
+            for (method, _) in declared(&text, name).filter(|(_, default)| !default) {
                 assert!(
                     t.methods
                         .iter()

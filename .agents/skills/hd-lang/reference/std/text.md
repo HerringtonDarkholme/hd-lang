@@ -12,6 +12,10 @@ Text: the `string` methods, `join`, and `StringBuilder`.
 - [`ParseCharError`](#ParseCharError): Why `char` text was refused: it was empty or held more than one character.
 - [`StringBuilder`](#StringBuilder): Joins many pieces of text by pushing them, cheaper than repeated concatenation.
 - [`Split`](#Split): A lazy cursor over the pieces from `string.split`.
+- [`RSplit`](#RSplit): A lazy cursor over pieces from the end of a string.
+- [`SplitTerminator`](#SplitTerminator): A split cursor that omits its final empty piece.
+- [`MatchIndices`](#MatchIndices): A lazy cursor over literal match byte offsets and source views.
+- [`Matches`](#Matches): A lazy cursor over non-overlapping literal source views.
 - [`Lines`](#Lines): A lazy cursor over the lines from `string.lines`.
 - [`SplitWhitespace`](#SplitWhitespace): A lazy cursor over the Unicode whitespace-separated words of a string.
 - [`Chars`](#Chars): The cursor of a string's `chars`: its characters in order.
@@ -179,6 +183,46 @@ pub fn reserve(&mut self, count: usize) -> void
 Makes room for at least `count` more bytes and appends nothing.
 See [std-text.builder.reserve-local](spec/std/text.md#r-std-text.builder.reserve-local).
 
+<a id="StringBuilder.truncate"></a>
+### `StringBuilder.truncate`
+
+```hd
+pub fn truncate(&mut self, length: usize) -> void
+```
+
+Removes bytes after a scalar boundary, retaining capacity; a larger length changes nothing.
+See [std-text.builder.truncate](spec/std/text.md#r-std-text.builder.truncate).
+
+<a id="StringBuilder.pop"></a>
+### `StringBuilder.pop`
+
+```hd
+pub fn pop(&mut self) -> char?
+```
+
+Removes and returns the last scalar, or none when empty, retaining capacity.
+See [std-text.builder.pop](spec/std/text.md#r-std-text.builder.pop).
+
+<a id="StringBuilder.insert"></a>
+### `StringBuilder.insert`
+
+```hd
+pub fn insert(&mut self, index: usize, value: char) -> void
+```
+
+Inserts a scalar at a byte boundary, shifting the suffix once.
+See [std-text.builder.insert](spec/std/text.md#r-std-text.builder.insert).
+
+<a id="StringBuilder.clear"></a>
+### `StringBuilder.clear`
+
+```hd
+pub fn clear(&mut self) -> void
+```
+
+Empties the builder while retaining its allocated capacity.
+See [std-text.builder.clear](spec/std/text.md#r-std-text.builder.clear).
+
 <a id="StringBuilder.build"></a>
 ### `StringBuilder.build`
 
@@ -199,6 +243,50 @@ pub struct Split:
 
 A lazy cursor over the pieces from `string.split`.
 See [std-text.string.split.iterator](spec/std/text.md#r-std-text.string.split.iterator).
+
+<a id="RSplit"></a>
+## `RSplit`
+
+```hd
+pub struct RSplit:
+    # private fields omitted
+```
+
+A lazy cursor over pieces from the end of a string.
+See [std-text.rsplit.decl](spec/std/text.md#r-std-text.rsplit.decl).
+
+<a id="SplitTerminator"></a>
+## `SplitTerminator`
+
+```hd
+pub struct SplitTerminator:
+    # private fields omitted
+```
+
+A split cursor that omits its final empty piece.
+See [std-text.split-terminator.decl](spec/std/text.md#r-std-text.split-terminator.decl).
+
+<a id="MatchIndices"></a>
+## `MatchIndices`
+
+```hd
+pub struct MatchIndices:
+    # private fields omitted
+```
+
+A lazy cursor over literal match byte offsets and source views.
+See [std-text.match-indices.decl](spec/std/text.md#r-std-text.match-indices.decl).
+
+<a id="Matches"></a>
+## `Matches`
+
+```hd
+pub struct Matches:
+    # private fields omitted
+```
+
+A lazy cursor over non-overlapping literal source views.
+See [std-text.matches.decl](spec/std/text.md#r-std-text.matches.decl).
 
 <a id="Lines"></a>
 ## `Lines`
@@ -532,6 +620,66 @@ pub fn split(self, separator: string) -> Split
 Splits the string around each occurrence of `separator`, in order.
 See [std-text.string.split](spec/std/text.md#r-std-text.string.split).
 
+<a id="string.rsplit"></a>
+### `string.rsplit`
+
+```hd
+pub fn rsplit(self, separator: string) -> RSplit
+```
+
+Splits from the end, preserving the same empty-separator scalar convention as split.
+See [std-text.rsplit.decl](spec/std/text.md#r-std-text.rsplit.decl).
+
+<a id="string.rsplitn"></a>
+### `string.rsplitn`
+
+```hd
+pub fn rsplitn(self, separator: string, n: usize) -> List[string]
+```
+
+Returns at most n pieces from the end; the final piece holds the remaining prefix.
+See [std-text.rsplitn.decl](spec/std/text.md#r-std-text.rsplitn.decl).
+
+<a id="string.rsplit_once"></a>
+### `string.rsplit_once`
+
+```hd
+pub fn rsplit_once(self, separator: string) -> (string, string)?
+```
+
+Splits around the last occurrence of a literal separator.
+See [std-text.rsplit-once.decl](spec/std/text.md#r-std-text.rsplit-once.decl).
+
+<a id="string.split_terminator"></a>
+### `string.split_terminator`
+
+```hd
+pub fn split_terminator(self, separator: string) -> SplitTerminator
+```
+
+Splits in source order, omitting the final empty piece.
+See [std-text.split-terminator.decl](spec/std/text.md#r-std-text.split-terminator.decl).
+
+<a id="string.matches"></a>
+### `string.matches`
+
+```hd
+pub fn matches(self, needle: string) -> Matches
+```
+
+Returns non-overlapping literal matches in source order.
+See [std-text.matches.decl](spec/std/text.md#r-std-text.matches.decl).
+
+<a id="string.match_indices"></a>
+### `string.match_indices`
+
+```hd
+pub fn match_indices(self, needle: string) -> MatchIndices
+```
+
+Returns byte offsets and views of non-overlapping literal matches.
+See [std-text.match-indices.decl](spec/std/text.md#r-std-text.match-indices.decl).
+
 <a id="string.replace"></a>
 ### `string.replace`
 
@@ -581,6 +729,36 @@ pub fn trim_end(self) -> string
 
 Returns the string without whitespace at its end.
 See [std-text.more.trim-ends](spec/std/text.md#r-std-text.more.trim-ends).
+
+<a id="string.trim_matches"></a>
+### `string.trim_matches`
+
+```hd
+pub fn trim_matches(self, chars: string) -> string
+```
+
+Removes any scalar in chars from both ends, returning a shared view.
+See [std-text.trim-matches.decl](spec/std/text.md#r-std-text.trim-matches.decl).
+
+<a id="string.trim_start_matches"></a>
+### `string.trim_start_matches`
+
+```hd
+pub fn trim_start_matches(self, chars: string) -> string
+```
+
+Removes any scalar in chars from the start.
+See [std-text.trim-matches.start](spec/std/text.md#r-std-text.trim-matches.start).
+
+<a id="string.trim_end_matches"></a>
+### `string.trim_end_matches`
+
+```hd
+pub fn trim_end_matches(self, chars: string) -> string
+```
+
+Removes any scalar in chars from the end.
+See [std-text.trim-matches.end](spec/std/text.md#r-std-text.trim-matches.end).
 
 <a id="string.lower"></a>
 ### `string.lower`
@@ -681,6 +859,16 @@ pub fn pad_end(self, width: usize, fill: char = ' ') -> string
 
 Pads the string on the right with `fill` until it is `width` characters long.
 See [std-text.pad.end](spec/std/text.md#r-std-text.pad.end).
+
+<a id="string.pad_center"></a>
+### `string.pad_center`
+
+```hd
+pub fn pad_center(self, width: usize, fill: char = ' ') -> string
+```
+
+Centers the string to width scalars; an odd extra fill goes on the right.
+See [std-text.pad.center](spec/std/text.md#r-std-text.pad.center).
 
 <a id="string.count"></a>
 ### `string.count`

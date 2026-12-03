@@ -1,0 +1,19 @@
+# @dump: wat
+# @build: wasmtime release
+# @helper: std/fs/memory_seek
+# @helper: std/fs/impl MemoryOpenState #4.set_len
+# expected: seeking uses checked scalar arithmetic, with no file-content traversal; length mutation uses one resize through the shared inode edit path.
+use std.fs.{FileTimes, FsWrite, MemoryFs, OpenOptions}
+use std.io.{Seek, SeekFrom}
+use std.path.Path
+
+pub fn resize_and_seek!() -> void:
+    files := MemoryFs::new()
+    $.with(FsWrite=files):
+        using! file = OpenOptions::new().write(true).create(true).open!(Path("file")).unwrap()
+        file.set_len!(8).unwrap()
+        file.seek!(SeekFrom.Start(4)).unwrap()
+
+pub fn construct() -> FileTimes:
+    # subject
+    FileTimes::new()

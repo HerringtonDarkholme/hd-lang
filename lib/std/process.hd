@@ -13,6 +13,7 @@ use std.io.{Cursor, IoError, Read, Write}
 use std.path.Path
 use std.rt.{Drop}
 use std.rt.{marking}
+use std.rt
 
 ## The exit status a `main` returns: a small integer the process exits with.
 ## See [module.entry.exit-code](../../spec/lang/10-modules.md#r-module.entry.exit-code).
@@ -180,6 +181,7 @@ pub trait Process:
 pub trait ChildProcess:
     fn id(&mut self) -> u32
     fn kill(&mut self) -> void
+    fn terminate(&mut self) -> void
     fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]
     fn try_wait!(&mut self) -> Result[i32?, ProcessError]
     fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?
@@ -233,6 +235,11 @@ impl Child:
     ## See [std-process.child.kill](../../spec/std/process.md#r-std-process.child.kill).
     pub fn kill(&mut self) -> void:
         self.control.kill()
+
+    ## Requests termination of the child group without waiting; Unix children may handle SIGTERM.
+    ## See [std-process.child.terminate](../../spec/std/process.md#r-std-process.child.terminate).
+    pub fn terminate(&mut self) -> void:
+        self.control.terminate()
 
     ## Polls exit status without closing input, collecting output, or consuming the child.
     ## See [std-process.child.try-wait](../../spec/std/process.md#r-std-process.child.try-wait).
@@ -446,7 +453,7 @@ struct FakeChild:
     stdin_taken: bool = false
     stdout_taken: bool = false
     stderr_taken: bool = false
-    killed: bool = false
+    signal: i32? = .None
     completed: bool = false
 
 # A scripted output pipe: the scripted bytes, as a `Cursor` reads them,
@@ -489,12 +496,18 @@ impl ChildProcess for FakeChild:
 
     fn kill(&mut self) -> void:
         if !self.completed && self.record.ended == ChildEnd.Running:
-            self.killed = true
+            self.signal = .Some(9)
+            self.record.ended = ChildEnd.Killed
+
+    fn terminate(&mut self) -> void:
+        if !self.completed && self.record.ended == ChildEnd.Running:
+            self.signal = .Some(if rt.path_is_windows(): 9 else: 15)
             self.record.ended = ChildEnd.Killed
 
     fn try_wait!(&mut self) -> Result[i32?, ProcessError]:
-        if self.killed:
-            return .Ok(.Some(137))
+        match self.signal:
+            .Some(signal) => return .Ok(.Some(128 + signal))
+            .None => pass
         if self.script.runs_until_killed:
             return .Ok(.None)
         self.completed = true
@@ -503,7 +516,7 @@ impl ChildProcess for FakeChild:
     # A killed child reads as SIGKILL; a server that was not killed would
     # never exit, so its wait is an error rather than a hang.
     fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]:
-        if self.script.runs_until_killed && !self.killed:
+        if self.script.runs_until_killed && self.signal.is_none():
             return .Err(
                 .Other("scripted child ${self.record.command.program} runs until it is killed"),
             )
@@ -512,16 +525,18 @@ impl ChildProcess for FakeChild:
         command := self.record.command
         stdout := if self.stdout_taken || !piped(command.stdout): "" else: self.script.stdout
         stderr := if self.stderr_taken || !piped(command.stderr): "" else: self.script.stderr
-        if self.killed:
-            return .Ok(
-                ProcessOutput {
-                    stdout: stdout,
-                    stderr: stderr,
-                    status: 137,
-                    signal: .Some(9),
-                    program: command.program,
-                },
-            )
+        match self.signal:
+            .Some(signal) =>
+                return .Ok(
+                    ProcessOutput {
+                        stdout: stdout,
+                        stderr: stderr,
+                        status: 128 + signal,
+                        signal: .Some(signal),
+                        program: command.program,
+                    },
+                )
+            .None => pass
         .Ok(
             ProcessOutput {
                 stdout: stdout,

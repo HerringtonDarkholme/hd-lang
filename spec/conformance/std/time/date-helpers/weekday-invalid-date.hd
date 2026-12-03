@@ -1,0 +1,10 @@
+# test: Date.weekday panics with explicit-panic on a date that does not exist
+# Spec std/time Date Helpers: std-time.date.helpers.invalid.
+use std.time.{Date, Weekday}
+
+fn day_of(date: Date) -> Weekday:
+    date.weekday() # panic: explicit-panic
+
+tests:
+    it("panics on February 29 of a common year"):
+        _ := day_of(Date { year: 2023, month: 2, day: 29 })

@@ -1,0 +1,7 @@
+run: hd test --format json --time-limit 10s
+exit: 0
+stdout-json: [{"kind":"test","name":"unhandled termination ends the child without consuming its handle","outcome":"passed"},{"kind":"test","name":"a child handles termination without notifying its sibling"},{"kind":"test","name":"termination after an observed exit preserves its actual completion","outcome":"passed"},{"kind":"summary","failed":0,"status":0}]
+
+run: hd run --time-limit 10s
+exit: 0
+stdout: real process checked

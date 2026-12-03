@@ -67,6 +67,9 @@ pub(crate) struct Stat {
     pub(crate) kind: EntryKind,
     pub(crate) len: u64,
     pub(crate) modified: Option<i64>,
+    pub(crate) accessed: Option<i64>,
+    pub(crate) created: Option<i64>,
+    pub(crate) readonly: bool,
     pub(crate) changed: Option<i64>,
     pub(crate) file_id: Option<(u64, u64)>,
     /// The permission bits (`std-fs.entry.mode`).
@@ -129,6 +132,9 @@ impl From<std::fs::Metadata> for Stat {
             kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
             modified: modified_millis(st.modified()),
+            accessed: modified_millis(st.accessed()),
+            created: modified_millis(st.created()),
+            readonly: st.permissions().readonly(),
             #[cfg(unix)]
             changed: changed_millis(
                 std::os::unix::fs::MetadataExt::ctime(&st),
@@ -161,6 +167,9 @@ impl From<cap_std::fs::Metadata> for Stat {
             kind: entry_kind(st.is_file(), st.is_dir(), link, unix),
             len: st.len(),
             modified: modified_millis(st.modified().map(cap_std::time::SystemTime::into_std)),
+            accessed: modified_millis(st.accessed().map(cap_std::time::SystemTime::into_std)),
+            created: modified_millis(st.created().map(cap_std::time::SystemTime::into_std)),
+            readonly: st.permissions().readonly(),
             #[cfg(unix)]
             changed: changed_millis(
                 cap_std::fs::MetadataExt::ctime(&st),
@@ -680,6 +689,23 @@ impl Place {
                     builder.mode(0o700);
                 }
                 dir.create_dir_with(rel, builder)
+            }
+            Place::Unreachable(error) => Err(again(error)),
+        }
+    }
+
+    /// Reads and changes permissions within this already-granted place.
+    pub(crate) fn set_readonly(&self, readonly: bool) -> io::Result<()> {
+        match self {
+            Place::Ambient(path) => {
+                let mut permissions = std::fs::metadata(path)?.permissions();
+                permissions.set_readonly(readonly);
+                std::fs::set_permissions(path, permissions)
+            }
+            Place::Under { dir, rel, .. } => {
+                let mut permissions = dir.metadata(rel)?.permissions();
+                permissions.set_readonly(readonly);
+                dir.set_permissions(rel, permissions)
             }
             Place::Unreachable(error) => Err(again(error)),
         }

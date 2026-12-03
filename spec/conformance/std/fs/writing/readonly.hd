@@ -1,0 +1,28 @@
+# test: changing read-only state requires FsWrite only and preserves other mode bits
+# Spec std/fs: std-fs.write.set-readonly, std-fs.write.set-readonly-mode, std-fs.write.set-readonly-provider.
+# expect-stdout: readonly mutation uses FsWrite only
+use std.fs.{FsError, FsRead, FsWrite, MemoryFs, set_readonly, temp_dir, write_text}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+
+pub fn main!() -> void $ FsWrite + Console:
+    using! root = temp_dir!("hd-readonly-write-").unwrap()
+    path := root.path.join("file")
+    write_text!(path, "seed").unwrap()
+    set_readonly!(path, true).unwrap()
+    assert_equal(write_text!(path, "blocked"), .Err(FsError.PermissionDenied(path)))
+    set_readonly!(path, false).unwrap()
+    write_text!(path, "writable").unwrap()
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        files.write_text!(Path("file"), "seed").unwrap()
+        files.set_permissions!(Path("file"), 0o4751).unwrap()
+        files.set_readonly!(Path("file"), true).unwrap()
+        let entry = files.stat!(Path("file")).unwrap().unwrap()
+        assert(entry.readonly)
+        assert_equal(entry.mode, .Some(u32(0o4551)))
+        files.set_readonly!(Path("file"), false).unwrap()
+        entry = files.stat!(Path("file")).unwrap().unwrap()
+        assert(!entry.readonly)
+        assert_equal(entry.mode, .Some(u32(0o4773)))
+    println("readonly mutation uses FsWrite only")

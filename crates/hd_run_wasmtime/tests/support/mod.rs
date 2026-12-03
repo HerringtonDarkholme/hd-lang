@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 mod identity;
+mod metadata_wire;
 
 pub mod process_wire;
 
@@ -75,66 +76,12 @@ impl Enc {
         self
     }
 
-    /// A real entry's optional Unix-millisecond timestamp, appended to
-    /// the path/kind/size fields in an expected ABI reply.
-    pub fn modified(self, path: &Path) -> Self {
-        let time = fs::symlink_metadata(path).unwrap().modified().unwrap();
-        let millis = i64::try_from(
-            time.duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_millis(),
-        )
-        .unwrap();
-        self.leb(1)
-            .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
-    }
-
-    /// Metadata-change time of this entry; Windows hosts intentionally omit it.
-    pub fn changed(self, path: &Path) -> Self {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let st = fs::symlink_metadata(path).unwrap();
-            let nanos = i128::from(st.ctime()) * 1_000_000_000 + i128::from(st.ctime_nsec());
-            let millis = i64::try_from(nanos / 1_000_000).unwrap();
-            self.leb(1)
-                .leb(((millis << 1) ^ (millis >> 63)).cast_unsigned())
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = path;
-            self.leb(0)
-        }
-    }
-
-    /// An `Entry`'s `mode`: the permission bits of the entry at `path`
-    /// itself (`std-fs.entry.mode`).
-    pub fn mode(self, path: &Path) -> Self {
-        #[cfg(unix)]
-        let bits: u32 =
-            std::os::unix::fs::MetadataExt::mode(&fs::symlink_metadata(path).unwrap()) & 0o7777;
-        #[cfg(not(unix))]
-        let bits: u32 = {
-            let st = fs::symlink_metadata(path).unwrap();
-            (if st.permissions().readonly() {
-                0o444
-            } else {
-                0o666
-            }) | if st.is_dir() { 0o111 } else { 0 }
-        };
-        self.leb(1).leb(u64::from(bits))
-    }
-
-    /// The provider-known name, following metadata fields in the Entry wire record.
-    pub fn entry_name(self, path: &Path) -> Self {
-        self.str(&path.file_name().unwrap_or_default().to_string_lossy())
-    }
-
-    pub fn file_id(self, path: &Path) -> Self {
-        match identity::file_id(path).expect("identity metadata") {
-            Some((volume, index)) => self.leb(1).leb(volume).leb(index),
-            None => self.leb(0),
-        }
+    /// Appends every Entry field through the generated typed ABI codec.
+    pub fn entry(mut self, physical: &Path, reported: &str) -> std::io::Result<Self> {
+        let entry = metadata_wire::entry(physical, reported)?;
+        self.0
+            .extend_from_slice(&hd_run_wasmtime::internals::codec::encode(&entry).into_bytes());
+        Ok(self)
     }
 
     pub fn bytes(mut self, value: &[u8]) -> Self {
@@ -176,6 +123,7 @@ pub struct Program {
     next_data: i32,
     body: Vec<I<'static>>,
     pub expected: Vec<Vec<u8>>,
+    metadata_slots: Vec<usize>,
 }
 
 impl Program {
@@ -190,6 +138,7 @@ impl Program {
             next_data: ARG_BASE,
             body: Vec::new(),
             expected: Vec::new(),
+            metadata_slots: Vec::new(),
         };
         assert_eq!(p.import("hd:rt", "stderr", &[ValType::I32], &[]), 0);
         let console = p.import("hd:Console", "write_sync", &[ValType::I32], &[ValType::I32]);
@@ -248,6 +197,9 @@ impl Program {
     }
 
     pub fn call(&mut self, module: &str, method: &str, args: impl AsRef<[u8]>, expected: Vec<u8>) {
+        if module == "hd:FsRead" && matches!(method, "stat" | "lstat" | "list_dir") {
+            self.metadata_slots.push(self.expected.len());
+        }
         let args = args.as_ref();
         let index = self.import(
             module,
@@ -731,11 +683,18 @@ pub fn parity_masked(
 }
 
 pub fn assert_program(scratch: &Scratch, p: Program, limits: Vec<(&str, Limit)>, reset: impl Fn()) {
+    let slots = p.metadata_slots.clone();
+    let replies = p.expected.clone();
+    assert!(
+        metadata_wire::valid_replies(&slots, &replies),
+        "metadata expectations use the full Entry ABI"
+    );
+    let mask = |bytes: &[u8]| metadata_wire::mask(bytes, &slots, &replies);
     let (wasm, expected) = p.finish(7);
-    let result = parity(scratch, &wasm, limits, reset);
+    let result = parity_masked(scratch, &wasm, limits, reset, mask);
     assert_eq!(result.status, 7);
     assert_eq!(result.stdout, b"core-parity\n");
-    assert_eq!(result.stderr, expected.as_bytes());
+    assert_eq!(mask(&result.stderr), mask(expected.as_bytes()));
 }
 
 pub fn one(p: &Path) -> Vec<u8> {

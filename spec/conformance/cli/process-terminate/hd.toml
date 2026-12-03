@@ -1,0 +1,9 @@
+[package]
+name = "process-terminate"
+
+[capabilities]
+Console = true
+Clock = true
+Signals = true
+Process = true
+Sys = true

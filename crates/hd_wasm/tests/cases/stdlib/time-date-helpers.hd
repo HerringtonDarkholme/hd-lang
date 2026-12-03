@@ -1,0 +1,17 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/time/impl Date.from_ordinal
+# @helper: std/time/impl Date.iso_week
+# @helper: std/time/impl Date.valid_day
+# expected: each helper is one validation or leap-year test and a fixed number of Hinnant steps; no loop over days, weeks or years.
+use std.time.{Date, TimeError, Weekday}
+
+pub fn ordinal(year: i32, day: u16) -> Result[Date, TimeError]:
+    # subject
+    Date::from_ordinal(year, day)
+
+pub fn weekday(date: Date) -> Weekday:
+    date.weekday()
+
+pub fn week(date: Date) -> (i64, u8):
+    date.iso_week()

@@ -1,0 +1,9 @@
+# @dump: wat
+# @build: dev | checked
+# @helper: std/process/impl Child.terminate
+# expected: one call through the child's existing provider; requesting termination does not consume, wait on or release the handle.
+use std.process.Child
+
+# subject
+pub fn terminate(child: &mut Child) -> void:
+    child.terminate()

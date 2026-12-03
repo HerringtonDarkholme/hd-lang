@@ -1,0 +1,73 @@
+# test: access-time and read-only metadata follow host stat and MemoryFs modes without an access preflight
+# Spec std/fs: std-fs.entry.accessed, std-fs.entry.accessed-host, std-fs.entry.readonly, std-fs.entry.readonly-mode, std-fs.entry.readonly-access, std-fs.memory.accessed-default, std-fs.entry.created, std-fs.entry.created-source, std-fs.entry.created-unknown, std-fs.memory.created-none.
+# expect-stdout: access time and readonly metadata passed
+use std.fs.{
+    Entry,
+    FsRead,
+    FsWrite,
+    MemoryFs,
+    list_dir,
+    lstat,
+    set_permissions,
+    stat,
+    temp_dir,
+    write_text,
+}
+use std.path.Path
+use std.testing.{assert, assert_equal}
+use std.time.Timestamp
+
+fn observe!(path: Path, readonly: bool, host: bool) -> void $ FsRead:
+    for row in [stat!(path).unwrap().unwrap(), lstat!(path).unwrap().unwrap()]:
+        assert_equal(row.readonly, readonly)
+        if host:
+            assert(row.accessed.is_some())
+        else:
+            assert_equal(row.accessed, .None)
+            assert_equal(row.created, .None)
+
+pub fn main!() -> void $ FsRead + FsWrite + Console:
+    let mut original = Entry { path: Path("file"), kind: .File, size: 0, name: "file" }
+    assert_equal(original.accessed, .None)
+    assert_equal(original.created, .None)
+    assert_equal(original.readonly, false)
+    original.accessed = .Some(Timestamp::from_unix_milliseconds(-1))
+    original.created = .Some(Timestamp::from_unix_milliseconds(0))
+    original.readonly = true
+    snapshot := original
+    original.accessed = .None
+    original.created = .None
+    original.readonly = false
+    assert_equal(snapshot.accessed, .Some(Timestamp::from_unix_milliseconds(-1)))
+    assert_equal(snapshot.readonly, true)
+    assert_equal(snapshot.created, .Some(Timestamp::from_unix_milliseconds(0)))
+    assert(original != snapshot)
+    for windows in [false, true]:
+        files := if windows: MemoryFs::with_dialect(.Windows) else: MemoryFs::new()
+        files.create_dir_all!(Path("d")).unwrap()
+        files.write_text!(Path("d/file"), "seed").unwrap()
+        $.with(FsRead=files, FsWrite=files):
+            observe!(Path("d/file"), false, false)
+            set_permissions!(Path("d/file"), 0o444).unwrap()
+            observe!(Path("d/file"), true, false)
+            assert_equal(list_dir!(Path("d")).unwrap()[0].readonly, true)
+            # MemoryFs records metadata but does not simulate permission enforcement.
+            write_text!(Path("d/file"), "new").unwrap()
+            observe!(Path("d/file"), true, false)
+            set_permissions!(Path("d"), 0o555).unwrap()
+            observe!(Path("d"), true, false)
+            set_permissions!(Path("d"), 0o755).unwrap()
+            set_permissions!(Path("d/file"), 0o644).unwrap()
+            observe!(Path("d/file"), false, false)
+    using! directory = temp_dir!("hd-entry-access-").unwrap()
+    path := directory.path.join("file")
+    write_text!(path, "seed").unwrap()
+    observe!(path, false, true)
+    set_permissions!(path, 0o444).unwrap()
+    observe!(path, true, true)
+    row := list_dir!(directory.path).unwrap()[0]
+    assert(row.accessed.is_some())
+    assert_equal(row.readonly, true)
+    set_permissions!(path, 0o644).unwrap()
+    observe!(path, false, true)
+    println("access time and readonly metadata passed")

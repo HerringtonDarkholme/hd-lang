@@ -1,0 +1,55 @@
+use std.host.Sys
+use std.io.{BufReader, Read}
+use std.process.{Child, Command, Process}
+use std.testing.{assert_equal, skip}
+use std.time.{Clock, sleep}
+
+fn started!(name: string) -> Child $ Process:
+    match Command::new(name).stdout(.Piped).spawn!():
+        .Ok(child) => child
+        .Err(error) => panic("spawn: $error")
+
+fn terminate_pair!() -> bool $ Process:
+    let mut first = started!("handler")
+    let mut second = started!("handler")
+    first_out := first.take_stdout().expect("first stdout")
+    second_out := second.take_stdout().expect("second stdout")
+    let mut first_lines = BufReader::new(first_out).lines()
+    let mut second_lines = BufReader::new(second_out).lines()
+    assert_equal(first_lines.next!(), .Some(.Ok("ready\n")))
+    assert_equal(second_lines.next!(), .Some(.Ok("ready\n")))
+    first.terminate()
+    assert_equal(first_lines.next!(), .Some(.Ok("handled\n")))
+    first_done := first.wait!().expect("handled child exits")
+    assert_equal((first_done.status, first_done.signal), (0, .None))
+    assert_equal(second.try_wait!(), .Ok(.None))
+    second.terminate()
+    assert_equal(second_lines.next!(), .Some(.Ok("handled\n")))
+    second_done := second.wait!().expect("sibling exits independently")
+    assert_equal((second_done.status, second_done.signal), (0, .None))
+    false
+
+it("unhandled termination ends the child without consuming its handle"):
+    let mut child = started!("idle")
+    out := child.take_stdout().expect("stdout")
+    let mut lines = BufReader::new(out).lines()
+    assert_equal(lines.next!(), .Some(.Ok("ready\n")))
+    child.terminate()
+    child.terminate()
+    output := child.wait!().expect("terminated child exits")
+    signal := if $.use(Sys).os().expect("OS") == "windows": 9i32 else: 15i32
+    assert_equal((output.status, output.signal), (128 + signal, .Some(signal)))
+
+it("a child handles termination without notifying its sibling"):
+    if $.use(Sys).os().expect("OS") == "windows":
+        skip("Windows termination is not catchable")
+    assert_equal(terminate_pair!(), false)
+
+it("termination after an observed exit preserves its actual completion"):
+    let mut child = started!("finished")
+    while child.try_wait!().expect("poll").is_none():
+        sleep!(1ms)
+    child.terminate()
+    assert_equal(child.try_wait!(), .Ok(.Some(0)))
+    output := child.wait!().expect("already finished")
+    assert_equal((output.status, output.signal, output.stdout), (0, .None, "ready\n"))

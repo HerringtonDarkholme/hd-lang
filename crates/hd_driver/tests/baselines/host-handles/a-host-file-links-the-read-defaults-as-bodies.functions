@@ -364,8 +364,6 @@ std/rt.cycle/due#0
 std/rt.bytes/write_unsigned_sized#0
 std/rt.alloc/take#0
 std/rt.cycle/init.init#0
-std/rt.alloc/release_value#0 [std.meta.VariantRecord[std.fs.FileId]]
-std/rt.alloc/release_value#0 [std.meta.MembersRecord[std.fs.FileId]]
 std/rt.alloc/release_value#0 [std.meta.KeyRecord[std.fs.FileId]]
 std/rt.alloc/release_value#0 [Result[*mut std.fs.File, std.fs.FsError]]
 std/rt.alloc/release_value#0 [std.fs.FsError]
@@ -375,6 +373,8 @@ std/rt.alloc/release_value#0 [std.rt.memory.Buffer[u8]]
 std/rt.alloc/release_value#0 [std.io.IoError]
 std/rt.alloc/retain_value#0 [std.io.IoError]
 std/rt.alloc/release_value#0 [Result[string, std.text.Utf8Error]]
+std/rt.alloc/release_value#0 [std.encoding.json.JsonObject]
+std/rt.alloc/release_value#0 [std.meta.VariantRecord[std.fs.FileTimes]]
 std/rt.alloc/release_value#0 [Result[List[u8], std.io.IoError]]
 std/rt.alloc/release_value#0 [std.text.StringBuilder]
 std/rt.alloc/release_value#0 [std.rt.bytes.TextBuffer]

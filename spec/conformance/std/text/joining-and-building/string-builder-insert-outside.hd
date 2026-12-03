@@ -1,0 +1,7 @@
+# test: StringBuilder refuses invalid UTF-8 edit boundaries
+# Spec std/text: std-text.builder.truncate-boundary, std-text.builder.insert-boundary.
+use std.text.StringBuilder
+pub fn main() -> void:
+    out := StringBuilder::new()
+    out.push("é")
+    out.insert(3, 'a') # panic: index-out-of-bounds

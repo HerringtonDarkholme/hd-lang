@@ -47,6 +47,12 @@ pub(crate) fn call(
             | Id::FsReadFileReadAt
             | Id::FsReadFileSize
             | Id::FsReadFileWrite
+            | Id::FsReadFileSeek
+            | Id::FsReadFileMetadata
+            | Id::FsReadFileSetTimes
+            | Id::FsReadFileSetLen
+            | Id::FsReadFileSyncAll
+            | Id::FsReadFileSyncData
             | Id::FsReadFileFlush
             | Id::FsReadFileDispose
             | Id::FsWriteFileWriterWrite
@@ -59,11 +65,12 @@ pub(crate) fn call(
         return match finished(caller, params)? {
             Done::Fs(encoded) => Ok(Ret::encoded(encoded)),
             // A special file's `open` or `create`, done on the blocking pool.
-            Done::Opened(opened, access) => Ok(Ret::encoded(file::issue(
+            Done::Opened(opened, access, path) => Ok(Ret::encoded(file::issue(
                 caller.data_mut(),
                 opened,
                 true,
                 access,
+                path,
             ))),
             _ => Err(not_completed()),
         };
@@ -97,7 +104,9 @@ pub(crate) fn call(
             }
             Ret::ready(encoded)
         }
-        api::Start::Opened(opened, access) => Ret::ready(file::issue(host, opened, false, access)),
+        api::Start::Opened(opened, access, path) => {
+            Ret::ready(file::issue(host, opened, false, access, path))
+        }
         api::Start::Run(job) => pending(host.reactor.offload(job.run()), api::not_run),
     }
 }

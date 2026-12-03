@@ -1,0 +1,38 @@
+# test: seeking is restricted to regular files at call time, including FIFO handles and MemoryFs kinds
+# Spec std/fs: std-fs.file.seek, std-fs.file.seek-regular, std-fs.file.seek-errors.
+# expect-stdout: nonregular seek reports its kind
+use std.fs.{EntryKind, FsRead, FsWrite, MemoryFs, OpenOptions, temp_dir, write_bytes}
+use std.host.Sys
+use std.io.{IoError, Seek}
+use std.process.{Command, Process}
+use std.testing.{assert, assert_equal}
+use std.path.Path
+
+fn fifo_error(result: Result[u64, IoError]) -> void:
+    match result:
+        .Err(error) => assert(error.to_string().contains("Fifo"))
+        .Ok(_) => assert(false, reason="FIFO seek must be an IoError")
+
+pub fn main!() -> void $ FsRead + FsWrite + Process + Sys + Console:
+    if $.use(Sys).os().unwrap() != "windows":
+        using! root = temp_dir!("hd-file-seek-kind-").unwrap()
+        path := root.path.join("fifo")
+        output := Command::new("mkfifo").arg(string(path)).run!().unwrap()
+        assert_equal(output.status, 0, reason=output.stderr)
+        using! file = OpenOptions::new().read(true).write(true).open!(path).unwrap()
+        assert_equal(file.metadata!().unwrap().kind, .Fifo)
+        fifo_error(file.seek!(.Start(0)))
+        fifo_error(file.stream_position!())
+    files := MemoryFs::new()
+    files.write_bytes!(Path("file"), [1]).unwrap()
+    $.with(FsRead=files, FsWrite=files):
+        using! file = OpenOptions::new().read(true).write(true).open!(Path("file")).unwrap()
+        assert_equal(file.seek!(.Start(1)), .Ok(1u64))
+        for kind in [EntryKind.Fifo, .Socket, .BlockDevice, .CharDevice]:
+            files.set_kind(Path("file"), kind).unwrap()
+            match file.seek!(.Start(0)):
+                .Err(error) => assert(error.to_string().contains(debug(kind)))
+                .Ok(_) => assert(false)
+        files.set_kind(Path("file"), .File).unwrap()
+        assert_equal(file.stream_position!(), .Ok(1u64))
+    println("nonregular seek reports its kind")

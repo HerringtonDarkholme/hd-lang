@@ -1,0 +1,12 @@
+# @dump: wat
+# @build: v8 release | wasmtime release
+# @helper: std/time/impl DateTime.to_offset
+# expected: one validation, one day split and one civil conversion; no loop, host call or allocation beyond the zone-free result.
+use std.time.{DateTime, TimeError, UtcOffset}
+
+pub fn moved(value: DateTime, offset: UtcOffset) -> Result[DateTime, TimeError]:
+    # subject
+    value.to_offset(offset)
+
+pub fn utc(value: DateTime) -> Result[DateTime, TimeError]:
+    value.to_utc()

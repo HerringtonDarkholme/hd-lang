@@ -1,0 +1,5 @@
+use std.time.{Clock, sleep}
+
+pub fn main!() -> void $ Clock + Console:
+    println("ready")
+    sleep!(3600s)

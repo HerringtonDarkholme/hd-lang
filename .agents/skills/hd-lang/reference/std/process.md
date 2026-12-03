@@ -507,6 +507,7 @@ See [std-process.which.default](spec/std/process.md#r-std-process.which.default)
 pub trait ChildProcess:
     fn id(&mut self) -> u32
     fn kill(&mut self) -> void
+    fn terminate(&mut self) -> void
     fn wait!(&mut self) -> Result[ProcessOutput, ProcessError]
     fn try_wait!(&mut self) -> Result[i32?, ProcessError]
     fn take_stdin(&mut self) -> (*mut dyn ChildStdin)?
@@ -599,6 +600,16 @@ pub fn kill(&mut self) -> void
 
 Sends the kill to the child's process group and returns without waiting.
 See [std-process.child.kill](spec/std/process.md#r-std-process.child.kill).
+
+<a id="Child.terminate"></a>
+### `Child.terminate`
+
+```hd
+pub fn terminate(&mut self) -> void
+```
+
+Requests termination of the child group without waiting; Unix children may handle SIGTERM.
+See [std-process.child.terminate](spec/std/process.md#r-std-process.child.terminate).
 
 <a id="Child.try_wait"></a>
 ### `Child.try_wait`

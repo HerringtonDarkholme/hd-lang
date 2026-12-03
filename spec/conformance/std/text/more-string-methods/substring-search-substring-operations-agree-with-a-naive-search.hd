@@ -17,6 +17,66 @@ fn naive_find(text: string, needle: string, from: usize) -> usize?:
         start = start + 1
     .None
 
+fn naive_rfind(text: string, needle: string, end: usize) -> usize?:
+    hay := text.to_utf8()
+    pin := needle.to_utf8()
+    if pin.len() > end:
+        return .None
+    let start = end - pin.len()
+    while true:
+        let index: usize = 0
+        while index < pin.len() && hay[start + index] == pin[index]:
+            index = index + 1
+        if index == pin.len():
+            return .Some(start)
+        if start == 0:
+            return .None
+        start = start - 1
+
+fn naive_rsplit(text: string, needle: string, limit: usize) -> List[string]:
+    let mut pieces: List[string] = []
+    if limit == 0:
+        return pieces
+    if needle.is_empty():
+        scalars := text.chars().collect::[List[char]]()
+        let end = text.len()
+        let count = scalars.len()
+        while count > 0 && pieces.len() + 1 < limit:
+            count = count - 1
+            piece := "${scalars[count]}"
+            pieces.push(piece)
+            end = end - piece.len()
+        if end > 0:
+            pieces.push(text.slice(0, end))
+        return pieces
+    let end = text.len()
+    while pieces.len() + 1 < limit:
+        match naive_rfind(text, needle, end):
+            .Some(at) =>
+                pieces.push(text.slice(at + needle.len(), end))
+                end = at
+            .None => break
+    pieces.push(text.slice(0, end))
+    pieces
+
+fn naive_indices(text: string, needle: string) -> List[(usize, string)]:
+    let mut indices: List[(usize, string)] = []
+    if needle.is_empty():
+        let at: usize = 0
+        for scalar in text.chars():
+            indices.push((at, ""))
+            at = at + "$scalar".len()
+        indices.push((at, ""))
+        return indices
+    let start: usize = 0
+    while true:
+        match naive_find(text, needle, start):
+            .Some(at) =>
+                indices.push((at, needle))
+                start = at + needle.len()
+            .None => break
+    indices
+
 fn naive_count(text: string, needle: string) -> usize:
     if needle.len() == 0:
         return text.chars().count() + 1
@@ -61,6 +121,20 @@ fn word(rng: &mut Rng, alphabet: List[string], size: usize) -> string:
 
 fn agree(text: string, needle: string, failures: &mut List[string]) -> void:
     case := "${debug(text)} ${debug(needle)}"
+    if text.rfind(needle) != naive_rfind(text, needle, text.len()):
+        failures.push("rfind $case")
+    let reverse_once: (string, string)? = match naive_rfind(text, needle, text.len()):
+        .Some(at) => .Some((text.slice(0, at), text.slice(at + needle.len(), text.len())))
+        .None => .None
+    if text.rsplit_once(needle) != reverse_once:
+        failures.push("rsplit_once $case")
+    if text.rsplit(needle).collect::[List[string]]() != naive_rsplit(text, needle, text.len() + 2):
+        failures.push("rsplit $case")
+    for limit in [0, 1, 2, 9]:
+        if text.rsplitn(needle, limit) != naive_rsplit(text, needle, limit):
+            failures.push("rsplitn $limit $case")
+    if text.match_indices(needle).collect::[List[(usize, string)]]() != naive_indices(text, needle):
+        failures.push("match_indices $case")
     if text.find(needle) != naive_find(text, needle, 0):
         failures.push("find $case")
     if text.contains(needle) != naive_find(text, needle, 0).is_some():

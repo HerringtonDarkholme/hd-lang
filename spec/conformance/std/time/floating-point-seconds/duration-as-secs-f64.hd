@@ -1,0 +1,15 @@
+# test: duration floating seconds includes millisecond fractions
+# Spec std/time: std-time.duration.as-secs-f64, std-time.duration.as-secs-f64.conversion.
+# expect-stdout: float seconds passed
+use std.time.Duration
+use std.testing.assert_equal
+
+pub fn main() -> void $ Console:
+    assert_equal(Duration::milliseconds(0).as_secs_f64(), 0.0)
+    assert_equal(Duration::milliseconds(1).as_secs_f64(), 0.001)
+    assert_equal(Duration::milliseconds(125).as_secs_f64(), 0.125)
+    assert_equal(Duration::milliseconds(1500).as_secs_f64(), 1.5)
+    assert_equal(Duration::seconds(1024).as_secs_f64(), 1024.0)
+    maximum := 9223372036854775807i64
+    assert_equal(Duration::milliseconds(maximum).as_secs_f64(), 9223372036854776.0)
+    println("float seconds passed")

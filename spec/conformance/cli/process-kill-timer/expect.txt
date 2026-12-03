@@ -1,0 +1,3 @@
+run: hd test --format json --time-limit 1s
+exit: 0
+stdout-json: [{"kind":"test","name":"kill wakes a child blocked on a timer","outcome":"passed"},{"kind":"test","name":"late kill preserves an observed completed child","outcome":"passed"},{"kind":"summary","passed":2,"failed":0,"status":0}]
