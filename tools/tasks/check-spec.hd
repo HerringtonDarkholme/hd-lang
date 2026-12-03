@@ -2,6 +2,7 @@ use pkg.std_api_files.{available as available_std_api, stale as stale_std_api}
 use pkg.doc_files.{ToolError, repository_root}
 use pkg.diagnostic_codes.{check as check_diagnostics}
 use pkg.example_overlap.check
+use pkg.fixture_citations.{check as check_citations}
 use pkg.fixture_index.{check as check_fixtures}
 use pkg.pointer_loan_files.check as check_pointer_loans
 use pkg.spec_refs.{build_index, dead_citations, dead_report}
@@ -112,6 +113,12 @@ fn run!(
         eprintln("unresolved specification links:\n${rows.join("\n")}")
         return .Ok(ExitCode(1))
     println("specification links and anchors passed")
+    citation_failures := check_citations!(root.join("spec"))?
+    if !citation_failures.is_empty():
+        for problem in citation_failures:
+            eprintln("spec check failed: $problem")
+        return .Ok(ExitCode(1))
+    println("heading citations name their codes")
     dead := dead_citations(&build_index!(root)?)
     print(dead_report(dead, true, false))
     if dead.any(fn(found): found.failing):

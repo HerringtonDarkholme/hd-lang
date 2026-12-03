@@ -207,6 +207,12 @@ tab-separated fields:
 
 Every fixture has exactly one row.
 
+A reject or panic case that cites a heading rather than a rule cites one
+whose section names its code. `bash scripts/hd-tools.sh check-spec` enforces
+this. [`heading-citations.tsv`](heading-citations.tsv), with the header
+`path	reason`, lists the cases that no rule names a code for yet, each with
+its reason. The check rejects a row that no longer applies.
+
 `examples.tsv` inventories every `hd` and `text` code fence in the
 numbered, stdlib, and CLI chapters, with the classifications that
 [Examples](../STYLE.md#examples) defines. `bash scripts/hd-tools.sh check-spec` verifies that

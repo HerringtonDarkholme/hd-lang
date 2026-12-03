@@ -1,0 +1,168 @@
+use pkg.doc_files.ToolError
+use pkg.markdown_slug.{Patterns as SlugPatterns, slug}
+use pkg.spec_rules.{group, pattern}
+use pkg.spec_tiers.tsv
+use std.fs.{FsRead, read_text}
+use std.path.Path
+use std.regex.Regex
+use std.text.r
+
+pub struct Patterns:
+    heading: Regex
+    slug: SlugPatterns
+
+impl Patterns:
+    pub fn new() -> Result[Patterns, ToolError]:
+        .Ok(
+            Patterns {
+                heading: pattern(r"^(#{1,6})\s+(.+?)\s*#*\s*$")?,
+                slug: SlugPatterns::new()?,
+            },
+        )
+
+struct Open:
+    name: string
+    level: usize
+    start: usize
+
+## The byte range of each heading's section: from its line to the next heading
+## of its level or above. Names count every heading-shaped line, as the anchor
+## check does, but a line inside a code fence starts and ends no section.
+pub fn sections(text: string, patterns: &Patterns) -> Map[string, (usize, usize)]:
+    let mut counts: Map[string, usize] = {}
+    let mut ranges: Map[string, (usize, usize)] = {}
+    let mut open: List[Open] = []
+    let fenced = false
+    let offset: usize = 0
+    # cost: one pass over the lines; each heading is pushed and popped once.
+    for line in text.split("\n"):
+        start := offset
+        offset = offset + line.len() + 1
+        if line.trim().starts_with("```"):
+            fenced = !fenced
+            continue
+        let .Some(found) = patterns.heading.captures(line.strip_suffix("\r").unwrap_or(line)) else:
+            continue
+        base := slug(group(found, 2), &patterns.slug)
+        index := counts.get(base).unwrap_or(0)
+        counts[base] = index + 1
+        if fenced:
+            continue
+        level := group(found, 1).len()
+        while open.len() > 0 && open[open.len() - 1].level >= level:
+            closed := open.pop().expect("a section is open")
+            ranges[closed.name] = (closed.start, start)
+        open.push(Open { name: if index == 0: base else: "$base-$index", level, start })
+    for closed in open:
+        ranges[closed.name] = (closed.start, text.len())
+    ranges
+
+struct Chapter:
+    text: string
+    sections: Map[string, (usize, usize)]
+
+## A reject or panic case that cites a heading must cite one whose section names
+## its code; heading-citations.tsv lists the cases no rule names a code for yet.
+pub fn check!(specification: Path) -> Result[List[string], ToolError] $ FsRead:
+    directory := specification.join("conformance")
+    patterns := Patterns::new()?
+    let mut allowed: Map[string, bool] = {}
+    let mut listed: List[string] = []
+    let mut failures: List[string] = []
+    for row in tsv!(directory, "heading-citations.tsv", "path\treason")?:
+        if allowed.contains_key(row[0]):
+            failures.push("heading-citations.tsv: duplicate row for ${row[0]}")
+        allowed[row[0]] = false
+        listed.push(row[0])
+    let mut chapters: Map[string, Chapter] = {}
+    let mut named: Map[string, bool] = {}
+    # cost: one section scan per cited chapter; each distinct (section, code)
+    # pair is searched once, however many cases share it.
+    for row in tsv!(directory, "cases.tsv", "path\tphase\texpectation\tspecification")?:
+        path := row[0]
+        let .Some((_, code)) = row[2].split_once(":") else:
+            continue
+        let (file, fragment) = row[3].split_once("#").unwrap_or((row[3], ""))
+        if fragment.starts_with("r-"):
+            continue
+        key := "${row[3]}\0$code"
+        if !named.contains_key(key):
+            if !chapters.contains_key(file):
+                text := read_text!(specification.join(file))
+                    .map_err(fn(error): ToolError.Host("$error"))?
+                chapters[file] = Chapter { text, sections: sections(text, &patterns) }
+            chapter := chapters[file]
+            # An unresolved anchor is the anchor check's failure, not this one's.
+            let (start, end) = if fragment.is_empty():
+                (0, chapter.text.len())
+            else:
+                chapter.sections.get(fragment).unwrap_or((0, chapter.text.len()))
+            named[key] = chapter.text.slice(start, end).contains(code)
+        if named[key]:
+            continue
+        if allowed.contains_key(path):
+            allowed[path] = true
+        else:
+            failures.push(
+                "fixture $path cites ${row[3]}, whose section never names ${code}; cite the rule that states the code (pnpm run spec refs ID), or list the case in heading-citations.tsv with the reason no rule does",
+            )
+    for path in listed:
+        if !allowed[path]:
+            failures.push(
+                "heading-citations.tsv: $path is no reject or panic case citing a heading that misses its code; delete its row",
+            )
+    .Ok(failures)
+
+tests:
+    use std.fs.{FsWrite, MemoryFs, create_dir_all, write_text}
+
+    it("sections end at the next heading of their level and skip fenced lines"):
+        patterns := Patterns::new().expect("patterns")
+        text := "# Top\nintro\n## Part\n```hd\n# comment\n## fenced\n```\nbody\n### Deep\ndeep\n## Part\nagain\n# Next\n"
+        ranges := sections(text, &patterns)
+        let (start, end) = ranges["part"]
+        assert_equal(
+            text.slice(start, end),
+            "## Part\n```hd\n# comment\n## fenced\n```\nbody\n### Deep\ndeep\n",
+        )
+        let (again, next) = ranges["part-1"]
+        assert_equal(text.slice(again, next), "## Part\nagain\n")
+        let (top, after) = ranges["top"]
+        assert_equal(text.slice(top, after), text.slice(0, text.find("# Next").expect("next")))
+        assert(!ranges.contains_key("comment"))
+        let (last, close) = ranges["next"]
+        assert_equal(close, text.len())
+        assert_equal(text.slice(last, close), "# Next\n")
+
+    it("heading citations must name the code or be listed, and listed rows must still apply"):
+        fs := MemoryFs::new()
+        $.with(FsRead=fs, FsWrite=fs):
+            assert(create_dir_all!(Path("/spec/conformance")).is_ok())
+            assert(
+                write_text!(
+                    Path("/spec/lang.md"),
+                    "# Rules\n## Named\nError: `type-mismatch`.\n## Silent\n```hd\nx # diagnostic: unknown-name\n```\n1. r[a.rule] Text.\n",
+                )
+                    .is_ok(),
+            )
+            assert(
+                write_text!(
+                    Path("/spec/conformance/cases.tsv"),
+                    "path\tphase\texpectation\tspecification\nnamed.hd\ttype\treject:type-mismatch\tlang.md#named\nfenced.hd\ttype\treject:unknown-name\tlang.md#silent\nsilent.hd\ttype\treject:type-mismatch\tlang.md#silent\nlisted.hd\ttype\tpanic:explicit-panic\tlang.md#silent\nrule.hd\ttype\treject:type-mismatch\tlang.md#r-a.rule\naccept.hd\ttype\taccept\tlang.md#silent\nwhole.hd\ttype\treject:type-mismatch\tlang.md\n",
+                )
+                    .is_ok(),
+            )
+            assert(
+                write_text!(
+                    Path("/spec/conformance/heading-citations.tsv"),
+                    "path\treason\nlisted.hd\tno rule names it\nrule.hd\tstale\n",
+                )
+                    .is_ok(),
+            )
+            assert_equal(
+                check!(Path("/spec")).expect("check"),
+                [
+                    "fixture silent.hd cites lang.md#silent, whose section never names type-mismatch; cite the rule that states the code (pnpm run spec refs ID), or list the case in heading-citations.tsv with the reason no rule does",
+                    "heading-citations.tsv: rule.hd is no reject or panic case citing a heading that misses its code; delete its row",
+                ],
+            )

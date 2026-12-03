@@ -98,7 +98,8 @@ fn imported(source: string, patterns: &Patterns) -> List[string]:
 fn read!(path: Path) -> Result[string, ToolError] $ FsRead:
     read_text!(path).map_err(fn(error): ToolError.Host("$error"))
 
-fn tsv!(
+## Read a conformance table whose header is `header` and whose rows fill every field.
+pub fn tsv!(
     directory: Path,
     name: string,
     header: string,
