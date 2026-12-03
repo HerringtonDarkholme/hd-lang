@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { STD_METADATA, stdBundleFile } from "../website/src/std-assets.ts";
-import { initializeStd } from "../website/playground/src/compiler-host.ts";
+import { STD_METADATA, stdBundleFile } from "../src/std-assets.ts";
+import { initializeStd } from "../playground/src/compiler-host.ts";
 
 test("browser std metadata validates content-addressed filenames", () => {
   const root = mkdtempSync(join(tmpdir(), "hd-std-reader-"));
